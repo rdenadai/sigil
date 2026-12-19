@@ -37,11 +37,21 @@ from src.analyzer.types import (
 )
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import signed_integer_literal
+from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
 _SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 _NUMBER_LITERALS = {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
+_ARITHMETIC = {
+    TokenOperator.PLUS,
+    TokenOperator.MINUS,
+    TokenOperator.MULTIPLY,
+    TokenOperator.DIVIDE,
+    TokenOperator.FLOOR_DIV,
+    TokenOperator.MOD,
+    TokenOperator.POWER,
+}
 # Integers that the floating type cannot all represent, so two of them can become one value.
 _INEXACT = {FLOAT32: {INT32, INT64}, FLOAT64: {INT64}, COMPLEX: {INT64}}
 COLLECTION_LITERALS = {
@@ -194,7 +204,11 @@ class ConversionAnalyzerMixin(AnalyzerBase):
     """Rewrites expressions whose storage does not match their declared type."""
 
     def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
-        """Let an integer literal take the floating type its value is declared with."""
+        """Let a numeric literal take the floating type its value is declared with.
+
+        Arithmetic passes the type to both operands: a literal that meets a typed operand
+        takes that operand's type later, so only literal-only arithmetic keeps it.
+        """
         while isinstance(kind, OptionType):
             kind = kind.inner
         if node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
@@ -205,6 +219,9 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)
+        elif kind in {FLOAT32, FLOAT64} and node.type == ASTType.BINARY_EXPRESSION and node.value in _ARITHMETIC:
+            for operand in node.children:
+                self._declare_wide_literal(operand, kind)
         elif kind in {FLOAT32, FLOAT64}:
             while node.type == ASTType.UNARY_EXPRESSION:
                 node.metadata["declared_literal_type"] = kind

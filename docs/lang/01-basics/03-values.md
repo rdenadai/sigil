@@ -42,6 +42,10 @@ lose information. See
 - A numeric literal next to an operator takes the other operand's type when it
   fits, so `count + 1` stays `int64` for an `int64` count. See
   [operators](05-operators.md).
+- A floating literal takes the declared floating type, so `let x: float64 =
+  -0.1` and `let y: float64 = 0.1 * 3.0` keep `float64` precision. This holds
+  for a sign and for arithmetic made only of literals. Without a declared type,
+  a floating literal is `float32`.
 - An integer literal also takes a narrower declared type when it fits, so
   `tiny(-128)` works for an `int8` parameter. This holds for arguments,
   returned values, defaults, fields, and collection elements. `byte` takes only

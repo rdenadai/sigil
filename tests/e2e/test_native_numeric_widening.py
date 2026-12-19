@@ -487,3 +487,22 @@ def test_narrow_numbers_widen_where_a_wider_type_is_expected(tmp_path, source, e
 def test_integer_literals_keep_their_value(tmp_path, statements, expected):
     body = "".join(f"    {line}\n" for line in statements.splitlines())
     run_with_asan(tmp_path, f"fn main() -> None:\n{body}", f"{expected}\n")
+
+
+def test_float_literals_keep_float64_precision(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn half(v: float64) -> float64:
+    return v
+
+fn main() -> None:
+    let x: float64 = -0.1
+    let y: float64 = 0.1
+    print(x == -y)
+    let product: float64 = 0.1 * 3.0
+    let separate: float64 = y * 3.0
+    print(product == separate)
+    print(half(-0.1) == x)
+""",
+        "true\ntrue\ntrue\n",
+    )

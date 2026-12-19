@@ -156,6 +156,9 @@ class ExpressionAnalyzerMixin(
                     self._raise_error("string literal cannot contain Unicode surrogates", node)
         elif node.type == ASTType.INTEGER_LITERAL:
             return self._record_integer_constant(node)
+        elif node.type == ASTType.FLOAT_LITERAL and node.metadata.get("declared_literal_type") == FLOAT64:
+            self._record_type(node, FLOAT64)
+            return node
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
 
     def _record_integer_constant(self, node: ASTNode) -> ASTNode:
