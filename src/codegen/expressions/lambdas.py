@@ -461,6 +461,11 @@ class LambdasCodegenMixin:
             }
             value = self._emit_expression(body, signature.returns if literal else None)
             self._forget_expression_temporary(value)
+            discarded = isinstance(function.function_type.return_type, ir.VoidType)
+            if discarded and not isinstance(value.type, ir.VoidType):
+                # A `-> None` body is evaluated for its effects only: release the value it drops.
+                body_type = self._node_semantic_type(body)
+                self._release_expression_temporary(self._own_expression_result(body, value, body_type), body_type)
             value = self._widen_scalar(body, value, signature.returns)
             if body.type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
                 source_type = self._analysis["node_types"].get(id(body))
@@ -483,8 +488,7 @@ class LambdasCodegenMixin:
                         ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
                     )
                     value = self._builder.insert_value(outcome, value, 1)
-            if isinstance(function.function_type.return_type, ir.VoidType):
-                # A `-> None` body is evaluated for its effects only.
+            if discarded:
                 self._builder.ret_void()
             else:
                 self._builder.ret(value)
