@@ -192,3 +192,65 @@ fn main() -> None:
 """,
         "sN\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("work", "clause", "expected"),
+    [
+        (
+            """    let n = r.shelf.c.push('v')
+    r.shelf.c.push(`w{n}`)""",
+            """            let a: int64 = resume 'a'
+            let b: int64 = resume 'b'
+            return a * 10 + b""",
+            "286\n[v:a, w1:a, w1:b, v:b, w4:a, w4:b]\n",
+        ),
+        (
+            """    r.shelf.c.push('v')
+    r.shelf.c.push('w')""",
+            """            k += 1
+            if k > 1:
+                abort 99
+            return resume `n{k}`""",
+            "99\n[v:n1]\n",
+        ),
+    ],
+    ids=["multi-shot", "abort"],
+)
+def test_field_chain_receiver_survives_resumes_and_aborts(
+    tmp_path: Path, work: str, clause: str, expected: str
+) -> None:
+    # The staged receiver r.shelf.c is shared by every resumption and released when the method aborts.
+    run_with_asan(
+        tmp_path,
+        f"""effect Pick:
+    fn get() -> string:
+        ...
+
+class Counter:
+    pub items: list[string] = []
+    fn push(self, v: string) -> int64 & {{Pick}}:
+        self.items.append(`{{v}}:{{perform Pick.get()}}`)
+        return len(self.items)
+
+class Shelf:
+    pub c: Counter = Counter()
+
+class Room:
+    pub shelf: Shelf = Shelf()
+
+fn work(r: Room) -> int64 & {{Pick}}:
+{work}
+    return len(r.shelf.c.items)
+
+fn main() -> None:
+    let r = Room()
+    let k: int32 = 0
+    let total: int64 = handle work(r):
+        effect Pick.get():
+{clause}
+    print(total)
+    print(r.shelf.c.items)
+""",
+        expected,
+    )
