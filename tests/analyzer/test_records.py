@@ -16,7 +16,7 @@ def analyze(source: str):
 def rejects(source: str, text: str) -> None:
     with pytest.raises(Exception) as error:
         analyze(source)
-    assert text in str(error.value)
+    assert text in "\n".join(map(str, getattr(error.value, "exceptions", (error.value,))))
 
 
 def test_record_fields_and_defaults_are_registered() -> None:
@@ -343,7 +343,7 @@ def test_record_rejects_union_with_forbidden_value() -> None:
         record Invalid:
             value: union[Callable[int32, int32], int32]
         """,
-        "Record field cannot store",
+        "cannot hold a member of type",
     )
 
 
@@ -402,7 +402,7 @@ def test_record_rejects_union_with_unsupported_result_payload() -> None:
         record Invalid:
             value: union[int32, Result[int32, int32]]
         """,
-        "Record field cannot store unsupported value ABI",
+        "cannot hold a member of type",
     )
 
 

@@ -6,12 +6,20 @@ from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.types import (
     NONE,
+    ArrayType,
     ClassType,
+    ClassValueType,
+    FunctionType,
     GenericType,
+    IteratorType,
     JunctionType,
     OptionType,
+    PointerType,
     ProtocolType,
+    RangeType,
+    ResultType,
     SemanticType,
+    TaskType,
     TypeParameterType,
     UnionType,
     UnknownType,
@@ -183,11 +191,14 @@ class UnionMemberMixin(AnalyzerBase):
         return True
 
     def _reject_protocol_union(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
-        """Reject a union with a row (E0312) or protocol member, once per type; neither has a union payload."""
+        """Reject a union with a row (E0312), protocol or other member that has no union payload, once per type."""
         found = self._contained_union(semantic_type, "protocol", _protocol_member)
         if found is None or not self._first_report("protocol", found[0]):
             return
         union, member = found
+        if isinstance(member, _NO_UNION_PAYLOAD):
+            self._report_unsupported_member(union, member, node)
+            return
         row = is_row_type(member)
         help = "Use the record or class types themselves as union members"
         # A literal that mixes protocol values and records infers the union; a declared element type avoids it.
@@ -207,6 +218,19 @@ class UnionMemberMixin(AnalyzerBase):
                 code="E0312" if row else "E0300",
                 note=f"A union tags each member by its concrete type, and a {'row' if row else 'protocol'} value hides it",
                 help=help,
+            )
+        except SemanticError as error:
+            self.diagnostics.append(error)
+
+    def _report_unsupported_member(self, union: UnionType, member: SemanticType, node: ASTNode | None) -> None:
+        try:
+            self._raise_error(
+                f"{union} cannot hold a member of type {member}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                note="A union holds scalars, strings, collections, maps, tuples, records, classes and Option values",
+                help=f"Keep the value of type {member} in its own variable, field or collection",
             )
         except SemanticError as error:
             self.diagnostics.append(error)
@@ -253,11 +277,23 @@ class UnionMemberMixin(AnalyzerBase):
 
 _LITERAL_COLLECTIONS: dict[str, str] = {ASTType.LIST_LITERAL: "list", ASTType.SET_LITERAL: "set"}
 
+_NO_UNION_PAYLOAD = (
+    ArrayType,
+    ClassValueType,
+    FunctionType,
+    IteratorType,
+    JunctionType,
+    PointerType,
+    RangeType,
+    ResultType,
+    TaskType,
+)
+
 
 def _protocol_member(union: UnionType) -> tuple[SemanticType] | None:
     for member in union.members:
         if (
-            isinstance(member, ProtocolType)
+            isinstance(member, (ProtocolType, *_NO_UNION_PAYLOAD))
             or isinstance(member, GenericType)
             and isinstance(member.base, ProtocolType)
         ):

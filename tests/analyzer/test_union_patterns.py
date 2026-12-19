@@ -357,3 +357,18 @@ def test_type_pattern_heads_check_their_member() -> None:
 )
 def test_union_used_as_a_member_suggests_match_or_is(body: str, help_text: str) -> None:
     assert_error("fn f(v: Union[int32, string]) -> int32:\n" + body, "E0300", help_text)
+
+
+@pytest.mark.parametrize(
+    ("header", "value", "member"),
+    [
+        ("", "lambda x: int32 -> int32 => x", "<lambda>"),
+        ("", "any(1, 2)", "any[int32, int32]"),
+        ("", "1..3", "range[int32]"),
+        ("async fn run() -> int32:\n    return 1\n", "run()", "Task[int32]"),
+        ("fn run() -> Iterator[int32]:\n    yield 1\n", "run()", "Iterator[int32]"),
+        ("fn run() -> Result[int32, string]:\n    return Ok(1)\n", "run()", "Result[int32, string]"),
+    ],
+)
+def test_a_literal_cannot_infer_a_union_member_without_a_payload(header: str, value: str, member: str) -> None:
+    assert_error(f"{header}fn main() -> None:\n    let mixed = ['a', {value}]\n", "E0300", f"a member of type {member}")
