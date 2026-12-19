@@ -160,8 +160,8 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
             self._closure_locals = {}
             self._synthetic_node_types = {
                 **previous_synthetic,
-                id(operand_node): operand_type,
-                id(operation): result_type,
+                self._keep_synthetic_node(operand_node): operand_type,  # type: ignore[attr-defined]
+                self._keep_synthetic_node(operation): result_type,  # type: ignore[attr-defined]
             }
             analysis_types[id(operand_node)] = operand_type
             analysis_types[id(operation)] = result_type
@@ -415,9 +415,9 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
             self._closure_locals = {}
             self._synthetic_node_types = {
                 **previous_synthetic,
-                id(left_node): left_type,
-                id(right_node): right_type,
-                id(operation): result_type,
+                self._keep_synthetic_node(left_node): left_type,  # type: ignore[attr-defined]
+                self._keep_synthetic_node(right_node): right_type,  # type: ignore[attr-defined]
+                self._keep_synthetic_node(operation): result_type,  # type: ignore[attr-defined]
             }
             analysis_types[id(left_node)] = left_type
             analysis_types[id(right_node)] = right_type

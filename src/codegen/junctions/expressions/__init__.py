@@ -271,7 +271,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
                     values.append(value)
                 position += length
             argument = ASTNode(type=ASTType.IDENTIFIER, value="$spread_print_value", token=node.token)
-            self._analysis["node_types"][id(argument)] = argument_type  # type: ignore[attr-defined]
+            self._analysis["node_types"][self._keep_synthetic_node(argument)] = argument_type  # type: ignore[attr-defined]
             previous_defaults = self._default_values  # type: ignore[has-type]
             self._default_values = {**previous_defaults, str(argument.value): values[0]}
             try:

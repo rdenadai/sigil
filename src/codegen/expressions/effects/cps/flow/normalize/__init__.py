@@ -56,8 +56,8 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                 if isinstance(condition, ASTNode) and condition.type != ASTType.PERFORM_EXPRESSION:
                     name = f".sigil.effect.condition.{position}"
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [condition])
-                    self._synthetic_node_types[id(binding)] = BOOL
-                    self._analysis["node_types"][id(binding)] = BOOL
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+                    self._analysis["node_types"][self._keep_synthetic_node(binding)] = BOOL
                     condition_bindings = self._cps_normalize_statement(binding, f"{position}.condition")
                     if condition_bindings is None and (
                         self._cps_effectful_call(condition) is not None
@@ -66,8 +66,8 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                         condition_bindings = [binding]
                     if condition_bindings is not None:
                         identifier = ASTNode(ASTType.IDENTIFIER, name, token=condition.token)
-                        self._synthetic_node_types[id(identifier)] = BOOL
-                        self._analysis["node_types"][id(identifier)] = BOOL
+                        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
+                        self._analysis["node_types"][self._keep_synthetic_node(identifier)] = BOOL
                         arm = arms[0]
                         arms[0] = ASTNode(arm.type, identifier, arm.children, arm.token, dict(arm.metadata))
                         arm_changed = True
@@ -89,13 +89,13 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                 ):
                     name = f".sigil.effect.loop.condition.{position}"
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [statement.value])
-                    self._synthetic_node_types[id(binding)] = BOOL
-                    self._analysis["node_types"][id(binding)] = BOOL
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+                    self._analysis["node_types"][self._keep_synthetic_node(binding)] = BOOL
                     staged = self._cps_normalize_statement(binding, f"{position}.condition")
                     if staged is not None:
                         identifier = ASTNode(ASTType.IDENTIFIER, name, token=statement.value.token)
-                        self._synthetic_node_types[id(identifier)] = BOOL
-                        self._analysis["node_types"][id(identifier)] = BOOL
+                        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
+                        self._analysis["node_types"][self._keep_synthetic_node(identifier)] = BOOL
                         taken = ASTNode(ASTType.IF_STATEMENT, identifier, rewritten)
                         skipped = ASTNode(ASTType.ELSE_STATEMENT, children=[ASTNode(ASTType.BREAK_STATEMENT)])
                         branch = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped])

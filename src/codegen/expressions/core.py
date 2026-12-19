@@ -400,7 +400,7 @@ class CoreCodegenMixin:
         lowered.children = [self._replace_pipe_placeholder(child, value) for child in node.children]
         semantic_type = self._node_semantic_type(node)
         if semantic_type is not None:
-            self._synthetic_node_types[id(lowered)] = semantic_type
+            self._synthetic_node_types[self._keep_synthetic_node(lowered)] = semantic_type  # type: ignore[attr-defined]
         return lowered
 
     def _emit_typeops_equality(self, left: ir.Value, right: ir.Value, semantic_type: object) -> ir.Value:
@@ -693,7 +693,7 @@ class CoreCodegenMixin:
                 zip(arguments, node.metadata.get("bound_argument_types", ()), strict=True)
             ):
                 placeholder = ASTNode(type=ASTType.IDENTIFIER, value=f"$super_spread_{index}")
-                self._analysis["node_types"][id(placeholder)] = kind  # type: ignore[attr-defined]
+                self._analysis["node_types"][self._keep_synthetic_node(placeholder)] = kind  # type: ignore[attr-defined]
                 self._default_values[str(placeholder.value)] = argument
                 placeholders.append(placeholder)
             values = {**self._constructor_values, **dict(zip(names, placeholders, strict=True))}

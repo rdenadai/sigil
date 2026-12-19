@@ -330,7 +330,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
             self._locals = {}
             self._local_semantic_types = {}
-            self._analysis["node_types"][id(synthetic)] = result_type
+            self._analysis["node_types"][self._keep_synthetic_node(synthetic)] = result_type  # type: ignore[attr-defined]
             for i, argument in enumerate(arguments):
                 runtime_index = runtime_order.index(i)
                 address = self._builder.load(
@@ -340,7 +340,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                     address, self._llvm_type(argument_types[i]).as_pointer()
                 )
                 self._local_semantic_types[str(argument.value)] = argument_types[i]
-                self._analysis["node_types"][id(argument)] = argument_types[i]
+                self._analysis["node_types"][self._keep_synthetic_node(argument)] = argument_types[i]  # type: ignore[attr-defined]
             if node.metadata.get("local_function"):
                 symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
                 signature = node.metadata.get("specialized_signature", getattr(symbol, "type", None))

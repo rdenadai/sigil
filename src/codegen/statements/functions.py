@@ -118,7 +118,10 @@ class FunctionsCodegenMixin:
         target = self._loop_targets[-1][1 if kind == "break" else 0]
         cleanup_snapshot = self._loop_targets[-1][2]
         active_handler = getattr(self, "_active_try_handler", None)
-        if active_handler is None or active_handler.get("terminal_exits") is None:
+        # Only a finally between the exit and its target loop runs; a loop inside the try leaves it untouched.
+        while active_handler is not None and active_handler.get("terminal_exits") is None:
+            active_handler = active_handler.get("enclosing")
+        if active_handler is None or target_index >= active_handler.get("loop_depth", 0):
             self._release_superseded_finally_values(loop_depth=target_index)  # type: ignore[attr-defined]
             # The enclosing block drops the tracking: the paths that go on still own these values.
             self._release_tracked_since(cleanup_snapshot)
@@ -132,17 +135,28 @@ class FunctionsCodegenMixin:
             if enclosing.get("terminal_exits") is not None and target_index < enclosing.get("loop_depth", 0):
                 eligible.append(enclosing)
             enclosing = enclosing.get("enclosing")
+        # The finally that releases superseded values is emitted later, after inner pending values were popped.
+        release = (target_index, list(getattr(self, "_pending_finally_values", [])))
         for index, owner in enumerate(reversed(eligible)):
             outer_terminal = self._builder.function.append_basic_block(f"try_{kind}_outer_finally")
             owner["terminal_exits"].append(
-                (outer_terminal, target, resources if index == 0 else [], target_index if index == 0 else None)
+                (outer_terminal, target, resources if index == 0 else [], release if index == 0 else None)
             )
             target = outer_terminal
         if eligible:
             active_handler["terminal_exits"].append((terminal_block, target, [], None))
         else:
-            active_handler["terminal_exits"].append((terminal_block, target, resources, target_index))
+            active_handler["terminal_exits"].append((terminal_block, target, resources, release))
         self._builder.branch(terminal_block)
+
+    def _release_exit_pending_values(self, loop_depth: int, pending: list) -> None:
+        """Release the pending finally values a loop exit superseded, as they stood at the exit."""
+        current = getattr(self, "_pending_finally_values", [])
+        self._pending_finally_values = pending
+        try:
+            self._release_superseded_finally_values(loop_depth=loop_depth)  # type: ignore[attr-defined]
+        finally:
+            self._pending_finally_values = current
 
     def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
         """Emit statements until a terminator is produced."""
@@ -271,10 +285,7 @@ class FunctionsCodegenMixin:
                 ASTType.COALESCE_EXPRESSION,
                 ASTType.SAFE_MEMBER_EXPRESSION,
             }:
-                value = self._emit_expression(
-                    statement,
-                    self._current_return_type if is_main and statement.type == ASTType.TRY_EXPRESSION else None,
-                )
+                value = self._emit_expression(statement)
                 semantic_type = self._analysis["node_types"].get(id(statement))
                 if statement.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, semantic_type)
@@ -536,7 +547,7 @@ class FunctionsCodegenMixin:
         dispatch_tail = self._builder.block
         if finally_clause is not None:
             self._restore_managed_tracking(protected_tracking)  # type: ignore[attr-defined]
-            for terminal_block, target_block, resources, loop_depth in handler_state["terminal_exits"]:
+            for terminal_block, target_block, resources, release in handler_state["terminal_exits"]:
                 self._builder.position_at_end(terminal_block)
                 terminal_tracking = self._save_managed_tracking()
                 resource_slots = {id(slot) for slot, _, _ in resources}
@@ -558,8 +569,8 @@ class FunctionsCodegenMixin:
                         finally_clause.children, function_name, is_main
                     )
                     if not terminal_finally_terminated and not self._builder.block.is_terminated:
-                        if loop_depth is not None:
-                            self._release_superseded_finally_values(loop_depth=loop_depth)  # type: ignore[attr-defined]
+                        if release is not None:
+                            self._release_exit_pending_values(*release)
                         self._release_tracked_since(terminal_snapshot)
                         self._discard_tracked_since(terminal_snapshot)
                         self._builder.branch(target_block)
