@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from src.cli import main as sigil
-from src.linter import LintDiagnostic, lint_source
+from src.linter import LintDiagnostic, lint_source, scopes
 from src.linter.config import LintConfig
 from src.linter.fix import fix_imports
 
@@ -73,3 +73,20 @@ def test_fix_leaves_a_file_that_does_not_compile(tmp_path: Path) -> None:
 
     assert sigil(["lint", "--fix", str(path)]) == 1
     assert path.read_text() == source
+
+
+def test_fix_is_not_written_when_the_result_does_not_compile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A walk that misses the use of `double` stands for any false unused-import finding.
+    reference = scopes.NameRules.reference
+    monkeypatch.setattr(scopes.NameRules, "reference", lambda self, name: name != "double" and reference(self, name))
+    (tmp_path / "util.sl").write_text(UTIL)
+    path = tmp_path / "main.sl"
+    source = "from util import double, triple\n\nfn main() -> None:\n    print(triple(1) + double(2))\n"
+    path.write_text(source)
+
+    assert sigil(["lint", "--fix", str(path)]) == 0
+
+    assert path.read_text() == source
+    assert "unused import `double`" in capsys.readouterr().out

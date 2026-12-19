@@ -129,6 +129,12 @@ class _Linter:
         problems = lint_source(source, display, source_path, config)
         if self.fix:
             fixed_source, fixed = fix_imports(source, [p for p in problems if isinstance(p, LintDiagnostic)])
+            # A fix that a false finding drove must not break the program: the result has to compile.
+            if fixed and any(
+                not isinstance(problem, LintDiagnostic)
+                for problem in lint_source(fixed_source, display, source_path, config)
+            ):
+                fixed = []
             if fixed:
                 try:
                     replace_source(path, fixed_source)
