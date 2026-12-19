@@ -7,6 +7,7 @@ from typing import overload
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
+    NONE,
     AssociatedType,
     ArrayType,
     ClassType,
@@ -231,11 +232,14 @@ class GenericAnalyzerMixin:
             for parameter, argument in zip(parameters, argument_nodes, strict=True):
                 if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
                     self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
-            # An argument such as `[]` takes the parameter's own type, so it decides nothing.
+            # An argument such as `[]` takes the parameter's own type, so it decides nothing. None also fits
+            # any Option, so the expected type decides.
             open_names = [
                 name
                 for name in type_parameters
-                if isinstance(inferred.get(name), TypeParameterType | None) or self._contains_unknown(inferred[name])  # type: ignore[attr-defined]
+                if isinstance(inferred.get(name), TypeParameterType | None)
+                or inferred[name] == NONE
+                or self._contains_unknown(inferred[name])  # type: ignore[attr-defined]
             ]
             if open_names and self._expected_expression_type is not None:
                 # The arguments decide first: the result may still convert to the expected type.

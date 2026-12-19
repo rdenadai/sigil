@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -92,3 +92,31 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "2\n3\n4\n12\n4\nx\n"
+
+
+def test_none_argument_takes_the_expected_option_type(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn same[T](value: T) -> T:
+    return value
+
+fn missing() -> Option[int32]:
+    return same(None)
+
+fn inc(value: int32) -> int32:
+    return value + 1
+
+fn double(value: int32) -> int32:
+    return value * 2
+
+fn main() -> None:
+    let name: Option[string] = same(None)
+    print(name ?? 'none')
+    print(missing() ?? 7)
+    let steps: list[Option[Callable[int32, int32]]] = [None, inc]
+    for step in steps:
+        let run = step ?? double
+        print(run(10))
+""",
+        "none\n7\n20\n11\n",
+    )

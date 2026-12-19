@@ -162,6 +162,8 @@ fn run() -> None:
     `d{name}`
     lambda x: int32 -> string => name
     any(name, `e{1}`)
+    let either: Union[int32, string] = name
+    either is string
     print(name)
 
 fn main() -> None:

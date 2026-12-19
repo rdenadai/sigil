@@ -193,9 +193,15 @@ class UnionMemberMixin(AnalyzerBase):
     def _reject_protocol_union(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
         """Reject a union with a row (E0312), protocol or other member that has no union payload, once per type."""
         found = self._contained_union(semantic_type, "protocol", _protocol_member)
-        if found is None or not self._first_report("protocol", found[0]):
+        if found is None:
             return
         union, member = found
+        # `[None, f]` passes through a union with None on its way to a declared `list[Option[...]]`.
+        # Left undeclared, the None member is the error that gets reported.
+        if isinstance(member, _NO_UNION_PAYLOAD) and NONE in union.members:
+            return
+        if not self._first_report("protocol", union):
+            return
         if isinstance(member, _NO_UNION_PAYLOAD):
             self._report_unsupported_member(union, member, node)
             return
