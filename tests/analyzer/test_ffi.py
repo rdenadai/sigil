@@ -167,13 +167,21 @@ def test_variadic_arguments_are_limited(argument: str, text: str) -> None:
         "extern 'C' fn malloc(size: int32) -> ptr[byte]\n",
         "extern 'C' fn free(pointer: ptr[byte]) -> int32\n",
         "extern 'C' fn strcmp(left: string, right: string) -> int64\n",
-        "extern 'C' fn free(pointer: ptr[byte]) -> None:\n    return\n",
         "extern 'C' fn putchar(c: int64) -> int64\n",
         "extern 'C' fn atoi(text: cstring) -> int64\n",
     ],
 )
 def test_runtime_c_functions_must_keep_their_signature(source: str) -> None:
     assert_error(source, "E0335", "conflicts with the declaration the compiler uses")
+
+
+@pytest.mark.parametrize("name", ["printf", "putchar", "strlen", "memcpy", "fputs", "free", "atoi", "stdout"])
+def test_export_cannot_replace_a_c_function_the_program_uses(name: str) -> None:
+    assert_error(f"extern 'C' fn {name}(x: int32) -> int32:\n    return x\n", "E0335", "would replace the C library")
+
+
+def test_export_may_use_other_c_library_names() -> None:
+    analyze("extern 'C' fn getenv(x: int32) -> int32:\n    return x\n")
 
 
 def test_runtime_c_functions_with_the_same_signature_are_accepted() -> None:
@@ -260,6 +268,8 @@ def test_module_exports_an_extern(tmp_path) -> None:
             "extern 'C' fn add(a: int32) -> int32:\n    return a\n",
             "extern 'C' fn add(a: int32) -> int32:\n    return a\n",
         ),
+        ("extern 'C' fn add(a: int32) -> int32:\n    return a\n", "extern 'C' fn add(a: int32) -> int32\n"),
+        ("extern 'C' fn add(a: int32) -> int32\n", "extern 'C' fn add(a: int32) -> int32:\n    return a\n"),
     ],
 )
 def test_modules_must_agree_on_a_c_symbol(tmp_path, library: str, entry: str) -> None:

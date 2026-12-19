@@ -159,6 +159,10 @@ cc -Ibuild main.c build/libmathlib.a -lm -o main
 first call into the library sets the module's globals, such as `offset`. A
 library cannot define `main`.
 
+An export cannot use the name of a C library function that Sigil itself
+calls, such as `printf`, `putchar` or `strlen`, because it would replace that
+function for the whole program.
+
 An export cannot perform effects. Call exports from one C thread at a time.
 An error inside Sigil code, such as a failed `assert`, ends the C program.
 

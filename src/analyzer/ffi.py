@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
+from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS, RESERVED_C_SYMBOLS
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import CFunction, ClassSymbol, FunctionSymbol, RecordSymbol
 from src.analyzer.types import (
@@ -170,12 +170,18 @@ class ForeignFunctionAnalyzerMixin:
             self._raise_error(f"C export '{declaration.name}' must be effect-pure", node, code="E0336")
         if not export and signature.effects - {"Blocking"}:
             self._raise_error(f"extern '{declaration.name}' can only declare the Blocking effect", node, code="E0336")
+        if export and declaration.name in RESERVED_C_SYMBOLS:
+            self._raise_error(
+                f"C export '{declaration.name}' would replace the C library function the program itself uses",
+                node,
+                code="E0335",
+                help="Give the export another name",
+            )
         runtime = COMPILER_C_FUNCTIONS.get(declaration.name)
-        # An export with one of these names would replace the C function the runtime itself calls.
-        if runtime is not None and (
-            export
-            or variadic
-            or (tuple(map(c_type_key, signature.parameters)), c_type_key(signature.returns)) != runtime
+        if (
+            runtime is not None
+            and not export
+            and (variadic or (tuple(map(c_type_key, signature.parameters)), c_type_key(signature.returns)) != runtime)
         ):
             parameters, returns = runtime
             self._raise_error(
@@ -288,7 +294,8 @@ def c_symbol_conflicts(symbols: list[FunctionSymbol]) -> list[tuple[FunctionSymb
     """Find declarations of one C symbol that disagree, across the modules of a program.
 
     Every import of a C function must declare the same signature, and a program
-    exports a symbol at most once. Each conflict names the later declaration.
+    exports a symbol at most once and does not also import it. Each conflict
+    names the later declaration.
     """
     first: dict[str, FunctionSymbol] = {}
     conflicts = []
@@ -302,6 +309,8 @@ def c_symbol_conflicts(symbols: list[FunctionSymbol]) -> list[tuple[FunctionSymb
         assert other is not None
         if function.export and other.export:
             conflicts.append((symbol, f"C symbol '{function.symbol}' is exported by more than one module"))
+        elif function.export or other.export:
+            conflicts.append((symbol, f"C symbol '{function.symbol}' is both exported and imported as an extern"))
         elif (symbol.type, function.variadic) != (previous.type, other.variadic):
             conflicts.append(
                 (symbol, f"C symbol '{function.symbol}' is declared with a different signature in another module")

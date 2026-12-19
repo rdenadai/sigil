@@ -6,11 +6,15 @@ Coverage program: docs/examples/04-expert/28-c-ffi.sl
 from __future__ import annotations
 
 import os
+import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from src.analyzer.c_symbols import RUNTIME_C_SYMBOLS
+from src.main import async_runtime_inputs, runtime_inputs
 from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -259,3 +263,21 @@ def test_staticlib_rejects_main(tmp_path: Path) -> None:
     result = compile_program(program, tmp_path / "build", "--emit=staticlib")
     assert result.returncode == 1
     assert "remove main" in result.stderr
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="symbol names differ on other platforms")
+def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
+    # Rebuild the runtime and list the C library symbols it needs; an export must not replace any of them.
+    sources = [*runtime_inputs(), *async_runtime_inputs()]
+    compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
+    if compiled.returncode != 0:
+        pytest.skip(f"the async runtime needs libuv headers: {compiled.stderr[:200]}")
+    objects = sorted(str(path) for path in tmp_path.glob("*.o"))
+
+    def symbols(*flags: str) -> set[str]:
+        listing = subprocess.run(["nm", *flags, *objects], capture_output=True, text=True, check=True, timeout=60)
+        return {line.split()[-1] for line in listing.stdout.splitlines() if line.strip() and not line.endswith(":")}
+
+    undefined = symbols("-u") - symbols("--defined-only")
+    names = {re.sub(r"^__isoc\d+_", "", name) for name in undefined}
+    assert {name for name in names if not name.startswith("_")} == RUNTIME_C_SYMBOLS
