@@ -1,14 +1,14 @@
 ---
 sep: 035
-status: proposed
+status: implemented
 proposed: 2026-09-22
-approved:
-implemented:
+approved: 2026-12-18
+implemented: 2026-12-18
 superseded-by:
 ---
 # Built-in Formatter
 
-> **Status:** proposed
+> **Status:** implemented
 
 ## Motivation
 
@@ -18,38 +18,80 @@ requiring a configuration ecosystem.
 
 ## Syntax
 
-The formatter adds CLI commands, not language syntax. It is a subcommand of
-the `sigil` command (SEP-039); `sigil fmt` is not implemented yet.
+The formatter adds a subcommand of the `sigil` command, not language syntax.
 
 ```text
-sigil fmt [path]
-sigil fmt --check [path]
-sigil fmt --diff [path]
-sigil fmt --stdin
+sigil fmt [paths...]
+sigil fmt --check [paths...]
+sigil fmt --diff [paths...]
+sigil fmt --stdin [--format=text|json]
 ```
 
-The existing indentation-based syntax remains authoritative. Formatting must
-never rewrite tokens in a way that changes parsing or semantics.
+`--check`, `--diff`, and `--stdin` exclude each other. Without paths, `sigil
+fmt` formats the current directory. `sigilc` gets no formatter flag: its flags
+stay frozen as the editor contract.
 
 ## Semantics
 
-The formatter parses each file and formats a lossless source representation
-while preserving comments and string contents. The current lexer discards
-comments, so comment preservation requires a token/source layer before AST
-formatting can be accepted. It writes the result only after successful
-parsing. It uses:
+The formatter works on lines and tokens. The grammar has no multi-line
+expressions, so the lexer's INDENT and DEDENT tokens carry the whole block
+structure. A comment is the text between a line's last token and the end of
+the line, or a whole comment-only line. There is no lossless syntax tree.
 
-- four spaces per indentation level and no tabs;
-- one blank line between top-level items, with no trailing whitespace;
-- spaces around operators and after commas;
-- stable wrapping at a 100-character soft limit;
-- sorted imports within their existing import groups;
-- preserved trailing commas in multiline collections.
+Each file is lexed and parsed first. A file with lexer or parser errors is
+never modified. The formatter applies these rules:
 
-`--check` exits nonzero when a file differs. `--diff` prints a unified diff.
-`--stdin` writes formatted source to stdout and does not touch the filesystem.
-Files containing parse errors are not modified and return the compiler's normal
-diagnostic format.
+- Four spaces per indentation level.
+- One space around binary operators: comparisons, `->`, `=>`, `:=`, `|>`,
+  `??`, `?` and its ternary `:`, `/`, `//`, `%`, `&`, `|`, `^`, `<<`, `>>`,
+  and every compound assignment. `+`, `-`, `*`, and `**` are binary after an
+  operand and prefix otherwise, so `a - b` but `f(-1)` and `return -x`.
+- `=` is spaced outside brackets. Inside brackets it keeps its style, so
+  `f(name=1)` and `fn f(x: int32 = 1)` both stay as written.
+- One space after `,` and `:`, and no space before them. No space after `(`,
+  `[`, `.`, `?.`, or a prefix operator, and none before `)`, `]`, `.`, `?.`.
+  No space between a name and the `(` or `[` that follows it: `print(x)`.
+- Every other gap keeps the source's choice between one space and none. Runs
+  of spaces become one space. Ranges such as `0..=3` therefore keep their
+  style.
+- A trailing comment sits two spaces after the code. Comment text is kept as
+  written.
+- A comment-only line takes the indentation of the deepest open block, or of
+  the next code line, that starts at or before the comment's column.
+- At most two blank lines before a top-level line and at most one inside a
+  block. Blank lines at the start and end of the file are removed.
+- String literals and string templates are copied byte for byte.
+- Trailing whitespace is removed. Lines end with `\n`, and a non-empty file
+  ends with one newline.
+
+The formatter does not wrap long lines, does not add or remove trailing
+commas, and does not sort imports: import order is module initialization
+order.
+
+The result is lexed again and compared with the input. The token streams must
+be identical, apart from indentation widths and the NEWLINE tokens of blank
+lines, and so must the comments. If a removed space would join two tokens
+into one, such as `- -x` into `--x`, that line keeps its original spacing. If
+the result still differs, the formatter reports an internal error and writes
+nothing. Formatting is idempotent.
+
+`--check` prints `would reformat <path>` for each file that would change and
+exits 1 if any would. `--diff` prints a unified diff and exits 1 if any file
+would change. Neither writes. Without either flag, changed files are written
+in place and the command exits 0. A file that cannot be read or parsed is
+reported on stderr in the compiler's text format, the other files are still
+formatted, and the command exits 1. Misused options exit 2.
+
+Folders are searched with the shared discovery helper (SEP-039): every `*.sl`
+file, skipping hidden folders and symlinks. An explicit path must be a `.sl`
+regular file; symlinks are refused.
+
+`--stdin` reads standard input and writes the formatted source to standard
+output. It does not read or write any file. On a lexer or parser error it
+exits 1 and writes nothing to stdout; with `--format=json` it writes the
+`sigilc.diagnostics/1` envelope for file `<stdin>` to stdout instead, so a
+client tells the two results apart by the exit status. `--format=json` needs
+`--stdin`.
 
 Formatting opt-out regions use the existing comment syntax:
 
@@ -59,6 +101,14 @@ let unusual   =   [1,  2]
 # sigil-fmt: on
 ```
 
+The markers must be comment-only lines. Lines between them keep their text,
+spacing, and blank lines. They are re-indented to the canonical depth, because
+the surrounding block's indentation changes too. A region without `on` runs to
+the end of the file.
+
+`src.formatter.format_source(source, filename)` is the reusable entry point
+for a future LSP `textDocument/formatting` handler.
+
 ## Examples
 
 ```text
@@ -67,39 +117,41 @@ sigil fmt --diff file.sl
 cat file.sl | sigil fmt --stdin
 ```
 
-`sigil` may become the installed public name later; the proposal does not make
-that rename implicitly.
-
 ## Edge cases
 
-- Parse errors must leave files unchanged.
-- `--stdin` must not read or write project files.
-- Formatting an opted-out region must preserve its source bytes, including
-  comments that the formatter cannot parse into the AST.
+- Parse errors leave files unchanged.
+- `--stdin` does not read or write project files.
+- An opted-out region keeps its source text except for its indentation.
+- Windows line endings become `\n`.
+- `assert` and `assert_eq` failure messages quote the source text, so a
+  reformatted condition is quoted with the new spacing.
 
 ## Alternatives considered
 
-- User-configurable formatting rules. Rejected for the initial formatter; one
-  stable style is the goal.
-- Token-only formatting. Rejected because indentation, nesting, and alignment
-  require the parsed structure.
+- User-configurable formatting rules. Rejected; one stable style is the goal.
+- A lossless syntax tree with attached comments. Rejected for v1: without
+  multi-line expressions the tokens already carry the structure, and the
+  token comparison makes the line-based approach safe.
+- Line wrapping at 100 columns and trailing commas in multi-line collections.
+  Dropped: the grammar has no multi-line expressions.
+- Sorting imports. Rejected: import order is module initialization order.
 
 ## Open questions
 
-- Whether comment attachment should be represented in the parser AST or a
-  formatter-specific lossless tree.
-- Whether formatting a directory should follow module discovery rules from
-  SEP 013 or use filesystem recursion.
+None. Comments are recovered from the source text instead of the AST, and
+folders use the shared discovery helper instead of module discovery.
 
 ## Status
 
-The formatter is proposed. The first implementation should add lossless comment
-handling, use the existing parser, and expose a reusable formatting function
-for future LSP `textDocument/formatting` support.
+Implemented in `src/formatter/` with the `sigil fmt` subcommand. Every parsing
+program in `docs/examples/` keeps its tokens and formats idempotently. Two of
+them would change, only in the spacing before a trailing comment that was
+aligned with extra spaces; they are left for a separate change.
 
 ## See also
 
 - [Comments and Layout](001-comments-and-layout.md)
 - [Modules and Imports](013-modules.md)
-- [Language reference](../lang/README.md)
+- [Package Manager and Single-File Scripts](039-package-manager.md)
+- [Formatting guide](../lang/formatting.md)
 - [SEP index](README.md#sep-index)
