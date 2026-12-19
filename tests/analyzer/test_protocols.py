@@ -1294,6 +1294,22 @@ def test_generic_class_bound_is_checked_in_annotation() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("literal", "annotation"), [("[n, Pet { name: 'b' }]", "list"), ("{n, Pet { name: 'b' }}", "set")]
+)
+def test_protocol_union_from_a_literal_suggests_the_element_type(literal: str, annotation: str) -> None:
+    source = (
+        "protocol Named:\n    name: string\n\nrecord Pet:\n    name: string\n\n"
+        f"fn main() -> None:\n    let n: Named = Pet {{ name: 'a' }}\n    let xs = {literal}\n"
+    )
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert [item.help for item in error.value.exceptions] == [
+        f"Annotate the {annotation} as {annotation}[Named], "
+        "or use the record or class types themselves as union members"
+    ]
+
+
 MEMBERSHIP_HEADER = """protocol Named:
     name: string
 

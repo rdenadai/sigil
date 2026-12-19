@@ -16,7 +16,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
 )
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.rows import is_row_type
 
 
@@ -189,6 +189,11 @@ class UnionMemberMixin(AnalyzerBase):
             return
         union, member = found
         row = is_row_type(member)
+        help = "Use the record or class types themselves as union members"
+        # A literal that mixes protocol values and records infers the union; a declared element type avoids it.
+        collection = _LITERAL_COLLECTIONS.get(node.type) if node is not None else None
+        if collection is not None:
+            help = f"Annotate the {collection} as {collection}[{member}], or u{help[1:]}"
         try:
             self._raise_error(
                 f"{union} has {'row type' if row else 'protocol'} member {member}",
@@ -196,7 +201,7 @@ class UnionMemberMixin(AnalyzerBase):
                 TypeMismatchError,
                 code="E0312" if row else "E0300",
                 note=f"A union tags each member by its concrete type, and a {'row' if row else 'protocol'} value hides it",
-                help="Use the record or class types themselves as union members",
+                help=help,
             )
         except SemanticError as error:
             self.diagnostics.append(error)
@@ -233,6 +238,9 @@ class UnionMemberMixin(AnalyzerBase):
         recorded = super()._record_type(node, semantic_type)
         self._reject_related_union(semantic_type, node)
         return recorded
+
+
+_LITERAL_COLLECTIONS: dict[str, str] = {ASTType.LIST_LITERAL: "list", ASTType.SET_LITERAL: "set"}
 
 
 def _protocol_member(union: UnionType) -> tuple[SemanticType] | None:
