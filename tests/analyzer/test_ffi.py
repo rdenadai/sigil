@@ -93,9 +93,12 @@ def test_extern_is_an_ordinary_name_elsewhere() -> None:
     analyze("fn main() -> int32:\n    let extern = 2\n    return extern\n")
 
 
-def test_user_types_named_ptr_and_cstring_win() -> None:
+@pytest.mark.parametrize("name", ["cstring", "ptr"])
+def test_user_types_named_ptr_and_cstring_win(name: str) -> None:
     analyze(
-        "record cstring:\n    value: int32\n\nfn main() -> int32:\n    let c = cstring { value: 1 }\n    return c.value\n"
+        f"record {name}:\n    value: int32\n\n"
+        f"fn read(item: {name}) -> int32:\n    return item.value\n\n"
+        f"fn main() -> int32:\n    return read({name} {{ value: 1 }})\n"
     )
 
 
@@ -146,10 +149,27 @@ def test_managed_values_cannot_cross_the_boundary(source: str, text: str) -> Non
         ("float32(1.5)", "type float32"),
         ("[1]", "type list[int32]"),
         ("format=1", "positional arguments only"),
+        ("...[1, 2]", "positional arguments only"),
+        ("small * small", "type float32"),
     ],
 )
 def test_variadic_arguments_are_limited(argument: str, text: str) -> None:
-    assert_error(LIBC + f"fn main() -> int32:\n    return printf('%d', {argument})\n", "E0334", text)
+    source = f"fn main() -> int32:\n    let small: float32 = 1.5\n    return printf('%d', {argument})\n"
+    assert_error(LIBC + source, "E0334", text)
+
+
+def test_variadic_float64_expression_is_accepted() -> None:
+    analyze(LIBC + "fn main() -> int32:\n    let wide: float64 = 2.0\n    return printf('%f', wide * 2.0)\n")
+
+
+def test_variadic_extern_cannot_be_a_module_member_value(tmp_path) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze_modules(
+            tmp_path,
+            "export extern 'C' fn printf(format: string, ...) -> int32\n",
+            "import clib\n\nfn main() -> int32:\n    let p = clib.printf\n    return 0\n",
+        )
+    assert [item.code for item in error.value.exceptions] == ["E0337"]
 
 
 @pytest.mark.parametrize(
@@ -215,14 +235,17 @@ def test_variadic_extern_cannot_be_a_value() -> None:
         "let maybe: Option[ptr[byte]] = None",
         "let pair = (getenv(env_name()), 1)",
         "let names = {1: secure_getenv(env_name())}",
+        "let result: Result[cstring, string] = Ok(secure_getenv(env_name()))",
+        "let either: Union[int32, cstring] = secure_getenv(env_name())",
     ],
 )
 def test_pointers_cannot_be_stored_in_containers(statement: str) -> None:
     assert_error(LIBC + f"fn main() -> int32:\n    {statement}\n    return 0\n", "E0338", "stores a C pointer")
 
 
-def test_pointers_cannot_be_fields() -> None:
-    assert_error("record Wrapper:\n    raw: ptr[byte]\n", "E0338", "Field 'raw' of 'Wrapper'")
+@pytest.mark.parametrize("kind", ["record", "class"])
+def test_pointers_cannot_be_fields(kind: str) -> None:
+    assert_error(f"{kind} Wrapper:\n    raw: ptr[byte]\n", "E0338", "Field 'raw' of 'Wrapper'")
 
 
 def test_cstring_cannot_be_printed_without_conversion() -> None:

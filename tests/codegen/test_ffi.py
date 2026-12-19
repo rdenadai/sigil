@@ -158,3 +158,39 @@ def test_compiler_c_functions_have_llvm_signatures(name: str) -> None:
 
     module = ir.Module()
     assert compiler_c_function(module, name) is compiler_c_function(module, name)
+
+
+def _generate_program(tmp_path: Path, library: str, entry: str) -> str:
+    from src.module_compiler import analyze_module_graph, compile_module_graph
+    from src.module_graph import load_module_graph
+
+    (tmp_path / "clib.sl").write_text("module clib\n" + library)
+    path = tmp_path / "main.sl"
+    path.write_text(entry)
+    graph = load_module_graph(path, Parser(Lexer("main.sl", entry.splitlines()).tokenize()).parse())
+    return compile_module_graph(graph, analyze_module_graph(graph))
+
+
+def test_variadic_call_through_a_module_member(tmp_path: Path) -> None:
+    ir_text = _generate_program(
+        tmp_path,
+        "export extern 'C' fn printf(format: string, ...) -> int32\n",
+        "import clib\n\nfn main() -> int32:\n    clib.printf('%d %f\\n', 1, 2.5)\n    return 0\n",
+    )
+    assert re.search(r'call i32 \(i8\*, \.\.\.\) @"?printf"?\(i8\* %"?[\w.]+"?, i32 1, double 2\.5', ir_text)
+    assert "sigil_ffi_cstring" in ir_text
+
+
+def test_export_in_a_non_root_module_runs_every_initializer(tmp_path: Path) -> None:
+    ir_text = _generate_program(
+        tmp_path,
+        "let base: int32 = 10\n\nextern 'C' fn shift(value: int32) -> int32:\n    return value + base\n",
+        "import clib\n\nlet unused: int32 = 1\n\nfn main() -> int32:\n    return 0\n",
+    )
+    export = ir_text[re.search(r'define i32 @"?shift"?\(', ir_text).start() :]
+    export = export[: export.index("}")]
+    assert re.search(r'call void @"?sigil\.ffi\.init"?\(\)', export)
+    assert re.search(r'call i32 @"?sigil_module_\w*clib\w*shift"?\(i8\* null', export)
+    init = ir_text[re.search(r'define void @"?sigil\.ffi\.init"?\(\)', ir_text).start() :]
+    init = init[: init.index("}")]
+    assert init.count(".sigil.module.init.") == 2
