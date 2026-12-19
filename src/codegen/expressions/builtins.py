@@ -197,7 +197,7 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
         if not isinstance(iterator_type, IteratorType):
             raise self._error("next codegen requires Iterator")
         element_type = iterator_type.element
-        llvm_element = self._llvm_type(element_type)
+        llvm_element = self._result_payload_llvm_type(element_type)  # type: ignore[attr-defined]
         iterator = self._emit_expression(node.children[0], iterator_type)
         output = self._builder.alloca(llvm_element, name="iterator_output")
         runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
@@ -343,7 +343,7 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
             callback = self._emit_expression(node.children[1], callback_type)
         callback_function = self._builder.extract_value(callback, 0, name="pipeline_callback_function")
         callback_environment = self._builder.extract_value(callback, 1, name="pipeline_callback_environment")
-        input_type = self._llvm_type(iterator_type.element)
+        input_type = self._result_payload_llvm_type(iterator_type.element)  # type: ignore[attr-defined]
         output_type = input_type if filter_values else self._llvm_type(callback_type.returns)
         trampoline_type = ir.FunctionType(
             ir.IntType(8),

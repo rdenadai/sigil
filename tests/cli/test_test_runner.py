@@ -8,6 +8,7 @@ import sys
 import pytest
 
 import src.main as main_module
+import src.test_runner as test_runner_module
 from src.cli.project import display_path
 from src.test_runner import discover
 
@@ -70,6 +71,19 @@ def test_check_reports_errors_inside_tests(tmp_path, monkeypatch, capsys) -> Non
     program.write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
     assert run_main(monkeypatch, str(program), "--check", "--format=json") == 0
     assert "Cannot compare int32 with string" in capsys.readouterr().out
+
+
+def test_internal_codegen_error_is_reported_without_traceback(tmp_path, monkeypatch, capsys) -> None:
+    def crash(*_: object, **__: object) -> str:
+        raise AssertionError("void element")
+
+    monkeypatch.setattr(test_runner_module, "compile_module_graph", crash)
+    program = tmp_path / "a_test.sl"
+    program.write_text("test 'x':\n    assert true\n")
+    assert run_main(monkeypatch, str(program), "--test", "--build-dir", str(tmp_path / "build")) == 1
+    err = capsys.readouterr().err
+    assert "internal compiler error in code generation: AssertionError('void element')" in err
+    assert "Traceback" not in err
 
 
 def test_sources_are_named_from_the_working_directory(tmp_path, monkeypatch) -> None:

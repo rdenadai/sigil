@@ -11,7 +11,7 @@ from src.lexer.scanners import decode_string_value
 
 class CollectionCodegenMixin:
     def _collection_element_llvm_type(self, element: object) -> ir.Type:
-        return ir.IntType(8) if element == BOOL else self._llvm_type(element)
+        return ir.IntType(8) if element == BOOL else self._result_payload_llvm_type(element)  # type: ignore[attr-defined]
 
     def _void_pointer(self, value: ir.Value) -> ir.Value:
         pointer = ir.IntType(8).as_pointer()
