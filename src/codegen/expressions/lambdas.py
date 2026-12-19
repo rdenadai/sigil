@@ -464,8 +464,9 @@ class LambdasCodegenMixin:
             discarded = isinstance(function.function_type.return_type, ir.VoidType)
             if discarded and not isinstance(value.type, ir.VoidType):
                 # A `-> None` body is evaluated for its effects only: release the value it drops.
-                body_type = self._node_semantic_type(body)
-                self._release_expression_temporary(self._own_expression_result(body, value, body_type), body_type)
+                body_type = self._node_semantic_type(body)  # type: ignore[attr-defined]
+                owned = self._own_expression_result(body, value, body_type)  # type: ignore[attr-defined]
+                self._release_expression_temporary(owned, body_type)  # type: ignore[attr-defined]
             value = self._widen_scalar(body, value, signature.returns)
             if body.type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
                 source_type = self._analysis["node_types"].get(id(body))
