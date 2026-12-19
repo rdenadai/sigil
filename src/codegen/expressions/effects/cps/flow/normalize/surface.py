@@ -10,10 +10,19 @@ it, in their order, so the lowering sees a plain template of locals.
 from itertools import count
 
 from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 _NAMES = count()
+# Statements that only drop a value; the lowering handles the other ones, which run a call, itself.
+_DISCARDED = DISCARDED_EXPRESSIONS - {
+    ASTType.AWAIT_EXPRESSION,
+    ASTType.CLASS_MEMBER_ACCESS,
+    ASTType.HANDLE_EXPRESSION,
+    ASTType.SAFE_MEMBER_EXPRESSION,
+    ASTType.TRY_EXPRESSION,
+}
 _LITERALS = {
     ASTType.INTEGER_LITERAL,
     ASTType.FLOAT_LITERAL,
@@ -164,6 +173,10 @@ class SurfaceCPSCodegenMixin:
 
     def _cps_surface_statement(self, statement):
         """Bind what a statement evaluates first when the lowering needs it in a local."""
+        if statement.type in _DISCARDED:
+            prefix = []
+            self._cps_surface_bind(statement, prefix)
+            return prefix
         branches = self._cps_surface_ternary_statement(statement)
         if branches is not None:
             return branches

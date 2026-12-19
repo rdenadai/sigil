@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -139,3 +139,65 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_expression_statements_drop_their_value(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Pair:
+    first: int32
+
+fn run() -> None:
+    let name = `a{1}`
+    3
+    None
+    name
+    name == 'b'
+    1 < 2 < 3
+    -len(name)
+    [name, `c{1}`]
+    {'k': name}
+    (name, [name])
+    Pair { first: 1 }
+    `d{name}`
+    lambda x: int32 -> string => name
+    any(name, `e{1}`)
+    print(name)
+
+fn main() -> None:
+    run()
+    run()
+""",
+        "a1\na1\n",
+    )
+
+
+def test_expression_statements_that_perform_drop_their_value(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn get(value: int32) -> int32:
+        ...
+
+fn work() -> int32 & {Ask}:
+    let name = `a{1}`
+    name
+    1 + perform Ask.get(1)
+    `{name}{perform Ask.get(2)}`
+    [perform Ask.get(3)]
+    return 4
+
+fn run() -> None:
+    let result = handle work():
+        effect Ask.get(value):
+            print(value)
+            `b{value}`
+            return resume value
+    print(result)
+
+fn main() -> None:
+    run()
+    run()
+""",
+        "1\n2\n3\n4\n" * 2,
+    )

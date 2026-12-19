@@ -23,11 +23,56 @@ from src.analyzer.types import (
     IteratorType,
     TaskType,
 )
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 from src.codegen.union_typeops import union_inline_index, union_member_inline
+
+# Expressions that a statement evaluates only to drop their value.
+DISCARDED_EXPRESSIONS = {
+    ASTType.ARRAY_LITERAL,
+    ASTType.AWAIT_EXPRESSION,
+    ASTType.BINARY_EXPRESSION,
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.BYTE_LITERAL,
+    ASTType.CAST_EXPRESSION,
+    ASTType.CHAINED_COMPARISON_EXPRESSION,
+    ASTType.CHAR_LITERAL,
+    ASTType.CLASS_MEMBER_ACCESS,
+    ASTType.COALESCE_EXPRESSION,
+    ASTType.COMPLEX_LITERAL,
+    ASTType.CUSTOM_NUMERIC_LITERAL,
+    ASTType.FLOAT_LITERAL,
+    ASTType.HANDLE_EXPRESSION,
+    ASTType.IDENTIFIER,
+    ASTType.INDEX_EXPRESSION,
+    ASTType.INTEGER_LITERAL,
+    ASTType.JUNCTION_LITERAL,
+    ASTType.LAMBDA_EXPRESSION,
+    ASTType.LIST_LITERAL,
+    ASTType.LOGICAL_EXPRESSION,
+    ASTType.MAP_LITERAL,
+    ASTType.NONE_LITERAL,
+    ASTType.RANGE_EXPRESSION,
+    ASTType.RECORD_LITERAL,
+    ASTType.SAFE_MEMBER_EXPRESSION,
+    ASTType.SET_LITERAL,
+    ASTType.STRING_LITERAL,
+    ASTType.STRING_TEMPLATE,
+    ASTType.TERNARY_EXPRESSION,
+    ASTType.TRY_EXPRESSION,
+    ASTType.TUPLE_LITERAL,
+    ASTType.UNARY_EXPRESSION,
+}
 
 
 class OwnershipCodegenMixin:
+    def _emit_discarded_expression(self, statement):
+        value = self._emit_expression(statement)
+        semantic_type = self._analysis["node_types"].get(id(statement))
+        if statement.metadata.get("owned_typeops_result"):
+            self._release_expression_temporary(value, semantic_type)
+        elif not self._junction_expression_is_borrowed(statement):
+            self._release_managed(value, semantic_type)
+
     def _acquire_value(self, value, semantic_type, builder=None, *, track: bool = False):
         """Acquire an owner without snapshotting already-frozen handles."""
         builder = builder or self._builder
