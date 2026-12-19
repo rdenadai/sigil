@@ -196,3 +196,10 @@ def test_one_name_cannot_be_local_and_in_a_package(tmp_path: Path, capsys: pytes
     assert diagnostic["code"] == "E0339"
     assert diagnostic["message"] == "module 'greet.words' names both a local module and a module of package 'greet'"
     assert diagnostic["file"] == "<wrap>/api.sl"
+
+
+def test_unparsable_git_url_is_a_diagnostic(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    entry = project(tmp_path, 'greet = { git = "ssh://[-o]/r" }\n', USE_GREET)
+    [diagnostic] = check(entry, capsys)
+    assert diagnostic["code"] == "E0343"
+    assert diagnostic["message"] == "dependency 'greet': invalid git URL 'ssh://[-o]/r'"

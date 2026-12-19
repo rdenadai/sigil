@@ -16,7 +16,7 @@ MANIFEST_FILE = "sigil.toml"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SECTION = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
 _KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
-_SCP_URL = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^-].*")
+_SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*")
 _URL_SCHEMES = {"https", "http", "ssh", "git", "file"}
 _DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version"}
 SCRIPT_START = "# /// sigil"
@@ -118,11 +118,18 @@ def git_url_problem(url: str) -> str | None:
     if url.startswith("-") or any(char.isspace() or ord(char) < 32 for char in url) or "::" in url:
         return f"invalid git URL '{url}'"
     if "://" in url:
-        parts = urlsplit(url)
+        try:
+            parts = urlsplit(url)
+            host, user = parts.hostname or "", parts.username or ""
+        except ValueError:
+            return f"invalid git URL '{url}'"
         if parts.scheme not in _URL_SCHEMES:
             return f"unsupported git URL scheme '{parts.scheme}'"
         if parts.password is not None or (parts.scheme.startswith("http") and parts.username is not None):
             return "a git URL must not hold credentials"
+        # ssh reads a host or user that starts with `-` as an option.
+        if host.startswith("-") or user.startswith("-"):
+            return f"invalid git URL '{url}'"
         return None
     if Path(url).is_absolute() or _SCP_URL.fullmatch(url):
         return None
