@@ -75,3 +75,35 @@ fn main() -> None:
 """,
         "yM\n[x:N]\n",
     )
+
+
+def test_method_returns_effectful_method_call_plus_a_value(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Log:
+    fn note(msg: string) -> None:
+        ...
+
+class Base:
+    fn one(self) -> int32 & {Log}:
+        perform Log.note('one')
+        return 1
+    fn bump(self) -> int32 & {Log}:
+        perform Log.note('bump')
+        return self.one() + 100
+
+class Sub(Base):
+    override fn bump(self) -> int32 & {Log}:
+        perform Log.note('sub')
+        return 10 + super.bump()
+
+fn main() -> None:
+    let s = Sub()
+    let r: int32 = handle s.bump():
+        effect Log.note(msg):
+            print(msg)
+            return resume None
+    print(r)
+""",
+        "sub\nbump\none\n111\n",
+    )
