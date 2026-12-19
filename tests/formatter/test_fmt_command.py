@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import stat
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,30 @@ def test_formats_files_in_place_and_leaves_clean_files_alone(tmp_path: Path) -> 
     assert sigil(["fmt", str(messy), str(clean)]) == 0
     assert messy.read_text() == CLEAN
     assert clean.read_text() == CLEAN
+
+
+def test_a_failed_write_keeps_the_original_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    messy = tmp_path / "messy.sl"
+    messy.write_text(MESSY)
+
+    def fail(source: object, target: object) -> None:
+        raise OSError(27, "File too large")
+
+    monkeypatch.setattr("os.replace", fail)
+    with pytest.raises(OSError):
+        sigil(["fmt", str(messy)])
+    assert messy.read_text() == MESSY
+    assert [path.name for path in tmp_path.iterdir()] == ["messy.sl"]
+
+
+def test_formatting_keeps_the_file_mode(tmp_path: Path) -> None:
+    messy = tmp_path / "messy.sl"
+    messy.write_text(MESSY)
+    messy.chmod(0o640)
+
+    assert sigil(["fmt", str(messy)]) == 0
+    assert messy.read_text() == CLEAN
+    assert stat.S_IMODE(messy.stat().st_mode) == 0o640
 
 
 def test_check_exits_1_and_names_the_file_without_writing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

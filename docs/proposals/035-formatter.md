@@ -78,7 +78,9 @@ nothing. Formatting is idempotent.
 `--check` prints `would reformat <path>` for each file that would change and
 exits 1 if any would. `--diff` prints a unified diff and exits 1 if any file
 would change. Neither writes. Without either flag, changed files are written
-in place and the command exits 0. A file that cannot be read or parsed is
+in place and the command exits 0. A changed file is written to a temporary
+file in the same folder, synced, given the original file mode, and renamed
+over the original, so a failed write leaves the original intact. A file that cannot be read or parsed is
 reported on stderr in the compiler's text format, the other files are still
 formatted, and the command exits 1. Misused options exit 2.
 

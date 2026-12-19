@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import difflib
+import os
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 from src import diagnostics
@@ -100,8 +103,23 @@ def _format_file(path: Path, *, check: bool, diff: bool) -> int:
     if diff:
         sys.stdout.write(_unified_diff(path, source, formatted))
         return 1
-    path.write_bytes(formatted.encode("utf-8"))
+    _replace(path, formatted)
     return 0
+
+
+def _replace(path: Path, text: str) -> None:
+    """Write `text` to a new file next to `path` and rename it over `path`, so a failed write keeps the original."""
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(text.encode("utf-8"))
+            file.flush()
+            os.fsync(file.fileno())
+        os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode))
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def _unified_diff(path: Path, before: str, after: str) -> str:
