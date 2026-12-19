@@ -133,7 +133,11 @@ def test_integer_union_injection_converts_to_complex() -> None:
 
 @pytest.mark.parametrize(
     ("kind", "argument_type", "ctype", "value", "payload"),
-    [("int8", "i8", ctypes.c_int8, -7, -7), ("byte", "i8", ctypes.c_uint8, 255, 255), ("char", "i32", ctypes.c_uint32, 128578, 128578)],
+    [
+        ("int8", "i8", ctypes.c_int8, -7, -7),
+        ("byte", "i8", ctypes.c_uint8, 255, 255),
+        ("char", "i32", ctypes.c_uint32, 128578, 128578),
+    ],
 )
 def test_small_primitive_union_preserves_payload(kind, argument_type, ctype, value, payload) -> None:
     source = f"fn encode(value: {kind}) -> (union[bool, {kind}]):\n    return value\n"

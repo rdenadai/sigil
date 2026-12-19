@@ -155,6 +155,11 @@ records are hashable. Floating-point fields follow IEEE comparison, as record
 The same rule applies to every protocol value that holds a record. A protocol
 value that holds a class compares by identity, like class `==`.
 
+Membership follows the same rule in every form. `value in items` and
+`items.contains(value)` accept a row or protocol value of the element type,
+or a record (or, for protocols, a class) that converts to it. The needle is
+converted as an assignment would convert it, so it must conform.
+
 This changes protocol values that hold records. Before, `==` on them failed to
 compile, and sets, map keys and `in` compared the boxes by identity. Now they
 compare record content, so a set of protocol values keeps one copy of equal

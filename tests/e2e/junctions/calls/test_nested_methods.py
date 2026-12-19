@@ -349,10 +349,7 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == (
-        "any(all(111, 112), all(211, 212), all(121, 122), all(221, 222), "
-        "113, 213, 123, 223)\n"
-    )
+    assert result.stdout == ("any(all(111, 112), all(211, 212), all(121, 122), all(221, 222), 113, 213, 123, 223)\n")
 
 
 @E2E_SKIP

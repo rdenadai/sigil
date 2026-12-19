@@ -263,9 +263,7 @@ fn main() -> None:
     build_dir = tmp_path / "build"
     compiled = compile_program(source, build_dir)
     assert compiled.returncode == 0, compiled.stderr
-    executed = subprocess.run(
-        [build_dir / "cycle"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=30
-    )
+    executed = subprocess.run([build_dir / "cycle"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=30)
     assert executed.returncode != 0
     assert "Cyclic class snapshot" in executed.stderr
 

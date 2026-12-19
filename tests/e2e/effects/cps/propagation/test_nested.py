@@ -734,8 +734,18 @@ fn main() -> None:
     ("clause", "outer", "result", "cleanups"),
     [
         ("effect Choice.first() => resume 1", "effect Choice.second() => resume 2", 3, 3),
-        ("effect Choice.first():\n            let left: int32 = resume 1\n            let right: int32 = resume 2\n            return left + right", "effect Choice.second() => resume 2", 7, 5),
-        ("effect Choice.first():\n            let left: int32 = resume 1\n            let right: int32 = resume 2\n            return left + right", "effect Choice.second():\n            let left: int32 = resume 2\n            let right: int32 = resume 3\n            return left + right", 32, 10),
+        (
+            "effect Choice.first():\n            let left: int32 = resume 1\n            let right: int32 = resume 2\n            return left + right",
+            "effect Choice.second() => resume 2",
+            7,
+            5,
+        ),
+        (
+            "effect Choice.first():\n            let left: int32 = resume 1\n            let right: int32 = resume 2\n            return left + right",
+            "effect Choice.second():\n            let left: int32 = resume 2\n            let right: int32 = resume 3\n            return left + right",
+            32,
+            10,
+        ),
     ],
 )
 def test_partial_handler_propagates_multistage_finally_to_outer(

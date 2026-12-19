@@ -739,9 +739,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("argument", "expected"), [("(3, complex(1.0, 2.0))", "1+2i\n3\n"), ("None", "0+0i\n0\n")]
-)
+@pytest.mark.parametrize(("argument", "expected"), [("(3, complex(1.0, 2.0))", "1+2i\n3\n"), ("None", "0+0i\n0\n")])
 def test_optional_complex_tuple_operation(tmp_path: Path, argument: str, expected: str) -> None:
     run_with_asan(
         tmp_path,

@@ -311,7 +311,9 @@ def test_variadic_complex_acquisition_keeps_existing_snapshot_policy() -> None:
     generator = CodeGenerator(SemanticAnalyzer(ast).analyze())
     generator.generate()
     kind = TupleType((COMPLEX,), variadic=True)
-    function = ir.Function(generator.module, ir.FunctionType(ir.VoidType(), (generator._llvm_type(kind),)), name="acquire_complex_tail")
+    function = ir.Function(
+        generator.module, ir.FunctionType(ir.VoidType(), (generator._llvm_type(kind),)), name="acquire_complex_tail"
+    )
     builder = ir.IRBuilder(function.append_basic_block("entry"))
     generator._builder = builder
     generator._acquire_value(function.args[0], kind, builder)
@@ -337,7 +339,9 @@ def test_aggregate_ownership_policy_is_independent_of_builder_identity() -> None
     generator._acquire_value(function.args[0], semantic_type)
     builder.ret_void()
 
-    snapshot_function = ir.Function(generator.module, ir.FunctionType(ir.VoidType(), (llvm_type,)), name="snapshot_policy")
+    snapshot_function = ir.Function(
+        generator.module, ir.FunctionType(ir.VoidType(), (llvm_type,)), name="snapshot_policy"
+    )
     snapshot_builder = ir.IRBuilder(snapshot_function.append_basic_block("entry"))
     generator._builder = snapshot_builder
     generator._snapshot_typeops_value(snapshot_function.args[0], semantic_type, snapshot_builder)

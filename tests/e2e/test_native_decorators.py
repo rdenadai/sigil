@@ -248,8 +248,7 @@ export Widget
     )
     result = run_program(
         tmp_path,
-        "from decorated import Widget\n"
-        "fn main() -> None:\n    let widget = Widget()\n    print(widget.value)\n",
+        "from decorated import Widget\nfn main() -> None:\n    let widget = Widget()\n    print(widget.value)\n",
         capture_native_output=True,
     )
 

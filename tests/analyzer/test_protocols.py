@@ -1292,3 +1292,53 @@ def test_generic_class_bound_is_checked_in_annotation() -> None:
         """,
         "Protocol 'Sized' requires field 'length'",
     )
+
+
+MEMBERSHIP_HEADER = """protocol Named:
+    name: string
+
+record Pet:
+    name: string
+
+record Rock:
+    weight: int32
+
+class User:
+    name: string = 'u'
+
+fn main() -> None:
+    let n: Named = Pet { name: 'a' }
+    let r: { name: string, ... } = Pet { name: 'a' }
+    let ns: list[Named] = [n]
+    let rs: list[{ name: string, ... }] = [r]
+    let ss: set[Named] = {n}
+"""
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "print(ns.contains(n))",
+        "print(rs.contains(r))",
+        "print(ss.contains(Pet { name: 'a' }))",
+        "print(Pet { name: 'a' } in ss)",
+        "print(Pet { name: 'a' } not in ns)",
+        "print(Pet { name: 'a' } in rs)",
+        "print(User() in ns)",
+    ],
+)
+def test_protocol_and_row_membership_forms_agree(line: str) -> None:
+    # Coverage: docs/examples/03-advanced/16-protocols.sl
+    assert analyze(MEMBERSHIP_HEADER + "    " + line + "\n")["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ("print(Rock { weight: 1 } in ss)", "Protocol 'Named' requires field 'name'"),
+        ("print(User() in rs)", "it is a class"),
+        ("print(1 in ns)", "Cannot check membership of int32 in list[Named]"),
+    ],
+)
+def test_protocol_membership_needle_must_conform(line: str, message: str) -> None:
+    rejects(MEMBERSHIP_HEADER + "    " + line + "\n", message)

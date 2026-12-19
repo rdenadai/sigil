@@ -51,8 +51,7 @@ def test_native_compiler_compares_tuple_members_structurally(tmp_path: Path) -> 
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == (
-        "all(true, false, false, false)\nall(false, true, true, true)\n"
-        "any(all(true, false, false, true))\n"
+        "all(true, false, false, false)\nall(false, true, true, true)\nany(all(true, false, false, true))\n"
     )
 
 

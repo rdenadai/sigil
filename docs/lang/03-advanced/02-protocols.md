@@ -52,6 +52,9 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
 - `==` on two protocol values compares records by content and classes by
   identity. A record and a class are never equal. Sets, map keys and `in` use
   the same rule, so equal records count once.
+- Membership works the same way in every form. `x in items` and
+  `items.contains(x)` accept a protocol value, or a record or class that
+  satisfies the element protocol, for lists, sets, arrays and map keys.
 - A protocol cannot be a `Union` member: `Union[Display, int32]` is rejected.
   Use the record or class types themselves as members.
 

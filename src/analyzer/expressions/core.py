@@ -11,6 +11,7 @@ from src.analyzer.expressions.comparisons import (
     MEMBERSHIP_OPERATORS,
     comparison_union,
     membership_targets,
+    protocol_membership_element,
     supports_identity,
 )
 from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin
@@ -371,9 +372,13 @@ class ExpressionAnalyzerMixin(
         if operator in MEMBERSHIP_OPERATORS:
             self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if not membership_targets(left, right):
-                self._raise_error(
-                    f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
-                )
+                needle = protocol_membership_element(left, right)
+                if needle is None:
+                    self._raise_error(
+                        f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
+                    )
+                # The needle becomes a protocol value, so it must conform like any other conversion.
+                self._is_assignable(needle, left, node)
             return BOOL
         if operator in IDENTITY_OPERATORS:
             if not supports_identity(left, right):

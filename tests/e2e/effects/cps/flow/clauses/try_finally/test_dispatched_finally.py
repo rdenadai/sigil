@@ -38,7 +38,9 @@ OUTER
         effect Choice.pick() => resume 1
     print(result)
 """
-TWICE = "let left: int32 = resume value\n            let right: int32 = resume value + 1\n            return left + right"
+TWICE = (
+    "let left: int32 = resume value\n            let right: int32 = resume value + 1\n            return left + right"
+)
 
 
 def _program(protected: str, count: int, outer: str = "return resume value") -> str:

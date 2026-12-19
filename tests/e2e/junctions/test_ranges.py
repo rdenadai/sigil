@@ -114,7 +114,10 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "1\n2\n3\ntrue\nany(123)\n1\n2\n3\ntrue\nany(123)\n254\n255\ntrue\n255\n255\n254\ntrue\n-128\n-127\n"
+    assert (
+        result.stdout
+        == "1\n2\n3\ntrue\nany(123)\n1\n2\n3\ntrue\nany(123)\n254\n255\ntrue\n255\n255\n254\ntrue\n-128\n-127\n"
+    )
 
 
 @E2E_SKIP
@@ -151,7 +154,10 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "2147483648\n2147483649\n2147483650\ntrue\nany(6442450947)\n-2147483647\n-2147483648\n-2147483649\ntrue\n"
+    assert (
+        result.stdout
+        == "2147483648\n2147483649\n2147483650\ntrue\nany(6442450947)\n-2147483647\n-2147483648\n-2147483649\ntrue\n"
+    )
 
 
 @E2E_SKIP

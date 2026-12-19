@@ -572,7 +572,10 @@ fn main() -> None:
     ("clause", "expected"),
     [
         ("effect Choice.make() => resume Box()", "6\n"),
-        ("effect Choice.make():\n            let first: int32 = resume Box()\n            let second: int32 = resume Box()\n            return first + second", "12\n"),
+        (
+            "effect Choice.make():\n            let first: int32 = resume Box()\n            let second: int32 = resume Box()\n            return first + second",
+            "12\n",
+        ),
     ],
 )
 def test_multistage_class_operation_result_releases_owned_local(tmp_path: Path, clause: str, expected: str) -> None:

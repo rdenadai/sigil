@@ -206,7 +206,9 @@ fn main() -> None:
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
     assert "call void @.sigil.typeops.complex.copy" not in str(module.get_function("sigil__read"))
-    assert not any("tuple[int32, complex, complex].copy" in name for name in direct_call_names(module.get_function("sigil__read")))
+    assert not any(
+        "tuple[int32, complex, complex].copy" in name for name in direct_call_names(module.get_function("sigil__read"))
+    )
 
 
 def test_module_constructor_releases_owned_record_default(parse):
@@ -383,7 +385,10 @@ fn main() -> None:
             "sigil__extract",
             "fn extract(result: Result[Cell, string]) -> Result[int32, string]:\n    let cell = try result\n    return Ok(cell.count)\n",
         ),
-        ("sigil__replace", "fn replace(cell: Cell) -> None:\n    let chosen = cell\n    chosen := cell\n    return None\n"),
+        (
+            "sigil__replace",
+            "fn replace(cell: Cell) -> None:\n    let chosen = cell\n    chosen := cell\n    return None\n",
+        ),
     ],
 )
 def test_record_ownership_paths_do_not_snapshot_collections(parse, name, declaration):
