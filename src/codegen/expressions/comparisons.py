@@ -48,6 +48,9 @@ def _emit_owned_operands(
             SemanticType, codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions)
         )
         value = codegen._emit_expression(child)
+        if isinstance(value.type, ir.VoidType):
+            # A call that returns None yields no value; compare its i8 placeholder instead.
+            value = ir.Constant(ir.IntType(8), 0)
         if (
             codegen._managed_runtime(kind, "release") is not None
             or codegen._managed_value_needs_traversal(kind)

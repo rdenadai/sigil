@@ -238,3 +238,25 @@ def test_match_preserves_borrowed_managed_result() -> None:
     )
 
     binding.parse_assembly(llvm_ir).verify()
+
+
+def test_match_and_assert_accept_a_none_call_subject() -> None:
+    llvm_ir = generate(
+        """
+        fn nothing() -> None:
+            return None
+
+        fn main() -> None:
+            match print(1):
+                None => print(2)
+                _ => print(3)
+            let picked = match nothing():
+                None => 4
+                _ => 5
+            print(picked)
+            assert_eq(print(6), None)
+            assert_ne(nothing(), None)
+        """
+    )
+
+    binding.parse_assembly(llvm_ir).verify()

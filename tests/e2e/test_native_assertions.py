@@ -146,3 +146,21 @@ fn main() -> None:
     )
     assert result.returncode == -6
     assert result.stderr == "assertion failed: assert_eq(a, b)\n  --> program.sl:2:5\n  left:  x\n  right: y\n"
+
+
+def test_none_call_subjects_match_and_compare_equal(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    match print(1):
+        None => print(2)
+        _ => print(3)
+    assert_eq(print(4), None)
+    assert_ne(print(5), None)
+    print(6)
+""",
+    )
+
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == ["1", "2", "4", "5"]
+    assert "assert_ne(print(5), None)" in result.stderr
