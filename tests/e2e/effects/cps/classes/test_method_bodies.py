@@ -48,3 +48,30 @@ fn main() -> None:
 """,
         "2\n3\n[push, push, push]\n",
     )
+
+
+def test_method_templates_with_performs_run(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Name:
+    fn get() -> string:
+        ...
+
+class Bag:
+    items: list[string] = []
+    fn add(self, v: string) -> None & {Name}:
+        let s = `{v}:{perform Name.get()}`
+        self.items.append(s)
+    fn show(self, v: string) -> None & {Name}:
+        print(`{v}{perform Name.get()}`)
+
+fn main() -> None:
+    let b = Bag()
+    handle b.add('x'):
+        effect Name.get() => resume 'N'
+    handle b.show('y'):
+        effect Name.get() => resume 'M'
+    print(b.items)
+""",
+        "yM\n[x:N]\n",
+    )
