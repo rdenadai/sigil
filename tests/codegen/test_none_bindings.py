@@ -54,3 +54,30 @@ def test_none_module_globals_hold_placeholder() -> None:
     )
 
     assert "global i8" in llvm_ir
+
+
+@pytest.mark.parametrize("call", ["assert_eq(1, 1)", "nothing()", "print(1)"])
+def test_inferred_binding_of_none_call_holds_none(call: str) -> None:
+    generate(
+        f"""
+fn nothing() -> None:
+    return None
+
+fn take(value: None) -> int32:
+    return 5
+
+fn main() -> None:
+    let v = {call}
+    print(take(v))
+"""
+    )
+
+
+def test_inferred_none_literal_still_starts_an_option() -> None:
+    generate(
+        """
+fn main() -> None:
+    let v = None
+    v := 4
+"""
+    )

@@ -112,9 +112,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and node.value.var_type == TokenAnnotationTypes.NONE
             and node.value.type_name is None
         ):
+            # Only a None literal starts an Option whose payload a later assignment infers.
             declared = (
                 OptionType(UnknownType("none initializer"))
-                if value_type == self._annotation_type(TokenAnnotationTypes.NONE)
+                if value_type == self._annotation_type(TokenAnnotationTypes.NONE) and value.type == ASTType.NONE_LITERAL
                 else value_type
             )
         if isinstance(declared, PrimitiveType) and declared == "Callable":
