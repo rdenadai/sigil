@@ -30,6 +30,8 @@ class CallableParserMixin:
                 type_arguments.append(self._parse_type())
             self._match({TokenDelimiter.RBRACKET})
         self._match({TokenDelimiter.LPAREN})
+        if identifier_token.value == "assert_matches" and not type_arguments:
+            return self._assert_matches_call(start, identifier_token)
         args = []
         if (token_i := self._current_token()) and token_i.type != TokenDelimiter.RPAREN:
             args.append(self._call_argument())
@@ -54,6 +56,28 @@ class CallableParserMixin:
             text = self._source_text(start)  # type: ignore[attr-defined]
             if text is not None:
                 node.metadata["source_text"] = text
+        return node
+
+    def _assert_matches_call(self, start: int, identifier_token: Any) -> ASTNode:
+        """Parse `assert_matches(value, pattern)`: the second argument is a match pattern, kept out of `children`."""
+        value = self._expression()  # type: ignore[attr-defined]
+        if (token := self._current_token()) and token.type == TokenDelimiter.RPAREN:
+            raise ParserError(
+                "assert_matches expects a value and a pattern", token.type, token.value, token.line, token.column
+            )
+        self._match({TokenDelimiter.COMMA})
+        pattern_start = self.pos  # type: ignore[attr-defined]
+        pattern = self._match_pattern()  # type: ignore[attr-defined]
+        pattern_text = self._source_text(pattern_start)  # type: ignore[attr-defined]
+        if (token := self._current_token()) and token.type == TokenKeyword.IF:
+            raise ParserError("assert_matches takes no match guard", token.type, token.value, token.line, token.column)
+        self._match({TokenDelimiter.RPAREN})
+        node = ASTNode(type=ASTType.CALL_EXPRESSION, value="assert_matches", children=[value], token=identifier_token)
+        node.metadata["assert_pattern"] = pattern
+        if pattern_text is not None:
+            node.metadata["pattern_text"] = pattern_text
+        if (text := self._source_text(start)) is not None:  # type: ignore[attr-defined]
+            node.metadata["source_text"] = text
         return node
 
     def _call_argument(self) -> ASTNode:
