@@ -176,7 +176,8 @@ process working directory and OS permissions, not module import paths.
 `io.read_file` accepts existing regular files; `io.write_file` may create a
 regular file or overwrite an existing one. Directories, FIFOs, devices,
 sockets, and symlinks resolving to non-regular files return `Err` with code
-`invalid_argument`. The runtime must avoid a blocking open on such paths and
+`invalid_argument` (`is_directory` for a directory, per
+[SEP-056](056-files-and-io-buffers.md)). The runtime must avoid a blocking open on such paths and
 validate the opened handle's type after opening, including when a path changes
 between checks. A non-regular path must not strand a file worker or delay
 executor shutdown indefinitely. A pre-open path check followed by `uv_fs_open`
