@@ -107,3 +107,30 @@ fn main() -> None:
 """,
         "sub\nbump\none\n111\n",
     )
+
+
+def test_effectful_function_releases_a_method_result_read_by_a_binding(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Name:
+    fn get() -> string:
+        ...
+
+class Box:
+    pub items: list[string] = []
+    fn me(self) -> Box:
+        return self
+
+fn work(b: Box) -> None & {Name}:
+    let v = perform Name.get()
+    let r = b.me().items
+    r.append(v)
+
+fn main() -> None:
+    let b = Box()
+    handle work(b):
+        effect Name.get() => resume 'N'
+    print(b.items)
+""",
+        "[N]\n",
+    )

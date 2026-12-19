@@ -438,6 +438,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             performed = self._cps_performed_expression(initializer)
             if performed is None:
                 self._emit_declaration(statement)
+                # As in a plain block: release what the value expression owned, such as a receiver call result.
+                self._drain_expression_temporaries()
                 continue
 
             stages.emit_perform(
