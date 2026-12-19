@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -51,3 +51,27 @@ def test_each_iteration_keeps_its_own_captured_value(tmp_path):
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1\n11\n21\n"
+
+
+def test_native_wildcard_bindings_over_managed_elements(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+        fn main() -> None:
+            let names: list[string] = [`a{1}`, `b{2}`]
+            let count: int32 = 0
+            for _ in names:
+                count := count + 1
+            for _, n in names:
+                print(n)
+            for i, _ in names:
+                print(i)
+            print(count)
+            let nested: list[list[string]] = [[`x{1}`]]
+            for _ in nested:
+                print('n')
+            for _ in 'ab':
+                print('s')
+        """,
+        "a1\nb2\n0\n1\n2\nn\ns\ns\n",
+    )

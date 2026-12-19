@@ -17,7 +17,7 @@ class ClauseConditionCPSCodegenMixin:
         multiplied with each conditional in a row.
         """
         value = ASTNode(ASTType.NONE_LITERAL)
-        self._synthetic_node_types[id(value)] = NONE
+        self._synthetic_node_types[self._keep_synthetic_node(value)] = NONE
         return ASTNode(ASTType.RETURN_STATEMENT, children=[value], metadata={"cps_clause_fallthrough": True})
 
     def _cps_clause_branch_flow_supported(self, clause, statements, signature, operation_type, bound):
@@ -270,8 +270,8 @@ class ClauseConditionCPSCodegenMixin:
                     dict(rewritten.metadata),
                 )
                 semantic_type = self._node_semantic_type(statement)
-                self._synthetic_node_types[id(rewritten)] = semantic_type
-                self._analysis["node_types"][id(rewritten)] = semantic_type
+                self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = semantic_type
+                self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = semantic_type
             result.append(rewritten)
         return result
 

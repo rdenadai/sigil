@@ -336,7 +336,7 @@ class CollectionCodegenMixin:
         for index, kind in enumerate(source_type.elements):
             child = ASTNode(type=ASTType.IDENTIFIER, value=f"$converted_tuple_{index}")
             element_type = target_type.elements[0]
-            self._analysis["node_types"][id(child)] = element_type
+            self._analysis["node_types"][self._keep_synthetic_node(child)] = element_type
             element = self._builder.extract_value(value, index)
             converted = self._prepare_destructuring_assignment_value(element, kind, element_type)
             self._default_values[str(child.value)] = converted

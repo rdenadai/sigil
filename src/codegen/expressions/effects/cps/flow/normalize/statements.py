@@ -24,8 +24,8 @@ class StatementCPSCodegenMixin:
                 identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression])
                 for node in (identifier, binding):
-                    self._synthetic_node_types[id(node)] = kind
-                    self._analysis["node_types"][id(node)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
+                    self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
                 children = list(item.children)
                 children[selected] = identifier
                 metadata = dict(item.metadata)
@@ -36,8 +36,8 @@ class StatementCPSCodegenMixin:
                 rewritten = ASTNode(item.type, item.value, children, item.token, metadata)
                 rewritten_type = self._node_semantic_type(item)
                 if rewritten_type is not None:
-                    self._synthetic_node_types[id(rewritten)] = rewritten_type
-                    self._analysis["node_types"][id(rewritten)] = rewritten_type
+                    self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = rewritten_type
+                    self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = rewritten_type
                 protected = ASTNode(
                     statement.type,
                     [*statement.value[:index], binding, rewritten, *statement.value[index + 1 :]],
@@ -94,8 +94,8 @@ class StatementCPSCodegenMixin:
                 metadata={"resolved_symbol": self._analysis["symbols"]["Err"]},
             )
             for node, node_type in ((error, source_type.error), (propagated, kind)):
-                self._synthetic_node_types[id(node)] = node_type
-                self._analysis["node_types"][id(node)] = node_type
+                self._synthetic_node_types[self._keep_synthetic_node(node)] = node_type
+                self._analysis["node_types"][self._keep_synthetic_node(node)] = node_type
             catches.append(
                 ASTNode(
                     ASTType.CATCH_CLAUSE,
@@ -107,8 +107,8 @@ class StatementCPSCodegenMixin:
         staged = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [source], source.token)
         subject = ASTNode(ASTType.IDENTIFIER, name, token=source.token)
         for node in (staged, subject):
-            self._synthetic_node_types[id(node)] = source_type
-            self._analysis["node_types"][id(node)] = source_type
+            self._synthetic_node_types[self._keep_synthetic_node(node)] = source_type
+            self._analysis["node_types"][self._keep_synthetic_node(node)] = source_type
         ok = ASTNode(ASTType.RESULT_PATTERN, "Ok", [ASTNode(ASTType.IDENTIFIER_PATTERN, binding.value.name)])
         arms = [
             (ok, following),
@@ -197,8 +197,8 @@ class StatementCPSCodegenMixin:
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=child.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [child])
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = kind
-                self._analysis["node_types"][id(item)] = kind
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
             if index == selected:
                 normalized = (
                     self._cps_normalize_try_binding(binding, child, f"{position}.{index}")
@@ -220,12 +220,12 @@ class StatementCPSCodegenMixin:
                 replacements.get(id(argument), argument) for argument in metadata["bound_arguments"]
             ]
         returned = ASTNode(expression.type, expression.value, arguments, expression.token, metadata)
-        self._synthetic_node_types[id(returned)] = self._node_semantic_type(expression)
-        self._analysis["node_types"][id(returned)] = self._node_semantic_type(expression)
+        self._synthetic_node_types[self._keep_synthetic_node(returned)] = self._node_semantic_type(expression)
+        self._analysis["node_types"][self._keep_synthetic_node(returned)] = self._node_semantic_type(expression)
         rewritten = ASTNode(statement.type, statement.value, [returned], statement.token, dict(statement.metadata))
         if statement.type != ASTType.RETURN_STATEMENT:
-            self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
-            self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(statement)
+            self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
+            self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
         return [*stages, rewritten]
 
     def _cps_normalize_try_binding(self, statement, expression, position):
@@ -241,19 +241,19 @@ class StatementCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=source.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [source], source.token)
         for item in (identifier, binding):
-            self._synthetic_node_types[id(item)] = source_type
-            self._analysis["node_types"][id(item)] = source_type
+            self._synthetic_node_types[self._keep_synthetic_node(item)] = source_type
+            self._analysis["node_types"][self._keep_synthetic_node(item)] = source_type
         staged = [binding] if self._cps_normalized_prefix(source) else self._cps_normalize_statement(binding, position)
         if staged is None:
             return None
         resumed = ASTNode(
             ASTType.TRY_EXPRESSION, children=[identifier], token=expression.token, metadata={"cps_try": True}
         )
-        self._synthetic_node_types[id(resumed)] = self._node_semantic_type(expression)
-        self._analysis["node_types"][id(resumed)] = self._node_semantic_type(expression)
+        self._synthetic_node_types[self._keep_synthetic_node(resumed)] = self._node_semantic_type(expression)
+        self._analysis["node_types"][self._keep_synthetic_node(resumed)] = self._node_semantic_type(expression)
         rewritten = ASTNode(statement.type, statement.value, [resumed], statement.token, dict(statement.metadata))
-        self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
-        self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(statement)
+        self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
+        self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
         return [*staged, rewritten]
 
     def _cps_normalize_for_iterable(self, statement, rewritten, position, start):
@@ -275,8 +275,8 @@ class StatementCPSCodegenMixin:
                 identifier = ASTNode(ASTType.IDENTIFIER, name, token=bound.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [bound])
                 for item in (identifier, binding):
-                    self._synthetic_node_types[id(item)] = INT32
-                    self._analysis["node_types"][id(item)] = INT32
+                    self._synthetic_node_types[self._keep_synthetic_node(item)] = INT32
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = INT32
                 if self._cps_normalized_prefix(bound):
                     stages.append(binding)
                 else:
@@ -286,15 +286,15 @@ class StatementCPSCodegenMixin:
                     stages.extend(normalized)
                 bounds.append(identifier)
             value = ASTNode(iterable.type, iterable.value, bounds, iterable.token, dict(iterable.metadata))
-            self._synthetic_node_types[id(value)] = semantic_type
-            self._analysis["node_types"][id(value)] = semantic_type
+            self._synthetic_node_types[self._keep_synthetic_node(value)] = semantic_type
+            self._analysis["node_types"][self._keep_synthetic_node(value)] = semantic_type
         elif self._cps_managed_result_type(semantic_type):
             name = f".sigil.effect.iterable.{position}"
             value = ASTNode(ASTType.IDENTIFIER, name, token=iterable.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [iterable])
             for item in (value, binding):
-                self._synthetic_node_types[id(item)] = semantic_type
-                self._analysis["node_types"][id(item)] = semantic_type
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = semantic_type
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = semantic_type
             stages = (
                 [binding]
                 if self._cps_normalized_prefix(iterable)
@@ -321,8 +321,8 @@ class StatementCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=operand.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [operand])
         for item in (identifier, binding):
-            self._synthetic_node_types[id(item)] = kind
-            self._analysis["node_types"][id(item)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
         if self._cps_normalized_prefix(operand):
             return [binding], identifier
         stages = self._cps_normalize_statement(binding, f"{position}.chain.{index}")
@@ -347,16 +347,16 @@ class StatementCPSCodegenMixin:
             condition = ASTNode(
                 ASTType.LOGICAL_EXPRESSION, operators[index - 1].value, [previous, current], tokens[index - 1]
             )
-            self._synthetic_node_types[id(condition)] = BOOL
-            self._analysis["node_types"][id(condition)] = BOOL
+            self._synthetic_node_types[self._keep_synthetic_node(condition)] = BOOL
+            self._analysis["node_types"][self._keep_synthetic_node(condition)] = BOOL
             if index == len(expression.children) - 1:
                 return [*bindings, ASTNode(ASTType.RETURN_STATEMENT, children=[condition])]
             later = compare(index + 1, current)
             if later is None:
                 return None
             missing = ASTNode(ASTType.BOOLEAN_LITERAL, False)
-            self._synthetic_node_types[id(missing)] = BOOL
-            self._analysis["node_types"][id(missing)] = BOOL
+            self._synthetic_node_types[self._keep_synthetic_node(missing)] = BOOL
+            self._analysis["node_types"][self._keep_synthetic_node(missing)] = BOOL
             branch = ASTNode(
                 ASTType.CONDITIONAL_STATEMENT,
                 children=[
@@ -422,8 +422,8 @@ class StatementCPSCodegenMixin:
         else:
             lowered = self._replace_pipe_placeholder(right, left)
         result_type = self._node_semantic_type(expression)
-        self._synthetic_node_types[id(lowered)] = result_type
-        self._analysis["node_types"][id(lowered)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(lowered)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(lowered)] = result_type
         return lowered
 
     def _cps_coerce_argument_binding(self, identifier, expected):
@@ -439,8 +439,8 @@ class StatementCPSCodegenMixin:
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(converted_name, None), [cast])
         reference = ASTNode(ASTType.IDENTIFIER, converted_name, token=identifier.token)
         for item in (cast, binding, reference):
-            self._synthetic_node_types[id(item)] = expected
-            self._analysis["node_types"][id(item)] = expected
+            self._synthetic_node_types[self._keep_synthetic_node(item)] = expected
+            self._analysis["node_types"][self._keep_synthetic_node(item)] = expected
         return binding, reference
 
     def _cps_method_spread_bindings(self, source, indices, kinds, name):
@@ -454,8 +454,8 @@ class StatementCPSCodegenMixin:
             identifier = ASTNode(ASTType.IDENTIFIER, element_name, token=source.token)
             kind = tuple_type.elements[offset]
             for item in (pattern, identifier):
-                self._synthetic_node_types[id(item)] = kind
-                self._analysis["node_types"][id(item)] = kind
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
             patterns.append(pattern)
             binding, identifier = self._cps_coerce_argument_binding(identifier, kinds[index])
             if binding is not None:
@@ -508,8 +508,8 @@ class StatementCPSCodegenMixin:
         if statement.type == ASTType.TRY_EXPRESSION:
             name = f".sigil.effect.try.discard.{position}"
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [statement], statement.token)
-            self._synthetic_node_types[id(binding)] = self._node_semantic_type(statement)
-            self._analysis["node_types"][id(binding)] = self._node_semantic_type(statement)
+            self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._node_semantic_type(statement)
+            self._analysis["node_types"][self._keep_synthetic_node(binding)] = self._node_semantic_type(statement)
             return self._cps_normalize_try_binding(binding, statement, position)
         if statement.type != ASTType.ASSERT_STATEMENT or not statement.children:
             return None
@@ -520,8 +520,8 @@ class StatementCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=condition.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [condition])
         for item in (identifier, binding):
-            self._synthetic_node_types[id(item)] = BOOL
-            self._analysis["node_types"][id(item)] = BOOL
+            self._synthetic_node_types[self._keep_synthetic_node(item)] = BOOL
+            self._analysis["node_types"][self._keep_synthetic_node(item)] = BOOL
         staged = (
             [binding] if self._cps_normalized_prefix(condition) else self._cps_normalize_statement(binding, position)
         )
@@ -553,8 +553,8 @@ class StatementCPSCodegenMixin:
                 identifier = ASTNode(ASTType.IDENTIFIER, name, token=child.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [child], child.token)
                 for item in (identifier, binding):
-                    self._synthetic_node_types[id(item)] = kind
-                    self._analysis["node_types"][id(item)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 if self._cps_normalized_prefix(child):
                     bindings.append(binding)
                     suspended |= not self._handle_computation_is_pure(child)
@@ -569,10 +569,10 @@ class StatementCPSCodegenMixin:
         if not suspended:
             return None
         literal = ASTNode(ASTType.MAP_LITERAL, expression.value, entries, expression.token, dict(expression.metadata))
-        self._synthetic_node_types[id(literal)] = map_type
-        self._analysis["node_types"][id(literal)] = map_type
+        self._synthetic_node_types[self._keep_synthetic_node(literal)] = map_type
+        self._analysis["node_types"][self._keep_synthetic_node(literal)] = map_type
         rewritten = ASTNode(statement.type, statement.value, [literal], statement.token, dict(statement.metadata))
         if statement.type != ASTType.RETURN_STATEMENT:
-            self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
-            self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(statement)
+            self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
+            self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
         return [*bindings, rewritten]

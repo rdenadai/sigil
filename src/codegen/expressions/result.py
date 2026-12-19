@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ResultType
+from src.analyzer.types import NONE, ResultType
 from src.parser.schema import ASTNode
 
 
@@ -86,6 +86,10 @@ class ResultCodegenMixin:
                 self._builder.ret(propagated)
 
         self._builder.position_at_end(merge_block)
+        if semantic_type == NONE:
+            # None has no LLVM value type; its Result payload is the i8 placeholder.
+            setattr(self, "_expression_temporaries", source_temporaries)
+            return ir.Constant(ir.IntType(8), 0)
         if transfer_success:
             source_temporaries = [(value, kind) for value, kind in source_temporaries if value is not result]
         setattr(self, "_expression_temporaries", source_temporaries)

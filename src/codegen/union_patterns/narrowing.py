@@ -105,13 +105,17 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
         if not isinstance(symbol, NarrowedSymbol) or symbol.original is None:
             return None
         declared = self._substitute_type(symbol.original.type, self._type_substitutions)
-        if name not in self._locals or self._local_semantic_types.get(name) != declared:
+        if name in self._locals:
+            if self._local_semantic_types.get(name) != declared:
+                return None
+        elif name not in self._active_captures or self._active_captures[name][1] != declared:
+            # A local function reads a captured name from its environment, which holds the declared value.
             return None
         return declared, self._substitute_type(symbol.type, self._type_substitutions)
 
     def _declared_read(self: Any, node: ASTNode, symbol: NarrowedSymbol, declared: SemanticType) -> ASTNode:
         read = ASTNode(ASTType.IDENTIFIER, node.value, token=node.token, metadata={"resolved_symbol": symbol.original})
-        self._synthetic_node_types[id(read)] = declared
+        self._synthetic_node_types[self._keep_synthetic_node(read)] = declared
         return read
 
     def _emit_narrowed_read(
