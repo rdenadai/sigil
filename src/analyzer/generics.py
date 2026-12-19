@@ -231,8 +231,17 @@ class GenericAnalyzerMixin:
             for parameter, argument in zip(parameters, argument_nodes, strict=True):
                 if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
                     self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
-            if self._expected_expression_type is not None:
-                self._infer_type_arguments(signature.returns, self._expected_expression_type, inferred, node)
+            # An argument such as `[]` takes the parameter's own type, so it decides nothing.
+            open_names = [
+                name
+                for name in type_parameters
+                if isinstance(inferred.get(name), TypeParameterType | None) or self._contains_unknown(inferred[name])
+            ]
+            if open_names and self._expected_expression_type is not None:
+                # The arguments decide first: the result may still convert to the expected type.
+                wanted: dict[str, SemanticType] = {}
+                self._infer_type_arguments(signature.returns, self._expected_expression_type, wanted, node)
+                inferred.update({name: wanted[name] for name in open_names if name in wanted})
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):

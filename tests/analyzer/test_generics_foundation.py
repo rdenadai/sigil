@@ -416,3 +416,33 @@ def test_written_type_parameter_needs_a_top_level_generic_function(body: str) ->
     with pytest.raises(ExceptionGroup) as error:
         analyze(_COUNTER + body)
     assert any("Could not infer type parameter" in str(item) for item in error.value.exceptions)
+
+
+def test_arguments_decide_type_parameters_before_the_expected_type() -> None:
+    # docs/examples/03-advanced/20-generics.sl: a generic result converts like any other value.
+    analyze(
+        """
+        protocol Shape:
+            fn sides(self) -> int32:
+                ...
+
+        class Square:
+            pub fn sides(self) -> int32:
+                return 4
+
+        fn same[T](value: T) -> T:
+            return value
+
+        fn listed[T](values: list[T]) -> list[T]:
+            return values
+
+        fn read(value: Option[int32]) -> int32:
+            return value ?? 0
+
+        fn main() -> None:
+            let number: Option[int32] = same(3)
+            let shape: Shape = same(Square())
+            let empty: list[int32] = listed([])
+            print(read(same(3)))
+        """
+    )
