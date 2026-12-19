@@ -102,7 +102,7 @@ def _format_file(path: Path, *, check: bool, diff: bool) -> int:
     if source is None:
         return 1
     try:
-        formatted = format_source(source, path.name)
+        formatted = format_source(source, str(path))
     except ExceptionGroup as group:
         print(f"{path}: not formatted", file=sys.stderr)
         sys.stderr.write(diagnostics.render_text(list(group.exceptions), file=str(path), source=source))

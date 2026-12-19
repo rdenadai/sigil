@@ -127,6 +127,18 @@ def test_parse_errors_leave_the_file_unchanged(tmp_path: Path, capsys: pytest.Ca
     assert capsys.readouterr().err.startswith(f"{broken}: not formatted\n")
 
 
+def test_a_formatter_failure_names_the_whole_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(layout, "_code", lambda line, line_tokens: "let x = 2")
+    path = tmp_path / "main.sl"
+    path.write_text("let x = 1\n")
+
+    assert sigil(["fmt", str(path)]) == 1
+    assert f"formatting '{path}' would change its tokens" in capsys.readouterr().err
+    assert path.read_text() == "let x = 1\n"
+
+
 def test_directories_are_searched_for_source_files(tmp_path: Path) -> None:
     (tmp_path / "pkg").mkdir()
     (tmp_path / ".hidden").mkdir()
