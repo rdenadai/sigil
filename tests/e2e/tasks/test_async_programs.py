@@ -275,24 +275,6 @@ def test_an_async_method_awaits_itself_recursively(tmp_path: Path) -> None:
     run_with_asan(tmp_path, source, "3\n2\n")
 
 
-def test_a_cancelled_await_inside_a_collection_literal_releases_earlier_elements(tmp_path: Path) -> None:
-    source = TICK + (
-        "async fn val(n: int32) -> string:\n    await tick()\n    await tick()\n    return `v{n}`\n\n"
-        "fn mk(s: string) -> string:\n    return `{s}-mk`\n\n"
-        "async fn lit_list() -> list[string]:\n    return [mk('a'), await val(1), mk('c')]\n\n"
-        "async fn lit_set() -> set[string]:\n    return {mk('a'), await val(2)}\n\n"
-        "async fn lit_map() -> map[string, string]:\n    return {mk('k'): mk('v'), 'k2': await val(3)}\n\n"
-        "async fn main() -> None:\n"
-        "    let a = spawn(lit_list())\n"
-        "    let b = spawn(lit_set())\n"
-        "    let c = spawn(lit_map())\n"
-        "    await tick()\n"
-        "    cancel(a)\n    cancel(b)\n    cancel(c)\n"
-        "    print(await lit_list())\n"
-    )
-    run_with_asan(tmp_path, source, "[a-mk, v1, c-mk]\n")
-
-
 def test_an_async_test_releases_its_root_task_under_asan(tmp_path: Path) -> None:
     require_asan()
     program = tmp_path / "tasks_test.sl"

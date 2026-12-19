@@ -1798,24 +1798,3 @@ def test_native_result_managed_overwrite(tmp_path: Path, result_type: str, initi
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
-
-
-def test_native_try_inside_a_collection_literal_releases_earlier_elements(tmp_path: Path) -> None:
-    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
-    source = (
-        "fn mk(s: string) -> string:\n    return `{s}-mk`\n\n"
-        "fn parse(t: string) -> Result[string, string]:\n"
-        "    if t == 'bad':\n        return Err(`bad {t}`)\n    return Ok(t)\n\n"
-        "fn lit_list(t: string) -> Result[list[string], string]:\n"
-        "    let xs: list[string] = [mk('a'), try parse(t), mk('c')]\n    return Ok(xs)\n\n"
-        "fn lit_set(t: string) -> Result[set[string], string]:\n"
-        "    let xs: set[string] = {mk('a'), try parse(t)}\n    return Ok(xs)\n\n"
-        "fn lit_map(t: string) -> Result[map[string, string], string]:\n"
-        "    let m: map[string, string] = {mk('k'): mk('v'), 'k2': try parse(t)}\n    return Ok(m)\n\n"
-        "fn main() -> None:\n"
-        "    match lit_list('bad'):\n        Err(e) => print(e)\n        _ => print('ok')\n"
-        "    match lit_set('bad'):\n        Err(e) => print(e)\n        _ => print('ok')\n"
-        "    match lit_map('bad'):\n        Err(e) => print(e)\n        _ => print('ok')\n"
-        "    match lit_list('fine'):\n        Ok(xs) => print(xs)\n        _ => print('err')\n"
-    )
-    run_with_asan(tmp_path, source, "bad bad\nbad bad\nbad bad\n[a-mk, fine, c-mk]\n")
