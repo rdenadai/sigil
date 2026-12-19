@@ -135,7 +135,7 @@ def build_diagnostic(exc: BaseException, default_file: str | None) -> dict[str, 
     return diagnostic
 
 
-def build_diagnostics(exceptions: list[BaseException], file: str) -> list[dict[str, Any]]:
+def build_diagnostics(exceptions: list[BaseException], file: str | None) -> list[dict[str, Any]]:
     """Return one diagnostic object per exception, exception groups flattened."""
     return [build_diagnostic(sub, file) for exc in exceptions for sub in _flatten(exc)]
 
