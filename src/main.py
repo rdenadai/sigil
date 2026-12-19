@@ -19,6 +19,7 @@ Two non-codegen modes are also supported:
                   src/test_runner.py.
 """
 
+import re
 import subprocess
 import sys
 import traceback
@@ -83,11 +84,11 @@ ASYNC_RUNTIME_SOURCES = (
 # The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
 # loop or use such natives.
 EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c")
-EVENT_LOOP_SYMBOLS = ("@sigil_io_", "@sigil_net_")
+EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net)_", re.MULTILINE)
 
 # The natives of std.fs and of the files and buffers of std.io, linked only into programs that use them.
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
-FILE_SYMBOLS = ("@sigil_fs_", "@sigil_file_")
+FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
@@ -130,12 +131,12 @@ def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
 def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False) -> dict[str, bool]:
     """The runtime arguments of `link_program` for an analyzed graph and its linked LLVM IR."""
     # A native that waits creates Tasks even when no Sigil code uses async syntax.
-    waits = any(symbol in llvm_ir for symbol in EVENT_LOOP_SYMBOLS)
+    waits = EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
     uses_async = waits or any(module.get("uses_async") for module in analyses.values())
     return {
         "async_runtime": uses_async,
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
-        "files": any(symbol in llvm_ir for symbol in FILE_SYMBOLS),
+        "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
     }
 

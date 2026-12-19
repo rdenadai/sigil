@@ -133,7 +133,8 @@ the target of a link, unless you pass `follow=false`.
 
 `fs.make_dir(path, parents=true)` creates the missing parents and accepts a
 directory that exists. `fs.remove_dir(path, recursive=true)` deletes everything
-below the path. It removes links without following them.
+below the path. It removes links without following them, and refuses the root
+directory and paths that end in `.` or `..`.
 
 ## Errors
 

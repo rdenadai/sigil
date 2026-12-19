@@ -167,6 +167,63 @@ def test_errors_have_stable_codes_and_name_the_path(tmp_path: Path) -> None:
     assert out.splitlines()[-1] == "[inner]"
 
 
+def test_a_file_in_the_middle_of_a_path_is_not_a_directory(tmp_path: Path) -> None:
+    out, _ = run(
+        tmp_path,
+        "for parents in [false, true]:\n    show(fs.make_dir(`{box}/file/b`, parents=parents))\n"
+        "show(fs.make_dir(`{box}/file/`, parents=true))",
+        setup=lambda box: (box / "file").write_text("x") and None,
+    )
+    assert [line.split(":")[0] for line in out.splitlines()] == ["not_directory", "not_directory", "already_exists"]
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root ignores permissions")
+def test_recursive_removal_takes_an_empty_directory_it_cannot_read(tmp_path: Path) -> None:
+    def setup(box: Path) -> None:
+        (box / "tree/closed").mkdir(parents=True)
+        (box / "tree/closed").chmod(0)
+
+    out, _ = run(tmp_path, "show(fs.remove_dir(`{box}/tree`, recursive=true))", setup=setup)
+    assert out == "ok\n"
+
+
+EFFECT = """effect Log:
+    fn log(text: string) -> None:
+        ...
+
+fn saved(path: string) -> bool:
+    return fs.exists(path)
+
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "result"),
+    [
+        (
+            "    try fs.write_text(path, 'x')\n    perform Log.log('end')\n    return Ok(None)\n",
+            "Result[None, IoError]",
+        ),
+        ("    if not fs.exists(path):\n        print('missing')\n    fs.write_text(path, 'x')\n", "None"),
+        ("    if not saved(path):\n        print('missing')\n    fs.write_text(path, 'x')\n", "None"),
+    ],
+    ids=["try", "condition", "helper"],
+)
+def test_files_work_in_functions_with_effects(tmp_path: Path, body: str, result: str) -> None:
+    out, _ = run(
+        tmp_path,
+        f"let done: {result} = handle work(`{{box}}/a`):\n"
+        "    effect Log.log(text):\n        print(text)\n        return resume None\n"
+        "print(try fs.read_text(`{box}/a`))"
+        if result != "None"
+        else "handle work(`{box}/a`):\n"
+        "    effect Log.log(text):\n        print(text)\n        return resume None\n"
+        "print(try fs.read_text(`{box}/a`))",
+        functions=EFFECT + f"fn work(path: string) -> {result} & {{Log}}:\n    perform Log.log('start')\n{body}\n",
+    )
+    assert out == ("start\nend\nx\n" if result != "None" else "start\nmissing\nx\n")
+
+
 @pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root ignores permissions")
 def test_a_refused_file_is_permission_denied(tmp_path: Path) -> None:
     def setup(box: Path) -> None:

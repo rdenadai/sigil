@@ -31,8 +31,8 @@ def _cps_performed_expression(self, expression):
         signature = expression.metadata.get("specialized_signature") or getattr(symbol, "type", None)
         if (
             isinstance(signature, FunctionType)
-            and not signature.effects
-            and not any(signature.default_effects)
+            and not signature.effects - {"Blocking"}
+            and not any(effects - {"Blocking"} for effects in signature.default_effects)
             and self._node_semantic_type(expression) == INT32
             and all(self._handle_computation_is_pure(argument) for argument in expression.children[1:])
             and self._node_semantic_type(expression.children[0]) == INT32

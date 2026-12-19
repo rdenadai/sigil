@@ -103,8 +103,9 @@ def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Pa
             "    let pause = io.sleep\n    print(fs.exists('a'))\n",
             (True, True),
         ),
+        ("fn main() -> None:\n    print('@sigil_io_x @sigil_net_x @sigil_fs_x')\n", (False, False)),
     ],
-    ids=["import only", "use", "std.io without waiting", "waiting native as a value"],
+    ids=["import only", "use", "std.io without waiting", "waiting native as a value", "names in a string"],
 )
 def test_the_runtime_is_linked_by_use(tmp_path: Path, source: str, expected: tuple[bool, bool]) -> None:
     options = linked(tmp_path, source)

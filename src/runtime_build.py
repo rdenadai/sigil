@@ -120,7 +120,9 @@ def cached_runtime_inputs(
     lock = os.open(cache, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         flock(lock, LOCK_EX)
-        key = _cached_runtime_key(cache / "inputs.json", compile_command, sources, run_command)
+        # Programs of one folder can need different sources, so each list of sources has its own manifest.
+        manifest = cache / f"inputs-{sha256(repr(sources).encode()).hexdigest()[:16]}.json"
+        key = _cached_runtime_key(manifest, compile_command, sources, run_command)
         entry = cache / key
         if entry.is_symlink():
             raise OSError(f"refusing to use symlinked runtime cache entry '{entry}'")

@@ -925,9 +925,9 @@ class EffectsCodegenMixin(
         owner = self._method_owner_symbol(member)
         method = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
         signature = member.metadata.get("specialized_signature") or getattr(method, "type", None)
-        if not isinstance(signature, FunctionType) or signature.effects:
+        if not isinstance(signature, FunctionType) or signature.effects - {"Blocking"}:
             return False
-        defaults = signature.default_effects
+        defaults = [effects - {"Blocking"} for effects in signature.default_effects]
         if signature.parameter_names and signature.parameter_names[0] == "self":
             defaults = defaults[1:]
         omitted = member.metadata.get("bound_argument_defaults")
@@ -1000,14 +1000,13 @@ class EffectsCodegenMixin(
         ):
             symbol = node.metadata.get("resolved_symbol")
             signature = node.metadata.get("specialized_signature") or getattr(symbol, "type", None)
-            if not isinstance(signature, FunctionType) or signature.effects:
+            if not isinstance(signature, FunctionType) or signature.effects - {"Blocking"}:
                 return False
             omitted = node.metadata.get("bound_argument_defaults")
-            if omitted is None and any(signature.default_effects):
+            defaults = [effects - {"Blocking"} for effects in signature.default_effects]
+            if omitted is None and any(defaults):
                 return False
-            if omitted is not None and any(
-                used and effects for used, effects in zip(omitted, signature.default_effects, strict=False)
-            ):
+            if omitted is not None and any(used and effects for used, effects in zip(omitted, defaults, strict=False)):
                 return False
         values = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
         return all(
