@@ -197,7 +197,7 @@ class GeneratorCodegenMixin:
             cursor = ASTNode(ASTType.CALL_EXPRESSION, "iter", [source], source.token)
             cursor.metadata["is_builtin_call"] = True
             source.metadata["generator_cursor_node"] = cursor
-        self._analysis["node_types"][id(cursor)] = IteratorType(element)
+        self._analysis["node_types"][self._keep_synthetic_node(cursor)] = IteratorType(element)
         return cursor
 
     def _iterator_loop_index(self: Any, node: ASTNode, index: ir.Value) -> tuple[ir.Value, SemanticType]:
@@ -224,7 +224,7 @@ class GeneratorCodegenMixin:
             name = f"yield from {node.token.line}:{node.token.column}"
             binding = ASTNode(ASTType.IDENTIFIER, name, token=node.token)
             value = ASTNode(ASTType.IDENTIFIER, name, token=node.token)
-            self._analysis["node_types"][id(value)] = element
+            self._analysis["node_types"][self._keep_synthetic_node(value)] = element
             delegated = ASTNode(ASTType.YIELD_STATEMENT, children=[value], token=node.token)
             loop = ASTNode(ASTType.FOR_STATEMENT, [binding], [binding, iterable, delegated], node.token)
             node.metadata["yield_from_codegen_loop"] = loop
