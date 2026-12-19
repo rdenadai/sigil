@@ -25,6 +25,12 @@ UNIT = ir.Constant(ir.IntType(8), 0)
 
 
 class TaskCodegenMixin(TaskFrameCodegenMixin):
+    def _task_release(self: Any) -> ir.Function:
+        return self._task_runtime("sigil_task_release", ir.VoidType(), (POINTER,))
+
+    def _task_scope_close(self: Any) -> ir.Function:
+        return self._task_runtime("sigil_task_scope_close", ir.IntType(8), (POINTER, ir.IntType(8)))
+
     @staticmethod
     def _task_result_type(signature: FunctionType) -> SemanticType:
         """The eventual result of an async function; an async test declares it directly."""
@@ -53,7 +59,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         def emit(builder: ir.IRBuilder) -> None:
             task = self._emit_task_new(body, kinds, result_type, list(public.args))
             self._run_task(task)
-            builder.call(self._task_runtime("sigil_task_release", ir.VoidType(), (POINTER,)), (task,))
+            builder.call(self._task_release(), (task,))
             builder.ret_void()
 
         self._with_builder(public, emit)
@@ -89,9 +95,9 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         status = builder.call(run_main, (task, slot), name="task_status")
         cancelled = builder.function.append_basic_block("task_cancelled")
         finished = builder.function.append_basic_block("task_finished")
-        builder.cbranch(builder.icmp_unsigned("!=", status, ir.Constant(ir.IntType(8), 0)), cancelled, finished)
+        builder.cbranch(builder.icmp_unsigned("!=", status, UNIT), cancelled, finished)
         builder.position_at_end(cancelled)
-        builder.call(self._task_runtime("sigil_task_release", ir.VoidType(), (POINTER,)), (task,))
+        builder.call(self._task_release(), (task,))
         builder.call(self._task_runtime("exit", ir.VoidType(), (ir.IntType(32),)), (ir.Constant(ir.IntType(32), 1),))
         builder.unreachable()
         builder.position_at_end(finished)
@@ -123,7 +129,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         if result_type != NONE:
             value = self._builder.load(self._builder.bitcast(box, self._llvm_type(result_type).as_pointer()))
             status = value if result_type == INT32 else self._main_result_status(value)
-        self._builder.call(self._task_runtime("sigil_task_release", ir.VoidType(), (POINTER,)), (task,))
+        self._builder.call(self._task_release(), (task,))
         self._builder.ret(status)
 
     def _emit_task_scope(self: Any, node: ASTNode, emit: Callable[[], ir.Value]) -> ir.Value:
@@ -136,13 +142,11 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
             value = emit()
         finally:
             self._task_scopes.pop()
-        close = self._task_runtime("sigil_task_scope_close", ir.IntType(8), (POINTER, ir.IntType(8)))
-        cancelled = self._builder.call(close, (scope, ir.Constant(ir.IntType(8), 0)), name="scope_cancelled")
+        close = self._task_scope_close()
+        cancelled = self._builder.call(close, (scope, UNIT), name="scope_cancelled")
         cancel_block = self._builder.function.append_basic_block("scope_cancel")
         joined_block = self._builder.function.append_basic_block("scope_joined")
-        self._builder.cbranch(
-            self._builder.icmp_unsigned("!=", cancelled, ir.Constant(ir.IntType(8), 0)), cancel_block, joined_block
-        )
+        self._builder.cbranch(self._builder.icmp_unsigned("!=", cancelled, UNIT), cancel_block, joined_block)
         self._builder.position_at_end(cancel_block)
         temporaries = list(self._expression_temporaries)
         semantic_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
@@ -157,10 +161,10 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
 
     def _close_task_scopes(self: Any) -> None:
         """Join the scopes this function still has open, before an early exit leaves them."""
-        close = self._task_runtime("sigil_task_scope_close", ir.IntType(8), (POINTER, ir.IntType(8)))
+        close = self._task_scope_close()
         for function, scope in reversed(self._task_scopes):
             if function is self._builder.function:
-                self._builder.call(close, (scope, ir.Constant(ir.IntType(8), 0)))
+                self._builder.call(close, (scope, UNIT))
 
     def _emit_cancel_exit(self: Any) -> None:
         """Leave the running Task body after a cancellation, through its ordinary return path."""
@@ -177,7 +181,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         task_node = node.children[0]
         result_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
         task = self._emit_expression(task_node)
-        release = self._task_runtime("sigil_task_release", ir.VoidType(), (POINTER,))
+        release = self._task_release()
         if self._junction_expression_is_borrowed(task_node):
             # Another Task may drop the stored handle while this one waits; the result lives with the handle.
             self._builder.call(self._task_runtime("sigil_task_retain", ir.VoidType(), (POINTER,)), (task,))
@@ -186,9 +190,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         cancelled = self._builder.call(await_task, (task, slot), name="await_cancelled")
         cancel_block = self._builder.function.append_basic_block("await_cancel")
         resume_block = self._builder.function.append_basic_block("await_resume")
-        self._builder.cbranch(
-            self._builder.icmp_unsigned("!=", cancelled, ir.Constant(ir.IntType(8), 0)), cancel_block, resume_block
-        )
+        self._builder.cbranch(self._builder.icmp_unsigned("!=", cancelled, UNIT), cancel_block, resume_block)
         self._builder.position_at_end(cancel_block)
         temporaries = list(self._expression_temporaries)
         self._builder.call(release, (task,))
@@ -218,7 +220,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         if node.metadata["task_builtin"] == "cancel":
             self._builder.call(self._task_runtime("sigil_task_cancel", ir.VoidType(), (POINTER,)), (task,))
             if not borrowed:
-                self._builder.call(self._task_runtime("sigil_task_release", ir.VoidType(), (POINTER,)), (task,))
+                self._builder.call(self._task_release(), (task,))
             return UNIT
         self._builder.call(self._task_runtime("sigil_task_spawn", ir.VoidType(), (POINTER,)), (task,))
         if borrowed:
