@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,8 +17,27 @@ class Symbol:
     codegen_name: str | None = field(default=None, kw_only=True)
 
 
+_MODULE_PREFIX = "sigil_module_"
+_MODULE_PART = re.compile(r"(\d+)_")
+
+
 def module_codegen_prefix(module_name: str) -> str:
-    return "sigil_module_" + "".join(f"{len(part)}_{part}_" for part in module_name.split("."))
+    return _MODULE_PREFIX + "".join(f"{len(part)}_{part}_" for part in module_name.split("."))
+
+
+def source_names(text: str) -> str:
+    """Replace each module-qualified codegen name in a message with the name its module declares."""
+    pieces = []
+    position = 0
+    while (start := text.find(_MODULE_PREFIX, position)) != -1:
+        index = start + len(_MODULE_PREFIX)
+        # Each module part is length-prefixed, so a part may itself contain underscores.
+        while part := _MODULE_PART.match(text, index):
+            index = part.end() + int(part.group(1)) + 1
+        qualified = text.startswith("__", index)
+        pieces.append(text[position:start] if qualified else text[position:index])
+        position = index + 2 if qualified else index
+    return "".join(pieces) + text[position:]
 
 
 def qualified_codegen_name(module_name: str | None, name: str) -> str:
