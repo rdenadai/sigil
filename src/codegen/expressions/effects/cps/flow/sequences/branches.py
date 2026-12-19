@@ -175,8 +175,8 @@ def emit_conditional(self, statement, suffix, function, on_fallthrough, cleanup,
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, "bool"), [condition], condition.token)
         branch = ASTNode(ASTType.IF_STATEMENT, identifier, branches[0].children, branches[0].token)
         conditional = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[branch, *branches[1:]])
-        self._synthetic_node_types[id(binding)] = BOOL
-        self._synthetic_node_types[id(identifier)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
         self._emit_cps_sequence(
             [binding, conditional, *suffix],
             function,

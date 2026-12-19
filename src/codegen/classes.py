@@ -180,7 +180,10 @@ class ClassCodegenMixin:
                                 self._effect_outcome_type(signature.returns)
                                 if signature.effects - {"Blocking"}
                                 else self._llvm_type(signature.returns),
-                                [class_type.as_pointer(), *[self._llvm_type(p) for p in signature.parameters[1:]]],
+                                [
+                                    class_type.as_pointer(),
+                                    *[self._llvm_type(p) for p in _explicit_parameters(signature)],
+                                ],
                             ),
                             name=name,
                         )
@@ -191,7 +194,7 @@ class ClassCodegenMixin:
                 else self._llvm_type(method_type.returns),
                 [
                     class_type.as_pointer(),
-                    *[self._result_payload_llvm_type(parameter) for parameter in method_type.parameters[1:]],
+                    *[self._result_payload_llvm_type(parameter) for parameter in _explicit_parameters(method_type)],
                 ],
             )
             ir.Function(self.module, function_type, name=f"{class_name}.{method_name}")
@@ -694,10 +697,11 @@ class ClassCodegenMixin:
                             **dict(zip(method.type_parameters, method_arguments, strict=True)),
                         }
                         parameters = tuple(
-                            self._substitute_type(parameter, substitutions) for parameter in method.type.parameters
+                            self._substitute_type(parameter, substitutions)
+                            for parameter in (
+                                method.type.parameters if method.is_static else _explicit_parameters(method.type)
+                            )
                         )
-                        if not method.is_static and parameters:
-                            parameters = parameters[1:]
                         argument_types = [self._result_payload_llvm_type(parameter) for parameter in parameters]
                         if not method.is_static:
                             argument_types.insert(0, self._class_types[owner_layout_name].as_pointer())
@@ -1310,3 +1314,8 @@ class ClassCodegenMixin:
 
     def _specialized_function_suffix(self, type_arguments: tuple[SemanticType, ...]) -> str:
         return ".".join(self._mangle_type_argument(argument) for argument in type_arguments)
+
+
+def _explicit_parameters(signature: FunctionType) -> tuple:
+    """Return the parameters after the receiver; a method declared without `self` does not list it."""
+    return signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters

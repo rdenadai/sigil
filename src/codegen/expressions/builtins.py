@@ -271,7 +271,9 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
             for value in values:
                 if position == 0:
                     source_node = ASTNode(type=ASTType.IDENTIFIER, value="$spread_adapter_source", token=node.token)
-                    self._analysis["node_types"][id(source_node)] = self._node_semantic_type(spread_arguments[0])
+                    self._analysis["node_types"][self._keep_synthetic_node(source_node)] = self._node_semantic_type(
+                        spread_arguments[0]
+                    )
                     previous_defaults = self._default_values
                     self._default_values = {**previous_defaults, str(source_node.value): value}
                     try:

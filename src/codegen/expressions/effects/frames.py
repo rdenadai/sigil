@@ -367,10 +367,10 @@ class EffectFrameCodegenMixin:
                     )
                     arguments = [ASTNode(ASTType.IDENTIFIER, name) for name in captures]
                     for argument, semantic_type in zip(arguments, capture_types, strict=True):
-                        self._synthetic_node_types[id(argument)] = semantic_type
+                        self._synthetic_node_types[self._keep_synthetic_node(argument)] = semantic_type  # type: ignore[attr-defined]
                     call = ASTNode(ASTType.CALL_EXPRESSION, continuation.value.name, arguments)
                     nested = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *handler.children[1:]])
-                    self._synthetic_node_types[id(nested)] = self._node_semantic_type(handler)
+                    self._synthetic_node_types[self._keep_synthetic_node(nested)] = self._node_semantic_type(handler)  # type: ignore[attr-defined]
                     try:
                         result = self._emit_suspended_function_handle(nested, continuation)
                     except EffectAbort:

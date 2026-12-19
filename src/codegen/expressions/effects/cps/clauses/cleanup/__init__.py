@@ -157,10 +157,10 @@ class ClauseTryCPSCodegenMixin:
             rewritten = ASTNode(
                 ASTType.TRY_STATEMENT, [rewritten_binding, *following], protected.children, protected.token
             )
-            self._synthetic_node_types[id(staged)] = source_type
-            self._synthetic_node_types[id(identifier)] = source_type
-            self._synthetic_node_types[id(rewritten_try)] = self._node_semantic_type(binding)
-            self._synthetic_node_types[id(rewritten_binding)] = self._node_semantic_type(binding)
+            self._synthetic_node_types[self._keep_synthetic_node(staged)] = source_type
+            self._synthetic_node_types[self._keep_synthetic_node(identifier)] = source_type
+            self._synthetic_node_types[self._keep_synthetic_node(rewritten_try)] = self._node_semantic_type(binding)
+            self._synthetic_node_types[self._keep_synthetic_node(rewritten_binding)] = self._node_semantic_type(binding)
             return self._emit_cps_clause_stage(
                 [staged, rewritten, *suffix], runner, request, layouts, owns_request=owns_request, **options
             )

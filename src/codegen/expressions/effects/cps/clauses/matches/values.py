@@ -335,8 +335,8 @@ class ClauseMatchValueCPSCodegenMixin:
 
     def _cps_clause_value_type(self, node, kind):
         # The synthetic table is read first, so a stale entry for a reused id must not shadow this type.
-        self._synthetic_node_types[id(node)] = kind
-        self._analysis["node_types"][id(node)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
 
 
 def _short_circuit(node):
