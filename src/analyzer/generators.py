@@ -63,8 +63,8 @@ class GeneratorAnalyzerMixin:
         if not yields:
             self._yield_contexts.append(None)
             return return_type
-        if getattr(node.value, "is_async", False):
-            # Pulling an Iterator never awaits; SEP-023 marks `async fn` declarations this way.
+        if node.value.is_async:
+            # Pulling an Iterator never awaits.
             self._raise_error("yield is not allowed in an async function", yields[-1], code="E0326")
         element = return_type.element if isinstance(return_type, IteratorType) else None
         if element is None:
