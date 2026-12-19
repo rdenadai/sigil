@@ -84,6 +84,18 @@ def test_staticlib_archives_a_pic_object_with_the_runtime(tmp_path: Path, monkey
     assert re.search(r'define internal void @"?sigil\.ffi\.init"?\(', ir_text)
 
 
+def test_staticlib_with_async_code_archives_the_task_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = toolchain_calls(monkeypatch)
+    monkeypatch.setattr(main_module, "async_runtime_inputs", lambda: ["async.o"])
+    source = tmp_path / "mathlib.sl"
+    source.write_text("async fn tick() -> None:\n    return\n\n" + LIBRARY)
+    build = tmp_path / "build"
+
+    assert run_main(monkeypatch, str(source), "--build-dir", str(build), "--emit=staticlib") == 0
+
+    assert calls[1] == ["ar", "rcs", str(build / "libmathlib.a"), str(build / "mathlib.o"), "prebuilt.o", "async.o"]
+
+
 def test_default_build_is_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = toolchain_calls(monkeypatch)
     source = tmp_path / "main.sl"

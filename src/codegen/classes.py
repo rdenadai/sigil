@@ -15,6 +15,7 @@ from src.analyzer.types import (
     NONE,
     OptionType,
     SemanticType,
+    TaskType,
     TypeParameterType,
     substitute_type,
 )
@@ -24,6 +25,8 @@ from src.codegen.ffi import compiler_c_function
 
 
 class ClassCodegenMixin:
+    _in_task_body: bool
+
     def _collect_generic_method_specializations(self) -> None:
         """Register global calls made by concrete generic method bodies before lowering methods."""
         junction_specializations = self._analysis.setdefault("module_class_method_specializations", {})
@@ -1037,6 +1040,10 @@ class ClassCodegenMixin:
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
         semantic_return = self._substitute_type(symbol.type.returns, substitutions or {})
+        # An async method's body returns the eventual result; the method itself returns the cold Task.
+        is_async = declaration.is_async and isinstance(semantic_return, TaskType)
+        if is_async:
+            semantic_return = semantic_return.result
         constructor_signature = (
             replace(
                 self._substitute_type(symbol.type, substitutions or {}),
@@ -1059,7 +1066,14 @@ class ClassCodegenMixin:
         function_name = function_name or (
             f"{layout_name}.__construct" if is_constructor else f"{layout_name}.{declaration.name}"
         )
+        public_name = function_name
+        if is_async:
+            function_name = f"{function_name}.async"
         function = ir.Function(self.module, function_type, name=function_name)
+        if is_async:
+            # Declared before the body so a recursive call resolves to the factory.
+            factory_type = ir.FunctionType(ir.IntType(8).as_pointer(), argument_types)
+            factory = ir.Function(self.module, factory_type, name=public_name)  # type: ignore[attr-defined]
         if effectful_constructor:
             previous_substitutions = self._type_substitutions
             self._type_substitutions = substitutions or {}
@@ -1145,11 +1159,7 @@ class ClassCodegenMixin:
         self._closure_locals = {}
         self._loop_targets = []
         self._is_constructor = is_constructor
-        self.__dict__["_current_return_type"] = (
-            GENERATOR_BODY_RESULT
-            if element is not None
-            else self._substitute_type(symbol.type.returns, substitutions or {})
-        )
+        self.__dict__["_current_return_type"] = GENERATOR_BODY_RESULT if element is not None else semantic_return
         layout_source = self._class_source_name(layout_name)
         layout_mro = self._analysis["symbols"][layout_source].mro
         self._method_owner_index = layout_mro.index(class_name.split(".", 1)[0])
@@ -1220,11 +1230,14 @@ class ClassCodegenMixin:
             signature if not is_constructor and symbol.type.effects - {"Blocking"} else None
         )
         self._type_substitutions = substitutions or {}
+        previous_task_body = self._in_task_body
+        self._in_task_body = is_async
         try:
             emitted_return = self._emit_function_block(node.children, f"{class_name}.{declaration.name}")
         finally:
             self._type_substitutions = previous_substitutions
             self.__dict__["_current_effect_signature"] = previous_effect_signature
+            self._in_task_body = previous_task_body
         if element is not None:
             self._finish_generator(  # type: ignore[attr-defined]
                 public,
@@ -1252,6 +1265,9 @@ class ClassCodegenMixin:
                 raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
         if is_constructor:
             self._emit_constructor_factory(layout_name, class_type, function, method_types)
+        if is_async:
+            kinds = [*([] if is_static else [ClassType(class_name)]), *method_types]
+            self._emit_task_factory(factory, function, kinds, semantic_return)  # type: ignore[attr-defined]
 
     def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
         """Emit a constructor factory that allocates and initializes an instance."""

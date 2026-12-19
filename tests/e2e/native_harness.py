@@ -13,10 +13,22 @@ from pathlib import Path
 
 import pytest
 
-from src.main import GENERATOR_RUNTIME_SOURCES, RUNTIME_SOURCES, generator_runtime_inputs, runtime_inputs
+from src.cli.toolchain import libuv_flags
+from src.main import (
+    ASYNC_RUNTIME_SOURCES,
+    EVENT_LOOP_SOURCES,
+    GENERATOR_RUNTIME_SOURCES,
+    RUNTIME_SOURCES,
+    async_runtime_inputs,
+    event_loop_inputs,
+    generator_runtime_inputs,
+    runtime_inputs,
+)
 
 # Async Tasks and generators share the fiber runtime: build and link each source once.
 NATIVE_RUNTIME_SOURCES = tuple(dict.fromkeys((*RUNTIME_SOURCES, *GENERATOR_RUNTIME_SOURCES)))
+# The Task executor objects an async program adds to them.
+TASK_RUNTIME_SOURCES = tuple(source for source in ASYNC_RUNTIME_SOURCES if source not in NATIVE_RUNTIME_SOURCES)
 
 
 ROOT = Path(__file__).parents[2]
@@ -30,6 +42,8 @@ E2E_SKIP = pytest.mark.skipif(
 
 ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
 ASAN_FLAGS = ("-fsanitize=address", "-fno-omit-frame-pointer")
+# A sanitizer finding exits 99, so a test that expects status 1 still sees it.
+ASAN_OPTIONS = "detect_leaks=1:halt_on_error=1:exitcode=99"
 
 
 def _record_asan_run() -> None:
@@ -54,9 +68,56 @@ def _runtime_objects(*flags: str) -> Path:
     """
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
-    sources = list(dict.fromkeys([*runtime_inputs(), *generator_runtime_inputs()]))
+    # Generators and async programs also link fiber objects; they keep their base names.
+    sources = list(dict.fromkeys([*runtime_inputs(), *generator_runtime_inputs(), *async_runtime_inputs()]))
     subprocess.run(["cc", *flags, "-c", *sources], cwd=directory, check=True, timeout=120)
     return directory
+
+
+@lru_cache(maxsize=1)
+def pkg_config_libuv() -> tuple[str, ...] | None:
+    """Compiler and linker flags for libuv from pkg-config, or None when it is unavailable."""
+    if shutil.which("pkg-config") is None:
+        return None
+    found = subprocess.run(["pkg-config", "--cflags", "--libs", "libuv"], capture_output=True, text=True, check=False)
+    return tuple(found.stdout.split()) if found.returncode == 0 else None
+
+
+def require_libuv() -> None:
+    if pkg_config_libuv() is None:
+        pytest.skip("libuv is not available through pkg-config")
+
+
+@lru_cache
+def _event_loop_objects(*flags: str) -> list[str]:
+    """Compile the libuv wait backend next to the runtime objects, only for a program that runs a root Task."""
+    require_libuv()
+    directory = _runtime_objects(*flags)
+    cflags, _ = libuv_flags("cc")
+    subprocess.run(["cc", *flags, *cflags, "-c", *event_loop_inputs()], cwd=directory, check=True, timeout=120)
+    return [str((directory / Path(source).name).with_suffix(".o")) for source in EVENT_LOOP_SOURCES]
+
+
+def _async_link_inputs(program: Path, *flags: str) -> list[str]:
+    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task.
+
+    A root Task comes from `async main` or an async test, the programs `sigilc` links with libuv.
+    """
+    ir_text = program.read_text()
+    if "@sigil_task_" not in ir_text:
+        return []
+    runtime = _runtime_objects(*flags)
+    objects = [str((runtime / Path(source).name).with_suffix(".o")) for source in TASK_RUNTIME_SOURCES]
+    if "@sigil_task_run_main" not in ir_text:
+        return objects
+    _, libuv = libuv_flags("cc")
+    return [
+        *objects,
+        *_event_loop_objects(*flags),
+        *libuv.args,
+        *(f"-L{folder}" for folder in libuv.search),
+        *(f"-l{library}" for library in libuv.libs),
+    ]
 
 
 @lru_cache(maxsize=1)
@@ -84,7 +145,11 @@ def compile_program(
         assert compiler.stdin is not None and compiler.stdout is not None
         print(json.dumps([arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
-        return subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
+        result = subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
+    # The compiler builds the libuv backend itself, only for a program that runs a root Task.
+    if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
+        require_libuv()
+    return result
 
 
 def run_program(
@@ -157,7 +222,7 @@ def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
     return instrumented_object
 
 
-def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str | None = None) -> None:
+def require_asan() -> None:
     if sys.platform != "linux":
         pytest.skip("AddressSanitizer link flags are Linux-specific")
     if not _asan_is_available():
@@ -165,13 +230,11 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
     if shutil.which("opt") is None:
         pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
 
-    result = run_program(tmp_path, source, capture_native_output=True, input_data=input_data)
-    assert (tmp_path / "build/program.o").is_file(), result.stderr
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == expected, (result.stdout, expected)
 
+def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
+    """Instrument compiled IR with AddressSanitizer and link it with the runtime objects."""
     output = tmp_path / "effect-asan"
-    instrumented_object = instrument_asan_ir(tmp_path / "build/program.ll", tmp_path)
+    instrumented_object = instrument_asan_ir(program_ll, tmp_path)
     runtime = _runtime_objects(*ASAN_FLAGS)
     linked = subprocess.run(
         [
@@ -179,6 +242,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
             *ASAN_FLAGS,
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
+            *_async_link_inputs(program_ll, *ASAN_FLAGS),
             "-no-pie",
             "-lm",
             "-o",
@@ -191,20 +255,46 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
         timeout=60,
     )
     assert linked.returncode == 0, linked.stderr
+    return output
 
+
+def run_with_asan(
+    tmp_path: Path,
+    source: str,
+    expected: str,
+    *,
+    input_data: str | None = None,
+    exit_code: int = 0,
+    optimize: bool = False,
+) -> None:
+    """Run a program natively, then instrumented with ASan; `optimize` instruments the -O3 IR."""
+    require_asan()
+    result = run_program(tmp_path, source, capture_native_output=True, input_data=input_data, optimize=optimize)
+    assert (tmp_path / "build/program.o").is_file(), result.stderr
+    assert result.returncode == exit_code, result.stderr
+    assert result.stdout == expected, (result.stdout, expected)
+
+    program_ll = tmp_path / "build" / ("program_opt.ll" if optimize else "program.ll")
+    checked = run_asan_binary(asan_binary(tmp_path, program_ll), input_data=input_data)
+    assert checked.returncode == exit_code, checked.stderr
+    assert checked.stdout == expected, (checked.stdout, expected)
+
+
+def run_asan_binary(binary: Path, *arguments: str, input_data: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run an instrumented binary; fail on any sanitizer report, whatever the program's own exit status."""
     checked = subprocess.run(
-        [str(output)],
+        [str(binary), *arguments],
         cwd=ROOT,
-        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
+        env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS},
         input=input_data if input_data is not None else "",
         capture_output=True,
         text=True,
         check=False,
         timeout=30,
     )
-    assert checked.returncode == 0, checked.stderr
-    assert checked.stdout == expected, (checked.stdout, expected)
+    assert checked.returncode != 99 and "Sanitizer" not in checked.stderr, checked.stderr
     _record_asan_run()
+    return checked
 
 
 def run_asan(tmp_path: Path, source: str, expected: str) -> None:

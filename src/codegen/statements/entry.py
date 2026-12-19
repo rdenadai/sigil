@@ -17,6 +17,9 @@ from src.parser.schema import ASTType
 class EntryPointCodegenMixin:
     def _emit_main(self, node):
         """Emit the program main function."""
+        if node.value.is_async:
+            self._emit_async_main(node)
+            return
         int32 = ir.IntType(32)
         function = ir.Function(self.module, ir.FunctionType(int32, ()), name="main")
         builder = ir.IRBuilder(function.append_basic_block("entry"))

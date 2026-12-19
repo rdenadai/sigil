@@ -18,6 +18,7 @@ from src.analyzer.types import (
     MapType,
     RangeType,
     SemanticType,
+    TaskType,
     TupleType,
 )
 
@@ -355,8 +356,8 @@ class HandleTypeOpsCodegenMixin:
         destination = builder.bitcast(copy.args[0], value_type.as_pointer())
         source = builder.bitcast(copy.args[1], value_type.as_pointer())
         snapshot_token = None
-        if isinstance(semantic_type, (IteratorType, RangeType)):
-            runtime_name = "sigil_range_retain" if isinstance(semantic_type, RangeType) else "sigil_iterator_retain"
+        if isinstance(semantic_type, (IteratorType, RangeType, TaskType)):
+            runtime_name = self._handle_runtime_name(semantic_type, "retain")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
             )
@@ -622,6 +623,8 @@ class HandleTypeOpsCodegenMixin:
             kind = semantic_type.name.split("[", 1)[0]
         elif isinstance(semantic_type, IteratorType):
             kind = "iterator"
+        elif isinstance(semantic_type, TaskType):
+            kind = "task"
         elif isinstance(semantic_type, RangeType):
             kind = "range"
         elif isinstance(semantic_type, TupleType) and semantic_type.variadic:

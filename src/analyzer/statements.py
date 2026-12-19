@@ -429,6 +429,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._function_integer_snapshot = (self.current_scope, writes)
         self._function_body_stack.append(node)
         self._async_contexts.append(node.value.is_async)
+        previous_handle_depth = self._handle_depth
+        self._handle_depth = 0
         # An error in the header leaves the body's scope and stacks pushed; later declarations must not see them.
         saved_state = (
             self.current_scope,
@@ -467,6 +469,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         finally:
             self._function_body_stack.pop()
             self._async_contexts.pop()
+            self._handle_depth = previous_handle_depth
             self._function_integer_snapshot = previous_snapshot
             # A nested body restores its own writes without adding them to the parent's snapshot.
             for symbol, value in writes.values():
@@ -516,6 +519,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if not is_pipeline_result and return_type not in {NONE, INT32}:
                 self._raise_error(self._main_return_error(node), node)  # type: ignore[attr-defined]
             self._main_returns_status = return_type == INT32 or is_pipeline_result
+            # Code generation runs the body of `async main` as a Task that returns this type.
+            node.metadata["declared_return_type"] = return_type
             if not is_pipeline_result:
                 return_type = INT32
         elif self._class_stack and node.value.name == "new":

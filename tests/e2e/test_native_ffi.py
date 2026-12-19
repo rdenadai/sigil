@@ -16,7 +16,7 @@ import pytest
 
 from src.analyzer.c_symbols import RUNTIME_C_SYMBOLS
 from src.cli.toolchain import archive_command
-from src.main import async_runtime_inputs, c_compiler, runtime_inputs
+from src.main import async_runtime_inputs, c_compiler, event_loop_inputs, runtime_inputs
 from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -323,7 +323,7 @@ def test_staticlib_rejects_main(tmp_path: Path) -> None:
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="symbol names differ on other platforms")
 def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
     # Rebuild the runtime and list the C library symbols it needs; an export must not replace any of them.
-    sources = [*runtime_inputs(), *async_runtime_inputs()]
+    sources = [*runtime_inputs(), *async_runtime_inputs(), *event_loop_inputs()]
     compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
     if compiled.returncode != 0:
         pytest.skip(f"the async runtime needs libuv headers: {compiled.stderr[:200]}")
