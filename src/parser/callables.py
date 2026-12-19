@@ -61,17 +61,17 @@ class CallableParserMixin:
     def _assert_matches_call(self, start: int, identifier_token: Any) -> ASTNode:
         """Parse `assert_matches(value, pattern)`: the second argument is a match pattern, kept out of `children`."""
         value = self._expression()  # type: ignore[attr-defined]
-        if (token := self._current_token()) and token.type == TokenDelimiter.RPAREN:
+        if (token := self._current_token()) and token.type == TokenDelimiter.RPAREN:  # type: ignore[attr-defined]
             raise ParserError(
                 "assert_matches expects a value and a pattern", token.type, token.value, token.line, token.column
             )
-        self._match({TokenDelimiter.COMMA})
+        self._match({TokenDelimiter.COMMA})  # type: ignore[attr-defined]
         pattern_start = self.pos  # type: ignore[attr-defined]
         pattern = self._match_pattern()  # type: ignore[attr-defined]
         pattern_text = self._source_text(pattern_start)  # type: ignore[attr-defined]
-        if (token := self._current_token()) and token.type == TokenKeyword.IF:
+        if (token := self._current_token()) and token.type == TokenKeyword.IF:  # type: ignore[attr-defined]
             raise ParserError("assert_matches takes no match guard", token.type, token.value, token.line, token.column)
-        self._match({TokenDelimiter.RPAREN})
+        self._match({TokenDelimiter.RPAREN})  # type: ignore[attr-defined]
         node = ASTNode(type=ASTType.CALL_EXPRESSION, value="assert_matches", children=[value], token=identifier_token)
         node.metadata["assert_pattern"] = pattern
         if pattern_text is not None:
