@@ -1,6 +1,6 @@
 """Imports, types, effects, and linking of `std.fs` and of the files and buffers of `std.io`.
 
-Coverage programs: docs/examples/02-intermediate/22-files.sl and 22b-open-files.sl.
+Coverage programs: docs/examples/02-intermediate/22-files.sl, 22b-open-files.sl and 22c-paths-and-names.sl.
 """
 
 from __future__ import annotations
@@ -156,3 +156,44 @@ def test_async_code_can_use_buffers_but_not_files(tmp_path: Path) -> None:
     for body in ("    io.stdout().write('x')\n", "    emit(io.buffer())\n"):
         found = errors(tmp_path, imports + helper + "async fn main() -> None:\n" + body)
         assert "Blocking call in async fn" in found
+
+
+def test_every_export_for_names_and_paths_has_its_documented_type(tmp_path: Path) -> None:
+    analyze(
+        tmp_path,
+        "import std.fs as fs\nimport std.path as path\nfrom std.io import File, IoError\n\n"
+        "fn main() -> None:\n"
+        "    let written: Result[None, IoError] = fs.write_text('a', 'b', atomic=true)\n"
+        "    let bytes: Result[None, IoError] = fs.write_bytes('a', [byte(1)], atomic=true)\n"
+        "    let below: Result[list[string], IoError] = fs.walk('a')\n"
+        "    let found: Result[list[string], IoError] = fs.glob(pattern='*')\n"
+        "    let copied: Result[None, IoError] = fs.copy(source='a', target='b')\n"
+        "    let linked: Result[None, IoError] = fs.make_link(target='a', path='b')\n"
+        "    let link: Result[string, IoError] = fs.read_link('a')\n"
+        "    let mode: Result[None, IoError] = fs.set_mode('a', mode=0o600)\n"
+        "    let dir: Result[string, IoError] = fs.temp_dir()\n"
+        "    let file: Result[File, IoError] = fs.temp_file()\n"
+        "    let here: Result[string, IoError] = fs.current_dir()\n"
+        "    let parts: list[string] = path.parts(path.join_all(['a', path.join('b', 'c')]))\n"
+        "    let text: string = path.name(path.stem(path.extension(path.parent(path.normalize('a')))))\n"
+        "    let changed: string = path.with_extension('a', extension='.b')\n"
+        "    let near: Option[string] = path.relative('a', base='b')\n"
+        "    let same: bool = path.is_absolute('a') == path.matches('a', pattern='*')\n"
+        "    let whole: Result[string, IoError] = path.absolute('a')\n",
+    )
+
+
+def test_async_code_can_use_paths(tmp_path: Path) -> None:
+    analyze(
+        tmp_path,
+        "import std.fs as fs\nimport std.path as path\n\nasync fn main() -> None:\n"
+        "    path.absolute(path.join('a', 'b'))\n    fs.current_dir()\n",
+    )
+    for call in ("walk('a')", "glob('a')", "temp_file()", "write_text('a', 'b', atomic=true)"):
+        source = f"import std.fs as fs\n\nasync fn main() -> None:\n    fs.{call}\n"
+        assert "Blocking call in async fn" in errors(tmp_path, source)
+
+
+def test_std_path_links_no_event_loop(tmp_path: Path) -> None:
+    options = linked(tmp_path, "import std.path as path\n\nfn main() -> None:\n    print(path.name('a/b'))\n")
+    assert not options["event_loop"] and not options["async_runtime"]

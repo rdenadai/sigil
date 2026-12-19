@@ -8,9 +8,8 @@ superseded-by:
 ---
 # Files, Paths, and I/O Buffers
 
-> **Status:** partial. Steps 1 and 2 of the delivery are implemented: whole-file
-> calls without `atomic`, directories, open files, buffers, and the standard
-> streams.
+> **Status:** partial. Steps 1 to 3 of the delivery are implemented: everything but
+> `io.read_file` and `io.write_file`.
 
 ## Motivation
 
@@ -60,7 +59,8 @@ block the calling thread. They carry the compiler-owned `Blocking` effect
 - an `async fn` that reaches one of them is a check error. Once `io.read_file`
   and `io.write_file` exist, the help names them.
 
-`std.path` and the UTF-8 helpers do not block and work everywhere.
+`std.path`, `fs.current_dir`, and the UTF-8 helpers do not block and work
+everywhere.
 
 The async functions stay whole-file only: `io.read_file` and `io.write_file`
 of SEP-040. An async `File` is outside this SEP.
@@ -79,8 +79,12 @@ of SEP-040. An async `File` is outside this SEP.
 Writing creates the file or replaces its content. With `atomic=true` the
 content goes to a temporary file in the same directory, is synced, and then
 takes the name of the target in one step. A reader sees the old content or the
-new one, never half of it. The permissions of an existing target are kept. If
-the target is a symbolic link, the file it points to is replaced, not the link.
+new one, never half of it. The permissions of an existing target are kept, and
+its owner too when the system allows it. If the target is a symbolic link, the
+file it points to is replaced, not the link; a link to nothing is `not_found`.
+Only a regular file can be replaced this way: a pipe or a device is
+`invalid_argument`. A program killed while it writes can leave the temporary
+file, whose name starts with `.sigil-`.
 
 ### Text
 
@@ -219,9 +223,20 @@ export record FileInfo:
   removed and never followed, also when another process changes the tree
   meanwhile. An empty path, the root directory, and a path that ends in `.` or
   `..` are `invalid_argument` then.
-- `walk` does not enter directories through links.
-- `glob` knows `*`, `?`, `[abc]` and `**` (any number of directories). `*`
-  does not match a name that starts with `.`. No match is an empty list.
+- `walk` does not enter directories through links. Its paths start with the path
+  it was given.
+- `glob` knows `*`, `?`, `[abc]`, `[a-z]`, `[!abc]`, and a whole part `**` for
+  any number of directories, which does not enter links either. `**` at the end
+  means everything below. A name that starts with `.` needs a part that starts
+  with `.`. A pattern that ends in `/` finds directories. No match is an empty
+  list.
+- `walk` and `glob` fail on a directory that they may not read, rather than give
+  a part of the answer. One that goes away meanwhile is skipped.
+- `copy` empties the target only after it knows that it is another file; a copy
+  onto itself is `invalid_argument`. A target that is a directory is
+  `is_directory`.
+- `temp_dir` and `temp_file` use the directory in the `TMPDIR` variable, or
+  `/tmp`.
 - `rename` across file systems is `Err(io_failure)`; copy and remove instead.
 - A name that is not UTF-8 cannot be a Sigil string that opens the file again.
   `list_dir`, `walk`, and `glob` return `invalid_data` for a directory with
@@ -242,11 +257,12 @@ Pure functions on text. They never touch the file system, except
 | `path.name('/a/b.tar.gz')` | `'b.tar.gz'` |
 | `path.stem('/a/b.tar.gz')` | `'b.tar'` |
 | `path.extension('/a/b.tar.gz')` | `'.gz'`, or `''` |
-| `path.parent('/a/b')` | `'/a'` |
+| `path.parent('/a/b')` | `'/a'`; `'.'` for a single name, so that it always names a directory |
 | `path.parts('/a/b')` | `['/', 'a', 'b']` |
 | `path.with_extension('a.txt', '.md')` | `'a.md'` |
 | `path.normalize('a/./b/../c')` | `'a/c'` |
 | `path.relative(path, base)` | `Option[string]`, `None` when only the file system could tell |
+| `path.matches('a.txt', '*.txt')` | `bool`: one name against one part of a `glob` pattern |
 | `path.is_absolute(path)` | `bool` |
 | `path.absolute(path)` | `Result[string, IoError]` |
 
@@ -254,7 +270,11 @@ Paths are strings, not a separate type: they come from arguments and literals
 and go to calls that take strings. `join` takes exactly two parts, because
 Sigil functions have no variadic parameters; `join_all` takes a list.
 `normalize` works on the text, so it can change the meaning of a path that goes
-through a link.
+through a link. `absolute` therefore does not normalize.
+
+A name is the stem and the extension together. The dots that start a hidden
+name do not start an extension: `.profile` has none. A path without a name,
+such as `/` or `..`, is returned as it is by `with_extension`.
 
 ## `std.io`: readers, writers, and buffers
 
@@ -340,9 +360,10 @@ async `main`.
   modules can make one.
 - An open file is a C stream, so `print`, `input()`, and the files of the
   standard streams share their buffers.
-- What Sigil code can express at a fair cost stays in Sigil: `walk`, `glob`,
-  `copy`, and all of `std.path`. `read_lines` is native, because it checks and
-  splits the file in one pass.
+- What Sigil code can express at a fair cost stays in Sigil: `walk`, `glob`, and
+  all of `std.path`. `read_lines` is native, because it checks and splits the
+  file in one pass. `copy` is native, because it compares the open files and
+  sets the permissions before it writes.
 - Descriptors are opened with `O_CLOEXEC`. Interrupted calls are retried, and
   short writes are continued.
 - `remove_dir(recursive=true)` uses `openat` with `O_NOFOLLOW` and
