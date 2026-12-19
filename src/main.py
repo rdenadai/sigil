@@ -21,6 +21,7 @@ Two non-codegen modes are also supported:
 
 import subprocess
 import sys
+import traceback
 from argparse import ArgumentParser, Namespace
 from dataclasses import fields, is_dataclass
 from pathlib import Path
@@ -442,6 +443,12 @@ def run_pipeline(args: Namespace) -> int:
         llvm_ir = compile_module_graph(module_graph, module_analyses, library="staticlib" in emit)
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
+        return 1
+    except Exception as error:
+        # Any other exception is a compiler bug: report it as a diagnostic, not a traceback.
+        print(f"Error: internal compiler error in code generation: {error!r}", file=sys.stderr)
+        if args.verbose:
+            traceback.print_exc()
         return 1
     if args.verbose:
         print("\nLLVM IR:")

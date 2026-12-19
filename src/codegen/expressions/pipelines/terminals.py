@@ -14,7 +14,7 @@ class PipelineTerminalsCodegenMixin:
         element_type = iterator_type.element
         result_type = self._node_semantic_type(node)
         result_llvm = self._llvm_type(result_type)
-        element_llvm = self._llvm_type(element_type)
+        element_llvm = self._result_payload_llvm_type(element_type)  # type: ignore[attr-defined]
         list_runtime = self.module.globals.get("sigil_list_new") or ir.Function(
             self.module,
             ir.FunctionType(
@@ -139,7 +139,7 @@ class PipelineTerminalsCodegenMixin:
         result_type = self._node_semantic_type(node)
         result_llvm = self._llvm_type(result_type)
         accumulator_llvm = self._llvm_type(accumulator_type)
-        element_llvm = self._llvm_type(iterator_type.element)
+        element_llvm = self._result_payload_llvm_type(iterator_type.element)  # type: ignore[attr-defined]
         accumulator = self._builder.alloca(accumulator_llvm, name="reduce_accumulator")
         if spread_arguments is None:
             seed = self._emit_expression(node.children[1], accumulator_type)
@@ -251,7 +251,7 @@ class PipelineTerminalsCodegenMixin:
             raise self._error("Continuation lowering does not support effectful each callbacks")
         result_type = self._node_semantic_type(node)
         result_llvm = self._llvm_type(result_type)
-        element_llvm = self._llvm_type(iterator_type.element)
+        element_llvm = self._result_payload_llvm_type(iterator_type.element)  # type: ignore[attr-defined]
         callback_function = self._builder.extract_value(callback, 0, name="each_callback_function")
         callback_environment = self._builder.extract_value(callback, 1, name="each_callback_environment")
         output = self._builder.alloca(element_llvm, name="each_output")

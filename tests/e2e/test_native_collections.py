@@ -608,3 +608,24 @@ def test_native_compiler_traps_invalid_static_array_index(tmp_path: Path, operat
     )
 
     assert result.returncode != 0
+
+
+# Covers docs/examples/04-expert/26-iterators.sl with None elements.
+def test_native_compiler_iterates_none_elements(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn ticks(values: list[None]) -> Iterator[None]:
+    return iter(values)
+
+fn main() -> Result[None, PipelineError]:
+    let values: list[None] = [None]
+    values.append(None)
+    print(len(values))
+    for tick in ticks(values):
+        print('tick')
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\ntick\ntick\n"
