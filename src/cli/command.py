@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import mkdtemp
 
-from src.cli.toolchain import add_link_arguments, link_options
+from src.cli.toolchain import add_emit_argument, add_link_arguments, link_options
 
 COMMANDS = ("run", "build", "check", "test")
 
@@ -41,6 +41,7 @@ def _parser() -> ArgumentParser:
     build = commands.add_parser("build", help="Compile a file to a native executable")
     _add_build_options(build)
     build.add_argument("--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR")
+    add_emit_argument(build)
     build.add_argument("file", type=Path, help="Program to compile")
 
     check = commands.add_parser("check", help="Stop after semantic analysis; write nothing")
@@ -85,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         link_lib=getattr(args, "link_lib", []),
         link_search=getattr(args, "link_search", []),
         link_arg=getattr(args, "link_arg", []),
+        emit=getattr(args, "emit", None),
     )
     if args.command == "check":
         return compiler.run_pipeline(pipeline)

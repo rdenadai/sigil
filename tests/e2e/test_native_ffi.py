@@ -184,8 +184,53 @@ extern 'C' fn announce() -> None:
     print(`hello from {label}`)
 """
 
+DRIVER = """#include <stdio.h>
+#include "mathlib.h"
+
+int main(void) {
+    printf("%d\\n", add(2, 3));
+    printf("%d %d\\n", is_even(4), is_even(7));
+    printf("%.1f\\n", scale(1.5, -2, 200));
+    fflush(stdout);
+    announce();
+    return 0;
+}
+"""
+
+
+def test_exports_link_into_a_c_program(tmp_path: Path) -> None:
+    library = tmp_path / "mathlib.sl"
+    library.write_text(EXPORTS)
+    build = tmp_path / "build"
+    result = compile_program(library, build, "--emit=staticlib", "--emit=header")
+    assert result.returncode == 0, result.stderr
+    header = (build / "mathlib.h").read_text()
+    assert "int32_t add(int32_t left, int32_t right);" in header
+    assert "bool is_even(int64_t value);" in header
+    assert "double scale(double value, int8_t small, uint8_t wide);" in header
+    assert "void announce(void);" in header
+    assert not (build / "mathlib").exists()
+    (tmp_path / "driver.c").write_text(DRIVER)
+    subprocess.run(
+        ["cc", f"-I{build}", "driver.c", str(build / "libmathlib.a"), "-lm", "-o", "driver"],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )
+    driver = subprocess.run([str(tmp_path / "driver")], capture_output=True, text=True, check=False, timeout=30)
+    assert driver.returncode == 0, driver.stderr
+    assert driver.stdout == "105\n1 0\n197.0\nhello from sigil\n"
+
 
 def test_exports_still_run_in_a_sigil_program(tmp_path: Path) -> None:
     result = run(tmp_path, EXPORTS + "\nfn main() -> int32:\n    announce()\n    print(add(1, 1))\n    return 0\n")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "hello from sigil\n102\n"
+
+
+def test_staticlib_rejects_main(tmp_path: Path) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text("fn main() -> int32:\n    return 0\n")
+    result = compile_program(program, tmp_path / "build", "--emit=staticlib")
+    assert result.returncode == 1
+    assert "remove main" in result.stderr
