@@ -483,6 +483,32 @@ def test_task_bans_reach_records_and_membership(body: str, message: str) -> None
     assert message in messages(source)
 
 
+@pytest.mark.parametrize(
+    ("body", "target"),
+    [
+        ("    let r: { name: string, ... } = a\n", "row type '{name: string, ...}'"),
+        ("    let n: Named = a\n", "protocol 'Named'"),
+        ("    let ns: list[Named] = [a]\n", "protocol 'Named'"),
+        ("    let o: Option[Job] = a\n    let n: Option[Named] = o\n", "protocol 'Named'"),
+        ("    print(show(a))\n", "row type '{name: string, ...}'"),
+        ("    let b = Box { name: 'b', item: fetch(2) }\n    let n: Named = b\n", "protocol 'Named'"),
+    ],
+)
+def test_record_holding_a_task_cannot_become_a_protocol_or_row_value(body: str, target: str) -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Job:\n    name: string\n    tasks: list[Task[int32]]\n\n"
+        "record Box[T]:\n    name: string\n    item: T\n\n"
+        "fn show(v: { name: string, ... }) -> string:\n    return v.name\n\n"
+        "async fn main() -> None:\n    let a = Job { name: 'a', tasks: [fetch(1)] }\n" + body
+    )
+    found = messages(source)
+    assert any("holds a Task, so it cannot become a value of " + target in message for message in found), found
+    # Without the Task, the same conversion is allowed.
+    plain = source.replace("tasks: list[Task[int32]]", "tasks: list[int32]").replace("[fetch(1)]", "[1]")
+    assert messages(plain.replace("item: fetch(2)", "item: 2")) == []
+
+
 def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     source = PRELUDE + "async fn main() -> None:\n    let o: Option[Task[int32]] = fetch(1)\n"
     assert messages(source + "    print(o is None)\n") == []

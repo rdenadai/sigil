@@ -21,6 +21,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
 )
+from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
@@ -180,6 +181,20 @@ class TaskAnalyzerMixin:
             operator, left, right = comparison
             self._check_task_comparison(
                 operator, self._substitute_type(left, bindings), self._substitute_type(right, bindings), call
+            )
+
+    def _reject_task_protocol_value(self: Any, target: SemanticType, value: SemanticType, node: ASTNode) -> None:
+        """A protocol or row value compares and hashes a record by content, which a Task inside cannot support."""
+        record = value.base if isinstance(value, GenericType) else value
+        if isinstance(record, RecordType) and self._holds_task(value):
+            kind = "row type" if is_row_type(target) else "protocol"
+            self._raise_error(
+                f"Record '{value}' holds a Task, so it cannot become a value of {kind} '{target}'",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                note="Protocol and row values compare and hash the record they hold, and Task values have no ==",
+                help="Keep the record type, or keep the Task outside the record",
             )
 
     def _reject_task_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:
