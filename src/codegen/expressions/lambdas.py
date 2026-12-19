@@ -483,7 +483,11 @@ class LambdasCodegenMixin:
                         ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
                     )
                     value = self._builder.insert_value(outcome, value, 1)
-            self._builder.ret(value)
+            if isinstance(function.function_type.return_type, ir.VoidType):
+                # A `-> None` body is evaluated for its effects only.
+                self._builder.ret_void()
+            else:
+                self._builder.ret(value)
         self._builder = saved_builder
         self._locals = saved_locals
         self._local_semantic_types = saved_types
