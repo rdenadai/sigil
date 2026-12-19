@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -34,10 +35,24 @@ def test_a_failed_write_keeps_the_original_file(tmp_path: Path, monkeypatch: pyt
         raise OSError(27, "File too large")
 
     monkeypatch.setattr("os.replace", fail)
-    with pytest.raises(OSError):
-        sigil(["fmt", str(messy)])
+    assert sigil(["fmt", str(messy)]) == 1
     assert messy.read_text() == MESSY
     assert [path.name for path in tmp_path.iterdir()] == ["messy.sl"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write a read-only file")
+def test_a_read_only_file_is_reported_and_the_next_file_is_formatted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    locked, messy = tmp_path / "locked.sl", tmp_path / "messy.sl"
+    for path in (locked, messy):
+        path.write_text(MESSY)
+    locked.chmod(0o444)
+
+    assert sigil(["fmt", str(locked), str(messy)]) == 1
+    assert capsys.readouterr().err.startswith(f"Error: cannot write '{locked}': ")
+    assert locked.read_text() == MESSY
+    assert messy.read_text() == CLEAN
 
 
 def test_formatting_keeps_the_file_mode(tmp_path: Path) -> None:

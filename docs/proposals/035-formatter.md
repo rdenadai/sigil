@@ -80,7 +80,10 @@ exits 1 if any would. `--diff` prints a unified diff and exits 1 if any file
 would change. Neither writes. Without either flag, changed files are written
 in place and the command exits 0. A changed file is written to a temporary
 file in the same folder, synced, given the original file mode, and renamed
-over the original, so a failed write leaves the original intact. A file that cannot be read or parsed is
+over the original, so a failed write leaves the original intact. A file
+without write permission, or a write that fails, is reported as `Error:
+cannot write '<path>': ...`; the other files are still formatted and the
+command exits 1. A file that cannot be read or parsed is
 reported on stderr in the compiler's text format, the other files are still
 formatted, and the command exits 1. Misused options exit 2.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import errno
 import os
 import stat
 import sys
@@ -103,12 +104,19 @@ def _format_file(path: Path, *, check: bool, diff: bool) -> int:
     if diff:
         sys.stdout.write(_unified_diff(path, source, formatted))
         return 1
-    _replace(path, formatted)
+    try:
+        _replace(path, formatted)
+    except OSError as error:
+        print(f"Error: cannot write '{path}': {error}", file=sys.stderr)
+        return 1
     return 0
 
 
 def _replace(path: Path, text: str) -> None:
     """Write `text` to a new file next to `path` and rename it over `path`, so a failed write keeps the original."""
+    if not os.access(path, os.W_OK):
+        # The rename would succeed in a writable folder; a read-only file says not to change it.
+        raise PermissionError(errno.EACCES, "Permission denied")
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(descriptor, "wb") as file:
