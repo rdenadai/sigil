@@ -42,6 +42,9 @@ with `#!/usr/bin/env sigil` runs as a script. `sigilc <file.sl> --run` and
 `python -m src.main` still work; see the root README for every flag, link
 flags, and `sigil.toml` projects.
 
+`sigil lint` reports unused names, unreachable code, shadowed variables, and
+duplicate `match` arms; see [Linting Source Code](linting.md).
+
 ## Build a Small Project
 
 Follow the [temperature monitor tutorial](temperature-monitor.md) to turn one
