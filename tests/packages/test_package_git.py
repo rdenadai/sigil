@@ -266,3 +266,10 @@ def test_symlink_out_of_a_package_is_not_extracted(tmp_path: Path, git_package, 
     assert "cannot fetch package 'evil'" in capsys.readouterr().err
     assert not (cache / "src").exists() or not any((cache / "src").iterdir())
     assert not any((cache / "tmp").iterdir())
+
+
+def test_registry_only_dependencies_get_no_lock(tmp_path: Path, capsys) -> None:
+    folder = app(tmp_path, 'json = "0.5.1"\n', "fn main() -> None:\n    print(1)\n")
+    assert sigil(["fetch", str(folder)]) == 0
+    assert "registry dependencies are not supported yet" in capsys.readouterr().err
+    assert not (folder / "sigil.lock").exists()

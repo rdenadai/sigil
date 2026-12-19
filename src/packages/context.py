@@ -67,9 +67,10 @@ def sync(context: DependencyContext, *, refresh: Collection[str] | None = ()) ->
     for package in resolution.packages.values():
         if package.missing is not None:
             _warn(f"'{package.name}': {package.missing}")
-    if context.manifest.dependencies or lock:
-        if write_lock(context.lock_path, render_lock(lock_entries(resolution))):
-            print(f"Updated {context.lock_display}", file=sys.stderr)
+    entries = lock_entries(resolution)
+    # A program whose only dependencies are unsupported registry ones gets no lock file.
+    if (entries or context.lock_path.exists()) and write_lock(context.lock_path, render_lock(entries)):
+        print(f"Updated {context.lock_display}", file=sys.stderr)
     return resolution
 
 
