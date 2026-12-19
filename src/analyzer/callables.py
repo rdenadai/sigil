@@ -96,6 +96,7 @@ class CallableAnalyzerMixin:
             self._record_type(node, GenericType(symbol.type, type_arguments) if type_arguments else symbol.type)
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
+            self._reject_handle_type_value(symbol, node)  # type: ignore[attr-defined]
             self._raise_error(f"Unknown callable '{node.value}'", node)
         if isinstance(symbol, FunctionSymbol) and isinstance(symbol.declaration, ASTNode):
             if symbol.declaration.metadata.get("local_function"):

@@ -197,5 +197,6 @@ def test_async_runtime_sources_live_in_subfolders() -> None:
     assert main_module.event_loop_inputs() == [
         str(runtime / "tasks/uv_backend.c"),
         str(runtime / "std/io.c"),
+        str(runtime / "std/net.c"),
     ]
     assert not set(main_module.async_runtime_inputs()) & set(main_module.runtime_inputs())

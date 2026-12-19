@@ -7,8 +7,8 @@ from typing import Any
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.ffi import c_symbol_conflicts
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
-from src.analyzer.standard import standard_functions
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, RecordSymbol
+from src.analyzer.standard import standard_functions, standard_types
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -37,7 +37,8 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         namespace = name if len(graph.modules) > 1 else None
         # Only the graph resolver can assign a bundled module key, independent of source declarations.
         native_functions = standard_functions(name)
-        analyzer = SemanticAnalyzer(unit.ast, modules=modules, module_name=namespace, native_functions=native_functions)
+        native_symbols: tuple[FunctionSymbol | HandleSymbol, ...] = (*native_functions, *standard_types(name))
+        analyzer = SemanticAnalyzer(unit.ast, modules=modules, module_name=namespace, native_symbols=native_symbols)
         try:
             analysis = analyzer.analyze()
         except* (SemanticError, TypeMismatchError) as errors:

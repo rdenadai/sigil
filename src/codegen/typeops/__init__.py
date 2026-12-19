@@ -20,6 +20,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     INT8,
+    HandleType,
     IteratorType,
     MapType,
     NONE,
@@ -29,7 +30,6 @@ from src.analyzer.types import (
     ResultType,
     STRING,
     SemanticType,
-    TaskType,
     TupleType,
     UnionType,
 )
@@ -100,7 +100,7 @@ class TypeOpsCodegenMixin(
                     for member in semantic_type.members
                 )
             )
-            or isinstance(semantic_type, (IteratorType, RangeType, TaskType))
+            or isinstance(semantic_type, (IteratorType, RangeType, HandleType))
             or isinstance(semantic_type, FunctionType)
             or isinstance(semantic_type, (CollectionType, MapType, ClassType))
             or self._protocol_value_type(semantic_type)
@@ -139,7 +139,7 @@ class TypeOpsCodegenMixin(
             return True
         if isinstance(semantic_type, TupleType) and semantic_type.variadic:
             return True
-        if isinstance(semantic_type, (IteratorType, RangeType, TaskType)):
+        if isinstance(semantic_type, (IteratorType, RangeType, HandleType)):
             return True
         if isinstance(semantic_type, FunctionType):
             return True
@@ -199,7 +199,7 @@ class TypeOpsCodegenMixin(
             )
         elif isinstance(semantic_type, UnionType):
             callbacks = self._emit_union_type_ops(semantic_type)
-        elif isinstance(semantic_type, (IteratorType, RangeType, TaskType)):
+        elif isinstance(semantic_type, (IteratorType, RangeType, HandleType)):
             callbacks = self._emit_handle_type_ops(semantic_type)
         elif isinstance(semantic_type, FunctionType):
             callbacks = self._emit_callable_type_ops(semantic_type)
@@ -431,7 +431,7 @@ class TypeOpsCodegenMixin(
             return ir.LiteralStructType(
                 [self._type_ops_llvm_type(element) for element in semantic_type.elements] or [ir.IntType(8)]
             )
-        if isinstance(semantic_type, (CollectionType, MapType, ClassType, IteratorType, TaskType)) or (
+        if isinstance(semantic_type, (CollectionType, MapType, ClassType, IteratorType, HandleType)) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):
             return ir.IntType(8).as_pointer()

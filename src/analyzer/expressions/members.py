@@ -95,6 +95,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         symbol = module.members.get(member_name)
         if symbol is None:
             self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member)
+        self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
         if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             if isinstance(symbol, ClassSymbol):
                 self._record_type(member, symbol.type)

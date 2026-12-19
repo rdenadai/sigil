@@ -365,7 +365,6 @@ def test_union_used_as_a_member_suggests_match_or_is(body: str, help_text: str) 
         ("", "lambda x: int32 -> int32 => x", "<lambda>"),
         ("", "any(1, 2)", "any[int32, int32]"),
         ("", "1..3", "range[int32]"),
-        ("async fn run() -> int32:\n    return 1\n", "run()", "Task[int32]"),
         ("fn run() -> Iterator[int32]:\n    yield 1\n", "run()", "Iterator[int32]"),
         ("fn run() -> Result[int32, string]:\n    return Ok(1)\n", "run()", "Result[int32, string]"),
     ],

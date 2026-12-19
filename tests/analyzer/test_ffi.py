@@ -186,7 +186,9 @@ def test_runtime_c_functions_must_keep_their_signature(source: str) -> None:
     assert_error(source, "E0335", "conflicts with the declaration the compiler uses")
 
 
-@pytest.mark.parametrize("name", ["printf", "putchar", "strlen", "memcpy", "fputs", "free", "atoi", "stdout"])
+@pytest.mark.parametrize(
+    "name", ["printf", "putchar", "strlen", "memcpy", "fputs", "free", "atoi", "stdout", "connect", "socket"]
+)
 def test_export_cannot_replace_a_c_function_the_program_uses(name: str) -> None:
     assert_error(f"extern 'C' fn {name}(x: int32) -> int32:\n    return x\n", "E0335", "would replace the C library")
 

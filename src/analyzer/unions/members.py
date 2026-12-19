@@ -19,7 +19,6 @@ from src.analyzer.types import (
     RangeType,
     ResultType,
     SemanticType,
-    TaskType,
     TypeParameterType,
     UnionType,
     UnknownType,
@@ -235,7 +234,7 @@ class UnionMemberMixin(AnalyzerBase):
                 node,
                 TypeMismatchError,
                 code="E0300",
-                note="A union holds scalars, strings, collections, maps, tuples, records, classes and Option values",
+                note="A union holds scalars, strings, collections, maps, tuples, records, classes, Option values and Tasks",
                 help=f"Keep the value of type {member} in its own variable, field or collection",
             )
         except SemanticError as error:
@@ -292,7 +291,6 @@ _NO_UNION_PAYLOAD = (
     PointerType,
     RangeType,
     ResultType,
-    TaskType,
 )
 
 

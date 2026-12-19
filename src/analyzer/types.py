@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import overload
+from typing import ClassVar, overload
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -120,14 +120,33 @@ class IteratorType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class TaskType(SemanticType):
+class HandleType(SemanticType):
+    """Compiler-owned opaque value that the runtime counts. It has no ==, print form or hash."""
+
+    # The name that messages use, and the prefix of the C functions `<prefix>_retain` and `<prefix>_release`.
+    kind: ClassVar[str]
+    runtime: ClassVar[str]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class TaskType(HandleType):
     """Compiler-owned handle for a cold or running async computation."""
 
+    kind: ClassVar[str] = "Task"
+    runtime: ClassVar[str] = "sigil_task"
     result: SemanticType
 
     def __init__(self, result: SemanticType) -> None:
         object.__setattr__(self, "name", f"Task[{result}]")
         object.__setattr__(self, "result", result)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class TcpStreamType(HandleType):
+    """The TCP connection that std.net opens."""
+
+    kind: ClassVar[str] = "TcpStream"
+    runtime: ClassVar[str] = "sigil_net_stream"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -641,7 +660,9 @@ __all__ = [
     "ProtocolType",
     "ResultType",
     "IteratorType",
+    "HandleType",
     "TaskType",
+    "TcpStreamType",
     "RangeType",
     "STRING",
     "CHAR",

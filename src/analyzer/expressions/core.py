@@ -243,6 +243,7 @@ class ExpressionAnalyzerMixin(
         if node.metadata.get("type_arguments"):
             self._raise_error("Type arguments require a function", node)
         if not isinstance(symbol, VariableSymbol):
+            self._reject_handle_type_value(symbol, node)  # type: ignore[attr-defined]
             construction = {ClassSymbol: "(...)", RecordSymbol: " { ... }"}.get(type(symbol))
             self._raise_error(
                 f"'{node.value}' names a type, not a value",
@@ -359,7 +360,7 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
-            self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
+            self._check_handle_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if (
                 left != right
                 and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
@@ -368,7 +369,7 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:
-            self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
+            self._check_handle_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if not membership_targets(left, right):
                 bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else None
                 needle = protocol_membership_element(left, right, bound)

@@ -9,9 +9,9 @@ superseded-by:
 # Standard Library Modules
 
 > **Status:** implemented. The compiler resolves `std.math` and ships every
-> constant, helper, and native function in the tables below. `std.io` also
-> ships, without its file functions. Its contract, and `std.net`, belong to
-> SEP-040.
+> constant, helper, and native function in the tables below. `std.io`,
+> without its file functions, and `std.net` also ship. Their contract belongs
+> to SEP-040.
 
 ## Motivation
 
@@ -95,7 +95,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-Error: SemanticError: unknown standard module 'std.maths'; available: std.io, std.math
+Error: SemanticError: unknown standard module 'std.maths'; available: std.io, std.math, std.net
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -178,7 +178,9 @@ User code cannot add entries to the table or declare native functions.
 A module exports records, classes, and protocols with normal Sigil
 declarations. `IoError` in `std.io` is a plain record in `io.sl`. Types that
 hold a system resource, such as `TcpStream`, need a compiler-owned type;
-SEP-040 defines those.
+SEP-040 defines those. The table lists them next to the native functions, so
+they are imported, renamed, and re-exported like any other name, but the type
+name has no value and no constructor.
 
 ## Compiling and linking
 
@@ -388,7 +390,8 @@ SEP-040 owns these modules. This SEP gives them:
   effect set: awaiting one needs no handler (SEP-040).
 
 `std.io` ships with `sleep`, `read_line`, `decode_utf8`, `encode_utf8`, and
-`IoError`. A native that waits returns a Task made in C, and importing its
+`IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
+`NetError`, and `TcpStream`. A native that waits returns a Task made in C, and importing its
 module links libuv (SEP-040).
 
 They also need SEP-023 tasks and the native executor. `std.math` needs neither,

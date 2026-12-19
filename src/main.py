@@ -82,7 +82,7 @@ ASYNC_RUNTIME_SOURCES = (
 )
 # The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
 # loop or import a module with such natives.
-EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c")
+EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c")
 EVENT_LOOP_MODULES = frozenset({"std.io", "std.net"})
 
 # C runtime files linked only into programs that define a generator.

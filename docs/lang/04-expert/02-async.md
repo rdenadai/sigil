@@ -3,7 +3,8 @@
 **Availability: partial.** [SEP-023](../../proposals/023-async-await.md)
 defines the accepted language design. Async programs compile and run on a
 single-threaded Task executor; Linux is the tested platform. `std.io` offers
-timers and line input. Files, `std.net`, and Windows support come later with
+timers and line input, and `std.net` offers DNS lookups and TCP clients. Files,
+servers, and Windows support come later; see
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 An `async fn` call returns a cold `Task[T]`: its body starts when the Task is
@@ -82,6 +83,77 @@ invalid UTF-8. Both are ordinary functions.
 `IoError` is a record with `code` and `message`. When `async main` returns it,
 the program prints `io error [code]: message` to stderr and exits with
 status 1.
+
+## Talking to a server with `std.net`
+
+```sigil
+import std.io as io
+import std.net as net
+from std.net import NetError
+
+async fn fetch(host: string, port: int32) -> Result[string, NetError]:
+    let stream = try await net.connect(host, port)
+    let request = `GET / HTTP/1.0\r\nHost: {host}\r\n\r\n`
+    try await net.write(stream, io.encode_utf8(request))
+    let answer: list[byte] = []
+    loop true:
+        let data = try await net.read(stream, 4096)
+        if data is list[byte]:
+            for value in data:
+                answer.append(value)
+        else:
+            break
+    try await net.close(stream)
+    return Ok(io.decode_utf8(answer))
+
+async fn main() -> Result[None, NetError]:
+    print(try await fetch('example.com', 80))
+    return Ok(None)
+```
+
+| Call | Result when awaited |
+|---|---|
+| `net.resolve(host)` | `Result[list[string], NetError]`, the addresses of a name |
+| `net.connect(host, port)` | `Result[TcpStream, NetError]` |
+| `net.read(stream, count)` | `Result[Option[list[byte]], NetError]`: 1 to `count` bytes as soon as some arrive, or `None` when the peer has finished |
+| `net.write(stream, data)` | `Result[None, NetError]` when the system has taken every byte |
+| `net.close(stream)` | `Result[None, NetError]` after the writes before it have ended |
+
+One read is not one message: TCP keeps the order of the bytes, not the borders
+between writes. Reads of a stream are served in order, and so are its writes;
+a read and a write can wait at the same time. A read of 0 bytes returns an
+empty list at once, or `None` after the end.
+
+`net.write` copies its list when it is spawned or awaited, so you can change
+the list right after `spawn(net.write(...))`. When too many earlier writes
+still wait, it returns `Err` with code `backpressure` and sends nothing: await
+the earlier ones, then try again. `Ok` from a write or a close means that the
+system has the bytes, not that the peer read them. If it matters, read until
+`None` before you close: closing with unread input makes the system drop the
+connection, and with it what it had not sent yet.
+
+`TcpStream` is an opaque type of `std.net`. You can store it in variables,
+fields, and collections, capture it, and pass it around, and every copy names
+the same connection. It has no constructor, no fields, no `==`, and no printed
+form, and cannot be a map key or a set element. When the last copy goes away,
+the connection closes by itself: pending reads end with code `closed`, and
+writes that had not finished are cancelled. Call `net.close` when you need your
+writes to be sent. After a close, every operation returns `Err` with code
+`closed`, and another `net.close` returns the result of the first. Cancelling a
+pending `net.close` closes the connection at once.
+
+After the first connection, a program no longer ends by itself when the reader
+of its output goes away, as in `program | head -1`: it ignores `SIGPIPE`, so
+that a peer that leaves is an `Err` and not the end of the program.
+
+`NetError` is a record with `code` and `message`. The codes are
+`invalid_argument`, `dns_failed`, `connection_refused`, `connection_reset`,
+`network_unreachable`, `timed_out`, `closed`, `backpressure`, and
+`net_failure`. When `async main` returns one, the program prints
+`net error [code]: message` to stderr and exits with status 1. There are no
+timeouts yet. A wait can be stopped with `cancel`, but a lookup that already
+runs keeps a background thread busy, and the program exits only when that
+thread is done.
 
 ## Names and blocking calls
 

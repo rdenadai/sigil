@@ -1,6 +1,6 @@
 #define _DEFAULT_SOURCE
-#include "../runtime_internal.h"
 #include "../tasks/tasks.h"
+#include "results.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -9,23 +9,7 @@
 #include <unistd.h>
 #include <uv.h>
 
-/* Natives of std.io that wait on the event loop (SEP-040).
- *
- * A native returns a cold Task whose result is a box the awaiting code copies.
- * The boxes below have the layout the compiler gives to the Sigil types: a
- * Result is {ok, success, error} and a record is its fields in order. */
-
-typedef struct {
-    sigil_string *code;
-    sigil_string *message;
-} io_error;
-
-/* Result[None, IoError] */
-typedef struct {
-    uint8_t ok;
-    uint8_t none;
-    io_error error;
-} none_result;
+/* Natives of std.io that wait on the event loop (SEP-040). */
 
 /* Result[Option[string], IoError] */
 typedef struct {
@@ -34,38 +18,17 @@ typedef struct {
         uint8_t present;
         sigil_string *text;
     } line;
-    io_error error;
+    std_error error;
 } line_result;
-
-static void *allocate(size_t size) {
-    void *value = calloc(1, size);
-    if (value == NULL) sigil_abort_oom();
-    return value;
-}
-
-static sigil_string *text(const char *value) {
-    return sigil_string_from_input((const uint8_t *)value, strlen(value));
-}
-
-static void release_error(io_error *error) {
-    sigil_string_release(error->code);
-    sigil_string_release(error->message);
-}
 
 /* sleep */
 
 static none_result slept = {.ok = 1};
 
-static void release_none_result(void *value) {
-    none_result *result = value;
-    release_error(&result->error);
-    free(result);
-}
-
 static void reject_sleep(sigil_task *task, void *env) {
     (void)env;
     none_result *result = allocate(sizeof(*result));
-    result->error = (io_error){text("invalid_argument"), text("sleep: milliseconds must not be negative")};
+    result->error = (std_error){text("invalid_argument"), text("sleep: milliseconds must not be negative")};
     sigil_task_complete(task, result);
 }
 
@@ -258,7 +221,7 @@ static void serve_readers(void) {
             /* One reader observes the failure; the next one reads again. */
             char message[256];
             snprintf(message, sizeof(message), "read_line: %s", strerror(error));
-            found.error = (io_error){text("io_failure"), text(message)};
+            found.error = (std_error){text("io_failure"), text(message)};
             error = 0;
         } else if (!next_line(&found)) {
             break;

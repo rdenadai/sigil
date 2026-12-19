@@ -11,26 +11,10 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.lexer import Lexer
 from src.main import runtime_link_options
-from src.module_compiler import analyze_module_graph, compile_module_graph
-from src.module_graph import ENTRY_MODULE_KEY, load_module_graph
-from src.parser import Parser
-
-
-def analyze(tmp_path: Path, source: str, **modules: str) -> tuple:
-    for name, text in modules.items():
-        (tmp_path / f"{name}.sl").write_text(text)
-    program = tmp_path / "main.sl"
-    program.write_text(source)
-    graph = load_module_graph(program, Parser(Lexer("main.sl", source.splitlines()).tokenize()).parse())
-    return graph, analyze_module_graph(graph)
-
-
-def errors(tmp_path: Path, source: str, **modules: str) -> str:
-    with pytest.raises(ExceptionGroup) as caught:
-        analyze(tmp_path, source, **modules)
-    return "\n".join(str(error) for error in caught.value.exceptions)
+from src.module_compiler import compile_module_graph
+from src.module_graph import ENTRY_MODULE_KEY
+from tests.cli.std_modules import analyze, errors
 
 
 def test_every_export_has_its_documented_type(tmp_path: Path) -> None:

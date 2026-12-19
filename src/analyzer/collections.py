@@ -126,7 +126,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         if isinstance(self._expected_expression_type, CollectionType):
             element_type = self._declared_protocol_element(element_type, self._expected_expression_type.element, node)
         self._reject_complex_collection_element(element_type, node)
-        self._reject_task_set_element(element_type, node)  # type: ignore[attr-defined]
+        self._reject_handle_set_element(element_type, node)  # type: ignore[attr-defined]
         self._record_type(node, CollectionType("set", element_type))
         self._convert_storage(node, CollectionType("set", element_type))
         return node

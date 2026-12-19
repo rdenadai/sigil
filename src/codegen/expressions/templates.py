@@ -11,6 +11,7 @@ from src.parser.schema import ASTNode, ASTType
 class StringTemplateCodegenMixin:
     def _emit_string_template(self, node: ASTNode) -> ir.Value:
         pieces = []
+        owned = []
         for child in node.children:
             child_type = self._analysis["node_types"].get(id(child))
             if child.type == ASTType.STRING_LITERAL:
@@ -29,6 +30,11 @@ class StringTemplateCodegenMixin:
                 piece = self._emit_stringable(child, child_type)
             else:
                 raise self._error(f"string interpolation does not support value type {child_type}")
+            if child_type != STRING or not self._operand_is_borrowed(child):  # type: ignore[attr-defined]
+                owned.append(piece)
+                # A later piece can leave the template, by an error or by the cancellation of an await.
+                if not child.metadata.get("owned_typeops_result") or child_type != STRING:
+                    self._track_expression_temporary(piece, STRING)  # type: ignore[attr-defined]
             pieces.append(piece)
 
         pointer = ir.IntType(8).as_pointer()
@@ -51,12 +57,8 @@ class StringTemplateCodegenMixin:
             ),
             name="string_template",
         )
-        for child, piece in zip(node.children, pieces, strict=True):
-            if self._analysis["node_types"].get(id(child)) != STRING or not self._operand_is_borrowed(child):  # type: ignore[attr-defined]
-                if child.metadata.get("owned_typeops_result") and self._analysis["node_types"].get(id(child)) == STRING:  # type: ignore[attr-defined]
-                    self._release_expression_temporary(piece, STRING)  # type: ignore[attr-defined]
-                else:
-                    self._release_managed(piece, STRING)
+        for piece in owned:
+            self._release_expression_temporary(piece, STRING)  # type: ignore[attr-defined]
         return result
 
     def _format_string_value(self, value: ir.Value, node: ASTNode, semantic_type: object) -> ir.Value:

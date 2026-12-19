@@ -13,8 +13,8 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    HandleType,
     IteratorType,
-    TaskType,
     JunctionType,
     MapType,
     NONE,
@@ -44,7 +44,7 @@ class AssignabilityMixin:
             and isinstance(target.base, ProtocolType)
         ):
             if target == self._type_parameter_bound_type(value.name):
-                self._reject_task_protocol_value(target, value, node)
+                self._reject_handle_protocol_value(target, value, node)
                 return True
         if (
             target == value
@@ -104,7 +104,7 @@ class AssignabilityMixin:
                 )
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
-            self._reject_task_protocol_value(target, value, node)
+            self._reject_handle_protocol_value(target, value, node)
             return True
         if isinstance(target, GenericType) and isinstance(target.base, ProtocolType):
             if target == value:
@@ -112,7 +112,7 @@ class AssignabilityMixin:
             self._validate_protocol_conformance(
                 target.base, value, node, target.arguments, dict(target.associated_bindings)
             )
-            self._reject_task_protocol_value(target, value, node)
+            self._reject_handle_protocol_value(target, value, node)
             return True
         if isinstance(target, CollectionType) and isinstance(value, CollectionType):
             return target.name.split("[", 1)[0] == value.name.split("[", 1)[0] and self._is_assignable(
@@ -183,7 +183,7 @@ class AssignabilityMixin:
             for member in semantic_type.members:
                 self._validate_hashable_key(member, node)
             return
-        if isinstance(semantic_type, (CollectionType, MapType, IteratorType, TaskType)):
+        if isinstance(semantic_type, (CollectionType, MapType, IteratorType, HandleType)):
             self._raise_error(f"Map key type '{semantic_type}' is not hashable", node)
         if isinstance(semantic_type, ArrayType):
             self._validate_hashable_key(semantic_type.element, node)
