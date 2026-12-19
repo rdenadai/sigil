@@ -24,7 +24,7 @@ static double now_ms(void) {
 static void *sleeper(void *env) {
     job *self = env;
     char text[64];
-    sigil_task *sleep = sigil_task_sleep((uint64_t)self->value);
+    sigil_task *sleep = sigil_task_sleep((uint64_t)self->value, NULL);
     void *result;
     uint8_t cancelled = sigil_task_await(sleep, &result);
     sigil_task_release(sleep);
@@ -59,7 +59,7 @@ static void *cancel_main(void *env) {
     assert(yield_now() == 0);
     sigil_task_cancel(waiting);
     /* Cancelling a native sleep directly stops its timer as well. */
-    sigil_task *sleep = sigil_task_sleep(10000);
+    sigil_task *sleep = sigil_task_sleep(10000, NULL);
     sigil_task_spawn(sleep);
     assert(yield_now() == 0 && sigil_task_status(sleep) == SIGIL_TASK_WAITING);
     sigil_task_cancel(sleep);
@@ -75,7 +75,7 @@ static int woke;
 
 static void *zero_sleeper(void *env) {
     (void)env;
-    sigil_task *sleep = sigil_task_sleep(0);
+    sigil_task *sleep = sigil_task_sleep(0, NULL);
     void *result;
     assert(sigil_task_await(sleep, &result) == 0);
     sigil_task_release(sleep);
@@ -99,7 +99,7 @@ static void *zero_main(void *env) {
 
 static void *busy_main(void *env) {
     (void)env;
-    sigil_task *sleep = sigil_task_sleep(1);
+    sigil_task *sleep = sigil_task_sleep(1, NULL);
     void *result;
     assert(sigil_task_await(sleep, &result) == 0);
     sigil_task_release(sleep);
@@ -108,7 +108,7 @@ static void *busy_main(void *env) {
     while (now_ms() - busy < 200) {
     }
     double started = now_ms();
-    sleep = sigil_task_sleep(50);
+    sleep = sigil_task_sleep(50, NULL);
     assert(sigil_task_await(sleep, &result) == 0);
     sigil_task_release(sleep);
     return boxed(now_ms() - started >= 45);

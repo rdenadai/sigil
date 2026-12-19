@@ -40,3 +40,38 @@ async fn main() -> None:
     assert result.stdout == f"{100 * sum(i * i for i in range(1000))}\n"
     # Each Task owns a fiber stack; the bound only catches a per-Task cost that grows out of hand.
     assert elapsed < 5.0, f"100k spawn+await took {elapsed:.2f}s"
+
+
+def test_many_tasks_sleep_at_once(tmp_path: Path) -> None:
+    # docs/examples/04-expert/21-async-await.sl: timer waits overlap.
+    source = tmp_path / "sleepers.sl"
+    build_dir = tmp_path / "build"
+    source.write_text(
+        """from std.io import IoError, sleep
+
+async fn nap(value: int32) -> Result[int32, IoError]:
+    try await sleep(100 + value % 100)
+    return Ok(value)
+
+async fn main() -> Result[None, IoError]:
+    let naps: list[Task[Result[int32, IoError]]] = []
+    for i in 0..10000:
+        naps.append(spawn(nap(i)))
+    let total = 0
+    for nap in naps:
+        total += try await nap
+    print(total)
+    return Ok(None)
+"""
+    )
+    compilation = compile_program(source, build_dir)
+    assert compilation.returncode == 0, compilation.stderr
+
+    started = time.perf_counter()
+    result = subprocess.run([str(build_dir / "sleepers")], capture_output=True, text=True, check=False, timeout=30)
+    elapsed = time.perf_counter() - started
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{sum(range(10000))}\n"
+    # One after the other the sleeps would take 25 minutes; the bound only catches waits that stop overlapping.
+    assert elapsed < 5.0, f"10k overlapping sleeps took {elapsed:.2f}s"

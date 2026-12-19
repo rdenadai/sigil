@@ -47,10 +47,12 @@ uv_loop_t *sigil_uv_loop(void) {
 typedef struct {
     uv_timer_t handle;
     sigil_task *task;
+    void *result;
 } sleep_timer;
 
 typedef struct {
     uint64_t milliseconds;
+    void *result;
     sleep_timer *timer;
 } sleep_request;
 
@@ -61,7 +63,7 @@ static void timer_closed(uv_handle_t *handle) {
 static void timer_fired(uv_timer_t *handle) {
     sleep_timer *timer = handle->data;
     uv_close((uv_handle_t *)handle, timer_closed);
-    sigil_task_complete(timer->task, NULL);
+    sigil_task_complete(timer->task, timer->result);
 }
 
 static void sleep_start(sigil_task *task, void *env) {
@@ -69,6 +71,7 @@ static void sleep_start(sigil_task *task, void *env) {
     sleep_timer *timer = malloc(sizeof(*timer));
     if (timer == NULL) abort();
     timer->task = task;
+    timer->result = request->result;
     if (uv_timer_init(sigil_uv_loop(), &timer->handle) != 0) abort();
     timer->handle.data = timer;
     request->timer = timer;
@@ -84,9 +87,9 @@ static void sleep_cancel(void *env) {
     uv_close((uv_handle_t *)&request->timer->handle, timer_closed);
 }
 
-sigil_task *sigil_task_sleep(uint64_t milliseconds) {
+sigil_task *sigil_task_sleep(uint64_t milliseconds, void *result) {
     sleep_request *request = malloc(sizeof(*request));
     if (request == NULL) abort();
-    *request = (sleep_request){milliseconds, NULL};
+    *request = (sleep_request){milliseconds, result, NULL};
     return sigil_task_new_native(sleep_start, sleep_cancel, request, free, NULL);
 }

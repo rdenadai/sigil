@@ -171,13 +171,12 @@ def test_task_values_in_collections_use_task_reference_counts() -> None:
     assert 'call void @"sigil_task_release"' in function(ir_text, ".sigil.typeops.Task[int32].release")
 
 
-@pytest.mark.parametrize("error", ASYNC_MAIN_ERRORS, ids=str)
-def test_async_main_cannot_return_std_io_errors_yet(error) -> None:
-    # The analyzer accepts these only for the records std.io and std.net will export.
+def test_async_main_cannot_return_std_net_errors_yet() -> None:
+    # The analyzer accepts this only for the record std.net will export.
     source = "async fn main() -> Result[None, PipelineError]:\n    return Ok(None)\n"
     analysis = SemanticAnalyzer(Parser(Lexer("tasks.sl", source.splitlines()).tokenize()).parse()).analyze()
     main = next(node for node in analysis["body"] if node.type == ASTType.MAIN_DECLARATION)
-    main.metadata["declared_return_type"] = ResultType(NONE, error)
+    main.metadata["declared_return_type"] = ResultType(NONE, ASYNC_MAIN_ERRORS[1])
 
-    with pytest.raises(CodegenError, match="async main cannot return .* until std.io and std.net exist"):
+    with pytest.raises(CodegenError, match="async main cannot return .* until std.net exists"):
         CodeGenerator(analysis).generate()

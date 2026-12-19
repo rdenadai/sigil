@@ -12,7 +12,7 @@
  * ready queue on their own fiber until they finish or suspend in an await or a
  * scope join. Cancellation is delivered only at those suspension points. The
  * runtime stores results opaquely: a pointer plus the release callback given
- * at creation. This header does not include uv.h; only uv_backend.c does. */
+ * at creation. This header does not include uv.h: only uv_backend.c and the std natives do. */
 
 #include <stdint.h>
 
@@ -80,8 +80,9 @@ void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(v
 
 /* libuv backend (uv_backend.c, linked only into async programs). */
 struct uv_loop_s *sigil_uv_loop(void);
-/* A cold native Task that completes with a NULL result after `milliseconds`. The std layer
- * validates the duration: values near UINT64_MAX sleep almost forever. */
-sigil_task *sigil_task_sleep(uint64_t milliseconds);
+/* A cold native Task that completes with `result` after `milliseconds`. The Task never releases
+ * `result`, so it must be static or NULL. The std layer validates the duration: values near
+ * UINT64_MAX sleep almost forever. */
+sigil_task *sigil_task_sleep(uint64_t milliseconds, void *result);
 
 #endif

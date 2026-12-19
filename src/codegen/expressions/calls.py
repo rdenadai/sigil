@@ -209,7 +209,7 @@ class CallsCodegenMixin:
                 source_indices=member.metadata.get("bound_argument_source_indices"),
             )
             if native_intrinsic is not None:
-                result = emit_native_intrinsic(self._builder, native_intrinsic, arguments)
+                result = emit_native_intrinsic(self, self._builder, symbol, arguments)
             elif isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and symbol.c_function.variadic:
                 result = self._emit_c_call(symbol, arguments, member.metadata["bound_argument_types"])  # type: ignore[attr-defined]
             else:

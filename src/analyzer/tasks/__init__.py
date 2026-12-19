@@ -7,6 +7,7 @@ from dataclasses import fields
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
+from src.analyzer.standard import IO_ERROR
 from src.analyzer.symbols import FunctionSymbol, RecordSymbol, qualified_codegen_name
 from src.analyzer.types import (
     NONE,
@@ -27,7 +28,7 @@ from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these records, matched by std module identity, never by bare name.
 ASYNC_MAIN_ERRORS = (
-    RecordType(qualified_codegen_name("std.io", "IoError")),
+    IO_ERROR,
     RecordType(qualified_codegen_name("std.net", "NetError")),
 )
 # Nodes whose children are a statement list.
@@ -214,7 +215,7 @@ class TaskAnalyzerMixin:
             self._raise_error(
                 "Blocking call in async fn would stop every Task",
                 node,
-                help="Use std.io.read_line() instead of input()",
+                help="Await io.read_line() from std.io instead of calling input()",
             )
 
     def _visit_AwaitExpression(self: Any, node: ASTNode) -> ASTNode:
