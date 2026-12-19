@@ -161,5 +161,6 @@ def test_task_values_in_collections_use_task_reference_counts() -> None:
         + "    for t in tasks:\n        print(await t)\n"
     )
 
-    assert 'call void @"sigil_task_retain"' in ir_text
-    assert 'call void @"sigil_task_release"' in ir_text
+    # The list holds its Tasks through the element type operations, which count Task references.
+    assert 'call void @"sigil_task_retain"' in function(ir_text, ".sigil.typeops.Task[int32].retain")
+    assert 'call void @"sigil_task_release"' in function(ir_text, ".sigil.typeops.Task[int32].release")
