@@ -85,9 +85,9 @@ ASYNC_RUNTIME_SOURCES = (
 EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c")
 EVENT_LOOP_SYMBOLS = ("@sigil_io_", "@sigil_net_")
 
-# The natives of std.fs, linked only into programs that use them.
-FILE_RUNTIME_SOURCES = ("std/fs.c",)
-FILE_SYMBOLS = "@sigil_fs_"
+# The natives of std.fs and of the files and buffers of std.io, linked only into programs that use them.
+FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
+FILE_SYMBOLS = ("@sigil_fs_", "@sigil_file_")
 
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
@@ -135,7 +135,7 @@ def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_m
     return {
         "async_runtime": uses_async,
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
-        "files": FILE_SYMBOLS in llvm_ir,
+        "files": any(symbol in llvm_ir for symbol in FILE_SYMBOLS),
         "generators": any(module.get("uses_generators") for module in analyses.values()),
     }
 

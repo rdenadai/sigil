@@ -8,8 +8,9 @@ superseded-by:
 ---
 # Files, Paths, and I/O Buffers
 
-> **Status:** partial. Step 1 of the delivery is implemented: whole-file calls
-> without `atomic`, directories, and `IoError` from a synchronous `main`.
+> **Status:** partial. Steps 1 and 2 of the delivery are implemented: whole-file
+> calls without `atomic`, directories, open files, buffers, and the standard
+> streams.
 
 ## Motivation
 
@@ -107,7 +108,7 @@ strings: a typo is a check error, and the call says what it does.
 
 | Method of `File` | Result |
 |---|---|
-| `read(count: int32)` | `Result[Option[list[byte]], IoError]`: 1 to `count` bytes, `None` at the end |
+| `read(count: int32)` | `Result[Option[list[byte]], IoError]`: `count` bytes, fewer only before the end, and `None` at the end |
 | `read_line()` | `Result[Option[string], IoError]`, `None` at the end |
 | `read_text()` | `Result[string, IoError]`, everything that is left |
 | `read_bytes()` | `Result[list[byte], IoError]`, everything that is left |
@@ -123,9 +124,10 @@ strings: a typo is a check error, and the call says what it does.
 | `truncate(size: int64)` | `Result[None, IoError]` |
 | `close()` | `Result[None, IoError]` |
 
-`read` follows `net.read`: a count of 0 gives an empty list, and a negative
-count is `invalid_argument`. A method that the file was not opened for, such
-as `write` after `fs.open`, is `Err(invalid_argument)`.
+A count of 0 gives an empty list, and a negative count is `invalid_argument`.
+Unlike `net.read`, `read` waits for the whole count on a pipe or a terminal. A
+method that the file was not opened for, such as `write` after `fs.open`, is
+`Err(invalid_argument)`.
 
 `seek` takes only an absolute position. The end is `try file.size()`.
 Seeking past the end is allowed; a later write fills the gap with zeros.
@@ -152,8 +154,9 @@ fn save(path: string, rows: list[string]) -> Result[None, IoError]:
 
 An implicit close cannot report an error. Call `close()` when you need to know
 that the last bytes were written. A second `close()` returns the result of the
-first; any other method returns `Err(closed)`. A failed write is not retried:
-the buffered bytes are dropped, and `close()` returns that first error too.
+first; any other method returns `Err(closed)`. After a failed write, the file
+may hold any part of the buffered bytes, and `close()` returns that first error
+too.
 
 Files still open when the program ends normally are flushed. A program that
 dies, by `abort` or a signal, loses buffered writes. Class reference cycles
@@ -176,8 +179,9 @@ fn count(path: string) -> Result[int64, IoError]:
 ```
 
 `file.lines()` is for lazy pipelines. It is an `Iterator[string]`, so a
-failure reaches the program as a `PipelineError` with the code and message of
-the `IoError` ([SEP-028](028-iterator-values-and-consumption.md)), and a `for`
+failure reaches the program as a `PipelineError`
+([SEP-028](028-iterator-values-and-consumption.md)) with the code `closed`,
+`invalid_data` or `io_failure`. Its message does not name the file. A `for`
 loop over it needs a function that returns `Result[_, PipelineError]`. Use
 `read_line` where the function returns `IoError`.
 
@@ -276,9 +280,10 @@ export protocol Writer:
 file in the program and to a buffer in its test.
 
 `io.buffer(text='')` returns a `Buffer`, a growing sequence of bytes in
-memory. It has the reading and writing methods of `File`, without `sync`. Writes
-go to the end. Reads start at the beginning and have their own position, so a
-program can write and then read what it wrote.
+memory. It has the reading and writing methods of `File`, and a `flush` that does
+nothing. It has no position to set and nothing to close. Writes go to the end.
+Reads start at the beginning and have their own position, so a program can
+write and then read what it wrote.
 
 | Extra method of `Buffer` | Result |
 |---|---|
@@ -327,10 +332,13 @@ async `main`.
 
 ## Implementation notes
 
-- `File` and `Buffer` are classes in `fs.sl` and `io.sl`. `File` wraps a
-  private compiler-owned handle, the type that flushes and closes on its last
-  release. The handle type and its natives are private entries of the SEP-042
-  table, so only the module can make one.
+- `File` and `Buffer` are classes in `io.sl`, because `io.stdin()` returns a
+  `File`; `std.fs` exports `File` too. Both wrap a private compiler-owned
+  handle, the type that flushes and closes on its last release. The handle type
+  and its natives are private entries of the SEP-042 table, so only the standard
+  modules can make one.
+- An open file is a C stream, so `print`, `input()`, and the files of the
+  standard streams share their buffers.
 - What Sigil code can express at a fair cost stays in Sigil: `walk`, `glob`,
   `copy`, and all of `std.path`. `read_lines` is native, because it checks and
   splits the file in one pass.

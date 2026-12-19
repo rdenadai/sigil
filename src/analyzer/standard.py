@@ -9,7 +9,9 @@ from src.analyzer.types import (
     NONE,
     STRING,
     CollectionType,
+    FileHandleType,
     FunctionType,
+    IteratorType,
     OptionType,
     RecordType,
     ResultType,
@@ -26,6 +28,7 @@ FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 # The error records that main can return, with the word that names them on stderr.
 STD_ERRORS: dict[SemanticType, str] = {IO_ERROR: "io", NET_ERROR: "net"}
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
+FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
 _BYTES = CollectionType("list", BYTE)
 
 
@@ -41,6 +44,20 @@ def _io_result(success: SemanticType) -> ResultType:
     return ResultType(success, IO_ERROR)
 
 
+_FILE: dict[str, SemanticType] = {"source": FILE_HANDLE}
+# What File and Buffer share. The natives of a File block, so each has an entry of its own.
+_STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] = {
+    "read": ({**_FILE, "count": INT32}, _io_result(OptionType(_BYTES)), "sigil_file_read"),
+    "read_line": (_FILE, _io_result(OptionType(STRING)), "sigil_file_read_line"),
+    "read_text": (_FILE, _io_result(STRING), "sigil_file_read_text"),
+    "read_bytes": (_FILE, _io_result(_BYTES), "sigil_file_read_bytes"),
+    "lines": (_FILE, IteratorType(STRING), "sigil_file_lines"),
+    "write": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write"),
+    "write_line": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write_line"),
+    "write_bytes": ({**_FILE, "data": _BYTES}, _io_result(NONE), "sigil_file_write_bytes"),
+}
+
+
 # Each entry maps a name to its parameters, its return type, and its lowering: an LLVM intrinsic, or a C symbol.
 # Every std.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
@@ -49,6 +66,21 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "read_line": ({}, _io_task(OptionType(STRING)), "sigil_io_read_line"),
         "decode_utf8": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
         "encode_utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
+        **{f"file_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},
+        "file_flush": (_FILE, _io_result(NONE), "sigil_file_flush"),
+        "file_sync": (_FILE, _io_result(NONE), "sigil_file_sync"),
+        "file_position": (_FILE, _io_result(INT64), "sigil_file_position"),
+        "file_seek": ({**_FILE, "position": INT64}, _io_result(NONE), "sigil_file_seek"),
+        "file_size": (_FILE, _io_result(INT64), "sigil_file_size"),
+        "file_truncate": ({**_FILE, "size": INT64}, _io_result(NONE), "sigil_file_truncate"),
+        "file_close": (_FILE, _io_result(NONE), "sigil_file_close"),
+        "standard_file": ({"descriptor": INT32}, FILE_HANDLE, "sigil_file_standard"),
+        **{f"buffer_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},
+        "buffer_new": ({"text": STRING}, FILE_HANDLE, "sigil_file_memory"),
+        "buffer_text": (_FILE, _io_result(STRING), "sigil_file_memory_text"),
+        "buffer_content": (_FILE, _BYTES, "sigil_file_memory_bytes"),
+        "buffer_size": (_FILE, INT64, "sigil_file_memory_size"),
+        "buffer_clear": (_FILE, NONE, "sigil_file_memory_clear"),
     },
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
@@ -67,6 +99,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "list_dir": ({"path": STRING}, _io_result(CollectionType("list", STRING)), "sigil_fs_list_dir"),
         "rename": ({"source": STRING, "target": STRING}, _io_result(NONE), "sigil_fs_rename"),
         "remove": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove"),
+        "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
         "stat_path": ({"path": STRING}, _io_result(FILE_INFO), "sigil_fs_stat_path"),
         "stat_link": ({"path": STRING}, _io_result(FILE_INFO), "sigil_fs_stat_link"),
         "make_one_dir": ({"path": STRING}, _io_result(NONE), "sigil_fs_make_one_dir"),
@@ -99,18 +132,33 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         }.items()
     },
 }
-# Modules whose natives block the calling thread, so async code cannot reach them.
-_BLOCKING_MODULES = frozenset({"std.fs"})
-# Natives that the Sigil file of the module wraps to add default values, which natives cannot have.
-_PRIVATE_NATIVES = {
-    "std.fs": frozenset({"stat_path", "stat_link", "make_one_dir", "make_all_dirs", "remove_empty_dir", "remove_tree"}),
-}
+# Natives that only the Sigil file of their module calls, because they need default values or back a method.
+_PRIVATE_NATIVES = frozenset(
+    {
+        ("std.fs", name)
+        for name in (
+            "open_file",
+            "stat_path",
+            "stat_link",
+            "make_one_dir",
+            "make_all_dirs",
+            "remove_empty_dir",
+            "remove_tree",
+        )
+    }
+    | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
+)
+
+
+def _blocks(module_name: str, name: str) -> bool:
+    """Whether the native stops the calling thread, so async code cannot reach it."""
+    return module_name == "std.fs" or (module_name == "std.io" and name.startswith("file_"))
 
 
 def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
     symbols = []
-    effects = frozenset({"Blocking"} if module_name in _BLOCKING_MODULES else ())
     for name, (parameters, returns, lowering) in _NATIVE_FUNCTIONS.get(module_name, {}).items():
+        effects = frozenset({"Blocking"} if _blocks(module_name, name) else ())
         signature = FunctionType(name, tuple(parameters.values()), returns, tuple(parameters), effects=effects)
         symbols.append(
             FunctionSymbol(
@@ -119,13 +167,15 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
                 signature=signature,
                 codegen_name=qualified_codegen_name(module_name, name),
                 native_intrinsic=lowering,
-                is_private_native=name in _PRIVATE_NATIVES.get(module_name, ()),
+                is_private_native=(module_name, name) in _PRIVATE_NATIVES,
             )
         )
     return tuple(symbols)
 
 
 def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
-    if module_name != "std.net":
-        return ()
-    return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
+    if module_name == "std.io":
+        return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
+    if module_name == "std.net":
+        return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
+    return ()

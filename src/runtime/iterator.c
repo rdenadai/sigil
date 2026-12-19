@@ -95,12 +95,13 @@ void sigil_range_release(void *value) {
     if (value != NULL && --sigil_range_owner(value)->refcount == 0) free(sigil_range_owner(value));
 }
 
-enum { SIGIL_ERROR_SOURCE_MUTATED, SIGIL_ERROR_NEGATIVE_TAKE, SIGIL_ERROR_NEGATIVE_SKIP };
-
 static const sigil_pipeline_error_value pipeline_errors[] = {
     {"source_mutated", "source mutated during iteration"},
     {"negative_take", "take count must be non-negative"},
     {"negative_skip", "skip count must be non-negative"},
+    {"closed", "the file is closed"},
+    {"invalid_data", "a line is not valid UTF-8"},
+    {"io_failure", "the file could not be read"},
 };
 
 const sigil_pipeline_error_value *sigil_pipeline_error(const void *value) {

@@ -1,6 +1,8 @@
 module std.fs
 
-from std.io import IoError
+from std.io import File, IoError
+
+export File
 
 export record FileInfo:
     kind: string
@@ -40,3 +42,21 @@ export fn remove_dir(path: string, recursive: bool = false) -> Result[None, IoEr
     if recursive:
         return remove_tree(path)
     return remove_empty_dir(path)
+
+fn opened(path: string, how: int32) -> Result[File, IoError]:
+    return Ok(File(try open_file(path, how)))
+
+export fn open(path: string) -> Result[File, IoError]:
+    return opened(path, 0)
+
+export fn create(path: string) -> Result[File, IoError]:
+    return opened(path, 1)
+
+export fn create_new(path: string) -> Result[File, IoError]:
+    return opened(path, 2)
+
+export fn append(path: string) -> Result[File, IoError]:
+    return opened(path, 3)
+
+export fn edit(path: string) -> Result[File, IoError]:
+    return opened(path, 4)

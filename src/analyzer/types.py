@@ -150,6 +150,14 @@ class TcpStreamType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class FileHandleType(HandleType):
+    """The open file or memory buffer behind the classes File and Buffer of std.io."""
+
+    kind: ClassVar[str] = "FileHandle"
+    runtime: ClassVar[str] = "sigil_file"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class UnionType(SemanticType):
     members: tuple[SemanticType, ...]
 
@@ -660,6 +668,7 @@ __all__ = [
     "ProtocolType",
     "ResultType",
     "IteratorType",
+    "FileHandleType",
     "HandleType",
     "TaskType",
     "TcpStreamType",
