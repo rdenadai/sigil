@@ -90,6 +90,9 @@ type-oriented codes are:
 | `E0323` | Type test on a subject that is not a union or `Option` ([SEP-043](043-union-type-patterns.md)) |
 | `E0324` | Ambiguous union member pattern ([SEP-043](043-union-type-patterns.md)) |
 | `E0325` | Union with class members related by inheritance ([SEP-043](043-union-type-patterns.md)) |
+| `E0326` | `yield` outside a generator body (top level, lambda, `finally`, `async fn`), a generator without an `Iterator[T]` return type, or `Iterator[None]` ([SEP-041](041-generators-and-yield.md)) |
+| `E0327` | A generator returns a value ([SEP-041](041-generators-and-yield.md)) |
+| `E0328` | A generator declares effects, calls a blocking function, or yields inside a `handle` ([SEP-041](041-generators-and-yield.md)) |
 | `E0329` | Type is not sendable between workers ([SEP-045](045-workers-and-isolates.md)) |
 | `E0330` | Worker entry is not a top-level function with one parameter ([SEP-045](045-workers-and-isolates.md)) |
 | `E0331` | Worker entry has a user effect ([SEP-045](045-workers-and-isolates.md)) |
@@ -165,6 +168,7 @@ Coded errors include:
 - E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
   `min`, `max`, builtin methods) and `super(...)` arguments.
 - E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).
+- E0326-E0328 for generator rules (SEP 041).
 - E0332-E0338 for `extern 'C'` declarations, variadic C calls, C symbols,
   and C pointers (SEP 038).
 
