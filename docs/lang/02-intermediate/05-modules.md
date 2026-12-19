@@ -49,8 +49,9 @@ fn main() -> None:
 `import std.math` looks only in the compiler's standard library. `import math`
 still looks for a local `math.sl`. Rename any local `std/` directory whose
 modules you import. `std` itself is not a module. See
-[Standard math](08-standard-math.md) for its contents. `std.io` and `std.net`
-remain unavailable.
+[Standard math](08-standard-math.md) for its contents. `std.io` offers
+timers and line input to async code; see [Async and await](../04-expert/02-async.md).
+`std.net` remains unavailable.
 
 Modules of other packages are imported the same way, with the dependency name
 as the first part of the path. See [Packages](10-packages.md).

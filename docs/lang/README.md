@@ -68,9 +68,9 @@ project first.
    blocks before using partial or reserved features.
 3. [Advanced](03-advanced/README.md): model data with records, protocols,
    generics, and explicit success or failure values.
-4. [Expert](04-expert/README.md): run lazy pipelines and supported synchronous
-    handlers, call C functions, or explore design previews for async,
-    ownership, and macros.
+4. [Expert](04-expert/README.md): run lazy pipelines, async Tasks, and supported
+    synchronous handlers, call C functions, or explore design previews for
+    ownership and macros.
 
 ## Runnable Programs
 

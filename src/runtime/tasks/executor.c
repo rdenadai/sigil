@@ -11,6 +11,8 @@ struct sigil_task {
     uint8_t cancel_requested;
     /* An await or join returned 1, so the body is unwinding and its result is discarded. */
     uint8_t cancel_delivered;
+    /* Started by a spawn, which promises that the operation runs even when the handle is dropped. */
+    uint8_t spawned;
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -53,6 +55,8 @@ static struct {
     sigil_task_scope root;
     /* Started native operations: the backend will wake their Tasks. */
     uint64_t native_pending;
+    /* Cancelled Tasks in the ready queue. */
+    uint64_t cancelled_ready;
     void (*poll)(uint8_t block);
     void (*shutdown)(void);
 } executor;
@@ -105,7 +109,16 @@ void sigil_task_retain(sigil_task *task) {
 }
 
 void sigil_task_release(sigil_task *task) {
-    if (task == NULL || --task->refcount != 0) return;
+    if (task == NULL) return;
+    if (--task->refcount != 0) {
+        /* Only the executor still holds a native wait that a cancelled await started. Nobody can see it
+         * finish, and left alone it would delay the exit or take the input meant for another reader. */
+        uint8_t pending = task->state == SIGIL_TASK_READY || task->state == SIGIL_TASK_WAITING;
+        if (task->refcount == 1 && task->start != NULL && !task->spawned && pending && task->waiters_head == NULL) {
+            sigil_task_cancel(task);
+        }
+        return;
+    }
     /* Started Tasks hold a reference until they finish, so this one is cold or finished. */
     release_env(task);
     if (task->result != NULL && task->release_result != NULL) task->release_result(task->result);
@@ -118,6 +131,7 @@ uint8_t sigil_task_status(const sigil_task *task) {
 
 static void make_ready(sigil_task *task) {
     task->state = SIGIL_TASK_READY;
+    if (task->cancel_requested) ++executor.cancelled_ready;
     task->ready_next = NULL;
     if (executor.ready_tail == NULL) {
         executor.ready_head = task;
@@ -210,6 +224,7 @@ static void task_entry(void *argument) {
 }
 
 static void run(sigil_task *task) {
+    if (task->cancel_requested) --executor.cancelled_ready;
     if (task->start != NULL) {
         if (task->cancel_requested) {
             finish(task, SIGIL_TASK_CANCELLED);
@@ -250,6 +265,7 @@ static uint8_t deliver_cancel(sigil_task *task) {
 }
 
 void sigil_task_spawn(sigil_task *task) {
+    task->spawned = 1;
     if (task->state == SIGIL_TASK_COLD) start(task);
 }
 
@@ -287,6 +303,7 @@ void sigil_task_cancel(sigil_task *task) {
         return;
     }
     task->cancel_requested = 1;
+    if (task->state == SIGIL_TASK_READY) ++executor.cancelled_ready;
     if (task->state != SIGIL_TASK_WAITING) return; /* delivered when it next suspends or resumes */
     if (task->start != NULL) {
         --executor.native_pending;
@@ -385,6 +402,9 @@ uint8_t sigil_task_run_main(sigil_task *main, void **result) {
             continue;
         }
         if (executor.root.live == 0) break;
+        /* Unwinding stops the native waits a cancelled Task started. Polling first could hand them
+         * something, such as an input line, that nobody would receive. */
+        if (executor.cancelled_ready > 0) continue;
         if (executor.native_pending > 0) {
             if (executor.poll == NULL) die("native task without a wait backend");
             executor.poll(executor.ready_head == NULL);

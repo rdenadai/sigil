@@ -194,5 +194,8 @@ def test_check_accepts_link_flags_without_linking(tmp_path: Path, monkeypatch: p
 def test_async_runtime_sources_live_in_subfolders() -> None:
     runtime = Path(main_module.__file__).with_name("runtime")
     assert main_module.async_runtime_inputs() == [str(runtime / "fiber/fiber.c"), str(runtime / "tasks/executor.c")]
-    assert main_module.event_loop_inputs() == [str(runtime / "tasks/uv_backend.c")]
+    assert main_module.event_loop_inputs() == [
+        str(runtime / "tasks/uv_backend.c"),
+        str(runtime / "std/io.c"),
+    ]
     assert not set(main_module.async_runtime_inputs()) & set(main_module.runtime_inputs())

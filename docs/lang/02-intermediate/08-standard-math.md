@@ -70,8 +70,9 @@ so compare them with a tolerance.
 The names of the C library stay hidden. A program can define its own `atan2`
 or `sin` next to `import std.math`.
 
-`std.io` and `std.net` are planned in
-[SEP-040](../../proposals/040-concurrent-executor-and-async-io.md) and are not
+`std.io` holds timers and line input for
+[async code](../04-expert/02-async.md). `std.net` is planned in
+[SEP-040](../../proposals/040-concurrent-executor-and-async-io.md) and is not
 available yet.
 
 [Previous: Pattern matching](07-match.md) | [Intermediate](README.md) | Next: [Testing](09-testing.md)

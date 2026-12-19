@@ -99,16 +99,17 @@ def _event_loop_objects(*flags: str) -> list[str]:
 
 
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
-    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task.
+    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io.
 
-    A root Task comes from `async main` or an async test, the programs `sigilc` links with libuv.
+    A root Task comes from `async main` or an async test. These are the programs `sigilc` links with libuv.
     """
     ir_text = program.read_text()
-    if "@sigil_task_" not in ir_text:
+    uses_io = "@sigil_io_" in ir_text
+    if "@sigil_task_" not in ir_text and not uses_io:
         return []
     runtime = _runtime_objects(*flags)
     objects = [str((runtime / Path(source).name).with_suffix(".o")) for source in TASK_RUNTIME_SOURCES]
-    if "@sigil_task_run_main" not in ir_text:
+    if "@sigil_task_run_main" not in ir_text and not uses_io:
         return objects
     _, libuv = libuv_flags("cc")
     return [

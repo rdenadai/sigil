@@ -137,7 +137,9 @@ due cleanup. If the Task completes before it reaches a suspension point, the
 result is kept. `cancel` on a completed Task is a no-op and the result stays.
 Cancellation never becomes an `Err`. A Task cancelled while being awaited
 cancels its awaiters. Cancelling one awaiter merely removes that waiter: it
-does not cancel the shared target or other awaiters. I/O that cannot be
+does not cancel the shared target or other awaiters. SEP-040 adds one case: a
+native I/O wait that was never spawned stops when nothing else awaits or holds
+it. I/O that cannot be
 stopped at the OS level may finish internally, but its result is discarded
 safely and cannot resume cancelled code. SEP-040 owns I/O shutdown and reactor
 lifecycle.
@@ -228,17 +230,17 @@ path, so due `finally` blocks run and locals are released. `async main` and
 async test blocks run their body as the root Task, and a `handle` that
 spawns opens a join scope. `sigilc`, `sigil run`, `sigil build`, and
 `sigil test` link the executor only when some module uses async code, and
-libuv only for `async main` or an async test (SEP-040).
-[`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl)
-runs end to end.
+libuv only for `async main`, an async test, or a module that waits on the
+event loop, such as `std.io` (SEP-040).
+`async main` can return `Result[None, IoError]` with the record of `std.io`.
+[`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) and, with
+`std.io`, [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) run
+end to end.
 
 Not implemented yet:
 
-- `async main` returning `Result[None, IoError]` or
-  `Result[None, NetError]`: both records come from `std.io` and `std.net`
-  (SEP-040), so code generation rejects them until those modules exist.
-  The canonical [`21-async-await.sl`](../examples/04-expert/21-async-await.sl)
-  imports `std.io` and stays a strict semantic xfail.
+- `async main` returning `Result[None, NetError]`: the record comes from
+  `std.net` (SEP-040), which does not exist yet.
 - Windows: the context switch exists for x86-64 SysV and aarch64 only.
 - A `Task[T]` member of a `Union` stops code generation with "Unsupported
   Union payload type", like an `Iterator[T]` member.

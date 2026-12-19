@@ -20,11 +20,13 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
     {
-        "abort", "aligned_alloc", "atexit", "calloc", "dup2", "fflush", "fgetc", "fprintf", "fputc", "fputs", "free",
-        "fwrite", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mmap", "mprotect", "munmap", "printf",
-        "putchar", "puts", "realloc", "snprintf", "stderr", "stdin", "stdout", "strcasecmp", "strcmp", "strlen",
-        "strncmp", "strtod", "strtoll", "sysconf", "uv_close", "uv_loop_close", "uv_loop_init", "uv_run",
-        "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time",
+        "abort", "aligned_alloc", "atexit", "calloc", "close", "dup2", "fflush", "fgetc", "fprintf", "fputc",
+        "fputs", "free", "fwrite", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mmap",
+        "mprotect", "munmap", "open", "poll", "printf", "putchar", "puts", "read", "realloc", "snprintf",
+        "stderr", "stdin", "stdout", "strcasecmp", "strcmp", "strerror", "strlen", "strncmp", "strtod",
+        "strtoll", "sysconf", "uv_async_init", "uv_async_send", "uv_close", "uv_cond_init", "uv_cond_signal",
+        "uv_cond_wait", "uv_loop_close", "uv_loop_init", "uv_mutex_init", "uv_mutex_lock", "uv_mutex_unlock",
+        "uv_run", "uv_thread_create", "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time",
     }
 )  # fmt: skip
 # An export with one of these names would replace the C function the compiled program calls.

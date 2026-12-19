@@ -16,6 +16,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.standard import IO_ERROR
 from src.analyzer.symbols import module_initializer_name
 from src.analyzer.types import INT32, NONE, FunctionType, ResultType, SemanticType, TaskType
 from src.codegen.tasks.frames import POINTER, TaskFrameCodegenMixin
@@ -108,8 +109,9 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         symbol = self._analysis["symbols"]["main"]
         # The analyzer types every main as its process status; the body returns what main declares.
         result_type = node.metadata["declared_return_type"]
-        if isinstance(result_type, ResultType) and getattr(result_type.error, "name", None) != "PipelineError":
-            raise self._error(f"async main cannot return {result_type} until std.io and std.net exist")
+        std_error = "io" if isinstance(result_type, ResultType) and result_type.error == IO_ERROR else None
+        if isinstance(result_type, ResultType) and std_error is None and result_type.error.name != "PipelineError":
+            raise self._error(f"async main cannot return {result_type} until std.net exists")
         body_name = "sigil.main.async"
         self._emit_function(node, replace(symbol.type, returns=result_type), body_name, task_body=True)
         body = self.module.globals[body_name]
@@ -128,7 +130,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         status: ir.Value = ir.Constant(int32, 0)
         if result_type != NONE:
             value = self._builder.load(self._builder.bitcast(box, self._llvm_type(result_type).as_pointer()))
-            status = value if result_type == INT32 else self._main_result_status(value)
+            status = value if result_type == INT32 else self._main_result_status(value, std_error)
         self._builder.call(self._task_release(), (task,))
         self._builder.ret(status)
 
