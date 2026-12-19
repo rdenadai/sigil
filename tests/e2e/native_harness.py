@@ -35,6 +35,8 @@ E2E_SKIP = pytest.mark.skipif(
 
 ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
 ASAN_FLAGS = ("-fsanitize=address", "-fno-omit-frame-pointer")
+# A sanitizer finding exits 99, so a test that expects status 1 still sees it.
+ASAN_OPTIONS = "detect_leaks=1:halt_on_error=1:exitcode=99"
 
 
 def _record_asan_run() -> None:
@@ -239,19 +241,26 @@ def run_with_asan(
     assert result.stdout == expected, (result.stdout, expected)
 
     program_ll = tmp_path / "build" / ("program_opt.ll" if optimize else "program.ll")
+    checked = run_asan_binary(asan_binary(tmp_path, program_ll), input_data=input_data)
+    assert checked.returncode == exit_code, checked.stderr
+    assert checked.stdout == expected, (checked.stdout, expected)
+
+
+def run_asan_binary(binary: Path, *arguments: str, input_data: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run an instrumented binary; fail on any sanitizer report, whatever the program's own exit status."""
     checked = subprocess.run(
-        [str(asan_binary(tmp_path, program_ll))],
+        [str(binary), *arguments],
         cwd=ROOT,
-        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
+        env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS},
         input=input_data if input_data is not None else "",
         capture_output=True,
         text=True,
         check=False,
         timeout=30,
     )
-    assert checked.returncode == exit_code, checked.stderr
-    assert checked.stdout == expected, (checked.stdout, expected)
+    assert checked.returncode != 99 and "Sanitizer" not in checked.stderr, checked.stderr
     _record_asan_run()
+    return checked
 
 
 def run_asan(tmp_path: Path, source: str, expected: str) -> None:
