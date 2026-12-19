@@ -1,0 +1,50 @@
+"""Effectful class methods called from, and performing in, unusual positions.
+
+Coverage program: docs/examples/04-expert/20-effects.sl.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+COUNTER = """effect Log:
+    fn note(msg: string) -> None:
+        ...
+
+class Counter[T]:
+    items: list[T] = []
+    fn push(self, v: T) -> int64 & {Log}:
+        perform Log.note('push')
+        self.items.append(v)
+        return len(self.items)
+"""
+
+
+def test_generic_method_on_local_receiver_runs(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        COUNTER
+        + """
+fn work() -> int64 & {Log}:
+    let c = Counter[string]()
+    c.push('a')
+    let k = c.push('b')
+    print(k)
+    return c.push('c')
+
+fn main() -> None:
+    let logs: list[string] = []
+    let r: int64 = handle work():
+        effect Log.note(msg):
+            logs.append(msg)
+            return resume None
+    print(r)
+    print(logs)
+""",
+        "2\n3\n[push, push, push]\n",
+    )

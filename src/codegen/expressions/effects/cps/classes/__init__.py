@@ -235,6 +235,13 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             self._builder = saved_builder
         return adapter
 
+    def _cps_member_receiver_type(self, member):
+        """Read the receiver type the analyzer recorded, for a local receiver the frame does not track yet."""
+        receiver_type = member.metadata.get("receiver_type")
+        if receiver_type is not None and self._type_substitutions:
+            receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
+        return receiver_type
+
     def _runtime_cps_method_signature(self, node):
         if node.type == ASTType.CALL_EXPRESSION:
             return self._runtime_cps_constructor_signature(node)
@@ -251,6 +258,7 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         receiver_type = (
             (getattr(self, "_local_semantic_types", None) or {}).get(str(node.value))
             or node.metadata.get("receiver_type")
+            or self._cps_member_receiver_type(member)
             or getattr(receiver, "type", None)
         )
         protocol_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type

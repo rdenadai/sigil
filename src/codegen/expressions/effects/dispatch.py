@@ -77,6 +77,14 @@ class EffectDispatchCodegenMixin:
                 )
                 if isinstance(signature, FunctionType) and signature.effects - {"Blocking"}:
                     return True
+                # A method the lookup cannot see must still reach continuation lowering, which rejects what it
+                # cannot lower, instead of a plain body that drops the effect.
+                if (
+                    child.type == ASTType.CLASS_MEMBER_ACCESS
+                    and signature is None
+                    and self._analyzed_member_effects(child)
+                ):
+                    return True
                 omitted = child.metadata.get("bound_argument_defaults", ())
                 default_effects = signature.default_effects if isinstance(signature, FunctionType) else ()
                 if isinstance(signature, FunctionType) and signature.parameter_names[:1] == ("self",):
@@ -91,6 +99,16 @@ class EffectDispatchCodegenMixin:
             elif isinstance(child.value, (list, tuple)):
                 pending.extend(value for value in child.value if isinstance(value, ASTNode))
         return False
+
+    def _analyzed_member_effects(self, node: ASTNode) -> frozenset[str]:
+        """Return the effects the analyzer resolved for a class method call."""
+        member = node.children[0] if node.children else None
+        if member is None or member.type != ASTType.CALL_EXPRESSION or not member.metadata.get("resolved_method_owner"):
+            return frozenset()
+        owner = self._method_owner_symbol(member)  # type: ignore[attr-defined]
+        method = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
+        signature = member.metadata.get("specialized_signature") or getattr(method, "type", None)
+        return signature.effects - {"Blocking"} if isinstance(signature, FunctionType) else frozenset()
 
     def _local_effect_sources(
         self, call: ASTNode, seen: frozenset[int] = frozenset()
