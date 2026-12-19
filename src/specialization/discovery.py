@@ -68,6 +68,7 @@ class SpecializationDiscovery:
         self._decorator_chains = decorator_chains
         self._extra_generic_specializations = extra_functions
         self._extra_class_specializations = extra_classes
+        self.generic_body_classes: set[str] = set()
 
     def class_specializations(self, class_name: str) -> list[tuple[SemanticType, ...]]:
         """Collect generic class arguments from calls, annotations, and bases."""
@@ -82,8 +83,12 @@ class SpecializationDiscovery:
                 call.value == class_name or call.metadata.get("codegen_name") == codegen_name
             ):
                 arguments = call.metadata.get("resolved_type_arguments")
-                # A call in a generic body names its own type parameters; each body specialization adds its layout.
-                if arguments and not any(self._contains_unresolved_type(argument) for argument in arguments):
+                if not arguments:
+                    continue
+                if any(self._contains_unresolved_type(argument) for argument in arguments):
+                    # A call in a generic body names its own type parameters; each body specialization adds a layout.
+                    self.generic_body_classes.add(class_name)
+                else:
                     specializations.add(tuple(arguments))
         nodes = list(walk_nodes(self._ast))
         for decorators in self._decorator_chains.values():

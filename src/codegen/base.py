@@ -230,8 +230,6 @@ class CodegenBase:
         }
         self._effect_reaching_perform = None
         self._cps_rewrite_effect_surface(body)  # type: ignore[attr-defined]
-        # Generic bodies add the class layouts they construct, so collect them before any layout is emitted.
-        self._generic_specialization_index = self._specializations.collect_generic_function_specializations()
         for declaration in body:
             if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
                 continue
@@ -536,7 +534,12 @@ class CodegenBase:
                 self._class_type_substitutions[name] = dict(zip(symbol.type_parameters, arguments))
 
     def _class_specializations(self, class_name: str) -> list[tuple[SemanticType, ...]]:
-        return self._specializations.class_specializations(class_name)
+        found = self._specializations.class_specializations(class_name)
+        if class_name in self._specializations.generic_body_classes and self._generic_specialization_index is None:
+            # A generic body builds this class: walking the function specializations adds its layouts.
+            self._all_generic_function_specializations()
+            found = self._specializations.class_specializations(class_name)
+        return found
 
     def _generic_function_specializations(self, function_name: str) -> dict[tuple[object, ...], FunctionType]:
         return self._all_generic_function_specializations().get(function_name, {})
