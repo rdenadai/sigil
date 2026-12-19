@@ -242,10 +242,9 @@ Not implemented yet:
 - `async main` returning `Result[None, NetError]`: the record comes from
   `std.net` (SEP-040), which does not exist yet.
 - Windows: the context switch exists for x86-64 SysV and aarch64 only.
-- A `Task[T]` member of a `Union` stops code generation with "Unsupported
-  Union payload type", like an `Iterator[T]` member.
-- A string template cannot contain `await`; the parser rejects the token
-  inside `{...}`. Bind the awaited value to a local first.
+- A `Task[T]` member of a `Union` is rejected with `E0300`, like an
+  `Iterator[T]` member
+  ([SEP-043](043-union-type-patterns.md)).
 
 `yield` is specified separately by SEP-041.
 
