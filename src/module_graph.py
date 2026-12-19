@@ -428,6 +428,13 @@ def load_module_graph(
             dependency_path = resolve_path(dependency, unit, find_import(ast, dependency))
             if dependency_path in paths:
                 dependency_name = paths[dependency_path]
+                if dependency_name == ENTRY_MODULE_KEY:
+                    raise ModuleGraphError(
+                        f"module path '{dependency}' refers to the entry module "
+                        f"'{modules[dependency_name].filename}', which cannot be imported",
+                        unit.filename,
+                        find_import(ast, dependency),
+                    )
                 if dependency_name != dependency:
                     raise ModuleGraphError(
                         f"module path '{dependency}' aliases an already loaded module '{dependency_name}'",
