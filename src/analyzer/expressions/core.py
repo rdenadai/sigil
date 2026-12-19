@@ -607,7 +607,7 @@ class ExpressionAnalyzerMixin(
                     assigned_type = self._compound_assignment_type(
                         assignment_operator, attribute_type, right_type, node
                     )
-                    if not can_assign(attribute_type, assigned_type):
+                    if not self._is_assignable(attribute_type, assigned_type, node):
                         self._raise_error(
                             f"Cannot assign {right_type} to {attribute_type}",
                             node,

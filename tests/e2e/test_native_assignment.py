@@ -215,3 +215,36 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["9", "1", "20"]
+
+
+def test_fields_store_classes_as_optional_and_listed_protocols(tmp_path: Path) -> None:
+    run_asan(
+        tmp_path,
+        """protocol Shape:
+    fn sides(self) -> int32:
+        ...
+
+class Square:
+    pub fn sides(self) -> int32:
+        return 4
+
+class Holder:
+    pub one: Option[Shape] = None
+    pub many: list[Shape] = []
+    pub fn fill(self) -> None:
+        self.one := Square()
+        self.many := [Square(), Square()]
+
+fn run() -> None:
+    let holder = Holder()
+    holder.fill()
+    holder.one := Square()
+    for shape in holder.many:
+        print(shape.sides())
+
+fn main() -> None:
+    run()
+    run()
+""",
+        "4\n" * 4,
+    )
