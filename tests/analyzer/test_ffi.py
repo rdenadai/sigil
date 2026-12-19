@@ -166,6 +166,7 @@ def test_variadic_arguments_are_limited(argument: str, text: str) -> None:
         "extern 'C' fn malloc(size: int32) -> ptr[byte]\n",
         "extern 'C' fn free(pointer: ptr[byte]) -> int32\n",
         "extern 'C' fn strcmp(left: string, right: string) -> int64\n",
+        "extern 'C' fn free(pointer: ptr[byte]) -> None:\n    return\n",
     ],
 )
 def test_runtime_c_functions_must_keep_their_signature(source: str) -> None:

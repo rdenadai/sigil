@@ -166,10 +166,11 @@ class ForeignFunctionAnalyzerMixin:
         if not export and signature.effects - {"Blocking"}:
             self._raise_error(f"extern '{declaration.name}' can only declare the Blocking effect", node, code="E0336")
         runtime = RUNTIME_C_FUNCTIONS.get(declaration.name)
-        if (
-            runtime is not None
-            and not export
-            and (variadic or (tuple(map(c_type_key, signature.parameters)), c_type_key(signature.returns)) != runtime)
+        # An export with one of these names would replace the C function the runtime itself calls.
+        if runtime is not None and (
+            export
+            or variadic
+            or (tuple(map(c_type_key, signature.parameters)), c_type_key(signature.returns)) != runtime
         ):
             parameters, returns = runtime
             self._raise_error(
