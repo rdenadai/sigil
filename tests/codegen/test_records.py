@@ -222,3 +222,27 @@ def test_codegen_does_not_retain_owned_record_field_literals_twice() -> None:
     )
 
     assert 'call void @"sigil_class_retain"' not in ir_text
+
+
+# Coverage program: docs/examples/03-advanced/15-records.sl
+def test_codegen_accepts_record_literals_inside_and_or_and_ternary_operands() -> None:
+    ir_text = _generate(
+        dedent(
+            """
+            record A:
+                key: int32
+                tag: string = 'x'
+
+            fn f(a: A) -> bool:
+                return a.key == 1
+
+            fn main() -> None:
+                let s: set[A] = {A { key: 1 }}
+                let b = f(A { key: 1 }) and true
+                let c = s.contains(A { key: 1 }) or false
+                let d = (b ? A { key: 2 } : A { key: 3 }).key
+            """
+        )
+    )
+
+    assert 'insertvalue %"sigil.record.A"' in ir_text

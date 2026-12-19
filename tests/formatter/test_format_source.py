@@ -1,0 +1,130 @@
+"""The formatter rewrites layout and spacing only: every example keeps its tokens and comments."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from src.formatter import FormatError, format_source, layout
+from src.lexer import Lexer, TokenIndentation
+from src.parser import ParserError
+from tests.test_examples import EXAMPLES_DIR, RESERVED_FEATURES
+
+
+def tokens(source: str) -> list[tuple[str, str]]:
+    found = Lexer("test.sl", source.splitlines()).tokenize()
+    return [
+        (token.type, "" if token.type == TokenIndentation.INDENT else token.value)
+        for token in found
+        if token.type != TokenIndentation.NEWLINE
+    ]
+
+
+def fmt(source: str) -> str:
+    return format_source(source, "test.sl")
+
+
+EXAMPLES = sorted(EXAMPLES_DIR.rglob("*.sl"))
+
+
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda path: path.relative_to(EXAMPLES_DIR).as_posix())
+def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
+    source = path.read_text(encoding="utf-8")
+    if path.relative_to(EXAMPLES_DIR).as_posix() in RESERVED_FEATURES:
+        with pytest.raises(ExceptionGroup):
+            fmt(source)
+        return
+    formatted = fmt(source)
+    assert tokens(formatted) == tokens(source)
+    # Only whitespace changes, so comments and string contents survive.
+    assert "".join(formatted.split()) == "".join(source.split())
+    assert fmt(formatted) == formatted
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "fn main() -> None:\n  if true:\n        print(1)\n",
+            "fn main() -> None:\n    if true:\n        print(1)\n",
+            id="four-space-indentation",
+        ),
+        pytest.param("let x:int32=a+b*c\n", "let x: int32 = a + b * c\n", id="binary-operators-and-annotations"),
+        pytest.param("let y = f(1 ,2,3)\n", "let y = f(1, 2, 3)\n", id="commas"),
+        pytest.param("let z = -x\nlet w = f(-1, a - -b)\n", "let z = -x\nlet w = f(-1, a - -b)\n", id="unary-minus"),
+        pytest.param("let r = x>0 ? 1:2\n", "let r = x > 0 ? 1 : 2\n", id="ternary-colon"),
+        pytest.param("let m = {a : 1}\n", "let m = {a: 1}\n", id="map-colon"),
+        pytest.param("print (m . size( ))\n", "print(m.size())\n", id="calls-and-members"),
+        pytest.param("let p = add(a=1, b = 2)\n", "let p = add(a=1, b = 2)\n", id="named-arguments-keep-their-style"),
+        pytest.param("for i in 0..=3:\n    pass\n", "for i in 0..=3:\n    pass\n", id="ranges-keep-their-style"),
+        pytest.param("let s = 'a  ,b'   \n", "let s = 'a  ,b'\n", id="strings-untouched-trailing-space-removed"),
+        pytest.param("let t = `{a+b}  x`\n", "let t = `{a+b}  x`\n", id="templates-untouched"),
+        pytest.param("let x = 1", "let x = 1\n", id="final-newline"),
+        pytest.param("let x = 1\r\nlet y = 2\r\n", "let x = 1\nlet y = 2\n", id="line-endings"),
+        pytest.param("", "", id="empty-file"),
+    ],
+)
+def test_spacing_and_layout_rules(source: str, expected: str) -> None:
+    assert fmt(source) == expected
+    assert fmt(expected) == expected
+
+
+def test_blank_lines_are_capped_at_two_between_top_level_items_and_one_inside_blocks() -> None:
+    source = "\n\nlet a = 1\n\n\n\n\nfn f() -> None:\n    let b = 1\n\n\n\n    let c = 2\n\n\n"
+    expected = "let a = 1\n\n\nfn f() -> None:\n    let b = 1\n\n    let c = 2\n"
+    assert fmt(source) == expected
+
+
+def test_comments_stay_on_their_lines_and_follow_the_block_indentation() -> None:
+    source = (
+        "  # header\n"
+        "fn f() -> None:\n"
+        "      # first\n"
+        "      let x = 1     # trailing\n"
+        "      if x > 0:\n"
+        "            print(x)\n"
+        "            # still in the if\n"
+        "      # after the if\n"
+        "# top level\n"
+    )
+    expected = (
+        "# header\n"
+        "fn f() -> None:\n"
+        "    # first\n"
+        "    let x = 1  # trailing\n"
+        "    if x > 0:\n"
+        "        print(x)\n"
+        "        # still in the if\n"
+        "    # after the if\n"
+        "# top level\n"
+    )
+    assert fmt(source) == expected
+    assert fmt(expected) == expected
+
+
+def test_opt_out_region_keeps_its_lines_as_written() -> None:
+    source = "fn f() -> None:\n  # sigil-fmt: off\n  let grid = [1,  2,   3]\n  # sigil-fmt: on\n  let y = [1,2]\n"
+    expected = (
+        "fn f() -> None:\n    # sigil-fmt: off\n    let grid = [1,  2,   3]\n    # sigil-fmt: on\n    let y = [1, 2]\n"
+    )
+    assert fmt(source) == expected
+
+
+def test_a_space_that_keeps_two_tokens_apart_stays() -> None:
+    # Without its space, `- -x` would lex as `--x`.
+    assert fmt("let y = (- -x)\n") == "let y = (- -x)\n"
+
+
+def test_parse_errors_raise_and_format_nothing() -> None:
+    with pytest.raises(ExceptionGroup) as raised:
+        fmt("fn f(:\n")
+    assert all(isinstance(error, ParserError) for error in raised.value.exceptions)
+    with pytest.raises(ExceptionGroup):
+        fmt("let s = 'open\n")
+
+
+def test_a_result_with_other_tokens_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(layout, "_code", lambda line, line_tokens: "let x = 2")
+    with pytest.raises(FormatError):
+        fmt("let x = 1\n")

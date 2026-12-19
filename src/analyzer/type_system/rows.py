@@ -96,7 +96,9 @@ class RowTypeMixin:
             symbol = ProtocolSymbol(name, ProtocolType(name))
             symbol.codegen_name = name
             symbol.attributes = {
-                label: VariableSymbol(label, field_type, is_initialized=True) for label, field_type in fields.items()
+                # Only records satisfy rows, so row fields are as constant as record fields.
+                label: VariableSymbol(label, field_type, is_const=True, is_initialized=True)
+                for label, field_type in fields.items()
             }
             root.define(name, symbol)
         assert isinstance(symbol.type, ProtocolType)

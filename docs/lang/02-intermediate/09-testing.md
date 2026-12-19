@@ -171,7 +171,7 @@ every test. A compile error goes in `diagnostics`, in the same shape as
 missing file or a failed link, go to stderr, and stdout still holds an
 envelope with empty `results`. `--no-capture` cannot be combined with `--format=json`.
 
-A failed assertion and a compile error name the file by its path from the
+A failed assertion and a compile error name the file, imported modules too, by its path from the
 working directory, or by its absolute path when the file is outside it. Each
 source folder gets its own subfolder in an absolute `--build-dir`, so files
 with the same name in two folders do not share a binary. `--link-lib`,
