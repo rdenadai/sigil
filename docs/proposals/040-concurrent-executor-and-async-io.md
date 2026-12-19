@@ -29,7 +29,7 @@ or search a package registry. `IoError`, `NetError`, and `TcpStream` are types
 exported by those modules, not lexer keywords or global builtins. Source code
 imports the types by name for annotations: `from std.net import TcpStream`.
 
-The global builtins `spawn` and `cancel` and the type `Task[T] & {E}` belong to
+The global builtins `spawn` and `cancel` and the type `Task[T]` belong to
 SEP-023. The existing keywords `async` and `await` also belong there. No
 public `Scheduler`, `Executor`, `Reactor`, `Future`, `Promise`, or `Fiber` type
 is introduced. `IO` in SEP-022 remains an ordinary user-declared effect and
@@ -355,7 +355,7 @@ the runtime call it; it is never exposed through FFI. It has three layers:
 
 1. Land SEP-022 typed effects and resumable frames, with multi-shot tests and
    a hook to park/wake a one-shot Task; do not add libuv to this stage.
-2. Land SEP-023 `Task[T] & {E}` typing, cold Task creation, `spawn`, `cancel`,
+2. Land SEP-023 `Task[T]` typing, cold Task creation, `spawn`, `cancel`,
    `await`, async entry and lifetime tests on the C FIFO executor. The
    executor core, its join scopes, and libuv timers are done and tested
    with C harnesses.

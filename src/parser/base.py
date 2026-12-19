@@ -42,6 +42,9 @@ class ParserBase:
         def _try_expression(self) -> ASTNode:
             raise NotImplementedError
 
+        def _await_expression(self) -> ASTNode:
+            raise NotImplementedError
+
         def _perform_expression(self) -> ASTNode:
             raise NotImplementedError
 

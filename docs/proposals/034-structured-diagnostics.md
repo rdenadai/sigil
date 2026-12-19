@@ -78,6 +78,7 @@ type-oriented codes are:
 | `E0306` | Wrong number of arguments |
 | `E0307` | Wrong argument type |
 | `E0308` | Record field not found |
+| `E0309` | Cold `Task` discarded as an expression statement ([SEP-023](023-async-await.md)) |
 | `E0310` | Record has a field that a closed row type does not list ([SEP-030](030-row-polymorphism.md)) |
 | `E0311` | Invalid row type ([SEP-030](030-row-polymorphism.md)) |
 | `E0312` | Row type in an unsupported position ([SEP-030](030-row-polymorphism.md)) |

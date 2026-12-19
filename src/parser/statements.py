@@ -344,6 +344,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
 
     def _function_statement(self, *, allow_self: bool = False) -> ASTNode:
         """Parse a function or method declaration."""
+        is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
         # Bypass main function here to avoid conflict
@@ -410,6 +411,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
                 type_parameters=type_parameters,
                 type_parameter_bounds=type_parameter_bounds,
                 effects=effects,
+                is_async=is_async,
             ),
             children=body,
             token=token_f,
@@ -619,7 +621,10 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             and self._next_token().type == TokenDelimiter.COLON
         ):
             return self._try_statement()
-        if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+        if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION} or (
+            token.type == TokenKeyword.ASYNC
+            and getattr(self._next_token(), "type", None) in {TokenKeyword.FN, TokenKeyword.FUNCTION}
+        ):
             return self._function_statement()
         if token.type in {TokenKeyword.IF, TokenKeyword.MATCH, TokenKeyword.LOOP, TokenKeyword.FOR}:
             return self._conditional_statement()

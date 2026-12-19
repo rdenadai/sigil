@@ -359,6 +359,7 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
+            self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if (
                 left != right
                 and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
@@ -367,6 +368,7 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:
+            self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if not membership_targets(left, right):
                 self._raise_error(
                     f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
@@ -807,10 +809,12 @@ class ExpressionAnalyzerMixin(
         self._expected_expression_type = return_type
         previous_finally = self._in_finally
         self._in_finally = False
+        self._async_contexts.append(False)
         try:
             for child in node.children:
                 self._safe_visit(child)
         finally:
+            self._async_contexts.pop()
             self._in_finally = previous_finally
             self._expected_expression_type = previous_expected
             self._current_effects = previous_effects

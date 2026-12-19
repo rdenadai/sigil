@@ -52,6 +52,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
+from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
 from src.analyzer.unions import UnionAnalyzerMixin
 
@@ -73,6 +74,7 @@ CALLS = {
 
 class SemanticAnalyzer(
     TestingAnalyzerMixin,
+    TaskAnalyzerMixin,
     UnionAnalyzerMixin,
     DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
@@ -174,6 +176,11 @@ class SemanticAnalyzer(
             "len",
             FunctionSymbol("len", FunctionType("len", parameters=(CALLABLE,), returns=INT32), is_builtin=True),
         )
+        for name in TASK_BUILTINS:
+            self.current_scope.define(
+                name,
+                FunctionSymbol(name, FunctionType(name, parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
+            )
         self.current_scope.define(
             "abs",
             FunctionSymbol("abs", FunctionType("abs", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
@@ -222,6 +229,7 @@ class SemanticAnalyzer(
             )
             self._pop_type_parameters()
             self._signature_constants = None
+            returns = self._task_returns(node.value, returns)
             if node.type == ASTType.MAIN_DECLARATION:
                 returns = INT32
             function_symbol = FunctionSymbol(

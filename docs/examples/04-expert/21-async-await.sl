@@ -1,5 +1,5 @@
 # Async, await, cold Tasks, and a cooperative single-threaded I/O executor.
-# Reserved design from SEP-023 and SEP-040; not runnable yet.
+# Parses and type-checks once std.io exists (SEP-040); not runnable yet.
 from std.io import sleep, IoError
 
 async fn fetch_user(id: int32) -> Result[string, IoError]:

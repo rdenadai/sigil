@@ -23,6 +23,7 @@ class TestingAnalyzerMixin:
         symbol = FunctionSymbol(name, FunctionType(name, (), NONE), declaration=function)
         symbol.codegen_name = linkable_codegen_name(self._module_namespace, f"test.{tests.index(node)}")
         self.current_scope.define(name, symbol)
+        self._mark_async_test(function)
         self._visit_FunctionDeclaration(function)
         return node
 

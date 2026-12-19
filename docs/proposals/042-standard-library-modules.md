@@ -381,7 +381,8 @@ SEP-040 owns these modules. This SEP gives them:
 
 - the reserved root and the lookup rule;
 - a `.sl` file each, with the plain records `IoError` and `NetError`;
-- native functions whose table entries return `Task` values and carry effects.
+- native functions whose table entries return `Task` values and carry no
+  effect set: awaiting one needs no handler (SEP-040).
 
 They also need SEP-023 tasks and the native executor. `std.math` needs neither,
 so it can land first and test the import mechanism on its own.
