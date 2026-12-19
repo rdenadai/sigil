@@ -78,6 +78,7 @@ HOLDERS = {
     "tuple": ("", "let held = (s, 'x')\n    let (kept, _) = held", "kept"),
     "option": ("", "let held: Option[TcpStream] = s", "held ?? s"),
     "result": ("", "let held: Result[TcpStream, NetError] = Ok(s)", "try held"),
+    "union": ("", "let held: Union[TcpStream, int32] = s\n    assert held is TcpStream", "held"),
     "array": ("", "let held: array[TcpStream, 2] = ![s, s]\n    let other = held", "first_of(other)"),
     "record": (
         "record Box:\n    stream: TcpStream\n    name: string\n\n",

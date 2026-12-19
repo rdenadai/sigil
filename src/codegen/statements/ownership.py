@@ -407,7 +407,7 @@ class OwnershipCodegenMixin:
     def _union_member_managed_handle(self, semantic_type) -> bool:
         return (
             semantic_type == STRING
-            or isinstance(semantic_type, MapType)
+            or isinstance(semantic_type, (MapType, HandleType))
             or isinstance(semantic_type, CollectionType)
             and semantic_type.name.startswith(("list[", "set["))
             or isinstance(semantic_type, ClassType)
