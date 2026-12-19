@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 # C functions that generated code declares itself, as (parameters, return) LLVM type keys. Codegen
 # declares them from this table, so an import of one must declare the same LLVM function.
 COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
@@ -28,4 +30,29 @@ RUNTIME_C_SYMBOLS = frozenset(
 # An export with one of these names would replace the C function the compiled program calls.
 RESERVED_C_SYMBOLS = RUNTIME_C_SYMBOLS | COMPILER_C_FUNCTIONS.keys()
 
-__all__ = ["COMPILER_C_FUNCTIONS", "RESERVED_C_SYMBOLS", "RUNTIME_C_SYMBOLS"]
+# Words a generated C header cannot use as a name: C11 and C23 keywords, C++ keywords, and the names that
+# <stdbool.h> and <stdint.h> define for the types the header uses.
+C_HEADER_WORDS = frozenset(
+    """
+    auto break case char const continue default do double else enum extern float for goto if inline int long
+    register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while
+    _Alignas _Alignof _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local
+    alignas alignof bool constexpr false nullptr static_assert thread_local true typeof typeof_unqual
+    and and_eq asm bitand bitor catch char8_t char16_t char32_t class compl concept consteval constinit const_cast
+    co_await co_return co_yield decltype delete dynamic_cast explicit export friend mutable namespace new noexcept
+    not not_eq operator or or_eq private protected public reinterpret_cast requires static_cast template this throw
+    try typeid typename using virtual wchar_t xor xor_eq
+    int8_t uint8_t int32_t int64_t
+    """.split()
+)
+# C reserves names that start with `_` and an uppercase letter or `_`, C++ every name with `__`, and <stdint.h>
+# defines limit and constant macros.
+_RESERVED_C_IDENTIFIER = re.compile(r"_[A-Z_].*|.*__.*|(U?INT\w*|SIZE|PTRDIFF|WCHAR|WINT|SIG_ATOMIC)_(MIN|MAX|C)")
+
+
+def is_reserved_c_name(name: str) -> bool:
+    """Report whether a generated C header cannot declare `name`."""
+    return name in C_HEADER_WORDS or _RESERVED_C_IDENTIFIER.fullmatch(name) is not None
+
+
+__all__ = ["COMPILER_C_FUNCTIONS", "RESERVED_C_SYMBOLS", "RUNTIME_C_SYMBOLS", "is_reserved_c_name"]

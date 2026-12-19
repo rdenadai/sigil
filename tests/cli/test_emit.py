@@ -136,3 +136,21 @@ def test_sigil_build_passes_emit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 )
 def test_archive_command_per_toolchain(compiler: str, platform: str, expected: list[str]) -> None:
     assert archive_command(compiler, ["a.o", "b.o"], "lib.a", platform=platform) == expected
+
+
+def test_header_renames_parameters_that_c_reserves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    toolchain_calls(monkeypatch)
+    source = tmp_path / "words.sl"
+    source.write_text(KEYWORD_PARAMETERS)
+    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=header") == 0
+    header = (tmp_path / "build/words.h").read_text()
+    assert (
+        "double scaled(int32_t long_, float register_, bool default_, void *unsigned_, const char *int32_t_, "
+        "int64_t INT8_MAX_);"
+    ) in header
+
+
+KEYWORD_PARAMETERS = """extern 'C' fn scaled(long: int32, register: float32, default: bool, unsigned: ptr[ptr[int32]], \
+int32_t: cstring, INT8_MAX: int64) -> float64:
+    return 1.0
+"""

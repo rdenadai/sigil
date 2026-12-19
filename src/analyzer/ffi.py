@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS, RESERVED_C_SYMBOLS
+from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS, RESERVED_C_SYMBOLS, is_reserved_c_name
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import CFunction, ClassSymbol, FunctionSymbol, RecordSymbol
 from src.analyzer.types import (
@@ -125,6 +125,13 @@ class ForeignFunctionAnalyzerMixin:
                 f"{kind} '{declaration.name}' uses a name reserved for the program entry point and runtime",
                 node,
                 code="E0332",
+            )
+        if export and is_reserved_c_name(declaration.name):
+            self._raise_error(
+                f"C export '{declaration.name}' is a C or C++ keyword or reserved name",
+                node,
+                code="E0332",
+                help="A C header cannot declare this name; give the export another name",
             )
         if declaration.type_parameters:
             self._raise_error(f"{kind} '{declaration.name}' cannot be generic", node, code="E0332")

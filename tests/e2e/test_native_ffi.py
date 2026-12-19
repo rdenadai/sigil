@@ -251,6 +251,23 @@ def test_exports_link_into_a_c_program(tmp_path: Path) -> None:
     assert driver.stdout == "105\n1 0\n197.0\nhello from sigil\n"
 
 
+def test_header_compiles_as_strict_c(tmp_path: Path) -> None:
+    library = tmp_path / "words.sl"
+    library.write_text(
+        "extern 'C' fn scaled(long: int32, register: float32, default: bool, unsigned: ptr[ptr[int32]], "
+        "int32_t: cstring, small: int8, wide: byte) -> float64:\n    return 1.0\n\n"
+        "extern 'C' fn nothing() -> None:\n    return\n\n"
+        "extern 'C' fn echo(text: cstring) -> cstring:\n    return text\n"
+    )
+    build = tmp_path / "build"
+    result = compile_program(library, build, "--emit=header")
+    assert result.returncode == 0, result.stderr
+    (tmp_path / "use.c").write_text('#include "words.h"\nint main(void) { nothing(); return 0; }\n')
+    strict = ["-std=c11", "-Wall", "-Wextra", "-pedantic", "-Werror", "-fsyntax-only", f"-I{build}"]
+    compiled = subprocess.run(["cc", *strict, "use.c"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert compiled.returncode == 0, compiled.stderr
+
+
 def test_exports_still_run_in_a_sigil_program(tmp_path: Path) -> None:
     result = run(tmp_path, EXPORTS + "\nfn main() -> int32:\n    announce()\n    print(add(1, 1))\n    return 0\n")
     assert result.returncode == 0, result.stderr

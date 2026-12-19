@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from src.analyzer.c_symbols import is_reserved_c_name
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import (
     BOOL,
@@ -40,11 +41,25 @@ def c_type(semantic_type: SemanticType) -> str:
     return _C_TYPES[semantic_type]
 
 
+def _parameter_names(names: tuple[str, ...]) -> list[str]:
+    """Keep Sigil parameter names, renaming those C cannot declare: a keyword gets a trailing `_`."""
+    renamed: list[str] = []
+    for index, name in enumerate(names):
+        if is_reserved_c_name(name):
+            name = f"{name}_"
+            if is_reserved_c_name(name) or name in names:
+                name = f"arg{index}"
+            while name in names or name in renamed:
+                name += "_"
+        renamed.append(name)
+    return renamed
+
+
 def _declaration(symbol: FunctionSymbol) -> str:
     assert symbol.c_function is not None and isinstance(symbol.type, FunctionType)
     parameters = ", ".join(
         f"{c_type(kind)}{'' if c_type(kind).endswith('*') else ' '}{name}"
-        for kind, name in zip(symbol.type.parameters, symbol.type.parameter_names, strict=True)
+        for kind, name in zip(symbol.type.parameters, _parameter_names(symbol.type.parameter_names), strict=True)
     )
     returns = c_type(symbol.type.returns)
     separator = "" if returns.endswith("*") else " "

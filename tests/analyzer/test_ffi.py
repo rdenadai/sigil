@@ -347,3 +347,8 @@ def test_c_pointer_cannot_be_a_generic_base_argument() -> None:
     with pytest.raises(SemanticError) as error:
         analyze(GENERICS + "class Text(Holder[ptr[byte]]):\n    pass\n")
     assert error.value.code == "E0338" and "is ptr[byte]" in str(error.value)
+
+
+@pytest.mark.parametrize("name", ["double", "int32_t", "_Exit", "long", "namespace", "INT32_MAX", "a__b"])
+def test_export_name_must_be_declarable_in_c(name: str) -> None:
+    assert_error(f"extern 'C' fn {name}() -> int32:\n    return 0\n", "E0332", "keyword or reserved name")
