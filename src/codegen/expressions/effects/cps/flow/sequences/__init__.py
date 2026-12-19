@@ -437,9 +437,12 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 return
             performed = self._cps_performed_expression(initializer)
             if performed is None:
-                self._emit_declaration(statement)
                 # As in a plain block: release what the value expression owned, such as a receiver call result.
-                self._drain_expression_temporaries()
+                # Only this declaration's own: a stage may still track values of the function it was split from.
+                tracked = {id(value) for value, _ in getattr(self, "_expression_temporaries", [])}
+                self._emit_declaration(statement)
+                owned = [entry for entry in getattr(self, "_expression_temporaries", []) if id(entry[0]) not in tracked]
+                self._release_expression_temporaries(owned[::-1])
                 continue
 
             stages.emit_perform(
