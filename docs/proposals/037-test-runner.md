@@ -1,17 +1,18 @@
 ---
 sep: 037
-status: partial
+status: implemented
 proposed: 2026-09-22
 approved: 2026-12-18
-implemented:
+implemented: 2026-12-18
 superseded-by:
 ---
 # Built-in Test Runner
 
-> **Status:** partial. Test declarations, `assert_eq`, `assert_ne`, located
-> `assert` failures, and the `sigil test` runner with `--filter` and
-> `--no-capture` work end to end. `assert_matches`, `--fail-fast`, JSON
-> results, coverage, fixtures, snapshot tests, and documentation tests remain.
+> **Status:** implemented. Test declarations, `assert_eq`, `assert_ne`,
+> `assert_matches`, located `assert` failures, and the `sigil test` runner
+> with `--filter`, `--no-capture`, `--fail-fast`, and JSON results work end to
+> end. Async test bodies wait for SEP-023 code generation. Fixtures, snapshot
+> tests, documentation tests, and coverage are follow-ups for new SEPs.
 > See [Testing](../lang/02-intermediate/09-testing.md).
 
 ## Motivation
@@ -45,7 +46,14 @@ assert_ne(actual, expected)
 assert_matches(value, pattern)
 ```
 
-`assert_eq` and `assert_ne` are implemented; `assert_matches` is not.
+`assert_matches` reads its second argument as a `match` pattern, not as an
+expression:
+
+```sigil
+test 'parse returns a number':
+    assert_matches(parse('7'), Ok(7))
+    assert_matches(parse('x'), Err(_))
+```
 
 Runner commands are:
 
@@ -53,9 +61,8 @@ Runner commands are:
 sigil test <file-or-directory>
 sigil test <file-or-directory> --filter=add
 sigil test <file-or-directory> --no-capture
-sigil test <file-or-directory> --fail-fast      (not implemented)
-sigil test <file-or-directory> --format=json    (rejected for now)
-sigil test <file-or-directory> --coverage       (not implemented)
+sigil test <file-or-directory> --fail-fast
+sigil test <file-or-directory> --format=json
 ```
 
 `sigilc --test <file-or-directory>` takes the same options.
@@ -88,12 +95,59 @@ evaluated once. On failure they also print both values in their `print` form.
 They are builtins available in every function, and a program can declare its
 own function with either name.
 
+`assert_matches(value, pattern)` evaluates the value once and tests it
+against the pattern like one arm of a `match`. Every pattern form is
+accepted. There is no guard, and the pattern's bindings end with the call.
+The pattern must fit the value's type, as in a `match`. Because the parser
+reads the second argument as a pattern, a call to `assert_matches` always
+means the builtin; calling a program function of that name is an error. On
+failure it prints the call and its location, the value in its `print` form
+when `print` accepts its type, and the pattern's source text, then aborts:
+
+```text
+assertion failed: assert_matches(tokens, [_])
+  --> lexer_test.sl:4:5
+  value:   [a1, b]
+  pattern: [_]
+```
+
 The runner prints one line per test (`ok` or `FAILED`), the captured output
 and exit status of each failing test, and a summary `N passed, M failed`. Test
 output is captured and shown only for failing tests unless `--no-capture` is
-selected. `--filter` runs only the tests whose name contains its text. The
-exit status is 0 when every selected test passes and 1 otherwise. A compile
-error keeps its normal diagnostics and exit status, and no test runs.
+selected. `--filter` runs only the tests whose name contains its text. `--fail-fast`
+stops after the first failing test, then prints the failures and the summary
+as usual. The exit status is 0 when every selected test passes and 1
+otherwise. A compile error keeps its normal diagnostics and exit status, and
+no test runs.
+
+`--format=json` replaces the text report with one JSON envelope on stdout:
+
+```json
+{
+  "schema": "sigilc.tests/1",
+  "results": [
+    {"file": "tests/math_test.sl", "name": "adds", "status": "pass",
+     "exit": 0, "stdout": "", "stderr": ""}
+  ],
+  "diagnostics": []
+}
+```
+
+`results` holds one object per test that ran, in run order. `status` is
+`pass` or `fail`. `exit` is the process exit status, a negative signal number
+when a signal killed the test, and `null` when it timed out. `stdout` and
+`stderr` hold the captured output of every test, passing or not. `file` is the
+path from the working directory. A compile error fills `diagnostics` with
+`sigilc.diagnostics/1` diagnostic objects, and `results` stays empty. Errors
+that are not diagnostics, such as a missing file or a failed link, still go to
+stderr. The exit status follows the text report. JSON output always captures
+test output, so `--no-capture` with `--format=json` is rejected. The
+`sigilc.diagnostics/1` envelope of `--check` does not change.
+
+A test body that uses `await` or the builtin `spawn` runs under the executor,
+like an async `main`. The analyzer accepts such bodies today; running them
+needs SEP-023 code generation, and until then `--test` reports that async code
+generation is not implemented.
 
 ### Mocking
 
@@ -116,12 +170,14 @@ test 'a handler mocks the clock':
 
 ### Follow-ups
 
-Fixtures, fixture teardown, snapshot tests, documentation tests, and coverage
-are outside the MVP. Fixtures and snapshot tests must not block the minimal
-runner. Documentation tests may be added once `///` comments are preserved and
-extracted by the parser; they are not currently part of the AST. Coverage
-output may initially support text and JSON. LCOV and HTML are compatible
-extensions once source mapping is reliable.
+These move to new SEPs, not yet written:
+
+- Fixtures and fixture teardown. Teardown waits for SEP-024 regions, which
+  decide how cleanup interacts with linear values.
+- Snapshot tests.
+- Documentation tests, once the parser keeps `///` comments in the AST.
+- Coverage, with line counters inserted in test mode. Text and JSON output
+  first; LCOV and HTML once source mapping is reliable.
 
 ## Examples
 
@@ -143,8 +199,10 @@ coverage program.
 - A test declaration is excluded from production builds.
 - A test failure affects process exit status but does not become a compiler
   `E` diagnostic.
-- `--test` with `--format=json` is rejected: the diagnostics envelope has no
-  place for test results, and its schema does not change for this SEP.
+- `--test` with `--format=json` writes `sigilc.tests/1`, a schema of its own
+  next to `sigilc.diagnostics/1`, which does not change.
+- `--fail-fast` with `--filter` stops at the first failing selected test.
+- `assert_matches(value, _)` and other irrefutable patterns always pass.
 - A trap such as an integer division by zero loses output the test buffered
   before it. A failed assertion flushes that output first.
 
@@ -159,20 +217,25 @@ coverage program.
 
 ## Open questions
 
-- How fixture teardown interacts with future regions and linear values.
-- How JSON test results are reported: a new schema next to
-  `sigilc.diagnostics/1`, or a new version of it.
+None. Resolved:
+
+- JSON test results use a new schema, `sigilc.tests/1`, next to
+  `sigilc.diagnostics/1`.
+- Fixture teardown and regions are deferred to the fixtures SEP, after
+  SEP-024.
 
 ## Status
 
 Implemented: the `test` declaration through parser, analyzer, and codegen,
-`assert_eq`, `assert_ne`, located `assert` failures, and the `sigil test`
-runner with discovery, isolation, `--filter`, `--no-capture`, and exit status.
-In a project, the folder that holds `sigil.toml` is the module root of test
-files.
+`assert_eq`, `assert_ne`, `assert_matches`, located `assert` failures, and the
+`sigil test` runner with discovery, isolation, `--filter`, `--no-capture`,
+`--fail-fast`, `sigilc.tests/1` JSON results, and exit status. In a project,
+the folder that holds `sigil.toml` is the module root of test files.
 
-Missing: `assert_matches`, `--fail-fast`, JSON results, coverage, fixtures,
-snapshot tests, and documentation tests.
+Waiting on SEP-023: running test bodies that use `await` or `spawn`.
+
+Follow-ups for new SEPs: fixtures and teardown, snapshot tests, documentation
+tests, and coverage.
 
 ## See also
 
