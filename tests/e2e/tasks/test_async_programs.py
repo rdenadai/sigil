@@ -250,3 +250,17 @@ def test_async_test_blocks_run_on_the_executor(tmp_path: Path) -> None:
     assert "test awaits ... ok" in result.stdout
     assert "test spawns ... ok" in result.stdout
     assert "test fails ... FAILED" in result.stdout
+
+
+def test_an_async_method_awaits_itself_recursively(tmp_path: Path) -> None:
+    source = (
+        "class Node:\n    depth: int32\n\n"
+        "    fn new(depth: int32) -> None:\n        self.depth = depth\n\n"
+        "    async fn walk(self) -> int32:\n"
+        "        if self.depth == 0:\n            return 0\n"
+        "        let child = Node(self.depth - 1)\n"
+        "        return 1 + (await child.walk())\n\n"
+        "    async fn other(self) -> int32:\n        return await self.walk()\n\n"
+        "async fn main() -> None:\n    print(await Node(3).walk())\n    print(await Node(2).other())\n"
+    )
+    run_with_asan(tmp_path, source, "3\n2\n")

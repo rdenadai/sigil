@@ -1068,6 +1068,10 @@ class ClassCodegenMixin:
         if is_async:
             function_name = f"{function_name}.async"
         function = ir.Function(self.module, function_type, name=function_name)
+        if is_async:
+            # Declared before the body so a recursive call resolves to the factory.
+            factory_type = ir.FunctionType(ir.IntType(8).as_pointer(), argument_types)
+            factory = ir.Function(self.module, factory_type, name=public_name)  # type: ignore[attr-defined]
         if effectful_constructor:
             previous_substitutions = self._type_substitutions
             self._type_substitutions = substitutions or {}
@@ -1246,9 +1250,7 @@ class ClassCodegenMixin:
         if is_constructor:
             self._emit_constructor_factory(layout_name, class_type, function, method_types)
         if is_async:
-            factory_type = ir.FunctionType(ir.IntType(8).as_pointer(), argument_types)
             kinds = [*([] if is_static else [ClassType(class_name)]), *method_types]
-            factory = ir.Function(self.module, factory_type, name=public_name)  # type: ignore[attr-defined]
             self._emit_task_factory(factory, function, kinds, semantic_return)  # type: ignore[attr-defined]
 
     def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
