@@ -52,4 +52,7 @@ modules you import. `std` itself is not a module. See
 [Standard math](08-standard-math.md) for its contents. `std.io` and `std.net`
 remain unavailable.
 
+Modules of other packages are imported the same way, with the dependency name
+as the first part of the path. See [Packages](10-packages.md).
+
 [Previous: Classes](04-classes.md) | [Intermediate](README.md) | Next: [Decorators](06-decorators.md)

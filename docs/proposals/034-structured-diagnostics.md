@@ -96,6 +96,11 @@ type-oriented codes are:
 | `E0329` | Type is not sendable between workers ([SEP-045](045-workers-and-isolates.md)) |
 | `E0330` | Worker entry is not a top-level function with one parameter ([SEP-045](045-workers-and-isolates.md)) |
 | `E0331` | Worker entry has a user effect ([SEP-045](045-workers-and-isolates.md)) |
+| `E0339` | Local module or folder has the name of a dependency ([SEP-039](039-package-manager.md)) |
+| `E0340` | Package version or source conflict ([SEP-039](039-package-manager.md)) |
+| `E0341` | Import of a package that is not a declared dependency ([SEP-039](039-package-manager.md)) |
+| `E0342` | Imported package is not available: not fetched, or from a registry ([SEP-039](039-package-manager.md)) |
+| `E0343` | Invalid dependency declaration, lock file, or script block ([SEP-039](039-package-manager.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -162,6 +167,7 @@ Coded errors include:
   `min`, `max`, builtin methods) and `super(...)` arguments.
 - E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).
 - E0326-E0328 for generator rules (SEP 041).
+- E0339-E0343 for package dependencies (SEP 039).
 
 Junction, effect, and other uncategorized errors keep the legacy `semantic`
 and `type-mismatch` codes, as this SEP allows. Deferred by design: effect and
