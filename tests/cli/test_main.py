@@ -742,7 +742,7 @@ def test_check_text_format_prints_errors_on_stderr(
 def test_internal_codegen_error_is_reported_without_traceback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def crash(*_: object) -> str:
+    def crash(*_: object, **__: object) -> str:
         raise AssertionError("void element")
 
     monkeypatch.setattr(main_module, "compile_module_graph", crash)
