@@ -5,6 +5,7 @@ from llvmlite import ir
 from src.analyzer.symbols import EffectSymbol
 from src.analyzer.types import NONE
 from src.parser.schema import ASTType
+from src.codegen.ffi import compiler_c_function
 
 
 class NoneCPSCodegenMixin:
@@ -133,9 +134,7 @@ class NoneCPSCodegenMixin:
         )
         zero = ir.Constant(ir.IntType(32), 0)
         name = self._builder.load(self._builder.gep(payload, (zero, zero)))
-        strcmp = self.module.globals.get("strcmp") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(32), (pointer, pointer)), name="strcmp"
-        )
+        strcmp = compiler_c_function(self.module, "strcmp")
         expected = self._effect_operation_name(
             str(clause.metadata.get("resolved_effect", clause.value[0])), str(clause.value[1])
         )

@@ -140,6 +140,7 @@ class ASTType(StrEnum):
     NAMED_ARGUMENT = "NamedArgument"
     MAIN_DECLARATION = "MainDeclaration"
     FUNCTION_DECLARATION = "FunctionDeclaration"
+    EXTERN_DECLARATION = "ExternDeclaration"
     CLASS_DECLARATION = "ClassDeclaration"
     CLASS_ATTRIBUTE = "ClassAttribute"
     CLASS_METHOD = "ClassMethod"

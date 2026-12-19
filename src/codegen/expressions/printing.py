@@ -8,6 +8,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import CHAR, STRING, ArrayType, CollectionType, MapType, SemanticType, TupleType
 from src.parser.schema import ASTNode
+from src.codegen.ffi import compiler_c_function
 
 
 class CollectionPrintingCodegenMixin:
@@ -81,7 +82,5 @@ class CollectionPrintingCodegenMixin:
 
     def _emit_print_character(self: Any, builder: ir.IRBuilder, character: str) -> ir.Value:
         integer = ir.IntType(32)
-        putchar = self.module.globals.get("putchar") or ir.Function(
-            self.module, ir.FunctionType(integer, (integer,)), name="putchar"
-        )
+        putchar = compiler_c_function(self.module, "putchar")
         return builder.call(putchar, (ir.Constant(integer, ord(character)),))

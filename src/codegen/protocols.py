@@ -17,6 +17,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.types import type_arguments_key
+from src.codegen.ffi import compiler_c_function
 
 
 class ProtocolCodegenMixin:
@@ -394,9 +395,7 @@ class ProtocolCodegenMixin:
     def _box_record_value(self, value, layout_name: str, node: ASTNode):
         self._ensure_record_box_vtable(layout_name)
         box_type = self._record_box_types[layout_name]
-        malloc = self.module.globals.get("malloc") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),)), name="malloc"
-        )
+        malloc = compiler_c_function(self.module, "malloc")
         size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(box_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
             ir.IntType(64),
@@ -407,9 +406,7 @@ class ProtocolCodegenMixin:
         success = self._builder.append_basic_block("record_box_allocated")
         self._builder.cbranch(failed, failure, success)
         self._builder.position_at_end(failure)
-        abort = self.module.globals.get("abort") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
-        )
+        abort = compiler_c_function(self.module, "abort")
         self._builder.call(abort, ())
         self._builder.unreachable()
         self._builder.position_at_end(success)

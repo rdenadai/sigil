@@ -57,6 +57,16 @@ class FunctionSymbol(Symbol):
     is_builtin: bool = False
     is_pub: bool = False
     native_intrinsic: str | None = field(default=None, kw_only=True)
+    c_function: CFunction | None = field(default=None, kw_only=True)
+
+
+@dataclass(frozen=True, slots=True)
+class CFunction:
+    """The C side of an `extern 'C'` function: an import from C, or a Sigil function exported to C."""
+
+    symbol: str
+    export: bool = False
+    variadic: bool = False
 
 
 @dataclass(slots=True)

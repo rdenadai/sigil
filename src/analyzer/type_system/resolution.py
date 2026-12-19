@@ -13,6 +13,7 @@ from src.analyzer.types import (
     CALLABLE,
     CHAR,
     COMPLEX,
+    CSTRING,
     ClassType,
     CollectionType,
     ELLIPSIS,
@@ -29,6 +30,7 @@ from src.analyzer.types import (
     NONE,
     OBJECT,
     OptionType,
+    PointerType,
     RangeType,
     ResultType,
     STRING,
@@ -76,6 +78,8 @@ class TypeResolutionMixin:
             if type_name in self._protocol_associated_types:
                 return AssociatedType(type_name)
             symbol = self.current_scope.lookup(type_name)
+            if symbol is None and type_name == "cstring":
+                return CSTRING
             if isinstance(symbol, ProtocolSymbol):
                 if symbol.type_parameters:
                     self._raise_error(
@@ -177,6 +181,10 @@ class TypeResolutionMixin:
         if parameter is not None:
             return parameter
         symbol = self.current_scope.lookup(type_name)
+        if symbol is None and type_name == "cstring":
+            return CSTRING
+        if symbol is None and type_name == "ptr":
+            self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
         if symbol is None and type_name == "Task":
             self._raise_error("Task requires a result type: Task[T]", node)
         if symbol is None:
@@ -215,6 +223,10 @@ class TypeResolutionMixin:
                 return UnknownType(f"generic type requires arguments: {value}")
             if str(value) == "Task" and self.current_scope.lookup("Task") is None:
                 self._raise_error("Task requires a result type: Task[T]", node)
+            if str(value) in {"cstring", "ptr"} and self.current_scope.lookup(str(value)) is None:
+                if str(value) == "ptr":
+                    self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
+                return CSTRING
             if str(value) == "PipelineError":
                 return ClassType("PipelineError")
             parameter = self._lookup_type_parameter(str(value))
@@ -285,6 +297,11 @@ class TypeResolutionMixin:
         if str(value) == "Task" and self.current_scope.lookup("Task") is None:
             # A user type named Task wins; the compiler-owned Task applies only when nothing else is declared.
             return self._task_type_from_ast(args, node)
+        if str(value) == "ptr" and self.current_scope.lookup("ptr") is None:
+            # A user type named ptr wins, as for Task.
+            if len(args) != 1:
+                self._raise_error("ptr expects one target type: ptr[T]", node, code="E0333")
+            return PointerType(args[0])
         if name == "entry" and len(args) == 2:
             return EntryType(args[0], args[1])
         if name == "union":
