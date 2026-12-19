@@ -120,6 +120,18 @@ fn main() -> None:
             "class Holder:\n    p: list[{ name: string, ... }] = []\n", "E0312", "class fields", id="classfield"
         ),
         pytest.param(
+            "fn main() -> None:\n    let a: Union[{ name: string, ... }, int32] = Person { name: 'a', age: 1 }\n",
+            "E0312",
+            "has row type member",
+            id="unionmember",
+        ),
+        pytest.param(
+            "fn g(p: { name: string, ... }) -> None:\n    let xs = [p, 3]\n",
+            "E0312",
+            "has row type member",
+            id="inferredunion",
+        ),
+        pytest.param(
             "fn g(p: { name: string, ... }) -> bool:\n    return p is Person\n",
             "E0313",
             "Type test on row value",

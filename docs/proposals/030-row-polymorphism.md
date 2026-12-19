@@ -65,8 +65,8 @@ type parameter, as in `[R: row]`. Elsewhere `row` is an ordinary identifier.
 Rows are valid in the type annotations of parameters, returns, locals,
 collection elements (`list`, `set`, map values, `array`), `Option`, tuple
 elements and `Callable` parameters and results. A row is not valid as a record,
-class or protocol field type, as a class or protocol base, or as the target of
-a type test.
+class or protocol field type, as a `Union` member (written or inferred), as a
+class or protocol base, or as the target of a type test.
 
 ### Row tails
 
@@ -174,7 +174,7 @@ row tail to keep the caller's type.
 | `E0308` | A field read on a row value names a field the row does not list |
 | `E0310` | A record has a field that a closed row does not list |
 | `E0311` | Invalid row type: duplicate label, or a field type that uses a type parameter |
-| `E0312` | Row type in an unsupported position (record, class or protocol field) |
+| `E0312` | Row type in an unsupported position (record, class or protocol field, or `Union` member) |
 | `E0313` | Type test on a row value |
 | `E0314` | Invalid row tail: `R` is not a `row` parameter, is unused as a tail, or its uses list different fields |
 

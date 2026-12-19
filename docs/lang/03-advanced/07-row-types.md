@@ -46,7 +46,7 @@ fn announce[R: row](value: { name: string, ...R }) -> { name: string, ...R }:
 - A row value exposes only its listed fields, and they are read-only.
 - Rows work in parameters, returns, locals, `list`, `set`, `map`, `array`,
   `Option`, tuples and `Callable` types. They are not allowed as record, class
-  or protocol field types.
+  or protocol field types, or as `Union` members.
 - `==` is true only when both values hold the same record type and the records
   are equal.
 - `value is Person` and `Person` type patterns are rejected on row values. Use a

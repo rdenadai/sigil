@@ -434,21 +434,17 @@ def test_parameterized_protocol_rejects_mismatched_implementation_arguments() ->
     )
 
 
-def test_protocol_union_checks_non_protocol_alternatives() -> None:
-    result = analyze(
-        """
-        protocol Sized:
-            length: int32
-
-        fn use(value: union[Sized, string]) -> None:
-            return
-
-        fn main() -> None:
-            use('value')
-        """
-    )
-
-    assert result["diagnostics"] == []
+@pytest.mark.parametrize(
+    "use",
+    [
+        "fn use(value: union[Sized, string]) -> None:\n    return",
+        "fn use(value: Sized) -> None:\n    let values = [value, 'text']",
+        "fn wrap[T](value: T) -> Union[T, string]:\n    return value\nfn use(value: Sized) -> None:\n    let u = wrap(value)",
+    ],
+)
+def test_protocol_union_member_is_rejected(use: str) -> None:
+    # Coverage: docs/examples/03-advanced/16-protocols.sl
+    rejects("protocol Sized:\n    length: int32\n\n" + use, "has protocol member Sized")
 
 
 def test_invalid_bounds_are_rejected_when_function_is_declared() -> None:
@@ -1240,9 +1236,6 @@ def test_structural_protocol_conformance_is_checked_inside_nested_targets() -> N
         fn use_tuple(value: tuple[Sized, int32]) -> None:
             return
 
-        fn use_union(value: union[Sized, string]) -> None:
-            return
-
         fn use_result(value: result[Sized, string]) -> None:
             return
 
@@ -1255,7 +1248,6 @@ def test_structural_protocol_conformance_is_checked_inside_nested_targets() -> N
             use_map(mapped)
             use_option(maybe)
             use_tuple(pair)
-            use_union(Box())
             use_result(Ok(Box()))
         """
     )

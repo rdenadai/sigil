@@ -52,5 +52,7 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
 - `==` on two protocol values compares records by content and classes by
   identity. A record and a class are never equal. Sets, map keys and `in` use
   the same rule, so equal records count once.
+- A protocol cannot be a `Union` member: `Union[Display, int32]` is rejected.
+  Use the record or class types themselves as members.
 
 [Previous: Records](01-records.md) | [Advanced](README.md) | Next: [Result](03-result.md)
