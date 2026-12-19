@@ -62,14 +62,36 @@ def _runtime_objects(*flags: str) -> Path:
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     subprocess.run(["cc", *flags, "-c", *runtime_inputs()], cwd=directory, check=True, timeout=120)
-    # Async programs also link the Task runtime and the libuv backend; their objects keep their base names.
-    cflags, _ = libuv_flags("cc")
-    sources = [*async_runtime_inputs(), *event_loop_inputs()]
-    subprocess.run(["cc", *flags, *cflags, "-c", *sources], cwd=directory, check=True, timeout=120)
+    # Async programs also link the Task runtime; its objects keep their base names.
+    subprocess.run(["cc", *flags, "-c", *async_runtime_inputs()], cwd=directory, check=True, timeout=120)
     return directory
 
 
-def _async_link_inputs(runtime: Path, program: Path) -> list[str]:
+@lru_cache(maxsize=1)
+def pkg_config_libuv() -> tuple[str, ...] | None:
+    """Compiler and linker flags for libuv from pkg-config, or None when it is unavailable."""
+    if shutil.which("pkg-config") is None:
+        return None
+    found = subprocess.run(["pkg-config", "--cflags", "--libs", "libuv"], capture_output=True, text=True, check=False)
+    return tuple(found.stdout.split()) if found.returncode == 0 else None
+
+
+def require_libuv() -> None:
+    if pkg_config_libuv() is None:
+        pytest.skip("libuv is not available through pkg-config")
+
+
+@lru_cache
+def _event_loop_objects(*flags: str) -> list[str]:
+    """Compile the libuv wait backend next to the runtime objects, only for a program that runs a root Task."""
+    require_libuv()
+    directory = _runtime_objects(*flags)
+    cflags, _ = libuv_flags("cc")
+    subprocess.run(["cc", *flags, *cflags, "-c", *event_loop_inputs()], cwd=directory, check=True, timeout=120)
+    return [str((directory / Path(source).name).with_suffix(".o")) for source in EVENT_LOOP_SOURCES]
+
+
+def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task.
 
     A root Task comes from `async main` or an async test, the programs `sigilc` links with libuv.
@@ -77,13 +99,14 @@ def _async_link_inputs(runtime: Path, program: Path) -> list[str]:
     ir_text = program.read_text()
     if "@sigil_task_" not in ir_text:
         return []
+    runtime = _runtime_objects(*flags)
     objects = [str((runtime / Path(source).name).with_suffix(".o")) for source in ASYNC_RUNTIME_SOURCES]
     if "@sigil_task_run_main" not in ir_text:
         return objects
     _, libuv = libuv_flags("cc")
     return [
         *objects,
-        *(str((runtime / Path(source).name).with_suffix(".o")) for source in EVENT_LOOP_SOURCES),
+        *_event_loop_objects(*flags),
         *libuv.args,
         *(f"-L{folder}" for folder in libuv.search),
         *(f"-l{library}" for library in libuv.libs),
@@ -115,7 +138,11 @@ def compile_program(
         assert compiler.stdin is not None and compiler.stdout is not None
         print(json.dumps([arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
-        return subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
+        result = subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
+    # The compiler builds the libuv backend itself, only for a program that runs a root Task.
+    if status != 0 and ("uv.h" in result.stderr or "-luv" in result.stderr):
+        require_libuv()
+    return result
 
 
 def run_program(
@@ -208,7 +235,7 @@ def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
             *ASAN_FLAGS,
             str(instrumented_object),
             *(str((runtime / source).with_suffix(".o")) for source in RUNTIME_SOURCES),
-            *_async_link_inputs(runtime, program_ll),
+            *_async_link_inputs(program_ll, *ASAN_FLAGS),
             "-no-pie",
             "-lm",
             "-o",
