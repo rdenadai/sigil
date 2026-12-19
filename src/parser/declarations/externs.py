@@ -1,0 +1,52 @@
+"""C foreign function declarations: `extern 'C' fn ...`."""
+
+from src.lexer import TokenIdentifier, TokenKeyword, TokenLiteral
+from src.parser.base import ParserBase
+from src.parser.schema import ASTNode, ASTType, ParserError
+
+
+class ExternParserMixin(ParserBase):
+    def _starts_extern_declaration(self) -> bool:
+        """`extern` is a keyword only when a string literal follows it, so it stays usable as a name."""
+        token = self._current_token()
+        next_token = self._next_token()
+        return (
+            token is not None
+            and token.type == TokenIdentifier.IDENTIFIER
+            and token.value == "extern"
+            and next_token is not None
+            and next_token.type == TokenLiteral.STRING
+        )
+
+    def _extern_declaration(self) -> ASTNode:
+        """Parse `extern 'C' fn name(params) -> type`, with a body for a C export.
+
+        A declaration without a body imports a C function and becomes an
+        ``EXTERN_DECLARATION``; one with a body stays a function declaration
+        marked ``c_export``. Both keep the ABI string in ``extern_abi``.
+        """
+        top_level = self._indentation_depth() == 0
+        token = self._match({TokenIdentifier.IDENTIFIER})
+        abi = self._match({TokenLiteral.STRING})
+        current = self._current_token()
+        if current is None or current.type not in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+            found = current if current is not None else abi
+            raise ParserError(
+                "extern ABI string must be followed by 'fn'", found.type, found.value, found.line, found.column
+            )
+        function = self._function_statement(extern=True)  # type: ignore[attr-defined]
+        if not top_level:
+            raise ParserError(
+                "extern declarations are only allowed at module top level",
+                token.type,
+                token.value,
+                token.line,
+                token.column,
+            )
+        function.metadata["extern_abi"] = abi.value
+        if function.type != ASTType.EXTERN_DECLARATION:
+            function.metadata["c_export"] = True
+        return function
+
+
+__all__ = ["ExternParserMixin"]

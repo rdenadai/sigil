@@ -1,0 +1,63 @@
+"""Parser coverage for `extern 'C'` imports and exports.
+
+Coverage program: docs/examples/04-expert/28-c-ffi.sl
+"""
+
+import pytest
+
+from src.parser import ASTType
+
+
+def test_extern_without_body_imports_a_c_function(parse) -> None:
+    node = parse("extern 'C' fn strlen(text: string) -> int64\n")["body"][0]
+    assert node.type == ASTType.EXTERN_DECLARATION
+    assert node.value.name == "strlen"
+    assert [param.name for param in node.value.params] == ["text"]
+    assert node.children == []
+    assert node.metadata == {"extern_abi": "C"}
+
+
+def test_extern_with_body_exports_a_function(parse) -> None:
+    node = parse("extern 'C' fn add(a: int32, b: int32) -> int32:\n    return a + b\n")["body"][0]
+    assert node.type == ASTType.FUNCTION_DECLARATION
+    assert node.metadata == {"extern_abi": "C", "c_export": True}
+    assert [child.type for child in node.children] == [ASTType.RETURN_STATEMENT]
+
+
+def test_trailing_ellipsis_marks_a_variadic_extern(parse) -> None:
+    node = parse("extern 'C' fn printf(format: string, ...) -> int32\n")["body"][0]
+    assert node.metadata["extern_variadic"] is True
+    assert len(node.value.params) == 1
+
+
+def test_pointer_types_parse_as_ordinary_type_names(parse) -> None:
+    node = parse("extern 'C' fn getenv(name: string) -> ptr[byte]\nextern 'C' fn puts(s: cstring) -> int32\n")
+    getenv, puts = node["body"]
+    assert getenv.value.return_type_node.type == ASTType.GENERIC_TYPE
+    assert puts.value.params[0].type_name == "cstring"
+
+
+def test_extern_stays_an_identifier_without_a_string_literal(parse) -> None:
+    body = parse("let extern = 3\nfn extern2(extern: int32) -> int32:\n    return extern\n")["body"]
+    assert [node.type for node in body] == [ASTType.VARIABLE_DECLARATION, ASTType.FUNCTION_DECLARATION]
+
+
+def test_module_export_wraps_an_extern(parse) -> None:
+    node = parse("export extern 'C' fn abs(value: int32) -> int32\n")["body"][0]
+    assert node.type == ASTType.EXPORT_DECLARATION
+    assert node.children[0].type == ASTType.EXTERN_DECLARATION
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("fn main():\n    extern 'C' fn abs(value: int32) -> int32\n", "only allowed at module top level"),
+        ("extern 'C' let x = 1\n", "must be followed by 'fn'"),
+        ("fn f(a: int32, ...) -> int32:\n    return a\n", "Expected"),
+        ("extern 'C' fn f(...) -> int32\n", "Expected"),
+    ],
+)
+def test_invalid_extern_forms_are_rejected(parse, source: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse(source)
+    assert any(message in str(item) for item in error.value.exceptions)
