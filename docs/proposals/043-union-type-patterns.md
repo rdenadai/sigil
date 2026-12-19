@@ -287,6 +287,10 @@ Union members follow these rules:
   cannot include None"); `Option` expresses absence.
 - Two class members related by inheritance are never members of one union
   (`E0325`, see [Overlapping members](#overlapping-members)).
+- Protocols and row types are never members. A protocol member is error
+  `E0300` and a row member is error `E0312`
+  ([SEP-030](030-row-polymorphism.md)). Their values hide the concrete type
+  that the tag records.
 
 A type pattern or type test is resolved against the **subject member set**:
 

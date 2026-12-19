@@ -32,7 +32,9 @@ Calling an async function and dropping the Task as a statement is error
 `let _ = ...`. `async fn f() -> T` has the same type as `fn f() -> Task[T]`,
 so either form can override, witness, or be passed as the other. There are no
 async lambdas. Task values can be stored and captured, but have no `==`, cannot
-be printed, and cannot be map keys or set elements. Async functions and Task
+be printed, and cannot be map keys or set elements. A record that holds a Task
+cannot become a protocol or row value, since those compare and hash the record
+they hold. Async functions and Task
 types cannot declare effects; handle effects inside the async body.
 
 `Task` and `spawn`/`cancel` are not keywords; `async`/`await` are. `input()`

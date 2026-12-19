@@ -434,21 +434,17 @@ def test_parameterized_protocol_rejects_mismatched_implementation_arguments() ->
     )
 
 
-def test_protocol_union_checks_non_protocol_alternatives() -> None:
-    result = analyze(
-        """
-        protocol Sized:
-            length: int32
-
-        fn use(value: union[Sized, string]) -> None:
-            return
-
-        fn main() -> None:
-            use('value')
-        """
-    )
-
-    assert result["diagnostics"] == []
+@pytest.mark.parametrize(
+    "use",
+    [
+        "fn use(value: union[Sized, string]) -> None:\n    return",
+        "fn use(value: Sized) -> None:\n    let values = [value, 'text']",
+        "fn wrap[T](value: T) -> Union[T, string]:\n    return value\nfn use(value: Sized) -> None:\n    let u = wrap(value)",
+    ],
+)
+def test_protocol_union_member_is_rejected(use: str) -> None:
+    # Coverage: docs/examples/03-advanced/16-protocols.sl
+    rejects("protocol Sized:\n    length: int32\n\n" + use, "has protocol member Sized")
 
 
 def test_invalid_bounds_are_rejected_when_function_is_declared() -> None:
@@ -1240,9 +1236,6 @@ def test_structural_protocol_conformance_is_checked_inside_nested_targets() -> N
         fn use_tuple(value: tuple[Sized, int32]) -> None:
             return
 
-        fn use_union(value: union[Sized, string]) -> None:
-            return
-
         fn use_result(value: result[Sized, string]) -> None:
             return
 
@@ -1255,7 +1248,6 @@ def test_structural_protocol_conformance_is_checked_inside_nested_targets() -> N
             use_map(mapped)
             use_option(maybe)
             use_tuple(pair)
-            use_union(Box())
             use_result(Ok(Box()))
         """
     )
@@ -1300,3 +1292,71 @@ def test_generic_class_bound_is_checked_in_annotation() -> None:
         """,
         "Protocol 'Sized' requires field 'length'",
     )
+
+
+@pytest.mark.parametrize(
+    ("literal", "annotation"), [("[n, Pet { name: 'b' }]", "list"), ("{n, Pet { name: 'b' }}", "set")]
+)
+def test_protocol_union_from_a_literal_suggests_the_element_type(literal: str, annotation: str) -> None:
+    source = (
+        "protocol Named:\n    name: string\n\nrecord Pet:\n    name: string\n\n"
+        f"fn main() -> None:\n    let n: Named = Pet {{ name: 'a' }}\n    let xs = {literal}\n"
+    )
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert [item.help for item in error.value.exceptions] == [
+        f"Annotate the {annotation} as {annotation}[Named], "
+        "or use the record or class types themselves as union members"
+    ]
+
+
+MEMBERSHIP_HEADER = """protocol Named:
+    name: string
+
+record Pet:
+    name: string
+
+record Rock:
+    weight: int32
+
+class User:
+    name: string = 'u'
+
+fn main() -> None:
+    let n: Named = Pet { name: 'a' }
+    let r: { name: string, ... } = Pet { name: 'a' }
+    let ns: list[Named] = [n]
+    let rs: list[{ name: string, ... }] = [r]
+    let ss: set[Named] = {n}
+"""
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "print(ns.contains(n))",
+        "print(rs.contains(r))",
+        "print(ss.contains(Pet { name: 'a' }))",
+        "print(Pet { name: 'a' } in ss)",
+        "print(Pet { name: 'a' } not in ns)",
+        "print(Pet { name: 'a' } in rs)",
+        "print(User() in ns)",
+        "print(1)\n\nfn g[T: Named](x: T, ns: list[Named]) -> bool:\n    return x in ns and ns.contains(x)",
+    ],
+)
+def test_protocol_and_row_membership_forms_agree(line: str) -> None:
+    # Coverage: docs/examples/03-advanced/16-protocols.sl
+    assert analyze(MEMBERSHIP_HEADER + "    " + line + "\n")["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ("print(Rock { weight: 1 } in ss)", "Protocol 'Named' requires field 'name'"),
+        ("print(User() in rs)", "it is a class"),
+        ("print(1 in ns)", "Cannot check membership of int32 in list[Named]"),
+        ("print(1)\n\nfn g[T](x: T, ns: list[Named]) -> bool:\n    return x in ns", "Cannot check membership of T"),
+    ],
+)
+def test_protocol_membership_needle_must_conform(line: str, message: str) -> None:
+    rejects(MEMBERSHIP_HEADER + "    " + line + "\n", message)
