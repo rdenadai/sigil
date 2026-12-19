@@ -142,3 +142,60 @@ def test_program_function_replaces_the_assert_builtin() -> None:
     )
     call = analysis["body"][1].children[0].children[0]
     assert "assert_comparison" not in call.metadata
+
+
+def test_assert_matches_checks_the_pattern_against_the_value() -> None:
+    analysis = analyze(
+        """
+        fn parse(text: string) -> Result[int32, string]:
+            return Ok(1)
+
+        test 'parses':
+            assert_matches(parse('1'), Ok(1) or Err(_))
+        """
+    )
+    call = analysis["body"][1].children[0].children[0]
+    assert analysis["node_types"][id(call)] == NONE
+    assert analysis["node_types"][id(call.metadata["assert_pattern"].children[0])] is not None
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        ("assert_matches(1, Ok(_))", "Result pattern requires a Result value"),
+        ("assert_matches('a', [1])", "List pattern requires a list subject"),
+        ("assert_matches((1, 2), (_, _, _))", "Tuple pattern does not match subject tuple"),
+    ],
+)
+def test_assert_matches_rejects_a_pattern_of_another_type(call: str, message: str) -> None:
+    found = errors(
+        f"""
+        fn main():
+            {call}
+        """
+    )
+    assert any(message in item for item in found)
+
+
+def test_assert_matches_bindings_do_not_escape() -> None:
+    found = errors(
+        """
+        fn main():
+            assert_matches(1, n)
+            print(n)
+        """
+    )
+    assert any("Undefined variable 'n'" in item for item in found)
+
+
+def test_program_cannot_call_its_own_assert_matches() -> None:
+    found = errors(
+        """
+        fn assert_matches(a: int32, b: int32) -> None:
+            print(a + b)
+
+        fn main():
+            assert_matches(1, 2)
+        """
+    )
+    assert any("assert_matches is a builtin that takes a pattern" in item for item in found)

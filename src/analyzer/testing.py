@@ -1,4 +1,4 @@
-"""Semantic checks for `test` declarations and the `assert_eq`/`assert_ne` builtins."""
+"""Semantic checks for `test` declarations and the `assert_eq`, `assert_ne`, and `assert_matches` builtins."""
 
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ class TestingAnalyzerMixin:
         return node
 
     def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
+        if "assert_pattern" in node.metadata:
+            return self._visit_assert_matches(node)
         operator = ASSERT_COMPARISONS.get(str(node.value))
         # A program may declare its own `assert_eq`, which then replaces the builtin.
         if operator is None or self.current_scope.lookup(str(node.value)) is not None:
@@ -43,6 +45,21 @@ class TestingAnalyzerMixin:
         if result != BOOL and not isinstance(result, UnknownType):
             self._raise_error(f"{node.value} requires operands that compare to bool, got {result}", node)
         node.metadata["assert_comparison"] = comparison
+        self._record_type(node, NONE)
+        return node
+
+    def _visit_assert_matches(self: Any, node: ASTNode) -> ASTNode:
+        """Check the value, then the pattern against its type; the pattern's bindings end with the call."""
+        if self.current_scope.lookup("assert_matches") is not None:
+            # The parser already read the second argument as a pattern, so the call cannot reach a program function.
+            self._raise_error("assert_matches is a builtin that takes a pattern; rename the program's function", node)
+        value = self._visit_expecting(node.children[0], None)
+        previous_scope = self.current_scope
+        self._enter_scope()
+        try:
+            self._analyze_pattern(node.metadata["assert_pattern"], self._node_type(value))
+        finally:
+            self._leave_scope(previous_scope)
         self._record_type(node, NONE)
         return node
 
