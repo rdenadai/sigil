@@ -278,6 +278,8 @@ sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *se
 sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string *old, const sigil_string *replacement);
 sigil_string *sigil_string_trim(const sigil_string *value);
 sigil_string *sigil_string_join(const sigil_string *separator, const sigil_list *parts);
+sigil_string *sigil_string_decode_utf8(const sigil_list *bytes);
+sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type_ops *ops);
 
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);

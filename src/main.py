@@ -80,8 +80,9 @@ ASYNC_RUNTIME_SOURCES = (
     *FIBER_RUNTIME_SOURCES,
     "tasks/executor.c",
 )
-# The libuv wait backend, linked with libuv only into programs that run an event loop.
-EVENT_LOOP_SOURCES = ("tasks/uv_backend.c",)
+# The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
+# loop or import a module with such natives.
+EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c")
 EVENT_LOOP_MODULES = frozenset({"std.io", "std.net"})
 
 # C runtime files linked only into programs that define a generator.
@@ -120,7 +121,10 @@ def _runs_event_loop(analyses: dict, root_name: str, *, test_mode: bool) -> bool
 
 def runtime_link_options(analyses: dict, root_name: str, *, test_mode: bool = False) -> dict[str, bool]:
     """The `async_runtime`, `event_loop`, and `generators` arguments of `link_program` for an analyzed graph."""
-    uses_async = any(module.get("uses_async") for module in analyses.values())
+    # A std module with waiting natives creates Tasks even when no Sigil code uses async syntax.
+    uses_async = bool(EVENT_LOOP_MODULES & analyses.keys()) or any(
+        module.get("uses_async") for module in analyses.values()
+    )
     return {
         "async_runtime": uses_async,
         "event_loop": uses_async and _runs_event_loop(analyses, root_name, test_mode=test_mode),

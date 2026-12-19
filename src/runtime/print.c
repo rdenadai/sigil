@@ -130,6 +130,16 @@ void sigil_pipeline_error_report(void *error) {
     fflush(stderr);
 }
 
+/* The error record of a std module that ended async main: `io error [code]: message`. */
+void sigil_std_error_report(const char *kind, const sigil_string *code, const sigil_string *message) {
+    fprintf(stderr, "%s error [", kind);
+    fwrite(sigil_string_bytes(code), 1, (size_t)sigil_string_byte_length(code), stderr);
+    fputs("]: ", stderr);
+    fwrite(sigil_string_bytes(message), 1, (size_t)sigil_string_byte_length(message), stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
 void sigil_print_complex(double real, double imag) {
     if (imag < 0.0) {
         printf("%g%gi\n", real, imag);

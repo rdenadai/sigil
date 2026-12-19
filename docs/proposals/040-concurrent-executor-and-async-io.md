@@ -9,7 +9,9 @@ superseded-by:
 # Concurrent Executor and Async I/O
 
 > **Status:** partial. Sigil programs run on the Task executor through
-> SEP-023 code generation. `std.io`, `std.net`, and Windows are pending.
+> SEP-023 code generation. `std.io` provides `sleep`, `read_line`, and the
+> UTF-8 helpers on Linux. Its file functions, `std.net`, and Windows are
+> pending.
 
 ## Motivation
 
@@ -163,7 +165,14 @@ that preserves this guarantee under concurrent path replacement.
 stdin is read by blocking `read` calls on fd 0 in a dedicated reader thread
 (or `uv_queue_work`) that hands raw bytes to the loop thread. The runtime never
 sets `O_NONBLOCK` on fd 0, and process exit does not wait for a reader that is
-still blocked.
+still blocked. The thread reads only while a Task waits for a line that is not
+buffered yet, up to 64 KiB at a time, so a program that stops calling
+`io.read_line` leaves the rest of stdin alone. A failed read gives
+`Err(io_failure)` to the first waiting reader; the next reader tries again.
+`input()` has its own C library buffer: bytes that it read ahead are lost to a
+later `io.read_line`, so a program should use only one of them.
+A program started with a closed stdin, stdout, or stderr gets `/dev/null` in
+its place when the event loop starts, so `io.read_line` then returns `None`.
 `io.read_line` returns a UTF-8 `string` using Sigil's string-decoding rules;
 it replaces malformed subsequences with `U+FFFD` and removes the line ending,
 as `input()` does today. File and TCP operations preserve arbitrary bytes as
@@ -217,7 +226,13 @@ multi-shot frame that holds a `TcpStream` counts as a user alias.
 
 Cancellation is not an `Err`. `cancel(task)` follows SEP-023: it abandons that
 Task, cancels its awaiters, and releases owned resources when safe. Cancelling
-one of several awaiters does not cancel their shared target. Some queued file
+one of several awaiters does not cancel their shared target. A native
+operation that was awaited but never spawned stops when its last awaiter is
+cancelled and no handle to it is left: cancelling a Task that waits in
+`await io.sleep(60000)` stops the timer, and cancelling one that waits in
+`await io.read_line()` removes its reader, so it cannot take a later line.
+This rule covers native operations only. An async function that a cancelled
+Task was awaiting keeps running (SEP-023). Some queued file
 or DNS operations cannot be interrupted at the OS level; their workers finish,
 but callbacks discard results, keep required buffers alive until completion,
 and never wake cancelled user code. Cancelling a pending TCP Task removes its
@@ -349,11 +364,17 @@ the runtime call it; it is never exposed through FFI. It has three layers:
 - `src/runtime/tasks/uv_backend.c`: the libuv wait backend, compiled and
   linked with libuv only into programs that link libuv (see Toolchain and
   delivery gates). It registers itself with the executor on
-  first use. `sigil_task_sleep(milliseconds)` returns a cold native Task that
+  first use. `sigil_task_sleep(milliseconds, result)` returns a cold native Task that
   completes on a libuv timer; cancelling it stops the timer. The std layer
   validates the duration and returns `Err(invalid_argument)` for negative
   values; the runtime takes any `uint64` and sleeps almost forever on huge
   ones.
+- `src/runtime/std/io.c`: the natives of `std.io` that wait,
+  `sigil_io_sleep(milliseconds)` and `sigil_io_read_line()`, linked with the
+  backend. Each returns a cold native Task whose result is a box with the
+  layout the compiler gives to the Sigil type, so no Sigil wrapper or extra
+  fiber is needed. `std.net` adds its own file next to it. The UTF-8 helpers
+  are in `src/runtime/strings.c`.
 
 ## Implementation sequence
 
@@ -398,14 +419,20 @@ libuv only for `async main` and async tests. Native Sigil programs in
 `tests/e2e/tasks/test_async_programs.py` cover scheduling, cancellation,
 join scopes, deadlock, and async main under ASan.
 
+`std.io` exports `sleep`, `read_line`, `decode_utf8`, `encode_utf8`, and
+`IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
+`tests/e2e/tasks/test_std_io.py` cover overlapping sleeps, cancellation, stdin,
+and errors under ASan, and `tests/performance/` has a sleep fan-out.
+[`21-async-await.sl`](../examples/04-expert/21-async-await.sl) runs end to end.
+
 Still missing:
 
-- the `std.io` and `std.net` modules and their natives, `io.sleep`
-  included, so a Sigil program cannot wait on a timer yet;
-- `async main` returning `Result[None, IoError]` or
-  `Result[None, NetError]`, which needs those modules;
-- a native test of a sleep fan-out, which needs `io.sleep`;
+- the rest of phase 1: `std.net` and its natives, and `async main` returning
+  `Result[None, NetError]`;
+- phase 2: `io.read_file` and `io.write_file`, after the safe-open proof.
+  Importing them is an ordinary unknown-symbol error until then;
 - macOS and Windows CI runners, and Windows fibers.
+
 SEP-022 and SEP-023 own the language syntax and Task type; SEP-013 owns import
 resolution, and SEP-018 owns existing `Result` and `PipelineError` behavior.
 

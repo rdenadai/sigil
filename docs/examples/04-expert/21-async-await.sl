@@ -1,5 +1,5 @@
 # Async, await, cold Tasks, and a cooperative single-threaded I/O executor.
-# Parses and type-checks once std.io exists (SEP-040); not runnable yet.
+# The two timer waits overlap on the event loop (SEP-023, SEP-040).
 from std.io import sleep, IoError
 
 async fn fetch_user(id: int32) -> Result[string, IoError]:

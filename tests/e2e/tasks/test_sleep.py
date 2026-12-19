@@ -1,5 +1,6 @@
 """Timer sleeps through the libuv wait backend."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ static double now_ms(void) {
 static void *sleeper(void *env) {
     job *self = env;
     char text[64];
-    sigil_task *sleep = sigil_task_sleep((uint64_t)self->value);
+    sigil_task *sleep = sigil_task_sleep((uint64_t)self->value, NULL);
     void *result;
     uint8_t cancelled = sigil_task_await(sleep, &result);
     sigil_task_release(sleep);
@@ -58,7 +59,7 @@ static void *cancel_main(void *env) {
     assert(yield_now() == 0);
     sigil_task_cancel(waiting);
     /* Cancelling a native sleep directly stops its timer as well. */
-    sigil_task *sleep = sigil_task_sleep(10000);
+    sigil_task *sleep = sigil_task_sleep(10000, NULL);
     sigil_task_spawn(sleep);
     assert(yield_now() == 0 && sigil_task_status(sleep) == SIGIL_TASK_WAITING);
     sigil_task_cancel(sleep);
@@ -74,7 +75,7 @@ static int woke;
 
 static void *zero_sleeper(void *env) {
     (void)env;
-    sigil_task *sleep = sigil_task_sleep(0);
+    sigil_task *sleep = sigil_task_sleep(0, NULL);
     void *result;
     assert(sigil_task_await(sleep, &result) == 0);
     sigil_task_release(sleep);
@@ -98,7 +99,7 @@ static void *zero_main(void *env) {
 
 static void *busy_main(void *env) {
     (void)env;
-    sigil_task *sleep = sigil_task_sleep(1);
+    sigil_task *sleep = sigil_task_sleep(1, NULL);
     void *result;
     assert(sigil_task_await(sleep, &result) == 0);
     sigil_task_release(sleep);
@@ -107,7 +108,7 @@ static void *busy_main(void *env) {
     while (now_ms() - busy < 200) {
     }
     double started = now_ms();
-    sleep = sigil_task_sleep(50);
+    sleep = sigil_task_sleep(50, NULL);
     assert(sigil_task_await(sleep, &result) == 0);
     sigil_task_release(sleep);
     return boxed(now_ms() - started >= 45);
@@ -116,7 +117,13 @@ static void *busy_main(void *env) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     if (strcmp(argv[1], "overlap") == 0) return run_main(overlap_main);
-    if (strcmp(argv[1], "cancel") == 0) return run_main(cancel_main);
+    if (strcmp(argv[1], "cancel") == 0) {
+        double started = now_ms();
+        int status = run_main(cancel_main);
+        /* The sleep that only the cancelled sleeper awaited must not hold the executor. */
+        assert(now_ms() - started < 5000);
+        return status;
+    }
     if (strcmp(argv[1], "busy") == 0) return run_main(busy_main);
     if (strcmp(argv[1], "zero") == 0) {
         run_main(zero_main);
@@ -145,6 +152,11 @@ def test_cancel_stops_pending_timers(sleep_binary: Path) -> None:
     result = run_binary(sleep_binary, "cancel")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "long-unwound | done -1 env=1 results=0\n"
+
+
+def test_the_event_loop_survives_closed_standard_descriptors(sleep_binary: Path) -> None:
+    result = subprocess.run(["sh", "-c", 'exec "$0" zero <&- >&- 2>&-', sleep_binary], timeout=30, check=False)
+    assert result.returncode == 0
 
 
 def test_zero_sleep_wakes_on_the_next_loop_turn(sleep_binary: Path) -> None:

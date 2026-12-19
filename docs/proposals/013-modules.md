@@ -97,7 +97,8 @@ fn main() -> None:
 first such module. Other paths resolve
 under the entry directory, so `import math` still looks for a local `math.sl`.
 An existing local `std/` directory must be renamed if its modules are imported.
-`std.io` and `std.net` are planned in [SEP-040](040-concurrent-executor-and-async-io.md).
+`std.io` ships too, and `std.net` is planned, in
+[SEP-040](040-concurrent-executor-and-async-io.md).
 
 ## Edge cases
 
@@ -123,7 +124,7 @@ native linking. Local modules support explicit exports and re-exports, aliases,
 cycle diagnostics, imported functions and types, shared exported values, and
 dependency-ordered initialization. No package registry or implicit standard
 library lookup is implemented. The `std` root requires explicit imports and
-ships `std.math` ([SEP-042](042-standard-library-modules.md)).
+ships `std.math` ([SEP-042](042-standard-library-modules.md)) and `std.io`.
 
 ## See also
 

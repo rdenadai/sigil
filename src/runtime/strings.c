@@ -170,6 +170,18 @@ sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length
     return result;
 }
 
+/* io.decode_utf8 of std.io: `bytes` is a list[byte], and invalid UTF-8 becomes U+FFFD. */
+sigil_string *sigil_string_decode_utf8(const sigil_list *bytes) {
+    return sigil_string_from_input(bytes->data, bytes->length);
+}
+
+/* io.encode_utf8 of std.io; `ops` describes byte. */
+sigil_list *sigil_string_encode_utf8(const sigil_string *value, const sigil_type_ops *ops) {
+    sigil_list *bytes = sigil_list_new(ops, value->bytes, value->byte_length);
+    if (bytes == NULL) sigil_abort_oom();
+    return bytes;
+}
+
 sigil_string *sigil_string_from_scalar(uint32_t scalar) {
     uint8_t bytes[4];
     uint64_t length;

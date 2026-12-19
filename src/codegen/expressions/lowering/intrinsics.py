@@ -7,16 +7,28 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import FunctionSymbol
+from src.analyzer.types import CollectionType
 
 
-def emit_native_intrinsic(builder: ir.IRBuilder, name: str, arguments: list[ir.Value]) -> ir.Value:
-    """Call an LLVM intrinsic, or the C function ``name`` when it has no ``llvm.`` prefix."""
+def emit_native_intrinsic(
+    codegen: Any, builder: ir.IRBuilder, symbol: FunctionSymbol, arguments: list[ir.Value]
+) -> ir.Value:
+    """Call the LLVM intrinsic of a native function, or its C function when the name has no ``llvm.`` prefix.
+
+    A C function that returns a list takes the type-ops descriptor of its elements as an extra last argument.
+    """
+    name, returns = symbol.native_intrinsic, symbol.signature.returns
+    assert name is not None
     if name.startswith("llvm."):
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
+    if isinstance(returns, CollectionType):
+        descriptor = codegen._type_ops_descriptor(returns.element)
+        arguments = [*arguments, builder.bitcast(descriptor, ir.IntType(8).as_pointer())]
     module = builder.module
     function = module.globals.get(name)
     if function is None:
-        function = ir.Function(module, ir.FunctionType(ir.DoubleType(), [ir.DoubleType()] * len(arguments)), name=name)
+        function_type = ir.FunctionType(codegen._llvm_type(returns), [argument.type for argument in arguments])
+        function = ir.Function(module, function_type, name=name)
     return builder.call(function, arguments)
 
 
@@ -24,4 +36,4 @@ def emit_native_function(codegen: Any, symbol: FunctionSymbol) -> None:
     assert symbol.codegen_name is not None and symbol.native_intrinsic is not None
     function = ir.Function(codegen.module, codegen._callable_function_type(symbol.signature), name=symbol.codegen_name)
     builder = ir.IRBuilder(function.append_basic_block("entry"))
-    builder.ret(emit_native_intrinsic(builder, symbol.native_intrinsic, list(function.args[1:])))
+    builder.ret(emit_native_intrinsic(codegen, builder, symbol, list(function.args[1:])))
