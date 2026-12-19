@@ -57,10 +57,11 @@ def discover(target: Path) -> list[Path]:
 
 
 def _validate_source(path: Path) -> str | None:
+    # A missing directory reaches here as itself, so check existence before the extension.
+    if not path.exists():
+        return f"No such file or directory: '{path}'."
     if path.suffix.lower() != ".sl":
         return "Input file must have a .sl extension."
-    if not path.exists():
-        return f"File '{path}' not found."
     if path.is_symlink():
         return f"refusing to follow symlink '{path}'."
     if not path.is_file():

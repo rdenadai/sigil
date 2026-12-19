@@ -48,9 +48,10 @@ def test_runner_options_require_test_mode(tmp_path, monkeypatch, capsys, option)
     assert "require --test" in capsys.readouterr().err
 
 
-def test_missing_file_is_reported(tmp_path, monkeypatch, capsys) -> None:
-    assert run_main(monkeypatch, str(tmp_path / "missing.sl"), "--test") == 1
-    assert "not found" in capsys.readouterr().err
+@pytest.mark.parametrize("name", ["missing.sl", "missing_dir"])
+def test_missing_file_is_reported(tmp_path, monkeypatch, capsys, name) -> None:
+    assert run_main(monkeypatch, str(tmp_path / name), "--test") == 1
+    assert f"No such file or directory: '{tmp_path / name}'" in capsys.readouterr().err
 
 
 def test_compile_error_stops_before_building(tmp_path, monkeypatch, capsys) -> None:
