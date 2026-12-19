@@ -102,6 +102,20 @@ def test_diff_shows_a_missing_final_newline(tmp_path: Path, capsys: pytest.Captu
     assert "\\ No newline at end of file\n" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("separator", ["\r", "\x0c"], ids=["carriage-return", "form-feed"])
+def test_diff_splits_lines_like_the_compiler(
+    separator: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "main.sl"
+    path.write_bytes(f"let x=1{separator}let y=2\n".encode())
+
+    assert sigil(["fmt", "--diff", str(path)]) == 1
+    out = capsys.readouterr().out
+    assert out.endswith("-let x=1\n-let y=2\n+let x = 1\n+let y = 2\n")
+    assert separator not in out
+    assert "No newline" not in out
+
+
 def test_parse_errors_leave_the_file_unchanged(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     broken, messy = tmp_path / "broken.sl", tmp_path / "messy.sl"
     broken.write_text(BROKEN)

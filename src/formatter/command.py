@@ -18,6 +18,7 @@ from src.module_graph import read_module_bytes
 from src.parser import ParserError
 
 STDIN_NAME = "<stdin>"
+_UNTERMINATED = "\x00"
 
 
 def run_fmt(paths: list[Path], *, check: bool, diff: bool, stdin: bool, output_format: str) -> int:
@@ -144,8 +145,15 @@ def _replace(path: Path, text: str) -> None:
 
 
 def _unified_diff(path: Path, before: str, after: str) -> str:
-    lines = difflib.unified_diff(
-        before.splitlines(keepends=True), after.splitlines(keepends=True), str(path), str(path)
+    """A diff of the lines as the compiler splits them; `\\r` and form feeds end lines too."""
+    old = before.splitlines()
+    unterminated = bool(old) and before.splitlines(keepends=True)[-1] == old[-1]
+    if unterminated:
+        old[-1] += _UNTERMINATED  # The formatted last line always ends, so this one shows as removed.
+    lines = difflib.unified_diff(old, after.splitlines(), str(path), str(path), lineterm="")
+    return "".join(
+        f"{line.removesuffix(_UNTERMINATED)}\n\\ No newline at end of file\n"
+        if line.endswith(_UNTERMINATED)
+        else f"{line}\n"
+        for line in lines
     )
-    # A last line without its newline still has to end the diff line.
-    return "".join(line if line.endswith(("\n", "\r")) else f"{line}\n\\ No newline at end of file\n" for line in lines)
