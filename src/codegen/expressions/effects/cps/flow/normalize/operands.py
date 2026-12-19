@@ -118,7 +118,12 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             or any(
                 key in access.metadata
                 for access in chain
-                for key in ("junction_receiver_expression", "module_value_access", "module_member_call")
+                for key in (
+                    "junction_receiver_expression",
+                    "module_value_access",
+                    "module_member_call",
+                    "module_class_static_call",
+                )
             )
             or not self._analyzed_member_effects(chain[-1])
         ):

@@ -248,9 +248,30 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
         return receiver_type
 
+    def _cps_module_static_call(self, node):
+        """Return the call of a `module.Class.method(...)` access, or None for any other node."""
+        if node.type != ASTType.CLASS_MEMBER_ACCESS or not node.metadata.get("module_class_static_call"):
+            return None
+        access = node
+        while access.children and access.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
+            access = access.children[0]
+        call = access.children[0] if access.children else None
+        return call if call is not None and call.type == ASTType.CALL_EXPRESSION else None
+
     def _runtime_cps_method_signature(self, node):
         if node.type == ASTType.CALL_EXPRESSION:
             return self._runtime_cps_constructor_signature(node)
+        static_call = self._cps_module_static_call(node)
+        if static_call is not None:
+            owner = node.metadata["module_class_static_symbol"]
+            owner_name = node.metadata.get("module_class_static_owner")
+            if owner.name != owner_name:
+                owner = owner.base_symbols.get(owner_name) or owner
+            method = owner.methods.get(str(static_call.value))
+            signature = static_call.metadata.get("specialized_signature") or getattr(method, "type", None)
+            if not isinstance(signature, FunctionType) or not signature.effects - {"Blocking"}:
+                return None
+            return signature if all(self._handle_computation_is_pure(item) for item in static_call.children) else None
         member = node.children[0] if node.children else None
         if member is None or member.type != ASTType.CALL_EXPRESSION:
             return None

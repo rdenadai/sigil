@@ -44,8 +44,11 @@ class CallCPSCodegenMixin:
             ASTType.CLASS_MEMBER_ACCESS,
         } or not self._cps_supported_operation_result(result_type):
             return None
-        if node.type == ASTType.CLASS_MEMBER_ACCESS and (
-            not node.children or node.children[0].type != ASTType.CALL_EXPRESSION
+        static_call = self._cps_module_static_call(node)
+        if (
+            node.type == ASTType.CLASS_MEMBER_ACCESS
+            and static_call is None
+            and (not node.children or node.children[0].type != ASTType.CALL_EXPRESSION)
         ):
             return None
         symbol = node.metadata.get("resolved_symbol")
@@ -58,12 +61,11 @@ class CallCPSCodegenMixin:
         )
         if isinstance(signature, FunctionType) and self._type_substitutions:
             signature = self._substitute_type(signature, self._type_substitutions)
-        arguments = node.children[0].children if node.type == ASTType.CLASS_MEMBER_ACCESS else node.children
         if not isinstance(signature, FunctionType) or not signature.effects - {"Blocking"}:
             return None
-        call = node.children[0] if node.type == ASTType.CLASS_MEMBER_ACCESS else node
+        call = static_call or (node.children[0] if node.type == ASTType.CLASS_MEMBER_ACCESS else node)
         omitted = call.metadata.get("bound_argument_defaults")
-        if any(not self._handle_computation_is_pure(argument) for argument in arguments) or (
+        if any(not self._handle_computation_is_pure(argument) for argument in call.children) or (
             omitted is None
             and any(signature.default_effects)
             or omitted is not None
