@@ -1364,3 +1364,38 @@ def test_protocol_and_row_membership_forms_agree(line: str) -> None:
 )
 def test_protocol_membership_needle_must_conform(line: str, message: str) -> None:
     rejects(MEMBERSHIP_HEADER + "    " + line + "\n", message)
+
+
+@pytest.mark.parametrize(
+    ("requirement", "member", "kind"),
+    [
+        ("shape: Shape", "pub shape: Square = Square()", "field 'shape'"),
+        ("fn get(self) -> Shape:\n        ...", "pub fn get(self) -> Square:\n        return Square()", "method 'get'"),
+        (
+            "fn get(self, shape: Shape) -> int32:\n        ...",
+            "pub fn get(self, shape: Square) -> int32:\n        return 1",
+            "method 'get'",
+        ),
+    ],
+)
+def test_a_class_does_not_stand_for_a_protocol_inside_a_member(requirement: str, member: str, kind: str) -> None:
+    rejects(
+        f"""protocol Shape:
+    fn sides(self) -> int32:
+        ...
+
+protocol Holder:
+    {requirement}
+
+class Square:
+    pub fn sides(self) -> int32:
+        return 4
+
+class Box:
+    {member}
+
+fn main() -> None:
+    let holder: Holder = Box()
+""",
+        f"Protocol 'Holder' {kind} has incompatible",
+    )

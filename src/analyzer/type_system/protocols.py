@@ -264,7 +264,10 @@ class ProtocolConformanceMixin:
             )
             if not self._protocol_types_match(field.type, actual_type, concrete_bindings):
                 self._raise_error(
-                    f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node, code=error_code
+                    f"Protocol '{protocol_type.name}' field '{name}' has incompatible type",
+                    node,
+                    code=error_code,
+                    note=f"The protocol declares {field.type} and '{class_symbol.name}' has {actual_type}",
                 )
             if field.is_mutable and not actual.is_mutable:
                 self._raise_error(
@@ -423,6 +426,9 @@ class ProtocolConformanceMixin:
         if isinstance(expected, ProtocolType) or (
             isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)
         ):
+            # A witness hands the member over as it is, so a class cannot stand for the protocol value here.
+            if not isinstance(actual.base if isinstance(actual, GenericType) else actual, ProtocolType):
+                return False
             try:
                 return self._is_assignable(expected, actual)
             except SemanticError:

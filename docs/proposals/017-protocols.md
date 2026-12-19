@@ -61,7 +61,10 @@ class InferredBox:
 
 ## Semantics
 
-Implementations must satisfy every required field and method. Method signatures
+Implementations must satisfy every required field and method. Types inside a
+required member match exactly: a member declared with a protocol type needs the
+same protocol type in the implementation, not a class that conforms to it,
+because the witness does not convert values. Method signatures
 contain no body. `Self` is resolved per implementing receiver, not as a
 globally fixed type. Records may conform only to protocols without methods;
 their protocol fields are read-only and a dispatched write traps. Generic
