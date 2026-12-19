@@ -88,7 +88,7 @@ def event_loop_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in EVENT_LOOP_SOURCES]
 
 
-def runs_event_loop(analyses: dict, root_name: str, *, test_mode: bool = False) -> bool:
+def _runs_event_loop(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
     """Whether the program needs libuv: it has `async main`, runs async tests, or imports std.io or std.net."""
     if EVENT_LOOP_MODULES & analyses.keys():
         return True
@@ -98,6 +98,15 @@ def runs_event_loop(analyses: dict, root_name: str, *, test_mode: bool = False) 
         if test_mode and node.type == ASTType.TEST_DECLARATION and node.children[0].value.is_async:
             return True
     return False
+
+
+def async_link_options(analyses: dict, root_name: str, *, test_mode: bool = False) -> dict[str, bool]:
+    """The `async_runtime` and `event_loop` arguments of `link_program` for an analyzed module graph."""
+    uses_async = any(module.get("uses_async") for module in analyses.values())
+    return {
+        "async_runtime": uses_async,
+        "event_loop": uses_async and _runs_event_loop(analyses, root_name, test_mode=test_mode),
+    }
 
 
 def c_compiler() -> str:
@@ -444,15 +453,8 @@ def run_pipeline(args: Namespace) -> int:
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    uses_async = any(module.get("uses_async") for module in module_analyses.values())
-    if not link_program(
-        obj_path,
-        exec_path,
-        build_dir,
-        link_options(args),
-        async_runtime=uses_async,
-        event_loop=uses_async and runs_event_loop(module_analyses, module_graph.root_name),
-    ):
+    async_options = async_link_options(module_analyses, module_graph.root_name)
+    if not link_program(obj_path, exec_path, build_dir, link_options(args), **async_options):
         return 1
 
     if args.run:
