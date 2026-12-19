@@ -1,5 +1,6 @@
 """Timer sleeps through the libuv wait backend."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -145,6 +146,11 @@ def test_cancel_stops_pending_timers(sleep_binary: Path) -> None:
     result = run_binary(sleep_binary, "cancel")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "long-unwound | done -1 env=1 results=0\n"
+
+
+def test_the_event_loop_survives_closed_standard_descriptors(sleep_binary: Path) -> None:
+    result = subprocess.run(["sh", "-c", 'exec "$0" zero <&- >&- 2>&-', sleep_binary], timeout=30, check=False)
+    assert result.returncode == 0
 
 
 def test_zero_sleep_wakes_on_the_next_loop_turn(sleep_binary: Path) -> None:

@@ -1,7 +1,9 @@
 #define _DEFAULT_SOURCE
 #include "tasks.h"
 
+#include <fcntl.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <uv.h>
 
 /* The libuv wait backend. Only async programs compile and link this file.
@@ -22,8 +24,19 @@ static void close_loop(void) {
     loop_open = 0;
 }
 
+/* A process can start with a closed stdin, stdout or stderr. The loop's own descriptors would take
+ * those numbers, and libuv aborts when it closes one of them. */
+static void fill_standard_descriptors(void) {
+    int descriptor;
+    do {
+        descriptor = open("/dev/null", O_RDWR);
+    } while (descriptor >= 0 && descriptor <= STDERR_FILENO);
+    if (descriptor >= 0) close(descriptor);
+}
+
 uv_loop_t *sigil_uv_loop(void) {
     if (!loop_open) {
+        fill_standard_descriptors();
         if (uv_loop_init(&loop) != 0) abort();
         loop_open = 1;
         sigil_task_set_wait_backend(poll_loop, close_loop);

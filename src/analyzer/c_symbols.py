@@ -20,11 +20,12 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
     {
-        "abort", "aligned_alloc", "atexit", "calloc", "dup2", "fflush", "fgetc", "fprintf", "fputc", "fputs", "free",
-        "fwrite", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mmap", "mprotect", "munmap", "printf",
-        "putchar", "puts", "realloc", "snprintf", "stderr", "stdin", "stdout", "strcasecmp", "strcmp", "strlen",
-        "strncmp", "strtod", "strtoll", "sysconf", "uv_close", "uv_loop_close", "uv_loop_init", "uv_run",
-        "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time",
+        "abort", "aligned_alloc", "atexit", "calloc", "close", "dup2", "fflush", "fgetc", "fprintf", "fputc",
+        "fputs", "free", "fwrite", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mmap",
+        "mprotect", "munmap", "open", "printf", "putchar", "puts", "realloc", "snprintf", "stderr", "stdin",
+        "stdout", "strcasecmp", "strcmp", "strlen", "strncmp", "strtod", "strtoll", "sysconf", "uv_close",
+        "uv_loop_close", "uv_loop_init", "uv_run", "uv_timer_init", "uv_timer_start", "uv_timer_stop",
+        "uv_update_time",
     }
 )  # fmt: skip
 # An export with one of these names would replace the C function the compiled program calls.
