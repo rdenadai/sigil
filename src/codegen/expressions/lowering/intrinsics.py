@@ -7,7 +7,16 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import FunctionSymbol
-from src.analyzer.types import CollectionType
+from src.analyzer.types import CollectionType, OptionType, ResultType, SemanticType, TaskType
+
+
+def _returned_list(returns: SemanticType) -> CollectionType | None:
+    """The list that a native returns, directly or as the success of the Task it creates."""
+    if isinstance(returns, TaskType) and isinstance(returns.result, ResultType):
+        returns = returns.result.success
+        if isinstance(returns, OptionType):
+            returns = returns.inner
+    return returns if isinstance(returns, CollectionType) else None
 
 
 def emit_native_intrinsic(
@@ -21,8 +30,9 @@ def emit_native_intrinsic(
     assert name is not None
     if name.startswith("llvm."):
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
-    if isinstance(returns, CollectionType):
-        descriptor = codegen._type_ops_descriptor(returns.element)
+    returned_list = _returned_list(returns)
+    if returned_list is not None:
+        descriptor = codegen._type_ops_descriptor(returned_list.element)
         arguments = [*arguments, builder.bitcast(descriptor, ir.IntType(8).as_pointer())]
     module = builder.module
     function = module.globals.get(name)

@@ -7,13 +7,14 @@ from dataclasses import fields
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.standard import IO_ERROR
-from src.analyzer.symbols import FunctionSymbol, RecordSymbol, qualified_codegen_name
+from src.analyzer.standard import IO_ERROR, NET_ERROR
+from src.analyzer.symbols import FunctionSymbol, HandleSymbol, RecordSymbol
 from src.analyzer.types import (
     NONE,
     CollectionType,
     FunctionType,
     GenericType,
+    HandleType,
     MapType,
     RecordType,
     ResultType,
@@ -27,10 +28,7 @@ from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these records, matched by std module identity, never by bare name.
-ASYNC_MAIN_ERRORS = (
-    IO_ERROR,
-    RecordType(qualified_codegen_name("std.net", "NetError")),
-)
+ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
     {
@@ -48,8 +46,8 @@ STATEMENT_BLOCKS = frozenset(
 )
 DISCARDED_TASK = "E0309"
 EXPRESSION_STATEMENT = "expression_statement"
-DEFERRED_TASK_COMPARISON = "deferred_task_comparison"
-DEFERRED_TASK_PROTOCOL_VALUE = "deferred_task_protocol_value"
+DEFERRED_HANDLE_COMPARISON = "deferred_handle_comparison"
+DEFERRED_HANDLE_PROTOCOL_VALUE = "deferred_handle_protocol_value"
 TASK_SOURCES = frozenset(
     {
         ASTType.CALL_EXPRESSION,
@@ -133,15 +131,15 @@ class TaskAnalyzerMixin:
             )
         return "main must return None, int32, or Result[None, PipelineError]"
 
-    def _holds_task(self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()) -> bool:
-        """True when a value of this type holds a Task, directly or through record fields."""
-        if isinstance(semantic_type, TaskType):
-            return True
+    def _held_handle(self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()) -> str | None:
+        """The kind of handle, such as Task, that a value of this type holds directly or through record fields."""
+        if isinstance(semantic_type, HandleType):
+            return semantic_type.kind
         if isinstance(semantic_type, FunctionType) or semantic_type.name in seen:
-            return False
+            return None
         seen = seen | {semantic_type.name}
         parts = [*_type_parts(semantic_type), *self._record_field_types(semantic_type)]
-        return any(self._holds_task(part, seen) for part in parts)
+        return next((kind for part in parts if (kind := self._held_handle(part, seen))), None)
 
     def _record_field_types(self: Any, semantic_type: SemanticType) -> list[SemanticType]:
         record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
@@ -157,57 +155,67 @@ class TaskAnalyzerMixin:
         )
         return [self._substitute_type(field.type, bindings) for field in symbol.fields.values()]
 
-    def _check_task_comparison(
+    def _check_handle_comparison(
         self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
     ) -> None:
-        # Comparing an Option with None tests presence, not the Task itself.
+        # Comparing an Option with None tests presence, not the handle itself.
         if operator in {"==", "!="} and NONE in (left, right):
             return
-        if self._holds_task(left) or self._holds_task(right):
-            self._raise_error("Task values have no ==", node, TypeMismatchError, code="E0300")
+        if kind := self._held_handle(left) or self._held_handle(right):
+            self._raise_error(f"{kind} values have no ==", node, TypeMismatchError, code="E0300")
         if _mentions_type_parameter(left) or _mentions_type_parameter(right):
-            node.metadata[DEFERRED_TASK_COMPARISON] = (operator, left, right)
+            node.metadata[DEFERRED_HANDLE_COMPARISON] = (operator, left, right)
 
-    def _check_specialized_task_rules(
+    def _check_specialized_handle_rules(
         self: Any, body_node: ASTNode, body_type: SemanticType | None, bindings: dict[str, SemanticType], call: ASTNode
     ) -> None:
-        """Repeat the Task bans of a generic body once its type parameters are known."""
+        """Repeat the handle bans of a generic body once its type parameters are known."""
         if body_type is not None:
             for part in _all_parts(self._substitute_type(body_type, bindings)):
                 if isinstance(part, CollectionType) and part.name.startswith("set["):
-                    self._reject_task_set_element(part.element, call)
-                elif isinstance(part, MapType) and self._holds_task(part.key):
+                    self._reject_handle_set_element(part.element, call)
+                elif isinstance(part, MapType) and self._held_handle(part.key):
                     self._raise_error(f"Map key type '{part.key}' is not hashable", call)
-        for conversion in body_node.metadata.get(DEFERRED_TASK_PROTOCOL_VALUE, ()):
+        for conversion in body_node.metadata.get(DEFERRED_HANDLE_PROTOCOL_VALUE, ()):
             target, value = (self._substitute_type(part, bindings) for part in conversion)
-            self._reject_task_protocol_value(target, value, call)
-        comparison = body_node.metadata.get(DEFERRED_TASK_COMPARISON)
+            self._reject_handle_protocol_value(target, value, call)
+        comparison = body_node.metadata.get(DEFERRED_HANDLE_COMPARISON)
         if comparison is not None:
             operator, left, right = comparison
-            self._check_task_comparison(
+            self._check_handle_comparison(
                 operator, self._substitute_type(left, bindings), self._substitute_type(right, bindings), call
             )
 
-    def _reject_task_protocol_value(self: Any, target: SemanticType, value: SemanticType, node: ASTNode) -> None:
-        """A protocol or row value compares and hashes a record by content, which a Task inside cannot support."""
+    def _reject_handle_protocol_value(self: Any, target: SemanticType, value: SemanticType, node: ASTNode) -> None:
+        """A protocol or row value compares and hashes a record by content, which a handle inside cannot support."""
         record = value.base if isinstance(value, GenericType) else value
-        # A bare `T: Named` can become a Task-holding record too, so any type parameter defers the check.
+        # A bare `T: Named` can become a record that holds a handle too, so any type parameter defers the check.
         if _mentions_type_parameter(value) and node is not None:
             # One node can convert several values, such as the elements of a list literal.
-            node.metadata.setdefault(DEFERRED_TASK_PROTOCOL_VALUE, []).append((target, value))
-        if isinstance(record, RecordType) and self._holds_task(value):
+            node.metadata.setdefault(DEFERRED_HANDLE_PROTOCOL_VALUE, []).append((target, value))
+        if isinstance(record, RecordType) and (handle := self._held_handle(value)):
             kind = "row type" if is_row_type(target) else "protocol"
             self._raise_error(
-                f"Record '{value}' holds a Task, so it cannot become a value of {kind} '{target}'",
+                f"Record '{value}' holds a {handle}, so it cannot become a value of {kind} '{target}'",
                 node,
                 TypeMismatchError,
                 code="E0300",
-                note="Protocol and row values compare and hash the record they hold, and Task values have no ==",
-                help="Keep the record type, or keep the Task outside the record",
+                note=f"Protocol and row values compare and hash the record they hold, and {handle} values have no ==",
+                help=f"Keep the record type, or keep the {handle} outside the record",
             )
 
-    def _reject_task_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:
-        if self._holds_task(element):
+    def _reject_handle_type_value(self: Any, symbol: object, node: ASTNode) -> None:
+        if isinstance(symbol, HandleSymbol):
+            self._raise_error(
+                f"{symbol.name} is an opaque type: it cannot be constructed or used as a value",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                help=f"Only functions of its module return a {symbol.name}",
+            )
+
+    def _reject_handle_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:
+        if self._held_handle(element):
             self._raise_error(f"Set element type '{element}' is not hashable", node)
 
     def _check_blocking_in_async(self: Any, node: ASTNode) -> None:

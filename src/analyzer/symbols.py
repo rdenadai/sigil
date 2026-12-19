@@ -126,6 +126,11 @@ class RecordSymbol(Symbol):
 
 
 @dataclass(slots=True)
+class HandleSymbol(Symbol):
+    """An opaque type that a standard module exports. Only natives create its values."""
+
+
+@dataclass(slots=True)
 class ProtocolSymbol(Symbol):
     attributes: dict[str, VariableSymbol] = field(default_factory=dict)
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
@@ -217,6 +222,7 @@ __all__ = [
     "ClassSymbol",
     "EffectSymbol",
     "FunctionSymbol",
+    "HandleSymbol",
     "ModuleSymbol",
     "NumericLiteralSymbol",
     "ProtocolSymbol",

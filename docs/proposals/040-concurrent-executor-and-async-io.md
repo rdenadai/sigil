@@ -10,8 +10,8 @@ superseded-by:
 
 > **Status:** partial. Sigil programs run on the Task executor through
 > SEP-023 code generation. `std.io` provides `sleep`, `read_line`, and the
-> UTF-8 helpers on Linux. Its file functions, `std.net`, and Windows are
-> pending.
+> UTF-8 helpers on Linux, and `std.net` provides the TCP client and
+> `resolve`. The file functions, macOS CI, and Windows are pending.
 
 ## Motivation
 
@@ -61,6 +61,13 @@ The first TCP API is a **client** API: `connect`, `read`, `write`, and `close`.
 Listening and accepting server connections are outside this SEP. Native tests
 can use a loopback server fixture without promising public server APIs.
 
+`net.connect` tries the addresses of a name one after another, in the order
+of the resolver, until one accepts. When none does, it reports the first
+refusal of an address that answered; an unreachable address counts only when
+every address was unreachable. A host name that is empty, contains a NUL
+character, or is rejected by libuv before any lookup (too long, not encodable)
+gives `invalid_argument`.
+
 Reads on one `TcpStream` are serialized FIFO and consume disjoint bytes;
 writes on that stream have a separate FIFO queue and preserve submission
 order. Read and write directions may progress concurrently. An observed
@@ -71,7 +78,11 @@ After local close, every new read or write returns `Err` with code `closed`.
 For positive `count`, `net.read` returns `Ok(Some(bytes))` with 1 through
 `count` bytes as soon as data is available; it need not fill the request.
 `Ok(None)` means EOF with no remaining bytes. Buffered bytes are returned
-before EOF is reported.
+before EOF is reported. A read failure is sticky too: every pending and later
+read returns it, since a socket reports a clean EOF after a reset. The runtime
+reads from the socket only while a reader waits and never more than the first
+reader asked for, so unread bytes stay in the system's buffer and slow down the
+peer.
 
 `net.write` succeeds when libuv/OS completes the local write of all bytes from
 that call, or returns its own error; an OS failure may follow a partial write
@@ -80,9 +91,14 @@ the peer received or processed the bytes. Scheduling attempts admission;
 only an admitted write copies its `list[byte]` input into a native buffer.
 The caller's list is never touched, and later caller mutations cannot race
 the reactor.
+`net.write` and `net.close` take effect inside the `spawn` or the first
+`await` that starts them, before the caller's next statement: the snapshot and
+the close happen there, not when the ready queue reaches the Task.
 Each stream has an implementation-defined finite limit on native write chunks
-waiting or in flight. A write whose first chunk cannot be admitted because
-other writes occupy that limit returns `Err` with stable code `backpressure`:
+waiting or in flight (now 16 chunks of 64 KiB). A write is admitted while fewer
+chunks than the limit are taken. One that is larger than the whole limit is
+oversized: it streams through a single place. A write whose first chunk cannot
+be admitted because other writes occupy that limit returns `Err` with stable code `backpressure`:
 it accepts no bytes and takes no snapshot. The same result applies to a
 second oversized write while an earlier oversized snapshot remains active.
 The caller may await earlier writes and try again. A single write larger than
@@ -112,7 +128,9 @@ is pending, close still releases the handle but reports incomplete drain as
 `Err` with code `net_failure` and a cancellation message at that write's FIFO
 position; the write Task remains cancelled. A successful close confirms only
 local queue drain, not delivery to the peer. Repeated closes observe the same
-terminal result.
+terminal result. Closing a socket that still has unread input resets the
+connection, which can drop bytes that the system accepted but had not sent; a
+program that needs them delivered reads until EOF first.
 
 If a pending close is cancelled, no terminal Result exists to repeat. Once
 its forced native shutdown completes, a later `net.close(stream)` returns
@@ -133,6 +151,11 @@ completes. Implicit close has no caller to observe errors and does not promise
 a drained write. A scheduled explicit `net.close` continues its drain if the
 last user alias drops, even if nobody awaits its result. Use
 `await net.close(stream)` to inspect whether accepted writes drained locally.
+A cold Task of `net.read`, `net.write`, or `net.close` is an internal hold, not
+a user alias: it does not keep the connection open, and when it starts after
+the implicit shutdown it returns `Err(closed)`, as does `net.close`. Streams
+that globals or reference cycles still hold when the program ends are closed
+then, without a drain.
 
 `io.read_line()` serializes concurrent readers of stdin FIFO: each successful
 line goes to one reader, `Some('')` is an empty line, and EOF remains `None`
@@ -209,7 +232,9 @@ reserves `invalid_argument`, `dns_failed`, `connection_refused`,
 `backpressure`, and `net_failure`. The runtime maps OS errors to these
 platform-independent codes and includes operation context in `message`;
 it does not expose epoll, kqueue,
-IOCP, or libuv error codes as the stable `code` field. Other failures map to
+IOCP, or libuv error codes as the stable `code` field. Writing to a connection
+that the peer has closed counts as `connection_reset`, and an unreachable host
+as `network_unreachable`. Other failures map to
 `io_failure` or `net_failure` rather than introducing unreviewed stable codes.
 Allocation failure remains a process-level runtime failure as in SEP-018.
 At an async `main` boundary, `Err(IoError)` prints
@@ -222,7 +247,9 @@ as SEP-018 already does for `PipelineError`. A cancelled async `main` prints
 it, and it has no fields, `==`, print form, or hash. It may be stored in
 collections and captured by closures. The runtime keeps two counts: user
 aliases and internal holds by I/O Tasks and native callbacks. Cloning a
-multi-shot frame that holds a `TcpStream` counts as a user alias.
+multi-shot frame that holds a `TcpStream` counts as a user alias. The type name
+can be imported, renamed, re-exported, and used in annotations and in `is`
+tests and patterns on a union or `Option`; it is not a value.
 
 Cancellation is not an `Err`. `cancel(task)` follows SEP-023: it abandons that
 Task, cancels its awaiters, and releases owned resources when safe. Cancelling
@@ -359,6 +386,11 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   `sigil_task_scope_open`, `sigil_task_scope_close(scope, cancel_children)`,
   `sigil_task_run_main(main, &result)`, and for wait backends
   `sigil_task_complete(task, result)` and `sigil_task_set_wait_backend`.
+  `sigil_task_set_eager(task)` makes a cold native Task start inside its
+  `spawn` or first `await` instead of from the ready queue. An `await` of such a
+  Task always suspends once, even when the operation finished at once, so a
+  loop that retries a write after `backpressure` does not starve the event
+  loop.
   A started Task belongs to the innermost join scope of the Task that started
   it, or to the async `main` root scope.
 - `src/runtime/tasks/uv_backend.c`: the libuv wait backend, compiled and
@@ -373,8 +405,20 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   `sigil_io_sleep(milliseconds)` and `sigil_io_read_line()`, linked with the
   backend. Each returns a cold native Task whose result is a box with the
   layout the compiler gives to the Sigil type, so no Sigil wrapper or extra
-  fiber is needed. `std.net` adds its own file next to it. The UTF-8 helpers
-  are in `src/runtime/strings.c`.
+  fiber is needed. The UTF-8 helpers are in `src/runtime/strings.c`.
+- `src/runtime/std/net.c`: the natives of `std.net` (`sigil_net_resolve`,
+  `sigil_net_connect`, `sigil_net_read`, `sigil_net_write`,
+  `sigil_net_close`), and `sigil_net_stream_retain` and
+  `sigil_net_stream_release`, which count user aliases. `results.h` next to it
+  has the result boxes it shares with `io.c`. Natives that return lists get the
+  type operations of the element as their last argument. libuv gets one chunk
+  of a write at a time, so a cancelled write stops at the next chunk. Stop
+  callbacks and alias drops only start the native shutdown; the Tasks that it
+  ends settle in the close callback, because another Task must not finish
+  inside them. `sigil_uv_before_close` lets `net.c` close streams that are
+  still open when the loop shuts down. Creating a stream sets `SIGPIPE` to
+  ignored if the process has the default action. A DNS worker that already runs
+  cannot be interrupted, so the exit waits for it.
 
 ## Implementation sequence
 
@@ -425,10 +469,16 @@ join scopes, deadlock, and async main under ASan.
 and errors under ASan, and `tests/performance/` has a sleep fan-out.
 [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) runs end to end.
 
+`std.net` exports `resolve`, `connect`, `read`, `write`, `close`, `NetError`,
+and `TcpStream`, and `async main` can return `Result[None, NetError]`, which
+completes phase 1. Native tests in `tests/e2e/net/` run Sigil programs against
+loopback servers under ASan, including the example of the
+[user guide](../lang/04-expert/02-async.md), and
+`tests/performance/test_native_net_throughput.py` bounds the cost of a
+transfer. There is no program in `docs/examples/`, since one needs a server.
+
 Still missing:
 
-- the rest of phase 1: `std.net` and its natives, and `async main` returning
-  `Result[None, NetError]`;
 - phase 2: `io.read_file` and `io.write_file`, after the safe-open proof.
   Importing them is an ordinary unknown-symbol error until then;
 - macOS and Windows CI runners, and Windows fibers.

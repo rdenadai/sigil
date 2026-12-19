@@ -21,16 +21,27 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
 RUNTIME_C_SYMBOLS = frozenset(
     {
         "abort", "aligned_alloc", "atexit", "calloc", "close", "dup2", "fflush", "fgetc", "fprintf", "fputc",
-        "fputs", "free", "fwrite", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mmap",
-        "mprotect", "munmap", "open", "poll", "printf", "putchar", "puts", "read", "realloc", "snprintf",
-        "stderr", "stdin", "stdout", "strcasecmp", "strcmp", "strerror", "strlen", "strncmp", "strtod",
-        "strtoll", "sysconf", "uv_async_init", "uv_async_send", "uv_close", "uv_cond_init", "uv_cond_signal",
-        "uv_cond_wait", "uv_loop_close", "uv_loop_init", "uv_mutex_init", "uv_mutex_lock", "uv_mutex_unlock",
-        "uv_run", "uv_thread_create", "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time",
+        "fputs", "free", "fwrite", "htons", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mmap",
+        "mprotect", "munmap", "open", "poll", "printf", "putchar", "puts", "read", "realloc", "sigaction",
+        "snprintf", "stderr", "stdin", "stdout", "strcasecmp", "strcmp", "strerror", "strlen",
+        "strncmp", "strtod", "strtoll", "sysconf", "uv_async_init", "uv_async_send", "uv_buf_init", "uv_cancel",
+        "uv_close", "uv_cond_init", "uv_cond_signal", "uv_cond_wait", "uv_freeaddrinfo", "uv_getaddrinfo",
+        "uv_handle_get_type", "uv_ip4_name", "uv_ip6_name", "uv_is_closing", "uv_loop_close", "uv_loop_init",
+        "uv_mutex_init", "uv_mutex_lock", "uv_mutex_unlock", "uv_read_start", "uv_read_stop", "uv_run",
+        "uv_strerror", "uv_tcp_connect", "uv_tcp_init", "uv_thread_create", "uv_timer_init", "uv_timer_start",
+        "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write",
+    }
+)  # fmt: skip
+# What libuv calls for its loop, sockets and DNS lookups. An export in the program replaces it there too.
+LIBUV_C_SYMBOLS = frozenset(
+    {
+        "accept", "accept4", "bind", "connect", "epoll_create1", "epoll_ctl", "epoll_pwait", "eventfd", "fcntl",
+        "freeaddrinfo", "getaddrinfo", "getpeername", "getsockname", "getsockopt", "ioctl", "listen", "pipe2",
+        "readv", "recvmsg", "sendmsg", "setsockopt", "shutdown", "socket", "write", "writev",
     }
 )  # fmt: skip
 # An export with one of these names would replace the C function the compiled program calls.
-RESERVED_C_SYMBOLS = RUNTIME_C_SYMBOLS | COMPILER_C_FUNCTIONS.keys()
+RESERVED_C_SYMBOLS = RUNTIME_C_SYMBOLS | LIBUV_C_SYMBOLS | COMPILER_C_FUNCTIONS.keys()
 
 # Words a generated C header cannot use as a name: C11 and C23 keywords, C++ keywords, and the names that
 # <stdbool.h> and <stdint.h> define for the types the header uses.

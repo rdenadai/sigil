@@ -377,3 +377,29 @@ def test_a_task_holds_a_generator_across_await_and_cancel(tmp_path: Path) -> Non
     )
     expected = "gen 3 cleanup\n3\ngen 4 cleanup\n6\ngen 2 cleanup\n[0, 1]\ngen 100 cleanup\n"
     run_with_asan(tmp_path, source, expected)
+
+
+def test_a_union_holds_a_task(tmp_path: Path) -> None:
+    source = """async fn one() -> int32:
+    return 1
+
+fn pick(flag: bool) -> Union[Task[int32], string]:
+    if flag:
+        return one()
+    return 'text'
+
+fn describe(value: Union[Task[int32], string]) -> string:
+    return match value:
+        task: Task[int32] => 'task'
+        text: string => text
+
+async fn main() -> None:
+    let held: Union[Task[int32], string] = one()
+    if held is Task[int32]:
+        print(await held)
+    held := pick(false)
+    held := pick(true)
+    for item in [held, pick(false), pick(true)]:
+        print(describe(item))
+"""
+    run_with_asan(tmp_path, source, expected="1\ntask\ntext\ntask\n")

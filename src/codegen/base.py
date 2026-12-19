@@ -21,6 +21,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    HandleType,
     IteratorType,
     NONE,
     STRING,
@@ -37,7 +38,6 @@ from src.analyzer.types import (
     RangeType,
     ResultType,
     SemanticType,
-    TaskType,
     TupleType,
     TypeParameterType,
     UnionType,
@@ -709,7 +709,7 @@ class CodegenBase:
             return self._complex_type.as_pointer()
         if isinstance(semantic_type, RangeType):
             return (self._range64_type if semantic_type.element == INT64 else self._range_type).as_pointer()
-        if isinstance(semantic_type, (IteratorType, TaskType)):
+        if isinstance(semantic_type, (IteratorType, HandleType)):
             return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, ProtocolType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ProtocolType)

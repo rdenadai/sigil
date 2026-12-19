@@ -9,7 +9,7 @@ superseded-by:
 # Async and Await
 
 > **Status:** partial. Async programs compile and run on the Task executor;
-> `std.io`, `std.net`, and Windows are pending.
+> the file functions of `std.io` and Windows are pending.
 
 ## Overview
 
@@ -228,19 +228,16 @@ async test blocks run their body as the root Task, and a `handle` that
 spawns opens a join scope. `sigilc`, `sigil run`, `sigil build`, and
 `sigil test` link the executor only when some module uses async code, and
 libuv only for `async main`, an async test, or a module that waits on the
-event loop, such as `std.io` (SEP-040).
-`async main` can return `Result[None, IoError]` with the record of `std.io`.
+event loop, such as `std.io` or `std.net` (SEP-040).
+`async main` can return `Result[None, IoError]` with the record of `std.io`,
+or `Result[None, NetError]` with the record of `std.net`.
 [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) and, with
 `std.io`, [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) run
 end to end.
 
 Not implemented yet:
 
-- `async main` returning `Result[None, NetError]`: the record comes from
-  `std.net` (SEP-040), which does not exist yet.
 - Windows: the context switch exists for x86-64 SysV and aarch64 only.
-- A `Task[T]` member of a `Union` stops code generation with "Unsupported
-  Union payload type", like an `Iterator[T]` member.
 - A string template cannot contain `await`; the parser rejects the token
   inside `{...}`. Bind the awaited value to a local first.
 

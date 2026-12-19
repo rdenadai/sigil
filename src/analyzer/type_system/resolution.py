@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
     AssociatedType,
@@ -92,7 +92,9 @@ class TypeResolutionMixin:
                     f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
                     node=None,
                 )
-            return symbol.type if isinstance(symbol, (ClassSymbol, RecordSymbol)) else ClassType(type_name)
+            return (
+                symbol.type if isinstance(symbol, (ClassSymbol, HandleSymbol, RecordSymbol)) else ClassType(type_name)
+            )
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
@@ -271,7 +273,7 @@ class TypeResolutionMixin:
         if name in {"list", "set"} and len(args) == 1:
             self._reject_complex_collection_element(args[0], node)
             if name == "set":
-                self._reject_task_set_element(args[0], node)
+                self._reject_handle_set_element(args[0], node)
             return CollectionType(name, args[0])
         if name == "map" and len(args) == 2:
             self._reject_complex_collection_element(args[0], node)

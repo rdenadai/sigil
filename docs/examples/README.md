@@ -93,6 +93,10 @@ docs/examples/
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.
 
+`std.net` has no program here, because one needs a server to talk to. The
+example in [Async and Await](../lang/04-expert/02-async.md) is tested against a
+local server.
+
 The `Status` column mirrors the `RESERVED_FEATURES`,
 `SEMANTIC_FAILURES`, and `CODEGEN_FAILURES` tables in
 `tests/test_examples.py`. `passing` examples parse, analyze, lower to
