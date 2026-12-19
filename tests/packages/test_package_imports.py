@@ -173,3 +173,26 @@ def test_script_block_inside_a_project_is_an_error(tmp_path: Path, capsys: pytes
     [diagnostic] = check(entry, capsys)
     assert diagnostic["code"] == "E0343"
     assert diagnostic["line"] == 1
+
+
+WRAP = {
+    "wrap/sigil.toml": '[package]\nname = "wrap"\n\n[dependencies]\ngreet = { path = "../greet" }\n',
+    "wrap/api.sl": "import greet.words\n\nexport fn hi() -> string:\n    return greet.words.hello()\n",
+}
+
+
+def test_local_module_wins_over_an_undeclared_package(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    local = {"app/greet.sl": "export fn mine() -> string:\n    return 'mine'\n", **WRAP}
+    main = "import wrap.api\nimport greet\n\nfn main() -> None:\n    print(wrap.api.hi())\n    print(greet.mine())\n"
+    entry = project(tmp_path, 'wrap = { path = "../wrap" }\n', main, local)
+    assert check(entry, capsys) == []
+
+
+def test_one_name_cannot_be_local_and_in_a_package(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    local = {"app/greet/words.sl": "export fn hello() -> string:\n    return 'mine'\n", **WRAP}
+    main = "import greet.words\nimport wrap.api\n\nfn main() -> None:\n    print(wrap.api.hi())\n"
+    entry = project(tmp_path, 'wrap = { path = "../wrap" }\n', main, local)
+    [diagnostic] = check(entry, capsys)
+    assert diagnostic["code"] == "E0339"
+    assert diagnostic["message"] == "module 'greet.words' names both a local module and a module of package 'greet'"
+    assert diagnostic["file"] == "<wrap>/api.sl"

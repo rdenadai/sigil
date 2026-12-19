@@ -252,10 +252,11 @@ def load_module_graph(
     if max_modules < 1:
         raise ModuleGraphError("module count exceeds the graph limit", entry_filename)
 
+    # The package of each module name met so far; None for the program's own modules and standard modules.
+    owners: dict[str, str | None] = {root_name: None}
+
     def package_of(name: str) -> str | None:
-        """The package that holds module `name`; the program's own modules and standard modules have none."""
-        first = name.split(".")[0]
-        return first if packages is not None and first in packages.packages and name != root_name else None
+        return owners.get(name)
 
     def source_root(name: str) -> Path:
         package = package_of(name)
@@ -270,10 +271,10 @@ def load_module_graph(
         prefix = "std" if name.startswith("std.") else package_of(name)
         return f"<{prefix}>/{relative}" if prefix is not None else relative
 
-    def check_package_import(module_name: str, importer: ModuleUnit, node: ASTNode | None) -> bool:
-        """Apply the import rules of packages; return whether `module_name` lives in a package."""
+    def check_package_import(module_name: str, importer: ModuleUnit, node: ASTNode | None) -> str | None:
+        """Apply the import rules of packages; return the package that holds `module_name`, or None."""
         if packages is None:
-            return False
+            return None
         first = module_name.split(".")[0]
         owner = package_of(importer.name)
         if owner is not None:
@@ -296,7 +297,10 @@ def load_module_graph(
                         code="E0339",
                         help="rename the local module or the dependency key",
                     )
-        elif first in packages.packages:
+        elif first in packages.packages and not any(
+            os.path.lexists(local) for local in (root / first, root / f"{first}.sl")
+        ):
+            # A dependency of a dependency is not importable here, but a local module of that name still is.
             raise ModuleGraphError(
                 f"'{first}' is not a dependency of this program",
                 importer.filename,
@@ -305,7 +309,7 @@ def load_module_graph(
                 help=f"add '{first}' to [dependencies]",
             )
         else:
-            return False
+            return None
         package = packages.packages[first]
         if package.root is None:
             raise ModuleGraphError(
@@ -317,7 +321,7 @@ def load_module_graph(
                 importer.filename,
                 node,
             )
-        return True
+        return first
 
     def imports_in(ast: dict[str, Any], filename: str) -> tuple[str, ...]:
         dependencies: list[str] = []
@@ -391,10 +395,19 @@ def load_module_graph(
             raise ModuleGraphError(
                 f"standard module '{importer.name}' cannot import local '{module_name}'", filename, node
             )
-        in_package = not standard and check_package_import(module_name, importer, node)
+        package = None if standard else check_package_import(module_name, importer, node)
+        # The analyzer finds modules by name, so one name cannot hold a local module and a package module.
+        if owners.setdefault(module_name, package) != package:
+            raise ModuleGraphError(
+                f"module '{module_name}' names both a local module and a module of package '{module_name.split('.')[0]}'",
+                filename,
+                node,
+                code="E0339",
+                help="rename the local module",
+            )
         module_root = source_root(module_name)
         parts = module_name.split(".")
-        if standard or in_package:
+        if standard or package is not None:
             parts = parts[1:]
         candidate = module_root.joinpath(*parts).with_suffix(".sl")
         try:
