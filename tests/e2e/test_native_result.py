@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -154,6 +154,204 @@ def test_native_result_catch_runs_finally_before_continuing(tmp_path: Path) -> N
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "caught\nfinally\ntrue\n"
+
+
+def test_native_loop_exits_run_each_finally_once(tmp_path: Path) -> None:
+    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
+    run_with_asan(
+        tmp_path,
+        """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err('bad')
+            return Ok(n)
+
+        fn run() -> Result[None, string]:
+            for i in range(3):
+                try:
+                    try:
+                        let v = try fail(i)
+                        if v == 0:
+                            continue
+                    catch Err(e):
+                        break
+                finally:
+                    print(`outer {i}`)
+            let names: list[string] = [`a{1}`, `b{2}`]
+            for n in names:
+                try:
+                    let s = `x{n}`
+                    loop true:
+                        print(`y{s}`)
+                        break
+                finally:
+                    print(`finally {n}`)
+            return Ok(None)
+
+        fn main() -> None:
+            print(run() == Ok(None))
+        """,
+        "outer 0\nouter 1\nyxa1\nfinally a1\nyxb2\nfinally b2\ntrue\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        pytest.param(
+            """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err(`bad{n}`)
+            return Ok(n)
+
+        fn direct() -> Result[int32, string]:
+            for k in range(3):
+                try:
+                    try:
+                        let v = try fail(k)
+                        print(`ok {v}`)
+                    finally:
+                        print(`F {k}`)
+                        if k == 1:
+                            break
+                finally:
+                    print(`G {k}`)
+            return Ok(7)
+
+        fn main() -> None:
+            match direct():
+                Ok(v) => print(v)
+                Err(e) => print(e)
+                _ => print('x')
+            """,
+            "ok 0\nF 0\nG 0\nF 1\nG 1\n7\n",
+            id="error_with_break_in_finally",
+        ),
+        pytest.param(
+            """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err(`bad{n}`)
+            return Ok(n)
+
+        fn walked() -> Result[int32, string]:
+            for k in range(3):
+                try:
+                    try:
+                        let v = try fail(k)
+                        print(`ok {v}`)
+                    finally:
+                        print(`F {k}`)
+                        try:
+                            let w = try fail(k)
+                            print(`w {w}`)
+                        catch Err(e):
+                            break
+                finally:
+                    print(`G {k}`)
+            return Ok(7)
+
+        fn main() -> None:
+            match walked():
+                Ok(v) => print(v)
+                Err(e) => print(e)
+                _ => print('x')
+            """,
+            "ok 0\nF 0\nw 0\nG 0\nF 1\nG 1\n7\n",
+            id="error_with_break_from_catch_in_finally",
+        ),
+        pytest.param(
+            """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err(`bad{n}`)
+            return Ok(n)
+
+        fn walked() -> Result[list[string], string]:
+            for k in range(3):
+                try:
+                    try:
+                        return Ok([`ret{k}`])
+                    finally:
+                        print(`F {k}`)
+                        try:
+                            let w = try fail(1)
+                            print(`w {w}`)
+                        catch Err(e):
+                            break
+                finally:
+                    print(`G {k}`)
+            return Ok([`end{1}`])
+
+        fn main() -> None:
+            match walked():
+                Ok(v) => print(v)
+                Err(e) => print(e)
+                _ => print('x')
+            """,
+            "F 0\nG 0\n[end1]\n",
+            id="return_with_break_from_catch_in_finally",
+        ),
+    ],
+)
+def test_native_loop_exit_through_outer_finally_releases_pending_values(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    # A break in an inner finally leaves through the outer finally, which frees the replaced pending value.
+    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_native_main_discarded_try_keeps_managed_success_and_propagates_error(tmp_path: Path) -> None:
+    # A `try` statement in main, on Result[None, E] and on managed success types.
+    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
+    run_with_asan(
+        tmp_path,
+        """
+        fn check() -> Result[None, PipelineError]:
+            return Ok(None)
+
+        fn names() -> Result[list[string], PipelineError]:
+            return Ok([`a{1}`])
+
+        fn text() -> Result[string, PipelineError]:
+            return Ok(`s{1}`)
+
+        fn main() -> Result[None, PipelineError]:
+            try check()
+            try names()
+            try text()
+            print('after')
+            return Ok(None)
+        """,
+        "after\n",
+    )
+
+    error_path = tmp_path / "error"
+    error_path.mkdir()
+    result = run_program(
+        error_path,
+        """
+        fn check() -> Result[None, PipelineError]:
+            return Ok(None)
+
+        fn main() -> Result[None, PipelineError]:
+            try check()
+            let values: array[int32, 2] = ![1, 2]
+            let cursor: Iterator[int32] = iter(values)
+            let first: Result[Option[int32], PipelineError] = next(cursor)
+            values.set(0, 9)
+            try next(cursor)
+            print('not reached')
+            return Ok(None)
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert result.stdout == ""
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
 
 
 def test_native_result_unhandled_error_runs_finally_before_propagating(tmp_path: Path) -> None:

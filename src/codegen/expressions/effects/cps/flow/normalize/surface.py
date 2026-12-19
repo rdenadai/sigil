@@ -128,12 +128,12 @@ class SurfaceCPSCodegenMixin:
             ),
         ]
         match = ASTNode(ASTType.MATCH_EXPRESSION, condition, arms, node.token, dict(node.metadata))
-        self._analysis["node_types"][id(match)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(match)] = kind
         return match
 
     def _cps_surface_bool(self, node, value):
         literal = ASTNode(ASTType.BOOLEAN_LITERAL, value, token=node.token)
-        self._analysis["node_types"][id(literal)] = BOOL
+        self._analysis["node_types"][self._keep_synthetic_node(literal)] = BOOL
         return literal
 
     def _cps_surface_statement(self, statement):
@@ -212,7 +212,7 @@ class SurfaceCPSCodegenMixin:
                 # The assignment operator is read from its token.
                 assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, operator, [identifier, branch], token)
                 for item in (identifier, assignment):
-                    self._analysis["node_types"][id(item)] = kind
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 bodies.append(assignment)
         conditional = ASTNode(
             ASTType.CONDITIONAL_STATEMENT,
@@ -236,7 +236,7 @@ class SurfaceCPSCodegenMixin:
             return None
         literal_type, text = literals[kind]
         literal = ASTNode(literal_type, text, token=node.token)
-        self._analysis["node_types"][id(literal)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(literal)] = kind
         return literal
 
     def _cps_surface_leading(self, value, prefix):
@@ -261,7 +261,7 @@ class SurfaceCPSCodegenMixin:
         prefix = []
         identifier = self._cps_surface_bind(self._cps_surface_tree(loop.value), prefix)
         negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [identifier], loop.token)
-        self._analysis["node_types"][id(negated)] = BOOL
+        self._analysis["node_types"][self._keep_synthetic_node(negated)] = BOOL
         exit = ASTNode(
             ASTType.CONDITIONAL_STATEMENT,
             children=[ASTNode(ASTType.IF_STATEMENT, negated, [ASTNode(ASTType.BREAK_STATEMENT)], loop.token)],
@@ -307,7 +307,7 @@ class SurfaceCPSCodegenMixin:
                     return None
             children.append(child)
         rebuilt = ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
-        self._analysis["node_types"][id(rebuilt)] = self._node_semantic_type(node)
+        self._analysis["node_types"][self._keep_synthetic_node(rebuilt)] = self._node_semantic_type(node)
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
             replacements = dict(zip(map(id, node.children), children, strict=True))
@@ -355,8 +355,8 @@ class SurfaceCPSCodegenMixin:
         The synthetic table is read first. Lowering may rebuild nodes after this pass, so a stale entry left
         there by a collected node with the same id must not shadow this one.
         """
-        self._synthetic_node_types[id(node)] = kind
-        self._analysis["node_types"][id(node)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
 
 
 def _contains_handle(node):

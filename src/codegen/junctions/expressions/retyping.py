@@ -619,7 +619,7 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             and isinstance(source_type.base, RecordType)
         ):
             node = ASTNode(type=ASTType.IDENTIFIER, value="$record_retype")
-            self._analysis["node_types"][id(node)] = source_type  # type: ignore[attr-defined]
+            self._analysis["node_types"][self._keep_synthetic_node(node)] = source_type  # type: ignore[attr-defined]
             previous_builder, previous_defaults = self._builder, self._default_values  # type: ignore[has-type]
             self._builder = builder
             self._default_values = {**previous_defaults, str(node.value): source}

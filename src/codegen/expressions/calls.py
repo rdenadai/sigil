@@ -339,7 +339,7 @@ class CallsCodegenMixin:
             self._default_values = dict(previous_defaults)
             for index, (value, kind) in enumerate(zip(arguments, types, strict=True)):
                 argument = ASTNode(type=ASTType.IDENTIFIER, value=f"$collection_spread_{index}")
-                self._analysis["node_types"][id(argument)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(argument)] = kind  # type: ignore[attr-defined]
                 self._default_values[str(argument.value)] = value
                 synthetic.append(argument)
             call = ASTNode(type=member.type, value=member.value, children=synthetic, token=member.token)
@@ -862,7 +862,7 @@ class CallsCodegenMixin:
                     )
                     if expected_type == BOOL and isinstance(element_type, JunctionType):
                         reference = ASTNode(type=ASTType.IDENTIFIER, value="$spread_bool", token=node.token)
-                        self._analysis["node_types"][id(reference)] = element_type  # type: ignore[attr-defined]
+                        self._analysis["node_types"][self._keep_synthetic_node(reference)] = element_type  # type: ignore[attr-defined]
                         self._default_values[str(reference.value)] = element
                         try:
                             element = self._emit_expression(reference, BOOL)  # type: ignore[attr-defined]

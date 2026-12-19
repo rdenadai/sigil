@@ -140,8 +140,8 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     name = f"{function.name}.predicate"
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [statement.value])
                     identifier = ASTNode(ASTType.IDENTIFIER, name, token=statement.value.token)
-                    self._synthetic_node_types[id(binding)] = BOOL
-                    self._synthetic_node_types[id(identifier)] = BOOL
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+                    self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
                     conditional = ASTNode(
                         ASTType.CONDITIONAL_STATEMENT,
                         children=[

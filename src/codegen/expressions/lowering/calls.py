@@ -27,7 +27,7 @@ def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | 
         return value
     if rhs.type not in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
         lowered = codegen._replace_pipe_placeholder(rhs, left)
-        codegen._synthetic_node_types[id(lowered)] = codegen._node_semantic_type(node)
+        codegen._synthetic_node_types[codegen._keep_synthetic_node(lowered)] = codegen._node_semantic_type(node)  # type: ignore[attr-defined]
         value = codegen._emit_expression(lowered, expected_type)
         if lowered.metadata.get("owned_typeops_result"):
             node.metadata["owned_typeops_result"] = True
@@ -44,7 +44,7 @@ def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | 
             token=node.token,
         )
     lowered.metadata.update(node.metadata)
-    codegen._synthetic_node_types[id(lowered)] = codegen._analysis["node_types"].get(id(node))
+    codegen._synthetic_node_types[codegen._keep_synthetic_node(lowered)] = codegen._analysis["node_types"].get(id(node))  # type: ignore[attr-defined]
     value = codegen._emit_expression(lowered, expected_type)
     if lowered.metadata.get("owned_typeops_result"):
         node.metadata["owned_typeops_result"] = True
@@ -158,8 +158,8 @@ def emit_named_call(
             argument.metadata["owned_typeops_result"] = True
         call = ASTNode(type=node.type, value=node.value, children=[argument], token=node.token)
         call.metadata["is_builtin_call"] = True
-        codegen._analysis["node_types"][id(argument)] = argument_type  # type: ignore[attr-defined]
-        codegen._analysis["node_types"][id(call)] = semantic_type  # type: ignore[attr-defined]
+        codegen._analysis["node_types"][codegen._keep_synthetic_node(argument)] = argument_type  # type: ignore[attr-defined]
+        codegen._analysis["node_types"][codegen._keep_synthetic_node(call)] = semantic_type  # type: ignore[attr-defined]
         previous_defaults = codegen._default_values
         codegen._default_values = {**previous_defaults, str(argument.value): values[0]}
         try:

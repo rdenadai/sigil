@@ -10,8 +10,10 @@ import pytest
 
 from conftest import find_all
 from src.analyzer import SemanticAnalyzer
+from src.codegen import CodeGenerator
 from src.lexer import Lexer
 from src.parser import ASTType, Parser
+from src.specialization.nodes import walk_nodes
 from tests.test_examples import _example_cases
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -315,3 +317,25 @@ fn main() -> None:
         for result in results
     ]
     assert names[0] and names[0] == names[1]
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        "docs/examples/02-intermediate/10-pipe-operator.sl",
+        "docs/examples/02-intermediate/19-temperature-series.sl",
+        "docs/examples/03-advanced/15f-union-patterns.sl",
+        "docs/examples/04-expert/27-lazy-pipeline.sl",
+    ],
+)
+def test_typed_node_ids_stay_owned_by_live_nodes(example: str) -> None:
+    """Type tables are keyed by id(): a node typed and then freed could pass its id to a new node."""
+    path = ROOT / example
+    analysis = SemanticAnalyzer(Parser(Lexer(example, path.read_text().splitlines()).tokenize()).parse()).analyze()
+    generator = CodeGenerator(analysis)
+    generator.generate()
+
+    live = {id(node) for node in walk_nodes(analysis)} | set(analysis.typed_nodes)
+    live |= {id(node) for node in generator._synthetic_nodes}
+    assert set(analysis["node_types"]) <= live
+    assert set(generator._synthetic_node_types) <= live

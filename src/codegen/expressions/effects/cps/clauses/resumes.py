@@ -166,8 +166,8 @@ class ClauseResumeCPSCodegenMixin:
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
         # Registered with the analysis, not as synthetic nodes: the rewrite outlives any one emission.
-        self._analysis["node_types"][id(binding)] = kind
-        self._analysis["node_types"][id(identifier)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(binding)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(identifier)] = kind
         prefix.append(binding)
         return identifier
 
@@ -180,7 +180,7 @@ class ClauseResumeCPSCodegenMixin:
         )
         kind = self._node_semantic_type(node)
         if kind is not None:
-            self._analysis["node_types"][id(rebuilt)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(rebuilt)] = kind
         return rebuilt
 
 

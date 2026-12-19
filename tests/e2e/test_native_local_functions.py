@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -176,3 +176,38 @@ def test_native_same_named_local_generics_use_distinct_functions(tmp_path: Path)
     )
 
     assert result.returncode == 41, result.stderr
+
+
+def test_native_local_function_narrows_captured_option_and_union(tmp_path: Path) -> None:
+    # Coverage program: docs/examples/03-advanced/15f-union-patterns.sl.
+    run_with_asan(
+        tmp_path,
+        """
+        fn main() -> None:
+            let label: Option[string] = `first-{1}`
+            let missing: Option[string] = None
+            let mixed: Union[int32, string] = `m{2}`
+            let number: Union[int32, string] = 5
+            fn lens() -> int64:
+                if label is string:
+                    return len(label)
+                return -1
+            fn absent() -> int64:
+                if missing is string:
+                    return len(missing)
+                return -2
+            fn which() -> string:
+                if mixed is string:
+                    return mixed
+                return 'int'
+            fn other() -> string:
+                if number is string:
+                    return number
+                return 'int'
+            print(lens())
+            print(absent())
+            print(which())
+            print(other())
+        """,
+        "7\n-2\nm2\nint\n",
+    )

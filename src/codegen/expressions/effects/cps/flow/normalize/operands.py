@@ -66,8 +66,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = kind
-                self._analysis["node_types"][id(item)] = kind
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
             stages.extend(self._cps_normalize_statement(binding, f"{position}.argument.{index}") or [binding])
             arguments.append(identifier)
         rebuilt = ASTNode(call.type, call.value, arguments, call.token, dict(call.metadata))
@@ -87,8 +87,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             copies[id(access)] = rebuilt
             typed.append((rebuilt, access))
         for node, source in typed:
-            self._synthetic_node_types[id(node)] = self._node_semantic_type(source)
-            self._analysis["node_types"][id(node)] = self._node_semantic_type(source)
+            self._synthetic_node_types[self._keep_synthetic_node(node)] = self._node_semantic_type(source)
+            self._analysis["node_types"][self._keep_synthetic_node(node)] = self._node_semantic_type(source)
         return [*stages, rebuilt]
 
     def _cps_normalize_chain_value(self, statement, expression, position):
@@ -109,8 +109,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             else [member, *statement.children[1:]]
         )
         rewritten = ASTNode(statement.type, statement.value, children, statement.token, dict(statement.metadata))
-        self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
-        self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(statement)
+        self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
+        self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
         return [*stages, rewritten]
 
     def _cps_normalized_operands(self, expression):

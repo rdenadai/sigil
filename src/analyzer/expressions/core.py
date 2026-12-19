@@ -945,7 +945,7 @@ class ExpressionAnalyzerMixin(
             original, analyzed = rhs, lowered
             while True:
                 if (semantic_type := self.node_types.get(id(analyzed))) is not None:
-                    self.node_types[id(original)] = semantic_type
+                    self._record_copied_type(original, semantic_type)
                 if not original.children or original.type == ASTType.CALL_EXPRESSION:
                     break
                 original, analyzed = original.children[0], analyzed.children[0]
@@ -974,11 +974,11 @@ class ExpressionAnalyzerMixin(
         if original.type == ASTType.IDENTIFIER and original.value == "_":
             semantic_type = self.node_types.get(id(analyzed))
             if semantic_type is not None:
-                self.node_types[id(original)] = semantic_type
+                self._record_copied_type(original, semantic_type)
             return
         semantic_type = self.node_types.get(id(analyzed))
         if semantic_type is not None:
-            self.node_types[id(original)] = semantic_type
+            self._record_copied_type(original, semantic_type)
         original.metadata.update(analyzed.metadata)
         for analyzed_child, original_child in zip(analyzed.children, original.children, strict=False):
             if isinstance(analyzed_child, ASTNode) and isinstance(original_child, ASTNode):

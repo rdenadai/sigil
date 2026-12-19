@@ -1,3 +1,5 @@
+from llvmlite import binding
+
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -119,3 +121,29 @@ fn use_second(value: Second) -> int32:
 
     assert 'define i32 @"First.convert.int32"' in ir_text
     assert 'define i32 @"Second.convert.int32.string"' in ir_text
+
+
+def test_abstract_methods_without_self_keep_every_parameter() -> None:
+    """Coverage program: docs/examples/02-intermediate/11b-abstract-classes.sl."""
+    ir_text = _generate("""abstract class Shape:
+    fn scaled(factor: float64) -> float64:
+        pass
+
+    fn pick[T](left: T, right: T) -> T:
+        pass
+
+class Square(Shape):
+    override fn scaled(factor: float64) -> float64:
+        return factor * 2.0
+
+    override fn pick[T](left: T, right: T) -> T:
+        return left
+
+fn scale(shape: Shape) -> float64:
+    return shape.scaled(3.0)
+
+fn pick(shape: Shape) -> int32:
+    return shape.pick(1, 2)
+""")
+
+    binding.parse_assembly(ir_text).verify()

@@ -60,8 +60,8 @@ class ClauseCallCPSCodegenMixin:
         name = f".sigil.effect.clause.assignment.{position}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [value], value.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=value.token)
-        self._synthetic_node_types[id(binding)] = kind
-        self._synthetic_node_types[id(identifier)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
         prefix = self._cps_normalize_block([binding], f"{position}.assignment")[0]
         assigned = ASTNode(
             statement.type,
