@@ -431,6 +431,32 @@ class ProtocolCodegenMixin:
         self._builder.store(value, payload_pointer)
         return self._builder.bitcast(box, ir.IntType(8).as_pointer())
 
+    def _protocol_dispatch_target(self, builder, receiver, class_name, method_name, effectful, function):
+        """Return the receiver's vtable entry for an overridable method, so a subclass value runs its override."""
+        slot_key = f"{method_name}$effect" if effectful else method_name
+        slot = self._vtable_slots.get(class_name, {}).get(slot_key)
+        if slot is None:
+            return function
+        pointer = ir.IntType(8).as_pointer()
+        vtable = builder.load(
+            builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True),
+            name="vtable",
+        )
+        lookup = self.module.globals.get("sigil_vtable_lookup") or ir.Function(
+            self.module,
+            ir.FunctionType(pointer, (pointer.as_pointer(), pointer, ir.IntType(64))),
+            name="sigil_vtable_lookup",
+        )
+        method = builder.call(
+            lookup,
+            (
+                builder.bitcast(vtable, pointer.as_pointer()),
+                self._vtable_method_key(slot_key),
+                ir.Constant(ir.IntType(64), slot),
+            ),
+        )
+        return builder.bitcast(method, function.function_type.as_pointer(), name="virtual_method")
+
     def _protocol_method_adapter(self, class_name, class_symbol, protocol, method_name, method, implementation_type):
         bindings = (
             dict(zip(protocol.type_parameters, implementation_type.arguments, strict=True))
@@ -529,7 +555,9 @@ class ProtocolCodegenMixin:
                 )
             else:
                 call_arguments.append(argument)
-        result = builder.call(function, [receiver, *call_arguments], name="protocol_method")
+        effectful = bool(implementation.type.effects - {"Blocking"})
+        target = self._protocol_dispatch_target(builder, receiver, class_name, method_name, effectful, function)
+        result = builder.call(target, [receiver, *call_arguments], name="protocol_method")
         if returns_self and implementation.type.effects - {"Blocking"}:
             pointer = ir.IntType(8).as_pointer()
             converter = ir.Function(
