@@ -1,0 +1,252 @@
+"""Async Sigil programs on the Task executor, checked under AddressSanitizer.
+
+Coverage program: docs/examples/04-expert/21a-async-tasks.sl.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+TICK = "async fn tick() -> None:\n    return\n\n"
+
+
+def test_spawned_tasks_run_in_fifo_order_and_cold_tasks_start_when_awaited(tmp_path: Path) -> None:
+    source = TICK + (
+        "async fn step(name: string, count: int32) -> string:\n"
+        "    for i in 0..count:\n"
+        "        print(`{name} {i}`)\n"
+        "        await tick()\n"
+        "    return `{name} done`\n\n"
+        "async fn main() -> None:\n"
+        "    let a = spawn(step('a', 2))\n"
+        "    let b = spawn(step('b', 2))\n"
+        "    let cold = step('cold', 1)\n"
+        "    print('spawned')\n"
+        "    print(await b)\n"
+        "    print(await cold)\n"
+        "    print(await a)\n"
+    )
+    expected = "spawned\na 0\nb 0\na 1\nb 1\nb done\ncold 0\ncold done\na done\n"
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_cancel_before_start_and_while_waiting_runs_finally_and_releases_locals(tmp_path: Path) -> None:
+    source = TICK + (
+        "async fn slow(steps: int32) -> string:\n"
+        "    for i in 0..steps:\n"
+        "        await tick()\n"
+        "    return 'slow done'\n\n"
+        "async fn worker(name: string) -> string:\n"
+        "    let note: string = `held {name}`\n"
+        "    let items: list[string] = ['a', name]\n"
+        "    try:\n"
+        "        print(`start {name}`)\n"
+        "        let value: string = await slow(10)\n"
+        "        print(`after {value}`)\n"
+        "        return value\n"
+        "    finally:\n"
+        "        print(`cleanup {name} {note} {len(items)}`)\n\n"
+        "async fn main() -> None:\n"
+        "    let cold = worker('cold')\n"
+        "    cancel(cold)\n"
+        "    let early = spawn(worker('early'))\n"
+        "    cancel(early)\n"
+        "    let waiting = spawn(worker('waiting'))\n"
+        "    await tick()\n"
+        "    await tick()\n"
+        "    cancel(waiting)\n"
+        "    cancel(waiting)\n"
+        "    let done = spawn(worker('done'))\n"
+        "    print(await done)\n"
+        "    cancel(done)\n"
+        "    print(await done)\n"
+    )
+    expected = (
+        "start waiting\ncleanup waiting held waiting 2\n"
+        "start done\nafter slow done\ncleanup done held done 2\nslow done\nslow done\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_managed_values_cross_await_and_come_back_as_results(tmp_path: Path) -> None:
+    source = TICK + (
+        "record Point:\n    x: int32\n    label: string\n\n"
+        "class Counter:\n    count: int32\n\n"
+        "    fn new(count: int32) -> None:\n        self.count = count\n\n"
+        "    async fn bump(self, by: int32) -> int32:\n"
+        "        await tick()\n"
+        "        self.count := self.count + by\n"
+        "        return self.count\n\n"
+        "async fn text(n: int32) -> string:\n    await tick()\n    return `text {n}`\n\n"
+        "async fn items(prefix: string) -> list[string]:\n    await tick()\n    return [prefix, `{prefix}!`]\n\n"
+        "async fn point(label: string) -> Point:\n    await tick()\n    return Point { x: 7, label: label }\n\n"
+        "async fn table() -> map[string, int32]:\n    await tick()\n    return {'a': 1}\n\n"
+        "async fn maybe(flag: bool) -> Option[string]:\n"
+        "    await tick()\n    if flag:\n        return 'yes'\n    return None\n\n"
+        "async fn parse(text: string) -> Result[int32, string]:\n"
+        "    await tick()\n    if text == 'bad':\n        return Err(`bad input {text}`)\n    return Ok(42)\n\n"
+        "async fn pair() -> tuple[string, list[int32]]:\n    await tick()\n    return ('left', [1, 2])\n\n"
+        "async fn holds(s: string, xs: list[string], p: Point, c: Counter) -> string:\n"
+        "    await tick()\n    await tick()\n    return `{s} {len(xs)} {p.label} {c.count}`\n\n"
+        "async fn main() -> None:\n"
+        "    let s = await text(1)\n"
+        "    print(await items('x'))\n"
+        "    let p = await point('pt')\n"
+        "    let c = Counter(3)\n"
+        "    print(await c.bump(2))\n"
+        "    print((await table()).get('a', 0))\n"
+        "    print((await maybe(true)) ?? 'none')\n"
+        "    print((await maybe(false)) ?? 'none')\n"
+        "    match await parse('bad'):\n"
+        "        Err(e) => print(e)\n"
+        "        _ => print('ok')\n"
+        "    print(await pair())\n"
+        "    let kept = `kept {s}`\n"
+        "    print(await holds(kept, ['q'], p, c))\n"
+        "    print(kept)\n"
+        "    let shared = spawn(text(9))\n"
+        "    print(await shared)\n"
+        "    print(await shared)\n"
+    )
+    expected = (
+        "[x, x!]\n5\n1\nyes\nnone\nbad input bad\n(left, [1, 2])\nkept text 1 1 pt 5\nkept text 1\ntext 9\ntext 9\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_nested_tasks_and_task_values_in_collections(tmp_path: Path) -> None:
+    source = TICK + (
+        "async fn nested(depth: int32) -> int32:\n"
+        "    if depth == 0:\n        return 1\n"
+        "    let inner = spawn(nested(depth - 1))\n"
+        "    return (await inner) + (await nested(depth - 1))\n\n"
+        "async fn main() -> None:\n"
+        "    print(await nested(4))\n"
+        "    let base = 100\n"
+        "    async fn add(x: int32) -> int32:\n        await tick()\n        return x + base\n"
+        "    let tasks: list[Task[int32]] = []\n"
+        "    for i in 0..4:\n        tasks.append(spawn(add(i)))\n"
+        "    let total = 0\n"
+        "    for t in tasks:\n        total += await t\n"
+        "    print(total)\n"
+    )
+    run_with_asan(tmp_path, source, "16\n406\n")
+
+
+def test_a_handle_joins_the_tasks_spawned_under_it(tmp_path: Path) -> None:
+    source = TICK + (
+        "effect Ask:\n    fn get() -> int32:\n        ...\n\n"
+        "fn need() -> int32 & {Ask}:\n    return perform Ask.get() + 1\n\n"
+        "async fn child(name: string, steps: int32) -> int32:\n"
+        "    try:\n"
+        "        for i in 0..steps:\n            await tick()\n"
+        "        print(`child {name} done`)\n"
+        "    finally:\n"
+        "        print(`child {name} cleanup`)\n"
+        "    return steps\n\n"
+        "async fn joiner() -> int32:\n"
+        "    try:\n"
+        "        let r: int32 = handle need():\n"
+        "            effect Ask.get():\n"
+        "                let _ = spawn(child('scoped', 50))\n"
+        "                return resume 1\n"
+        "        print('joined')\n"
+        "        return r\n"
+        "    finally:\n"
+        "        print('joiner cleanup')\n\n"
+        "async fn main() -> None:\n"
+        "    let r: int32 = handle need():\n"
+        "        effect Ask.get():\n"
+        "            let _ = spawn(child('in clause', 3))\n"
+        "            return resume 10\n"
+        "    print(`handled {r}`)\n"
+        "    let j = spawn(joiner())\n"
+        "    await tick()\n"
+        "    await tick()\n"
+        "    cancel(j)\n"
+        "    let _ = spawn(child('free', 2))\n"
+        "    print('main end')\n"
+    )
+    expected = (
+        "child in clause done\nchild in clause cleanup\nhandled 11\n"
+        "main end\nchild scoped cleanup\njoiner cleanup\nchild free done\nchild free cleanup\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_a_deadlock_aborts_with_the_runtime_message(tmp_path: Path) -> None:
+    source = (
+        "class Holder:\n    tasks: list[Task[int32]] = []\n\n    fn new() -> Holder:\n        return self\n\n"
+        "async fn me(holder: Holder) -> int32:\n"
+        "    for t in holder.tasks:\n        return await t\n"
+        "    return 0\n\n"
+        "async fn main() -> None:\n"
+        "    let holder = Holder()\n"
+        "    let t = me(holder)\n"
+        "    holder.tasks.append(t)\n"
+        "    print('before')\n"
+        "    print(await t)\n"
+    )
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode != 0
+    assert (result.stdout, result.stderr) == ("before\n", "deadlock: all tasks are waiting\n")
+
+
+def test_async_main_returns_a_result_or_a_status(tmp_path: Path) -> None:
+    failing = (
+        "async fn check(mutate: bool) -> Result[int32, PipelineError]:\n"
+        "    let values: list[int32] = [1, 2]\n"
+        "    for value in iter(values):\n"
+        "        if mutate:\n            values.append(3)\n"
+        "    return Ok(len(values))\n\n"
+        "async fn main() -> Result[None, PipelineError]:\n"
+        "    print(try await check(false))\n"
+        "    print(try await check(true))\n"
+        "    print('unreachable')\n"
+        "    return Ok(None)\n"
+    )
+    result = run_program(tmp_path, failing, capture_native_output=True)
+    assert (result.returncode, result.stdout) == (1, "2\n")
+    assert result.stderr == "pipeline error [source_mutated]: source mutated during iteration\n"
+
+    status = run_program(
+        tmp_path, "async fn code() -> int32:\n    return 7\n\nasync fn main() -> int32:\n    return await code()\n"
+    )
+    assert status.returncode == 7
+
+
+def test_a_cancelled_main_prints_cancelled(tmp_path: Path) -> None:
+    source = TICK + (
+        "async fn victim() -> int32:\n    await tick()\n    await tick()\n    return 1\n\n"
+        "async fn killer(target: Task[int32]) -> None:\n    cancel(target)\n\n"
+        "async fn main() -> None:\n"
+        "    let v = spawn(victim())\n"
+        "    let _ = spawn(killer(v))\n"
+        "    try:\n"
+        "        print('waiting')\n"
+        "        print(await v)\n"
+        "    finally:\n"
+        "        print('main cleanup')\n"
+    )
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert (result.returncode, result.stdout, result.stderr) == (1, "waiting\nmain cleanup\n", "cancelled\n")
+
+
+def test_async_test_blocks_run_on_the_executor(tmp_path: Path) -> None:
+    program = tmp_path / "tasks_test.sl"
+    program.write_text(
+        TICK
+        + "async fn square(value: int32) -> int32:\n    await tick()\n    return value * value\n\n"
+        + "test 'awaits':\n    assert (await square(3)) == 9\n\n"
+        + "test 'spawns':\n    let t = spawn(square(4))\n    assert (await t) == 16\n\n"
+        + "test 'fails':\n    assert (await square(2)) == 5\n"
+    )
+    result = compile_program(program, tmp_path / "build", "--test")
+    assert result.returncode == 1, result.stderr
+    assert "test awaits ... ok" in result.stdout
+    assert "test spawns ... ok" in result.stdout
+    assert "test fails ... FAILED" in result.stdout
