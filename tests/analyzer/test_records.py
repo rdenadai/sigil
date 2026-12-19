@@ -84,6 +84,17 @@ def test_record_literal_explicit_type_arguments_win_over_literals(binding: str) 
     assert literal.metadata["resolved_type_arguments"] == (INT64,)
 
 
+@pytest.mark.parametrize(
+    "program",
+    [
+        "fn h[U](y: Box[U]) -> U:\n    return y.item\n\nfn main() -> None:\n    print(h(Box { item: 2 }))",
+        "fn swap[A, B](p: Pair[A, B]) -> Pair[B, A]:\n    return Pair { a: p.b, b: p.a }",
+    ],
+)
+def test_record_literal_infers_through_generic_expected_type(program: str) -> None:
+    analyze("record Box[T]:\n    item: T\n\nrecord Pair[A, B]:\n    a: A\n    b: B\n\n" + program)
+
+
 def test_record_literal_explicit_type_arguments_still_check_fields() -> None:
     rejects(
         "record Pair[T]:\n    first: T\n\nfn main() -> None:\n    let pair = Pair[int64] { first: 'x' }",
