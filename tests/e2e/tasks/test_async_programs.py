@@ -3,11 +3,20 @@
 Coverage program: docs/examples/04-expert/21a-async-tasks.sl.
 """
 
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
+from tests.e2e.native_harness import (
+    E2E_SKIP,
+    asan_binary,
+    compile_program,
+    require_asan,
+    run_program,
+    run_with_asan,
+)
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -282,3 +291,26 @@ def test_a_cancelled_await_inside_a_collection_literal_releases_earlier_elements
         "    print(await lit_list())\n"
     )
     run_with_asan(tmp_path, source, "[a-mk, v1, c-mk]\n")
+
+
+def test_an_async_test_releases_its_root_task_under_asan(tmp_path: Path) -> None:
+    require_asan()
+    program = tmp_path / "tasks_test.sl"
+    program.write_text(
+        TICK
+        + "async fn label(value: int32) -> string:\n    await tick()\n    return `v{value}`\n\n"
+        + "test 'awaits':\n    assert (await label(3)) == 'v3'\n"
+    )
+    result = compile_program(program, tmp_path / "build", "--test")
+    assert result.returncode == 0, result.stderr
+    [program_ll] = (tmp_path / "build").rglob("tasks_test.test.ll")
+
+    checked = subprocess.run(
+        [str(asan_binary(tmp_path, program_ll)), "0"],
+        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert checked.returncode == 0, checked.stderr

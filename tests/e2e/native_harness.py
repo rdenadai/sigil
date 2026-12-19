@@ -170,7 +170,7 @@ def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
     return instrumented_object
 
 
-def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str | None = None) -> None:
+def require_asan() -> None:
     if sys.platform != "linux":
         pytest.skip("AddressSanitizer link flags are Linux-specific")
     if not _asan_is_available():
@@ -178,13 +178,11 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
     if shutil.which("opt") is None:
         pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
 
-    result = run_program(tmp_path, source, capture_native_output=True, input_data=input_data)
-    assert (tmp_path / "build/program.o").is_file(), result.stderr
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == expected, (result.stdout, expected)
 
+def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
+    """Instrument compiled IR with AddressSanitizer and link it with the runtime objects."""
     output = tmp_path / "effect-asan"
-    instrumented_object = instrument_asan_ir(tmp_path / "build/program.ll", tmp_path)
+    instrumented_object = instrument_asan_ir(program_ll, tmp_path)
     runtime = _runtime_objects(*ASAN_FLAGS)
     linked = subprocess.run(
         [
@@ -192,7 +190,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
             *ASAN_FLAGS,
             str(instrumented_object),
             *(str((runtime / source).with_suffix(".o")) for source in RUNTIME_SOURCES),
-            *_async_link_inputs(runtime, tmp_path / "build/program.ll"),
+            *_async_link_inputs(runtime, program_ll),
             "-no-pie",
             "-lm",
             "-o",
@@ -205,9 +203,18 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
         timeout=60,
     )
     assert linked.returncode == 0, linked.stderr
+    return output
+
+
+def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str | None = None) -> None:
+    require_asan()
+    result = run_program(tmp_path, source, capture_native_output=True, input_data=input_data)
+    assert (tmp_path / "build/program.o").is_file(), result.stderr
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected, (result.stdout, expected)
 
     checked = subprocess.run(
-        [str(output)],
+        [str(asan_binary(tmp_path, tmp_path / "build/program.ll"))],
         cwd=ROOT,
         env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
         input=input_data if input_data is not None else "",

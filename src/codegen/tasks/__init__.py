@@ -53,6 +53,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         def emit(builder: ir.IRBuilder) -> None:
             task = self._emit_task_new(body, kinds, result_type, list(public.args))
             self._run_task(task)
+            builder.call(self._task_runtime("sigil_task_release", ir.VoidType(), (POINTER,)), (task,))
             builder.ret_void()
 
         self._with_builder(public, emit)
