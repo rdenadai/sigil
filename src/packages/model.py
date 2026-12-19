@@ -5,15 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.module_graph import ModuleGraphError
+from src.module_graph import INVALID, ModuleGraphError
 from src.packages.version import VersionRange
-
-# Diagnostic codes, registered in SEP-034.
-LOCAL_SHADOW = "E0339"
-CONFLICT = "E0340"
-UNDECLARED = "E0341"
-NOT_FETCHED = "E0342"
-INVALID = "E0343"
 
 
 class PackageError(ModuleGraphError):
@@ -34,10 +27,6 @@ class Dependency:
     rev: str | None = None
     version: VersionRange | None = None
     line: int | None = None
-
-    @property
-    def kind(self) -> str:
-        return "path" if self.path is not None else "git" if self.git is not None else "registry"
 
     @property
     def git_source(self) -> str:

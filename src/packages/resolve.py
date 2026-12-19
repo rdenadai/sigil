@@ -16,7 +16,8 @@ from pathlib import Path
 from src.packages.git import GitError, GitFetcher, cached_tree
 from src.packages.lock import LockEntry
 from src.packages.manifest import PROJECT_FILE, read_manifest
-from src.packages.model import CONFLICT, INVALID, NOT_FETCHED, Dependency, Manifest, Package, PackageError, Resolution
+from src.module_graph import CONFLICT, INVALID, NOT_FETCHED
+from src.packages.model import Dependency, Manifest, Package, PackageError, Resolution
 from src.packages.version import Version, format_version, parse_version, tag_version
 
 FETCH_HINT = "run `sigil fetch`"

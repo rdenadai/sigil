@@ -19,6 +19,12 @@ MAX_MODULE_COUNT = 256
 MAX_MODULE_GRAPH_BYTES = 100 * 1024 * 1024
 MAX_MODULE_BYTES = 10 * 1024 * 1024
 ENTRY_MODULE_KEY = "$entry"
+# Package diagnostic codes (SEP-039), registered in SEP-034.
+LOCAL_SHADOW = "E0339"
+CONFLICT = "E0340"
+UNDECLARED = "E0341"
+NOT_FETCHED = "E0342"
+INVALID = "E0343"
 STD_MODULE_ROOT = Path(__file__).resolve().parent / "std"
 MODULE_INITIALIZER_STATEMENTS = {
     ASTType.ASSIGNMENT_EXPRESSION,
@@ -283,7 +289,7 @@ def load_module_graph(
                     f"package '{owner}' cannot import '{module_name}': '{first}' is not one of its dependencies",
                     importer.filename,
                     node,
-                    code="E0341",
+                    code=UNDECLARED,
                     help=f"a module of '{owner}' imports its own modules as '{owner}.<module>'",
                 )
         elif first in packages.dependencies:
@@ -294,7 +300,7 @@ def load_module_graph(
                         f"local '{local.relative_to(root).as_posix()}' has the name of the dependency '{first}'",
                         importer.filename,
                         node,
-                        code="E0339",
+                        code=LOCAL_SHADOW,
                         help="rename the local module or the dependency key",
                     )
         elif first in packages.packages and not any(
@@ -305,7 +311,7 @@ def load_module_graph(
                 f"'{first}' is not a dependency of this program",
                 importer.filename,
                 node,
-                code="E0341",
+                code=UNDECLARED,
                 help=f"add '{first}' to [dependencies]",
             )
         else:
@@ -313,7 +319,7 @@ def load_module_graph(
         package = packages.packages[first]
         if package.root is None:
             raise ModuleGraphError(
-                package.missing or f"package '{first}' is not available", importer.filename, node, code="E0342"
+                package.missing or f"package '{first}' is not available", importer.filename, node, code=NOT_FETCHED
             )
         if module_name == first:
             raise ModuleGraphError(
@@ -402,7 +408,7 @@ def load_module_graph(
                 f"module '{module_name}' names both a local module and a module of package '{module_name.split('.')[0]}'",
                 filename,
                 node,
-                code="E0339",
+                code=LOCAL_SHADOW,
                 help="rename the local module",
             )
         module_root = source_root(module_name)
@@ -587,12 +593,17 @@ def attach_filename(error: BaseException, filename: str) -> None:
 
 
 __all__ = [
+    "CONFLICT",
+    "INVALID",
+    "LOCAL_SHADOW",
     "MAX_MODULE_BYTES",
     "MAX_MODULE_COUNT",
     "MAX_MODULE_GRAPH_BYTES",
     "ModuleGraph",
     "ModuleGraphError",
     "ModuleUnit",
+    "NOT_FETCHED",
+    "UNDECLARED",
     "attach_filename",
     "load_module_graph",
     "read_module_bytes",

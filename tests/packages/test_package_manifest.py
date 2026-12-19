@@ -8,6 +8,7 @@ import pytest
 
 from src.packages.manifest import edit_dependency, parse_manifest, script_block, toml_string
 from src.packages.model import Dependency, PackageError
+from src.packages.version import parse_range
 
 HEADER = '[package]\nname = "app"\nversion = "0.1.0"\n\n'
 
@@ -25,13 +26,13 @@ def test_path_git_and_registry_dependencies() -> None:
         'exact = { git = "git@example.com:exact.git", rev = "abc123" }\n'
         'later = "0.5.1"\n'
     )
-    assert (found["local"].kind, found["local"].path, found["local"].line) == ("path", "../local", 6)
-    assert found["json"].kind == "git" and found["json"].version is not None
+    assert (found["local"].path, found["local"].line) == ("../local", 6)
+    assert found["json"].git is not None and found["json"].version is not None
     assert (1, 9, 0) in found["json"].version
     assert found["json"].git_source == "git+https://example.com/json.git"
     assert found["pinned"].git_source == "git+file:///srv/pinned?tag=v2.0.0"
     assert found["exact"].git_source == "git+git@example.com:exact.git?rev=abc123"
-    assert found["later"].kind == "registry"
+    assert (found["later"].path, found["later"].git, found["later"].version) == (None, None, parse_range("0.5.1"))
 
 
 def test_table_form_records_its_header_line() -> None:
