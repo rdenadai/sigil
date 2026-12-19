@@ -138,7 +138,9 @@ a different row type; pass the record itself or use a row tail.
 ### Field access
 
 A row value exposes only its listed fields. Fields are read-only: assigning
-through a row is rejected, as records are immutable. Reading a field the row
+through a row is rejected, as records are immutable. A collection held in a
+row field is constant too, so `value.tags.append('x')` is rejected as it is on
+a record field. Reading a field the row
 does not list is an error, even when the underlying record has it.
 
 ### Equality and hashing

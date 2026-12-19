@@ -21,6 +21,7 @@ from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
 from src.analyzer.unions.members import union_use_help
+from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -540,7 +541,8 @@ class ExpressionAnalyzerMixin(
                 if attribute is None:
                     self._raise_error(f"Unknown protocol field '{left.children[0].value}'", left)
                 if not attribute.is_mutable:
-                    self._raise_error(f"Cannot assign to constant protocol field '{left.children[0].value}'", left)
+                    owner = "read-only row" if is_row_type(protocol_type) else "constant protocol"
+                    self._raise_error(f"Cannot assign to {owner} field '{left.children[0].value}'", left)
                 bindings = (
                     dict(zip(protocol.type_parameters, receiver_type.arguments, strict=True))
                     if isinstance(receiver_type, GenericType)

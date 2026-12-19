@@ -43,7 +43,8 @@ fn announce[R: row](value: { name: string, ...R }) -> { name: string, ...R }:
 - Only records satisfy rows. Classes, unions and protocol values do not.
 - A field must have the same type in the record and in the row.
 - Field order does not matter, and a trailing comma is allowed.
-- A row value exposes only its listed fields, and they are read-only.
+- A row value exposes only its listed fields, and they are read-only. A list,
+  set or map held in a row field cannot be changed either.
 - Rows work in parameters, returns, locals, `list`, `set`, `map`, `array`,
   `Option`, tuples and `Callable` types. They are not allowed as record, class
   or protocol field types, or as `Union` members.
