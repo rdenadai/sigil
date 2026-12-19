@@ -216,6 +216,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         callable_target = value.metadata.get("resolved_symbol") if value.type == ASTType.IDENTIFIER else None
         if isinstance(callable_target, VariableSymbol) and not callable_target.is_mutable:
             callable_target = callable_target.callable_target
+        if name == "_":
+            # A discard binds no name, so it can repeat; it keeps its value under a name that no source can write.
+            name = node.value.name = f"_.{node.token.line}.{node.token.column}"
         symbol = VariableSymbol(
             name=name,
             type=declared,

@@ -118,8 +118,8 @@ block); a synchronous helper cannot spawn. `spawn` inside `finally` is allowed.
 A cold Task discarded as an expression statement is error `E0309`: calling an
 async function only to drop its Task never runs the body, which is almost
 always a mistake. `await` it, `spawn` it, or discard it explicitly with
-`let _ = f()`. A `spawn(...)` statement is not a discard: the Task is already
-scheduled.
+`let _ = f()`. `let _` binds no name, so it can repeat in one scope. A
+`spawn(...)` statement is not a discard: the Task is already scheduled.
 
 Arguments, including defaults for omitted parameters, are evaluated when the
 async function is called, before the cold Task is created. A default's effects

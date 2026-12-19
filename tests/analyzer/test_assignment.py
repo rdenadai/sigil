@@ -797,3 +797,21 @@ def test_analyzer_multi_complex_number_operations_subtraction():
     assert scope.lookup("b").value == ["5", "-", "4i"]
     assert scope.lookup("b").is_mutable is True
     assert scope.lookup("b").is_initialized is True
+
+
+def test_discards_repeat_in_one_scope_and_bind_no_name(parse) -> None:
+    # docs/examples/04-expert/21a-async-tasks.sl: `let _ = ...` discards a value.
+    analysis = SemanticAnalyzer(
+        parse("""let _ = 1
+let _ = 'a'
+fn main() -> None:
+    let _ = 2
+    let _: string = 'b'
+    const _ = 3
+""")
+    ).analyze()
+    assert "_" not in analysis["symbols"]
+
+    with pytest.raises(ExceptionGroup) as raised:
+        SemanticAnalyzer(parse("fn main() -> None:\n    let _ = 1\n    print(_)\n")).analyze()
+    assert "Undefined variable '_'" in str(raised.value.exceptions[0])
