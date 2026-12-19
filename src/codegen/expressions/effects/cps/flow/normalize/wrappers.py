@@ -278,18 +278,23 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType)
         ):
             return False
-        layout = self._record_layout_name(record_type)
         if any(field.type == ASTType.SPREAD_EXPRESSION for field in record.children):
             return all(
                 self._handle_computation_is_pure(field.children[0]) or self._cps_pure_record_literal(field.children[0])
                 for field in record.children
             )
+        # The surface rewrite asks before record layouts exist, so read the fields from the declaration.
+        base = record_type.base if isinstance(record_type, GenericType) else record_type
+        defaults = {
+            member.value.name: member.children[0] if member.children else None
+            for member in self._record_declaration_node(base.name).children
+        }
         supplied = {str(field.value): field.children[0] for field in record.children}
         return all(
             expression is not None
             and (self._handle_computation_is_pure(expression) or self._cps_pure_record_literal(expression))
-            for name in self._record_field_types[layout]
-            for expression in (supplied.get(name, self._record_defaults[layout].get(name)),)
+            for name, default in defaults.items()
+            for expression in (supplied.get(name, default),)
         )
 
     def _emit_effectful_record_call(self, record):
