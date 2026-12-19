@@ -102,8 +102,6 @@ class ForeignFunctionAnalyzerMixin:
 
     def _visit_ExternDeclaration(self: Any, node: ASTNode) -> None:
         """The declaration is checked when it is predeclared; it has no body."""
-        if self._function_return_types:
-            self._raise_error("extern declarations are only allowed at module top level", node, code="E0332")
 
     def _declare_c_function(self: Any, node: ASTNode, symbol: FunctionSymbol, *, decorated: bool) -> None:
         """Attach the C side to a predeclared function, or record why the declaration is invalid."""
@@ -135,8 +133,6 @@ class ForeignFunctionAnalyzerMixin:
             )
         if declaration.type_parameters:
             self._raise_error(f"{kind} '{declaration.name}' cannot be generic", node, code="E0332")
-        if declaration.is_async:
-            self._raise_error(f"{kind} '{declaration.name}' cannot be async", node, code="E0332")
         if decorated:
             self._raise_error(f"{kind} '{declaration.name}' cannot be decorated", node, code="E0332")
         if any(param.default is not None for param in declaration.params):
@@ -307,9 +303,6 @@ class ForeignFunctionAnalyzerMixin:
         )
 
 
-__all__ = ["ForeignFunctionAnalyzerMixin", "contains_c_pointer", "is_c_value"]
-
-
 def c_symbol_conflicts(symbols: list[FunctionSymbol]) -> list[tuple[FunctionSymbol, str]]:
     """Find declarations of one C symbol that disagree, across the modules of a program.
 
@@ -336,3 +329,6 @@ def c_symbol_conflicts(symbols: list[FunctionSymbol]) -> list[tuple[FunctionSymb
                 (symbol, f"C symbol '{function.symbol}' is declared with a different signature in another module")
             )
     return conflicts
+
+
+__all__ = ["ForeignFunctionAnalyzerMixin", "c_symbol_conflicts"]

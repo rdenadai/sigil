@@ -53,6 +53,8 @@ def test_module_export_wraps_an_extern(parse) -> None:
     [
         ("fn main():\n    extern 'C' fn abs(value: int32) -> int32\n", "only allowed at module top level"),
         ("extern 'C' let x = 1\n", "must be followed by 'fn'"),
+        ("extern 'C' async fn f() -> int32\n", "must be followed by 'fn'"),
+        ("async extern 'C' fn f() -> int32\n", "Unexpected token"),
         ("fn f(a: int32, ...) -> int32:\n    return a\n", "Expected"),
         ("extern 'C' fn f(...) -> int32\n", "Expected"),
     ],

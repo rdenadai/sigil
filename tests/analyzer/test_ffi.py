@@ -110,22 +110,12 @@ def test_extern_is_importable_as_a_function_value() -> None:
         ("extern 'C' fn sigil_list_new() -> int32\n", "reserved"),
         ("extern 'C' fn main() -> int32:\n    return 0\n", "reserved"),
         ("extern 'C' fn pick[T](value: int32) -> int32\n", "cannot be generic"),
-        ("async extern 'C' fn f() -> int32\n", ""),
-        ("extern 'C' async fn f() -> int32\n", "cannot be async"),
         ("@trace\nextern 'C' fn f() -> int32:\n    return 1\n", "cannot be decorated"),
         ("extern 'C' fn f(value: int32 = 1) -> int32\n", "default arguments"),
         ("extern 'C' fn f(value: int32, ...) -> int32:\n    return value\n", "cannot be variadic"),
     ],
 )
 def test_invalid_c_declarations_are_rejected(source: str, text: str) -> None:
-    if source.startswith("async extern"):
-        with pytest.raises(ExceptionGroup):
-            analyze(source)
-        return
-    if source.startswith("extern 'C' async"):
-        with pytest.raises(ExceptionGroup):
-            analyze(source)
-        return
     if source.startswith("@trace"):
         source = "fn trace(f: Callable[int32]) -> Callable[int32]:\n    return f\n\n" + source
     assert_error(source, "E0332", text)
