@@ -251,7 +251,7 @@ def build_dir_for(input_file: Path, build_dir_arg: Path) -> Path:
 def run_pipeline(args: Namespace) -> int:
     """Compile `args.file`; with `args.run`, run it and return its exit status."""
     input_file: Path = args.file
-    if input_file.suffix.lower() != ".sl":
+    if input_file.suffix.lower() != ".sl" and not getattr(args, "any_extension", False):
         print("Error: Input file must have a .sl extension.", file=sys.stderr)
         return 1
 
@@ -307,6 +307,10 @@ def run_pipeline(args: Namespace) -> int:
             return 1
 
         for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path):
+            # A script without `.sl` shares its name with its executable when built in its own folder.
+            if artifact.parent.resolve() / artifact.name == source_path:
+                print(f"Error: build artifact '{artifact}' would overwrite the source file.", file=sys.stderr)
+                return 1
             if artifact.is_symlink():
                 print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
                 return 1

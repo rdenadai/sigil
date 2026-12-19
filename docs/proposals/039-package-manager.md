@@ -61,7 +61,12 @@ sigil tree
 `sigil <file.sl>` is short for `sigil run <file.sl>`. `sigilc <file.sl>
 [--run|--check|--test|...]` keeps its flags: it is the VS Code extension
 contract. Both commands are installed through `[project.scripts]` in
-`pyproject.toml`. An unknown subcommand is an error.
+`pyproject.toml`. An unknown subcommand is an error. A first argument that is
+an existing file and not a subcommand name also runs as `sigil run`, so a
+shebang script needs no `.sl` extension; a file named like a subcommand
+(`run`, `test`) must be written as `./run`. `sigil` refuses to build such a
+script into its own folder, where the executable would replace the source.
+`sigilc` still requires the `.sl` extension.
 
 Scripts may use a shebang and receive arguments after `--`:
 
