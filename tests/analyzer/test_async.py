@@ -141,7 +141,9 @@ def test_spawn_only_lexically_inside_async_fn(body: str) -> None:
     assert "spawn is only valid inside async fn" in messages(PRELUDE + body)
 
 
-ASK = "effect Ask:\n    fn get() -> int32:\n        ...\n\nfn need() -> int32 & {Ask}:\n    return perform Ask.get()\n\n"
+ASK = (
+    "effect Ask:\n    fn get() -> int32:\n        ...\n\nfn need() -> int32 & {Ask}:\n    return perform Ask.get()\n\n"
+)
 
 
 def test_await_is_rejected_inside_a_handle_expression() -> None:
