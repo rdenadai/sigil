@@ -10,6 +10,7 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
+from src.lexer.scanners import match_string_interpolation_internals
 from src.parser.base import ParserBase
 from src.parser.callables import CallableParserMixin
 from src.parser.constants import TYPE_ANNOTATIONS
@@ -276,28 +277,23 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
             """
             self._advance()
             segments: list[ASTNode] = []
-            while (token_s := self._current_token()) and token_s.type != TokenDelimiter.BACKSTICK:
-                if type(token_s.type) is TokenLiteral and token_s.type == TokenLiteral.STRING:
-                    self._advance()
-                    segments.append(ASTNode(type=ASTType.STRING_LITERAL, value=token_s.value, token=token_s))
-                elif token_s.type in {
-                    TokenIdentifier.IDENTIFIER,
-                    TokenIdentifier.PLACEHOLDER,
-                    TokenKeyword.SELF,
-                    TokenKeyword.SUPER,
-                    TokenKeyword.PERFORM,
-                    TokenKeyword.RESUME,
-                }:
+            body = self._match({TokenLiteral.STRING_TEMPLATE})
+            for text, _, is_raw_string in match_string_interpolation_internals(body.value) or [("", 0, True)]:
+                if not is_raw_string:
                     segments.append(self._expression())
-                elif token_s.type == TokenLiteral.STRING_TEMPLATE:
-                    # Handle raw string templates without interpolation
-                    self._advance()
-                elif type(token_s.type) is TokenLiteral:
-                    segments.append(self._expression())
-                else:
-                    raise ParserError(
-                        "Unexpected token in string template", token_s.type, token_s.value, token_s.line, token_s.column
-                    )
+                    following = self._current_token()
+                    if following is not None and following.type not in {TokenLiteral.STRING, TokenDelimiter.BACKSTICK}:
+                        raise ParserError(
+                            "Unexpected token in string template",
+                            following.type,
+                            following.value,
+                            following.line,
+                            following.column,
+                        )
+                    continue
+                literal = self._match({TokenLiteral.STRING})
+                if text or not body.value:
+                    segments.append(ASTNode(type=ASTType.STRING_LITERAL, value=literal.value, token=literal))
             # Consume closing backtick
             self._accept({TokenDelimiter.BACKSTICK})
             return ASTNode(type=ASTType.STRING_TEMPLATE, children=segments, token=token)

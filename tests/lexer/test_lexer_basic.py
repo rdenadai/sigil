@@ -590,7 +590,9 @@ def test_lexer_string_interpolation_only_identifiers():
         TokenDelimiter.BACKSTICK,
         TokenLiteral.STRING_TEMPLATE,
         TokenIdentifier.IDENTIFIER,
+        TokenLiteral.STRING,  # an empty segment separates adjacent interpolations
         TokenIdentifier.IDENTIFIER,
+        TokenLiteral.STRING,
         TokenIdentifier.IDENTIFIER,
         TokenDelimiter.BACKSTICK,
         TokenIndentation.NEWLINE,
@@ -600,10 +602,8 @@ def test_lexer_string_interpolation_only_identifiers():
     assert all(isinstance(token.value, str) for token in tokens)
     assert tokens[3].value == "`"
     assert tokens[4].value == "{var1}{var2}{var3}"
-    assert tokens[5].value == "var1"
-    assert tokens[6].value == "var2"
-    assert tokens[7].value == "var3"
-    assert tokens[8].value == "`"
+    assert [token.value for token in tokens[5:10]] == ["var1", "", "var2", "", "var3"]
+    assert tokens[10].value == "`"
 
 
 def test_lexer_string_interpolation_mixed():
