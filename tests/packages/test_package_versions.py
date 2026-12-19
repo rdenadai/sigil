@@ -7,6 +7,7 @@ import pytest
 from src.packages.version import parse_range, parse_version, tag_version
 
 
+# docs/examples/02-intermediate/21-packages/main.sl: version ranges of git dependencies.
 @pytest.mark.parametrize(
     ("text", "inside", "outside"),
     [

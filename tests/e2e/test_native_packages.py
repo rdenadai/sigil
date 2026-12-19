@@ -12,6 +12,7 @@ import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program
 
+# docs/examples/02-intermediate/21-packages/main.sl: programs that import path and git packages run.
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 GREET = {

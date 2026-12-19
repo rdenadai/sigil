@@ -1,7 +1,4 @@
-"""Imports of packages through `--check`: the first part of an import names a dependency.
-
-The runnable program is in tests/e2e/test_native_packages.py.
-"""
+"""Imports of packages through `--check`: the first part of an import names a dependency."""
 
 from __future__ import annotations
 
@@ -13,6 +10,7 @@ import pytest
 import src.main as main_module
 from tests.packages.conftest import write_files
 
+# docs/examples/02-intermediate/21-packages/main.sl: imports name a dependency, and its folder is a source root.
 GREET = {
     "greet/sigil.toml": '[package]\nname = "greet"\nversion = "0.2.0"\n',
     "greet/words.sl": "import greet.style\n\nexport fn hello() -> string:\n    return greet.style.loud('hello')\n",

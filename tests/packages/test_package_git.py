@@ -14,6 +14,7 @@ from src.packages.git import tree_checksum
 from src.packages.lock import parse_lock
 from tests.packages.conftest import GIT_SKIP, git, write_files
 
+# docs/examples/02-intermediate/21-packages/main.sl: git dependencies, sigil.lock, and the package commands.
 pytestmark = GIT_SKIP
 
 MATH_V1 = {

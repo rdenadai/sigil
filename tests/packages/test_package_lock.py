@@ -9,6 +9,7 @@ import pytest
 from src.packages.lock import LockEntry, parse_lock, read_lock, render_lock, write_lock
 from src.packages.model import PackageError
 
+# docs/examples/02-intermediate/21-packages/main.sl: the committed sigil.lock is written by this emitter.
 COMMIT = "a" * 40
 CHECKSUM = "sha256:" + "b" * 64
 ENTRIES = [

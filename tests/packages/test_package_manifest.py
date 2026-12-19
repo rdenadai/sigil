@@ -10,6 +10,7 @@ from src.packages.manifest import edit_dependency, parse_manifest, script_block,
 from src.packages.model import Dependency, PackageError
 from src.packages.version import parse_range
 
+# docs/examples/02-intermediate/21-packages/main.sl: [dependencies] entries and script blocks.
 HEADER = '[package]\nname = "app"\nversion = "0.1.0"\n\n'
 
 
