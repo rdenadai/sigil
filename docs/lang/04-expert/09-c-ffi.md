@@ -87,7 +87,8 @@ Converting a null `cstring` stops the program. Sigil never frees C memory:
 call the C function that owns it.
 
 Keep C pointers in locals, globals, parameters, and closures. A list, map,
-`Option`, tuple, or record field cannot hold one.
+`Option`, tuple, or record field cannot hold one, and neither can a generic
+function or type: `ptr[T]` and `cstring` cannot be type arguments.
 
 ### Pitfalls
 

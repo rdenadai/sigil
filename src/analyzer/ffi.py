@@ -239,6 +239,21 @@ class ForeignFunctionAnalyzerMixin:
         if function is not None and function.variadic:
             self._raise_error(f"Variadic extern '{function.symbol}' can only be called directly", node, code="E0337")
 
+    def _reject_c_pointer_type_arguments(
+        self: Any, symbol: object, bindings: dict[str, SemanticType], node: ASTNode
+    ) -> None:
+        """A generic body could store its type argument anywhere, so a C pointer cannot be one."""
+        for name in getattr(symbol, "type_parameters", ()):
+            argument = bindings.get(name)
+            if argument is not None and contains_c_pointer(argument):
+                self._raise_error(
+                    f"Type argument {name} of '{getattr(symbol, 'name', node.value)}' is {argument}; "
+                    "a C pointer cannot be a type argument",
+                    node,
+                    code="E0338",
+                    help="Pass the C pointer to a function that is not generic",
+                )
+
     def _validate_c_boundary(self: Any) -> None:
         """Check C exports once their effects are inferred, and every place a C pointer is stored."""
         for name, symbol in self.current_scope.symbols.items():

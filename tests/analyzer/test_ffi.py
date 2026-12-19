@@ -5,6 +5,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import CFunction
 from src.analyzer.types import BOOL, CSTRING, INT64, STRING, PointerType, BYTE
 from src.lexer import Lexer
@@ -310,3 +311,39 @@ def test_variadic_call_returning_a_pointer_takes_no_string() -> None:
 def test_import_that_keeps_its_string_argument_is_accepted() -> None:
     # The compiler cannot see that putenv keeps the pointer; the pitfall is documented instead.
     analyze("extern 'C' fn putenv(text: string) -> int32\nfn main() -> int32:\n    return putenv('A=1')\n")
+
+
+GENERICS = """extern 'C' fn home() -> cstring
+
+record Box[T]:
+    value: T
+
+class Holder[T]:
+    fn keep(self, value: T) -> T:
+        return value
+
+fn keep[T](value: T) -> int32:
+    let items: list[T] = [value]
+    return len(items)
+
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "owner"),
+    [
+        ("    return keep(home())", "keep"),
+        ("    return keep[cstring](home())", "keep"),
+        ("    let box = Box { value: home() }\n    return 0", "Box"),
+        ("    let holder = Holder[cstring]()\n    return 0", "Holder"),
+    ],
+)
+def test_c_pointer_cannot_be_a_type_argument(body: str, owner: str) -> None:
+    assert_error(GENERICS + f"fn main() -> int32:\n{body}\n", "E0338", f"Type argument T of '{owner}' is cstring")
+
+
+def test_c_pointer_cannot_be_a_generic_base_argument() -> None:
+    # Class bases are resolved before diagnostics are collected, so the error is raised alone.
+    with pytest.raises(SemanticError) as error:
+        analyze(GENERICS + "class Text(Holder[ptr[byte]]):\n    pass\n")
+    assert error.value.code == "E0338" and "is ptr[byte]" in str(error.value)
