@@ -172,3 +172,23 @@ fn main() -> None:
 """,
         "3\n[x:n1, l0:n2, l1:n3]\n",
     )
+
+
+def test_static_method_that_performs_runs(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Name:
+    fn get() -> string:
+        ...
+
+class Tag:
+    static fn make(tag: string) -> string & {Name}:
+        return `{tag}{perform Name.get()}`
+
+fn main() -> None:
+    let s: string = handle Tag.make('s'):
+        effect Name.get() => resume 'N'
+    print(s)
+""",
+        "sN\n",
+    )

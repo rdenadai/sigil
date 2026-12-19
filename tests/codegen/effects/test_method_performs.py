@@ -67,3 +67,13 @@ def test_method_return_adds_an_effectful_method_call_after_a_perform(source: str
     ir_text = _generate(source)
 
     assert re.search(r"(Base\.bump|Sub\.one)\.effect\.", ir_text)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["return `{tag}{perform Name.get()}`", "let v = perform Name.get()\n        return `{tag}{v}`"],
+)
+def test_static_method_that_performs_lowers_to_continuations(body: str) -> None:
+    ir_text = _generate(NAME + f"    static fn make(tag: string) -> string & {{Name}}:\n        {body}\n")
+
+    assert "Bag.make.effect." in ir_text

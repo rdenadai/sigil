@@ -235,6 +235,12 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             self._builder = saved_builder
         return adapter
 
+    def _emit_static_effect_entry(self, node, function, signature):
+        """Lower a static effectful method, whose parameters start the LLVM arguments: no receiver, no environment."""
+        return self._emit_scalar_expression_entry(
+            node, function, signature, argument_offset=0
+        ) or self._emit_linear_cps_entry(node, function, signature, argument_offset=0)
+
     def _cps_member_receiver_type(self, member):
         """Read the receiver type the analyzer recorded, for a local receiver the frame does not track yet."""
         receiver_type = member.metadata.get("receiver_type")

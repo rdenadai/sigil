@@ -1116,7 +1116,8 @@ class ClassCodegenMixin:
                         node.children,
                         node.token,
                     )
-                    if self._emit_simple_effect_entry(source, function, method_signature):
+                    entry = self._emit_static_effect_entry if is_static else self._emit_simple_effect_entry  # type: ignore[attr-defined]
+                    if entry(source, function, method_signature):
                         return
                 else:
                     source = ASTNode(ASTType.FUNCTION_DECLARATION, declaration, node.children, node.token)
