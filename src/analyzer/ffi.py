@@ -1,0 +1,334 @@
+"""Semantic rules for the C foreign function interface: `extern 'C'` imports and exports.
+
+The boundary only carries values whose C layout is fixed: scalars, opaque
+`ptr[T]` and borrowed `cstring` pointers. A `string` argument of an import is
+copied to a temporary NUL-terminated C string for the call. Every other managed
+value is rejected.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS, RESERVED_C_SYMBOLS, is_reserved_c_name
+from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.analyzer.symbols import CFunction, ClassSymbol, FunctionSymbol, RecordSymbol
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    ArrayType,
+    CollectionType,
+    FunctionType,
+    GenericType,
+    IteratorType,
+    JunctionType,
+    MapType,
+    OptionType,
+    ResultType,
+    SemanticType,
+    TaskType,
+    TupleType,
+    UnionType,
+    UnknownType,
+    is_c_pointer,
+)
+from src.parser.schema import ASTNode, ASTType
+
+C_SCALARS = (BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64)
+# Extra arguments of a variadic call, after the C default argument promotions.
+VARIADIC_TYPES = (INT32, INT64, FLOAT64, STRING)
+
+
+def is_c_value(semantic_type: SemanticType) -> bool:
+    """Report whether a value crosses the C boundary unchanged."""
+    return semantic_type in C_SCALARS or is_c_pointer(semantic_type)
+
+
+def c_type_key(semantic_type: SemanticType) -> str:
+    """Name the LLVM type of a boundary value; every pointer is the same C `void *`."""
+    if semantic_type == STRING or is_c_pointer(semantic_type):
+        return "pointer"
+    if semantic_type == NONE:
+        return "void"
+    keys: dict[SemanticType, str] = {
+        BOOL: "i1",
+        BYTE: "i8",
+        INT8: "i8",
+        INT32: "i32",
+        INT64: "i64",
+        FLOAT32: "f32",
+        FLOAT64: "f64",
+    }
+    return keys.get(semantic_type, str(semantic_type))
+
+
+def contains_c_pointer(semantic_type: SemanticType) -> bool:
+    if is_c_pointer(semantic_type):
+        return True
+    return any(contains_c_pointer(member) for member in _members(semantic_type))
+
+
+def _members(semantic_type: SemanticType) -> tuple[SemanticType, ...]:
+    """Types stored inside a value; a callable stores none, so its signature may use pointers."""
+    if isinstance(semantic_type, (ArrayType, CollectionType)):
+        return (semantic_type.element,)
+    if isinstance(semantic_type, MapType):
+        return (semantic_type.key, semantic_type.value)
+    if isinstance(semantic_type, (OptionType, IteratorType)):
+        return (semantic_type.inner if isinstance(semantic_type, OptionType) else semantic_type.element,)
+    if isinstance(semantic_type, ResultType):
+        return (semantic_type.success, semantic_type.error)
+    if isinstance(semantic_type, TupleType):
+        return semantic_type.elements
+    if isinstance(semantic_type, (UnionType, JunctionType)):
+        return semantic_type.members
+    if isinstance(semantic_type, GenericType):
+        return semantic_type.arguments
+    if isinstance(semantic_type, TaskType):
+        return (semantic_type.result,)
+    return ()
+
+
+class ForeignFunctionAnalyzerMixin:
+    """Validate extern declarations, C exports, variadic calls and where C pointers may live."""
+
+    def _visit_ExternDeclaration(self: Any, node: ASTNode) -> None:
+        """The declaration is checked when it is predeclared; it has no body."""
+
+    def _declare_c_function(self: Any, node: ASTNode, symbol: FunctionSymbol, *, decorated: bool) -> None:
+        """Attach the C side to a predeclared function, or record why the declaration is invalid."""
+        try:
+            symbol.c_function = self._c_function(node, symbol, decorated=decorated)
+        except SemanticError as error:
+            self.diagnostics.append(error)
+
+    def _c_function(self: Any, node: ASTNode, symbol: FunctionSymbol, *, decorated: bool) -> CFunction:
+        declaration = node.value
+        export = node.type != ASTType.EXTERN_DECLARATION
+        variadic = bool(node.metadata.get("extern_variadic"))
+        kind = "C export" if export else "extern"
+        abi = node.metadata["extern_abi"]
+        if abi != "C":
+            self._raise_error(f"Unsupported ABI '{abi}'; only 'C' is supported", node, code="E0332")
+        if declaration.name == "main" or declaration.name.startswith("sigil_"):
+            self._raise_error(
+                f"{kind} '{declaration.name}' uses a name reserved for the program entry point and runtime",
+                node,
+                code="E0332",
+            )
+        if export and is_reserved_c_name(declaration.name):
+            self._raise_error(
+                f"C export '{declaration.name}' is a C or C++ keyword or reserved name",
+                node,
+                code="E0332",
+                help="A C header cannot declare this name; give the export another name",
+            )
+        if declaration.type_parameters:
+            self._raise_error(f"{kind} '{declaration.name}' cannot be generic", node, code="E0332")
+        if decorated:
+            self._raise_error(f"{kind} '{declaration.name}' cannot be decorated", node, code="E0332")
+        if any(param.default is not None for param in declaration.params):
+            self._raise_error(f"{kind} '{declaration.name}' cannot have default arguments", node, code="E0332")
+        if export and variadic:
+            self._raise_error(f"C export '{declaration.name}' cannot be variadic", node, code="E0332")
+        signature = symbol.type
+        assert isinstance(signature, FunctionType)
+        for param, parameter in zip(declaration.params, signature.parameters, strict=True):
+            if not (is_c_value(parameter) or parameter == STRING and not export):
+                self._raise_error(
+                    f"Parameter '{param.name}' of type {parameter} cannot cross the C boundary",
+                    node,
+                    TypeMismatchError,
+                    code="E0333",
+                    help="Use a C scalar, ptr[T] or cstring"
+                    + ("" if export else ", or string for a C string argument"),
+                )
+        if not (is_c_value(signature.returns) or signature.returns == NONE):
+            self._raise_error(
+                f"Return type {signature.returns} cannot cross the C boundary",
+                node,
+                TypeMismatchError,
+                code="E0333",
+                help="Return a C scalar, ptr[T], cstring or None; convert a cstring with string(...)",
+            )
+        if not export and STRING in signature.parameters and is_c_pointer(signature.returns):
+            # The temporary C string is freed when the call returns, so a pointer into it would dangle.
+            self._raise_error(
+                f"extern '{declaration.name}' takes a string and returns {signature.returns}, "
+                "which may point into the temporary C string freed after the call",
+                node,
+                TypeMismatchError,
+                code="E0333",
+                help="Pass a C-owned buffer, a ptr[byte] or cstring that C allocated, instead of string",
+            )
+        if export and signature.effects:
+            self._raise_error(f"C export '{declaration.name}' must be effect-pure", node, code="E0336")
+        if not export and signature.effects - {"Blocking"}:
+            self._raise_error(f"extern '{declaration.name}' can only declare the Blocking effect", node, code="E0336")
+        if export and declaration.name in RESERVED_C_SYMBOLS:
+            self._raise_error(
+                f"C export '{declaration.name}' would replace the C library function the program itself uses",
+                node,
+                code="E0335",
+                help="Give the export another name",
+            )
+        runtime = COMPILER_C_FUNCTIONS.get(declaration.name)
+        if (
+            runtime is not None
+            and not export
+            and (variadic or (tuple(map(c_type_key, signature.parameters)), c_type_key(signature.returns)) != runtime)
+        ):
+            parameters, returns = runtime
+            self._raise_error(
+                f"extern '{declaration.name}' conflicts with the declaration the compiler uses",
+                node,
+                code="E0335",
+                note=f"The compiler declares {declaration.name}({', '.join(parameters)}) -> {returns}",
+            )
+        return CFunction(declaration.name, export=export, variadic=variadic)
+
+    def _variadic_call_signature(self: Any, node: ASTNode, signature: FunctionType) -> FunctionType:
+        """Extend a variadic extern's signature with the types of the extra arguments of one call."""
+        fixed = len(signature.parameters)
+        for argument in node.children:
+            if argument.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+                self._raise_error("A variadic C call takes positional arguments only", argument, code="E0334")
+        extras: list[SemanticType] = []
+        for argument in node.children[fixed:]:
+            self._safe_visit(argument)
+            argument_type = self._node_type(argument)
+            literal = (
+                argument.children[0] if argument.type == ASTType.UNARY_EXPRESSION and argument.children else argument
+            )
+            if literal.type == ASTType.FLOAT_LITERAL:
+                # C passes a float argument of a variadic call as a double, so a float literal is a float64.
+                argument_type = FLOAT64
+            if not (
+                isinstance(argument_type, UnknownType) or is_c_pointer(argument_type) or argument_type in VARIADIC_TYPES
+            ):
+                self._raise_error(
+                    f"A variadic C argument cannot have type {argument_type}",
+                    argument,
+                    TypeMismatchError,
+                    code="E0334",
+                    help="Pass int32, int64, float64, ptr[T], cstring or string; convert others, as in int32(value)",
+                )
+            if argument_type == STRING and is_c_pointer(signature.returns):
+                self._raise_error(
+                    f"A string argument cannot be passed to a variadic C call that returns {signature.returns}",
+                    argument,
+                    TypeMismatchError,
+                    code="E0334",
+                    help="The result may point into the temporary C string; pass a C-owned buffer instead",
+                )
+            extras.append(argument_type)
+        return replace(
+            signature,
+            parameters=signature.parameters + tuple(extras),
+            parameter_names=signature.parameter_names + tuple(f"...{index}" for index in range(len(extras))),
+            defaults=signature.defaults + (None,) * len(extras),
+        )
+
+    def _reject_variadic_c_value(self: Any, symbol: object, node: ASTNode) -> None:
+        function = getattr(symbol, "c_function", None)
+        if function is not None and function.variadic:
+            self._raise_error(f"Variadic extern '{function.symbol}' can only be called directly", node, code="E0337")
+
+    def _reject_c_pointer_type_arguments(
+        self: Any, symbol: object, bindings: dict[str, SemanticType], node: ASTNode
+    ) -> None:
+        """A generic body could store its type argument anywhere, so a C pointer cannot be one."""
+        for name in getattr(symbol, "type_parameters", ()):
+            argument = bindings.get(name)
+            if argument is not None and contains_c_pointer(argument):
+                self._raise_error(
+                    f"Type argument {name} of '{getattr(symbol, 'name', node.value)}' is {argument}; "
+                    "a C pointer cannot be a type argument",
+                    node,
+                    code="E0338",
+                    help="Pass the C pointer to a function that is not generic",
+                )
+
+    def _validate_c_boundary(self: Any) -> None:
+        """Check C exports once their effects are inferred, and every place a C pointer is stored."""
+        for name, symbol in self.current_scope.symbols.items():
+            function = getattr(symbol, "c_function", None)
+            effects: frozenset[str] = getattr(symbol.type, "effects", frozenset())
+            if isinstance(symbol, FunctionSymbol) and function is not None and function.export and effects:
+                self.diagnostics.append(
+                    SemanticError(
+                        f"C export '{name}' must be effect-pure, but it has {', '.join(sorted(effects))}",
+                        line=symbol.declaration.token.line,
+                        column=symbol.declaration.token.column,
+                        code="E0336",
+                    )
+                )
+            fields = (
+                symbol.fields
+                if isinstance(symbol, RecordSymbol)
+                else symbol.attributes
+                if isinstance(symbol, ClassSymbol)
+                else {}
+            )
+            for field_name, field in fields.items():
+                if contains_c_pointer(field.type) and isinstance(symbol.declaration, ASTNode):
+                    self._record_c_pointer_error(f"Field '{field_name}' of '{name}'", field.type, symbol.declaration)
+        pending = list(self._ast.get("body", []))
+        while pending:
+            node = pending.pop()
+            semantic_type = self.node_types.get(id(node))
+            if semantic_type is not None and any(contains_c_pointer(member) for member in _members(semantic_type)):
+                # The value's parts hold the same pointer; one error per value is enough.
+                self._record_c_pointer_error("A value", semantic_type, node)
+                continue
+            pending.extend(node.children)
+
+    def _record_c_pointer_error(self: Any, owner: str, semantic_type: SemanticType, node: ASTNode) -> None:
+        self.diagnostics.append(
+            SemanticError(
+                f"{owner} of type {semantic_type} stores a C pointer; ptr[T] and cstring cannot be stored "
+                "in collections, Option, Result, tuples, unions, fields or type arguments",
+                line=getattr(node.token, "line", None),
+                column=getattr(node.token, "column", None),
+                code="E0338",
+            )
+        )
+
+
+def c_symbol_conflicts(symbols: list[FunctionSymbol]) -> list[tuple[FunctionSymbol, str]]:
+    """Find declarations of one C symbol that disagree, across the modules of a program.
+
+    Every import of a C function must declare the same signature, and a program
+    exports a symbol at most once and does not also import it. Each conflict
+    names the later declaration.
+    """
+    first: dict[str, FunctionSymbol] = {}
+    conflicts = []
+    for symbol in symbols:
+        function = symbol.c_function
+        assert function is not None
+        previous = first.setdefault(function.symbol, symbol)
+        if previous is symbol:
+            continue
+        other = previous.c_function
+        assert other is not None
+        if function.export and other.export:
+            conflicts.append((symbol, f"C symbol '{function.symbol}' is exported by more than one module"))
+        elif function.export or other.export:
+            conflicts.append((symbol, f"C symbol '{function.symbol}' is both exported and imported as an extern"))
+        elif (symbol.type, function.variadic) != (previous.type, other.variadic):
+            conflicts.append(
+                (symbol, f"C symbol '{function.symbol}' is declared with a different signature in another module")
+            )
+    return conflicts
+
+
+__all__ = ["ForeignFunctionAnalyzerMixin", "c_symbol_conflicts"]

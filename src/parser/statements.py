@@ -22,7 +22,7 @@ from src.parser.constants import (
     TYPE_DEFAULT_FACTORIES,
     TYPE_PARSE,
 )
-from src.parser.declarations import DeclarationStatementParserMixin
+from src.parser.declarations import DeclarationStatementParserMixin, ExternParserMixin
 from src.parser.matching import MatchParserMixin
 from src.parser.schema import (
     ASTDeclaration,
@@ -34,7 +34,7 @@ from src.parser.schema import (
 )
 
 
-class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
+class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, MatchParserMixin):
     """Statement-level grammar: declarations, control flow, and classes."""
 
     def _assignment(self) -> ASTNode:
@@ -163,8 +163,14 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
         ``self`` is accepted only when the caller identifies an instance
         method. Callers check for an empty parameter list before calling.
         """
+        return self._parse_params(allow_self=allow_self, allow_variadic=False)[0]
+
+    def _parse_params(self, *, allow_self: bool, allow_variadic: bool) -> tuple[list[ASTTypeValue], bool]:
+        """Parse a parameter list; with ``allow_variadic`` a trailing ``...`` ends it and the flag is True."""
         params: list[ASTTypeValue] = []
         while True:
+            if allow_variadic and params and self._accept({TokenLiteral.ELLIPSIS}):
+                return params, True
             accepted_names = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
             if allow_self:
                 accepted_names.add(TokenKeyword.SELF)
@@ -201,7 +207,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
                 self._match({TokenDelimiter.COMMA})
             else:
                 break
-        return params
+        return params, False
 
     def _conditional_statement(self) -> ASTNode:
         """Parses if, match, loop, and for statements.
@@ -342,8 +348,12 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
                 self._synchronize_nested_block(outer_depth)
             raise
 
-    def _function_statement(self, *, allow_self: bool = False) -> ASTNode:
-        """Parse a function or method declaration."""
+    def _function_statement(self, *, allow_self: bool = False, extern: bool = False) -> ASTNode:
+        """Parse a function or method declaration.
+
+        With ``extern`` the parameters may end with ``...`` and the body is
+        optional: a declaration without one imports a C function.
+        """
         is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
@@ -362,9 +372,10 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
 
         self._match({TokenDelimiter.LPAREN})
 
-        params = []
+        params: list[ASTTypeValue] = []
+        variadic = False
         if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:
-            params = self._get_wrapped_params(allow_self=allow_self)
+            params, variadic = self._parse_params(allow_self=allow_self, allow_variadic=extern)
 
         self._match({TokenDelimiter.RPAREN})
 
@@ -397,11 +408,20 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
                     attr_type, return_type_name = self._define_attribute_type()
 
         effects = self._effect_clause()
-        self._match({TokenDelimiter.COLON})
-        body = self._get_wrapped_block()
+        has_body = not extern or getattr(self._current_token(), "type", None) == TokenDelimiter.COLON
+        body = []
+        if has_body:
+            self._match({TokenDelimiter.COLON})
+            body = self._get_wrapped_block()
 
         return ASTNode(
-            type=ASTType.MAIN_DECLARATION if is_main else ASTType.FUNCTION_DECLARATION,
+            type=(
+                ASTType.MAIN_DECLARATION
+                if is_main
+                else ASTType.FUNCTION_DECLARATION
+                if has_body
+                else ASTType.EXTERN_DECLARATION
+            ),
             value=ASTFunctionDeclaration(
                 name="main" if is_main else func_name_token.value,
                 params=params,
@@ -415,6 +435,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             ),
             children=body,
             token=token_f,
+            metadata={"extern_variadic": True} if variadic else {},
         )
 
     def _return_statement(self) -> ASTNode:
@@ -575,7 +596,11 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
 
     def _export_declaration(self) -> ASTNode:
         token = self._match({TokenKeyword.EXPORT})
-        if self._current_token() and self._current_token().type == TokenIdentifier.IDENTIFIER:
+        if (
+            self._current_token()
+            and self._current_token().type == TokenIdentifier.IDENTIFIER
+            and not self._starts_extern_declaration()
+        ):
             names = []
             while True:
                 name = self._match({TokenIdentifier.IDENTIFIER})
@@ -587,6 +612,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
         declaration = self._statement()
         exportable = {
             ASTType.FUNCTION_DECLARATION,
+            ASTType.EXTERN_DECLARATION,
             ASTType.CLASS_DECLARATION,
             ASTType.RECORD_DECLARATION,
             ASTType.PROTOCOL_DECLARATION,
@@ -654,6 +680,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             return self._assert_statement()
         if self._starts_test_declaration():
             return self._unit_test()
+        if self._starts_extern_declaration():
+            return self._extern_declaration()
         if token.type == TokenKeyword.MODULE:
             return self._module_declaration()
         if token.type == TokenKeyword.EXPORT:

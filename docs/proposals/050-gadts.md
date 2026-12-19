@@ -1,0 +1,208 @@
+---
+sep: 050
+status: proposed
+proposed: 2026-12-19
+approved:
+implemented:
+superseded-by:
+---
+
+# GADTs
+
+> **Status:** proposed. Design only; nothing is implemented. All syntax on
+> this page is proposed. Extends [SEP-049](049-sum-types.md). Lowest
+> priority of the SEP-046 to SEP-055 series.
+
+## Motivation
+
+A generic sum type ([SEP-049](049-sum-types.md)) gives every variant the same
+result type: each variant of `Tree[T]` is a `Tree[T]`. Some data needs each
+variant to fix the type argument differently. The classic case is a typed
+expression tree:
+
+```sigil
+union Expr[T]:
+    IntLit { value: int64 } -> Expr[int64]
+    BoolLit { value: bool } -> Expr[bool]
+    Add { left: Expr[int64], right: Expr[int64] } -> Expr[int64]
+    If { cond: Expr[bool], then: Expr[T], other: Expr[T] } -> Expr[T]
+    Equal { left: Expr[int64], right: Expr[int64] } -> Expr[bool]
+```
+
+With these declarations `Expr.Add { left: Expr.IntLit { value: 1 }, right:
+Expr.BoolLit { value: true } }` is a compile error, and an evaluator needs no
+runtime type tags or casts:
+
+```sigil
+pure fn eval[T](expr: Expr[T]) -> T:
+    return match expr:
+        IntLit { value } => value                  # T is int64 here
+        BoolLit { value } => value                 # T is bool here
+        Add { left, right } => eval(left) + eval(right)
+        If { cond, then, other } => eval(cond) ? eval(then) : eval(other)
+        Equal { left, right } => eval(left) == eval(right)
+```
+
+Generalized algebraic data types (GADTs, from GHC Haskell) let invalid
+states fail to type-check. That is a static guarantee of the kind the
+SEP-046 to SEP-055 series aims for: the type of a value carries a proven
+fact about its shape.
+
+## Syntax
+
+A variant of a generic union may end with `-> Name[Args]`, where `Name` is
+the declaring union. This is its result type:
+
+```ebnf
+union_variant = identifier, [ lbrace, ... , rbrace ], [ arrow, type ], newline;
+```
+
+Rules:
+
+- The result type must be the declaring union applied to arguments:
+  `-> Expr[int64]`, `-> Expr[T]`, `-> Pair[A, B]`.
+- A variant without `->` has the default result type, the union applied to
+  its own parameters (`Expr[T]`), so SEP-049 unions are unchanged.
+- Every type variable used in a variant's fields must appear in its result
+  type. A variable that appears only in fields would be existential; that is
+  rejected in v1.
+
+No other syntax changes. Construction and patterns are those of SEP-049.
+
+## Semantics
+
+### Construction
+
+A constructor's type is its result type with its variables solved from the
+fields. `Expr.IntLit { value: 1 }` has type `Expr[int64]`. An expected type
+that conflicts with the result type is an error:
+
+```text
+error: Expr.IntLit builds Expr[int64], expected Expr[bool]
+```
+
+### Matching and local type equalities
+
+When the subject has type `U[S]` and an arm matches variant `V` with result
+type `U[R]`, the arm is checked under the equality `S = R`:
+
+- If `S` is a type parameter of the enclosing function (`T` in `eval`), the
+  arm is checked with `T` replaced by `R`. In the `IntLit` arm, `value:
+  int64` is a valid `T` result because `T = int64` there.
+- If `S` is concrete and cannot unify with `R`, the variant is impossible for
+  this subject. An arm for it is error `E0321` (cannot match), and
+  exhaustiveness does not require it. A `match` on an `Expr[bool]` needs no
+  `IntLit` arm.
+- Equalities hold only inside the arm, including its guard and bindings. They
+  do not leak to code after the `match`.
+
+The analyzer solves these equalities with first-order unification over the
+existing type representation. No constraint solver and no type-level
+computation are involved.
+
+### Monomorphization
+
+Generics are specialized at compile time ([SEP-021](021-generics.md)). For
+GADTs this means:
+
+- Type checking happens once, on the generic body, under the local
+  equalities above. A specialization never adds type errors, as for SEP-043
+  coverage checks.
+- In the specialization `eval[int64]`, the `BoolLit` arm is dead: its
+  equality `int64 = bool` is false. Codegen drops arms whose equality fails
+  for the concrete arguments; the tag test for them is never emitted.
+- Recursion at other type arguments (`eval(cond)` is `eval[bool]` inside
+  `eval[T]`) creates further specializations. The set must be finite. A
+  declaration whose recursion grows the type without bound (polymorphic
+  recursion such as `Nest[T]` calling itself at `Nest[list[T]]`) is rejected
+  when specialization depth exceeds a fixed limit, with a diagnostic that
+  names the growing type.
+
+### Layout
+
+A GADT value has the layout of a SEP-049 union specialized at its concrete
+arguments. A variant impossible for those arguments still has a tag value,
+but the specialization never stores it.
+
+### Static facts
+
+The local equalities are type-level facts proven by the type checker. With
+[SEP-055](055-static-verification.md) they also become solver assumptions on
+the arm's path, together with the variant facts of SEP-049. A function such
+as `eval` therefore needs no runtime checks for "wrong kind of node": that
+class of bug is ruled out before verification starts.
+
+## Dependencies
+
+- [SEP-049](049-sum-types.md): declared unions, construction, patterns,
+  exhaustiveness. Required.
+- [SEP-021](021-generics.md): specialization; this SEP adds dead-arm
+  elimination and a depth limit.
+- [SEP-043](043-union-type-patterns.md): coverage checker, extended with
+  impossible variants.
+
+Optional: [SEP-055](055-static-verification.md). GADTs are complete without
+it.
+
+## Cost
+
+This is the most expensive analyzer work of the series. The analyzer must:
+
+- carry per-arm type equalities through checking of the arm body;
+- substitute them into expected types, bindings, and return checks;
+- decide impossible variants during exhaustiveness;
+- detect unbounded specialization.
+
+None of this exists today; generic bodies are checked with opaque type
+parameters only. It touches the generic checker, the match checker, and the
+specializer, so it should land after SEP-049 is stable and widely used.
+
+## Phasing
+
+1. **MVP:** per-variant result types with concrete arguments
+   (`-> Expr[int64]`), local equalities for function type parameters,
+   impossible-variant coverage, dead-arm elimination.
+2. Result types with variables (`-> Pair[A, B]`).
+3. Better diagnostics: show the equality in force in an arm.
+
+Existential variants are out of scope; see open questions.
+
+## Alternatives considered
+
+- **Runtime tags and casts** (an untyped `Expr` with `as_int()` methods that
+  trap). Works today with classes. Rejected as the target: the invalid tree
+  type-checks and fails at run time.
+- **One union per result type** (`IntExpr`, `BoolExpr`). Works with SEP-049
+  alone, but `If` needs a copy per type and `eval` splits into one function
+  per type.
+- **Full type-level computation** (type families, dependent types as in
+  Lean). Rejected: far beyond what monomorphization and first-order
+  unification support, and not needed for the motivating cases.
+- **Existential variants in v1.** Rejected: an existential type has no single
+  specialization, so it needs a boxed or dictionary-passing representation
+  that Sigil's specializer does not have.
+
+## Open questions
+
+- Should existentials come later through protocol values
+  ([SEP-017](017-protocols.md)), which already erase a concrete type behind
+  a witness?
+- What is the specialization depth limit, and is it per declaration or per
+  program?
+- Can local equalities apply to type parameters of a generic class's method,
+  or only of functions, in v1?
+- How should `E0320` explain that a variant is not missing because it is
+  impossible?
+
+## Status
+
+Proposed. No compiler stage implements per-variant result types.
+
+## See also
+
+- [Sum Types](049-sum-types.md)
+- [Generics](021-generics.md)
+- [Union Type Patterns](043-union-type-patterns.md)
+- [Static Verification](055-static-verification.md)
+- [Language reference](../lang/README.md)
+- [SEP index](README.md#sep-index)

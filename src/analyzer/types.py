@@ -265,6 +265,29 @@ class RangeType(SemanticType):
         object.__setattr__(self, "inclusive", inclusive)
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class PointerType(SemanticType):
+    """Opaque C pointer ``ptr[T]``: a program passes, compares and null-checks it, but never reads through it."""
+
+    target: SemanticType
+
+    def __init__(self, target: SemanticType) -> None:
+        object.__setattr__(self, "name", f"ptr[{target}]")
+        object.__setattr__(self, "target", target)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CStringType(PrimitiveType):
+    """A borrowed, NUL-terminated C string that C code owns; it may be null.
+
+    Checks use ``isinstance``: types compare by name, and a user type may be named ``cstring``.
+    """
+
+
+def is_c_pointer(semantic_type: object) -> bool:
+    return isinstance(semantic_type, (CStringType, PointerType))
+
+
 @overload
 def substitute_type(semantic_type: FunctionType, substitutions: dict[str, SemanticType]) -> FunctionType: ...
 
@@ -354,6 +377,7 @@ NONE = PrimitiveType("none")
 ELLIPSIS = PrimitiveType("ellipsis")
 OBJECT = PrimitiveType("object")
 CALLABLE = PrimitiveType("callable")
+CSTRING = CStringType("cstring")
 
 _NUMERIC_ORDER = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
 _NUMERIC_INDEX = {kind: index for index, kind in enumerate(_NUMERIC_ORDER)}
@@ -541,6 +565,9 @@ def can_cast(source: SemanticType, target: SemanticType) -> bool:
     if source == CHAR and target == STRING:
         return True
     if source == STRING and target == CHAR:
+        return True
+    if isinstance(source, CStringType) and target == STRING:
+        # Copies the C bytes; invalid UTF-8 becomes U+FFFD as in input().
         return True
     if source == CHAR and target in {BYTE, INT32, INT64}:
         # The code point; byte traps above 255. Lossy or unrelated targets need an explicit int32 first.

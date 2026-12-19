@@ -3,6 +3,7 @@
 from llvmlite import ir
 
 from src.codegen.expressions.effects.worklist import CLONE, RELEASE
+from src.codegen.ffi import compiler_c_function
 
 
 class ClauseFrameCPSCodegenMixin:
@@ -247,9 +248,7 @@ class ClauseFrameCPSCodegenMixin:
             child = self._builder.extract_value(selector.args[0], 2)
             prefix = self._builder.bitcast(child, ir.LiteralStructType((pointer, pointer)).as_pointer())
             operation = self._builder.load(self._builder.gep(prefix, (zero, zero)))
-            strcmp = self.module.globals.get("strcmp") or ir.Function(
-                self.module, ir.FunctionType(integer, (pointer, pointer)), name="strcmp"
-            )
+            strcmp = compiler_c_function(self.module, "strcmp")
             for (effect, method), (argument_types, operation_type) in layouts.items():
                 expected = self._effect_operation_name(effect, method)
                 matches = self._builder.icmp_signed("==", self._builder.call(strcmp, (operation, expected)), zero)

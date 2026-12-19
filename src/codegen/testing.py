@@ -10,6 +10,7 @@ from src.analyzer.symbols import module_initializer_name
 from src.analyzer.types import BOOL, is_printable
 from src.codegen.expressions.comparisons import _emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.ffi import compiler_c_function
 
 
 class TestingCodegenMixin:
@@ -113,7 +114,7 @@ class TestingCodegenMixin:
         self._builder.position_at_end(unknown)
         self._builder.ret(ir.Constant(int32, 2))
         self._builder.position_at_end(select)
-        atoi = self.module.globals.get("atoi") or ir.Function(self.module, ir.FunctionType(int32, (pointer,)), "atoi")
+        atoi = compiler_c_function(self.module, "atoi")
         index = self._builder.call(atoi, (self._builder.load(self._builder.gep(argv, (ir.Constant(int32, 1),))),))
         for module_name in self._module_initializers:
             function_name = module_initializer_name(module_name)

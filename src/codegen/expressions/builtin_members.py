@@ -19,6 +19,7 @@ from src.analyzer.types import (
     PrimitiveType,
     ResultType,
     SemanticType,
+    is_c_pointer,
 )
 from src.parser.schema import ASTNode
 
@@ -38,6 +39,8 @@ class BuiltinMemberCodegenMixin:
     ) -> ir.Value:
         """Call the runtime for a method of an array, list, set, map, or string."""
         arguments = member.metadata.get("bound_arguments", member.children)
+        if is_c_pointer(receiver_type):
+            return self._builder.icmp_unsigned("==", receiver, ir.Constant(receiver.type, None), name="is_null")
         if isinstance(receiver_type, PrimitiveType):
             return self._emit_string_member(node, member, receiver, arguments)
         if isinstance(receiver_type, ArrayType):
