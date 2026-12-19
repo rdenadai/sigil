@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check":
         return compiler.run_pipeline(pipeline)
     build_dir = compiler.build_dir_for(args.file, args.build_dir)
-    if not args.file.is_file() or build_dir.is_symlink():
+    if not args.file.is_file() or build_dir.is_symlink() or build_dir.exists() and not build_dir.is_dir():
         return compiler.run_pipeline(pipeline)  # It reports the problem.
     build_dir.mkdir(parents=True, exist_ok=True)
     lock = build_dir / f".{args.file.stem}.lock"

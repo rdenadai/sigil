@@ -101,6 +101,27 @@ def test_script_without_extension_never_overwrites_itself(
     assert source.read_text() == original
 
 
+@pytest.mark.parametrize(("script", "other"), [("build", None), ("tool", "build")])
+@pytest.mark.parametrize("command", ["run", "build"])
+def test_file_in_place_of_the_build_folder_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    script: str,
+    other: str | None,
+    command: str,
+) -> None:
+    patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / script)
+    if other is not None:
+        (tmp_path / other).write_text("")
+
+    assert sigil([command, str(source)]) == 1
+
+    assert f"Error: build dir '{tmp_path / 'build'}' is not a directory; pass --build-dir" in capsys.readouterr().err
+    assert source.read_text().startswith("#!/usr/bin/env sigil")
+
+
 def test_sigilc_still_requires_the_extension(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     source = write_program(tmp_path / "tool")
 

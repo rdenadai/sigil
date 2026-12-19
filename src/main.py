@@ -299,6 +299,10 @@ def run_pipeline(args: Namespace) -> int:
         if build_dir_path.is_symlink():
             print(f"Error: refusing to operate on symlinked build dir '{build_dir_path}'.", file=sys.stderr)
             return 1
+        # A script named `build`, or a file of that name beside it, takes the default build folder's place.
+        if build_dir_path.exists() and not build_dir_path.is_dir():
+            print(f"Error: build dir '{build_dir_path}' is not a directory; pass --build-dir", file=sys.stderr)
+            return 1
 
         build_dir = build_dir_path.resolve(strict=False)
         build_dir.mkdir(parents=True, exist_ok=True)
