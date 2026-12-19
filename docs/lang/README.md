@@ -38,7 +38,8 @@ code generation. The canonical status is the
 
 `sigil build` compiles without running, and `sigil test` runs tests. Every
 argument after the file in `sigil run` goes to the program. A file that starts
-with `#!/usr/bin/env sigil` runs as a script. `sigilc <file.sl> --run` and
+with `#!/usr/bin/env sigil` runs as a script, with or without the `.sl`
+extension. `sigilc <file.sl> --run` and
 `python -m src.main` still work; see the root README for every flag, link
 flags, and `sigil.toml` projects.
 

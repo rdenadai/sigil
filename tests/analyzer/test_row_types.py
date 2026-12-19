@@ -120,6 +120,18 @@ fn main() -> None:
             "class Holder:\n    p: list[{ name: string, ... }] = []\n", "E0312", "class fields", id="classfield"
         ),
         pytest.param(
+            "fn main() -> None:\n    let a: Union[{ name: string, ... }, int32] = Person { name: 'a', age: 1 }\n",
+            "E0312",
+            "has row type member",
+            id="unionmember",
+        ),
+        pytest.param(
+            "fn g(p: { name: string, ... }) -> None:\n    let xs = [p, 3]\n",
+            "E0312",
+            "has row type member",
+            id="inferredunion",
+        ),
+        pytest.param(
             "fn g(p: { name: string, ... }) -> bool:\n    return p is Person\n",
             "E0313",
             "Type test on row value",
@@ -150,8 +162,26 @@ fn main() -> None:
         pytest.param(
             "fn g(p: { name: string, ... }) -> None:\n    p.name := 'b'\n",
             None,
-            "Cannot assign to constant protocol field 'name'",
+            "Cannot assign to read-only row field 'name'",
             id="write",
+        ),
+        pytest.param(
+            "fn g[R: row](p: { name: string, ...R }) -> None:\n    p.name := 'b'\n",
+            None,
+            "Cannot assign to read-only row field 'name'",
+            id="tailwrite",
+        ),
+        pytest.param(
+            "fn g(p: { tags: list[string], ... }) -> None:\n    p.tags.append('z')\n",
+            None,
+            "Cannot mutate constant list 'tags'",
+            id="listmutation",
+        ),
+        pytest.param(
+            "fn g[R: row](p: { m: map[string, int32], ...R }) -> None:\n    p.m.clear()\n",
+            None,
+            "Cannot mutate constant map 'm'",
+            id="tailmapmutation",
         ),
         pytest.param(
             "fn g(s: Union[Person, int32]) -> None:\n    let r: { name: string, ... } = s\n",

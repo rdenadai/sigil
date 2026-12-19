@@ -19,8 +19,11 @@ from src.analyzer.types import (
     IteratorType,
     MapType,
     OptionType,
+    ProtocolType,
     RangeType,
+    RecordType,
     SemanticType,
+    TypeParameterType,
     UnionType,
     can_assign,
 )
@@ -51,22 +54,48 @@ def _can_compare_element(element: SemanticType, item: SemanticType) -> bool:
     )
 
 
+def _membership_candidates(container: SemanticType) -> tuple[tuple[str, SemanticType], ...]:
+    if isinstance(container, RangeType):
+        return (("range", container.element),)
+    if isinstance(container, MapType):
+        return (("map_key", container.key), ("map_value", container.value))
+    if isinstance(container, ArrayType):
+        return (("array", container.element),)
+    if isinstance(container, CollectionType):
+        return ((container.name.split("[", 1)[0], container.element),)
+    return ()
+
+
 def membership_targets(item: SemanticType, container: SemanticType) -> tuple[tuple[str, SemanticType], ...]:
     """Select the storage types and runtime operations that can compare the needle."""
     if container == STRING:
         return (("string", STRING),) if item == STRING else ()
-    candidates: tuple[tuple[str, SemanticType], ...]
-    if isinstance(container, RangeType):
-        candidates = (("range", container.element),)
-    elif isinstance(container, MapType):
-        candidates = (("map_key", container.key), ("map_value", container.value))
-    elif isinstance(container, ArrayType):
-        candidates = (("array", container.element),)
-    elif isinstance(container, CollectionType):
-        candidates = ((container.name.split("[", 1)[0], container.element),)
-    else:
-        return ()
-    return tuple((kind, element) for kind, element in candidates if _can_compare_element(element, item))
+    return tuple(
+        (kind, element) for kind, element in _membership_candidates(container) if _can_compare_element(element, item)
+    )
+
+
+def protocol_membership_element(
+    item: SemanticType, container: SemanticType, bound: SemanticType | None = None
+) -> SemanticType | None:
+    """Return the protocol element type a needle converts to, as `contains` converts its argument.
+
+    The needle is a record or class, or a type parameter whose ``bound`` is the element protocol.
+    """
+    if membership_targets(item, container):
+        return None
+    candidates = [element for _, element in _membership_candidates(container) if is_protocol_value(element)]
+    if isinstance(item, TypeParameterType):
+        return next((element for element in candidates if element == bound), None)
+    base = item.base if isinstance(item, GenericType) else item
+    return candidates[0] if candidates and isinstance(base, (RecordType, ClassType)) else None
+
+
+def is_protocol_value(semantic_type: SemanticType) -> bool:
+    """Protocol and row values, including generic protocol applications."""
+    return isinstance(semantic_type, ProtocolType) or (
+        isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ProtocolType)
+    )
 
 
 def supports_identity(left: SemanticType, right: SemanticType) -> bool:

@@ -114,6 +114,13 @@ and other existing `for` forms are unrelated to protocol conformance.
   containing only `...` or `pass`. Either form declares a requirement, not
   an executable body.
 - Protocol conformance is implicit; `impl` and `implements` are rejected.
+- A protocol is not a valid `Union` member, whether written
+  (`Union[Display, int32]`) or inferred (`[display_value, 3]`), and also after
+  generic substitution. The error is `E0300`. A union tags each member by its
+  concrete type, and a protocol value hides that type. Boxing a protocol member
+  was considered and rejected for now: it would need union conversion,
+  equality, hashing, printing and type tests for protocol payloads, and
+  `Union[Display, Box]` would make member selection ambiguous for a `Box`.
 
 ## See also
 
