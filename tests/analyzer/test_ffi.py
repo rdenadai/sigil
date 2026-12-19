@@ -224,6 +224,17 @@ def test_exports_must_be_effect_pure() -> None:
     )
 
 
+def test_generators_may_call_only_pure_externs() -> None:
+    # Pulling from an Iterator cannot block (docs/examples/04-expert/28-c-ffi.sl, 21b-generators.sl).
+    source = (
+        "extern 'C' fn abs(x: int32) -> int32\n"
+        "extern 'C' fn usleep(us: int32) -> int32 & {Blocking}\n\n"
+        "fn gen() -> Iterator[int32]:\n    yield abs(-3)\n"
+    )
+    analyze(source)
+    assert_error(source + "    usleep(1)\n    yield 4\n", "E0328", "effects {Blocking}")
+
+
 def test_variadic_extern_cannot_be_a_value() -> None:
     assert_error(LIBC + "fn main() -> int32:\n    let p = printf\n    return 0\n", "E0337", "called directly")
 
