@@ -452,8 +452,12 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 ):
                     self._raise_error(f"Override '{function.name}' has incompatible signature", node)
         if function.name != "new" and node.value.is_override != (inherited_method is not None):
-            expected = "requires" if inherited_method is not None else "is only valid"
-            self._raise_error(f"'override' {expected} an inherited method", node)
+            message = (
+                f"Method '{function.name}' overrides an inherited method and requires 'override'"
+                if inherited_method is not None
+                else f"'override' is only valid on a method that overrides an inherited method; '{function.name}' does not"
+            )
+            self._raise_error(message, node)
         class_symbol.methods[function.name] = symbol
         method_node = ASTNode(
             type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
