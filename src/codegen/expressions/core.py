@@ -352,6 +352,11 @@ class CoreCodegenMixin:
         predicate = comparisons.get(operator)
         if predicate is None:
             raise self._error(f"Unsupported logical operator '{operator}'")
+        # A call that returns None has no value; compare its i8 placeholder.
+        if isinstance(left.type, ir.VoidType):
+            left = ir.Constant(ir.IntType(8), 0)
+        if isinstance(right.type, ir.VoidType):
+            right = ir.Constant(ir.IntType(8), 0)
         left_semantic_type = self._node_semantic_type(node.children[0])
         right_semantic_type = self._node_semantic_type(node.children[1])
         union = comparison_union(left_semantic_type, right_semantic_type) if operator in {"==", "!="} else None

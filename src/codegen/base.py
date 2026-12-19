@@ -464,7 +464,7 @@ class CodegenBase:
             if node.type == ASTType.DESTRUCTURING_DECLARATION:
                 for name in node.metadata["destructuring_names"]:
                     symbol = self._analysis["symbols"][name]
-                    llvm_type = self._llvm_type(symbol.type)
+                    llvm_type = self._result_payload_llvm_type(symbol.type)
                     global_value = ir.GlobalVariable(self.module, llvm_type, name=symbol.codegen_name)
                     global_value.initializer = ir.Constant(llvm_type, None)
                 continue
@@ -477,7 +477,11 @@ class CodegenBase:
                 continue
             semantic_type = self._analysis["node_types"][id(node)]
             length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
-            llvm_type = self._llvm_type(semantic_type, length=length)
+            llvm_type = (
+                self._result_payload_llvm_type(semantic_type)
+                if semantic_type == NONE
+                else self._llvm_type(semantic_type, length=length)
+            )
             global_value = ir.GlobalVariable(self.module, llvm_type, name=codegen_name)
             global_value.initializer = ir.Constant(llvm_type, None)
 
@@ -538,7 +542,12 @@ class CodegenBase:
                 self._class_type_substitutions[name] = dict(zip(symbol.type_parameters, arguments))
 
     def _class_specializations(self, class_name: str) -> list[tuple[SemanticType, ...]]:
-        return self._specializations.class_specializations(class_name)
+        found = self._specializations.class_specializations(class_name)
+        if class_name in self._specializations.generic_body_classes and self._generic_specialization_index is None:
+            # A generic body builds this class: walking the function specializations adds its layouts.
+            self._all_generic_function_specializations()
+            found = self._specializations.class_specializations(class_name)
+        return found
 
     def _generic_function_specializations(self, function_name: str) -> dict[tuple[object, ...], FunctionType]:
         return self._all_generic_function_specializations().get(function_name, {})

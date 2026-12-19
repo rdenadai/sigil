@@ -153,3 +153,55 @@ fn main() -> None:
             owners[node.value] = node.metadata["resolved_method_owner"]
         pending.extend(child for child in node.children if child is not None)
     assert owners == {"side": "Square", "area": "Shape"}
+
+
+def test_diagnostics_name_imported_types_by_their_source_name(tmp_path) -> None:
+    # docs/examples/02-intermediate/12-modules-and-imports.sl: types from a local module.
+    from src.module_compiler import analyze_module_graph
+    from src.module_graph import load_module_graph
+
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "my_shapes.sl").write_text(
+        "module lib.my_shapes\n\nexport protocol Named:\n    fn name(self) -> string:\n        ...\n\n"
+        "export record Tag:\n    label: string\n"
+    )
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        "from lib.my_shapes import Named, Tag\n\nclass Box:\n    pub size: int32 = 1\n\n"
+        "fn main() -> None:\n    let n: Option[Named] = Box()\n    let t: int32 = Tag { label: 'a' }\n"
+    )
+    ast = Parser(Lexer("main.sl", entry.read_text().splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze_module_graph(load_module_graph(entry, ast))
+
+    messages = [(item.message, item.note, item.help) for item in error.value.exceptions]
+    assert ("Protocol 'Named' requires method 'name'", None, None) in messages
+    assert ("Cannot assign Tag to int32", "The declaration requires int32", "Provide a value of type int32") in messages
+    assert "sigil_module" not in str(messages)
+
+
+def test_source_names_keeps_text_that_is_not_a_qualified_name() -> None:
+    from src.analyzer.symbols import source_names
+
+    name = qualified_codegen_name("a.b_c", "Item_1")
+
+    assert source_names(f"list[{name}] and {name}") == "list[Item_1] and Item_1"
+    assert source_names("sigil_module_x and sigil_module_1_a_") == "sigil_module_x and sigil_module_1_a_"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sigil_module_" + "9" * 30 + "_x",
+        "sigil_module_" + "9" * 5000 + "_x",
+        "sigil_module___Name",
+        "sigil_module_1_ab__Name",
+        "sigil_module_1_a___",
+        "sigil_module_1_a___1",
+    ],
+)
+def test_source_names_rewrites_only_complete_qualified_names(text: str) -> None:
+    from src.analyzer.symbols import source_names
+
+    assert source_names(text) == text

@@ -106,3 +106,34 @@ fn main() -> int32:
     )
 
     assert result.returncode == 42, result.stderr
+
+
+@pytest.mark.parametrize(("modifier", "body"), [("abstract ", "pass"), ("", "return 1")])
+def test_native_protocol_value_of_base_type_runs_the_override(tmp_path: Path, modifier: str, body: str) -> None:
+    """Coverage program: docs/examples/02-intermediate/11b-abstract-classes.sl."""
+    result = run_program(
+        tmp_path,
+        f"""protocol Source:
+    fn fetch(self) -> int32:
+        ...
+
+{modifier}class Base:
+    fn fetch(self) -> int32:
+        {body}
+
+class Concrete(Base):
+    override fn fetch(self) -> int32:
+        return 7
+
+fn use(s: Source) -> int32:
+    return s.fetch()
+
+fn main() -> None:
+    let b: Base = Concrete()
+    print(use(b))
+    print(use(Concrete()))
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n7\n"

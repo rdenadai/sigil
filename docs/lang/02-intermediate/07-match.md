@@ -113,6 +113,10 @@ fn present(value: Option[Union[int64, string]]) -> string:
         s: string => `text {s}`
 ```
 
+`Ok(v)` and `Err(e)` select the `Result` member of an `Option[Result[T, E]]`.
+They do not cover the `Result` member on their own, so such a match ends with
+`_`, as a match on a plain `Result` does.
+
 A union field can be matched inside a record pattern,
 `Shape { at: p: Point } => ...`. In `catch`, a type pattern needs parentheses:
 `catch (e: ParseError):`.

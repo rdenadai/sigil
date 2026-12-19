@@ -50,7 +50,8 @@ fn quantity_or_zero(quantity: int32) -> Result[int32, string]:
 `quantity_or_zero(0)` catches the validation error and returns `Ok(0)`.
 The `finally` block runs before either return completes. Put cleanup there and
 return from the `try` or `catch` body; `finally` cannot contain `return` or
-handler-clause `abort`.
+handler-clause `abort`. Outside a handler clause, `catch` needs a function that
+returns `Result`: only a `try` expression can fail, and it needs one too.
 
 Run [`17-result-and-try.sl`](../../examples/03-advanced/17-result-and-try.sl)
 to see both `with_spare` errors and how `quantity_or_zero` handles success

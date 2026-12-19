@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+from llvmlite import binding
+
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -105,3 +107,26 @@ def test_codegen_monomorphizes_generic_function_value_inside_generic_function() 
     assert 'define i32 @"sigil__identity.int32"' in ir_text
     assert 'define i32 @"sigil__apply.int32"' in ir_text
     assert 'i32 (i8*, i32)* @"sigil__identity.int32"' in ir_text
+
+
+def test_generic_body_constructs_one_class_layout_per_specialization() -> None:
+    # docs/examples/03-advanced/20-generics.sl: generic classes built inside generic functions.
+    ir_text = generate(
+        """
+        class Counter[T]:
+            pub count: int32 = 0
+            pub items: list[T] = []
+
+        fn make[T](x: T) -> int32:
+            let c = Counter[T]()
+            c.items.append(x)
+            return c.count + len(c.items)
+
+        fn main() -> None:
+            print(make(3))
+            print(make('a'))
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "Counter.T" not in ir_text

@@ -415,3 +415,34 @@ fn main() -> None:
 """,
         "parse 3\nio p1\n2\n",
     )
+
+
+def test_result_patterns_match_an_optional_result(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record P:
+    x: int32
+
+fn get(flag: int32) -> Option[Result[P, string]]:
+    if flag == 0:
+        return None
+    if flag == 1:
+        return Ok(P { x: 4 })
+    return Err(`bad {flag}`)
+
+fn show(flag: int32) -> string:
+    return match get(flag):
+        None => 'none'
+        Ok(P { x }) => `ok {x}`
+        Err('bad 3') => 'three'
+        Err(e) => e
+        _ => 'other'
+
+fn main() -> None:
+    print(show(0))
+    print(show(1))
+    print(show(2))
+    print(show(3))
+""",
+        "none\nok 4\nbad 2\nthree\n",
+    )

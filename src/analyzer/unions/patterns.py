@@ -11,6 +11,7 @@ from src.analyzer.types import (
     NONE,
     CollectionType,
     GenericType,
+    ResultType,
     SemanticType,
     TupleType,
     UnionType,
@@ -33,8 +34,13 @@ _SELECTING_PATTERNS = {
     ASTType.TUPLE_PATTERN,
     ASTType.LIST_PATTERN,
     ASTType.RANGE_PATTERN,
+    ASTType.RESULT_PATTERN,
 }
-_SHAPE_NAMES: dict[object, str] = {ASTType.TUPLE_PATTERN: "tuple", ASTType.LIST_PATTERN: "list"}
+_SHAPE_NAMES: dict[object, str] = {
+    ASTType.TUPLE_PATTERN: "tuple",
+    ASTType.LIST_PATTERN: "list",
+    ASTType.RESULT_PATTERN: "Result",
+}
 
 
 class UnionPatternAnalyzerMixin(UnionMemberMixin):
@@ -160,6 +166,8 @@ class UnionPatternAnalyzerMixin(UnionMemberMixin):
     def _shape_fits(pattern: ASTNode, member: SemanticType) -> bool:
         if pattern.type == ASTType.LIST_PATTERN:
             return isinstance(member, CollectionType) and member.name.startswith("list[")
+        if pattern.type == ASTType.RESULT_PATTERN:
+            return isinstance(member, ResultType)
         if not isinstance(member, TupleType):
             return False
         rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)

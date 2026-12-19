@@ -241,7 +241,7 @@ class DestructuringCodegenMixin:
                         else self._analysis["node_types"][id(pattern)],
                         self._type_substitutions,
                     )
-                    llvm_type = self._llvm_type(semantic_type)
+                    llvm_type = self._result_payload_llvm_type(semantic_type)
                     slot = self._entry_alloca(llvm_type, name)
                     self._builder.store(ir.Constant(llvm_type, None), slot)
                     slots[name] = slot

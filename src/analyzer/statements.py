@@ -112,9 +112,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and node.value.var_type == TokenAnnotationTypes.NONE
             and node.value.type_name is None
         ):
+            # Only a None literal starts an Option whose payload a later assignment infers.
             declared = (
                 OptionType(UnknownType("none initializer"))
-                if value_type == self._annotation_type(TokenAnnotationTypes.NONE)
+                if value_type == self._annotation_type(TokenAnnotationTypes.NONE) and value.type == ASTType.NONE_LITERAL
                 else value_type
             )
         if isinstance(declared, PrimitiveType) and declared == "Callable":
@@ -838,6 +839,19 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         else:
             error_types = self._try_error_types(node.value)
             error_type = error_types[0] if error_types else UnknownType("unknown Result error")
+            if (
+                not error_types
+                and self._current_function_name != "<handler>"
+                and any(clause.type == ASTType.CATCH_CLAUSE for clause in node.children)
+            ):
+                # Outside a handler clause, no try expression can fail here, so the catch could never run.
+                self._raise_error(
+                    "catch requires the enclosing function to return Result",
+                    node,
+                    TypeMismatchError,
+                    code="E0300",
+                    help="Return a Result from the function, or remove the catch clause",
+                )
         for clause in node.children:
             if clause.type == ASTType.CATCH_CLAUSE:
                 if failures:
