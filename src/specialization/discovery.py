@@ -101,7 +101,7 @@ class SpecializationDiscovery:
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
                 if semantic_type.base.name in {class_name, codegen_name}:
                     arguments = tuple(semantic_type.arguments)
-                    if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    if not any(self._contains_unresolved_type(argument) for argument in arguments):
                         specializations.add(arguments)
         for symbol in self._analysis["symbols"].values():
             owner_name = getattr(symbol, "name", "")
@@ -116,7 +116,7 @@ class SpecializationDiscovery:
                 for concrete_owner_arguments in owner_arguments:
                     bindings = dict(zip(getattr(symbol, "type_parameters", ()), concrete_owner_arguments))
                     arguments = tuple(substitute_type(argument, bindings) for argument in base_type.arguments)
-                    if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    if not any(self._contains_unresolved_type(argument) for argument in arguments):
                         specializations.add(arguments)
         return sorted(specializations, key=type_arguments_key)
 
