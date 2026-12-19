@@ -188,3 +188,20 @@ def test_source_names_keeps_text_that_is_not_a_qualified_name() -> None:
 
     assert source_names(f"list[{name}] and {name}") == "list[Item_1] and Item_1"
     assert source_names("sigil_module_x and sigil_module_1_a_") == "sigil_module_x and sigil_module_1_a_"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sigil_module_" + "9" * 30 + "_x",
+        "sigil_module_" + "9" * 5000 + "_x",
+        "sigil_module___Name",
+        "sigil_module_1_ab__Name",
+        "sigil_module_1_a___",
+        "sigil_module_1_a___1",
+    ],
+)
+def test_source_names_rewrites_only_complete_qualified_names(text: str) -> None:
+    from src.analyzer.symbols import source_names
+
+    assert source_names(text) == text
