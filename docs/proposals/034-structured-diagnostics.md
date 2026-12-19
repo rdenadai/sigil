@@ -165,6 +165,8 @@ Coded errors include:
 - E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
   `min`, `max`, builtin methods) and `super(...)` arguments.
 - E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).
+- E0332-E0338 for `extern 'C'` declarations, variadic C calls, C symbols,
+  and C pointers (SEP 038).
 
 Junction, effect, and other uncategorized errors keep the legacy `semantic`
 and `type-mismatch` codes, as this SEP allows. Deferred by design: effect and
