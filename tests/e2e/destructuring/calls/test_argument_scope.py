@@ -18,7 +18,7 @@ fn main() -> None:
     let box = Box()
     let optional: Option[Box] = box
     let result = {access}(...(any(),))
-    print({("result ?? 0" if "?." in access else "result")})
+    print({('result ?? 0' if '?.' in access else 'result')})
 """,
         "7\n",
     )

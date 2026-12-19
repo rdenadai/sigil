@@ -44,9 +44,7 @@ def test_protocol_method_rejects_missing_or_executable_stub(parse, method: str) 
 
 
 def test_protocol_declaration_preserves_generic_associated_type_and_field(parse) -> None:
-    ast = parse(
-        "protocol Container[T]:\n    type Item\n    length: int32\n    fn get(self, index: int32) -> T:\n        ...\n"
-    )
+    ast = parse("protocol Container[T]:\n    type Item\n    length: int32\n    fn get(self, index: int32) -> T:\n        ...\n")
 
     protocol = ast["body"][0]
     assert protocol.value.name == "Container"

@@ -708,7 +708,9 @@ fn main() -> None:
         ),
     ],
 )
-def test_native_compiler_releases_managed_junction_payloads(tmp_path: Path, source: str, expected_output: str) -> None:
+def test_native_compiler_releases_managed_junction_payloads(
+    tmp_path: Path, source: str, expected_output: str
+) -> None:
     run_with_asan(tmp_path, source, expected_output)
 
 

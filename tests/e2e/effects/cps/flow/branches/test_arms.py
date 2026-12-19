@@ -759,9 +759,7 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize(("answer", "expected"), [("true", "7\n"), ("false", "2\n")])
-def test_suspending_match_initializer_does_not_write_pattern_binding(
-    tmp_path: Path, answer: str, expected: str
-) -> None:
+def test_suspending_match_initializer_does_not_write_pattern_binding(tmp_path: Path, answer: str, expected: str) -> None:
     # docs/examples/04-expert/20-effects.sl: the initializer publishes its own result.
     run_with_asan(
         tmp_path,
@@ -898,13 +896,9 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("call", "extra"), [("apply(operation)", 0), ("apply_plus(operation)", 5), ("apply_bound(operation)", 5)]
-)
+@pytest.mark.parametrize(("call", "extra"), [("apply(operation)", 0), ("apply_plus(operation)", 5), ("apply_bound(operation)", 5)])
 @pytest.mark.parametrize(("answer", "base"), [("choose", 18), ("other", 22)])
-def test_mutable_callable_branch_dispatches_through_wrapper(
-    tmp_path: Path, call: str, extra: int, answer: str, base: int
-) -> None:
+def test_mutable_callable_branch_dispatches_through_wrapper(tmp_path: Path, call: str, extra: int, answer: str, base: int) -> None:
     run_with_asan(
         tmp_path,
         """effect Choice:

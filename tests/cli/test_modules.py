@@ -111,7 +111,9 @@ def test_check_std_math_native_function_is_visible_inside_its_module(
 ) -> None:
     shipped = tmp_path / "shipped"
     shipped.mkdir()
-    (shipped / "math.sl").write_text("module std.math\nexport fn root(x: float64) -> float64:\n    return sqrt(x)\n")
+    (shipped / "math.sl").write_text(
+        "module std.math\nexport fn root(x: float64) -> float64:\n    return sqrt(x)\n"
+    )
     monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
     source = tmp_path / "main.sl"
     source.write_text("from std.math import root\nfn main() -> None:\n    print(root(16))\n")

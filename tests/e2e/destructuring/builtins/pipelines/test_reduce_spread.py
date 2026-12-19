@@ -17,9 +17,7 @@ pytestmark = [
 
 
 def test_reduce_preserves_borrowed_seed_across_later_spread(tmp_path):
-    run_asan(
-        tmp_path,
-        """let seed = `old {1}`
+    run_asan(tmp_path, """let seed = `old {1}`
 fn keep(total: string, value: int32) -> string:
     return total
 fn change() -> tuple[Callable[string, int32, string]]:
@@ -30,15 +28,11 @@ fn main() -> None:
     let expected: Result[string, PipelineError] = Ok(`old {1}`)
     print(result == expected)
     print(seed)
-""",
-        "true\nnew 2\n",
-    )
+""", "true\nnew 2\n")
 
 
 def test_reduce_releases_seed_when_later_spread_propagates_error(tmp_path):
-    run_asan(
-        tmp_path,
-        """let seed = `old {1}`
+    run_asan(tmp_path, """let seed = `old {1}`
 fn fail() -> Result[tuple[Callable[string, int32, string]], string]:
     seed := `new {2}`
     return Err(`failed {3}`)
@@ -50,15 +44,11 @@ fn main() -> None:
     let expected: Result[None, string] = Err(`failed {3}`)
     print(result == expected)
     print(seed)
-""",
-        "true\nnew 2\n",
-    )
+""", "true\nnew 2\n")
 
 
 def test_take_preserves_borrowed_iterator_across_later_spread(tmp_path):
-    run_asan(
-        tmp_path,
-        """let cursor = iter([1, 2])
+    run_asan(tmp_path, """let cursor = iter([1, 2])
 fn change() -> tuple[int32]:
     cursor := iter([3, 4])
     return (1,)
@@ -66,15 +56,11 @@ fn main() -> None:
     let result = to_list(take(cursor, ...change()))
     let expected: Result[list[int32], PipelineError] = Ok([1])
     print(result == expected)
-""",
-        "true\n",
-    )
+""", "true\n")
 
 
 def test_take_releases_borrowed_iterator_when_spread_propagates_error(tmp_path):
-    run_asan(
-        tmp_path,
-        """let cursor = iter([1, 2])
+    run_asan(tmp_path, """let cursor = iter([1, 2])
 fn fail() -> Result[tuple[int32], string]:
     cursor := iter([3, 4])
     return Err(`failed {1}`)
@@ -85,6 +71,4 @@ fn main() -> None:
     let result = run()
     let expected: Result[None, string] = Err(`failed {1}`)
     print(result == expected)
-""",
-        "true\n",
-    )
+""", "true\n")

@@ -368,9 +368,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("kind", "values", "head"), [("int32", "(3, 4)", "3"), ("string", "(`a {1}`, `b {2}`)", "a 1")]
-)
+@pytest.mark.parametrize(("kind", "values", "head"), [("int32", "(3, 4)", "3"), ("string", "(`a {1}`, `b {2}`)", "a 1")])
 @pytest.mark.parametrize(
     ("handler", "repeats"),
     [
@@ -574,18 +572,14 @@ def test_const_initializer_once_and_reexport(tmp_path):
 export const (text, ...rest) = values()
 """)
     (tmp_path / "facade.sl").write_text("from state import text, rest\nexport text, rest\n")
-    run_asan(
-        tmp_path,
-        """from facade import text, rest
+    run_asan(tmp_path, """from facade import text, rest
 fn main() -> None:
     const (left, right, ...empty) = rest
     const () = empty
     print(text)
     print(left)
     print(right)
-""",
-        "once\nhello 42\n2\n3\n",
-    )
+""", "once\nhello 42\n2\n3\n")
 
 
 @pytest.mark.parametrize("abort", [False, True])
@@ -683,7 +677,9 @@ def test_class_destructured_field_survives_effect(tmp_path, abort):
     handler = (
         "abort 0"
         if abort
-        else "let first = resume 1\n            let second = resume 2\n            return first + second"
+        else "let first = resume 1\n"
+        "            let second = resume 2\n"
+        "            return first + second"
     )
     run_asan(
         tmp_path,

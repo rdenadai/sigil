@@ -33,7 +33,9 @@ def test_handler_loop_continue_uses_continue_callback_not_fallthrough() -> None:
         "on_continue": lambda *_: "continue",
     }
     assert flow._emit_cps_clause_stage([], runner, None, {}, **options) == "fallthrough"
-    assert flow._emit_cps_clause_stage([ASTNode(ASTType.CONTINUE_STATEMENT)], runner, None, {}, **options) == "continue"
+    assert (
+        flow._emit_cps_clause_stage([ASTNode(ASTType.CONTINUE_STATEMENT)], runner, None, {}, **options) == "continue"
+    )
 
 
 def test_handler_loop_consecutive_suspensions_do_not_expand_exponentially() -> None:

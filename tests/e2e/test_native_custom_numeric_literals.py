@@ -136,13 +136,17 @@ def test_native_import_uses_private_conversion_symbols_from_source_module(tmp_pa
 
 def test_native_import_resolves_conversion_globals_in_source_module_scope(tmp_path: Path) -> None:
     (tmp_path / "units.sl").write_text(
-        "let offset: int32 = 2\nexport literal m: int32 = $value + offset\n",
+        "let offset: int32 = 2\n"
+        "export literal m: int32 = $value + offset\n",
         encoding="utf-8",
     )
 
     result = run_program(
         tmp_path,
-        "from units import m as u\nfn main() -> None:\n    let offset: int32 = 100\n    print(3u)\n",
+        "from units import m as u\n"
+        "fn main() -> None:\n"
+        "    let offset: int32 = 100\n"
+        "    print(3u)\n",
         capture_native_output=True,
     )
 
@@ -152,13 +156,17 @@ def test_native_import_resolves_conversion_globals_in_source_module_scope(tmp_pa
 
 def test_native_imported_global_beats_local_option_with_same_name(tmp_path: Path) -> None:
     (tmp_path / "units.sl").write_text(
-        "let offset: int32 = 2\nexport literal m: int32 = $value + offset\n",
+        "let offset: int32 = 2\n"
+        "export literal m: int32 = $value + offset\n",
         encoding="utf-8",
     )
 
     result = run_program(
         tmp_path,
-        "from units import m as u\nfn main() -> None:\n    let offset: Option[int32] = None\n    print(3u)\n",
+        "from units import m as u\n"
+        "fn main() -> None:\n"
+        "    let offset: Option[int32] = None\n"
+        "    print(3u)\n",
         capture_native_output=True,
     )
 
@@ -168,7 +176,8 @@ def test_native_imported_global_beats_local_option_with_same_name(tmp_path: Path
 
 def test_native_default_literal_expansion_uses_source_global_not_prior_argument(tmp_path: Path) -> None:
     (tmp_path / "units.sl").write_text(
-        "let offset: int32 = 2\nexport literal m: int32 = $value + offset\n",
+        "let offset: int32 = 2\n"
+        "export literal m: int32 = $value + offset\n",
         encoding="utf-8",
     )
 
@@ -188,13 +197,17 @@ def test_native_default_literal_expansion_uses_source_global_not_prior_argument(
 
 def test_native_import_emits_generic_conversion_specialization(tmp_path: Path) -> None:
     (tmp_path / "units.sl").write_text(
-        "fn identity[T](value: T) -> T:\n    return value\n\nexport literal m: int32 = identity[int32]($value)\n",
+        "fn identity[T](value: T) -> T:\n"
+        "    return value\n\n"
+        "export literal m: int32 = identity[int32]($value)\n",
         encoding="utf-8",
     )
 
     result = run_program(
         tmp_path,
-        "from units import m\nfn main() -> None:\n    print(3m)\n",
+        "from units import m\n"
+        "fn main() -> None:\n"
+        "    print(3m)\n",
         capture_native_output=True,
     )
 

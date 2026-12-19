@@ -56,15 +56,11 @@ def test_imported_record_pattern_bindings(tmp_path):
     y: int32
 export let Point { x: first, y: second } = Point { x: 3, y: 7 }
 """)
-    result = run_program(
-        tmp_path,
-        """from state import first, second
+    result = run_program(tmp_path, """from state import first, second
 fn main() -> None:
     print(first)
     print(second)
-""",
-        capture_native_output=True,
-    )
+""", capture_native_output=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "3\n7\n"
 

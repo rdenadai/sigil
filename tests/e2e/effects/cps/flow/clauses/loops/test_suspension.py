@@ -21,9 +21,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
         ("0..2", "return resume 2", "                continue\n", "1\n1\n1\n1\n1\n7\n"),
     ],
 )
-def test_sequential_handler_suspending_loops(
-    tmp_path: Path, span: str, action: str, control: str, expected: str
-) -> None:
+def test_sequential_handler_suspending_loops(tmp_path: Path, span: str, action: str, control: str, expected: str) -> None:
     # docs/examples/04-expert/20-effects.sl: sequential loops share their continuation.
     run_with_asan(
         tmp_path,
@@ -50,9 +48,7 @@ fn main() -> None:
             print(1)
             ACTION
     print(result)
-""".replace("ACTION", action)
-        .replace("SPAN", span)
-        .replace("CONTROL", control),
+""".replace("ACTION", action).replace("SPAN", span).replace("CONTROL", control),
         expected,
     )
 

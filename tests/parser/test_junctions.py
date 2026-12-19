@@ -86,7 +86,9 @@ def test_parser_calls_indexed_junction_view(parse: Callable[[str], dict[str, Any
 
 
 @pytest.mark.parametrize("index", ["i", "choose(0, 1)"])
-def test_parser_calls_indexed_junction_view_with_expression(parse: Callable[[str], dict[str, Any]], index: str) -> None:
+def test_parser_calls_indexed_junction_view_with_expression(
+    parse: Callable[[str], dict[str, Any]], index: str
+) -> None:
     ast = parse(f"fn main() -> None:\n    let view = actions[{index}](5)\n")
     call = next(node for node in find_all(ast, ASTType.CALL_EXPRESSION) if node.value == "__junction_index_call")
 
