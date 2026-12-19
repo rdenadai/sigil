@@ -56,6 +56,7 @@ class LintDiagnostic(Exception):
         self.filename = filename
         self.severity = severity
         self.note = note
+        self.fix: object = None  # For an unused `from` import name: its import statement and its name node.
 
     def __str__(self) -> str:
         return self.message

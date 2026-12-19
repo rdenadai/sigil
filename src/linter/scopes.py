@@ -52,6 +52,7 @@ class Binding:
     name: str
     node: ASTNode | None
     rule: Rule | None  # The rule that reports it unused; None for parameters and other names never reported.
+    owner: ASTNode | None = None  # The import statement of a `from` import name.
     used: bool = False
 
 
@@ -89,10 +90,10 @@ class NameRules:
                 if binding.rule is not None and not binding.used and not binding.name.startswith("_"):
                     self.report_unused(binding)
 
-    def bind(self, name: str, node: ASTNode | None, rule: Rule | None) -> None:
+    def bind(self, name: str, node: ASTNode | None, rule: Rule | None, owner: ASTNode | None = None) -> None:
         if rule is UNUSED_VARIABLE and not name.startswith("_"):
             self.check_shadowing(name, node)
-        self.scopes[-1].setdefault(name, []).append(Binding(name, node, rule))
+        self.scopes[-1].setdefault(name, []).append(Binding(name, node, rule, owner))
 
     def check_shadowing(self, name: str, node: ASTNode | None) -> None:
         # Module names are not checked: a local may reuse the name of a global, a function, or an import.
@@ -293,7 +294,7 @@ class NameRules:
         if node.children:
             for imported in node.children:
                 if isinstance(imported, ASTNode) and isinstance(imported.value, tuple):
-                    self.bind(imported.value[1], imported, UNUSED_IMPORT)
+                    self.bind(imported.value[1], imported, UNUSED_IMPORT, node)
             return
         alias = node.metadata.get("alias")
         self.bind(alias or str(node.value).split(".")[0], node, UNUSED_IMPORT)
@@ -305,7 +306,8 @@ class NameRules:
         if binding.rule is UNUSED_IMPORT and node is not None and node.type == ASTType.IMPORT_STATEMENT:
             self.report(UNUSED_IMPORT, f"unused import `{node.value}`", node, str(node.value))
         elif binding.rule is UNUSED_IMPORT and node is not None:
-            self.report(UNUSED_IMPORT, f"unused import `{binding.name}`", node, node.value[0])
+            finding = self.report(UNUSED_IMPORT, f"unused import `{binding.name}`", node, node.value[0])
+            finding.fix = (binding.owner, node)
         else:
             self.report(UNUSED_VARIABLE, f"unused variable `{binding.name}`", node, binding.name)
 

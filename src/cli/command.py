@@ -55,6 +55,7 @@ def _parser() -> ArgumentParser:
 
     lint = commands.add_parser("lint", help="Report lint findings in files and directories")
     lint.add_argument("--format", choices=["text", "json"], default="text", help="Diagnostic output format")
+    lint.add_argument("--fix", action="store_true", help="Remove unused names from `from` imports")
     lint.add_argument("paths", nargs="*", type=Path, help="Files or directories (default: the current directory)")
     return parser
 
@@ -67,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "lint":
         from src.linter import run_lint
 
-        return run_lint(args.paths, output_format=args.format)
+        return run_lint(args.paths, output_format=args.format, fix=args.fix)
 
     from src import main as compiler
 

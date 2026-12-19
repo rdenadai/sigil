@@ -1,4 +1,4 @@
-"""`sigil lint`: run the lint rules over files and folders and report the findings."""
+"""`sigil lint`: run the lint rules over files and folders, report the findings, and apply the safe fixes."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import PROJECT_FILE, find_project, source_files
 from src.lexer import Lexer
 from src.linter.config import LintConfig, parse_config, suppressions
+from src.linter.fix import fix_imports, write_atomically
 from src.linter.rules import LintDiagnostic
 from src.linter.scopes import name_findings
 from src.linter.structure import structure_findings
@@ -22,9 +23,9 @@ from src.parser.schema import ParserError
 _COMPILE_ERRORS = (SemanticError, TypeMismatchError, ParserError, SyntaxError)
 
 
-def run_lint(paths: list[Path], *, output_format: str = "text") -> int:
+def run_lint(paths: list[Path], *, output_format: str = "text", fix: bool = False) -> int:
     """Lint every target; return 1 when a file does not compile, a config is invalid, or a denied rule fires."""
-    linter = _Linter()
+    linter = _Linter(fix=fix)
     targets = paths or [Path(".")]
     for path in _targets(targets):
         linter.lint(path)
@@ -84,7 +85,8 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
 
 
 class _Linter:
-    def __init__(self) -> None:
+    def __init__(self, *, fix: bool) -> None:
+        self.fix = fix
         self.status = 0
         self.reported: list[BaseException] = []
         self.rendered: list[str] = []
@@ -132,6 +134,16 @@ class _Linter:
         if config is None:
             return
         problems = lint_source(source, display, source_path, config)
+        if self.fix:
+            fixed_source, fixed = fix_imports(source, [p for p in problems if isinstance(p, LintDiagnostic)])
+            if fixed:
+                try:
+                    write_atomically(path, fixed_source)
+                except OSError as error:
+                    self.error(f"cannot write '{display}': {error}")
+                else:
+                    source = fixed_source
+                    problems = [problem for problem in problems if all(problem is not done for done in fixed)]
         if any(not isinstance(problem, LintDiagnostic) for problem in problems):
             self.rendered.append(f"{display}: not linted; it does not compile\n")
         if problems:
