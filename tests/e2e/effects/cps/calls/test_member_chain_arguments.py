@@ -251,3 +251,35 @@ fn main() -> None:
 """,
         "get\nme\nget\nme\nget\nget\n{k: [N]}\n[[N]]\n[<N>, N]\n",
     )
+
+
+def test_chain_through_a_call_runs_every_argument_before_the_call(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Name:
+    fn get() -> string:
+        ...
+
+fn side(t: string) -> string:
+    print(`side {t}`)
+    return t
+
+class Box:
+    pub tags: map[string, string] = {}
+    fn me(self) -> Box:
+        print('me')
+        return self
+
+fn work(b: Box) -> None & {Name}:
+    b.me().tags.set(perform Name.get(), side('v'))
+    print(b.tags)
+
+fn main() -> None:
+    let b = Box()
+    handle work(b):
+        effect Name.get():
+            print('get')
+            return resume 'N'
+""",
+        "get\nside v\nme\n{N: v}\n",
+    )

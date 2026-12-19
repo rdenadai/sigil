@@ -56,9 +56,11 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         ]
         if not impure:
             return self._cps_stage_field_receiver(chain, call, position)
+        # A staged receiver call runs after every argument, so the arguments after the last impure one are bound too.
+        last = len(call.children) - 1 if isinstance(receiver, ASTNode) else impure[-1]
         stages, arguments = [], []
         for index, argument in enumerate(call.children):
-            if index > impure[-1] or argument.type in {ASTType.INTEGER_LITERAL, ASTType.BOOLEAN_LITERAL}:
+            if index > last or argument.type in {ASTType.INTEGER_LITERAL, ASTType.BOOLEAN_LITERAL}:
                 arguments.append(argument)
                 continue
             kind = self._node_semantic_type(argument)
