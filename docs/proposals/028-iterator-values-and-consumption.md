@@ -202,9 +202,9 @@ Implemented: supported tuple-, list-, set-, array-, range-, string-, and
 map-backed iterators; shared single-pass cursors; `iter`, `next`, and iterator
 `for`; mutation invalidation; error propagation through loops, handlers, and
 native `main`. This SEP does not define `yield`, async behavior, or
-user-defined iterators. SEP-041 proposes `yield` and `yield from` for future
-generators returning the same public `Iterator[T]`, without changing the
-existing single-pass cursor contract.
+user-defined iterators. SEP-041 adds `yield` and `yield from`: generators
+return the same public `Iterator[T]`, without changing the existing
+single-pass cursor contract.
 
 ## See also
 

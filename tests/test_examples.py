@@ -22,7 +22,6 @@ MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 
 # Map example paths to the reserved tokens currently rejected by the parser.
 RESERVED_FEATURES: dict[str, set[str]] = {
-    "04-expert/21b-generators.sl": {"YIELD"},
     "04-expert/22-regions-and-defer.sl": {"REGION", "DEFER", "ERRDEFER"},
     "04-expert/23-linear-types.sl": {"LINEAR"},
     "04-expert/24-hot-reload.sl": {"LIVE", "RELOADABLE"},
