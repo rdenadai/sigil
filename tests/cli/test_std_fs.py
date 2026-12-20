@@ -1,6 +1,6 @@
-"""Imports, types, effects, and linking of `std.fs`.
+"""Imports, types, effects, and linking of `std.fs` and of the files and buffers of `std.io`.
 
-Coverage program: docs/examples/02-intermediate/22-files.sl.
+Coverage programs: docs/examples/02-intermediate/22-files.sl and 22b-open-files.sl.
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Pa
     [
         ("from std.fs import FileInfo\n\n" + SYNC, (True, False)),
         ("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('a'))\n", (True, False)),
-        ("import std.io as io\n\nfn main() -> None:\n    print(io.decode_utf8([byte(65)]))\n", (False, False)),
+        ("import std.io as io\n\nfn main() -> None:\n    print(io.decode_utf8([byte(65)]))\n", (True, False)),
         (
             "import std.fs as fs\nimport std.io as io\n\nfn main() -> None:\n"
             "    let pause = io.sleep\n    print(fs.exists('a'))\n",
@@ -125,3 +125,34 @@ def test_a_synchronous_main_returns_the_error_of_std_io(tmp_path: Path, error: s
         assert "main must return None, int32, Result[None, PipelineError], or Result[None, IoError]" in errors(
             tmp_path, source
         )
+
+
+@pytest.mark.parametrize("name", ["FileHandle", "file_read", "buffer_new", "standard_file"])
+def test_the_resource_behind_a_file_stays_private(tmp_path: Path, name: str) -> None:
+    assert f"Unknown symbol '{name}' in module 'std.io'" in errors(tmp_path, f"from std.io import {name}\n\n{SYNC}")
+    field = (
+        "import std.fs as fs\n\nfn main() -> None:\n    match fs.open('a'):\n        Ok(file) => print(file.source)\n"
+    )
+    assert "private" in errors(tmp_path, field + "        _ => print('')\n")
+
+
+def test_std_fs_exports_the_file_type_of_std_io(tmp_path: Path) -> None:
+    analyze(
+        tmp_path,
+        "import std.fs as fs\nimport std.io as io\nfrom std.fs import File as Opened\n"
+        "from std.io import File, IoError\n\n"
+        "fn same(file: Opened) -> File:\n    return file\n\n"
+        "fn main() -> None:\n    let found: Result[Opened, IoError] = fs.open('a')\n    same(io.stdout())\n",
+    )
+
+
+BUFFERED = "    let out = io.buffer('a')\n    out.write('b')\n    print(out.size())\n"
+
+
+def test_async_code_can_use_buffers_but_not_files(tmp_path: Path) -> None:
+    imports = "import std.io as io\nfrom std.io import File, IoError, Writer\n\n"
+    analyze(tmp_path, imports + "async fn main() -> None:\n" + BUFFERED)
+    helper = "fn emit(out: Writer) -> Result[None, IoError]:\n    return out.write('x')\n\n"
+    for body in ("    io.stdout().write('x')\n", "    emit(io.buffer())\n"):
+        found = errors(tmp_path, imports + helper + "async fn main() -> None:\n" + body)
+        assert "Blocking call in async fn" in found

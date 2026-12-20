@@ -129,7 +129,10 @@ class RecordSymbol(Symbol):
 
 @dataclass(slots=True)
 class HandleSymbol(Symbol):
-    """An opaque type that a standard module exports. Only natives create its values."""
+    """An opaque type of a standard module. Only natives create its values."""
+
+    # Only the Sigil file of the module can name it.
+    is_private_native: bool = field(default=False, kw_only=True)
 
 
 @dataclass(slots=True)

@@ -1,10 +1,11 @@
 #define _DEFAULT_SOURCE
 #include "../lists_internal.h"
-#include "results.h"
+#include "files.h"
 
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -38,61 +39,9 @@ typedef struct {
     std_error error;
 } info_result;
 
-/* Errors */
-
-static const char *error_code(int error) {
-    switch (error) {
-        case EINVAL:
-        case ENAMETOOLONG:
-            return "invalid_argument";
-        case ENOENT:
-            return "not_found";
-        case EACCES:
-        case EPERM:
-        case EROFS:
-            return "permission_denied";
-        case EEXIST:
-            return "already_exists";
-        case EISDIR:
-            return "is_directory";
-        case ENOTDIR:
-            return "not_directory";
-        case ENOTEMPTY:
-            return "not_empty";
-        case ENOSPC:
-        case EDQUOT:
-            return "no_space";
-        default:
-            return "io_failure";
-    }
-}
-
-/* The message is `operation 'path': reason`. */
-static std_error path_error(const char *code, const char *operation, const sigil_string *path, const char *reason) {
-    size_t length = (size_t)sigil_string_byte_length(path);
-    size_t size = strlen(operation) + length + strlen(reason) + sizeof(" '': ");
-    char *message = allocate(size);
-    char *end = stpcpy(stpcpy(message, operation), " '");
-    memcpy(end, sigil_string_bytes(path), length);
-    end = stpcpy(stpcpy(end + length, "': "), reason);
-    std_error error = {text(code), sigil_string_from_input((const uint8_t *)message, (uint64_t)(end - message))};
-    free(message);
-    return error;
-}
-
-static std_error system_error(int error, const char *operation, const sigil_string *path) {
-    return path_error(error_code(error), operation, path, strerror(error));
-}
-
-static std_error text_error(const char *operation, const sigil_string *path, uint64_t offset) {
-    char reason[64];
-    snprintf(reason, sizeof(reason), "not valid UTF-8 at byte %llu", (unsigned long long)offset);
-    return path_error("invalid_data", operation, path, reason);
-}
-
 static void finish(none_result *result, int error, const char *operation, const sigil_string *path) {
     *result = (none_result){.ok = error == 0};
-    if (error != 0) result->error = system_error(error, operation, path);
+    if (error != 0) result->error = sigil_file_system_error(error, operation, path);
 }
 
 /* A copy of the path for the system, or NULL when no file can have that name. The caller frees it. */
@@ -170,13 +119,13 @@ void sigil_fs_read_text(const sigil_string *path, text_result *result) {
     contents file;
     int error = read_contents(path, &file);
     if (error != 0) {
-        result->error = system_error(error, "read_text", path);
+        result->error = sigil_file_system_error(error, "read_text", path);
         return;
     }
     uint64_t bad_offset;
     result->text = sigil_string_from_utf8(file.bytes, file.length, &bad_offset);
     result->ok = result->text != NULL;
-    if (!result->ok) result->error = text_error("read_text", path, bad_offset);
+    if (!result->ok) result->error = sigil_file_text_error("read_text", path, bad_offset);
     free(file.bytes);
 }
 
@@ -185,7 +134,7 @@ void sigil_fs_read_bytes(const sigil_string *path, const sigil_type_ops *byte_op
     contents file;
     int error = read_contents(path, &file);
     if (error != 0) {
-        result->error = system_error(error, "read_bytes", path);
+        result->error = sigil_file_system_error(error, "read_bytes", path);
         return;
     }
     result->ok = 1;
@@ -226,7 +175,7 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
     contents file;
     int error = read_contents(path, &file);
     if (error != 0) {
-        result->error = system_error(error, "read_lines", path);
+        result->error = sigil_file_system_error(error, "read_lines", path);
         return;
     }
     names lines = {0};
@@ -237,12 +186,12 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
         const uint8_t *feed = memchr(line, '\n', file.length - start);
         size_t length = feed != NULL ? (size_t)(feed - line) : file.length - start;
         size_t next = start + length + 1;
-        if (length > 0 && line[length - 1] == '\r') --length;
+        if (feed != NULL && length > 0 && line[length - 1] == '\r') --length;
         uint64_t bad_offset;
         sigil_string *decoded = sigil_string_from_utf8(line, length, &bad_offset);
         if (decoded == NULL) {
             result->ok = 0;
-            result->error = text_error("read_lines", path, start + bad_offset);
+            result->error = sigil_file_text_error("read_lines", path, start + bad_offset);
             break;
         }
         add_name(&lines, decoded);
@@ -254,6 +203,14 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
 
 /* Writing */
 
+/* Let a write to a pipe that nobody reads any more return an error instead of ending the program. */
+static void expect_broken_pipe(int descriptor) {
+    struct stat details;
+    struct sigaction action;
+    if (fstat(descriptor, &details) != 0 || !S_ISFIFO(details.st_mode)) return;
+    if (sigaction(SIGPIPE, NULL, &action) == 0 && action.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
+}
+
 static int write_contents(const sigil_string *path, int flags, const uint8_t *bytes, size_t length) {
     char *name = system_path(path);
     if (name == NULL) return EINVAL;
@@ -261,6 +218,7 @@ static int write_contents(const sigil_string *path, int flags, const uint8_t *by
     int error = descriptor < 0 ? errno : 0;
     free(name);
     if (error != 0) return error;
+    expect_broken_pipe(descriptor);
     while (length > 0) {
         ssize_t count = write(descriptor, bytes, length < 1 << 30 ? length : 1 << 30);
         if (count >= 0) {
@@ -290,6 +248,55 @@ void sigil_fs_append_text(const sigil_string *path, const sigil_string *value, n
     finish(result, error, "append_text", path);
 }
 
+/* Open files */
+
+/* Result[FileHandle, IoError] */
+typedef struct {
+    uint8_t ok;
+    sigil_file *file;
+    std_error error;
+} file_result;
+
+typedef struct {
+    const char *operation;
+    int flags;
+    const char *mode; /* for fdopen */
+    uint8_t access;
+} opening;
+
+/* fs.sl picks one by its index. */
+static const opening openings[] = {
+    {"open", O_RDONLY, "r", FILE_READS},
+    {"create", O_WRONLY | O_CREAT | O_TRUNC, "w", FILE_WRITES},
+    {"create_new", O_WRONLY | O_CREAT | O_EXCL, "w", FILE_WRITES},
+    {"append", O_WRONLY | O_CREAT | O_APPEND, "a", FILE_WRITES},
+    {"edit", O_RDWR, "r+", FILE_READS | FILE_WRITES},
+};
+
+void sigil_fs_open_file(const sigil_string *path, int32_t how, file_result *result) {
+    *result = (file_result){0};
+    const opening *chosen = &openings[how];
+    char *name = system_path(path);
+    int descriptor = name != NULL ? open_retrying(name, chosen->flags) : -1;
+    int error = name == NULL ? EINVAL : descriptor < 0 ? errno : 0;
+    free(name);
+    struct stat details;
+    FILE *stream = NULL;
+    /* A directory opens for reading, but nothing can be read from it. */
+    if (error == 0 && fstat(descriptor, &details) == 0 && S_ISDIR(details.st_mode)) error = EISDIR;
+    if (error == 0 && (stream = fdopen(descriptor, chosen->mode)) == NULL) error = errno;
+    if (error != 0) {
+        if (descriptor >= 0) close(descriptor);
+        result->error = sigil_file_system_error(error, chosen->operation, path);
+        return;
+    }
+    if (chosen->access & FILE_WRITES) expect_broken_pipe(descriptor);
+    /* Report the position where an append will write. A pipe has none. */
+    if (chosen->flags & O_APPEND) fseeko(stream, 0, SEEK_END);
+    result->ok = 1;
+    result->file = sigil_file_new(stream, path, chosen->access);
+}
+
 /* File information */
 
 static void read_info(const sigil_string *path, int (*examine)(const char *, struct stat *), info_result *result) {
@@ -299,7 +306,7 @@ static void read_info(const sigil_string *path, int (*examine)(const char *, str
     int error = name == NULL ? EINVAL : examine(name, &details) != 0 ? errno : 0;
     free(name);
     if (error != 0) {
-        result->error = system_error(error, "info", path);
+        result->error = sigil_file_system_error(error, "info", path);
         return;
     }
 #ifdef __APPLE__
@@ -365,9 +372,9 @@ void sigil_fs_list_dir(const sigil_string *path, const sigil_type_ops *string_op
     }
     if (directory != NULL) closedir(directory);
     if (error != 0) {
-        result->error = system_error(error, "list_dir", path);
+        result->error = sigil_file_system_error(error, "list_dir", path);
     } else if (!valid) {
-        result->error = path_error("invalid_data", "list_dir", path, "a name in the directory is not valid UTF-8");
+        result->error = sigil_file_path_error("invalid_data", "list_dir", path, "a name in the directory is not valid UTF-8");
     } else {
         result->ok = 1;
         if (found.count > 1) qsort(found.items, found.count, sizeof(*found.items), compare_names);
@@ -513,12 +520,12 @@ void sigil_fs_rename(const sigil_string *source, const sigil_string *target, non
     int error = from == NULL || to == NULL ? EINVAL : rename(from, to) != 0 ? errno : 0;
     *result = (none_result){.ok = error == 0};
     if (from == NULL) {
-        result->error = system_error(error, "rename", source);
+        result->error = sigil_file_system_error(error, "rename", source);
     } else if (error != 0) {
         size_t size = strlen(from) + sizeof("rename '' to");
         char *operation = allocate(size);
         snprintf(operation, size, "rename '%s' to", from);
-        result->error = system_error(error == EEXIST ? ENOTEMPTY : error, operation, target);
+        result->error = sigil_file_system_error(error == EEXIST ? ENOTEMPTY : error, operation, target);
         free(operation);
     }
     free(from);

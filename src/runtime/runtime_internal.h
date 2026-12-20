@@ -311,6 +311,16 @@ void sigil_iterator_release(void *value);
 /* An iterator over a source that produces its own values, such as a generator.
  * pull returns 0 at the end, 1 with a value in output, or 2 with a pipeline error
  * code in *error_code; the iterator keeps the error. release frees the source. */
+enum { SIGIL_PULL_DONE, SIGIL_PULL_VALUE, SIGIL_PULL_ERROR };
+/* The order of the errors in iterator.c. */
+enum {
+    SIGIL_ERROR_SOURCE_MUTATED,
+    SIGIL_ERROR_NEGATIVE_TAKE,
+    SIGIL_ERROR_NEGATIVE_SKIP,
+    SIGIL_ERROR_CLOSED,
+    SIGIL_ERROR_INVALID_DATA,
+    SIGIL_ERROR_IO_FAILURE
+};
 typedef uint8_t (*sigil_iterator_pull)(void *source, void *output, uint8_t *error_code);
 void *sigil_pull_iterator_new(void *source, const sigil_type_ops *ops, sigil_iterator_pull pull,
                               void (*release)(void *source));

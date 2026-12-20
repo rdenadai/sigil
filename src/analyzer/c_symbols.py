@@ -20,19 +20,20 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
     {
-        "abort", "aligned_alloc", "atexit", "calloc", "close", "closedir", "dup2", "fdopendir", "fflush",
-        "fgetc", "fprintf", "fputc", "fputs", "free", "fstat", "fwrite", "htons", "lstat", "malloc", "memchr",
-        "memcmp", "memcpy", "memmove", "memset", "mkdir", "mmap", "mprotect", "munmap", "open", "openat",
-        "opendir", "poll", "printf", "putchar", "puts", "qsort", "raise", "read", "readdir", "realloc",
-        "rename", "rewinddir", "rmdir", "sigaction", "sigaltstack", "sigemptyset", "signal", "snprintf", "stat",
-        "stderr", "stdin", "stdout", "stpcpy", "strcasecmp", "strcmp", "strcspn", "strerror", "strlen",
-        "strncmp", "strrchr", "strspn", "strtod", "strtoll", "unlink", "unlinkat", "uv_async_init",
-        "uv_async_send", "uv_buf_init", "uv_cancel", "uv_close", "uv_cond_init", "uv_cond_signal",
-        "uv_cond_wait", "uv_freeaddrinfo", "uv_getaddrinfo", "uv_handle_get_type", "uv_ip4_name", "uv_ip6_name",
-        "uv_is_closing", "uv_loop_close", "uv_loop_init", "uv_mutex_init", "uv_mutex_lock", "uv_mutex_unlock",
-        "uv_read_start", "uv_read_stop", "uv_run", "uv_strerror", "uv_tcp_connect", "uv_tcp_init",
-        "uv_thread_create", "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time", "uv_walk",
-        "uv_write", "write",
+        "abort", "aligned_alloc", "atexit", "calloc", "clearerr", "close", "closedir", "dup2", "fclose",
+        "fcntl", "fdopen", "fdopendir", "feof", "ferror", "fflush", "fgetc", "fileno", "fprintf", "fputc",
+        "fputs", "fread", "free", "fseeko", "fstat", "fsync", "ftello", "ftruncate", "fwrite", "getdelim",
+        "htons", "lstat", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mkdir", "mmap",
+        "mprotect", "munmap", "open", "openat", "opendir", "poll", "printf", "putchar", "puts", "qsort",
+        "raise", "read", "readdir", "realloc", "rename", "rewinddir", "rmdir", "sigaction", "sigaltstack",
+        "sigemptyset", "signal", "snprintf", "stat", "stderr", "stdin", "stdout", "stpcpy", "strcasecmp",
+        "strcmp", "strcspn", "strerror", "strlen", "strncmp", "strrchr", "strspn", "strtod", "strtoll",
+        "unlink", "unlinkat", "uv_async_init", "uv_async_send", "uv_buf_init", "uv_cancel", "uv_close",
+        "uv_cond_init", "uv_cond_signal", "uv_cond_wait", "uv_freeaddrinfo", "uv_getaddrinfo",
+        "uv_handle_get_type", "uv_ip4_name", "uv_ip6_name", "uv_is_closing", "uv_loop_close", "uv_loop_init",
+        "uv_mutex_init", "uv_mutex_lock", "uv_mutex_unlock", "uv_read_start", "uv_read_stop", "uv_run",
+        "uv_strerror", "uv_tcp_connect", "uv_tcp_init", "uv_thread_create", "uv_timer_init", "uv_timer_start",
+        "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write", "write",
     }
 )  # fmt: skip
 # What libuv calls for its loop, sockets and DNS lookups. An export in the program replaces it there too.

@@ -6,68 +6,15 @@ Coverage program: docs/examples/02-intermediate/22-files.sl.
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, binaries, run_asan_binary
+from tests.e2e.files.programs import run
+from tests.e2e.native_harness import E2E_SKIP
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
-
-HEADER = """import std.fs as fs
-from std.io import IoError
-
-fn show(result: Result[None, IoError]) -> None:
-    match result:
-        Err(error) => print(`{error.code}: {error.message}`)
-        _ => print('ok')
-
-fn read(path: string) -> None:
-    match fs.read_text(path):
-        Ok(text) => print(`[{text}]`)
-        Err(error) => print(`{error.code}: {error.message}`)
-        _ => print('never')
-
-"""
-
-
-def nothing(box: Path) -> None:
-    pass
-
-
-def run(
-    tmp_path: Path,
-    body: str,
-    *,
-    setup: Callable[[Path], None] = nothing,
-    check: Callable[[Path], None] = nothing,
-    returns: str = "Result[None, IoError]",
-    status: int = 0,
-    functions: str = "",
-) -> tuple[str, str]:
-    """Run `body` in both builds, each with its own new folder, which the program calls `box`."""
-    box = tmp_path / "box"
-    lines = "".join(f"    {line}\n" if line else "\n" for line in body.splitlines())
-    end = "    return Ok(None)\n" if returns.startswith("Result") else ""
-    source = f"{HEADER}{functions}fn main() -> {returns}:\n    let box = '{box}'\n{lines}{end}"
-    outputs = set()
-    for index, binary in enumerate(binaries(tmp_path, source)):
-        shutil.rmtree(box, ignore_errors=True)
-        box.mkdir()
-        setup(box)
-        if index == 0:
-            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
-        else:
-            result = run_asan_binary(binary)
-        assert result.returncode == status, result.stderr
-        check(box)
-        outputs.add((result.stdout.replace(str(box), "BOX"), result.stderr.replace(str(box), "BOX")))
-    [output] = outputs
-    return output
 
 
 def test_text_is_read_written_and_appended_as_is(tmp_path: Path) -> None:
@@ -106,6 +53,16 @@ def test_lines_drop_their_ending(tmp_path: Path, content: bytes, expected: str) 
         setup=lambda box: (box / "file").write_bytes(content) and None,
     )
     assert out == expected
+
+
+def test_a_carriage_return_without_a_newline_is_content(tmp_path: Path) -> None:
+    out, _ = run(
+        tmp_path,
+        "for line in try fs.read_lines(`{box}/file`):\n    print(len(line))\n"
+        "let file = try fs.open(`{box}/file`)\nprint(len((try file.read_line()) ?? ''))",
+        setup=lambda box: (box / "file").write_bytes(b"one\r") and None,
+    )
+    assert out == "4\n4\n"
 
 
 def test_bytes_round_trip_past_every_buffer_size(tmp_path: Path) -> None:

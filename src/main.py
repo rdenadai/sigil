@@ -86,9 +86,9 @@ ASYNC_RUNTIME_SOURCES = (
 EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c")
 EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net)_", re.MULTILINE)
 
-# The natives of std.fs, linked only into programs that use them.
-FILE_RUNTIME_SOURCES = ("std/fs.c",)
-FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_fs_", re.MULTILINE)
+# The natives of std.fs and of the files and buffers of std.io, linked only into programs that import one of them.
+FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
+FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
