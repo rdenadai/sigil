@@ -29,6 +29,9 @@ typedef struct {
     size_t length;
 } sigil_file_contents;
 int sigil_file_read_rest(int descriptor, const atomic_bool *stop, sigil_file_contents *read_bytes);
+/* A list[byte] that takes over the bytes, without a copy that would double the memory and hold the
+ * thread for seconds on a large file. */
+sigil_list *sigil_file_bytes_list(const sigil_type_ops *byte_ops, sigil_file_contents *contents);
 int sigil_file_write_all(int descriptor, const atomic_bool *stop, const uint8_t *bytes, size_t length);
 
 #endif

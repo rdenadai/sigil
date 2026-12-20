@@ -87,15 +87,18 @@ int sigil_file_read_rest(int descriptor, const atomic_bool *stop, sigil_file_con
     if (fstat(descriptor, &details) == 0 && details.st_size > 0 && (uintmax_t)details.st_size < SIZE_MAX) {
         capacity = (size_t)details.st_size + 1;
     }
+    /* A file larger than memory is an error of the call, not the end of the program. */
     uint8_t *bytes = malloc(capacity);
-    if (bytes == NULL) sigil_abort_oom();
+    if (bytes == NULL) return ENOMEM;
     size_t length = 0;
     for (;;) {
         if (length == capacity) {
-            if (capacity > SIZE_MAX / 2) sigil_abort_oom();
+            uint8_t *grown = capacity <= SIZE_MAX / 2 ? realloc(bytes, capacity * 2) : NULL;
+            if (grown == NULL) {
+                error = ENOMEM;
+                break;
+            }
             capacity *= 2;
-            uint8_t *grown = realloc(bytes, capacity);
-            if (grown == NULL) sigil_abort_oom();
             bytes = grown;
         }
         if (is_stopped(stop)) {
@@ -132,6 +135,19 @@ int sigil_file_write_all(int descriptor, const atomic_bool *stop, const uint8_t 
         }
     }
     return 0;
+}
+
+sigil_list *sigil_file_bytes_list(const sigil_type_ops *byte_ops, sigil_file_contents *contents) {
+    sigil_list *list = calloc(1, sizeof(*list));
+    if (list == NULL) sigil_abort_oom();
+    list->ops = *byte_ops;
+    list->refcount = 1;
+    list->length = list->capacity = contents->length;
+    /* A list frees its bytes with free(), as the buffer would be. */
+    list->data = contents->length > 0 ? contents->bytes : NULL;
+    if (contents->length == 0) free(contents->bytes);
+    contents->bytes = NULL;
+    return list;
 }
 
 void sigil_file_expect_broken_pipe(int descriptor) {

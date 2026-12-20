@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <uv.h>
 
@@ -305,10 +306,16 @@ static void release_transfer(void *env) {
     if (!file->busy) free_transfer(file);
 }
 
-static int open_regular(const char *name, int flags, int *descriptor) {
-    do {
+static int open_regular(const char *name, int flags, const atomic_bool *stop, int *descriptor) {
+    for (;;) {
         *descriptor = open(name, flags | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, 0666);
-    } while (*descriptor < 0 && errno == EINTR);
+        if (*descriptor >= 0 || (errno != EINTR && errno != EWOULDBLOCK)) break;
+        if (errno == EINTR) continue;
+        /* Another process holds a lease, which this open asked it to give up. A plain open would wait
+         * for that; waiting here in steps keeps the transfer cancellable. */
+        if (atomic_load(stop)) return ECANCELED;
+        nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+    }
     /* The answers for a pipe that nobody reads, and for a socket. */
     if (*descriptor < 0) return errno == ENXIO || errno == EOPNOTSUPP ? EINVAL : errno;
     struct stat details;
@@ -323,7 +330,7 @@ static void run_transfer(uv_work_t *work) {
     uint8_t reads = file->byte_ops != NULL;
     int descriptor;
     /* Empty the file only once it is known to be one. */
-    int error = open_regular(file->name, reads ? O_RDONLY : O_WRONLY | O_CREAT, &descriptor);
+    int error = open_regular(file->name, reads ? O_RDONLY : O_WRONLY | O_CREAT, &file->stop, &descriptor);
     if (error == 0 && reads) error = sigil_file_read_rest(descriptor, &file->stop, &file->contents);
     if (error == 0 && !reads) {
         error = ftruncate(descriptor, 0) != 0
@@ -340,8 +347,7 @@ static void complete_transfer(transfer *file) {
         bytes_result *result = allocate(sizeof(*result));
         result->ok = file->error == 0;
         if (result->ok) {
-            result->bytes = sigil_list_new(file->byte_ops, file->contents.bytes, file->contents.length);
-            if (result->bytes == NULL) sigil_abort_oom();
+            result->bytes = sigil_file_bytes_list(file->byte_ops, &file->contents);
         } else {
             result->error = sigil_file_system_error(file->error, "read_file", file->path);
         }

@@ -101,9 +101,7 @@ void sigil_fs_read_bytes(const sigil_string *path, const sigil_type_ops *byte_op
         return;
     }
     result->ok = 1;
-    result->items = sigil_list_new(byte_ops, file.bytes, file.length);
-    if (result->items == NULL) sigil_abort_oom();
-    free(file.bytes);
+    result->items = sigil_file_bytes_list(byte_ops, &file);
 }
 
 typedef struct {

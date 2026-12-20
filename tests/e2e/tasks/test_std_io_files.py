@@ -217,3 +217,38 @@ def test_a_path_that_changes_kind_never_blocks(tmp_path: Path) -> None:
     finally:
         stop.set()
     assert out == "0\n"
+
+
+@pytest.mark.skipif(
+    Path("/proc/sys/vm/overcommit_memory").read_text().strip() == "1", reason="every allocation succeeds"
+)
+def test_a_file_larger_than_memory_is_an_error(tmp_path: Path) -> None:
+    # Only the plain build: AddressSanitizer stops the program on an allocation it cannot make.
+    binary = binaries(tmp_path, f"{HEADER}    await read('huge')\n    print('after')\n    return Ok(None)\n")[0]
+    with (tmp_path / "huge").open("wb") as file:
+        file.truncate(1 << 43)  # sparse
+    result = subprocess.run([str(binary)], cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stdout) == (0, "io_failure: read_file 'huge': Cannot allocate memory\nafter\n")
+
+
+def test_a_lease_is_waited_for(tmp_path: Path) -> None:
+    import fcntl
+    import signal
+
+    def setup(box: Path) -> None:
+        (box / "leased").write_bytes(b"old")
+        holder = os.open(box / "leased", os.O_RDONLY)
+        # The kernel asks the holder to give the lease up when another process opens the file.
+        signal.signal(signal.SIGIO, lambda *_: fcntl.fcntl(holder, fcntl.F_SETLEASE, fcntl.F_UNLCK))
+        fcntl.fcntl(holder, fcntl.F_SETLEASE, fcntl.F_RDLCK)
+        holders.append(holder)
+
+    holders: list[int] = []
+    previous = signal.getsignal(signal.SIGIO)
+    try:
+        out = run(tmp_path, "await write('leased', [byte(1)])", setup=setup, check=lambda box: None)
+    finally:
+        signal.signal(signal.SIGIO, previous)
+        for holder in holders:
+            os.close(holder)
+    assert out == "ok\n"
