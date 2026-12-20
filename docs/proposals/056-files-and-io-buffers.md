@@ -80,7 +80,10 @@ Writing creates the file or replaces its content. With `atomic=true` the
 content goes to a temporary file in the same directory, is synced, and then
 takes the name of the target in one step. A reader sees the old content or the
 new one, never half of it. The permissions of an existing target are kept, and
-its owner too when the system allows it. If the target is a symbolic link, the
+its owner and group too when the system allows it; only root can give a file
+to another user. When the owner or the group cannot be kept, the bits that
+would go to the wrong one are dropped: set-user-ID, or set-group-ID and the
+group bits. If the target is a symbolic link, the
 file it points to is replaced, not the link; a link to nothing is `not_found`.
 Only a regular file can be replaced this way: a pipe or a device is
 `invalid_argument`. A program killed while it writes can leave the temporary
@@ -203,7 +206,8 @@ loop over it needs a function that returns `Result[_, PipelineError]`. Use
 | `fs.copy(source, target)` | `Result[None, IoError]`: content and permissions of one file |
 | `fs.remove(path)` | `Result[None, IoError]`: a file or a link |
 | `fs.remove_dir(path, recursive=false)` | `Result[None, IoError]` |
-| `fs.make_link(target, path)`, `fs.read_link(path)` | symbolic links |
+| `fs.make_link(target, path)` | `Result[None, IoError]`: a symbolic link at `path` |
+| `fs.read_link(path)` | `Result[string, IoError]`: the target of a symbolic link |
 | `fs.set_mode(path, mode: int32)` | `Result[None, IoError]`: POSIX permission bits |
 | `fs.temp_dir()` | `Result[string, IoError]`: a new private directory, which the caller removes |
 | `fs.temp_file()` | `Result[File, IoError]`: a file without a name that disappears when closed |
@@ -230,13 +234,16 @@ export record FileInfo:
   means everything below. A name that starts with `.` needs a part that starts
   with `.`. A pattern that ends in `/` finds directories. No match is an empty
   list.
-- `walk` and `glob` fail on a directory that they may not read, rather than give
-  a part of the answer. One that goes away meanwhile is skipped.
-- `copy` empties the target only after it knows that it is another file; a copy
-  onto itself is `invalid_argument`. A target that is a directory is
-  `is_directory`.
-- `temp_dir` and `temp_file` use the directory in the `TMPDIR` variable, or
-  `/tmp`.
+- `walk` and `glob` fail on a directory that they may not read or a path that
+  is too long, rather than give a part of the answer. One that goes away or
+  stops being a directory meanwhile is skipped.
+- `copy` empties the target only after it knows that it is another file, and
+  before it gives it the permissions of the source; a copy onto itself is
+  `invalid_argument`. A target of another owner keeps its permissions. A target
+  that is a directory is `is_directory`. A failure to read names the source.
+- `temp_dir` and `temp_file` use the directory in the `TMPDIR` variable as it
+  is, relative or not, or `/tmp`. A `TMPDIR` that is not UTF-8 is
+  `invalid_data`.
 - `rename` across file systems is `Err(io_failure)`; copy and remove instead.
 - A name that is not UTF-8 cannot be a Sigil string that opens the file again.
   `list_dir`, `walk`, and `glob` return `invalid_data` for a directory with
@@ -259,7 +266,7 @@ Pure functions on text. They never touch the file system, except
 | `path.extension('/a/b.tar.gz')` | `'.gz'`, or `''` |
 | `path.parent('/a/b')` | `'/a'`; `'.'` for a single name, so that it always names a directory |
 | `path.parts('/a/b')` | `['/', 'a', 'b']` |
-| `path.with_extension('a.txt', '.md')` | `'a.md'` |
+| `path.with_extension('a.txt', '.md')` | `'a.md'`; `'md'` gets its dot too |
 | `path.normalize('a/./b/../c')` | `'a/c'` |
 | `path.relative(path, base)` | `Option[string]`, `None` when only the file system could tell |
 | `path.matches('a.txt', '*.txt')` | `bool`: one name against one part of a `glob` pattern |

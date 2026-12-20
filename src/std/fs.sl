@@ -82,17 +82,30 @@ fn names_in(path: string) -> Result[list[string], IoError]:
         Err(error) => none_if_gone(error)
         _ => found
 
+fn gone(error: IoError) -> bool:
+    return error.code == 'not_found' or error.code == 'not_directory'
+
 fn none_if_gone(error: IoError) -> Result[list[string], IoError]:
-    if error.code == 'not_found':
+    if gone(error):
         return Ok([])
     return Err(error)
 
-# What the path itself is, not what a link points to.
-fn own_kind(path: string) -> string:
+# What the path itself is, not what a link points to, or '' when nothing has that name.
+fn own_kind(path: string) -> Result[string, IoError]:
     let found = stat_link(path)
     return match found:
-        Ok(details) => details.kind
-        _ => ''
+        Ok(details) => Ok(details.kind)
+        Err(error) => gone(error) ? Ok('') : Err(error)
+        _ => Ok('')
+
+# Whether a walk can go into `path`. A link that leads nowhere is not a directory.
+fn leads_to_dir(path: string) -> Result[bool, IoError]:
+    if path == '':
+        return Ok(true)
+    let kind = try own_kind(path)
+    if kind == 'link':
+        return Ok(is_dir(path))
+    return Ok(kind == 'directory')
 
 # Every entry below `path`. The order is the caller's to set.
 fn below(path: string, hidden: bool, only_dirs: bool) -> Result[list[string], IoError]:
@@ -103,7 +116,7 @@ fn below(path: string, hidden: bool, only_dirs: bool) -> Result[list[string], Io
         for name in try names_in(next):
             if hidden or not name.starts_with('.'):
                 let entry = join(next, name)
-                let deeper = own_kind(entry) == 'directory'
+                let deeper = (try own_kind(entry)) == 'directory'
                 if deeper:
                     pending.append(entry)
                 if deeper or not only_dirs:
@@ -126,16 +139,17 @@ fn without_repeats(paths: list[string]) -> list[string]:
     return kept
 
 fn expand(base: string, segment: string) -> Result[list[string], IoError]:
-    if segment == '**':
-        let dirs = try below(base, false, true)
-        dirs.append(base)
-        return Ok(dirs)
     let found: list[string] = []
-    if not (segment.contains('*') or segment.contains('?') or segment.contains('[')):
+    if not try leads_to_dir(base):
+        return Ok(found)
+    if segment == '**':
+        found := try below(base, false, true)
+        found.append(base)
+    else if not (segment.contains('*') or segment.contains('?') or segment.contains('[')):
         let entry = join(base, segment)
-        if own_kind(entry) != '':
+        if (try own_kind(entry)) != '':
             found.append(entry)
-    else if base == '' or is_dir(base):
+    else:
         for name in try names_in(base):
             if matches(name, segment):
                 found.append(join(base, name))
@@ -144,9 +158,12 @@ fn expand(base: string, segment: string) -> Result[list[string], IoError]:
 export fn glob(pattern: string) -> Result[list[string], IoError]:
     let segments: list[string] = []
     for segment in pattern.split('/'):
-        if segment != '':
+        # A second ** in a row finds nothing new.
+        let repeated = segment == '**' and segments.len() > 0 and segments.get(segments.len() - 1) == '**'
+        if segment != '' and not repeated:
             segments.append(segment)
-    if pattern.ends_with('**'):
+    # ** as the last part means everything below.
+    if pattern.ends_with('/**') or pattern == '**':
         segments.append('*')
     let found = [is_absolute(pattern) ? '/' : '']
     for segment in segments:
@@ -158,7 +175,8 @@ export fn glob(pattern: string) -> Result[list[string], IoError]:
     let kept: list[string] = []
     for path in found:
         # A slash at the end asks for directories.
-        if path != '' and (not pattern.ends_with('/') or is_dir(path)):
+        let wanted = not pattern.ends_with('/') or try leads_to_dir(path)
+        if path != '' and wanted:
             kept.append(path)
     kept.sort()
     return Ok(kept)
