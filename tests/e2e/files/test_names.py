@@ -6,6 +6,7 @@ Coverage program: docs/examples/02-intermediate/22c-paths-and-names.sl.
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -154,7 +155,11 @@ def test_walk_fails_below_the_longest_path(tmp_path: Path) -> None:
         os.close(os.open("leaf.txt", os.O_CREAT | os.O_WRONLY, dir_fd=folder))
         os.close(folder)
 
-    out, _ = run(tmp_path, "names(fs.walk(box))\nnames(fs.glob(`{box}/**/leaf.txt`))", functions=NAMES, setup=setup)
+    try:
+        out, _ = run(tmp_path, "names(fs.walk(box))\nnames(fs.glob(`{box}/**/leaf.txt`))", functions=NAMES, setup=setup)
+    finally:
+        # Tools that work by path, such as `git worktree remove`, cannot delete a tree this deep.
+        shutil.rmtree(tmp_path / "box", ignore_errors=True)
     assert [line.split(":")[0] for line in out.splitlines()] == ["invalid_argument", "invalid_argument"]
 
 
