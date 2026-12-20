@@ -55,6 +55,16 @@ def test_lines_drop_their_ending(tmp_path: Path, content: bytes, expected: str) 
     assert out == expected
 
 
+def test_a_carriage_return_without_a_newline_is_content(tmp_path: Path) -> None:
+    out, _ = run(
+        tmp_path,
+        "for line in try fs.read_lines(`{box}/file`):\n    print(len(line))\n"
+        "let file = try fs.open(`{box}/file`)\nprint(len((try file.read_line()) ?? ''))",
+        setup=lambda box: (box / "file").write_bytes(b"one\r") and None,
+    )
+    assert out == "4\n4\n"
+
+
 def test_bytes_round_trip_past_every_buffer_size(tmp_path: Path) -> None:
     data = bytes(range(256)) * 1025
 

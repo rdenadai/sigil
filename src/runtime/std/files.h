@@ -18,5 +18,7 @@ const char *sigil_file_error_code(int error);
 std_error sigil_file_path_error(const char *code, const char *operation, const sigil_string *path, const char *reason);
 std_error sigil_file_system_error(int error, const char *operation, const sigil_string *path);
 std_error sigil_file_text_error(const char *operation, const sigil_string *path, uint64_t offset);
+/* Let a write to a pipe that nobody reads any more return an error instead of ending the program. */
+void sigil_file_expect_broken_pipe(int descriptor);
 
 #endif

@@ -187,7 +187,7 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
         const uint8_t *feed = memchr(line, '\n', file.length - start);
         size_t length = feed != NULL ? (size_t)(feed - line) : file.length - start;
         size_t next = start + length + 1;
-        if (length > 0 && line[length - 1] == '\r') --length;
+        if (feed != NULL && length > 0 && line[length - 1] == '\r') --length;
         uint64_t bad_offset;
         sigil_string *decoded = sigil_string_from_utf8(line, length, &bad_offset);
         if (decoded == NULL) {
@@ -253,7 +253,9 @@ static int write_contents(const sigil_string *path, int flags, const uint8_t *by
     int descriptor = open_retrying(name, O_WRONLY | O_CREAT | flags);
     int error = descriptor < 0 ? errno : 0;
     free(name);
-    return error != 0 ? error : close_written(descriptor, write_bytes(descriptor, bytes, length));
+    if (error != 0) return error;
+    sigil_file_expect_broken_pipe(descriptor);
+    return close_written(descriptor, write_bytes(descriptor, bytes, length));
 }
 
 /* Create a file that did not exist in `directory`, which ends in a slash or is empty.
@@ -358,6 +360,7 @@ static int copy_contents(int source, int target, const struct stat *from, uint8_
         if (ftruncate(target, 0) != 0) return errno;
         if (fchmod(target, from->st_mode & 0777) != 0 && errno != EPERM) return errno;
     }
+    sigil_file_expect_broken_pipe(target);
     enum { CHUNK = 1 << 18 };
     uint8_t *bytes = allocate(CHUNK);
     int error = 0;
@@ -438,6 +441,7 @@ void sigil_fs_open_file(const sigil_string *path, int32_t how, file_result *resu
         result->error = sigil_file_system_error(error, chosen->operation, path);
         return;
     }
+    if (chosen->access & FILE_WRITES) sigil_file_expect_broken_pipe(descriptor);
     /* Report the position where an append will write. A pipe has none. */
     if (chosen->flags & O_APPEND) fseeko(stream, 0, SEEK_END);
     result->ok = 1;
