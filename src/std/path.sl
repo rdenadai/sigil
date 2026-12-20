@@ -59,7 +59,8 @@ export fn with_extension(path: string, extension: string) -> string:
     if start == '' or start == '.' or start == '..':
         return path
     found.pop()
-    found.append(`{start}{extension}`)
+    let dot = extension == '' or extension.starts_with('.') ? '' : '.'
+    found.append(`{start}{dot}{extension}`)
     return join_all(found)
 
 export fn normalize(path: string) -> string:

@@ -74,8 +74,12 @@ def test_names_have_a_stem_and_an_extension(tmp_path: Path) -> None:
         f"[{{path.with_extension('{p}', '.md')}}]`)\n"
         for p in table
     )
-    out, _ = run(tmp_path, calls + "print(path.with_extension('a/b.txt', ''))", returns="None")
-    assert out.splitlines() == [*(" ".join(f"[{part}]" for part in row) for row in table.values()), "a/b"]
+    out, _ = run(
+        tmp_path,
+        calls + "print(path.with_extension('a/b.txt', ''))\nprint(path.with_extension('a/b.txt', 'md'))",
+        returns="None",
+    )
+    assert out.splitlines() == [*(" ".join(f"[{part}]" for part in row) for row in table.values()), "a/b", "a/b.md"]
 
 
 def test_paths_are_normalized_and_made_relative_by_their_text(tmp_path: Path) -> None:

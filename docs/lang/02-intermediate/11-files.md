@@ -139,11 +139,12 @@ fn main() -> Result[None, IoError]:
 | `fs.walk(path)` | the path of everything below, sorted |
 | `fs.glob(pattern)` | the paths that match, sorted |
 | `fs.make_dir(path, parents=false)` | `None` |
-| `fs.copy(source, target)` | `None`; content and permissions of one file |
+| `fs.copy(source, target)` | `None`; content and permissions of one file; a target of another owner keeps its permissions |
 | `fs.rename(source, target)` | `None`; replaces an existing file |
 | `fs.remove(path)` | `None`; a file or a link |
 | `fs.remove_dir(path, recursive=false)` | `None` |
-| `fs.make_link(target, path)`, `fs.read_link(path)` | `None`; the target of a symbolic link |
+| `fs.make_link(target, path)` | `None`; makes a symbolic link at `path` |
+| `fs.read_link(path)` | the target of a symbolic link |
 | `fs.set_mode(path, mode)` | `None`; permission bits such as `0o644` |
 | `fs.current_dir()` | the directory where the program runs |
 | `fs.temp_dir()` | a new private directory, which you remove |
@@ -194,7 +195,7 @@ This prints `report.tar.gz`, `data/report.tar.zip`, and `../in/a.csv`.
 | `path.parent('a/b.txt')` | `'a'`; `'.'` when there is none |
 | `path.name('a/b.txt')` | `'b.txt'` |
 | `path.stem('a/b.txt')`, `path.extension('a/b.txt')` | `'b'` and `'.txt'` |
-| `path.with_extension('a/b.txt', '.md')` | `'a/b.md'` |
+| `path.with_extension('a/b.txt', '.md')` | `'a/b.md'`; `'md'` gets its dot too |
 | `path.normalize('a/./b/../c')` | `'a/c'` |
 | `path.relative(path, base)` | an `Option`, the way from `base` to `path` |
 | `path.matches(name, pattern)` | whether one name fits one part of a `glob` pattern |
