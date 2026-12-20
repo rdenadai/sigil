@@ -33,7 +33,7 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("name", ["read_file", "write_file", "sigil_io_sleep", "IO_ERROR"])
+@pytest.mark.parametrize("name", ["open_file", "sigil_io_sleep", "IO_ERROR"])
 def test_names_that_std_io_does_not_have_are_reported_like_any_other(tmp_path: Path, name: str) -> None:
     imported = errors(tmp_path, f"from std.io import {name}\n\nfn main() -> None:\n    print(1)\n")
     assert f"Unknown symbol '{name}' in module 'std.io'" in imported

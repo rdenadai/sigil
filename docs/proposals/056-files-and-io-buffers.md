@@ -1,15 +1,15 @@
 ---
 sep: 056
-status: partial
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-19
-implemented:
+implemented: 2026-12-20
 superseded-by:
 ---
 # Files, Paths, and I/O Buffers
 
-> **Status:** partial. Steps 1 to 3 of the delivery are implemented: everything but
-> `io.read_file` and `io.write_file`.
+> **Status:** implemented on Linux. macOS is best effort, and Windows waits for
+> SEP-040.
 
 ## Motivation
 
@@ -56,8 +56,8 @@ block the calling thread. They carry the compiler-owned `Blocking` effect
 ([SEP-022](022-effects.md)), like `input()`:
 
 - synchronous code calls them with no annotation;
-- an `async fn` that reaches one of them is a check error. Once `io.read_file`
-  and `io.write_file` exist, the help names them.
+- an `async fn` that reaches one of them is a check error, whose help names
+  `io.read_file` and `io.write_file`.
 
 `std.path`, `fs.current_dir`, and the UTF-8 helpers do not block and work
 everywhere.
