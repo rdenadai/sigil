@@ -5,9 +5,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <signal.h>
+#include <limits.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* Natives of std.fs that act on whole files and on directories. They block the
@@ -203,12 +204,47 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
 
 /* Writing */
 
-/* Let a write to a pipe that nobody reads any more return an error instead of ending the program. */
-static void expect_broken_pipe(int descriptor) {
-    struct stat details;
-    struct sigaction action;
-    if (fstat(descriptor, &details) != 0 || !S_ISFIFO(details.st_mode)) return;
-    if (sigaction(SIGPIPE, NULL, &action) == 0 && action.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
+static int write_bytes(int descriptor, const uint8_t *bytes, size_t length) {
+    while (length > 0) {
+        ssize_t count = write(descriptor, bytes, length < 1 << 30 ? length : 1 << 30);
+        if (count >= 0) {
+            bytes += count;
+            length -= (size_t)count;
+        } else if (errno != EINTR) {
+            return errno;
+        }
+    }
+    return 0;
+}
+
+static int sync_retrying(int descriptor) {
+    int status;
+    do {
+        status = fsync(descriptor);
+    } while (status != 0 && errno == EINTR);
+    return status != 0 ? errno : 0;
+}
+
+/* Give the staged file the owner and permissions of the old one, after its content: writing clears
+ * set-user-ID. Bits that would go to another user or group than the old file's are dropped. */
+static int keep_access(int descriptor, const struct stat *old) {
+    mode_t mode = old->st_mode & 07777;
+    struct stat now;
+    if (fstat(descriptor, &now) != 0) return errno;
+    /* Only root can give a file away, but an owner may pick any group it belongs to. */
+    if ((now.st_uid != old->st_uid || now.st_gid != old->st_gid) && fchown(descriptor, old->st_uid, old->st_gid) != 0) {
+        if (now.st_uid != old->st_uid) mode &= ~(mode_t)S_ISUID;
+        if (now.st_gid != old->st_gid && fchown(descriptor, (uid_t)-1, old->st_gid) != 0) {
+            mode &= ~(mode_t)(S_ISGID | S_IRWXG);
+        }
+    }
+    return fchmod(descriptor, mode) != 0 ? errno : 0;
+}
+
+/* Close after writing. Returns `error`, or else what the system says only now, such as a full disk. */
+static int close_written(int descriptor, int error) {
+    /* After EINTR the descriptor is closed too. */
+    return close(descriptor) != 0 && error == 0 && errno != EINTR ? errno : error;
 }
 
 static int write_contents(const sigil_string *path, int flags, const uint8_t *bytes, size_t length) {
@@ -218,19 +254,75 @@ static int write_contents(const sigil_string *path, int flags, const uint8_t *by
     int error = descriptor < 0 ? errno : 0;
     free(name);
     if (error != 0) return error;
-    expect_broken_pipe(descriptor);
-    while (length > 0) {
-        ssize_t count = write(descriptor, bytes, length < 1 << 30 ? length : 1 << 30);
-        if (count >= 0) {
-            bytes += count;
-            length -= (size_t)count;
-        } else if (errno != EINTR) {
-            error = errno;
-            break;
+    sigil_file_expect_broken_pipe(descriptor);
+    return close_written(descriptor, write_bytes(descriptor, bytes, length));
+}
+
+/* Create a file that did not exist in `directory`, which ends in a slash or is empty.
+ * Returns its descriptor and its name, which the caller frees, or -1 with errno set. */
+static int create_unique(const char *directory, size_t length, mode_t mode, char **name) {
+    size_t size = length + 64;
+    *name = allocate(size);
+    for (unsigned int attempt = 0;; ++attempt) {
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        snprintf(*name, size, "%.*s.sigil-%lx-%lx-%x", (int)length, directory, (unsigned long)getpid(),
+                 (unsigned long)now.tv_sec * 1000000000UL + (unsigned long)now.tv_nsec, attempt);
+        int descriptor = open(*name, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, mode);
+        if (descriptor >= 0) return descriptor;
+        if (errno != EEXIST && errno != EINTR) {
+            int error = errno;
+            free(*name);
+            *name = NULL;
+            errno = error;
+            return -1;
         }
     }
-    /* Some file systems report a full disk only here. After EINTR the descriptor is closed too. */
-    if (close(descriptor) != 0 && error == 0 && errno != EINTR) error = errno;
+}
+
+/* Write a new file beside `name` and give it that name in one step. */
+static int replace_file(const char *name, const struct stat *old, const uint8_t *bytes, size_t length) {
+    const char *slash = strrchr(name, '/');
+    size_t directory = slash != NULL ? (size_t)(slash - name) + 1 : 0;
+    char *staged;
+    /* Until it has the permissions of the old file, nobody else may read it. */
+    int descriptor = create_unique(name, directory, old != NULL ? 0600 : 0666, &staged);
+    if (descriptor < 0) return errno;
+    int error = write_bytes(descriptor, bytes, length);
+    if (error == 0 && old != NULL) error = keep_access(descriptor, old);
+    if (error == 0) error = sync_retrying(descriptor);
+    error = close_written(descriptor, error);
+    if (error == 0 && rename(staged, name) != 0) error = errno;
+    if (error != 0) unlink(staged);
+    free(staged);
+    if (error != 0) return error;
+    /* The new name is on the disk once the directory is. Not every file system can say so. */
+    char *parent = directory > 0 ? strndup(name, directory) : strdup(".");
+    if (parent == NULL) sigil_abort_oom();
+    int opened = open_retrying(parent, O_RDONLY);
+    free(parent);
+    if (opened >= 0) {
+        sync_retrying(opened);
+        close(opened);
+    }
+    return 0;
+}
+
+static int replace_contents(const sigil_string *path, const uint8_t *bytes, size_t length) {
+    char *name = system_path(path);
+    if (name == NULL) return EINVAL;
+    struct stat old;
+    uint8_t exists = lstat(name, &old) == 0;
+    int error = exists || errno == ENOENT ? 0 : errno;
+    if (exists && S_ISLNK(old.st_mode)) {
+        char *target = realpath(name, NULL);
+        if (target == NULL || stat(target, &old) != 0) error = errno;
+        free(name);
+        name = target;
+    }
+    if (error == 0 && exists && !S_ISREG(old.st_mode)) error = S_ISDIR(old.st_mode) ? EISDIR : EINVAL;
+    if (error == 0) error = replace_file(name, exists ? &old : NULL, bytes, length);
+    free(name);
     return error;
 }
 
@@ -243,9 +335,68 @@ void sigil_fs_write_bytes(const sigil_string *path, const sigil_list *data, none
     finish(result, write_contents(path, O_TRUNC, data->data, (size_t)data->length), "write_bytes", path);
 }
 
+void sigil_fs_replace_text(const sigil_string *path, const sigil_string *value, none_result *result) {
+    int error = replace_contents(path, sigil_string_bytes(value), (size_t)sigil_string_byte_length(value));
+    finish(result, error, "write_text", path);
+}
+
+void sigil_fs_replace_bytes(const sigil_string *path, const sigil_list *data, none_result *result) {
+    finish(result, replace_contents(path, data->data, (size_t)data->length), "write_bytes", path);
+}
+
 void sigil_fs_append_text(const sigil_string *path, const sigil_string *value, none_result *result) {
     int error = write_contents(path, O_APPEND, sigil_string_bytes(value), (size_t)sigil_string_byte_length(value));
     finish(result, error, "append_text", path);
+}
+
+/* Copy one open file into another. The target is emptied only when it is certain to be another file.
+ * `reading` says whether a failure came from the source. */
+static int copy_contents(int source, int target, const struct stat *from, uint8_t *reading) {
+    struct stat to;
+    if (fstat(target, &to) != 0) return errno;
+    if (from->st_dev == to.st_dev && from->st_ino == to.st_ino) return EINVAL;
+    if (S_ISREG(to.st_mode)) {
+        /* Empty it before it can get wider permissions. A target of another owner keeps its own. */
+        if (ftruncate(target, 0) != 0) return errno;
+        if (fchmod(target, from->st_mode & 0777) != 0 && errno != EPERM) return errno;
+    }
+    sigil_file_expect_broken_pipe(target);
+    enum { CHUNK = 1 << 18 };
+    uint8_t *bytes = allocate(CHUNK);
+    int error = 0;
+    while (error == 0) {
+        ssize_t count = read(source, bytes, CHUNK);
+        if (count == 0) break;
+        if (count > 0) {
+            error = write_bytes(target, bytes, (size_t)count);
+        } else if (errno != EINTR) {
+            error = errno;
+            *reading = 1;
+        }
+    }
+    free(bytes);
+    return error;
+}
+
+void sigil_fs_copy(const sigil_string *source, const sigil_string *target, none_result *result) {
+    char *from = system_path(source);
+    char *to = system_path(target);
+    struct stat details;
+    int input = from != NULL && to != NULL ? open_retrying(from, O_RDONLY) : -1;
+    int error = from == NULL || to == NULL ? EINVAL : input < 0 || fstat(input, &details) != 0 ? errno : 0;
+    if (error == 0 && S_ISDIR(details.st_mode)) error = EISDIR;
+    uint8_t reading = error != 0 && to != NULL;
+    if (error == 0) {
+        int output;
+        do {
+            output = open(to, O_WRONLY | O_CREAT | O_CLOEXEC, details.st_mode & 0777);
+        } while (output < 0 && errno == EINTR);
+        error = output < 0 ? errno : close_written(output, copy_contents(input, output, &details, &reading));
+    }
+    if (input >= 0) close(input);
+    free(from);
+    free(to);
+    finish(result, error, "copy", reading || from == NULL ? source : target);
 }
 
 /* Open files */
@@ -290,11 +441,53 @@ void sigil_fs_open_file(const sigil_string *path, int32_t how, file_result *resu
         result->error = sigil_file_system_error(error, chosen->operation, path);
         return;
     }
-    if (chosen->access & FILE_WRITES) expect_broken_pipe(descriptor);
+    if (chosen->access & FILE_WRITES) sigil_file_expect_broken_pipe(descriptor);
     /* Report the position where an append will write. A pipe has none. */
     if (chosen->flags & O_APPEND) fseeko(stream, 0, SEEK_END);
     result->ok = 1;
     result->file = sigil_file_new(stream, path, chosen->access);
+}
+
+/* The directory for temporary files, without the slashes at its end, or NULL with an error when its
+ * name is not UTF-8. */
+static sigil_string *temporary_root(const char *operation, std_error *error) {
+    const char *root = getenv("TMPDIR");
+    if (root == NULL || *root == '\0') root = "/tmp";
+    size_t length = strlen(root);
+    while (length > 1 && root[length - 1] == '/') --length;
+    uint64_t bad_offset;
+    sigil_string *name = sigil_string_from_utf8((const uint8_t *)root, length, &bad_offset);
+    if (name == NULL) *error = sigil_file_path_error("invalid_data", operation, NULL, "TMPDIR is not valid UTF-8");
+    return name;
+}
+
+void sigil_fs_open_temporary(file_result *result) {
+    *result = (file_result){0};
+    sigil_string *root = temporary_root("temp_file", &result->error);
+    if (root == NULL) return;
+    char *directory = system_path(root);
+    size_t length = strlen(directory);
+    directory[length] = '/';
+    char *name;
+    int descriptor = create_unique(directory, length + 1, 0600, &name);
+    FILE *stream = NULL;
+    int error = descriptor < 0 ? errno : 0;
+    if (error == 0) {
+        unlink(name);
+        free(name);
+        if ((stream = fdopen(descriptor, "r+")) == NULL) error = errno;
+    }
+    if (error != 0) {
+        if (descriptor >= 0) close(descriptor);
+        result->error = sigil_file_system_error(error, "temp_file", root);
+    } else {
+        sigil_string *label = text("<temporary file>");
+        result->ok = 1;
+        result->file = sigil_file_new(stream, label, FILE_READS | FILE_WRITES);
+        sigil_string_release(label);
+    }
+    free(directory);
+    sigil_string_release(root);
 }
 
 /* File information */
@@ -333,7 +526,80 @@ void sigil_fs_stat_link(const sigil_string *path, info_result *result) {
     read_info(path, lstat, result);
 }
 
+/* Take what the system wrote as a path, or say that it cannot be a Sigil string. */
+static void finish_path(text_result *result, const char *value, const char *operation, const sigil_string *path) {
+    uint64_t bad_offset;
+    result->text = sigil_string_from_utf8((const uint8_t *)value, strlen(value), &bad_offset);
+    result->ok = result->text != NULL;
+    if (!result->ok) result->error = sigil_file_path_error("invalid_data", operation, path, "the path is not valid UTF-8");
+}
+
+void sigil_fs_make_link(const sigil_string *target, const sigil_string *path, none_result *result) {
+    char *to = system_path(target);
+    char *name = system_path(path);
+    int error = to == NULL || name == NULL ? EINVAL : symlink(to, name) != 0 ? errno : 0;
+    free(to);
+    free(name);
+    finish(result, error, "make_link", to == NULL ? target : path);
+}
+
+void sigil_fs_read_link(const sigil_string *path, text_result *result) {
+    *result = (text_result){0};
+    char *name = system_path(path);
+    char target[PATH_MAX + 1];
+    ssize_t length = name != NULL ? readlink(name, target, PATH_MAX) : -1;
+    int error = name == NULL ? EINVAL : length < 0 ? errno : 0;
+    free(name);
+    if (error != 0) {
+        result->error = sigil_file_system_error(error, "read_link", path);
+        return;
+    }
+    target[length] = '\0';
+    finish_path(result, target, "read_link", path);
+}
+
+void sigil_fs_set_mode(const sigil_string *path, int32_t mode, none_result *result) {
+    char *name = system_path(path);
+    uint8_t valid = name != NULL && mode >= 0 && mode <= 07777;
+    int error = !valid ? EINVAL : chmod(name, (mode_t)mode) != 0 ? errno : 0;
+    free(name);
+    finish(result, error, "set_mode", path);
+}
+
 /* Directories */
+
+void sigil_fs_current_dir(text_result *result) {
+    *result = (text_result){0};
+    char *name = getcwd(NULL, 0);
+    int error = name == NULL ? errno : 0;
+    sigil_string *here = text(".");
+    if (error != 0) {
+        result->error = sigil_file_system_error(error, "current_dir", here);
+    } else {
+        finish_path(result, name, "current_dir", here);
+    }
+    sigil_string_release(here);
+    free(name);
+}
+
+void sigil_fs_temp_dir(text_result *result) {
+    *result = (text_result){0};
+    sigil_string *root = temporary_root("temp_dir", &result->error);
+    if (root == NULL) return;
+    char *directory = system_path(root);
+    size_t size = strlen(directory) + sizeof("/sigil-XXXXXX");
+    char *name = allocate(size);
+    snprintf(name, size, "%s/sigil-XXXXXX", directory);
+    if (mkdtemp(name) == NULL) {
+        result->error = sigil_file_system_error(errno, "temp_dir", root);
+    } else {
+        finish_path(result, name, "temp_dir", root);
+        if (!result->ok) rmdir(name);
+    }
+    free(name);
+    free(directory);
+    sigil_string_release(root);
+}
 
 static uint8_t is_dots(const char *name) {
     return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;

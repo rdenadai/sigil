@@ -60,3 +60,24 @@ def test_a_large_file_costs_little_per_byte(tmp_path: Path, body: str, line: byt
     # The bound only catches a cost per byte or per line that grows out of hand.
     assert elapsed < 5.0, f"the program took {elapsed:.2f}s"
     print(f"{len(content) >> 20} MiB: {elapsed:.2f}s")
+
+
+def test_a_large_tree_is_walked_and_searched_quickly(tmp_path: Path) -> None:
+    for number in range(200):
+        folder = tmp_path / f"tree/{number % 10}/{number}"
+        folder.mkdir(parents=True)
+        for name in range(100):
+            (folder / f"file{name}.txt").touch()
+    body = "    print((try fs.walk('tree')).len())\n    print((try fs.glob('tree/**/*7.txt')).len())\n"
+    source = tmp_path / "files.sl"
+    source.write_text(HEADER + body + "    return Ok(None)\n")
+    compilation = compile_program(source, tmp_path / "build")
+    assert compilation.returncode == 0, compilation.stderr
+    started = time.perf_counter()
+    result = subprocess.run(
+        [str(tmp_path / "build/files")], cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60
+    )
+    elapsed = time.perf_counter() - started
+    print(f"20000 files: {elapsed:.2f}s")
+    assert (result.returncode, result.stdout) == (0, "20210\n2000\n"), result.stderr
+    assert elapsed < 10

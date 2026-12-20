@@ -93,12 +93,21 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
         "read_bytes": ({"path": STRING}, _io_result(_BYTES), "sigil_fs_read_bytes"),
         "read_lines": ({"path": STRING}, _io_result(CollectionType("list", STRING)), "sigil_fs_read_lines"),
-        "write_text": ({"path": STRING, "text": STRING}, _io_result(NONE), "sigil_fs_write_text"),
-        "write_bytes": ({"path": STRING, "data": _BYTES}, _io_result(NONE), "sigil_fs_write_bytes"),
+        "overwrite_text": ({"path": STRING, "text": STRING}, _io_result(NONE), "sigil_fs_write_text"),
+        "overwrite_bytes": ({"path": STRING, "data": _BYTES}, _io_result(NONE), "sigil_fs_write_bytes"),
+        "replace_text": ({"path": STRING, "text": STRING}, _io_result(NONE), "sigil_fs_replace_text"),
+        "replace_bytes": ({"path": STRING, "data": _BYTES}, _io_result(NONE), "sigil_fs_replace_bytes"),
         "append_text": ({"path": STRING, "text": STRING}, _io_result(NONE), "sigil_fs_append_text"),
         "list_dir": ({"path": STRING}, _io_result(CollectionType("list", STRING)), "sigil_fs_list_dir"),
         "rename": ({"source": STRING, "target": STRING}, _io_result(NONE), "sigil_fs_rename"),
+        "copy": ({"source": STRING, "target": STRING}, _io_result(NONE), "sigil_fs_copy"),
         "remove": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove"),
+        "make_link": ({"target": STRING, "path": STRING}, _io_result(NONE), "sigil_fs_make_link"),
+        "read_link": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_link"),
+        "set_mode": ({"path": STRING, "mode": INT32}, _io_result(NONE), "sigil_fs_set_mode"),
+        "temp_dir": ({}, _io_result(STRING), "sigil_fs_temp_dir"),
+        "current_dir": ({}, _io_result(STRING), "sigil_fs_current_dir"),
+        "open_temporary": ({}, _io_result(FILE_HANDLE), "sigil_fs_open_temporary"),
         "open_file": ({"path": STRING, "how": INT32}, _io_result(FILE_HANDLE), "sigil_fs_open_file"),
         "stat_path": ({"path": STRING}, _io_result(FILE_INFO), "sigil_fs_stat_path"),
         "stat_link": ({"path": STRING}, _io_result(FILE_INFO), "sigil_fs_stat_link"),
@@ -107,6 +116,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "remove_empty_dir": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove_empty_dir"),
         "remove_tree": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove_tree"),
     },
+    # std.fs imports std.path, so std.path has an entry of its own for what both need.
+    "std.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
     "std.math": {
         name: (dict.fromkeys(parameters, FLOAT64), FLOAT64, lowering)
         for name, (parameters, lowering) in {
@@ -137,7 +148,12 @@ _PRIVATE_NATIVES = frozenset(
     {
         ("std.fs", name)
         for name in (
+            "overwrite_text",
+            "overwrite_bytes",
+            "replace_text",
+            "replace_bytes",
             "open_file",
+            "open_temporary",
             "stat_path",
             "stat_link",
             "make_one_dir",
@@ -147,12 +163,15 @@ _PRIVATE_NATIVES = frozenset(
         )
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
+    | {("std.path", "working_dir")}
 )
 
 
 def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
-    return module_name == "std.fs" or (module_name == "std.io" and name.startswith("file_"))
+    if module_name == "std.fs":
+        return name != "current_dir"  # The system answers it from memory.
+    return module_name == "std.io" and name.startswith("file_")
 
 
 def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:

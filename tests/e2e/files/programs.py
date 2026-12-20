@@ -11,6 +11,7 @@ from tests.e2e.native_harness import binaries, run_asan_binary
 
 HEADER = """import std.fs as fs
 import std.io as io
+import std.path as path
 from std.io import Buffer, File, IoError, Reader, Writer
 
 fn show(result: Result[None, IoError]) -> None:
@@ -42,7 +43,7 @@ def run(
     functions: str = "",
     input_data: str = "",
 ) -> tuple[str, str]:
-    """Run `body` in both builds, each with its own new folder, which the program calls `box`."""
+    """Run `body` in both builds, each in a new folder of its own, which the program calls `box`."""
     box = tmp_path / "box"
     lines = "".join(f"    {line}\n" if line else "\n" for line in body.splitlines())
     end = "    return Ok(None)\n" if returns.startswith("Result") else ""
@@ -53,9 +54,11 @@ def run(
         box.mkdir()
         setup(box)
         if index == 0:
-            result = subprocess.run([str(binary)], input=input_data, capture_output=True, text=True, timeout=30)
+            result = subprocess.run(
+                [str(binary)], cwd=box, input=input_data, capture_output=True, text=True, timeout=30
+            )
         else:
-            result = run_asan_binary(binary, input_data=input_data)
+            result = run_asan_binary(binary, input_data=input_data, cwd=box)
         assert result.returncode == status, result.stderr
         check(box)
         outputs.add((result.stdout.replace(str(box), "BOX"), result.stderr.replace(str(box), "BOX")))

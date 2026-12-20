@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -65,6 +66,13 @@ std_error sigil_file_text_error(const char *operation, const sigil_string *path,
     char reason[64];
     snprintf(reason, sizeof(reason), "not valid UTF-8 at byte %llu", (unsigned long long)offset);
     return sigil_file_path_error("invalid_data", operation, path, reason);
+}
+
+void sigil_file_expect_broken_pipe(int descriptor) {
+    struct stat details;
+    struct sigaction action;
+    if (fstat(descriptor, &details) != 0 || !S_ISFIFO(details.st_mode)) return;
+    if (sigaction(SIGPIPE, NULL, &action) == 0 && action.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
 }
 
 
