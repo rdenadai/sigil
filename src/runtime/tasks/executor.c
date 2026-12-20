@@ -116,10 +116,11 @@ void sigil_task_retain(sigil_task *task) {
 void sigil_task_release(sigil_task *task) {
     if (task == NULL) return;
     if (--task->refcount != 0) {
-        /* Only the executor still holds a native wait that a cancelled await started. Nobody can see it
-         * finish, and left alone it would delay the exit or take the input meant for another reader. */
+        /* Only the executor still holds a Task that a cancelled await started. Nobody can see it finish,
+         * and left alone it would go on with work nobody wants, delay the exit, or take the input meant
+         * for another reader. */
         uint8_t pending = task->state == SIGIL_TASK_READY || task->state == SIGIL_TASK_WAITING;
-        if (task->refcount == 1 && task->start != NULL && !task->spawned && pending && task->waiters_head == NULL) {
+        if (task->refcount == 1 && !task->spawned && pending && task->waiters_head == NULL) {
             sigil_task_cancel(task);
         }
         return;

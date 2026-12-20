@@ -137,9 +137,12 @@ due cleanup. If the Task completes before it reaches a suspension point, the
 result is kept. `cancel` on a completed Task is a no-op and the result stays.
 Cancellation never becomes an `Err`. A Task cancelled while being awaited
 cancels its awaiters. Cancelling one awaiter merely removes that waiter: it
-does not cancel the shared target or other awaiters. SEP-040 adds one case: a
-native I/O wait that was never spawned stops when nothing else awaits or holds
-it. I/O that cannot be
+does not cancel the shared target or other awaiters. A Task that was never
+spawned, but was started by an `await`, is cancelled with its awaiter when
+nothing else awaits or holds it: `await work()` in a cancelled Task stops
+`work` too. A Task that was spawned, or that another variable, collection, or
+awaiter still holds, keeps running. This covers native I/O waits (SEP-040) as
+well. I/O that cannot be
 stopped at the OS level may finish internally, but its result is discarded
 safely and cannot resume cancelled code. SEP-040 owns I/O shutdown and reactor
 lifecycle.

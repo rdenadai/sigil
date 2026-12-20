@@ -81,6 +81,38 @@ def test_cancel_before_start_and_while_waiting_runs_finally_and_releases_locals(
     run_with_asan(tmp_path, source, expected)
 
 
+def test_cancel_reaches_an_awaited_task_that_nothing_else_holds(tmp_path: Path) -> None:
+    source = TICK + (
+        "async fn inner(name: string) -> int32:\n"
+        "    try:\n"
+        "        for i in 0..5:\n"
+        "            print(`{name} {i}`)\n"
+        "            await tick()\n"
+        "        return 1\n"
+        "    finally:\n"
+        "        print(`{name} cleanup`)\n\n"
+        "async fn outer(target: Task[int32]) -> int32:\n"
+        "    return await target\n\n"
+        "async fn alone() -> int32:\n"
+        "    return await inner('alone')\n\n"
+        "async fn main() -> None:\n"
+        "    let first = spawn(alone())\n"
+        "    await tick()\n"
+        "    await tick()\n"
+        "    cancel(first)\n"
+        "    let shared = inner('shared')\n"
+        "    let second = spawn(outer(shared))\n"
+        "    await tick()\n"
+        "    cancel(second)\n"
+        "    print(await shared)\n"
+    )
+    expected = (
+        "alone 0\nalone 1\nalone cleanup\n"
+        "shared 0\nshared 1\nshared 2\nshared 3\nshared 4\nshared cleanup\n1\n"
+    )
+    run_with_asan(tmp_path, source, expected)
+
+
 def test_managed_values_cross_await_and_come_back_as_results(tmp_path: Path) -> None:
     source = TICK + (
         "record Point:\n    x: int32\n    label: string\n\n"
