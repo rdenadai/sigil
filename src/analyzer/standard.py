@@ -64,6 +64,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.io": {
         "sleep": ({"milliseconds": INT64}, _io_task(NONE), "sigil_io_sleep"),
         "read_line": ({}, _io_task(OptionType(STRING)), "sigil_io_read_line"),
+        "read_file": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_file"),
+        "write_file": ({"path": STRING, "data": _BYTES}, _io_task(NONE), "sigil_io_write_file"),
         "decode_utf8": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
         "encode_utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
         **{f"file_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},

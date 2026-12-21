@@ -238,6 +238,8 @@ change the file in between. Make the call and check the code.
 ## Async code
 
 Files stop the whole thread, so `async fn` cannot use them. The compiler
-reports the call. Async functions for files are planned. A `Buffer` works
+reports the call. Async code awaits `io.read_file(path)` and
+`io.write_file(path, data)` instead, which read and write whole files as bytes
+while other Tasks run; see [Async](../04-expert/02-async.md). A `Buffer` works
 everywhere, but not through a `Reader` or `Writer` in async code. `std.path` and
 `fs.current_dir` work everywhere too.

@@ -65,59 +65,21 @@ static int open_retrying(const char *name, int flags) {
 
 /* Reading */
 
-typedef struct {
-    uint8_t *bytes;
-    size_t length;
-} contents;
-
-/* Read the whole file. Returns an errno value, or 0 with bytes that the caller frees. */
-static int read_contents(const sigil_string *path, contents *read_bytes) {
+static int read_contents(const sigil_string *path, sigil_file_contents *read_bytes) {
     char *name = system_path(path);
     if (name == NULL) return EINVAL;
     int descriptor = open_retrying(name, O_RDONLY);
     int error = descriptor < 0 ? errno : 0;
     free(name);
     if (error != 0) return error;
-    struct stat details;
-    size_t capacity = 65536;
-    /* One byte more than the size, so that the read that finds the end needs no growth. */
-    if (fstat(descriptor, &details) == 0 && details.st_size > 0 && (uintmax_t)details.st_size < SIZE_MAX) {
-        capacity = (size_t)details.st_size + 1;
-    }
-    uint8_t *bytes = malloc(capacity);
-    if (bytes == NULL) sigil_abort_oom();
-    size_t length = 0;
-    for (;;) {
-        if (length == capacity) {
-            if (capacity > SIZE_MAX / 2) sigil_abort_oom();
-            capacity *= 2;
-            uint8_t *grown = realloc(bytes, capacity);
-            if (grown == NULL) sigil_abort_oom();
-            bytes = grown;
-        }
-        size_t room = capacity - length;
-        /* macOS refuses a request over INT_MAX. */
-        ssize_t count = read(descriptor, bytes + length, room < 1 << 30 ? room : 1 << 30);
-        if (count == 0) break;
-        if (count > 0) {
-            length += (size_t)count;
-        } else if (errno != EINTR) {
-            error = errno;
-            break;
-        }
-    }
+    error = sigil_file_read_rest(descriptor, NULL, read_bytes);
     close(descriptor);
-    if (error != 0) {
-        free(bytes);
-        return error;
-    }
-    *read_bytes = (contents){bytes, length};
-    return 0;
+    return error;
 }
 
 void sigil_fs_read_text(const sigil_string *path, text_result *result) {
     *result = (text_result){0};
-    contents file;
+    sigil_file_contents file;
     int error = read_contents(path, &file);
     if (error != 0) {
         result->error = sigil_file_system_error(error, "read_text", path);
@@ -132,16 +94,14 @@ void sigil_fs_read_text(const sigil_string *path, text_result *result) {
 
 void sigil_fs_read_bytes(const sigil_string *path, const sigil_type_ops *byte_ops, list_result *result) {
     *result = (list_result){0};
-    contents file;
+    sigil_file_contents file;
     int error = read_contents(path, &file);
     if (error != 0) {
         result->error = sigil_file_system_error(error, "read_bytes", path);
         return;
     }
     result->ok = 1;
-    result->items = sigil_list_new(byte_ops, file.bytes, file.length);
-    if (result->items == NULL) sigil_abort_oom();
-    free(file.bytes);
+    result->items = sigil_file_bytes_list(byte_ops, &file);
 }
 
 typedef struct {
@@ -173,7 +133,7 @@ static void finish_names(names *found, const sigil_type_ops *string_ops, sigil_l
 
 void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_ops, list_result *result) {
     *result = (list_result){0};
-    contents file;
+    sigil_file_contents file;
     int error = read_contents(path, &file);
     if (error != 0) {
         result->error = sigil_file_system_error(error, "read_lines", path);
@@ -203,19 +163,6 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
 }
 
 /* Writing */
-
-static int write_bytes(int descriptor, const uint8_t *bytes, size_t length) {
-    while (length > 0) {
-        ssize_t count = write(descriptor, bytes, length < 1 << 30 ? length : 1 << 30);
-        if (count >= 0) {
-            bytes += count;
-            length -= (size_t)count;
-        } else if (errno != EINTR) {
-            return errno;
-        }
-    }
-    return 0;
-}
 
 static int sync_retrying(int descriptor) {
     int status;
@@ -255,7 +202,7 @@ static int write_contents(const sigil_string *path, int flags, const uint8_t *by
     free(name);
     if (error != 0) return error;
     sigil_file_expect_broken_pipe(descriptor);
-    return close_written(descriptor, write_bytes(descriptor, bytes, length));
+    return close_written(descriptor, sigil_file_write_all(descriptor, NULL, bytes, length));
 }
 
 /* Create a file that did not exist in `directory`, which ends in a slash or is empty.
@@ -288,7 +235,7 @@ static int replace_file(const char *name, const struct stat *old, const uint8_t 
     /* Until it has the permissions of the old file, nobody else may read it. */
     int descriptor = create_unique(name, directory, old != NULL ? 0600 : 0666, &staged);
     if (descriptor < 0) return errno;
-    int error = write_bytes(descriptor, bytes, length);
+    int error = sigil_file_write_all(descriptor, NULL, bytes, length);
     if (error == 0 && old != NULL) error = keep_access(descriptor, old);
     if (error == 0) error = sync_retrying(descriptor);
     error = close_written(descriptor, error);
@@ -368,7 +315,7 @@ static int copy_contents(int source, int target, const struct stat *from, uint8_
         ssize_t count = read(source, bytes, CHUNK);
         if (count == 0) break;
         if (count > 0) {
-            error = write_bytes(target, bytes, (size_t)count);
+            error = sigil_file_write_all(target, NULL, bytes, (size_t)count);
         } else if (errno != EINTR) {
             error = errno;
             *reading = 1;

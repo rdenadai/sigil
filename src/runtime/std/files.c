@@ -5,6 +5,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -66,6 +68,86 @@ std_error sigil_file_text_error(const char *operation, const sigil_string *path,
     char reason[64];
     snprintf(reason, sizeof(reason), "not valid UTF-8 at byte %llu", (unsigned long long)offset);
     return sigil_file_path_error("invalid_data", operation, path, reason);
+}
+
+/* Whole contents, for std.fs and the workers of std.io */
+
+/* The most bytes for one call, so that a stop is noticed soon. macOS also refuses more than INT_MAX. */
+enum { LARGEST_STEP = 1 << 26 };
+
+static uint8_t is_stopped(const atomic_bool *stop) {
+    return stop != NULL && atomic_load_explicit(stop, memory_order_relaxed);
+}
+
+int sigil_file_read_rest(int descriptor, const atomic_bool *stop, sigil_file_contents *read_bytes) {
+    int error = 0;
+    struct stat details;
+    size_t capacity = 65536;
+    /* One byte more than the size, so that the read that finds the end needs no growth. */
+    if (fstat(descriptor, &details) == 0 && details.st_size > 0 && (uintmax_t)details.st_size < SIZE_MAX) {
+        capacity = (size_t)details.st_size + 1;
+    }
+    /* A file larger than memory is an error of the call, not the end of the program. */
+    uint8_t *bytes = malloc(capacity);
+    if (bytes == NULL) return ENOMEM;
+    size_t length = 0;
+    for (;;) {
+        if (length == capacity) {
+            uint8_t *grown = capacity <= SIZE_MAX / 2 ? realloc(bytes, capacity * 2) : NULL;
+            if (grown == NULL) {
+                error = ENOMEM;
+                break;
+            }
+            capacity *= 2;
+            bytes = grown;
+        }
+        if (is_stopped(stop)) {
+            error = ECANCELED;
+            break;
+        }
+        size_t room = capacity - length;
+        ssize_t count = read(descriptor, bytes + length, room < LARGEST_STEP ? room : LARGEST_STEP);
+        if (count == 0) break;
+        if (count > 0) {
+            length += (size_t)count;
+        } else if (errno != EINTR) {
+            error = errno;
+            break;
+        }
+    }
+    if (error != 0) {
+        free(bytes);
+        return error;
+    }
+    *read_bytes = (sigil_file_contents){bytes, length};
+    return 0;
+}
+
+int sigil_file_write_all(int descriptor, const atomic_bool *stop, const uint8_t *bytes, size_t length) {
+    while (length > 0) {
+        if (is_stopped(stop)) return ECANCELED;
+        ssize_t count = write(descriptor, bytes, length < LARGEST_STEP ? length : LARGEST_STEP);
+        if (count >= 0) {
+            bytes += count;
+            length -= (size_t)count;
+        } else if (errno != EINTR) {
+            return errno;
+        }
+    }
+    return 0;
+}
+
+sigil_list *sigil_file_bytes_list(const sigil_type_ops *byte_ops, sigil_file_contents *contents) {
+    sigil_list *list = calloc(1, sizeof(*list));
+    if (list == NULL) sigil_abort_oom();
+    list->ops = *byte_ops;
+    list->refcount = 1;
+    list->length = list->capacity = contents->length;
+    /* A list frees its bytes with free(), as the buffer would be. */
+    list->data = contents->length > 0 ? contents->bytes : NULL;
+    if (contents->length == 0) free(contents->bytes);
+    contents->bytes = NULL;
+    return list;
 }
 
 void sigil_file_expect_broken_pipe(int descriptor) {
