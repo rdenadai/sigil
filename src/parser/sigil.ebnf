@@ -356,9 +356,10 @@ call_expression = ( explicit_generic_application | identifier | "super" | member
   explicit_generic_application = identifier, lbracket, type_argument,
                                  { comma, type_argument }, rbracket;
   explicit_generic_function_value = explicit_generic_application;
+  (* Line breaks and indentation are allowed between literal elements and fields. *)
   record_literal = identifier, [ lbracket, type_argument,
                                 { comma, type_argument }, rbracket ],
-                   lbrace, [ record_contribution, { comma, record_contribution } ], rbrace;
+                   lbrace, [ record_contribution, { comma, record_contribution }, [ comma ] ], rbrace;
   record_contribution = field_initializer | ellipsis, expression;
   field_initializer = identifier, colon, expression;
 call_argument = expression | ellipsis, expression | identifier, equal, expression;
@@ -383,12 +384,12 @@ placeholder_expression = placeholder, { expression_operator, expression };
 (* ------------------------------------------------------------------------- *)
 
 collection_literal = array_literal | list_literal | set_or_map_literal;
-array_literal = bang, lbracket, [ expression, { comma, expression } ], rbracket;
+array_literal = bang, lbracket, [ expression, { comma, expression }, [ comma ] ], rbracket;
 list_literal = lbracket, [ list_element, { comma, list_element }, [ comma ] ], rbracket;
 list_element = [ ellipsis ], expression;
 tuple_literal = lparen, [ expression, comma, [ expression, { comma, expression }, [ comma ] ] ], rparen;
 set_or_map_literal = lbrace, [ map_entry_or_expression,
-                               { comma, map_entry_or_expression } ], rbrace;
+                               { comma, map_entry_or_expression }, [ comma ] ], rbrace;
 map_entry_or_expression = expression, [ colon, expression ];
 
 type = plain_type | effectful_type;
