@@ -110,3 +110,11 @@ def test_result_match_is_exhaustive_without_wildcard() -> None:
     )
     ast = Parser(Lexer("result-match.sl", source.splitlines()).tokenize()).parse()
     assert SemanticAnalyzer(ast).analyze()["body"]
+
+
+@pytest.mark.parametrize("arms", ["Ok(number) if false => number\n        Err(error) => 0", "Ok(number) => number"])
+def test_result_match_requires_unconditional_complete_coverage(arms: str) -> None:
+    source = "fn classify(value: Result[int32, string]) -> int32:\n    return match value:\n        " + arms + "\n"
+    ast = Parser(Lexer("result-match.sl", source.splitlines()).tokenize()).parse()
+    with pytest.raises(ExceptionGroup, match="Semantic"):
+        SemanticAnalyzer(ast).analyze()
