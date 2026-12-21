@@ -297,9 +297,9 @@ bitwise_xor_expression = bitwise_and_expression, { caret, bitwise_and_expression
 bitwise_and_expression = shift_expression, { ampersand, shift_expression };
 shift_expression = additive_expression, { ( left_shift | right_shift ), additive_expression };
 additive_expression = term, { ( plus | minus ), term };
-term = power_expression, { ( multiply | divide | floor_div | mod ), power_expression };
-power_expression = unary_expression, { power, unary_expression };
-unary_expression = [ ( "not" | "¬" | minus | tilde ) ], postfix_expression;
+term = unary_expression, { ( multiply | divide | floor_div | mod ), unary_expression };
+unary_expression = ( ( "not" | "¬" | minus | tilde ), unary_expression ) | power_expression;
+power_expression = postfix_expression, [ power, unary_expression ];
 postfix_expression = factor, { index_access, [ indexed_junction_call ] | junction_member_access | safe_member_access },
                      [ increment | decrement ];
 index_access = lbracket, expression, rbracket;
