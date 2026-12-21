@@ -14,7 +14,7 @@ pipelines, and object-oriented code.
 6. [Decorators](06-decorators.md) - implemented
 7. [Pattern matching](07-match.md) - implemented
 8. [Standard math](08-standard-math.md) - implemented
-9. [Testing](09-testing.md) - partial
+9. [Testing](09-testing.md) - implemented
 10. [Packages](10-packages.md) - partial
 11. [Files](11-files.md) - partial
 
