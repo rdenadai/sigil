@@ -69,7 +69,11 @@ def _example_cases(stage: str) -> list[pytest.param]:
 
 
 def _rejects_reserved_token(error: BaseException, tokens: set[str]) -> bool:
-    return isinstance(error, ParserError) and error.message == "Unexpected token in expression" and error.type in tokens
+    return (
+        isinstance(error, ParserError)
+        and (error.message == "Unexpected token in expression" or " is reserved" in error.message)
+        and error.type in tokens
+    )
 
 
 def _is_macro_recovery_error(error: BaseException) -> bool:

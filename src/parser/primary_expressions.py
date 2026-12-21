@@ -299,6 +299,8 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
             self._accept({TokenDelimiter.BACKSTICK})
             return ASTNode(type=ASTType.STRING_TEMPLATE, children=segments, token=token)
 
+        if error := self._reserved_keyword_error(token):
+            raise error
         raise ParserError("Unexpected token in expression", token.type, token.value, token.line, token.column)
 
     def _complex_constructor(self, token: Token) -> ASTNode:
