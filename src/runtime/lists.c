@@ -100,9 +100,14 @@ sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64
             return NULL;
         }
         list->capacity = length;
-        for (uint64_t i = 0; i < length; ++i) {
-            sigil_value_copy(ops, sigil_list_at(list, i), (const uint8_t *)values + i * ops->size);
-            list->length = i + 1;
+        if (ops->copy == NULL && ops->retain == NULL) {
+            memcpy(list->data, values, (size_t)(length * ops->size));
+            list->length = length;
+        } else {
+            for (uint64_t i = 0; i < length; ++i) {
+                sigil_value_copy(ops, sigil_list_at(list, i), (const uint8_t *)values + i * ops->size);
+                list->length = i + 1;
+            }
         }
     }
     return list;
@@ -203,8 +208,10 @@ void sigil_list_release(sigil_list *list) {
     if (list == NULL || --list->refcount != 0) {
         return;
     }
-    for (uint64_t i = 0; i < list->length; ++i) {
-        sigil_value_release(&list->ops, sigil_list_at(list, i));
+    if (list->ops.release != NULL) {
+        for (uint64_t i = 0; i < list->length; ++i) {
+            sigil_value_release(&list->ops, sigil_list_at(list, i));
+        }
     }
     free(list->data);
     free(list);

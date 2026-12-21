@@ -56,6 +56,10 @@ class TypeOpsCodegenMixin(
 
         self._ensure_type_ops_type()
         callbacks = self._emit_type_ops_callbacks(semantic_type)
+        plain = semantic_type in {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}
+        pointers = [callback.bitcast(ir.IntType(8).as_pointer()) for callback in callbacks]
+        if plain:
+            pointers[:3] = [ir.Constant(ir.IntType(8).as_pointer(), None)] * 3
         name = self.module.scope.deduplicate(f".sigil.typeops.{semantic_type}")
         descriptor = ir.GlobalVariable(self.module, self._type_ops_type, name=name)
         descriptor.global_constant = True
@@ -66,8 +70,7 @@ class TypeOpsCodegenMixin(
                 ir.Constant(ir.IntType(64), self._type_ops_size(semantic_type)),
                 ir.Constant(ir.IntType(64), self._type_ops_alignment(semantic_type)),
                 ir.Constant(ir.IntType(8), int(self._type_ops_copy_owns(semantic_type))),
-                *[callback.bitcast(ir.IntType(8).as_pointer()) for callback in callbacks[:-1]],
-                callbacks[-1].bitcast(ir.IntType(8).as_pointer()),
+                *pointers,
                 # Containers keep nested lists, sets and maps as aliases; see sigil_type_ops.shared.
                 ir.Constant(ir.IntType(8), int(isinstance(semantic_type, (CollectionType, MapType)))),
             ],

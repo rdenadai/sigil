@@ -21,7 +21,7 @@ def test_codegen_lowers_list_i32_through_runtime_abi() -> None:
 
     assert 'call i8* @"sigil_list_new"' in ir_text
     assert 'call void @"sigil_list_release"' in ir_text
-    assert 'bitcast (void (i8*, i8*)* @".sigil.typeops.int32.copy" to i8*)' in ir_text
+    assert 'i8* null, i8* null, i8* null' in ir_text
     assert "i64 3" in ir_text
 
 
@@ -63,4 +63,4 @@ def test_codegen_stores_none_elements_as_one_byte_placeholder() -> None:
 
     binding.parse_assembly(ir_text).verify()
     assert "alloca [2 x i8]" in ir_text
-    assert 'bitcast (void (i8*, i8*)* @".sigil.typeops.none.copy" to i8*)' in ir_text
+    assert 'i8* null, i8* null, i8* null' in ir_text
