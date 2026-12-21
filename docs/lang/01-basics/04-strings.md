@@ -68,8 +68,8 @@ fn main() -> None:
 ```
 
 This prints `ana-bia` and `6`. `join` is a method of the separator. Calls
-to `split` and `replace` with an empty separator or an empty `old` stop the
-program. See
+to `split` and `replace` with an empty separator or an empty `old` print a
+runtime error to stderr and exit with status 1. See
 [`05b-string-methods.sl`](../../examples/01-basics/05b-string-methods.sl).
 
 [Previous: Values](03-values.md) | [Basics](README.md) | Next: [Operators](05-operators.md)

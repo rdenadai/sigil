@@ -178,5 +178,6 @@ def test_empty_separators_trap(tmp_path, call: str) -> None:
         tmp_path, main_program("let empty = ''", "let value = 'ab'", f"value.{call}", "print('unreachable')")
     )
 
-    assert result.returncode != 0
+    assert result.returncode == 1
+    assert "separator must not be empty" in result.stderr
     assert "unreachable" not in result.stdout
