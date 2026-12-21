@@ -5,6 +5,7 @@ from src.lexer import (
     TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
+    TokenIndentation,
     TokenKeyword,
     TokenKeywordSpecial,
     TokenLiteral,
@@ -357,6 +358,10 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
                     return offset + 1 < len(self.tokens) and self.tokens[offset + 1].type == TokenDelimiter.LBRACE
         return False
 
+    def _literal_layout(self) -> None:
+        while self._accept({TokenIndentation.NEWLINE, TokenIndentation.INDENT, TokenIndentation.DEDENT}):
+            pass
+
     def _record_literal(self) -> ASTNode:
         """Parse ``Name[T] { field: value }``."""
         name = self._match({TokenIdentifier.IDENTIFIER})
@@ -364,6 +369,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
         if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
             type_arguments = self._parse_type_arguments()
         self._match({TokenDelimiter.LBRACE})
+        self._literal_layout()
         fields: list[ASTNode] = []
         current = self._current_token()
         if current is not None and current.type != TokenDelimiter.RBRACE:
@@ -373,14 +379,19 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
                 else:
                     field = self._match({TokenIdentifier.IDENTIFIER})
                     self._match({TokenDelimiter.COLON})
+                    self._literal_layout()
                     fields.append(
                         ASTNode(
                             type=ASTType.NAMED_ARGUMENT, value=field.value, children=[self._expression()], token=field
                         )
                     )
+                self._literal_layout()
                 if not self._accept({TokenDelimiter.COMMA}):
                     break
+                self._literal_layout()
                 current = self._current_token()
+                if current is not None and current.type == TokenDelimiter.RBRACE:
+                    break
         self._match({TokenDelimiter.RBRACE})
         node = ASTNode(type=ASTType.RECORD_LITERAL, value=name.value, children=fields, token=name)
         if type_arguments:
@@ -390,13 +401,17 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
     def _list_literal(self) -> ASTNode:
         """Parse ``[a, b, c]`` as a ``LIST_LITERAL`` node."""
         token = self._match({TokenDelimiter.LBRACKET})
+        self._literal_layout()
         elements: list[ASTNode] = []
         if (cur := self._current_token()) and cur.type != TokenDelimiter.RBRACKET:
             elements.append(self._list_literal_element())  # type: ignore[attr-defined]
+            self._literal_layout()
             while self._accept({TokenDelimiter.COMMA}):
+                self._literal_layout()
                 if (cur := self._current_token()) and cur.type == TokenDelimiter.RBRACKET:
                     break
                 elements.append(self._list_literal_element())  # type: ignore[attr-defined]
+                self._literal_layout()
         self._match({TokenDelimiter.RBRACKET})
         return ASTNode(type=ASTType.LIST_LITERAL, children=elements, token=token)
 
@@ -404,13 +419,17 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
         """Parse ``![a, b, c]`` as an ``ARRAY_LITERAL`` node."""
         token = self._match({TokenOperator.EXCLAMATION})
         self._match({TokenDelimiter.LBRACKET})
+        self._literal_layout()
         elements: list[ASTNode] = []
         if (cur := self._current_token()) and cur.type != TokenDelimiter.RBRACKET:
             elements.append(self._expression())
+            self._literal_layout()
             while self._accept({TokenDelimiter.COMMA}):
+                self._literal_layout()
                 if (cur := self._current_token()) and cur.type == TokenDelimiter.RBRACKET:
                     break
                 elements.append(self._expression())
+                self._literal_layout()
         self._match({TokenDelimiter.RBRACKET})
         return ASTNode(type=ASTType.ARRAY_LITERAL, children=elements, token=token)
 
@@ -443,28 +462,37 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
         """
         token = self._match({TokenDelimiter.LBRACE})
 
+        self._literal_layout()
         if self._accept({TokenDelimiter.RBRACE}):
             return ASTNode(type=ASTType.SET_LITERAL, children=[], token=token)
 
         first = self._expression()
+        self._literal_layout()
 
         if self._accept({TokenDelimiter.COLON}):
+            self._literal_layout()
             value = self._expression()
+            self._literal_layout()
             entries = [ASTNode(type=ASTType.MAP_ENTRY, children=[first, value], token=first.token)]
             while self._accept({TokenDelimiter.COMMA}):
+                self._literal_layout()
                 if (cur := self._current_token()) and cur.type == TokenDelimiter.RBRACE:
                     break
                 key = self._expression()
                 self._match({TokenDelimiter.COLON})
+                self._literal_layout()
                 value = self._expression()
+                self._literal_layout()
                 entries.append(ASTNode(type=ASTType.MAP_ENTRY, children=[key, value], token=key.token))
             self._match({TokenDelimiter.RBRACE})
             return ASTNode(type=ASTType.MAP_LITERAL, children=entries, token=token)
 
         elements = [first]
         while self._accept({TokenDelimiter.COMMA}):
+            self._literal_layout()
             if (cur := self._current_token()) and cur.type == TokenDelimiter.RBRACE:
                 break
             elements.append(self._expression())
+            self._literal_layout()
         self._match({TokenDelimiter.RBRACE})
         return ASTNode(type=ASTType.SET_LITERAL, children=elements, token=token)
