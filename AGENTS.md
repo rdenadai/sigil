@@ -261,3 +261,5 @@ path covered.
 The example parse gate (`tests/test_examples.py`) is the canonical
 "did parser or grammar regress?" smoke test. Run it after any change to
 `src/lexer/`, `src/parser/`, or `sigil.ebnf`.
+
+Runtime error behavior is documented in [docs/development/runtime-errors.md](docs/development/runtime-errors.md).

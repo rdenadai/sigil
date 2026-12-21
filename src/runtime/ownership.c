@@ -145,3 +145,9 @@ void sigil_closure_release(void *environment) {
         }
     }
 }
+
+void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int indexed) {
+    if (indexed) fprintf(stderr, "Runtime error: %s: index %lld out of range for length %llu\n", operation, (long long)index, (unsigned long long)length);
+    else fprintf(stderr, "Runtime error: %s: separator must not be empty\n", operation);
+    exit(1);
+}

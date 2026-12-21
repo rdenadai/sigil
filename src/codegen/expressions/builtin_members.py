@@ -106,7 +106,16 @@ class BuiltinMemberCodegenMixin:
         runtime = self._builtin_member_runtime(f"sigil_string_{method}", returns, *(value.type for value in operands))
         result = self._builder.call(runtime, operands, name=f"string_{method}")
         if method in {"split", "replace"}:
-            self._trap_on_runtime_failure(self._builder.ptrtoint(result, _LENGTH), f"string_{method}")
+            self._trap_on_runtime_failure(
+                self._builder.ptrtoint(result, _LENGTH),
+                f"string_{method}",
+                (
+                    self._emit_string(f"string.{method}"),
+                    ir.Constant(_LENGTH, 0),
+                    ir.Constant(_LENGTH, 0),
+                    ir.Constant(ir.IntType(32), 0),
+                ),
+            )
         for argument, value in zip(arguments, values, strict=True):
             self._release_collection_operand(argument, value, kind)
         if predicate:
@@ -185,7 +194,24 @@ class BuiltinMemberCodegenMixin:
         """Call a runtime method that reports its status, and trap when it failed."""
         runtime = self._builtin_member_runtime(f"sigil_{name}", _FLAG, *(argument.type for argument in arguments))
         status = self._builder.call(runtime, arguments, name=f"{name}_status")
-        self._trap_on_runtime_failure(status, name)
+        error_args = None
+        error_condition = None
+        if name in {"list_get", "array_get", "list_pop", "list_set", "array_set", "list_insert"}:
+            owner = name.split("_")[0]
+            length = self._builder.call(
+                self._builtin_member_runtime(f"sigil_{owner}_len", _LENGTH, _POINTER), (arguments[0],)
+            )
+            if name in {"list_pop", "list_set", "array_set", "list_insert"}:
+                operator = ">" if name == "list_insert" else ">="
+                error_condition = self._builder.icmp_unsigned(operator, arguments[1], length)
+            operation = "list.remove" if name == "list_pop" else name.replace("_", ".", 1)
+            error_args = (
+                self._emit_string(operation),
+                arguments[1],
+                length,
+                ir.Constant(ir.IntType(32), 1),
+            )
+        self._trap_on_runtime_failure(status, name, error_args, error_condition)
         return status
 
     def _emit_member_option(
