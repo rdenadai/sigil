@@ -1,6 +1,6 @@
 # Generators and Yield
 
-**Availability: implemented.** [SEP-041](../../proposals/041-generators-and-yield.md)
+**Status: implemented.** [SEP-041](../../proposals/041-generators-and-yield.md)
 defines the design. Generators run natively on x86-64 and aarch64; Linux is
 tested, macOS is best effort, and Windows is not supported yet.
 

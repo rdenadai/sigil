@@ -1,6 +1,6 @@
 # Linting Source Code
 
-> **Availability:** implemented. See [SEP-036](../proposals/036-linter.md).
+> **Status:** implemented. See [SEP-036](../proposals/036-linter.md).
 
 `sigil lint` reports code that compiles but is probably a mistake: a variable
 nothing reads, an import nothing uses, a statement that can never run, a name

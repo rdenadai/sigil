@@ -1,6 +1,6 @@
 # Async and Await
 
-**Availability: partial.** [SEP-023](../../proposals/023-async-await.md)
+**Status: partial.** [SEP-023](../../proposals/023-async-await.md)
 defines the accepted language design. Async programs compile and run on a
 single-threaded Task executor; Linux is the tested platform. `std.io` offers
 timers and line input, and `std.net` offers DNS lookups and TCP clients. Files,

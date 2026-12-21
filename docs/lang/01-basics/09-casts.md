@@ -1,6 +1,6 @@
 # Cast Expressions
 
-**Status: implemented for supported primitive conversions.** Casts use the
+**Status: implemented.** This covers supported primitive conversions. Casts use the
 `type(value)` expression form; they are not ordinary prelude functions. See
 [SEP-008](../../proposals/008-builtins.md) for the conversion contract and
 [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl)

@@ -1,6 +1,6 @@
 # Build a Temperature Monitor
 
-**Availability: implemented.** See the proposals for
+**Status: implemented.** See the proposals for
 [pipes](../proposals/011-pipe.md), [records](../proposals/016-records.md), and
 [`Result`](../proposals/018-result-and-try.md).
 
