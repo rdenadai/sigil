@@ -88,7 +88,15 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if coverage is not None:
             self._finish_member_coverage(coverage, node, subject_type)  # type: ignore[attr-defined]
         elif not isinstance(subject_type, UnknownType):
-            self._check_final_catch_all(node, previous_irrefutable)
+            result_arms = {
+                arm.children[0].value
+                for arm in node.children
+                if len(arm.children) == 2
+                and arm.children[0].type == ASTType.RESULT_PATTERN
+                and self._is_irrefutable_pattern(arm.children[0].children[0])
+            }
+            if not isinstance(subject_type, ResultType) or result_arms != {"Ok", "Err"}:
+                self._check_final_catch_all(node, previous_irrefutable)
         if expression and result_types:
             result_type = result_types[0]
             for candidate in result_types[1:]:
