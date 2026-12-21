@@ -62,6 +62,9 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             ):
                 node.metadata["negate_custom_payload"] = True
             return node
+        return self._power_expression()
+
+    def _postfix_expression(self) -> ASTNode:
         node = self._factor()
         while True:
             if (current := self._current_token()) and current.type == TokenOperator.SAFE_DOT:
@@ -119,9 +122,9 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
         return node
 
     def _power_expression(self) -> ASTNode:
-        """Parses left-associated exponentiation."""
-        node = self._unary()
-        while token := self._accept({TokenOperator.POWER}):
+        """Parses right-associated exponentiation."""
+        node = self._postfix_expression()
+        if token := self._accept({TokenOperator.POWER}):
             node = ASTNode(
                 type=ASTType.BINARY_EXPRESSION, value=token.type, children=[node, self._unary()], token=token
             )
@@ -129,11 +132,11 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
 
     def _term(self) -> ASTNode:
         """Parses multiplication, division, and remainder."""
-        node = self._power_expression()
+        node = self._unary()
 
         while (token := self._current_token()) and token.type in TERM_OPERATORS:
             self._advance()
-            right = self._power_expression()
+            right = self._unary()
             node = ASTNode(
                 type=ASTType.BINARY_EXPRESSION,
                 value=token.type,

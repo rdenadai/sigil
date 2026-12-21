@@ -151,15 +151,22 @@ def test_power_binds_more_tightly_than_multiplication(parse: Callable[[str], dic
     assert [operand.value for operand in right.children] == ["3", "2"]
 
 
-def test_power_chains_associate_left_per_grammar(parse: Callable[[str], dict[str, Any]]) -> None:
+def test_power_chains_associate_right_per_grammar(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("let result = 2 ** 3 ** 2\n")
     expression = find_first(ast, ASTType.BINARY_EXPRESSION)
 
     assert expression is not None
     assert expression.value is TokenOperator.POWER
     left, right = expression.children
-    assert left.value is TokenOperator.POWER
-    assert right.value == "2"
+    assert left.value == "2"
+    assert right.value is TokenOperator.POWER
+
+
+def test_power_binds_tighter_than_unary_minus(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("let result = -2 ** 2\n")
+    unary = find_first(ast, ASTType.UNARY_EXPRESSION)
+    assert unary is not None
+    assert unary.children[0].value is TokenOperator.POWER
 
 
 def test_parentheses_override_precedence(
