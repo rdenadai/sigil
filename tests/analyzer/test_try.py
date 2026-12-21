@@ -97,3 +97,16 @@ def test_catch_outside_a_result_function_is_rejected(returns: str, fallback: str
         SemanticAnalyzer(ast).analyze()
 
     assert "catch requires the enclosing function to return Result" in str(error.value.exceptions[0])
+
+
+def test_result_match_is_exhaustive_without_wildcard() -> None:
+    source = dedent(
+        """
+        fn classify(value: Result[int32, string]) -> int32:
+            return match value:
+                Ok(number) => number
+                Err(error) => 0
+        """
+    )
+    ast = Parser(Lexer("result-match.sl", source.splitlines()).tokenize()).parse()
+    assert SemanticAnalyzer(ast).analyze()["body"]
