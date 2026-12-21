@@ -20,7 +20,7 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
     {
-        "abort", "aligned_alloc", "atexit", "calloc", "chmod", "clearerr", "clock_gettime", "close", "closedir", "dup2",
+        "abort", "aligned_alloc", "atexit", "exit", "calloc", "chmod", "clearerr", "clock_gettime", "close", "closedir", "dup2",
         "fchmod", "fchown", "fclose", "fcntl", "fdopen", "fdopendir", "feof", "ferror", "fflush", "fgetc", "fileno",
         "fprintf", "fputc", "fputs", "fread", "free", "fseeko", "fstat", "fsync", "ftello", "ftruncate", "fwrite",
         "getcwd", "getdelim", "getenv", "getpid", "htons", "lstat", "malloc", "memchr", "memcmp", "memcpy", "memmove",
