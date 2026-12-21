@@ -13,6 +13,7 @@ from src.lexer import (
     TokenIdentifier,
     TokenIndentation,
     TokenKeyword,
+    TokenLiteral,
     TokenOperator,
 )
 from src.parser.callables import CallableParserMixin
@@ -535,9 +536,17 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             ``(annotation, custom_name)`` — ``custom_name`` is the declared
             identifier for custom types, else ``None``.
         """
-        type_token = self._accept(
-            {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE} | self._ast_type_annotations
-        )
+        current = self._current_token()
+        if (
+            current
+            and type(current.type) is TokenLiteral
+            and current.type in {TokenLiteral.STRING, TokenLiteral.CHAR, TokenLiteral.BYTE, TokenLiteral.COMPLEX}
+        ):
+            type_token = None
+        else:
+            type_token = self._accept(
+                {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE} | self._ast_type_annotations
+            )
         if type_token is None:
             token = self._current_token()
             if token is not None and token.type == TokenIdentifier.PLACEHOLDER:
