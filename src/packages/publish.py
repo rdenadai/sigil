@@ -8,6 +8,7 @@ consumer computes it after fetching, so the two always agree.
 from __future__ import annotations
 
 import hashlib
+import shutil
 from argparse import Namespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -36,12 +37,14 @@ def publish(args: Namespace) -> int:
     problem = git_url_problem(url)
     if problem is not None:
         raise PackageError(f"package URL: {problem[0]}", PROJECT_FILE, code=problem[1])
-    if _validate(project.root, run_tests=args.test) != 0:
+    checksum, tree = GitFetcher().materialize(str(project.root), commit)
+    if _validate(tree, project.name, run_tests=args.test) != 0:
         return 1
+    if _git(project.root, "status", "--porcelain", "--untracked-files=normal"):
+        raise PackageError("the git working tree changed while publishing", PROJECT_FILE, code=None)
     index, remote = _index_clone(args.index, project)
     if remote is not None and is_local_url(url) and not is_local_url(remote):
         raise PackageError(f"the index {remote} cannot list the local repository '{url}'", PROJECT_FILE, code=None)
-    checksum, _ = GitFetcher().materialize(str(project.root), commit)
     entry = IndexEntry(version, url, tag, commit, checksum)
     _write_entry(index, project.name, entry)
     print(f"Published {project.name} {version} to the index at {index}")
@@ -84,23 +87,30 @@ def _tagged_commit(root: Path, version: str) -> tuple[str, str]:
     return head, tag
 
 
-def _validate(root: Path, *, run_tests: bool) -> int:
-    """Check every source file, and with `run_tests` run the tests; the commands print their own errors."""
+def _validate(tree: Path, name: str, *, run_tests: bool) -> int:
+    """Check every source file of the tagged commit, and with `run_tests` run its tests.
+
+    The work happens on a copy of the files that consumers will fetch, never in the repository: neither a
+    change that is not committed nor the lock file that fetching dependencies writes can leak into the result.
+    The commands print their own errors.
+    """
     from src.cli.command import main as sigil
     from src.packages.commands import prepare
 
-    if prepare(root) != 0:
-        return 1
-    files = source_files(root)
-    if not files:
-        raise PackageError("the package has no source files", PROJECT_FILE, code=None)
-    for path in files:
-        if sigil(["check", str(path)]) != 0:
+    with TemporaryDirectory() as scratch:
+        root = Path(scratch) / name
+        shutil.copytree(tree, root, symlinks=True)
+        if prepare(root) != 0:
             return 1
-    if not run_tests:
-        return 0
-    with TemporaryDirectory() as build:
-        return sigil(["test", "--build-dir", build, str(root)])
+        files = source_files(root)
+        if not files:
+            raise PackageError("the package has no source files", PROJECT_FILE, code=None)
+        for path in files:
+            if sigil(["check", str(path)]) != 0:
+                return 1
+        if not run_tests:
+            return 0
+        return sigil(["test", "--build-dir", str(Path(scratch) / "build"), str(root)])
 
 
 def _index_clone(value: str, project: Project) -> tuple[Path, str | None]:

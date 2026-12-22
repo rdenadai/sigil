@@ -252,9 +252,12 @@ a git package; the index only says which commit, and with which files.
 web API. The project folder must be the top of a git repository with a clean
 working tree whose `HEAD` carries the tag `v<version>`; `[package] version` is
 required, and path dependencies and local git dependencies are refused. It
-checks every source file (`--test` also runs `sigil test`), computes the
-checksum of the tagged commit, writes the entry into a local clone of the
-index, commits it there, and prints the `git push` to run. `--index` takes the
+computes the checksum of the tagged commit and checks every source file of a
+temporary copy of that commit's files (`--test` also runs `sigil test`), so
+what is validated is exactly what consumers fetch and nothing, not even a
+`sigil.lock`, is written into the repository. It then confirms the working
+tree is still clean, writes the entry into a local clone of the index,
+commits it there, and prints the `git push` to run. `--index` takes the
 path of a clone, or a registry name (`default` for the default index), which
 publish clones into the cache folder `index/` (or fast-forwards) first. The
 package's git URL is its `origin` remote unless `--git URL` names another.

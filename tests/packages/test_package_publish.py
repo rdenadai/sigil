@@ -121,3 +121,24 @@ def test_publish_with_tests_stops_when_a_test_fails(tmp_path: Path, git_package:
     git(index, "reset", "--quiet", "--hard", "HEAD~1")
     assert sigil(["publish", str(flaky), "--index", str(index), "--git", str(flaky), "--test"]) == 1
     assert not (index / "flaky.toml").exists()
+
+
+def test_publish_checks_the_tagged_commit_and_writes_nothing_into_the_repository(
+    tmp_path: Path, git_package: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    index = make_index(tmp_path / "index")
+    git_package("lib", {"l.sl": "export fn one() -> int32:\n    return 1\n"}, tag="v1.0.0", version="1.0.0")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.file://{tmp_path}/repos/.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://example.invalid/")
+    manifest = (
+        '[package]\nname = "app"\nversion = "1.0.0"\n\n[dependencies]\nlib = { git = "https://example.invalid/lib" }\n'
+    )
+    use = "import lib.l\n\nexport fn two() -> int32:\n    return lib.l.one() + 1\n"
+    files = {"sigil.toml": manifest, "ops.sl": use, ".gitignore": "scratch.sl\n"}
+    app = git_package("app", files, tag="v1.0.0")
+    # An ignored file is in the working tree but not in the commit that consumers fetch.
+    (app / "scratch.sl").write_text("fn broken() -> int32:\n    return 'text'\n")
+    assert sigil(["publish", str(app), "--index", str(index), "--git", "https://example.invalid/app"]) == 0
+    assert not (app / "sigil.lock").exists()
+    assert git(app, "status", "--porcelain") == ""

@@ -109,9 +109,10 @@ git -C ../sigil-index push
 
 The project must be the top of its git repository, with no uncommitted
 changes, and `HEAD` must carry the tag `v<version>`. Publish checks every
-source file (`--test` also runs the tests), refuses path dependencies,
-computes the checksum of the tagged commit, and commits the entry into the
-index clone. It does not push: you push, with your own git credentials.
+source file of the tagged commit in a temporary copy (`--test` also runs the
+tests), refuses path dependencies, computes the checksum of that commit, and
+commits the entry into the index clone. It writes nothing into your
+repository. It does not push: you push, with your own git credentials.
 `--index work` or `--index default` names a registry instead of a folder;
 sigil then keeps its own clone and prints where it is. The package URL written
 to the index is your `origin` remote, or `--git URL`. A version cannot be
