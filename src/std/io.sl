@@ -72,6 +72,10 @@ export class File:
     pub fn close(self) -> Result[None, IoError]:
         return file_close(self.source)
 
+    # True when the file is an open terminal, such as stdout in an interactive shell.
+    pub fn is_terminal(self) -> bool:
+        return file_is_terminal(self.source)
+
 export class Buffer:
     source: FileHandle
 

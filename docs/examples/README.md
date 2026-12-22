@@ -86,6 +86,7 @@ docs/examples/
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |
 | [`04-expert/21c-async-files.sl`](04-expert/21c-async-files.sl) | `io.read_file` and `io.write_file` in async code | passing |
+| [`04-expert/21d-child-processes.sl`](04-expert/21d-child-processes.sl) | `std.process`: run a program, talk to a child through pipes, and stop it with a signal | passing |
 | `04-expert/22-regions-and-defer.sl` | `region`, `defer`, `errdefer` | xfail reserved |
 | `04-expert/23-linear-types.sl` | `linear`, `affine` | xfail reserved |
 | `04-expert/24-hot-reload.sl` | `live`, `reloadable` | xfail reserved |

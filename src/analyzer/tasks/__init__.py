@@ -7,7 +7,7 @@ from dataclasses import fields
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.standard import IO_ERROR, NET_ERROR
+from src.analyzer.standard import IO_ERROR, NET_ERROR, PROCESS_ERROR
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, RecordSymbol
 from src.analyzer.types import (
     NONE,
@@ -28,7 +28,7 @@ from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these records, matched by std module identity, never by bare name.
-ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR)
+ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR)
 SYNC_MAIN_ERRORS = (IO_ERROR,)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
