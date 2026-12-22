@@ -239,6 +239,8 @@ a git package; the index only says which commit, and with which files.
   not name a local repository; a bad entry fails the whole file.
 - A fetched tree whose checksum differs from the index entry fails the command.
 - A version is immutable: `sigil publish` refuses a version already listed.
+- `sigil tree` names the index of each registry package, as
+  `json 1.2.0 (index <url>)`.
 
 `sigil publish` adds the current version of a project to an index without any
 web API. The project folder must be the top of a git repository with a clean

@@ -127,7 +127,7 @@ sigil remove json
 sigil fetch            # fetch what sigil.lock names; lock new dependencies
 sigil update           # resolve every dependency again
 sigil update json      # resolve one dependency again
-sigil tree             # print the dependency tree
+sigil tree             # print the dependency tree and each package's source or index
 ```
 
 `sigil build`, `run`, and `test` fetch missing packages and lock new

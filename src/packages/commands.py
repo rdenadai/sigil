@@ -162,7 +162,7 @@ def _tree(context: DependencyContext, resolution: Resolution) -> str:
     def walk(names: Collection[str], depth: int) -> None:
         for name in names:
             package = resolution.packages[name]
-            label = " ".join(part for part in (name, package.version, f"({package.source})") if part)
+            label = " ".join(part for part in (name, package.version, f"({_origin(package.source)})") if part)
             repeated = name in shown
             lines.append("  " * depth + label + (" (*)" if repeated and package.dependencies else ""))
             if not repeated:
@@ -171,6 +171,13 @@ def _tree(context: DependencyContext, resolution: Resolution) -> str:
 
     walk(resolution.dependencies, 1)
     return "\n".join(lines) + "\n"
+
+
+def _origin(source: str) -> str:
+    """Where a package comes from; a registry package names its index rather than the index commit."""
+    if source.startswith("registry+"):
+        return f"index {source.removeprefix('registry+').rpartition('#')[0]}"
+    return source
 
 
 def _report(error: BaseException) -> int:

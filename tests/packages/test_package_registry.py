@@ -90,6 +90,9 @@ def test_bare_version_resolves_through_the_default_index(
     commit = git(mathx, "rev-parse", "v1.2.0^{commit}")
     assert locked(folder) == {"mathx": ("1.2.0", f"registry+{index}#{index_commit}", f"{mathx}#{commit}")}
     assert check(folder / "main.sl", capsys) == []
+    capsys.readouterr()
+    assert sigil(["tree", str(folder)]) == 0
+    assert capsys.readouterr().out == f"app 0.1.0\n  mathx 1.2.0 (index {index})\n"
 
 
 def test_named_registry_is_used_and_never_falls_back(
