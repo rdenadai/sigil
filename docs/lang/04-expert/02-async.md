@@ -13,7 +13,10 @@ one thread that runs Sigil Tasks. It binds like `try`, so write
 `(await t) + 1` to await only `t`. `await` works only inside `async fn` and
 never in `finally` or inside a `handle` expression; `spawn` works only inside
 `async fn`; `cancel(task)` works anywhere. A cancelled Task stops at its next
-`await` and runs its due `finally` blocks. Failures of domain operations remain explicit in
+`await` and runs its due `finally` blocks. A call it awaits directly, such as
+`await work()`, is cancelled with it; a spawned Task, or one that something
+else still holds, keeps running, so spawn work that must finish. The cancelled
+Task's `finally` blocks run before those of the call it awaited. Failures of domain operations remain explicit in
 `Task[Result[T, E]]`. An `Err` from a spawned child that is never awaited
 remains unobserved data; `async main` waits for cleanup but does not fail
 implicitly.
