@@ -580,4 +580,36 @@ def c_symbol_conflicts(symbols: list[FunctionSymbol]) -> list[tuple[FunctionSymb
     return conflicts
 
 
-__all__ = ["ForeignFunctionAnalyzerMixin", "c_symbol_conflicts"]
+def reached_c_records(semantic_types: tuple[SemanticType, ...]) -> list[CRecordType]:
+    """The `@repr(C)` records these types hold or point to, a record held by value before the record holding it."""
+    seen: set[int] = set()
+    records: list[CRecordType] = []
+
+    def visit(semantic_type: SemanticType) -> None:
+        if isinstance(semantic_type, PointerType):
+            visit(semantic_type.target)
+        if not isinstance(semantic_type, CRecordType) or id(semantic_type) in seen:
+            return
+        seen.add(id(semantic_type))
+        for field in semantic_type.fields.values():
+            visit(field.type)
+        records.append(semantic_type)
+
+    for semantic_type in semantic_types:
+        visit(semantic_type)
+    return records
+
+
+def c_struct_conflicts(exports: list[FunctionSymbol]) -> list[tuple[FunctionSymbol, str]]:
+    """Find exports that reach two different `@repr(C)` records with one C name, which the header cannot define."""
+    first: dict[str, CRecordType] = {}
+    conflicts = []
+    for symbol in exports:
+        assert isinstance(symbol.type, FunctionType)
+        for record in reached_c_records((*symbol.type.parameters, symbol.type.returns)):
+            if first.setdefault(record.c_name, record) is not record:
+                conflicts.append((symbol, f"C struct '{record.c_name}' names two different @repr(C) records"))
+    return conflicts
+
+
+__all__ = ["ForeignFunctionAnalyzerMixin", "c_struct_conflicts", "c_symbol_conflicts", "reached_c_records"]

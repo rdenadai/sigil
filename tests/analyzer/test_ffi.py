@@ -588,6 +588,27 @@ def test_two_exports_in_one_module_cannot_share_a_c_name(tmp_path) -> None:
     assert [item.code for item in error.value.exceptions] == ["E0335"]
 
 
+@pytest.mark.parametrize(
+    ("main_record", "codes"),
+    [
+        # Each module defines its own Point: the header would define `struct Point` twice.
+        ("@repr(C)\nrecord Point:\n    x: int32\n\n", ["E0352"]),
+        # Both exports use the one Point of clib.
+        ("from clib import Point\n\n", []),
+    ],
+)
+def test_exported_c_structs_need_distinct_names(tmp_path, main_record: str, codes: list[str]) -> None:
+    library = "export @repr(C)\nrecord Point:\n    x: int32\n\nexport extern 'C' fn first(p: ptr[Point]) -> bool:\n    return p.is_null()\n"
+    source = main_record + "extern 'C' fn second(p: ptr[Point]) -> bool:\n    return p.is_null()\n\nimport clib\n"
+    if not codes:
+        analyze_modules(tmp_path, library, source)
+        return
+    with pytest.raises(ExceptionGroup) as error:
+        analyze_modules(tmp_path, library, source)
+    assert [item.code for item in error.value.exceptions] == codes
+    assert "struct 'Point'" in str(error.value.exceptions[0])
+
+
 POINTERS = (
     C_RECORDS
     + """extern 'C' fn malloc(size: int64) -> ptr[byte]

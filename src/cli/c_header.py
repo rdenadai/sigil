@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from src.analyzer.c_symbols import is_reserved_c_name
+from src.analyzer.ffi import reached_c_records
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import (
     BOOL,
@@ -53,24 +54,14 @@ def _declare(semantic_type: SemanticType, name: str) -> str:
 
 def _structs(exports: list[FunctionSymbol]) -> list[str]:
     """Define each `@repr(C)` struct the exports reach, a struct held by value before the struct holding it."""
-    seen: set[str] = set()
-    structs: list[str] = []
-
-    def visit(semantic_type: SemanticType) -> None:
-        if isinstance(semantic_type, PointerType):
-            visit(semantic_type.target)
-        if not isinstance(semantic_type, CRecordType) or semantic_type.name in seen:
-            return
-        seen.add(semantic_type.name)
-        for field in semantic_type.fields.values():
-            visit(field.type)
-        fields = "".join(f"    {_declare(field.type, name)};\n" for name, field in semantic_type.fields.items())
-        structs.append(f"typedef struct {semantic_type.c_name} {{\n{fields}}} {semantic_type.c_name};\n")
-
+    types: list[SemanticType] = []
     for symbol in exports:
         assert isinstance(symbol.type, FunctionType)
-        for semantic_type in (*symbol.type.parameters, symbol.type.returns):
-            visit(semantic_type)
+        types += (*symbol.type.parameters, symbol.type.returns)
+    structs = []
+    for record in reached_c_records(tuple(types)):
+        fields = "".join(f"    {_declare(field.type, name)};\n" for name, field in record.fields.items())
+        structs.append(f"typedef struct {record.c_name} {{\n{fields}}} {record.c_name};\n")
     return structs
 
 
