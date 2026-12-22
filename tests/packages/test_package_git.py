@@ -165,6 +165,17 @@ def test_no_matching_tag(tmp_path: Path, mathx: Path, capsys) -> None:
     assert "no vX.Y.Z tag" in capsys.readouterr().err
 
 
+def test_changed_cached_tree_fails_online_use(tmp_path: Path, mathx: Path, cache: Path, capsys) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", tag = "v1.0.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    [tree] = list((cache / "src").iterdir())
+    (tree / "ops.sl").write_text("export fn triple(x: int32) -> int32:\n    return 0\n")
+    capsys.readouterr()
+    assert sigil(["fetch", str(folder)]) == 1
+    assert f"the cached files of package 'mathx' at {tree} do not match" in capsys.readouterr().err
+    assert check(folder / "main.sl", capsys) == []
+
+
 def test_check_reports_a_locked_package_missing_from_the_cache(
     tmp_path: Path, mathx: Path, cache: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

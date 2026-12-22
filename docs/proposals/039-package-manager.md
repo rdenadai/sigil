@@ -300,7 +300,11 @@ and renamed into place. The files are the bytes the commit stores, read with
 or filter runs, so the checksum does not depend on the machine or on later
 tags. A path with `.`, `..`, or `.git` parts, a path under a symlink, and a
 symlink that leaves the package are refused. A fetched tree whose checksum
-differs from the lock fails the command.
+differs from the lock fails the command. Online resolution hashes a cached
+tree again each time it uses it, so a file changed in the cache fails the
+command and names the folder to delete; offline resolution (`check`, the
+compile step) trusts the cache, because the editor runs it on every
+keystroke.
 
 The system `git` runs with a list of arguments, never through a shell, with
 `--` or `--end-of-options` before every URL and revision, with
@@ -376,7 +380,8 @@ Partial. Implemented:
   configuration, `[registries]`, and `registry = "name"`, locked with the index
   commit, package commit, and checksum.
 - `sigil publish` into a local clone of an index.
-- `sigil.lock`, the content-addressed cache, and offline `--check`.
+- `sigil.lock`, the content-addressed cache, verified when online resolution
+  uses it, and offline `--check`.
 - `sigil fetch`, `add`, `remove`, `update`, and `tree`; `build`, `run`, and
   `test` fetch before they compile.
 - Script dependency blocks.
@@ -390,8 +395,6 @@ Not implemented yet:
 - Program arguments through `std.env.args()`.
 - Caching build artifacts by source hash, compiler version, and dependency
   hash.
-- Verifying a cached tree when it is used. The checksum is checked when a
-  package is fetched; a tree already in the cache is trusted.
 
 ## See also
 

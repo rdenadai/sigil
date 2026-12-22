@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.packages.git import GitError, GitFetcher, cached_tree
+from src.packages.git import GitError, GitFetcher, cached_tree, tree_checksum
 from src.packages.lock import LockEntry
 from src.packages.manifest import PROJECT_FILE, read_manifest
 from src.module_graph import CONFLICT, INVALID, NOT_FETCHED
@@ -201,6 +201,16 @@ class _Resolver:
         folder: Path,
         repository: str | None = None,
     ) -> tuple[Package, Manifest, _Origin]:
+        # Online, a cached tree is hashed again before use, so a file changed in the cache is caught. Offline
+        # (`--check` on every keystroke) trusts the cache.
+        if self.fetcher is not None and tree_checksum(folder) != checksum:
+            raise self._fail(
+                f"the cached files of package '{dependency.name}' at {folder} do not match {checksum}; "
+                "delete that folder and run the command again",
+                dependency,
+                origin,
+                NOT_FETCHED,
+            )
         display = f"<{dependency.name}>/{PROJECT_FILE}"
         manifest = self._package_manifest(folder, display, dependency, origin)
         if version is None and manifest.version is not None:
