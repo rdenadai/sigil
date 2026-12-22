@@ -119,6 +119,7 @@ type-oriented codes are:
 | `E0344` | `by` argument of `map.contains` is not the literal `'key'` or `'value'` ([SEP-009](009-collections.md#map-operations)) |
 | `E0350` | Invalid C callback type or argument ([SEP-038](038-ffi.md#callbacks)) |
 | `E0351` | C callback with effects, or async ([SEP-038](038-ffi.md#callbacks)) |
+| `E0352` | Invalid `@repr(C)` record ([SEP-038](038-ffi.md#c-structs)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -186,7 +187,7 @@ Coded errors include:
 - E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).
 - E0326-E0328 for generator rules (SEP 041).
 - E0332-E0338 for `extern 'C'` declarations, variadic C calls, C symbols,
-  and C pointers, and E0350-E0351 for C callbacks (SEP 038).
+  and C pointers, and E0350-E0352 for C callbacks and C structs (SEP 038).
 - E0339-E0343 for package dependencies (SEP 039).
 - E0344 for the `by` argument of `map.contains` (SEP 009).
 

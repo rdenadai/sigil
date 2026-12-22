@@ -12,6 +12,32 @@ class DecoratorParserMixin:
         declaration = self._statement()
         if declaration is None:
             raise ParserError("Decorator must precede a declaration", token.type, token.value, token.line, token.column)
+        record = declaration.children[0] if declaration.type == ASTType.EXPORT_DECLARATION else declaration
+        if record.type == ASTType.RECORD_DECLARATION:
+            # A record takes no decorator; `@repr(C)` is a compiler attribute that gives it C struct layout.
+            argument = (
+                decorator.children[0] if decorator.type == ASTType.CALL_EXPRESSION and decorator.children else None
+            )
+            if not (
+                decorator.value == "repr"
+                and len(decorator.children) == 1
+                and argument is not None
+                and argument.type == ASTType.IDENTIFIER
+                and argument.value == "C"
+            ):
+                raise ParserError(
+                    "A record takes only the @repr(C) attribute", token.type, token.value, token.line, token.column
+                )
+            if self._indentation_depth() != 0:  # type: ignore[attr-defined]
+                raise ParserError(
+                    "@repr(C) records are only allowed at module top level",
+                    token.type,
+                    token.value,
+                    token.line,
+                    token.column,
+                )
+            record.metadata["repr_c"] = True
+            return declaration
         if declaration.type == ASTType.MAIN_DECLARATION:
             raise ParserError("Decorators cannot be applied to main", token.type, token.value, token.line, token.column)
         if declaration.type not in {ASTType.CLASS_DECLARATION, ASTType.FUNCTION_DECLARATION, ASTType.DECORATOR}:

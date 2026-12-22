@@ -1,8 +1,8 @@
 # C Foreign Functions
 
 **Status: partial.** Sigil calls C functions, passes Sigil functions to C
-as callbacks, and exports functions to C. `@repr(C)` records, pointer
-dereference, and shared libraries are not available yet. See
+as callbacks, declares C structs, and exports functions to C. Pointer
+dereference and shared libraries are not available yet. See
 [SEP-038](../../proposals/038-ffi.md).
 
 ## Call a C Function
@@ -39,8 +39,8 @@ Use these types in a C signature:
 | `None` | `void`, as a return type |
 
 An unsigned C value arrives as the signed Sigil type of the same width, with
-the same bits. Lists, maps, records, classes, and closures cannot cross the
-boundary.
+the same bits. Lists, maps, plain records, classes, and closures cannot
+cross the boundary: their layout belongs to the compiler.
 
 ## Use C Pointers and C Strings
 
@@ -99,6 +99,29 @@ C owns, like the `malloc` buffer above, and that memory must stay allocated.
 A `string` argument would dangle: its copy is freed when the call returns.
 A borrowed `cstring` can also change or be freed by later C calls, so copy it
 with `string(...)` while it is valid.
+
+## Declare a C Struct
+
+`@repr(C)` before a record lays it out as a C struct, field by field, with
+C alignment and padding:
+
+```sigil
+@repr(C)
+record Point:
+    x: int32
+    y: float64
+    next: ptr[Point]
+```
+
+A field is a C scalar, `ptr[T]`, `cstring`, or another `@repr(C)` record.
+The record cannot be generic, and its name and field names cannot be C
+keywords. In Sigil it is an ordinary record. It crosses to C as `ptr[Point]`,
+which C sees as `struct Point *`; passing it by value is not supported yet.
+`--emit=header` writes the `typedef struct Point { ... } Point;` that the
+exports need.
+
+A struct that holds a pointer is stored like a pointer: keep it in locals,
+globals, parameters and closures, not in a list or `Option`.
 
 ## Call a Variadic Function
 

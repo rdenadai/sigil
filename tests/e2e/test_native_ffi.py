@@ -295,12 +295,19 @@ def test_header_compiles_as_strict_c(tmp_path: Path) -> None:
         "extern 'C' fn scaled(long: int32, register: float32, default: bool, unsigned: ptr[ptr[int32]], "
         "int32_t: cstring, small: int8, wide: byte) -> float64:\n    return 1.0\n\n"
         "extern 'C' fn nothing() -> None:\n    return\n\n"
-        "extern 'C' fn echo(text: cstring) -> cstring:\n    return text\n"
+        "extern 'C' fn echo(text: cstring) -> cstring:\n    return text\n\n"
+        "@repr(C)\nrecord Inner:\n    flag: bool\n    small: int8\n\n"
+        "@repr(C)\nrecord Node:\n    inner: Inner\n    label: cstring\n    next: ptr[Node]\n    weight: float32\n\n"
+        "extern 'C' fn follow(node: ptr[Node]) -> ptr[Node]:\n    return node\n"
     )
     build = tmp_path / "build"
     result = compile_program(library, build, "--emit=header")
     assert result.returncode == 0, result.stderr
-    (tmp_path / "use.c").write_text('#include "words.h"\nint main(void) { nothing(); return 0; }\n')
+    assert "typedef struct Inner {\n    bool flag;\n    int8_t small;\n} Inner;" in (build / "words.h").read_text()
+    (tmp_path / "use.c").write_text(
+        '#include "words.h"\n'
+        "int main(void) { Node node = {{true, -1}, 0, &node, 1.5f}; nothing(); return follow(&node) != &node; }\n"
+    )
     strict = ["-std=c11", "-Wall", "-Wextra", "-pedantic", "-Werror", "-fsyntax-only", f"-I{build}"]
     compiled = subprocess.run(["cc", *strict, "use.c"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert compiled.returncode == 0, compiled.stderr

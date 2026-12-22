@@ -216,3 +216,27 @@ def test_callback_passes_a_c_entry_point_without_environment() -> None:
     assert 'call void @"sigil__visit"(i8* null, i32 %".1", i1 %".2")' in entry[: entry.index("}")]
     assert re.search(r'define internal void @"[^"]*lambda[^"]*\.c_callback"', ir_text)
     assert 'declare void @"each"(i32 %".1", i8* %".2")' in ir_text
+
+
+def test_repr_c_record_lays_out_fields_in_order() -> None:
+    ir_text = _generate(
+        """
+        @repr(C)
+        record Inner:
+            flag: bool
+            small: int8
+
+        @repr(C)
+        record Point:
+            x: int32
+            y: float64
+            inner: Inner
+            name: cstring
+            next: ptr[Point]
+
+        extern 'C' fn first(point: ptr[Point]) -> ptr[Point]:
+            return point
+        """
+    )
+    assert '%"sigil.record.Inner" = type {i1, i8}' in ir_text
+    assert '%"sigil.record.Point" = type {i32, double, %"sigil.record.Inner", i8*, i8*}' in ir_text

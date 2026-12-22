@@ -7,7 +7,7 @@ import pytest
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import CFunction
-from src.analyzer.types import BOOL, CSTRING, INT64, STRING, PointerType, BYTE
+from src.analyzer.types import BOOL, CSTRING, INT64, STRING, CRecordType, PointerType, BYTE
 from src.lexer import Lexer
 from src.parser import ASTType, Parser
 from conftest import find_all
@@ -487,3 +487,59 @@ def test_c_callback_is_effect_pure_and_synchronous(prelude: str, argument: str, 
 
 def test_import_with_a_callback_is_called_directly() -> None:
     assert_error(QSORT + "fn main() -> int32:\n    let sort = qsort\n    return 0\n", "E0337", "C callback")
+
+
+C_RECORDS = """@repr(C)
+record Pair:
+    small: int8
+    wide: float64
+
+@repr(C)
+record Node:
+    pair: Pair
+    label: cstring
+    next: ptr[Node]
+
+"""
+
+
+def test_repr_c_record_is_a_c_struct() -> None:
+    _, result = analyze(
+        C_RECORDS + "extern 'C' fn walk(node: ptr[Node]) -> ptr[Pair]\n\n"
+        "fn main() -> int32:\n    let pairs = [Pair{small: 1, wide: 2.0}]\n    return 0\n"
+    )
+    node = result["symbols"]["Node"].type
+    assert isinstance(node, CRecordType) and node.c_name == "Node"
+    assert list(node.fields) == ["pair", "label", "next"]
+
+
+@pytest.mark.parametrize(
+    ("source", "text"),
+    [
+        ("@repr(C)\nrecord Box[T]:\n    value: int32\n", "cannot be generic"),
+        ("@repr(C)\nrecord Words:\n    text: string\n", "field 'text' of type string"),
+        ("record Plain:\n    x: int32\n\n@repr(C)\nrecord Outer:\n    inner: Plain\n", "field 'inner' of type Plain"),
+        ("@repr(C)\nrecord Many:\n    items: list[int32]\n", "which is not a C type"),
+        ("@repr(C)\nrecord Keyword:\n    long: int32\n", "field 'long', a name that C reserves"),
+        ("@repr(C)\nrecord double:\n    x: int32\n", "a name that C reserves"),
+    ],
+)
+def test_repr_c_record_fields_are_c_types(source: str, text: str) -> None:
+    assert_error(source, "E0352", text)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["let nodes: list[Node] = []", "let maybe: Option[Node] = None", "let pairs: list[Option[Node]] = []"],
+)
+def test_repr_c_record_with_a_pointer_is_stored_like_a_pointer(statement: str) -> None:
+    assert_error(C_RECORDS + f"fn main() -> int32:\n    {statement}\n    return 0\n", "E0338", "C pointer")
+
+
+def test_record_holding_a_c_struct_with_a_pointer_is_rejected() -> None:
+    assert_error(C_RECORDS + "record Holder:\n    node: Node\n", "E0338", "Field 'node' of 'Holder'")
+
+
+@pytest.mark.parametrize("signature", ["(node: Node) -> int32", "() -> Pair"])
+def test_repr_c_record_crosses_by_pointer_only(signature: str) -> None:
+    assert_error(C_RECORDS + f"extern 'C' fn by_value{signature}\n", "E0333", "cannot cross the C boundary")

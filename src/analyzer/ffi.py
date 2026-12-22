@@ -26,6 +26,7 @@ from src.analyzer.types import (
     STRING,
     ArrayType,
     CFunctionPointerType,
+    CRecordType,
     CollectionType,
     FunctionType,
     GenericType,
@@ -75,6 +76,9 @@ def c_type_key(semantic_type: SemanticType) -> str:
 def contains_c_pointer(semantic_type: SemanticType) -> bool:
     if is_c_pointer(semantic_type):
         return True
+    if isinstance(semantic_type, CRecordType):
+        # A C struct may hold pointers, so the struct follows the rule for C pointers.
+        return any(contains_c_pointer(field.type) for field in semantic_type.fields.values())
     return any(contains_c_pointer(member) for member in _members(semantic_type))
 
 
@@ -380,6 +384,9 @@ class ForeignFunctionAnalyzerMixin:
 
     def _validate_c_boundary(self: Any) -> None:
         """Check C exports once their effects are inferred, and every place a C pointer is stored."""
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.RECORD_DECLARATION and node.metadata.get("repr_c"):
+                self._validate_c_record(node)
         for value, callback in self._c_callbacks.values():
             if callback.type.effects:
                 self.diagnostics.append(
@@ -410,6 +417,8 @@ class ForeignFunctionAnalyzerMixin:
                 if isinstance(symbol, ClassSymbol)
                 else {}
             )
+            if isinstance(symbol.type, CRecordType):
+                fields = {}
             for field_name, field in fields.items():
                 if contains_c_pointer(field.type) and isinstance(symbol.declaration, ASTNode):
                     self._record_c_pointer_error(f"Field '{field_name}' of '{name}'", field.type, symbol.declaration)
@@ -422,6 +431,34 @@ class ForeignFunctionAnalyzerMixin:
                 self._record_c_pointer_error("A value", semantic_type, node)
                 continue
             pending.extend(node.children)
+
+    def _validate_c_record(self: Any, node: ASTNode) -> None:
+        """A `@repr(C)` record is a C struct: named fields of C types, which C code declares by these names."""
+        symbol = self.current_scope.lookup(node.value)
+        problems: list[str] = []
+        if not isinstance(symbol, RecordSymbol):
+            return
+        if symbol.type_parameters:
+            problems.append("cannot be generic")
+        if not symbol.fields:
+            problems.append("needs at least one field")
+        if is_reserved_c_name(node.value):
+            problems.append("has a name that C reserves")
+        for name, field in symbol.fields.items():
+            if is_reserved_c_name(name):
+                problems.append(f"has field '{name}', a name that C reserves")
+            if not (is_c_value(field.type) or isinstance(field.type, CRecordType)):
+                problems.append(f"has field '{name}' of type {field.type}, which is not a C type")
+        for problem in problems:
+            self.diagnostics.append(
+                SemanticError(
+                    f"@repr(C) record '{node.value}' {problem}",
+                    line=node.token.line,
+                    column=node.token.column,
+                    code="E0352",
+                    help="A C struct field is a C scalar, ptr[T], cstring or another @repr(C) record",
+                )
+            )
 
     def _record_c_pointer_error(self: Any, owner: str, semantic_type: SemanticType, node: ASTNode) -> None:
         self.diagnostics.append(

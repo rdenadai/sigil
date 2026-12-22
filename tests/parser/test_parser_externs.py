@@ -63,3 +63,26 @@ def test_invalid_extern_forms_are_rejected(parse, source: str, message: str) -> 
     with pytest.raises(ExceptionGroup) as error:
         parse(source)
     assert any(message in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("prefix", ["", "export "])
+def test_repr_c_attribute_marks_a_record(parse, prefix: str) -> None:
+    node = parse(f"@repr(C)\n{prefix}record Point:\n    x: int32\n")["body"][0]
+    record = node.children[0] if prefix else node
+    assert record.type == ASTType.RECORD_DECLARATION
+    assert record.metadata["repr_c"] is True
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("@repr(Rust)\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
+        ("@trace\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
+        ("@repr(C, D)\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
+        ("fn main() -> int32:\n    @repr(C)\n    record Point:\n        x: int32\n    return 0\n", "module top level"),
+    ],
+)
+def test_record_attribute_must_be_repr_c_at_top_level(parse, source: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse(source)
+    assert any(message in str(item) for item in error.value.exceptions)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, overload
+from typing import Any, ClassVar, overload
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -188,6 +188,18 @@ class ClassValueType(SemanticType):
 @dataclass(frozen=True, slots=True, eq=False)
 class RecordType(SemanticType):
     """Named immutable record type."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CRecordType(RecordType):
+    """A `@repr(C)` record, laid out as a C struct.
+
+    ``c_name`` is its source name, which C code uses; ``fields`` is its symbol's field table, filled
+    while the record is analyzed.
+    """
+
+    c_name: str = ""
+    fields: Any = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -673,6 +685,7 @@ __all__ = [
     "ClassType",
     "ClassValueType",
     "CollectionType",
+    "CRecordType",
     "ELLIPSIS",
     "FLOAT32",
     "FLOAT64",

@@ -43,6 +43,7 @@ from src.analyzer.types import (
     GenericType,
     IteratorType,
     ProtocolType,
+    CRecordType,
     RecordType,
     MapType,
     OptionType,
@@ -348,6 +349,8 @@ class SemanticAnalyzer(
                 type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
                 declaration=node,
             )
+            if node.metadata.get("repr_c"):
+                record_symbol.type = CRecordType(record_symbol.type.name, node.value, record_symbol.fields)
             record_symbol.codegen_name = qualified_codegen_name(self._module_namespace, node.value)
             self.current_scope.define(node.value, record_symbol)
         for node in self._ast.get("body", []):

@@ -16,7 +16,7 @@
 
 program = { source_item }, eof;
 source_item = statement | effect_declaration | module_declaration | export_declaration
-            | test_declaration | extern_declaration;
+            | test_declaration | extern_declaration | c_record_declaration;
 
 (* `test` is a contextual keyword: a top-level `test` followed by a string
    literal starts a test declaration. Everywhere else `test` is an ordinary
@@ -176,6 +176,10 @@ exportable_declaration = variable_declaration | function_declaration
                        | protocol_declaration | literal_declaration
                        | extern_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration;
+(* A record takes no decorator. `@repr(C)` before a top-level record is a
+   compiler attribute that gives it C struct layout (SEP-038). *)
+c_record_declaration = "@", "repr", lparen, "C", rparen, newline,
+                       [ "export" ], record_declaration;
 decorated_declaration = decorated_function_declaration | class_declaration;
 decorated_function_declaration = [ "async" ], [ reloadable ], function_keyword,
                                  identifier, [ type_parameters ], lparen,
