@@ -859,8 +859,19 @@ class ExpressionAnalyzerMixin(
                 node.metadata["deferred_print_argument_type"] = argument_type
             return
         if name == "len":
-            if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:
-                self._raise_error(f"len does not support argument type {types[0]}", node, code="E0307")
+            sized = (ArrayType, CollectionType, MapType, TupleType)
+            if (
+                types
+                and not isinstance(types[0], sized)
+                and types[0] != STRING
+                and not self._len_method(types[0], node)
+            ):
+                self._raise_error(
+                    f"len does not support argument type {types[0]}",
+                    node,
+                    code="E0307",
+                    help="Define a method len(self) -> int64 on the type to give it a length",
+                )
             return
         if name == "range":
             for argument, argument_type in zip(arguments, types):

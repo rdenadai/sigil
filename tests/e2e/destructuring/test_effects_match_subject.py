@@ -18,7 +18,7 @@ def test_effectful_match_guard_preserves_list_rest_across_resumes(tmp_path: Path
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     return match items:
-        [head, ...tail] if perform Choice.pick() => len(head) + len(tail)
+        [head, ...tail] if perform Choice.pick() => int32(len(head)) + int32(len(tail))
         _ => 0
 
 fn main() -> None:
@@ -44,7 +44,7 @@ def test_effectful_match_arm_preserves_list_rest_across_resumes(tmp_path: Path) 
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     return match items:
-        [head, ...tail] => len(head) + len(tail) + perform Choice.pick()
+        [head, ...tail] => int32(len(head)) + int32(len(tail)) + perform Choice.pick()
         _ => 0
 
 fn main() -> None:
@@ -79,7 +79,7 @@ def test_effectful_match_arm_skips_or_aborts_without_leaks(
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     return match items:
-        [head, ...tail] => len(head) + len(tail) + perform Choice.pick()
+        [head, ...tail] => int32(len(head)) + int32(len(tail)) + perform Choice.pick()
         _ => 0
 
 fn main() -> None:
@@ -103,7 +103,7 @@ def test_effectful_match_arm_with_rest_as_intermediate(tmp_path: Path) -> None:
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     let count: int32 = match items:
-        [head, ...tail] => len(head) + len(tail) + perform Choice.pick()
+        [head, ...tail] => int32(len(head)) + int32(len(tail)) + perform Choice.pick()
         _ => 0
     return count * 2
 
@@ -174,7 +174,7 @@ class Box:
 
 fn choose(value: Option[Box]) -> int32 & {Choice}:
     return match value?.label(perform Choice.pick()) ?? 'absent':
-        label if len(label) > 0 => len(label)
+        label if len(label) > 0 => int32(len(label))
         _ => 0
 
 fn main() -> None:

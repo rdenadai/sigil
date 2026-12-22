@@ -550,41 +550,30 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
             raise self._error("len requires exactly one argument")
         argument = node.children[0]
         semantic_type = self._node_semantic_type(argument)
-        if isinstance(semantic_type, ArrayType):
+        int64 = ir.IntType(64)
+        fixed_tuple = isinstance(semantic_type, TupleType) and not semantic_type.variadic
+        if isinstance(semantic_type, ArrayType) or fixed_tuple:
             value = self._emit_expression(argument, semantic_type)
             self._release_len_argument(argument, value, semantic_type)
-            return ir.Constant(ir.IntType(32), semantic_type.length)
-        value = self._emit_expression(argument)
-        int64 = ir.IntType(64)
-        int32 = ir.IntType(32)
-        collection_type = semantic_type
+            count = semantic_type.length if isinstance(semantic_type, ArrayType) else len(semantic_type.elements)
+            return ir.Constant(int64, count)
         if semantic_type == STRING:
-            runtime = self.module.globals.get("sigil_string_scalar_length") or ir.Function(
-                self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_string_scalar_length"
-            )
-            raw_length = self._builder.call(runtime, (value,), name="string_scalar_length")
-            result = self._builder.trunc(raw_length, int32, name="string_length")
-            self._release_len_argument(argument, value, semantic_type)
-            return result
-        if isinstance(collection_type, CollectionType):
-            kind = "set" if collection_type.name.startswith("set[") else "list"
-            runtime_name = f"sigil_{kind}_len"
-            runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name=runtime_name
-            )
-            raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
-            result = self._builder.trunc(raw_length, int32, name="collection_length")
-            self._release_len_argument(argument, value, semantic_type)
-            return result
-        if isinstance(collection_type, MapType):
-            runtime = self.module.globals.get("sigil_map_len") or ir.Function(
-                self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_map_len"
-            )
-            raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
-            result = self._builder.trunc(raw_length, int32, name="collection_length")
-            self._release_len_argument(argument, value, semantic_type)
-            return result
-        raise self._error(f"len does not support argument type {value.type}")
+            runtime_name = "sigil_string_scalar_length"
+        elif isinstance(semantic_type, TupleType):
+            runtime_name = "sigil_tuple_len"
+        elif isinstance(semantic_type, CollectionType):
+            runtime_name = "sigil_set_len" if semantic_type.name.startswith("set[") else "sigil_list_len"
+        elif isinstance(semantic_type, MapType):
+            runtime_name = "sigil_map_len"
+        else:
+            raise self._error(f"len does not support argument type {semantic_type}")
+        value = self._emit_expression(argument)
+        runtime = self.module.globals.get(runtime_name) or ir.Function(
+            self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name=runtime_name
+        )
+        result = self._builder.call(runtime, (value,), name="length")
+        self._release_len_argument(argument, value, semantic_type)
+        return result
 
     def _release_len_argument(self, argument: ASTNode, value: ir.Value, semantic_type: object) -> None:
         if not self._junction_expression_is_borrowed(argument):

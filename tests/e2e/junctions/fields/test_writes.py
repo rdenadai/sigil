@@ -521,7 +521,7 @@ def test_native_compiler_releases_managed_junction_write_call_arguments(tmp_path
     name: string = ''
 
 fn measure(value: int32, name: string) -> int32:
-    return value + len(name)
+    return value + int32(len(name))
 
 fn main() -> None:
     let items: any[Item] = any(Item(), Item())

@@ -426,7 +426,7 @@ def test_list_spread_of_string_union_survives_effect(tmp_path: Path) -> None:
 
 fn choose(items: list[union[int32, string]]) -> int32 & {Choice}:
     let copy: list[union[int32, string]] = [...items, perform Choice.pick()]
-    return len(copy)
+    return int32(len(copy))
 
 fn main() -> None:
     let text: string = input()

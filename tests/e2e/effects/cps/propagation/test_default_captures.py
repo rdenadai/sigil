@@ -17,7 +17,7 @@ def test_default_captures_the_binding_in_scope_not_a_sibling_name(tmp_path: Path
         ...
 
 fn size(a: list[string], b: int32 = perform Choice.pick()) -> int32:
-    return len(a) + b
+    return int32(len(a)) + b
 
 fn go(flag: bool, text: string) -> int32 & {Choice}:
     if flag:

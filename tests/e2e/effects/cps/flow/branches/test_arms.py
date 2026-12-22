@@ -419,7 +419,7 @@ fn choose(label: string) -> int32 & {Choice}:
     match label:
         'owned' => perform Choice.pick()
         _ => print('skipped')
-    return len(label) + first
+    return int32(len(label)) + first
 
 fn main() -> None:
     let result: int32 = handle choose('owned'):
@@ -460,7 +460,7 @@ fn choose(label: string) -> int32 & {Choice}:
     match label:
         value if len(value) == 0 => perform Choice.pick()
         _ => print('skipped')
-    return first + len(label)
+    return first + int32(len(label))
 
 fn main() -> None:
     let result: int32 = handle choose('owned'):
@@ -655,7 +655,7 @@ fn source() -> string:
 fn choose() -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     return match source():
-        value if perform Choice.allow(len(value)) => len(value) + picked
+        value if perform Choice.allow(int32(len(value))) => int32(len(value)) + picked
         _ => picked
 
 fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
@@ -718,7 +718,7 @@ fn source() -> string:
 fn choose() -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     match source():
-        value if perform Choice.allow(len(value)) => print('chosen')
+        value if perform Choice.allow(int32(len(value))) => print('chosen')
         _ => print('fallback')
     return picked + 1
 

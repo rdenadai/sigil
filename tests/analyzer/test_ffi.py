@@ -350,7 +350,7 @@ class Holder[T]:
 
 fn keep[T](value: T) -> int32:
     let items: list[T] = [value]
-    return len(items)
+    return int32(len(items))
 
 """
 

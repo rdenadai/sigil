@@ -19,7 +19,7 @@ def test_map_option_fallback_preserves_values_across_resumes(tmp_path: Path) -> 
 
 fn choose(value: Option[map[string, int32]]) -> int32 & {Choice}:
     let items = value ?? perform Choice.pick()
-    return len(items)
+    return int32(len(items))
 
 fn main() -> None:
     let present: int32 = handle choose({'a': 1}):
@@ -45,7 +45,7 @@ def test_set_option_fallback_preserves_values_across_resumes(tmp_path: Path) -> 
 
 fn choose(value: Option[set[int32]]) -> int32 & {Choice}:
     let items = value ?? perform Choice.pick()
-    return len(items)
+    return int32(len(items))
 
 fn main() -> None:
     let present: int32 = handle choose({1}):

@@ -196,6 +196,43 @@ def test_generic_len_rejects_unconstrained_type_parameter() -> None:
     assert any("len" in str(item) for item in error.value.exceptions)
 
 
+# Coverage: docs/examples/01-basics/08-builtins-and-casts.sl
+def test_len_accepts_tuples_strings_and_classes_with_a_len_method() -> None:
+    analyze(
+        """
+        class Shelf:
+            pub fn len(self) -> int64:
+                return 2
+
+        fn main() -> None:
+            let shelf = Shelf()
+            let total: int64 = len((1, 'a')) + 'abc'.len() + len(shelf) + len(Shelf())
+        """
+    )
+
+
+@pytest.mark.parametrize(
+    ("method", "message"),
+    (
+        ("", "len does not support argument type Shelf"),
+        (
+            "    pub fn len(self) -> int32:\n        return 2\n",
+            "len needs 'Shelf.len' to be a method len(self) -> int64",
+        ),
+        (
+            "    pub fn len(self, extra: int64) -> int64:\n        return extra\n",
+            "len needs 'Shelf.len' to be a method len(self) -> int64",
+        ),
+    ),
+)
+def test_len_rejects_a_class_without_a_len_method(method: str, message: str) -> None:
+    # Coverage: docs/examples/01-basics/08-builtins-and-casts.sl
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"class Shelf:\n    pub size: int64 = 0\n{method}\nfn main() -> None:\n    print(len(Shelf()))\n")
+    errors = [item for item in error.value.exceptions if message in str(item)]
+    assert errors and errors[0].code == "E0307"
+
+
 @pytest.mark.parametrize("expression", ("abs(complex(1.0, 2.0))", "min(complex(1.0, 2.0), complex(2.0, 3.0))"))
 def test_complex_rejects_unsupported_numeric_builtins(expression: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
@@ -258,9 +295,9 @@ def test_abs_inferred_type_matches_first_argument() -> None:
     assert node_types[id(abs_node)] == INT64
 
 
-def test_len_inferred_type_is_int32() -> None:
-    """len always returns int32 regardless of argument type."""
-    from src.analyzer.types import INT32
+def test_len_inferred_type_is_int64() -> None:
+    """len always returns int64 regardless of argument type."""
+    from src.analyzer.types import INT64
 
     tokens = Lexer(
         "builtins.sl",
@@ -276,7 +313,7 @@ def test_len_inferred_type_is_int32() -> None:
     analysis = SemanticAnalyzer(ast).analyze()
     node_types = analysis["node_types"]
     len_node = _find_call_node(ast, "len")
-    assert node_types[id(len_node)] == INT32
+    assert node_types[id(len_node)] == INT64
 
 
 def test_min_inferred_type_matches_first_argument() -> None:

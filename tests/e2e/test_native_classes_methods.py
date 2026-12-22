@@ -392,7 +392,7 @@ fn read_int(value: Producer[Item=int32]) -> int32:
 
 fn read_string(value: Producer[Item=string]) -> int32:
     let text: string = value.get()
-    return len(text)
+    return int32(len(text))
 
 fn main() -> int32:
     let number: Box[int32] = Box[int32](41)
@@ -425,7 +425,7 @@ fn read(value: Producer[Item=int32]) -> int32:
     return value.get()
 
 fn read_string(value: Producer[Item=string]) -> int32:
-    return len(value.get())
+    return int32(len(value.get()))
 
 fn main() -> int32:
     return read(Box[int32](41)) + read_string(Box[string]('ok')) - 41

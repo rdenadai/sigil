@@ -404,7 +404,7 @@ def test_omitted_default_retains_supplied_managed_argument(tmp_path: Path) -> No
         ...
 
 fn use(label: string, value: int32 = perform Choice.pick()) -> int32:
-    return len(label) + value
+    return int32(len(label)) + value
 
 fn main() -> None:
     let result: int32 = handle use('owned'):
@@ -826,7 +826,7 @@ def test_composed_handle_retains_managed_local_across_clones(tmp_path: Path) -> 
 
 fn main() -> None:
     let label: string = 'owned'
-    let value: int32 = handle len(label) + perform Choice.pick():
+    let value: int32 = handle int32(len(label)) + perform Choice.pick():
         effect Choice.pick():
             let first: int32 = resume 1
             let second: int32 = resume 2

@@ -126,7 +126,7 @@ fn choose(values: array[string, 2]) -> int32 & {Choice}:
     let total: int32 = 0
     for item in values:
         let picked: int32 = perform Choice.pick()
-        total := total + len(item) + picked
+        total := total + int32(len(item)) + picked
     return total
 
 fn main() -> None:

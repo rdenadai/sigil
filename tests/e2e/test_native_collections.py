@@ -291,7 +291,7 @@ def test_native_compiler_uses_scalar_typeops_for_bool_set_and_map(tmp_path: Path
     let values: set[bool] = {true, true, false}
     let flags: map[bool, bool] = {true: false}
     let expected: int32 = 2
-    if len(values) == expected:
+    if int32(len(values)) == expected:
         if flags.get(true, true) == false:
             return 42
     return 1
