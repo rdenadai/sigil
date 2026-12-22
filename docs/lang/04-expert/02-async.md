@@ -1,10 +1,11 @@
 # Async and Await
 
-**Status: partial.** [SEP-023](../../proposals/023-async-await.md)
-defines the accepted language design. Async programs compile and run on a
-single-threaded Task executor; Linux is the tested platform. `std.io` offers
-timers and line input, and `std.net` offers DNS lookups and TCP clients. Files,
-servers, and Windows support come later; see
+**Status: implemented.** [SEP-023](../../proposals/023-async-await.md)
+defines the language design. Async programs compile and run on a
+single-threaded Task executor; Linux is the supported platform. `std.io` offers
+timers, line input and whole-file reads and writes, `std.net` offers DNS lookups
+and TCP clients, and `std.process` runs child processes. TCP servers, macOS CI
+and Windows come later; see
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 An `async fn` call returns a cold `Task[T]`: its body starts when the Task is

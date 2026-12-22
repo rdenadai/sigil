@@ -9,7 +9,7 @@ designs that cannot be run yet.
 ## Chapters
 
 1. [Algebraic effects](01-effects.md) - implemented
-2. [Async and await](02-async.md) - partial (Linux; timers and line input)
+2. [Async and await](02-async.md) - implemented (Linux)
 3. [Regions and cleanup](03-regions.md) - reserved
 4. [Linear and affine values](04-linearity.md) - reserved
 5. [Hot reload](05-hot-reload.md) - reserved
