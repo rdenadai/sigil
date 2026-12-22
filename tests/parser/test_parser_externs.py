@@ -119,3 +119,16 @@ def test_unsafe_block_joins_its_statements_to_the_enclosing_block(parse) -> None
 def test_unsafe_block_at_module_top_level(parse) -> None:
     body = parse("unsafe:\n    print(1)\nprint(2)\n")["body"]
     assert [node.metadata.get("unsafe", False) for node in body] == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message"),
+    [
+        ("extern 'C' fn abs(x: int32) -> int32\n", "extern declarations cannot appear inside 'unsafe:'"),
+        ("@repr(C)\n    record Point:\n        x: int32\n", "@repr(C) records cannot appear inside 'unsafe:'"),
+    ],
+)
+def test_unsafe_block_cannot_hold_c_declarations(parse, declaration: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse(f"unsafe:\n    {declaration}")
+    assert message in str(error.value.exceptions[0])

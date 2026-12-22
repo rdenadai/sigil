@@ -29,13 +29,7 @@ class DecoratorParserMixin:
                     "A record takes only the @repr(C) attribute", token.type, token.value, token.line, token.column
                 )
             if self._indentation_depth() != 0:  # type: ignore[attr-defined]
-                raise ParserError(
-                    "@repr(C) records are only allowed at module top level",
-                    token.type,
-                    token.value,
-                    token.line,
-                    token.column,
-                )
+                raise self._top_level_error("@repr(C) records", token)  # type: ignore[attr-defined]
             record.metadata["repr_c"] = True
             return declaration
         if declaration.type == ASTType.MAIN_DECLARATION:

@@ -1,6 +1,6 @@
 """C foreign function declarations: `extern 'C' fn ...`."""
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword, TokenLiteral
+from src.lexer import Token, TokenDelimiter, TokenIdentifier, TokenKeyword, TokenLiteral
 from src.parser.base import ParserBase
 from src.parser.schema import ASTNode, ASTType, ParserError
 
@@ -34,10 +34,19 @@ class ExternParserMixin(ParserBase):
         """Parse `unsafe:` and its block; the statements join the enclosing block, so it opens no scope."""
         token = self._match({TokenIdentifier.IDENTIFIER})
         self._match({TokenDelimiter.COLON})
-        body = self._get_wrapped_block()  # type: ignore[attr-defined]
+        self._unsafe_blocks += 1
+        try:
+            body = self._get_wrapped_block()  # type: ignore[attr-defined]
+        finally:
+            self._unsafe_blocks -= 1
         for statement in body:
             statement.metadata["unsafe"] = True
         return ASTNode(type=ASTType.UNSAFE_BLOCK, value=None, children=body, token=token)
+
+    def _top_level_error(self, declarations: str, token: Token) -> ParserError:
+        """C sees these declarations, so they sit at module top level; `unsafe:` would not change that."""
+        where = "cannot appear inside 'unsafe:'" if self._unsafe_blocks else "are only allowed at module top level"
+        return ParserError(f"{declarations} {where}", token.type, token.value, token.line, token.column)
 
     def _extern_declaration(self) -> ASTNode:
         """Parse `extern 'C' [as 'c_name'] fn name(params) -> type`, with a body for a C export.
@@ -62,13 +71,7 @@ class ExternParserMixin(ParserBase):
             )
         function = self._function_statement(extern=True)  # type: ignore[attr-defined]
         if not top_level:
-            raise ParserError(
-                "extern declarations are only allowed at module top level",
-                token.type,
-                token.value,
-                token.line,
-                token.column,
-            )
+            raise self._top_level_error("extern declarations", token)
         function.metadata["extern_abi"] = abi.value
         if c_name is not None:
             function.metadata["c_name"] = c_name
