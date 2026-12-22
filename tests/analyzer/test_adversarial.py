@@ -222,6 +222,19 @@ def test_interpolation_accepts_to_string_with_explicit_or_implicit_self(receiver
     )
 
 
+def test_a_stringable_value_calls_to_string() -> None:
+    analyze(
+        """
+        class Money:
+            fn to_string(self) -> string:
+                return 'money'
+
+        fn show(value: Stringable) -> string:
+            return value.to_string()
+        """
+    )
+
+
 def test_interpolation_rejects_static_to_string() -> None:
     rejects(
         """
