@@ -69,7 +69,8 @@ hello, Bia
 
 `sigil run` drops one leading `--`; a second `--` reaches the program.
 `sigilc` takes everything after the first `--` as program arguments, and
-refuses them without `--run`.
+refuses them without `--run`. So a `--` cannot end its options: a program file
+whose name starts with `-` is given as a path, `sigilc ./-file.sl --run`.
 
 Both a synchronous `main` and an `async main` see the same arguments. They are
 in place before any module initializer runs, so a module can read them in a
