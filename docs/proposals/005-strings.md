@@ -126,6 +126,7 @@ A string has these methods. None of them changes the receiver.
 | `replace(old, new)` | `string` | replaces every occurrence of `old` with `new` |
 | `trim()` | `string` | removes the white space at both ends |
 | `join(parts)` | `string` | joins a `list[string]`, with the receiver between the parts |
+| `len()` | `int64` | returns the number of scalar values, the same as `len(text)` |
 
 The methods compare exact scalar-value sequences, so they follow the same rule
 as string equality. Occurrences are found from left to right and do not overlap.

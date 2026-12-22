@@ -318,6 +318,7 @@ write and then read what it wrote.
 | `text()` | `Result[string, IoError]`, all the content; `invalid_data` if it is not UTF-8 |
 | `bytes()` | `list[byte]`, a copy of all the content |
 | `size()` | `int64` |
+| `len()` | `int64`, the same as `size()`, so `len(buffer)` works (issue #171) |
 | `clear()` | `None`, empties it |
 
 The methods of `Buffer` do not block. They can be called in async code, but a

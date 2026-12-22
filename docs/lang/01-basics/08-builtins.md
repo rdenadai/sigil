@@ -9,7 +9,7 @@ ordinary calls and are available from every source file.
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. Scalars, strings, collections, tuples, options, results, and records print in their literal form. |
 | `input()` | `() -> string` | Reads one line; EOF returns an empty string. |
-| `len(value)` | `(string or collection) -> int32` | Counts the Unicode scalar values of a string and the elements of an array, list, set, or map. |
+| `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. |
@@ -34,8 +34,40 @@ used throughout the corpus. See [`08-builtins-and-casts.sl`](../../examples/01-b
 [`09-ranges.sl`](../../examples/02-intermediate/09-ranges.sl), and the native
 coverage in [`test_native_builtins.py`](../../../tests/e2e/test_native_builtins.py).
 
-String length counts Unicode scalar values, and embedded NUL values are
-preserved. The lazy iterator functions `transform`, `filter`, and `to_list` are
+## `len`
+
+`len(value)` works like Python's `len`: every value that has a length accepts
+it, and the result is always `int64`, the same type as the `len()` members of
+strings and collections. A class (or a protocol) gives its values a length by
+declaring a method `len(self) -> int64`; `len(value)` then calls that method.
+
+```sigil
+class Shelf:
+    books: list[string]
+
+    fn new(books: list[string]) -> Shelf:
+        self.books = books
+        return self
+
+    pub fn len(self) -> int64:
+        return self.books.len()
+
+fn main() -> None:
+    let count: int64 = len(Shelf(['Dune', 'Emma']))
+    print(count + len('abc') + 'abc'.len())
+```
+
+A value with no length, such as an `int32` or a class without a `len` method,
+is rejected at compile time with `E0307`. So is a `len` method with another
+signature.
+
+**Breaking change.** Before issue #171, `len(value)` returned `int32`. Code
+that stored the result in an `int32`, returned it from an `int32` function, or
+mixed it with `int32` operands must now use `int64` or convert with
+`int32(len(value))`.
+
+Records cannot declare methods, so they have no length. String length counts
+Unicode scalar values, and embedded NUL values are preserved. The lazy iterator functions `transform`, `filter`, and `to_list` are
 also built in; see [Iterators and lazy pipelines](../04-expert/07-iterators.md)
 and [SEP-029](../../proposals/029-lazy-pipeline-operations.md).
 

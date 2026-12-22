@@ -55,6 +55,7 @@ Unicode, and byte conversion rules.
 | Search | `contains(text)`, `starts_with(text)`, `ends_with(text)`, `find(text)` |
 | Take apart and put together | `split(separator)`, `join(parts)` |
 | Make a changed copy | `replace(old, new)`, `trim()` |
+| Count | `len()`, the number of Unicode scalar values, as `int64` |
 
 Strings never change, so `replace` and `trim` return a new string. `find` returns
 an `Option`: the position in characters, or `None` when the text does not occur.
