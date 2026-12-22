@@ -789,7 +789,7 @@ fn choose(shared: list[int32], remaining: int32) -> int32 & {Choice}:
     if remaining > 0:
         return choose(shared, remaining - 1) + 1
     else:
-        return perform Choice.pick() + len(shared)
+        return perform Choice.pick() + int32(len(shared))
 
 fn main() -> None:
     let shared: list[int32] = [1]

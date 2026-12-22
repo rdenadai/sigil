@@ -352,7 +352,7 @@ def test_native_compiler_releases_managed_scalar_call_arguments(tmp_path: Path) 
     return `v={value}`
 
 fn measure(value: int32, suffix: string) -> int32:
-    return value + len(suffix)
+    return value + int32(len(suffix))
 
 fn main() -> None:
     let values: any[int32] = measure(any(1, 2), suffix(5))

@@ -55,7 +55,7 @@ fn read() -> set[int32] & {Choice}:
 
 fn choose() -> int32 & {Choice}:
     let values: set[int32] = read()
-    return len(values)
+    return int32(len(values))
 
 fn main() -> None:
     let result: int32 = handle choose():
@@ -1457,7 +1457,7 @@ fn pick(label: string) -> int32 & {Choice}:
 fn choose(label: string) -> int32 & {Choice}:
     let first: int32 = pick(label)
     let second: int32 = pick(label)
-    return first + second + len(label)
+    return first + second + int32(len(label))
 
 fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
     let alias: Callable[string, int32] & {Choice} = callback
@@ -1467,7 +1467,7 @@ fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, in
 fn main() -> None:
     let operation: Callable[string, int32] & {Choice} = factory(choose)
     let result: int32 = handle operation('owned'):
-        effect Choice.pick(text) => resume len(text)
+        effect Choice.pick(text) => resume int32(len(text))
     print(result)
 """,
         "15\n",
@@ -1642,7 +1642,7 @@ fn choose(label: string) -> int32 & {Choice}:
     try:
         let first: int32 = pick()
         let second: int32 = pick()
-        return first + second + len(label)
+        return first + second + int32(len(label))
     finally:
         print(label)
 
@@ -1678,7 +1678,7 @@ fn choose(label: string) -> int32 & {Choice}:
     try:
         let first: int32 = perform Choice.pick()
         let second: int32 = pick()
-        return first + second + len(label)
+        return first + second + int32(len(label))
     finally:
         print(label)
 
@@ -1779,7 +1779,7 @@ fn choose(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
 fn main() -> None:
     let operation: Callable[int32] & {Choice} = factory('owned')
     let result: int32 = handle choose(operation):
-        effect Choice.pick(label) => resume len(label)
+        effect Choice.pick(label) => resume int32(len(label))
     print(result)
 """,
         "10\n",
@@ -1800,11 +1800,11 @@ fn choose() -> int32 & {Choice}:
     let label: string = 'owned'
     let first: int32 = pick(label)
     let second: int32 = pick(label)
-    return first + second + len(label)
+    return first + second + int32(len(label))
 
 fn main() -> None:
     let result: int32 = handle choose():
-        effect Choice.pick(label) => resume len(label)
+        effect Choice.pick(label) => resume int32(len(label))
     print(result)
 """,
         "15\n",
@@ -2040,7 +2040,7 @@ fn read() -> string & {Choice}:
 
 fn choose() -> int32 & {Choice}:
     let label: string = read()
-    return len(label)
+    return int32(len(label))
 
 fn main() -> None:
     let result: int32 = handle choose():
@@ -2063,7 +2063,7 @@ fn read() -> list[int32] & {Choice}:
 
 fn choose() -> int32 & {Choice}:
     let values: list[int32] = read()
-    return len(values)
+    return int32(len(values))
 
 fn main() -> None:
     let result: int32 = handle choose():
@@ -2138,7 +2138,7 @@ fn helper(label: string) -> Result[int32, string] & {Choice}:
 fn choose(label: string) -> int32 & {Choice}:
     let result: Result[int32, string] = helper(label)
     return match result:
-        Err(message) => len(message)
+        Err(message) => int32(len(message))
         _ => 0
 
 fn main() -> None:
@@ -2252,7 +2252,7 @@ fn main() -> None:
     let label: string = 'owned'
     let callback: Callable[int32, int32] = handle choose():
         effect Choice.pick():
-            let first: Callable[int32, int32] = resume lambda value: int32 -> int32 => value + len(label)
+            let first: Callable[int32, int32] = resume lambda value: int32 -> int32 => value + int32(len(label))
             let second: Callable[int32, int32] = resume lambda value: int32 -> int32 => value + 2
             return first
     print(callback(41))
@@ -2263,7 +2263,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize(
     ("answer", "expected"),
-    [("add", "42\n"), ("lambda value: int32 -> int32 => value + len(label)", "46\n")],
+    [("add", "42\n"), ("lambda value: int32 -> int32 => value + int32(len(label))", "46\n")],
 )
 def test_callable_result_clause_propagates_to_outer_handler(tmp_path: Path, answer: str, expected: str) -> None:
     run_with_asan(

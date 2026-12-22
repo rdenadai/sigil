@@ -96,8 +96,8 @@ so a `for` loop over it belongs in a function that returns
 outside it, with `from std.fs import File` for the type:
 
 ```sigil
-fn longest(file: File) -> Result[int32, PipelineError]:
-    let size = 0
+fn longest(file: File) -> Result[int64, PipelineError]:
+    let size: int64 = 0
     for line in file.lines():
         size := len(line) > size ? len(line) : size
     return Ok(size)
@@ -107,7 +107,7 @@ fn longest(file: File) -> Result[int32, PipelineError]:
 
 `io.buffer(text='')` from `std.io` is a file in memory. It has the same methods
 to read and write, and `text()`, `bytes()`, `size()`, and `clear()` for all its
-content. `io.stdin()`, `io.stdout()`, and `io.stderr()` are files too. They
+content. `len(buffer)` is its size in bytes, like `size()`. `io.stdin()`, `io.stdout()`, and `io.stderr()` are files too. They
 share their buffers with `input()` and `print`.
 
 `Reader` and `Writer` are protocols that all of them satisfy. Write a function

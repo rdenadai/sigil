@@ -453,7 +453,7 @@ fn choose(values: list[string]) -> int32 & {Choice}:
     let total: int32 = 0
     for item in values:
         let picked: int32 = perform Choice.pick()
-        total := total + len(item) + picked
+        total := total + int32(len(item)) + picked
     return total
 
 fn main() -> None:
@@ -531,7 +531,7 @@ fn choose(groups: list[list[int32]]) -> int32 & {Choice}:
     let total: int32 = 0
     for group in groups:
         let picked: int32 = perform Choice.pick()
-        total := total + len(group) + picked
+        total := total + int32(len(group)) + picked
     return total
 
 fn main() -> None:
@@ -734,7 +734,7 @@ def test_dynamic_cps_suffix_mutates_shared_list_per_resume(tmp_path: Path) -> No
 fn choose(shared: list[int32]) -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     shared.append(picked)
-    return len(shared)
+    return int32(len(shared))
 
 fn factory(callback: Callable[list[int32], int32] & {Choice}) -> (Callable[list[int32], int32] & {Choice}):
     let alias: Callable[list[int32], int32] & {Choice} = callback
@@ -768,7 +768,7 @@ def test_dynamic_cps_abort_keeps_completed_list_mutation(tmp_path: Path) -> None
 fn choose(shared: list[int32]) -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     shared.append(picked)
-    return len(shared)
+    return int32(len(shared))
 
 fn factory(callback: Callable[list[int32], int32] & {Choice}) -> (Callable[list[int32], int32] & {Choice}):
     let alias: Callable[list[int32], int32] & {Choice} = callback

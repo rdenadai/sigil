@@ -100,7 +100,7 @@ class Base:
     label: string = ''
     value: int32 = 0
 
-    fn new(first: string = input(), value: int32 = len(first) + perform Choice.pick()):
+    fn new(first: string = input(), value: int32 = int32(len(first)) + perform Choice.pick()):
         self.label := first
         self.value := value
 

@@ -375,7 +375,7 @@ def test_array_ternary_call_releases_managed_elements(tmp_path: Path) -> None:
     result = _run_and_capture(
         tmp_path,
         """fn consume(values: array[list[int32], 1]) -> int32:
-    return len(values.get(0))
+    return int32(len(values.get(0)))
 
 fn main() -> None:
     print(consume(true ? ![[1]] : ![[2]]))

@@ -1028,7 +1028,7 @@ class Left:
     label: string = 'initial'
     value: int32 = 0
 
-    fn new(label: string = input(), value: int32 = len(label) + perform Choice.pick()):
+    fn new(label: string = input(), value: int32 = int32(len(label)) + perform Choice.pick()):
         self.label := label
         self.value := value
 

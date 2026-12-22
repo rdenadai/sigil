@@ -22,7 +22,7 @@ fn read_int(value: Producer[Item=int32]) -> int32:
 
 fn read_string(value: Producer[Item=string]) -> int32:
     let text: string = value.get()
-    return len(text)
+    return int32(len(text))
 
 
 fn main() -> int32:

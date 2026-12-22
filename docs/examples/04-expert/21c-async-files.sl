@@ -3,7 +3,7 @@
 import std.io as io
 from std.io import IoError
 
-async fn copy(source: string, target: string) -> Result[int32, IoError]:
+async fn copy(source: string, target: string) -> Result[int64, IoError]:
     let data = try await io.read_file(source)
     try await io.write_file(target, data)
     return Ok(len(data))

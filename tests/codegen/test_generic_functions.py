@@ -117,10 +117,10 @@ def test_generic_body_constructs_one_class_layout_per_specialization() -> None:
     ir_text = generate(
         """
         class Counter[T]:
-            pub count: int32 = 0
+            pub count: int64 = 0
             pub items: list[T] = []
 
-        fn make[T](x: T) -> int32:
+        fn make[T](x: T) -> int64:
             let c = Counter[T]()
             c.items.append(x)
             return c.count + len(c.items)

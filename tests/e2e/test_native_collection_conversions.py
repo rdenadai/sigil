@@ -367,7 +367,7 @@ class Dog(Animal):
 fn every(xs: list[Animal]) -> int32:
     for x in xs:
         print(x.name())
-    return len(xs)
+    return int32(len(xs))
 
 fn main() -> None:
     let a: list[Dog] = [Dog(1), Dog(2)]

@@ -262,7 +262,7 @@ def test_none_joins_values_in_literals_for_every_declared_option(tmp_path: Path)
         self.maybe := ['c', None]
 
 fn count(values: list[Option[string]] = [None, 'd']) -> int32:
-    return len(values)
+    return int32(len(values))
 
 fn listed() -> Result[list[Option[string]], string]:
     return Ok([`e{1}`, None])

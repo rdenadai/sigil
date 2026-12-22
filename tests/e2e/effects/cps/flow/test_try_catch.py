@@ -276,7 +276,7 @@ fn choose() -> Result[int32, string] & {Choice}:
     let outcome: Result[int32, string] = perform Choice.read()
     let values: set[int32] = {1, 2}
     let picked: int32 = try outcome
-    return Ok(picked + len(values))
+    return Ok(picked + int32(len(values)))
 
 fn main() -> None:
     let result: Result[int32, string] = handle choose():

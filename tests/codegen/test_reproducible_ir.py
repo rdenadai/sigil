@@ -75,7 +75,7 @@ fn read_int(value: Producer[Item=int32]) -> int32:
 
 fn read_string(value: Producer[Item=string]) -> int32:
     let text: string = value.get()
-    return len(text)
+    return int32(len(text))
 
 fn main() -> int32:
     let number: Box[int32] = Box[int32](41)
@@ -152,7 +152,7 @@ fn route() -> string & {Outer}:
     let total: string = handle describe():
         effect Ask.note(text):
             return resume 10 * match len(text):
-                3 => len(perform Outer.word())
+                3 => int32(len(perform Outer.word()))
                 _ => 0
     return total
 
@@ -174,7 +174,7 @@ effect Choice:
 fn inner() -> int32 & {Choice}:
     let first: int32 = perform Choice.first(2)
     let second: string = perform Choice.second('label')
-    return first + len(second)
+    return first + int32(len(second))
 
 fn outer() -> int32 & {Choice}:
     return inner() + 5

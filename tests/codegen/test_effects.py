@@ -752,7 +752,7 @@ def test_managed_continuation_uses_runtime_frame_clone() -> None:
 fn choose(shared: list[int32]) -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     shared.append(picked)
-    return len(shared)
+    return int32(len(shared))
 
 fn main() -> None:
     let shared: list[int32] = [1]

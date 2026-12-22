@@ -219,7 +219,7 @@ effect Stop:
         ...
 
 fn greet(v: { name: string, ... }) -> int32:
-    return len(v.name)
+    return int32(len(v.name))
 
 fn keep[R: row](v: { name: string, ...R }) -> { name: string, ...R }:
     return v
@@ -230,14 +230,14 @@ fn choose(p: Person) -> int32 & {Choice}:
     let items: list[{ name: string, ... }] = [p, r]
     let named: Named = p
     let q: Person = keep(p)
-    return n + greet(p) + greet(r) + len(items) + q.age + len(named.name)
+    return n + greet(p) + greet(r) + int32(len(items)) + q.age + int32(len(named.name))
 
 fn guarded(p: Person) -> int32 & {Choice, Stop}:
     let r: { name: string, ... } = p
     let n: int32 = perform Choice.pick()
     let named: Named = p
     let s: int32 = perform Stop.stop()
-    return n + greet(r) + len(named.name) + s
+    return n + greet(r) + int32(len(named.name)) + s
 
 fn main() -> None:
     let p = Person { name: `Ana`, age: 1 }

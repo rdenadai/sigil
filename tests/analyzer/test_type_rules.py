@@ -65,7 +65,7 @@ def test_generic_local_collection_is_rejected_when_specialized_to_complex() -> N
         """fn main() -> None:
     print(count(complex(1.0, 2.0)))
 
-fn count[T](value: T) -> int32:
+fn count[T](value: T) -> int64:
     let values: list[T] = [value]
     return len(values)
 """,
@@ -78,8 +78,8 @@ def test_nested_local_collection_uses_outer_generic_binding() -> None:
         """fn main() -> None:
     print(outer(complex(1.0, 2.0)))
 
-fn outer[T](value: T) -> int32:
-    fn inner() -> int32:
+fn outer[T](value: T) -> int64:
+    fn inner() -> int64:
         let values: list[T] = [value]
         return len(values)
     return inner()
@@ -93,8 +93,8 @@ def test_nested_generic_shadowing_does_not_use_outer_complex_binding() -> None:
         """fn main() -> None:
     print(outer(complex(1.0, 2.0)))
 
-fn outer[T](value: T) -> int32:
-    fn inner[T](value: T) -> int32:
+fn outer[T](value: T) -> int64:
+    fn inner[T](value: T) -> int64:
         let values: list[T] = [value]
         return len(values)
     return inner[int32](1)
@@ -107,8 +107,8 @@ def test_nested_generic_specialization_inherits_outer_complex_binding() -> None:
         """fn main() -> None:
     print(outer(complex(1.0, 2.0)))
 
-fn outer[T](value: T) -> int32:
-    fn inner[U](item: U) -> int32:
+fn outer[T](value: T) -> int64:
+    fn inner[U](item: U) -> int64:
         let values: list[U] = [item]
         return len(values)
     return inner[T](value)

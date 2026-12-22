@@ -56,7 +56,7 @@ EXPECTED_EXIT_CODES = {
 EXPECTED_OUTPUTS = {
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\n",
     "01-basics/05b-string-methods.sl": (
-        "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
+        "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n25\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
     ),
     "01-basics/07-functions.sl": "42\n",
     "01-basics/06-control-flow.sl": (
@@ -64,7 +64,7 @@ EXPECTED_OUTPUTS = {
     ),
     "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\n-128\n-1\n127\nHello\n",
     "01-basics/08-builtins-and-casts.sl": (
-        "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
+        "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n3\n2\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
     ),
     "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",

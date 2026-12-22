@@ -123,7 +123,7 @@ def test_imports_used_in_types_and_bases_are_used(tmp_path: Path) -> None:
     source = (
         "from shapes import Point, Base\n\n"
         "class Child(Base):\n    pub w: int32 = 1\n\n"
-        "fn first(points: list[Point]) -> int32:\n    return len(points)\n\n"
+        "fn first(points: list[Point]) -> int64:\n    return len(points)\n\n"
         "fn main() -> None:\n    print(first([]))\n"
     )
     assert lint(tmp_path, source) == []
