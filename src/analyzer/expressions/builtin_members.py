@@ -56,6 +56,7 @@ _STRING_METHODS = _methods(
     replace=({"old": STRING, "new": STRING}, STRING),
     trim=({}, STRING),
     join=({"parts": CollectionType("list", STRING)}, STRING),
+    len=({}, INT64),
 )
 
 

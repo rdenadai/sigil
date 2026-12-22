@@ -12,6 +12,7 @@ from src.analyzer.types import (
     FileHandleType,
     FunctionType,
     IteratorType,
+    MapType,
     OptionType,
     RecordType,
     ResultType,
@@ -87,9 +88,9 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
         "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
-        "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_net_read"),
-        "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_net_write"),
-        "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_net_close"),
+        "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
+        "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_stream_write"),
+        "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_stream_close"),
     },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
@@ -120,6 +121,11 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     # std.fs imports std.path, so std.path has an entry of its own for what both need.
     "std.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
+    "std.env": {
+        "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
+        "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
+        "vars": ({}, MapType(STRING, STRING), "sigil_env_vars"),
+    },
     "std.math": {
         name: (dict.fromkeys(parameters, FLOAT64), FLOAT64, lowering)
         for name, (parameters, lowering) in {

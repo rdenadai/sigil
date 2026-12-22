@@ -117,7 +117,7 @@ def test_native_chained_pipe_can_compare_len_of_temporary_collection(tmp_path: P
     return 1
 
 fn in_range(value: int32) -> bool:
-    return value |> _ < len([make_value()]) < 10
+    return value |> _ < int32(len([make_value()])) < 10
 
 fn main() -> None:
     print(in_range(0))

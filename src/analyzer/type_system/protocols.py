@@ -298,16 +298,25 @@ class ProtocolConformanceMixin:
             actual_signature = self._substitute_type(
                 actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
             )
-            if actual.declaration is not None and actual.declaration.value.fn.params:
+            if actual.declaration is not None:
+                receiver = value_type if isinstance(value_type, GenericType) else class_symbol.type
                 params = list(actual_signature.parameters)
-                if actual.declaration.value.fn.params[0].name == "self":
-                    params[0] = value_type if isinstance(value_type, GenericType) else class_symbol.type
+                names = actual_signature.parameter_names
+                defaults = actual_signature.defaults
+                declared = actual.declaration.value.fn.params
+                if declared and declared[0].name == "self":
+                    params[0] = receiver
+                elif not actual.is_static:
+                    # An instance method that leaves `self` implicit has no receiver in its signature.
+                    params.insert(0, receiver)
+                    names = ("self", *names)
+                    defaults = (None, *defaults) if defaults else defaults
                 actual_signature = FunctionType(
                     actual_signature.name,
                     tuple(params),
                     actual_signature.returns,
-                    actual_signature.parameter_names,
-                    actual_signature.defaults,
+                    names,
+                    defaults,
                     actual_signature.effects,
                 )
             if not actual_signature.effects <= expected.effects:

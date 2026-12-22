@@ -72,15 +72,12 @@ def _is_unicode_scalar(value: int) -> bool:
     return 0 <= value <= 0x10FFFF and not 0xD800 <= value <= 0xDFFF
 
 
-def _has_stringable_method(symbol: ClassSymbol) -> bool:
-    method = symbol.methods.get("to_string")
-    return (
-        method is not None
-        and isinstance(method.type, FunctionType)
-        and len(method.type.parameters) == 1
-        and method.type.parameter_names == ("self",)
-        and method.type.returns == STRING
-    )
+def _stringable_signature(method: FunctionSymbol | None) -> FunctionType | None:
+    if method is None or method.is_static or not isinstance(method.type, FunctionType):
+        return None
+    # An instance method may leave `self` implicit; its signature then has no parameters.
+    signature = method.type
+    return signature if signature.parameter_names in {(), ("self",)} and signature.returns == STRING else None
 
 
 class ExpressionAnalyzerMixin(
@@ -749,14 +746,16 @@ class ExpressionAnalyzerMixin(
                 if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                     self._raise_error("string interpolation requires a class identifier", child)
                 symbol = self.current_scope.lookup(value_type.name)
-                if not isinstance(symbol, ClassSymbol) or not _has_stringable_method(symbol):
+                method = self._find_method(symbol, "to_string") if isinstance(symbol, ClassSymbol) else None
+                signature = _stringable_signature(method)
+                if signature is None:
                     self._raise_error(
                         f"class '{value_type.name}' must implement Stringable.to_string() for interpolation",
                         child,
                         code="E0305",
                         help=f"Add 'fn to_string(self) -> string' to class '{value_type.name}'",
                     )
-                self._check_effects(symbol.methods["to_string"].type.effects, child)
+                self._check_effects(signature.effects, child)
                 continue
             self._raise_error(f"string interpolation does not support value type {value_type}", child)
         self._record_type(node, STRING)
@@ -859,13 +858,26 @@ class ExpressionAnalyzerMixin(
                 node.metadata["deferred_print_argument_type"] = argument_type
             return
         if name == "len":
-            if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:
-                self._raise_error(f"len does not support argument type {types[0]}", node, code="E0307")
+            sized = (ArrayType, CollectionType, MapType, TupleType)
+            if (
+                types
+                and not isinstance(types[0], sized)
+                and types[0] != STRING
+                and not self._len_method(types[0], node)
+            ):
+                self._raise_error(
+                    f"len does not support argument type {types[0]}",
+                    node,
+                    code="E0307",
+                    help="Define a method len(self) -> int64 on the type to give it a length",
+                )
             return
         if name == "range":
             for argument, argument_type in zip(arguments, types):
-                if argument_type != INT32:
-                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument, code="E0307")
+                if argument_type not in {INT32, INT64}:
+                    self._raise_error(
+                        f"range expects int32 or int64 arguments, got {argument_type}", argument, code="E0307"
+                    )
             return
         if name == "abs":
             if types and types[0] not in NUMERIC_TYPES - {COMPLEX}:

@@ -85,7 +85,7 @@ fn make[T](x: T, y: T) -> int32:
     let c = Counter[T]()
     c.add(x)
     c.add(y)
-    return c.count + len(c.items)
+    return c.count + int32(len(c.items))
 
 fn wrap[T](x: T) -> Holder[T]:
     return Holder[T](x)
@@ -122,7 +122,7 @@ fn pr[T, U](x: T, y: U) -> int32:
     let p = Pair[U, T](y, x)
     let c = Counter[Pair[U, T]]()
     c.add(p)
-    return c.count + len(c.items)
+    return c.count + int32(len(c.items))
 
 fn main() -> None:
     print(pr(1, `a{2}`))

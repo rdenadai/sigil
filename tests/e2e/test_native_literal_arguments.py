@@ -31,7 +31,7 @@ fn second[T](first: T, x: int8) -> int8:
     return x
 
 fn count(values: list[int8]) -> int32:
-    return len(values)
+    return int32(len(values))
 
 fn main() -> None:
     print(tiny(-128))

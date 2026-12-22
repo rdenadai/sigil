@@ -1431,6 +1431,31 @@ fn main() -> None:
     )
 
 
+def test_inherited_effectful_to_string_in_template_suspends_under_handler(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect IO:
+    fn read() -> string:
+        ...
+
+class Secret:
+    fn to_string(self) -> string & {IO}:
+        return perform IO.read()
+
+class Hidden(Secret):
+    fn new():
+        return self
+
+fn main() -> None:
+    let value: Hidden = Hidden()
+    let text: string = handle `value {value}`:
+        effect IO.read() => resume 'safe'
+    print(text)
+""",
+        "value safe\n",
+    )
+
+
 def test_effectful_to_string_template_propagates_through_function(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,

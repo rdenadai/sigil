@@ -23,7 +23,7 @@ fn tiny(x: int8) -> int8:
 fn second[T](first: T, x: int8) -> int8:
     return x
 
-fn count(values: list[int8]) -> int32:
+fn count(values: list[int8]) -> int64:
     return len(values)
 """
 

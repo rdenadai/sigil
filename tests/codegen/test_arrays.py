@@ -137,7 +137,7 @@ def test_codegen_lowers_builtin_len_for_static_array() -> None:
         """
         fn main() -> None:
             let values: array[int32, 2] = ![1, 2]
-            let size: int32 = len(values)
+            let size: int64 = len(values)
         """
     )
     tokens = Lexer("arrays.sl", source.splitlines()).tokenize()
@@ -145,7 +145,7 @@ def test_codegen_lowers_builtin_len_for_static_array() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert "store i32 2" in ir_text
+    assert "store i64 2" in ir_text
 
 
 def test_codegen_lowers_static_array_set() -> None:

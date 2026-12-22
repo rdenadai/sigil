@@ -1,6 +1,6 @@
 """`std.net` when the test decides what the resolver answers and how much the sockets hold.
 
-The harness includes net.c and replaces the C library functions that ask the
+The harness includes streams.c and net.c and replaces the C library functions that ask the
 network, so every answer is the same on every machine. Coverage program:
 docs/examples/04-expert/21-async-await.sl.
 """
@@ -17,6 +17,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 SCENARIOS = r"""
 #undef _DEFAULT_SOURCE
+#include "std/streams.c"
 #include "std/net.c"
 #include <sys/socket.h>
 #include <sys/syscall.h>
@@ -193,12 +194,12 @@ static void *cancel_connect_main(void *env) {
     return NULL;
 }
 
-static sigil_task *spawn_write(sigil_net_stream *stream, size_t chunks) {
+static sigil_task *spawn_write(sigil_stream *stream, size_t chunks) {
     static const sigil_type_ops byte_ops = {.size = 1, .alignment = 1};
     uint8_t *zeros = allocate(chunks * CHUNK);
     sigil_list *data = sigil_list_new(&byte_ops, zeros, chunks * CHUNK);
     free(zeros);
-    sigil_task *task = sigil_net_write(stream, data);
+    sigil_task *task = sigil_stream_write(stream, data);
     sigil_list_release(data);
     sigil_task_spawn(task);
     return task;
@@ -210,7 +211,7 @@ static void *cancel_writes_main(void *env) {
     sigil_task *connecting = connect_to_name();
     void *result;
     assert(sigil_task_await(connecting, &result) == 0);
-    sigil_net_stream *stream = ((stream_result *)result)->stream;
+    sigil_stream *stream = ((stream_result *)result)->stream;
     int size = 4096;
     assert(uv_send_buffer_size((uv_handle_t *)&stream->handle, &size) == 0);
     sigil_task *writes[4] = {spawn_write(stream, 16)};

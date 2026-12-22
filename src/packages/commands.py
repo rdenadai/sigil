@@ -1,4 +1,4 @@
-"""The package subcommands of `sigil`: `fetch`, `add`, `remove`, `update`, and `tree`."""
+"""The package subcommands of `sigil`: `new`, `fetch`, `add`, `remove`, `update`, `tree`, and `publish`."""
 
 from __future__ import annotations
 
@@ -12,27 +12,35 @@ from src import diagnostics
 from src.cli.project import find_project
 from src.module_graph import ModuleGraphError
 from src.packages.context import DependencyContext, context_for, sync
+from src.packages.git import GitError
 from src.packages.lock import replace_text
 from src.packages.manifest import PROJECT_FILE, edit_dependency, parse_manifest, toml_string
 from src.packages.model import Resolution
 
-PACKAGE_COMMANDS = ("fetch", "add", "remove", "update", "tree")
+PACKAGE_COMMANDS = ("new", "fetch", "add", "remove", "update", "tree", "publish")
+NEW_MAIN = "fn main() -> None:\n    print('hello, world')\n"
 
 
 def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     target_help = "Project folder or script (default: the current folder)"
+    new = commands.add_parser("new", help="Create a project folder with sigil.toml and main.sl")
+    new.add_argument("folder", type=Path, help="Folder to create; its name is the package name")
+
     fetch = commands.add_parser("fetch", help="Fetch the locked dependencies; resolve the ones not locked yet")
     fetch.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
 
-    add = commands.add_parser("add", help="Add a dependency to sigil.toml and fetch it")
+    add = commands.add_parser(
+        "add", help="Add a dependency to sigil.toml and fetch it; without --path or --git, from a registry index"
+    )
     add.add_argument("name", help="Dependency key; it must match the package name")
-    source = add.add_mutually_exclusive_group(required=True)
+    source = add.add_mutually_exclusive_group()
     source.add_argument("--path", help="Folder of a local package")
     source.add_argument("--git", help="URL of a git repository")
+    source.add_argument("--registry", help="Name of a registry in [registries] (default: the default index)")
     reference = add.add_mutually_exclusive_group()
     reference.add_argument("--tag", help="With --git, use this tag")
     reference.add_argument("--rev", help="With --git, use this revision")
-    reference.add_argument("--version", help="With --git, a version range matched against vX.Y.Z tags")
+    reference.add_argument("--version", help="A version range; with --git, matched against vX.Y.Z tags")
 
     remove = commands.add_parser("remove", help="Remove a dependency from sigil.toml")
     remove.add_argument("name", help="Dependency key")
@@ -44,9 +52,23 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     tree = commands.add_parser("tree", help="Print the dependency tree")
     tree.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
 
+    publish = commands.add_parser("publish", help="Add the tagged version of a project to a registry index clone")
+    publish.add_argument("target", nargs="?", type=Path, default=Path("."), help="Project folder (default: .)")
+    publish.add_argument(
+        "--index", default="default", help="Path of an index clone, or a registry name (default: the default index)"
+    )
+    publish.add_argument("--git", help="Package URL written in the index (default: the origin remote)")
+    publish.add_argument("--test", action="store_true", help="Run the package's tests first")
+
 
 def run_package_command(args: Namespace) -> int:
     try:
+        if args.command == "new":
+            return _new(args.folder)
+        if args.command == "publish":
+            from src.packages.publish import publish
+
+            return publish(args)
         if args.command in {"add", "remove"}:
             return _edit(args)
         context = _context(args.target)
@@ -56,14 +78,14 @@ def run_package_command(args: Namespace) -> int:
         refresh: Collection[str] | None = ()
         if args.command == "update":
             refresh = args.packages or None
-        resolution = sync(context, refresh=refresh)
+        resolution = sync(context, refresh=refresh, verify_lock=args.command == "fetch")
         unknown = sorted(set(refresh or ()) - set(resolution.packages))
         if unknown:
             print(f"Error: '{unknown[0]}' is not a dependency", file=sys.stderr)
             return 1
         if args.command == "tree":
             print(_tree(context, resolution), end="")
-    except (ModuleGraphError, OSError, KeyboardInterrupt) as error:
+    except (ModuleGraphError, GitError, OSError, KeyboardInterrupt) as error:
         return _report(error)
     return 0
 
@@ -117,13 +139,37 @@ def _edit(args: Namespace) -> int:
     return 0
 
 
+def _new(folder: Path) -> int:
+    name = folder.name
+    if not name.isidentifier() or not name.isascii():
+        print(f"Error: '{name}' is not a package name; use an identifier such as my_app", file=sys.stderr)
+        return 1
+    if folder.exists() or folder.is_symlink():
+        print(f"Error: '{folder}' already exists", file=sys.stderr)
+        return 1
+    folder.mkdir(parents=True)
+    (folder / PROJECT_FILE).write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n', encoding="utf-8")
+    (folder / "main.sl").write_text(NEW_MAIN, encoding="utf-8")
+    # The build folder sits next to each compiled file; sigil.lock is meant to be committed.
+    (folder / ".gitignore").write_text("build/\n", encoding="utf-8")
+    print(f"Created package '{name}' in {folder}")
+    return 0
+
+
 def _inline_table(args: Namespace, root: Path) -> str:
     if args.path is not None:
         if args.tag or args.rev or args.version:
-            raise SystemExit("Error: --tag, --rev, and --version need --git")
+            raise SystemExit("Error: --tag, --rev, and --version do not apply to --path")
         # The command line path starts from the working folder, the manifest's from the project folder.
         path = Path(os.path.relpath(Path.cwd() / args.path, root)).as_posix()
         return f"{{ path = {toml_string(path)} }}"
+    if args.git is None:
+        if args.tag or args.rev:
+            raise SystemExit("Error: --tag and --rev need --git")
+        version = toml_string(args.version or "*")
+        return (
+            version if args.registry is None else f"{{ version = {version}, registry = {toml_string(args.registry)} }}"
+        )
     fields = [f"git = {toml_string(args.git)}"]
     for key in ("tag", "rev", "version"):
         if getattr(args, key) is not None:
@@ -139,7 +185,7 @@ def _tree(context: DependencyContext, resolution: Resolution) -> str:
     def walk(names: Collection[str], depth: int) -> None:
         for name in names:
             package = resolution.packages[name]
-            label = " ".join(part for part in (name, package.version, f"({package.source})") if part)
+            label = " ".join(part for part in (name, package.version, f"({_origin(package.source)})") if part)
             repeated = name in shown
             lines.append("  " * depth + label + (" (*)" if repeated and package.dependencies else ""))
             if not repeated:
@@ -148,6 +194,13 @@ def _tree(context: DependencyContext, resolution: Resolution) -> str:
 
     walk(resolution.dependencies, 1)
     return "\n".join(lines) + "\n"
+
+
+def _origin(source: str) -> str:
+    """Where a package comes from; a registry package names its index rather than the index commit."""
+    if source.startswith("registry+"):
+        return f"index {source.removeprefix('registry+').rpartition('#')[0]}"
+    return source
 
 
 def _report(error: BaseException) -> int:

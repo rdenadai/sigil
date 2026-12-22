@@ -19,7 +19,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
             "pow",
             "fn pow(a: float64, b: float64) -> float64:\n    return 42.0\n\n"
             "fn main() -> None:\n    let x: float64 = 2.0\n    print(x ** 0.5)\n",
-            "1.41421\n",
+            "1.4142135623730951\n",
         ),
         (
             "floor",

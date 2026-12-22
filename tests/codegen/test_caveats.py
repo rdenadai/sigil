@@ -121,7 +121,7 @@ def test_codegen_lowers_array_ternary() -> None:
 def test_codegen_releases_managed_array_ternary_call_argument() -> None:
     ir_text = _generate(
         """
-        fn consume(values: array[list[int32], 1]) -> int32:
+        fn consume(values: array[list[int32], 1]) -> int64:
             return len(values.get(0))
 
         fn main() -> None:

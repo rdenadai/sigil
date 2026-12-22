@@ -13,4 +13,4 @@ fn main() -> int32:
     # Records deduplicate inside sets via the same hash.
     let unique: set[Key[int32]] = {Key { value: 1 }, Key { value: 1 }, Key { value: 2 }}
 
-    return values.get(duplicate, 0) + len(unique)
+    return values.get(duplicate, 0) + int32(len(unique))

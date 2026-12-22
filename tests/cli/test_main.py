@@ -140,6 +140,28 @@ def test_run_flag_executes_binary_with_plain_path(tmp_path: Path, monkeypatch: p
     assert calls[-1] == [str(tmp_path / "build" / "main")]
 
 
+def test_run_passes_the_arguments_after_the_separator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Coverage program: docs/examples/02-intermediate/22d-program-arguments.sl.
+    calls: list[list[str]] = []
+    patch_toolchain(monkeypatch, calls)
+    source = write_program(tmp_path / "main.sl")
+
+    build = str(tmp_path / "build")
+    assert run_main(monkeypatch, str(source), "--build-dir", build, "--run", "--", "a b", "", "--run", "--") == 0
+
+    assert calls[-1] == [str(tmp_path / "build" / "main"), "a b", "", "--run", "--"]
+
+
+def test_arguments_after_the_separator_need_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+
+    assert run_main(monkeypatch, str(source), "--check", "--", "a") == 1
+    assert "arguments after -- require --run" in capsys.readouterr().err
+
+
 def test_run_command_uses_safe_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
 

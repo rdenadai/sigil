@@ -23,7 +23,7 @@ def test_match_rest_spread_with_effectful_element(tmp_path, abort):
 fn choose() -> int32 & {{Choice}}:
     let values: list[string] = [`first {{1}}`, `second {{2}}`]
     let count = match values:
-        [head, ...tail] => len([...tail, perform Choice.pick()])
+        [head, ...tail] => int32(len([...tail, perform Choice.pick()]))
         _ => 0
     return count
 fn main() -> None:
@@ -45,7 +45,7 @@ def test_match_rest_spread_with_effectful_source(tmp_path):
 fn choose() -> int32 & {Choice}:
     let values: list[string] = [`first {1}`, `second {2}`]
     let count = match values:
-        [head, ...tail] => len([...perform Choice.pick(), ...tail])
+        [head, ...tail] => int32(len([...perform Choice.pick(), ...tail]))
         _ => 0
     return count
 fn main() -> None:
@@ -167,7 +167,7 @@ class Box:
 fn choose(box: Option[Box]) -> int32 & {{Choice}}:
     let values: list[int32] = [1, 2]
     return match values:
-        [head, ...tail] => box?.select(perform Choice.pick() + len(tail)) ?? 0
+        [head, ...tail] => box?.select(perform Choice.pick() + int32(len(tail))) ?? 0
         _ => 0
 fn main() -> None:
     let result: int32 = handle choose({receiver}):
@@ -194,7 +194,7 @@ class Box:
 fn choose(box: Option[Box]) -> int32 & {{Choice}}:
     let values: list[int32] = [1, 2]
     return match values:
-        [head, ...tail] => box?.select(perform Choice.pick() + len(tail)) ?? perform Choice.pick()
+        [head, ...tail] => box?.select(perform Choice.pick() + int32(len(tail))) ?? perform Choice.pick()
         _ => 0
 fn main() -> None:
     let result: int32 = handle choose({receiver}):

@@ -132,7 +132,9 @@ class SemanticAnalyzer(
         stringable = ProtocolSymbol("Stringable", ProtocolType("Stringable"))
         stringable.methods["to_string"] = FunctionSymbol(
             "to_string",
-            FunctionType("to_string", parameters=(TypeParameterType("Self"),), returns=STRING),
+            FunctionType(
+                "to_string", parameters=(TypeParameterType("Self"),), returns=STRING, parameter_names=("self",)
+            ),
         )
         self.current_scope.define("Stringable", stringable)
         self.current_scope.define(
@@ -181,7 +183,7 @@ class SemanticAnalyzer(
         )
         self.current_scope.define(
             "len",
-            FunctionSymbol("len", FunctionType("len", parameters=(CALLABLE,), returns=INT32), is_builtin=True),
+            FunctionSymbol("len", FunctionType("len", parameters=(CALLABLE,), returns=INT64), is_builtin=True),
         )
         for name in TASK_BUILTINS:
             self.current_scope.define(

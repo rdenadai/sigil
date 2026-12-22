@@ -97,7 +97,7 @@ def test_an_oversized_write_and_the_echo_progress_together(tmp_path: Path) -> No
         DOUBLED + "async fn drain(s: TcpStream, size: int32) -> Result[int32, NetError]:\n"
         "    let total = 0\n"
         "    loop total < size:\n"
-        "        total += len((try await net.read(s, 1000000)) ?? [])\n"
+        "        total += int32(len((try await net.read(s, 1000000)) ?? []))\n"
         "    return Ok(total)\n\n"
         + MAIN
         + f"    let reading = spawn(drain(s, {size}))\n"

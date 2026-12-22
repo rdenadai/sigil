@@ -115,6 +115,9 @@ export class Buffer:
     pub fn size(self) -> int64:
         return buffer_size(self.source)
 
+    pub fn len(self) -> int64:
+        return buffer_size(self.source)
+
     pub fn clear(self) -> None:
         buffer_clear(self.source)
 

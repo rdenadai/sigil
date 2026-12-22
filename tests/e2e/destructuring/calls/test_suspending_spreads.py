@@ -238,7 +238,7 @@ def test_list_spread_operand_performs_effect(tmp_path: Path) -> None:
 fn choose() -> int32 & {Choice}:
     let values = [1, ...perform Choice.values(), 4]
     print(values)
-    return len(values)
+    return int32(len(values))
 
 fn main() -> None:
     let result: int32 = handle choose():

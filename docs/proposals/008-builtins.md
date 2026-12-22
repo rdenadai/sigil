@@ -25,13 +25,13 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 
 | Builtin | Signature | Notes |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. |
+| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. Floats use the float text rule below. |
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
-| `len(value)` | `(string \| collection) -> int32` | Unicode scalar-value count for strings; element count for `list`, `set`, and `map`. |
+| `len(value)` | `(sized value) -> int64` | Unicode scalar-value count for strings; element count for arrays, `list`, `set`, `map`, and tuples; byte count for a `std.io` `Buffer`; for a class or protocol value, the result of its method `len(self) -> int64`. Any other argument is rejected with `E0307`. Before issue #171 the result was `int32`; that is a breaking change. |
 | `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
 | `min(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.minnum` for floats. |
 | `max(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.maxnum` for floats. |
-| `range(stop)` | `() -> range[int32]` | Builds `range {start=0, stop, step=1}`. |
+| `range(stop)` | `() -> range[int32]` or `range[int64]` | Builds `range {start=0, stop, step=1}`. Arguments are `int32` or `int64`; if any is `int64` the range is `range[int64]` and `int32` arguments, literals included, widen (issue #171, so `range(len(values))` works). Other integer types are rejected. |
 | `range(start, stop)` | same | Builds `range {start, stop, step=1}`. |
 | `range(start, stop, step)` | same | Builds `range {start, stop, step}`. Step can be negative for descending iteration. |
 
@@ -93,6 +93,35 @@ the codegen supports is a valid cast.
 These binary byte operators promote operands to at least `int32`. Shifts
 and compound assignments follow [SEP-004](004-operators.md). Integer `**`
 uses checked exponentiation and traps for negative exponents or overflow.
+
+### Float text
+
+`print`, `string(value)`, string interpolation, collection printing, and
+junction printing turn a float into text with one runtime helper,
+`sigil_float_text` in `src/runtime/cast.c`. The text is the shortest
+decimal that reads back to the same value, the rule of Python's `repr`. A
+`float32` is checked as a `float32` (with `strtof`), so `float32(0.1)` is
+`0.1`, not the 17 digits of its `float64` widening. The layout follows C's
+`%g` with a precision of at least 6: no decimal point for a whole number
+(`1`, `100000`, `1234567`), fixed notation from `0.0001`, and exponent
+notation such as `1e+06`, `1e-05`, and `1e+300` otherwise. Infinities are
+`inf` and `-inf`, NaN is `nan`, and negative zero is `-0`. The decimal point
+is always `.`, whatever the C locale is. A `complex` joins its two parts as
+`real+imagi` or `real-imagi`, each part with the same rule.
+
+The helper asks `snprintf` for `%e` texts with a given number of digits and
+keeps the fewest that `strtod` (`strtof`) reads back. Reading back only gets
+easier with more digits, so it tries 15 digits (6 for a `float32`) and then
+binary-searches below, or tries 16 and 17 (7 to 9) above. At a power of two
+the values that read back reach twice as far up as down, so when the nearest
+decimal with a given number of digits is below the value and does not read
+back, the next decimal up is tried too (`2^-24` is `5.960464477539063e-08`).
+The cost is two to five `snprintf` and `strtod` calls per float instead of
+one: printing two million `float64` values takes about 6 times as long as
+the old six-digit `%g` (5.3 s against 0.85 s). This is accepted for now. A
+dedicated shortest-digit algorithm in the Ryu or Schubfach style would give
+the same text in one pass, without `strtod`, if float printing becomes a
+bottleneck.
 
 `int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
 (respectively) and go through the same path. Invalid casts are rejected
@@ -175,7 +204,7 @@ fn main() -> None:
     print(min(3, 7))     # 3
     print(max(3, 7))     # 7
 
-    # len works on strings and collections
+    # len works on strings, collections, tuples, and classes with a len method
     print(len('hello'))                          # 5
     let xs: list[int32] = [1, 2, 3, 4, 5]
     print(len(xs))                               # 5

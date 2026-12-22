@@ -597,12 +597,12 @@ def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     ("helper", "call", "message"),
     [
         (
-            "fn uniq[T](a: T) -> int32:\n    let s: set[T] = {a}\n    return len(s)\n",
+            "fn uniq[T](a: T) -> int64:\n    let s: set[T] = {a}\n    return len(s)\n",
             "uniq(t)",
             "Set element type 'Task[int32]' is not hashable",
         ),
         (
-            "fn keyed[T](a: T) -> int32:\n    let m: map[T, int32] = {a: 1}\n    return len(m)\n",
+            "fn keyed[T](a: T) -> int64:\n    let m: map[T, int32] = {a: 1}\n    return len(m)\n",
             "keyed(t)",
             "Map key type 'Task[int32]' is not hashable",
         ),

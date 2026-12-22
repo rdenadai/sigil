@@ -98,6 +98,9 @@ class BuiltinMemberCodegenMixin:
         self: Any, node: ASTNode, member: ASTNode, receiver: ir.Value, arguments: list[ASTNode]
     ) -> ir.Value:
         method = str(member.value)
+        if method == "len":
+            runtime = self._builtin_member_runtime("sigil_string_scalar_length", _LENGTH, _POINTER)
+            return self._builder.call(runtime, (receiver,), name="length")
         kind = CollectionType("list", STRING) if method == "join" else STRING
         values = [self._emit_expression(argument, kind) for argument in arguments]
         operands = [receiver, *values]

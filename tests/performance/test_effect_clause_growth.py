@@ -85,7 +85,7 @@ def _match_cost(matches: int) -> tuple[int, float]:
         f"                _ => `other`"
         for index in range(matches)
     )
-    body += "\n            return resume " + " + ".join(f"len(label{index})" for index in range(matches))
+    body += "\n            return resume int32(" + " + ".join(f"len(label{index})" for index in range(matches)) + ")"
     started = time.perf_counter()
     tokens = Lexer("clause.sl", MATCH_SOURCE.replace("BODY", body).splitlines()).tokenize()
     size = len(CodeGenerator(SemanticAnalyzer(Parser(tokens).parse()).analyze()).generate())
