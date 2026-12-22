@@ -109,6 +109,20 @@ notation such as `1e+06`, `1e-05`, and `1e+300` otherwise. Infinities are
 is always `.`, whatever the C locale is. A `complex` joins its two parts as
 `real+imagi` or `real-imagi`, each part with the same rule.
 
+The helper asks `snprintf` for `%e` texts with a given number of digits and
+keeps the fewest that `strtod` (`strtof`) reads back. Reading back only gets
+easier with more digits, so it tries 15 digits (6 for a `float32`) and then
+binary-searches below, or tries 16 and 17 (7 to 9) above. At a power of two
+the values that read back reach twice as far up as down, so when the nearest
+decimal with a given number of digits is below the value and does not read
+back, the next decimal up is tried too (`2^-24` is `5.960464477539063e-08`).
+The cost is two to five `snprintf` and `strtod` calls per float instead of
+one: printing two million `float64` values takes about 6 times as long as
+the old six-digit `%g` (5.3 s against 0.85 s). This is accepted for now. A
+dedicated shortest-digit algorithm in the Ryu or Schubfach style would give
+the same text in one pass, without `strtod`, if float printing becomes a
+bottleneck.
+
 `int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
 (respectively) and go through the same path. Invalid casts are rejected
 at the analyzer level; invalid input is rejected at runtime via `abort` or an

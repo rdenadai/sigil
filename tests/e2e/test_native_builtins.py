@@ -908,6 +908,32 @@ def test_float_text_is_the_shortest_round_trip(tmp_path: Path) -> None:
     )
 
 
+def test_float_text_at_powers_of_two_and_extremes(tmp_path: Path) -> None:
+    """Below a power of two fewer values read back, as in docs/examples/01-basics/08-builtins-and-casts.sl."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let a: float64 = 5.9604644775390625e-08
+    let b: float64 = 5.684341886080802e-14
+    let c: float32 = 1.2379401e27
+    print(a)
+    print(b)
+    print(c)
+    print(float32('3.4028235e+38'))
+    print(float32('1.17549435e-38'))
+    print(float32('1e-45'))
+    print(float64('-1.7976931348623157e+308'))
+    print(float64('2.2250738585072014e-308'))
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "5.960464477539063e-08\n5.684341886080802e-14\n1.2379401e+27\n3.4028235e+38\n1.1754944e-38\n1e-45\n"
+        "-1.7976931348623157e+308\n2.2250738585072014e-308\n"
+    )
+
+
 def test_complex_equality(tmp_path: Path) -> None:
     result = _run_with_stdin(
         tmp_path,
