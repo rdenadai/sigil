@@ -286,21 +286,22 @@ def test_native_compiler_traps_char_above_byte_range(tmp_path: Path, source: str
     assert result.returncode == -signal.SIGILL, result.stderr
 
 
-def test_native_compiler_interpolates_stringable_class(tmp_path: Path) -> None:
+@pytest.mark.parametrize("receiver", ["self", ""])
+def test_native_compiler_interpolates_stringable_class(tmp_path: Path, receiver: str) -> None:
     result = run_program(
         tmp_path,
-        """class Person:
+        f"""class Person:
     name: string
 
     fn new(name: string):
         self.name = name
 
-    fn to_string(self) -> string:
-        return `Person({self.name})`
+    fn to_string({receiver}) -> string:
+        return `Person({{self.name}})`
 
 fn main() -> None:
     let person = Person('Ada')
-    print(`user={person}`)
+    print(`user={{person}}`)
 """,
         capture_native_output=True,
     )

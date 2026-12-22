@@ -74,11 +74,12 @@ def _is_unicode_scalar(value: int) -> bool:
 
 def _has_stringable_method(symbol: ClassSymbol) -> bool:
     method = symbol.methods.get("to_string")
+    # An instance method may leave `self` implicit; its signature then has no parameters.
     return (
         method is not None
+        and not method.is_static
         and isinstance(method.type, FunctionType)
-        and len(method.type.parameters) == 1
-        and method.type.parameter_names == ("self",)
+        and method.type.parameter_names in {(), ("self",)}
         and method.type.returns == STRING
     )
 

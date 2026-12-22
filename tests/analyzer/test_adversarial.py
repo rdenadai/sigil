@@ -207,6 +207,36 @@ def test_string_template_interpolation_is_analyzed() -> None:
     )
 
 
+@pytest.mark.parametrize("receiver", ["self", ""])
+def test_interpolation_accepts_to_string_with_explicit_or_implicit_self(receiver: str) -> None:
+    analyze(
+        f"""
+        class Money:
+            fn to_string({receiver}) -> string:
+                return 'money'
+
+        fn main() -> None:
+            let price = Money()
+            print(`total: {{price}}`)
+        """
+    )
+
+
+def test_interpolation_rejects_static_to_string() -> None:
+    rejects(
+        """
+        class Money:
+            static fn to_string() -> string:
+                return 'money'
+
+        fn main() -> None:
+            let price = Money()
+            print(`total: {price}`)
+        """,
+        "must implement Stringable.to_string()",
+    )
+
+
 def test_class_method_call_is_type_checked() -> None:
     analyze(
         """
