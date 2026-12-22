@@ -336,3 +336,122 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
     undefined = symbols("-u") - symbols("--defined-only")
     names = {re.sub(r"^__isoc\d+_", "", name) for name in undefined}
     assert {name for name in names if not name.startswith("_")} == RUNTIME_C_SYMBOLS
+
+
+QSORT = """extern 'C' fn malloc(size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn puts(text: ptr[byte]) -> int32
+extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
+extern 'C' fn memcmp(left: ptr[byte], right: ptr[byte], count: int64) -> int32
+extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr[byte], ptr[byte], int32]) -> None
+"""
+
+
+def test_qsort_calls_back_into_sigil(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        QSORT
+        + """
+let calls: list[int32] = []
+
+fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
+    # Managed values inside a callback are released as in any other call.
+    let label = `{len(calls)}`
+    calls.append(len(label))
+    return memcmp(left, right, 1)
+
+fn main() -> int32:
+    let buffer = malloc(16)
+    snprintf(buffer, 16, '%s', 'sigil')
+    qsort(buffer, 5, 1, ascending)
+    puts(buffer)
+    qsort(buffer, 5, 1, lambda left, right => memcmp(right, left, 1))
+    puts(buffer)
+    qsort(buffer, 5, 1, compare=lambda left: ptr[byte], right: ptr[byte] -> int32 => memcmp(left, right, 1))
+    puts(buffer)
+    free(buffer)
+    print(len(calls) > 0)
+    return 0
+""",
+        "giils\nsliig\ngiils\ntrue\n",
+    )
+
+
+def test_trap_in_a_callback_ends_the_program(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        QSORT
+        + """
+fn refuse(left: ptr[byte], right: ptr[byte]) -> int32:
+    assert(left == right)
+    return 0
+
+fn main() -> int32:
+    let buffer = malloc(16)
+    snprintf(buffer, 16, '%s', 'ab')
+    qsort(buffer, 2, 1, refuse)
+    print('unreachable')
+    return 0
+""",
+    )
+    assert result.returncode != 0
+    assert "left == right" in result.stderr
+    assert "unreachable" not in result.stdout
+
+
+def test_callback_from_another_module(tmp_path: Path) -> None:
+    (tmp_path / "clib.sl").write_text("module clib\n" + QSORT.replace("extern 'C'", "export extern 'C'"))
+    (tmp_path / "order.sl").write_text(
+        "module order\nfrom clib import memcmp\n\n"
+        "export fn descending(left: ptr[byte], right: ptr[byte]) -> int32:\n    return memcmp(right, left, 1)\n"
+    )
+    result = run(
+        tmp_path,
+        "import clib\nfrom order import descending\n\nfn main() -> int32:\n"
+        "    let buffer = clib.malloc(16)\n"
+        "    clib.snprintf(buffer, 16, '%s', 'abc')\n"
+        "    clib.qsort(buffer, 3, 1, descending)\n"
+        "    clib.puts(buffer)\n"
+        "    clib.free(buffer)\n"
+        "    return 0\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "cba\n"
+
+
+@needs_ar
+def test_c_library_calls_back_with_each_boundary_type(tmp_path: Path) -> None:
+    library = tmp_path / "lib"
+    library.mkdir()
+    (library / "each.c").write_text(
+        "#include <stdint.h>\n#include <stdbool.h>\n"
+        "int64_t each_sum(int32_t count, int64_t (*step)(int32_t, double)) {\n"
+        "    int64_t total = 0;\n    for (int32_t i = 0; i < count; i++) total += step(i, i / 2.0);\n"
+        "    return total;\n}\n"
+        "void each_visit(int32_t count, void (*visit)(int32_t)) { for (int32_t i = 0; i < count; i++) visit(i); }\n"
+        "int32_t each_count(int32_t count, bool (*keep)(int8_t, uint8_t)) {\n"
+        "    int32_t kept = 0;\n"
+        "    for (int32_t i = 0; i < count; i++) kept += keep((int8_t)-i, (uint8_t)(200 + i));\n"
+        "    return kept;\n}\n"
+        "float each_scale(float (*scale)(float)) { return scale(1.5f); }\n"
+    )
+    subprocess.run(["cc", "-c", "each.c", "-o", "each.o"], cwd=library, check=True, timeout=60)
+    subprocess.run(["ar", "rcs", "libeach.a", "each.o"], cwd=library, check=True, timeout=60)
+    program = tmp_path / "program.sl"
+    program.write_text(
+        "extern 'C' fn each_sum(count: int32, step: cfn[int32, float64, int64]) -> int64\n"
+        "extern 'C' fn each_visit(count: int32, visit: cfn[int32, None]) -> None\n"
+        "extern 'C' fn each_count(count: int32, keep: cfn[int8, byte, bool]) -> int32\n"
+        "extern 'C' fn each_scale(scale: cfn[float32, float32]) -> float32\n\n"
+        "fn step(index: int32, half: float64) -> int64:\n    return int64(index) * 10 + int64(half * 2.0)\n\n"
+        "fn visit(index: int32) -> None:\n    print(`visit {index}`)\n\n"
+        "fn main() -> int32:\n"
+        "    print(each_sum(4, step))\n"
+        "    each_visit(2, visit)\n"
+        "    print(each_count(4, lambda small, wide => small > int8(-2) and wide < byte(203)))\n"
+        "    print(each_scale(lambda value => value * float32(2.0)))\n"
+        "    return 0\n"
+    )
+    result = compile_program(program, tmp_path / "build", "--link-lib=each", f"--link-search={library}", "--run")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "66\nvisit 0\nvisit 1\n2\n3\n"

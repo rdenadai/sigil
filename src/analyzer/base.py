@@ -124,6 +124,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._protocol_associated_types: tuple[str, ...] = ()
         self._top_level_compile_time_values: dict[str, int] = {}
         self._signature_constants: dict[str, int] | None = None
+        # Set while the parameters of an extern import resolve: only they may have a cfn[...] type.
+        self._c_callback_parameter = False
+        self._c_callbacks: dict[int, tuple[ASTNode, FunctionSymbol]] = {}
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_annotations: dict[

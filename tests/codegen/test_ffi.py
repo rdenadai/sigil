@@ -194,3 +194,25 @@ def test_export_in_a_non_root_module_runs_every_initializer(tmp_path: Path) -> N
     init = ir_text[re.search(r'define void @"?sigil\.ffi\.init"?\(\)', ir_text).start() :]
     init = init[: init.index("}")]
     assert init.count(".sigil.module.init.") == 2
+
+
+def test_callback_passes_a_c_entry_point_without_environment() -> None:
+    ir_text = _generate(
+        """
+        extern 'C' fn each(count: int32, visit: cfn[int32, bool, None]) -> None
+
+        fn visit(index: int32, flag: bool) -> None:
+            print(index)
+
+        fn main() -> int32:
+            each(2, visit)
+            each(2, visit)
+            each(1, lambda index, flag => print(flag))
+            return 0
+        """
+    )
+    assert ir_text.count('define internal void @"sigil__visit.c_callback"(i32 %".1", i1 zeroext %".2")') == 1
+    entry = ir_text[ir_text.index('@"sigil__visit.c_callback"(i32') :]
+    assert 'call void @"sigil__visit"(i8* null, i32 %".1", i1 %".2")' in entry[: entry.index("}")]
+    assert re.search(r'define internal void @"[^"]*lambda[^"]*\.c_callback"', ir_text)
+    assert 'declare void @"each"(i32 %".1", i8* %".2")' in ir_text

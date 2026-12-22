@@ -17,7 +17,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.analyzer.symbols import FunctionSymbol, module_initializer_name
 from src.analyzer.types import BOOL, BYTE, INT8, NONE, STRING, FunctionType, SemanticType
-from src.parser.schema import ASTType
+from src.parser.schema import ASTNode, ASTType
 
 _POINTER = ir.IntType(8).as_pointer()
 FFI_INIT = "sigil.ffi.init"
@@ -64,6 +64,29 @@ class ForeignFunctionCodegenMixin:
         if attribute := _extension(signature.returns):
             function.return_value.add_attribute(attribute)
         return function
+
+    def _emit_c_callback(self: Any, node: ASTNode) -> ir.Value:
+        """Pass a Sigil function to C: a C entry point that calls it without a closure environment."""
+        callback, symbol = node.metadata["c_callback"]
+        if symbol is None:
+            self._emit_lambda(node)
+            target = node.metadata["effect_dispatch_function"]
+        else:
+            target = self.module.globals.get(symbol.codegen_name)
+            if not isinstance(target, ir.Function):
+                target = ir.Function(self.module, self._callable_function_type(symbol.type), name=symbol.codegen_name)
+        name = f"{target.name}.c_callback"
+        function = self.module.globals.get(name)
+        if not isinstance(function, ir.Function):
+            function = self._c_function(name, callback.signature)
+            function.linkage = "internal"
+            builder = ir.IRBuilder(function.append_basic_block("entry"))
+            result = builder.call(target, [self._null_environment(), *function.args])
+            if callback.signature.returns == NONE:
+                builder.ret_void()
+            else:
+                builder.ret(result)
+        return self._builder.bitcast(function, _POINTER, name="c_callback")
 
     def _emit_c_call(
         self: Any, symbol: FunctionSymbol, arguments: list[ir.Value], argument_types: tuple[SemanticType, ...]

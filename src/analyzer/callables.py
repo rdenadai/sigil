@@ -199,7 +199,11 @@ class CallableAnalyzerMixin:
             c_function = getattr(symbol, "c_function", None)
             if c_function is not None and c_function.variadic:
                 signature = self._variadic_call_signature(node, signature)  # type: ignore[attr-defined]
-            arguments = self._visit_call_arguments(node, self._explicit_signature(node, signature, symbol))
+            callbacks = c_function is not None and c_function.callback
+            visited = self._c_callback_view(signature) if callbacks else signature  # type: ignore[attr-defined]
+            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, symbol))
+            if callbacks:
+                self._check_c_callbacks(node, signature)  # type: ignore[attr-defined]
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node, code="E0306")
         is_adapter_builtin = node.value in {"take", "skip"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin

@@ -222,12 +222,16 @@ class SemanticAnalyzer(
                     self._raise_error(f"Function '{name}' already declared", node)
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
             self._push_type_parameters(type_parameters)
-            params = tuple(
-                self._type_from_ast(param.declared_type)
-                if param.declared_type is not None
-                else self._annotation_type(param.value, param.type_name)
-                for param in node.value.params
-            )
+            self._c_callback_parameter = node.type == ASTType.EXTERN_DECLARATION
+            try:
+                params = tuple(
+                    self._type_from_ast(param.declared_type)
+                    if param.declared_type is not None
+                    else self._annotation_type(param.value, param.type_name)
+                    for param in node.value.params
+                )
+            finally:
+                self._c_callback_parameter = False
             returns = (
                 self._type_from_ast(node.value.return_type_node)
                 if node.value.return_type_node is not None

@@ -26,9 +26,10 @@ def analyze(source: str):
 
 
 def errors(source: str) -> list:
-    with pytest.raises(ExceptionGroup) as error:
+    # A signature type error stops analysis before the other errors are collected.
+    with pytest.raises((ExceptionGroup, SemanticError)) as error:
         analyze(source)
-    return list(error.value.exceptions)
+    return list(getattr(error.value, "exceptions", [error.value]))
 
 
 def assert_error(source: str, code: str, text: str) -> None:
@@ -385,3 +386,104 @@ def test_stored_c_pointer_is_reported_once() -> None:
         item.code for item in errors(LIBC + "fn main() -> int32:\n    let items = [getenv(env_name())]\n    return 0\n")
     ]
     assert codes == ["E0338"]
+
+
+QSORT = """extern 'C' fn memcmp(left: ptr[byte], right: ptr[byte], count: int64) -> int32
+extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr[byte], ptr[byte], int32]) -> None
+extern 'C' fn sleep(seconds: int32) -> int32 & {Blocking}
+
+fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
+    return memcmp(left, right, 1)
+
+"""
+
+
+def sort_with(argument: str, prelude: str = "") -> str:
+    return QSORT + prelude + f"fn run(items: ptr[byte]) -> None:\n    qsort(items, 3, 1, {argument})\n"
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "ascending",
+        "lambda left, right => memcmp(right, left, 1)",
+        "lambda left: ptr[byte], right: ptr[byte] -> int32 => 0",
+        "compare=ascending",
+    ],
+)
+def test_c_callback_is_a_top_level_function_or_a_plain_lambda(argument: str) -> None:
+    ast, result = analyze(sort_with(argument))
+    (call,) = [node for node in find_all(ast, ASTType.CALL_EXPRESSION) if node.value == "qsort"]
+    callback = call.children[-1]
+    callback = callback.children[0] if callback.type == ASTType.NAMED_ARGUMENT else callback
+    assert str(callback.metadata["c_callback"][0]) == "cfn[ptr[byte], ptr[byte], int32]"
+    assert result["symbols"]["qsort"].c_function == CFunction("qsort", callback=True)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fn f(compare: cfn[int32]) -> None:\n    return\n",
+        "let compare: cfn[int32] = ascending\n",
+        "extern 'C' fn f(compare: cfn[int32]) -> None:\n    return\n",
+        "extern 'C' fn f() -> cfn[int32]\n",
+        "extern 'C' fn f(compare: ptr[cfn[int32]]) -> None\n",
+        "extern 'C' fn f(compare: cfn[cfn[int32], int32]) -> None\n",
+        "extern 'C' fn f(compare: cfn[string, int32]) -> None\n",
+    ],
+)
+def test_cfn_is_only_an_import_parameter_of_c_types(source: str) -> None:
+    assert_error(QSORT + source, "E0350", "")
+
+
+@pytest.mark.parametrize(
+    ("prelude", "argument"),
+    [
+        ("", "lambda left, right => memcmp(left, items, 1)"),
+        ("fn pick[T](left: ptr[byte], right: ptr[byte]) -> int32:\n    return 0\n\n", "pick"),
+        ("let chosen = ascending\n\n", "chosen"),
+        ("fn choose() -> Callable[ptr[byte], ptr[byte], int32]:\n    return ascending\n\n", "choose()"),
+    ],
+)
+def test_c_callback_cannot_capture_or_be_a_value(prelude: str, argument: str) -> None:
+    assert_error(sort_with(argument, prelude), "E0350", "top-level function or be a lambda that captures nothing")
+
+
+def test_local_function_cannot_be_a_c_callback() -> None:
+    source = QSORT + (
+        "fn run(items: ptr[byte]) -> None:\n"
+        "    fn inner(left: ptr[byte], right: ptr[byte]) -> int32:\n        return 0\n"
+        "    qsort(items, 3, 1, inner)\n"
+    )
+    assert_error(source, "E0350", "captures nothing")
+
+
+@pytest.mark.parametrize(
+    ("prelude", "argument"),
+    [
+        ("fn wide(left: ptr[byte], right: ptr[byte]) -> int64:\n    return 0\n\n", "wide"),
+        ("fn typed(left: ptr[int32], right: ptr[byte]) -> int32:\n    return 0\n\n", "typed"),
+        ("", "lambda left: ptr[byte] -> int32 => 0"),
+    ],
+)
+def test_c_callback_has_exactly_the_cfn_types(prelude: str, argument: str) -> None:
+    assert_error(sort_with(argument, prelude), "E0350", "does not match cfn[ptr[byte], ptr[byte], int32]")
+
+
+@pytest.mark.parametrize(
+    ("prelude", "argument", "text"),
+    [
+        ("", "slow", "has Blocking"),
+        ("async fn later(left: ptr[byte], right: ptr[byte]) -> int32:\n    return 0\n\n", "later", "cannot be async"),
+    ],
+)
+def test_c_callback_is_effect_pure_and_synchronous(prelude: str, argument: str, text: str) -> None:
+    # `slow` is declared after the call, so its effects are inferred after the call is checked.
+    source = (
+        sort_with(argument, prelude) + "\nfn slow(left: ptr[byte], right: ptr[byte]) -> int32:\n    return sleep(1)\n"
+    )
+    assert_error(source, "E0351", text)
+
+
+def test_import_with_a_callback_is_called_directly() -> None:
+    assert_error(QSORT + "fn main() -> int32:\n    let sort = qsort\n    return 0\n", "E0337", "C callback")

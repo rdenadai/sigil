@@ -28,8 +28,9 @@ test_declaration = "test", string_literal, colon, block;
    `extern` is an ordinary identifier. Without a block the declaration imports
    the C function of that name; with a block it defines a Sigil function and
    exports it to C under its own name. Only the ABI string 'C' is accepted, and
-   only an imported function may end its parameters with `...`. `ptr[T]` and
-   `cstring` are type names that the analyzer resolves, not keywords. *)
+   only an imported function may end its parameters with `...`. `ptr[T]`,
+   `cstring` and `cfn[P, ..., R]` (a C function pointer, only an import
+   parameter type) are type names that the analyzer resolves, not keywords. *)
 extern_declaration = "extern", string_literal, function_keyword, function_name,
                      lparen, [ extern_parameter_list ], rparen,
                      [ arrow, function_return_type ], [ effect_clause ],

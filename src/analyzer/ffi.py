@@ -25,6 +25,7 @@ from src.analyzer.types import (
     NONE,
     STRING,
     ArrayType,
+    CFunctionPointerType,
     CollectionType,
     FunctionType,
     GenericType,
@@ -32,6 +33,7 @@ from src.analyzer.types import (
     JunctionType,
     MapType,
     OptionType,
+    PointerType,
     ResultType,
     SemanticType,
     TaskType,
@@ -97,6 +99,17 @@ def _members(semantic_type: SemanticType) -> tuple[SemanticType, ...]:
     return ()
 
 
+def _nested_c_callback(semantic_type: SemanticType) -> bool:
+    """Find a cfn type below the top of a parameter type, where C could not receive a callback."""
+    if isinstance(semantic_type, CFunctionPointerType):
+        inner = (*semantic_type.signature.parameters, semantic_type.signature.returns)
+    elif isinstance(semantic_type, PointerType):
+        inner = (semantic_type.target,)
+    else:
+        inner = _members(semantic_type)
+    return any(isinstance(member, CFunctionPointerType) or _nested_c_callback(member) for member in inner)
+
+
 class ForeignFunctionAnalyzerMixin:
     """Validate extern declarations, C exports, variadic calls and where C pointers may live."""
 
@@ -142,6 +155,14 @@ class ForeignFunctionAnalyzerMixin:
         signature = symbol.type
         assert isinstance(signature, FunctionType)
         for param, parameter in zip(declaration.params, signature.parameters, strict=True):
+            if isinstance(parameter, CFunctionPointerType):
+                self._check_c_callback_type(parameter, param.name, node)
+            if _nested_c_callback(parameter):
+                self._raise_error(
+                    f"Parameter '{param.name}' nests a cfn type; a C callback must be a parameter type itself",
+                    node,
+                    code="E0350",
+                )
             if not (is_c_value(parameter) or parameter == STRING and not export):
                 self._raise_error(
                     f"Parameter '{param.name}' of type {parameter} cannot cross the C boundary",
@@ -193,7 +214,103 @@ class ForeignFunctionAnalyzerMixin:
                 code="E0335",
                 note=f"The compiler declares {declaration.name}({', '.join(parameters)}) -> {returns}",
             )
-        return CFunction(declaration.name, export=export, variadic=variadic)
+        callback = any(isinstance(parameter, CFunctionPointerType) for parameter in signature.parameters)
+        return CFunction(declaration.name, export=export, variadic=variadic, callback=callback)
+
+    def _check_c_callback_type(self: Any, callback: CFunctionPointerType, name: str, node: ASTNode) -> None:
+        signature = callback.signature
+        if not all(is_c_value(parameter) for parameter in signature.parameters) or not (
+            is_c_value(signature.returns) or signature.returns == NONE
+        ):
+            self._raise_error(
+                f"Parameter '{name}' has type {callback}; a C callback takes and returns C scalars, ptr[T] or cstring",
+                node,
+                TypeMismatchError,
+                code="E0350",
+                help="A C callback can also return None",
+            )
+
+    def _c_callback_view(self: Any, signature: FunctionType) -> FunctionType:
+        """Type each cfn parameter as the Sigil function it receives, so a lambda argument gets its types."""
+        return replace(
+            signature,
+            parameters=tuple(
+                parameter.signature if isinstance(parameter, CFunctionPointerType) else parameter
+                for parameter in signature.parameters
+            ),
+        )
+
+    def _check_c_callbacks(self: Any, node: ASTNode, signature: FunctionType) -> None:
+        """Check that each callback argument is a function C can call: no captures, no effects, the exact types."""
+        names = signature.parameter_names
+        for position, argument in enumerate(node.children):
+            if argument.type == ASTType.SPREAD_EXPRESSION:
+                self._raise_error("A call that passes a C callback cannot spread its arguments", argument, code="E0350")
+            named = argument.type == ASTType.NAMED_ARGUMENT
+            index = names.index(str(argument.value)) if named and argument.value in names else position
+            expected = signature.parameters[index] if index < len(signature.parameters) else None
+            if isinstance(expected, CFunctionPointerType):
+                self._check_c_callback(argument.children[0] if named else argument, expected)
+
+    def _check_c_callback(self: Any, value: ASTNode, expected: CFunctionPointerType) -> None:
+        symbol = self.current_scope.lookup(str(value.value)) if value.type == ASTType.IDENTIFIER else None
+        if not (
+            isinstance(symbol, FunctionSymbol)
+            and not symbol.type_parameters
+            and not self._is_local_name(str(value.value))
+            or value.type == ASTType.LAMBDA_EXPRESSION
+            and not self._lambda_captures(value)
+        ):
+            self._raise_error(
+                "A C callback must name a top-level function or be a lambda that captures nothing",
+                value,
+                code="E0350",
+                help="C calls a plain function pointer, which cannot carry captured values or type arguments",
+            )
+        function = self._node_type(value)
+        if isinstance(function, FunctionType) and isinstance(function.returns, TaskType):
+            self._raise_error("A C callback cannot be async", value, code="E0351")
+        if isinstance(function, FunctionType) and function.effects:
+            self._raise_error(
+                f"A C callback must be effect-pure, but it has {', '.join(sorted(function.effects))}",
+                value,
+                code="E0351",
+            )
+        if not isinstance(function, FunctionType) or (function.parameters, function.returns) != (
+            expected.signature.parameters,
+            expected.signature.returns,
+        ):
+            self._raise_error(
+                f"Callback of type {function} does not match {expected}",
+                value,
+                TypeMismatchError,
+                code="E0350",
+                help="A C callback has exactly the parameter and return types of its cfn type",
+            )
+        value.metadata["c_callback"] = (expected, symbol)
+        if symbol is not None:
+            # A function's effects may be inferred after this call; check them again at the end.
+            self._c_callbacks[id(value)] = (value, symbol)
+
+    def _is_local_name(self: Any, name: str) -> bool:
+        scope = self.current_scope
+        while scope is not None and not scope.contains_local(name):
+            scope = scope.enclosing_scope
+        return scope is not None and scope.enclosing_scope is not None
+
+    def _lambda_captures(self: Any, node: ASTNode) -> bool:
+        """Report whether a lambda reads a local of the function around it."""
+        parameters: set[str] = set()
+        names: set[str] = set()
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if current.type == ASTType.LAMBDA_EXPRESSION:
+                parameters.update(param.name for param in current.value.params)
+            elif current.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
+                names.add(str(current.value))
+            pending.extend(current.children)
+        return any(self._is_local_name(name) for name in names - parameters)
 
     def _variadic_call_signature(self: Any, node: ASTNode, signature: FunctionType) -> FunctionType:
         """Extend a variadic extern's signature with the types of the extra arguments of one call."""
@@ -241,6 +358,10 @@ class ForeignFunctionAnalyzerMixin:
         function = getattr(symbol, "c_function", None)
         if function is not None and function.variadic:
             self._raise_error(f"Variadic extern '{function.symbol}' can only be called directly", node, code="E0337")
+        if function is not None and function.callback:
+            self._raise_error(
+                f"Extern '{function.symbol}' takes a C callback and can only be called directly", node, code="E0337"
+            )
 
     def _reject_c_pointer_type_arguments(
         self: Any, symbol: object, bindings: dict[str, SemanticType], node: ASTNode
@@ -259,6 +380,17 @@ class ForeignFunctionAnalyzerMixin:
 
     def _validate_c_boundary(self: Any) -> None:
         """Check C exports once their effects are inferred, and every place a C pointer is stored."""
+        for value, callback in self._c_callbacks.values():
+            if callback.type.effects:
+                self.diagnostics.append(
+                    SemanticError(
+                        f"A C callback must be effect-pure, but '{callback.name}' has "
+                        f"{', '.join(sorted(callback.type.effects))}",
+                        line=value.token.line,
+                        column=value.token.column,
+                        code="E0351",
+                    )
+                )
         for name, symbol in self.current_scope.symbols.items():
             function = getattr(symbol, "c_function", None)
             effects: frozenset[str] = getattr(symbol.type, "effects", frozenset())

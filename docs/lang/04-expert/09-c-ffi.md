@@ -1,8 +1,9 @@
 # C Foreign Functions
 
-**Status: partial.** Sigil calls C functions and exports functions to C.
-Callbacks, `@repr(C)` records, pointer dereference, and shared libraries are
-not available yet. See [SEP-038](../../proposals/038-ffi.md).
+**Status: partial.** Sigil calls C functions, passes Sigil functions to C
+as callbacks, and exports functions to C. `@repr(C)` records, pointer
+dereference, and shared libraries are not available yet. See
+[SEP-038](../../proposals/038-ffi.md).
 
 ## Call a C Function
 
@@ -114,6 +115,32 @@ fn main() -> int32:
 An extra argument must be `int32`, `int64`, `float64`, `ptr[T]`, `cstring`,
 or `string`. Convert other values first, for example `int32(flag)`. A
 variadic function cannot be stored in a variable.
+
+## Pass a Callback to C
+
+A C function that takes a function pointer declares that parameter with
+`cfn[...]`: the parameter types, then the return type, as in `Callable`.
+Pass a top-level function, or a lambda that captures nothing:
+
+```sigil
+extern 'C' fn memcmp(left: ptr[byte], right: ptr[byte], count: int64) -> int32
+extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr[byte], ptr[byte], int32]) -> None
+
+fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
+    return memcmp(left, right, 1)
+
+fn sort(letters: ptr[byte], count: int64) -> None:
+    qsort(letters, count, 1, ascending)
+    qsort(letters, count, 1, lambda left, right => memcmp(right, left, 1))
+```
+
+The function must have exactly the types of the `cfn` type, and it cannot
+perform effects or be `async`. A `cfn` type appears only as a parameter of
+a C import, and that import can only be called directly. C may keep the
+pointer and call it later, from the same thread, while the program runs. An
+error inside the callback, such as a failed `assert`, ends the program.
+
+See [`28b-c-callbacks.sl`](../../examples/04-expert/28b-c-callbacks.sl).
 
 ## Link a C Library
 

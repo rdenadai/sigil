@@ -132,6 +132,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",
     "04-expert/28-c-ffi.sl": "5\n42\nSigil has 5 letters; pi is 3.14\n31\ntrue\ntrue\n70\n",
+    "04-expert/28b-c-callbacks.sl": "aabcckll\nllkccbaa\n",
 }
 
 
