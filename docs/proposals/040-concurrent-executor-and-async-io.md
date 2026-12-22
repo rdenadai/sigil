@@ -407,16 +407,17 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   backend. Each returns a cold native Task whose result is a box with the
   layout the compiler gives to the Sigil type, so no Sigil wrapper or extra
   fiber is needed. The UTF-8 helpers are in `src/runtime/strings.c`.
-- `src/runtime/std/net.c`: the natives of `std.net` (`sigil_net_resolve`,
-  `sigil_net_connect`, `sigil_net_read`, `sigil_net_write`,
-  `sigil_net_close`), and `sigil_net_stream_retain` and
-  `sigil_net_stream_release`, which count user aliases. `results.h` next to it
+- `src/runtime/std/net.c`: the natives of `std.net` that resolve and
+  connect (`sigil_net_resolve`, `sigil_net_connect`). `streams.c` next to it
+  reads, writes and closes the connections (`sigil_stream_read`,
+  `sigil_stream_write`, `sigil_stream_close`), and `sigil_stream_retain` and
+  `sigil_stream_release` count user aliases. `results.h` next to them
   has the result boxes it shares with `io.c`. Natives that return lists get the
   type operations of the element as their last argument. libuv gets one chunk
   of a write at a time, so a cancelled write stops at the next chunk. Stop
   callbacks and alias drops only start the native shutdown; the Tasks that it
   ends settle in the close callback, because another Task must not finish
-  inside them. `sigil_uv_before_close` lets `net.c` close streams that are
+  inside them. `sigil_uv_before_close` lets `streams.c` close streams that are
   still open when the loop shuts down. Creating a stream sets `SIGPIPE` to
   ignored if the process has the default action. A DNS worker that already runs
   cannot be interrupted, so the exit waits for it.
