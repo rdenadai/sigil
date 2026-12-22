@@ -69,11 +69,15 @@ void sigil_print_i64(int64_t value) {
 }
 
 void sigil_print_f32(float value) {
-    printf("%g\n", (double)value);
+    char text[SIGIL_FLOAT_TEXT_SIZE];
+    sigil_float_text(text, value, 1);
+    puts(text);
 }
 
 void sigil_print_f64(double value) {
-    printf("%g\n", value);
+    char text[SIGIL_FLOAT_TEXT_SIZE];
+    sigil_float_text(text, value, 0);
+    puts(text);
 }
 
 void sigil_print_bool(int value) {
@@ -141,9 +145,7 @@ void sigil_std_error_report(const char *kind, const sigil_string *code, const si
 }
 
 void sigil_print_complex(double real, double imag) {
-    if (imag < 0.0) {
-        printf("%g%gi\n", real, imag);
-    } else {
-        printf("%g+%gi\n", real, imag);
-    }
+    char text[SIGIL_COMPLEX_TEXT_SIZE];
+    sigil_complex_text(text, real, imag);
+    puts(text);
 }

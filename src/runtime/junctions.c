@@ -623,11 +623,15 @@ void sigil_junction_print_char(const void *value) {
 }
 
 void sigil_junction_print_f32(const void *value) {
-    printf("%g", (double)*(const float *)value);
+    char text[SIGIL_FLOAT_TEXT_SIZE];
+    sigil_float_text(text, *(const float *)value, 1);
+    fputs(text, stdout);
 }
 
 void sigil_junction_print_f64(const void *value) {
-    printf("%g", *(const double *)value);
+    char text[SIGIL_FLOAT_TEXT_SIZE];
+    sigil_float_text(text, *(const double *)value, 0);
+    fputs(text, stdout);
 }
 
 void sigil_junction_print_complex(const void *value) {
@@ -636,11 +640,9 @@ void sigil_junction_print_complex(const void *value) {
         double imag;
     } *complex = *(const void *const *)value;
     if (complex == NULL) abort();
-    if (complex->imag < 0.0) {
-        printf("%g%gi", complex->real, complex->imag);
-    } else {
-        printf("%g+%gi", complex->real, complex->imag);
-    }
+    char text[SIGIL_COMPLEX_TEXT_SIZE];
+    sigil_complex_text(text, complex->real, complex->imag);
+    fputs(text, stdout);
 }
 
 void sigil_junction_print_string(const void *value) {

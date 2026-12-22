@@ -844,7 +844,7 @@ def test_byte_roundtrip(tmp_path: Path) -> None:
 
 def test_complex_arithmetic(tmp_path: Path) -> None:
     """(2+3i) + (1+4i) = 3+7i; (2+3i) - (1+4i) = 1-1i;
-    (2+3i) * (1+4i) = -10+11i; (2+3i) / (1+4i) = 0.823529-0.294118i.
+    (2+3i) * (1+4i) = -10+11i; (2+3i) / (1+4i) = 14/17-5/17i.
     """
     result = _run_with_stdin(
         tmp_path,
@@ -859,7 +859,53 @@ def test_complex_arithmetic(tmp_path: Path) -> None:
         "",
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "3+7i\n1-1i\n-10+11i\n0.823529-0.294118i\n"
+    assert result.stdout == "3+7i\n1-1i\n-10+11i\n0.8235294117647058-0.29411764705882354i\n"
+
+
+def test_float_text_is_the_shortest_round_trip(tmp_path: Path) -> None:
+    """Float text everywhere, as in docs/examples/01-basics/08-builtins-and-casts.sl."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let third: float64 = 1.0 / 3.0
+    let sum: float64 = 0.1 + 0.2
+    let tenth: float32 = 0.1
+    let wide: float64 = float64(tenth)
+    let tiny: float64 = 5e-324
+    let big: float64 = 1e300
+    let zero: float64 = -0.0
+    let half: float32 = 0.5
+    print(third)
+    print(sum)
+    print(tenth)
+    print(wide)
+    print(float32(1.0) / float32(3.0))
+    print(tiny)
+    print(big)
+    print(big * big)
+    print(-big * big)
+    print(zero)
+    print(1000000.0)
+    print(123456.7)
+    print(0.00001)
+    print(string(third))
+    print(string(tenth))
+    print(`{sum} {tenth}`)
+    let values: list[float64] = [0.1, third]
+    print(values)
+    print([tenth, half])
+    print(complex(third, -third))
+    print(any(sum, third))
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "0.3333333333333333\n0.30000000000000004\n0.1\n0.10000000149011612\n0.33333334\n5e-324\n1e+300\ninf\n"
+        "-inf\n-0\n1e+06\n123456.7\n1e-05\n0.3333333333333333\n0.1\n0.30000000000000004 0.1\n"
+        "[0.1, 0.3333333333333333]\n[0.1, 0.5]\n0.3333333333333333-0.3333333333333333i\n"
+        "any(0.30000000000000004, 0.3333333333333333)\n"
+    )
 
 
 def test_complex_equality(tmp_path: Path) -> None:

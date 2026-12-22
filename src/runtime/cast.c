@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
@@ -86,6 +87,46 @@ static void reject_embedded_nul(const sigil_string *input, const char *target) {
     }
 }
 
+/* The text of a float: the shortest decimal that reads back to the same value (Python's repr rule), checked with
+   strtof for a float32 so it is not judged as a float64. The digits are laid out as %g lays them out with a
+   precision of at least 6, so whole numbers keep their spelling ("1", "100000", "1e+06"). */
+int sigil_float_text(char *out, double value, int is_float32) {
+    if (!isfinite(value)) {
+        return snprintf(out, SIGIL_FLOAT_TEXT_SIZE, "%g", value);
+    }
+    int max_digits = is_float32 ? 9 : 17;
+    int digits = 1;
+    for (;; ++digits) {
+        snprintf(out, SIGIL_FLOAT_TEXT_SIZE, "%.*e", digits - 1, value);
+        if (digits == max_digits) break;
+        if (is_float32 ? strtof(out, NULL) == (float)value : strtod(out, NULL) == value) break;
+    }
+    long long exponent = strtoll(strrchr(out, 'e') + 1, NULL, 10);
+    if (exponent >= -4 && exponent < (digits > 6 ? digits : 6)) {
+        int decimals = digits - 1 - (int)exponent;
+        snprintf(out, SIGIL_FLOAT_TEXT_SIZE, "%.*f", decimals > 0 ? decimals : 0, value);
+    }
+    /* printf writes the locale's decimal point, which can be several bytes and always has digits after it; the
+       text of a float uses '.'. */
+    size_t at = (out[0] == '-') + strspn(out + (out[0] == '-'), "0123456789");
+    if (out[at] != '\0' && out[at] != 'e') {
+        size_t width = strcspn(out + at, "0123456789");
+        out[at] = '.';
+        memmove(out + at + 1, out + at + width, strlen(out + at + width) + 1);
+    }
+    return (int)strlen(out);
+}
+
+/* "1+2i", "1-2i": the real and imaginary parts as float64 texts. */
+int sigil_complex_text(char *out, double real, double imag) {
+    int length = sigil_float_text(out, real, 0);
+    if (!(imag < 0.0)) out[length++] = '+';
+    length += sigil_float_text(out + length, imag, 0);
+    out[length++] = 'i';
+    out[length] = '\0';
+    return length;
+}
+
 static char *format_value(int kind, void *value) {
     char stack[64];
     int written = 0;
@@ -97,10 +138,10 @@ static char *format_value(int kind, void *value) {
             written = snprintf(stack, sizeof(stack), "%" PRId64, *(int64_t *)value);
             break;
         case 2:
-            written = snprintf(stack, sizeof(stack), "%g", *(float *)value);
+            written = sigil_float_text(stack, *(float *)value, 1);
             break;
         case 3:
-            written = snprintf(stack, sizeof(stack), "%g", *(double *)value);
+            written = sigil_float_text(stack, *(double *)value, 0);
             break;
         case 4:
             written = snprintf(stack, sizeof(stack), "%s", *(int *)value ? "true" : "false");
@@ -213,10 +254,8 @@ sigil_string *sigil_format_f64(double value) {
 }
 
 sigil_string *sigil_format_complex(double real, double imag) {
-    char text[64];
-    /* Same text as sigil_print_complex. */
-    int written = snprintf(text, sizeof(text), imag < 0.0 ? "%g%gi" : "%g+%gi", real, imag);
-    if (written < 0) written = 0;
+    char text[SIGIL_COMPLEX_TEXT_SIZE];
+    int written = sigil_complex_text(text, real, imag);
     return sigil_string_new((const uint8_t *)text, (uint64_t)written, UINT64_MAX);
 }
 

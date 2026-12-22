@@ -49,6 +49,11 @@ typedef struct {
     const char *code;
     const char *message;
 } sigil_pipeline_error_value;
+/* Room for the longest float text: 17 digits, sign, point, and a 5 character exponent. */
+#define SIGIL_FLOAT_TEXT_SIZE 32
+#define SIGIL_COMPLEX_TEXT_SIZE (2 * SIGIL_FLOAT_TEXT_SIZE + 2)
+int sigil_float_text(char *out, double value, int is_float32);
+int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length);

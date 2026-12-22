@@ -25,7 +25,7 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 
 | Builtin | Signature | Notes |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. |
+| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. Floats use the float text rule below. |
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
 | `len(value)` | `(string \| collection) -> int32` | Unicode scalar-value count for strings; element count for `list`, `set`, and `map`. |
 | `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
@@ -93,6 +93,21 @@ the codegen supports is a valid cast.
 These binary byte operators promote operands to at least `int32`. Shifts
 and compound assignments follow [SEP-004](004-operators.md). Integer `**`
 uses checked exponentiation and traps for negative exponents or overflow.
+
+### Float text
+
+`print`, `string(value)`, string interpolation, collection printing, and
+junction printing turn a float into text with one runtime helper,
+`sigil_float_text` in `src/runtime/cast.c`. The text is the shortest
+decimal that reads back to the same value, the rule of Python's `repr`. A
+`float32` is checked as a `float32` (with `strtof`), so `float32(0.1)` is
+`0.1`, not the 17 digits of its `float64` widening. The layout follows C's
+`%g` with a precision of at least 6: no decimal point for a whole number
+(`1`, `100000`, `1234567`), fixed notation from `0.0001`, and exponent
+notation such as `1e+06`, `1e-05`, and `1e+300` otherwise. Infinities are
+`inf` and `-inf`, NaN is `nan`, and negative zero is `-0`. The decimal point
+is always `.`, whatever the C locale is. A `complex` joins its two parts as
+`real+imagi` or `real-imagi`, each part with the same rule.
 
 `int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
 (respectively) and go through the same path. Invalid casts are rejected
