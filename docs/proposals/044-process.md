@@ -1,6 +1,6 @@
 ---
 sep: 044
-status: accepted
+status: partial
 proposed: 2026-12-18
 approved: 2026-12-18
 implemented:
@@ -8,9 +8,9 @@ superseded-by:
 ---
 # Child Processes and Shared Buffers
 
-> **Status:** accepted. Design only; nothing is implemented. Depends on the
-> SEP-040 executor and SEP-023 Tasks for `std.process`; `std.shared` has no
-> such dependency.
+> **Status:** partial. `std.process` and `File.is_terminal` are implemented on
+> Linux (stages 1 and 3 to 6); macOS is best effort and Windows is deferred.
+> `std.shared` (stage 2) is designed but not implemented.
 
 ## Motivation
 
@@ -570,6 +570,23 @@ Each stage is one pull request with its tests.
    programs; set this SEP to `partial` (Windows deferred).
 
 Stage 2 does not depend on SEP-023 codegen and can land at any time.
+
+## Status
+
+Partial, 2026-12-22. Implemented on Linux, with native tests under
+AddressSanitizer in `tests/e2e/process/` and performance tests in
+`tests/performance/test_process_performance.py`:
+
+- stage 1: `std.process`, `Child`, `Pipe`, and `E0346`;
+- stage 3: `start`, `wait`, `kill`, `pid`, `id`, PATH resolution, argument
+  checks, `kill_on_drop`, kill and reap at the end of `async main`;
+- stage 4: pipes over the shared stream code, `run`, `SIGPIPE`;
+- stage 5: `process.exit`, `File.is_terminal`, `ProcessError` at `async main`;
+- stage 6: the guide page `docs/lang/04-expert/10-processes.md` and
+  `docs/examples/04-expert/21d-child-processes.sl`.
+
+Not implemented: stage 2 (`std.shared`, `SharedBuffer`, `SharedError` at
+`main`) and its two performance tests, macOS verification, and Windows.
 
 ## Alternatives considered
 
