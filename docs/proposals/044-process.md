@@ -255,7 +255,7 @@ thread (including SEP-045 workers). It flushes `stdout` and `stderr`, sends
 `SIGKILL` to every running child, and calls `_exit(code)`. It does not run
 `finally` blocks, join Tasks or workers, or run module cleanup. The OS keeps
 the low 8 bits of `code`. Codegen treats the call as not returning.
-Program arguments are `std.env.args()` from SEP-039; this SEP does not
+Program arguments are `std.env.args()` from SEP-057; this SEP does not
 duplicate them.
 
 ### No shell
