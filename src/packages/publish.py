@@ -37,14 +37,15 @@ def publish(args: Namespace) -> int:
     problem = git_url_problem(url)
     if problem is not None:
         raise PackageError(f"package URL: {problem[0]}", PROJECT_FILE, code=problem[1])
+    if is_local_url(url):
+        # Other machines cannot fetch it, and a resolver refuses it from any index that is not local.
+        raise PackageError(f"the index cannot list the local repository '{url}'", PROJECT_FILE, code=None)
     checksum, tree = GitFetcher().materialize(str(project.root), commit)
     if _validate(tree, project.name, run_tests=args.test) != 0:
         return 1
     if _git(project.root, "status", "--porcelain", "--untracked-files=normal"):
         raise PackageError("the git working tree changed while publishing", PROJECT_FILE, code=None)
-    index, remote = _index_clone(args.index, project)
-    if remote is not None and is_local_url(url) and not is_local_url(remote):
-        raise PackageError(f"the index {remote} cannot list the local repository '{url}'", PROJECT_FILE, code=None)
+    index = _index_clone(args.index, project)
     entry = IndexEntry(version, url, tag, commit, checksum)
     _write_entry(index, project.name, entry)
     print(f"Published {project.name} {version} to the index at {index}")
@@ -113,8 +114,8 @@ def _validate(tree: Path, name: str, *, run_tests: bool) -> int:
         return sigil(["test", "--build-dir", str(Path(scratch) / "build"), str(root)])
 
 
-def _index_clone(value: str, project: Project) -> tuple[Path, str | None]:
-    """Return a local clone of the index and its URL (None for a clone given by path)."""
+def _index_clone(value: str, project: Project) -> Path:
+    """Return a local clone of the index: the folder `value`, or the cache's clone of the registry it names."""
     if Path(value).is_dir():
         folder = Path(value).resolve()
         try:
@@ -123,7 +124,7 @@ def _index_clone(value: str, project: Project) -> tuple[Path, str | None]:
             top = None
         if top != folder:
             raise PackageError(f"'{value}' is not the top of a git clone of an index", PROJECT_FILE, code=None)
-        return folder, None
+        return folder
     assert project.manifest is not None
     url = default_index() if value == "default" else project.manifest.registries.get(value)
     if url is None:
@@ -139,7 +140,7 @@ def _index_clone(value: str, project: Project) -> tuple[Path, str | None]:
     else:
         folder.parent.mkdir(parents=True, exist_ok=True)
         run_git("clone", "--quiet", "--", url, str(folder))
-    return folder, url
+    return folder
 
 
 def _write_entry(index: Path, name: str, entry: IndexEntry) -> None:

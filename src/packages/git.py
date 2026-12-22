@@ -25,7 +25,17 @@ GIT_TIMEOUT = 600
 CHECKSUM_PREFIX = "sha256v2:"
 OLD_CHECKSUM_PREFIX = "sha256:"
 # Transport helpers such as ext:: run commands, so they stay off whatever the user's git config allows.
-_GIT_CONFIG = ("-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "core.autocrlf=false")
+# A redirect could take an https fetch to another host, or to plain http.
+_GIT_CONFIG = (
+    "-c",
+    "protocol.ext.allow=never",
+    "-c",
+    "protocol.fd.allow=never",
+    "-c",
+    "core.autocrlf=false",
+    "-c",
+    "http.followRedirects=false",
+)
 
 
 class GitError(Exception):

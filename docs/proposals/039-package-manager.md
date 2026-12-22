@@ -260,7 +260,9 @@ tree is still clean, writes the entry into a local clone of the index,
 commits it there, and prints the `git push` to run. `--index` takes the
 path of a clone, or a registry name (`default` for the default index), which
 publish clones into the cache folder `index/` (or fast-forwards) first. The
-package's git URL is its `origin` remote unless `--git URL` names another.
+package's git URL is its `origin` remote unless `--git URL` names another; it
+follows the git URL rules and may not be local, for any index, since other
+machines cannot fetch it.
 
 ### Lock file
 
@@ -328,7 +330,9 @@ keystroke.
 The system `git` runs with a list of arguments, never through a shell, with
 `--` or `--end-of-options` before every URL and revision, with
 `GIT_TERMINAL_PROMPT=0`, with ssh in batch mode unless the user sets
-`GIT_SSH_COMMAND` or `GIT_SSH`, and with the `ext` and `fd` transports turned off. A
+`GIT_SSH_COMMAND` or `GIT_SSH`, with the `ext` and `fd` transports turned off,
+and without following HTTP redirects, which could lead to another host or to
+plain `http`. A
 git URL may use `https`, `ssh`, or `file`, the `user@host:path` form, or an
 absolute path. `http://` and `git://` are refused with E0345: they are neither
 encrypted nor authenticated, so anyone on the network path could replace the
