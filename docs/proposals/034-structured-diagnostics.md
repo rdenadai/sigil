@@ -114,7 +114,7 @@ type-oriented codes are:
 | `E0339` | Local module or folder has the name of a dependency ([SEP-039](039-package-manager.md)) |
 | `E0340` | Package version or source conflict ([SEP-039](039-package-manager.md)) |
 | `E0341` | Import of a package that is not a declared dependency ([SEP-039](039-package-manager.md)) |
-| `E0342` | Imported package is not available: not fetched, or from a registry ([SEP-039](039-package-manager.md)) |
+| `E0342` | Imported package is not available: not fetched, or a registry version with no index ([SEP-039](039-package-manager.md)) |
 | `E0343` | Invalid dependency declaration, lock file, or script block ([SEP-039](039-package-manager.md)) |
 | `E0345` | Package source URL refused: `http://` or `git://`, or credentials in the URL ([SEP-039](039-package-manager.md)) |
 

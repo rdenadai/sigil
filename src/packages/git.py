@@ -75,6 +75,27 @@ def git_environment(environment: Mapping[str, str]) -> dict[str, str]:
     return result
 
 
+def run_git(*arguments: str, feed: bytes | None = None) -> bytes:
+    """Run `git` with list arguments, never through a shell; raise GitError with its last line of errors."""
+    try:
+        result = subprocess.run(
+            ["git", *_GIT_CONFIG, *arguments],
+            capture_output=True,
+            input=feed,
+            check=False,
+            timeout=GIT_TIMEOUT,
+            env=git_environment(os.environ),
+        )
+    except FileNotFoundError:
+        raise GitError("git is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise GitError(f"git {arguments[0]} timed out") from None
+    if result.returncode != 0:
+        lines = result.stderr.decode(errors="replace").strip().splitlines()
+        raise GitError(lines[-1] if lines else f"git {arguments[0]} failed")
+    return result.stdout
+
+
 class GitFetcher:
     """Run `git` with list arguments, never through a shell, and with `--` before every URL."""
 
@@ -83,23 +104,7 @@ class GitFetcher:
         self._fetched: set[str] = set()
 
     def _git(self, *arguments: str, feed: bytes | None = None) -> bytes:
-        try:
-            result = subprocess.run(
-                ["git", *_GIT_CONFIG, *arguments],
-                capture_output=True,
-                input=feed,
-                check=False,
-                timeout=GIT_TIMEOUT,
-                env=git_environment(os.environ),
-            )
-        except FileNotFoundError:
-            raise GitError("git is not installed") from None
-        except subprocess.TimeoutExpired:
-            raise GitError(f"git {arguments[0]} timed out") from None
-        if result.returncode != 0:
-            lines = result.stderr.decode(errors="replace").strip().splitlines()
-            raise GitError(lines[-1] if lines else f"git {arguments[0]} failed")
-        return result.stdout
+        return run_git(*arguments, feed=feed)
 
     def _mirror(self, url: str) -> Path:
         return self.cache / "git" / hashlib.sha256(url.encode()).hexdigest()
@@ -155,6 +160,22 @@ class GitFetcher:
         with self._locked(url) as mirror:
             self._update(url, mirror)
             return self._rev_parse(mirror, ref)
+
+    def index_file(self, url: str, path: str) -> tuple[str, bytes | None]:
+        """Fetch the default branch of the index at `url`, once per run; return its commit and the file at `path`.
+
+        The file is None when the index has no such file.
+        """
+        with self._locked(url) as mirror:
+            if f"HEAD {url}" not in self._fetched:
+                if not (mirror / "HEAD").is_file():
+                    self._git("init", "--bare", "--quiet", "--", str(mirror))
+                self._git("--git-dir", str(mirror), "fetch", "--quiet", "--force", "--", url, "+HEAD:refs/sigil/index")
+                self._fetched.add(f"HEAD {url}")
+            commit = self._rev_parse(mirror, "refs/sigil/index")
+            if not self._git("--git-dir", str(mirror), "ls-tree", "--end-of-options", commit, path):
+                return commit, None
+            return commit, self._git("--git-dir", str(mirror), "cat-file", "blob", f"{commit}:{path}")
 
     def _rev_parse(self, mirror: Path, ref: str) -> str:
         output = self._git(

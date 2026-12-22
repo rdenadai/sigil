@@ -24,15 +24,18 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     fetch = commands.add_parser("fetch", help="Fetch the locked dependencies; resolve the ones not locked yet")
     fetch.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
 
-    add = commands.add_parser("add", help="Add a dependency to sigil.toml and fetch it")
+    add = commands.add_parser(
+        "add", help="Add a dependency to sigil.toml and fetch it; without --path or --git, from a registry index"
+    )
     add.add_argument("name", help="Dependency key; it must match the package name")
-    source = add.add_mutually_exclusive_group(required=True)
+    source = add.add_mutually_exclusive_group()
     source.add_argument("--path", help="Folder of a local package")
     source.add_argument("--git", help="URL of a git repository")
+    source.add_argument("--registry", help="Name of a registry in [registries] (default: the default index)")
     reference = add.add_mutually_exclusive_group()
     reference.add_argument("--tag", help="With --git, use this tag")
     reference.add_argument("--rev", help="With --git, use this revision")
-    reference.add_argument("--version", help="With --git, a version range matched against vX.Y.Z tags")
+    reference.add_argument("--version", help="A version range; with --git, matched against vX.Y.Z tags")
 
     remove = commands.add_parser("remove", help="Remove a dependency from sigil.toml")
     remove.add_argument("name", help="Dependency key")
@@ -120,10 +123,17 @@ def _edit(args: Namespace) -> int:
 def _inline_table(args: Namespace, root: Path) -> str:
     if args.path is not None:
         if args.tag or args.rev or args.version:
-            raise SystemExit("Error: --tag, --rev, and --version need --git")
+            raise SystemExit("Error: --tag, --rev, and --version do not apply to --path")
         # The command line path starts from the working folder, the manifest's from the project folder.
         path = Path(os.path.relpath(Path.cwd() / args.path, root)).as_posix()
         return f"{{ path = {toml_string(path)} }}"
+    if args.git is None:
+        if args.tag or args.rev:
+            raise SystemExit("Error: --tag and --rev need --git")
+        version = toml_string(args.version or "*")
+        return (
+            version if args.registry is None else f"{{ version = {version}, registry = {toml_string(args.registry)} }}"
+        )
     fields = [f"git = {toml_string(args.git)}"]
     for key in ("tag", "rev", "version"):
         if getattr(args, key) is not None:

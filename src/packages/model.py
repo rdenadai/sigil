@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from src.module_graph import INVALID, ModuleGraphError
@@ -27,7 +27,10 @@ class PackageError(ModuleGraphError):
 
 @dataclass(frozen=True, slots=True)
 class Dependency:
-    """One `[dependencies]` entry: a path, a git repository, or (not supported yet) a registry version."""
+    """One `[dependencies]` entry: a path, a git repository, or a version from a registry index.
+
+    `index` is the URL of the registry that the entry names; None for a registry version means the default index.
+    """
 
     name: str
     path: str | None = None
@@ -36,6 +39,12 @@ class Dependency:
     rev: str | None = None
     version: VersionRange | None = None
     line: int | None = None
+    registry: str | None = None
+    index: str | None = None
+
+    @property
+    def from_registry(self) -> bool:
+        return self.path is None and self.git is None
 
     @property
     def git_source(self) -> str:
@@ -52,11 +61,15 @@ class Manifest:
     version: str | None
     dependencies: tuple[Dependency, ...]
     display: str
+    registries: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
 class Package:
-    """A resolved package. `root` is None when the package is not available; `missing` says why."""
+    """A resolved package. `root` is None when the package is not available; `missing` says why.
+
+    A registry package's `source` names its index and index commit, and `repository` its git URL and commit.
+    """
 
     name: str
     version: str | None
@@ -65,6 +78,7 @@ class Package:
     root: Path | None
     dependencies: tuple[str, ...]
     missing: str | None = None
+    repository: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

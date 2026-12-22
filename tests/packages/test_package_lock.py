@@ -19,6 +19,7 @@ ENTRIES = [
     LockEntry("zeta", "1.2.0", f"git+https://example.com/zeta.git?tag=v1.2.0#{COMMIT}", CHECKSUM),
     LockEntry("alpha", None, "path+../alpha", None),
     LockEntry("quote", "0.1.0", 'path+../we "quote" \\ this\x7f', None),
+    LockEntry("reg", "2.0.0", f"registry+https://example.com/index.git#{COMMIT}", CHECKSUM, f"ssh://h/r.git#{COMMIT}"),
 ]
 
 
@@ -46,6 +47,25 @@ def test_lock_text_does_not_depend_on_input_order() -> None:
         ),
         (f"version = 1\n[[package]]\nname = 'a'\nsource = 'git+u#{COMMIT}'\n", "bad git source"),
         ("version = 1\n[[package]]\nname = 1\nsource = 'x'\n", "holds strings"),
+        (
+            f"version = 1\n[[package]]\nname = 'a'\nversion = '1.0.0'\nsource = 'registry+i#{COMMIT}'\n"
+            f"checksum = '{CHECKSUM}'\n",
+            "bad registry source",
+        ),
+        (
+            f"version = 1\n[[package]]\nname = 'a'\nversion = '1.0.0'\nsource = 'registry+i#{COMMIT}'\n"
+            f"checksum = '{CHECKSUM}'\nrepository = 'http://h/r#{COMMIT}'\n",
+            "bad registry source",
+        ),
+        (
+            f"version = 1\n[[package]]\nname = 'a'\nsource = 'registry+i#{COMMIT}'\n"
+            f"checksum = '{CHECKSUM}'\nrepository = 'https://h/r#{COMMIT}'\n",
+            "bad registry source",
+        ),
+        (
+            f"version = 1\n[[package]]\nname = 'a'\nsource = 'path+a'\nrepository = 'https://h/r#{COMMIT}'\n",
+            "bad registry source",
+        ),
     ],
 )
 def test_malformed_lock_is_an_error(text: str, message: str) -> None:

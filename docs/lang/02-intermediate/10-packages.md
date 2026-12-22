@@ -1,8 +1,8 @@
 # Packages
 
-**Status: partial.** Path and git dependencies, `sigil.lock`, the package
-cache, script blocks, and the `sigil fetch`, `add`, `remove`, `update`, and
-`tree` commands work. A package registry and publishing are not available yet.
+**Status: partial.** Path, git, and registry dependencies, `sigil.lock`, the
+package cache, script blocks, and the `sigil fetch`, `add`, `remove`,
+`update`, and `tree` commands work. Publishing is not available yet.
 See [SEP-039](../../proposals/039-package-manager.md).
 
 A package is a folder with a `sigil.toml`. A project lists the packages it uses
@@ -16,6 +16,7 @@ version = "0.1.0"
 [dependencies]
 text = { path = "vendor/text" }
 json = { git = "https://example.com/json.git", version = "^1.2" }
+csv = "^0.3"
 ```
 
 ## Importing a package
@@ -51,14 +52,44 @@ error. `import text` alone is an error: import a module of the package.
   any version tag matches.
 - `{ git = "<url>", tag = "v1.2.0" }` or `{ git = "<url>", rev = "<commit>" }`:
   one tag or one revision.
+- `"^1.2"` or `{ version = "^1.2", registry = "work" }`: the highest version
+  that a registry index lists and the range accepts.
 
 A git URL uses `https`, `ssh`, or `file`, the `user@host:path` form, or an
 absolute path. `http://` and `git://` are refused (E0345) because they are not
 encrypted, and so is a URL that holds a password or token: git's credential
 helpers and ssh keys authenticate instead. Version ranges are
-`1.2.0` (exact), `=1.2`, `^1.2.0`, `~1.2.0`, `>=1.0,<2.0`, and `*`. A plain
-version string such as `json = "0.5.1"` names a registry package, which is
-not supported yet.
+`1.2.0` (exact), `=1.2`, `^1.2.0`, `~1.2.0`, `>=1.0,<2.0`, and `*`.
+
+## Registries
+
+A registry is a git repository used as an index: one `<name>.toml` file per
+package lists its versions, each with the package's git URL, tag, commit, and
+checksum. The package itself is fetched from its own repository.
+
+A plain version string such as `csv = "^0.3"` uses your default index, which
+you set in `~/.config/sigil/config.toml` (or under `$XDG_CONFIG_HOME`):
+
+```toml
+[registry]
+index = "https://git.example.com/me/sigil-index.git"
+```
+
+Sigil has no built-in index. Without this setting, a plain version is an
+error that tells you to set one. A project can name other indexes:
+
+```toml
+[registries]
+work = "ssh://git@git.example.com/team/sigil-index.git"
+
+[dependencies]
+report = { version = "2.0", registry = "work" }
+```
+
+Each dependency comes from exactly one index. If `report` is not in `work`,
+resolution fails; it never looks in another index, so a public package with
+the same name cannot replace a private one. Authentication is git's own
+(credential helpers, ssh keys): never put a token in `sigil.toml`.
 
 A program has one version of each package. Two requirements that no single
 version satisfies are an error.
@@ -68,6 +99,8 @@ version satisfies are an error.
 ```sh
 sigil add text --path vendor/text
 sigil add json --git https://example.com/json.git --version '^1.2'
+sigil add csv --version '^0.3'          # from the default index
+sigil add report --registry work --version 2.0
 sigil remove json
 sigil fetch            # fetch what sigil.lock names; lock new dependencies
 sigil update           # resolve every dependency again
@@ -86,7 +119,8 @@ that is not fetched yet is an error that tells you to run `sigil fetch`.
 ## The lock file
 
 `sigil.lock`, next to `sigil.toml`, records the version, source, and checksum
-of every package. Commit it. Fetched git packages live in
+of every package; for a registry package also the index commit and the
+package's repository and commit. Commit it. Fetched git packages live in
 `$XDG_CACHE_HOME/sigil` (by default `~/.cache/sigil`), named by checksum.
 
 ## Scripts

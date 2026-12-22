@@ -20,8 +20,8 @@ syntax.
 ## Syntax
 
 Project metadata lives in one `sigil.toml`, found by walking up from the
-target path. Its sections are `[package]`, `[dependencies]`, and `[lint]`
-(SEP-036); there is no `[fmt]` section.
+target path. Its sections are `[package]`, `[dependencies]`, `[registries]`,
+and `[lint]` (SEP-036); there is no `[fmt]` section.
 
 ```toml
 [package]
@@ -33,7 +33,11 @@ local = { path = "../local" }
 json = { git = "https://example.com/json.git", version = "^0.5" }
 pinned = { git = "https://example.com/pinned.git", tag = "v2.0.0" }
 exact = { git = "git@example.com:exact.git", rev = "4f2a9c1" }
-later = "0.5.1"                  # registry version: a later milestone
+text = "^1.2"                     # a version from the default registry index
+corp = { version = "2.0", registry = "work" }
+
+[registries]
+work = "ssh://git@git.example.com/team/sigil-index.git"
 ```
 
 Like git's `safe.directory`, the walk skips a `sigil.toml` that another user
@@ -47,10 +51,13 @@ field. Resolved versions and checksums are stored in a generated `sigil.lock`
 next to `sigil.toml`.
 
 A dependency key is an identifier other than `std`, and it must equal the
-`[package] name` of the package it names. A dependency is a table with exactly
-one of `path` and `git`. A git dependency takes at most one of `tag`, `rev`,
-and `version`; without one, any `vX.Y.Z` tag matches. Unknown keys are errors
-(E0343, at the line of the key).
+`[package] name` of the package it names. A dependency is a version string
+(a registry version from the default index), or a table with one of `path`,
+`git`, and `version`. A git dependency takes at most one of `tag`, `rev`, and
+`version`; without one, any `vX.Y.Z` tag matches. A registry table holds
+`version` and, optionally, `registry`, the name of an index declared in
+`[registries]`. Unknown keys and undeclared registry names are errors (E0343,
+at the line of the key).
 
 One `sigil` command holds every tool:
 
@@ -62,7 +69,7 @@ sigil test <file-or-directory>    run tests, SEP-037 (implemented)
 sigil fmt [path]                  SEP-035 (implemented)
 sigil lint [path]                 SEP-036
 sigil new <name>
-sigil add <name> (--path DIR | --git URL [--tag T | --rev R | --version RANGE])
+sigil add <name> [--path DIR | --git URL [--tag T | --rev R] | --registry NAME] [--version RANGE]
 sigil remove <name>
 sigil fetch [project-or-script]
 sigil update [package...] [--target project-or-script]
@@ -70,7 +77,8 @@ sigil tree [project-or-script]
 ```
 
 `fetch` fetches what `sigil.lock` names and resolves dependencies that are not
-locked yet. `update` resolves again, ignoring the locked versions of the named
+locked yet. `add` without `--path` or `--git` adds a registry dependency, `*`
+when no `--version` is given. `update` resolves again, ignoring the locked versions of the named
 packages, or of every package. `add` and `remove` edit the `[dependencies]`
 line of `sigil.toml` in place and keep the rest of the file; `add` restores the
 manifest when the new dependency cannot be resolved. `add --path` takes a path
@@ -119,10 +127,10 @@ Dependencies use semantic versions. The resolver accepts exact versions
 a range may omit trailing parts (`^1.2`). As in cargo, a partial version
 stands for every version it names: `>1.2` means `>=1.3.0` and `<=1.2` means
 `<1.3.0`. A git version range matches the
-repository's `vX.Y.Z` tags, and the highest match wins. Pre-release tags never
+repository's `vX.Y.Z` tags, a registry range the versions of the index file,
+and the highest match wins. Pre-release tags never
 match. It records the selected version, source, and checksum in the lock file.
-A locked build must not silently change resolved versions. Resolution is
-staged as path and git dependencies first, then a registry and workspaces.
+A locked build must not silently change resolved versions.
 
 In project mode the module root is the directory holding `sigil.toml`: local
 imports of every file in the project, test files included, resolve from it,
@@ -142,13 +150,12 @@ single `--` right after the file is dropped. Unlike `sigilc --run`, it does not
 stop the program after 10 seconds. Caching artifacts by source hash, compiler
 version, and dependency hash is still to come.
 
-Registry access, publishing, workspaces, and remote `sigil exec` are later
-layers. The registry will be a static-file index, tested with a local fixture;
-no live service is assumed.
+Workspaces and remote `sigil exec` are later layers.
 
-Credentials must never be stored in project manifests or lock files. Registry
-authentication belongs in `~/.config/sigil/credentials.toml` or the platform's
-equivalent user configuration directory.
+Credentials are never stored in `sigil.toml`, `sigil.lock`, or index files.
+Every fetch, of a package or of an index, goes through the system `git`, so
+git's credential helpers and ssh keys authenticate; sigil has no credential
+file of its own.
 
 ### Import mapping
 
@@ -169,8 +176,8 @@ alone is an error, as `import std` is.
   itself. The analyzer finds modules by name, so one module name that would
   hold both a local module and a package module is E0339 too.
 - A declared package that is not available is E0342 when a module imports it:
-  a git package that is not fetched, or a registry package. The message says
-  to run `sigil fetch`.
+  a git or registry package that is not fetched (the message says to run
+  `sigil fetch`), or a registry version with no index configured.
 - Invalid dependency declarations, lock files, and script blocks are E0343.
 
 ### Resolution
@@ -191,6 +198,45 @@ Online resolution (`fetch`, `add`, `remove`, `update`, and `build`, `run`, and
 matches its requirement, and fetches only what the cache lacks. Offline
 resolution (`check` and the compile step itself, including `sigilc`) reads the
 manifests, the lock file, and the cache, and never writes.
+
+### Registry
+
+A registry is a git repository used as an index; there is no server and no
+archive format. The index holds one file per package, `<name>.toml`, at its
+root, written by the same kind of compiler-owned emitter as the lock file:
+
+```toml
+# Generated by sigil publish. Do not edit by hand.
+name = "json"
+
+[[version]]
+version = "1.2.0"
+git = "https://git.example.com/me/json.git"
+tag = "v1.2.0"
+commit = "4f2a9c1..."
+checksum = "sha256:..."
+```
+
+Each version names the package's git repository, the tag it was published
+from, the full commit, and the checksum of the commit's file tree (the same
+checksum as a git dependency). The package is fetched from its repository like
+a git package; the index only says which commit, and with which files.
+
+- `json = "1.2"` resolves through the default index, the `index` key under
+  `[registry]` in the user configuration, `$XDG_CONFIG_HOME/sigil/config.toml`
+  or `~/.config/sigil/config.toml`. The compiler holds no built-in URL: with no
+  configured index a registry version is an error that says how to set one.
+- `[registries] name = "<git URL>"` declares other indexes, and
+  `{ version = "2.0", registry = "name" }` selects one. A registry name is
+  resolved in the manifest that uses it.
+- One index per dependency. A name missing from its index is an error, never a
+  lookup in another index, so a public package cannot take the place of a
+  private one (dependency confusion).
+- Online resolution reads the index file at the current commit of the index's
+  default branch (`HEAD`). Index entries must be well formed, their git URLs
+  pass the same rules as git dependencies, and an index that is not local may
+  not name a local repository; a bad entry fails the whole file.
+- A fetched tree whose checksum differs from the index entry fails the command.
 
 ### Lock file
 
@@ -215,14 +261,19 @@ version = "0.1.0"
 source = "path+../local"
 ```
 
-`source` is `path+<path relative to the project>` or `git+<url>#<commit>`;
-a pinned git dependency adds its reference before the commit:
-`git+<url>?tag=v2.0.0#<commit>` or `git+<url>?rev=4f2a9c1#<commit>`. `checksum`
+`source` is `path+<path relative to the project>`, `git+<url>#<commit>`, or
+`registry+<index url>#<index commit>`; a pinned git dependency adds its
+reference before the commit: `git+<url>?tag=v2.0.0#<commit>` or
+`git+<url>?rev=4f2a9c1#<commit>`. A registry package also has
+`repository = "<git url>#<commit>"`, so the lock pins the index, its commit,
+the package commit, and the checksum; a locked registry package is fetched
+from its repository without reading the index again. `checksum`
 is the SHA-256 of the package's file tree: each file's relative POSIX path and
 content digest (a symlink's target), in path order, without `.git`. Path
 dependencies have no checksum. A lock entry must have a full commit and a
 `sha256:` checksum of 64 hex digits, so no lock entry can name a path outside
-the cache.
+the cache; a registry entry needs a release version and a `repository` whose
+URL follows the git URL rules.
 
 ### Cache and git
 
@@ -261,8 +312,8 @@ sigil run tools/check.sl -- --verbose
 ```
 
 [`docs/examples/02-intermediate/21-packages/`](../examples/02-intermediate/21-packages/)
-is a runnable project with a path dependency. `sigil new` and the registry
-form `sigil add json@0.5.1` are proposed. `sigilc` remains for the editor.
+is a runnable project with a path dependency. `sigil add json --version
+'^0.5'` adds a registry dependency. `sigilc` remains for the editor.
 
 ## Edge cases
 
@@ -286,9 +337,14 @@ form `sigil add json@0.5.1` are proposed. `sigilc` remains for the editor.
 
 ## Open questions
 
-- Exact registry protocol and package archive format. The approved direction:
-  a static-file index, reproducible `.tar.gz` archives (sorted, mtime 0,
-  extracted with the `data` filter) and a SHA-256 checksum.
+- Resolved: the registry is a git index pointing at git repositories, not a
+  static-file index with `.tar.gz` archives. A git index needs no server, keeps
+  history and review in git, and reuses the git fetching and checksum of git
+  dependencies, so no archive format is needed.
+- Open: yanking a published version; today a version is removed by editing the
+  index by hand.
+- Open: transitive registry dependencies use the default index of the user
+  who builds, not the index the package came from; the lock pins the result.
 - Resolved: lock files are TOML written by a compiler-owned emitter.
 - Resolved: the first part of an import names a package (see Import mapping).
 
@@ -300,6 +356,10 @@ Partial. Implemented:
   discovery and the project module root.
 - `[dependencies]` with path and git sources, version ranges against `vX.Y.Z`
   tags, `tag`, and `rev`; the import mapping and its E0339-E0343 diagnostics.
+- Git URL rules: `http://`, `git://`, and credentials in a URL are E0345.
+- Registry dependencies through git indexes: the default index from the user
+  configuration, `[registries]`, and `registry = "name"`, locked with the index
+  commit, package commit, and checksum.
 - `sigil.lock`, the content-addressed cache, and offline `--check`.
 - `sigil fetch`, `add`, `remove`, `update`, and `tree`; `build`, `run`, and
   `test` fetch before they compile.
@@ -308,7 +368,7 @@ Partial. Implemented:
 Not implemented yet:
 
 - `sigil new` and `lint` (SEP-036).
-- A registry, its archive format, publishing, and workspaces.
+- Publishing and workspaces.
 - An entry file without `main` that runs its top-level statements; today it
   passes `--check` and fails at link time.
 - Program arguments through `std.env.args()`.
