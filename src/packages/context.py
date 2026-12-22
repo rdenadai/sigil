@@ -60,14 +60,15 @@ def load_packages(entry: Path, project: Project | None, source: str) -> Resoluti
     return resolve(context.base, context.manifest, lock)
 
 
-def sync(context: DependencyContext, *, refresh: Collection[str] | None = ()) -> Resolution:
+def sync(context: DependencyContext, *, refresh: Collection[str] | None = (), verify_lock: bool = False) -> Resolution:
     """Resolve online, fetch what is missing, and write the lock file when it changes.
 
-    Locked versions are kept unless their name is in `refresh`; None refreshes every package.
+    Locked versions are kept unless their name is in `refresh`; None refreshes every package. `verify_lock` checks
+    every locked registry package against its index, even when it is cached.
     """
     lock = read_lock(context.lock_path, context.lock_display)
     kept = {} if refresh is None else {name: entry for name, entry in lock.items() if name not in refresh}
-    resolution = resolve(context.base, context.manifest, kept, GitFetcher(), warn=_warn)
+    resolution = resolve(context.base, context.manifest, kept, GitFetcher(), warn=_warn, verify_lock=verify_lock)
     entries = lock_entries(resolution)
     if (entries or context.lock_path.exists()) and write_lock(context.lock_path, render_lock(entries)):
         print(f"Updated {context.lock_display}", file=sys.stderr)

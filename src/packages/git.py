@@ -161,21 +161,33 @@ class GitFetcher:
             self._update(url, mirror)
             return self._rev_parse(mirror, ref)
 
-    def index_file(self, url: str, path: str) -> tuple[str, bytes | None]:
-        """Fetch the default branch of the index at `url`, once per run; return its commit and the file at `path`.
+    def index_file(self, url: str, path: str, commit: str | None = None) -> tuple[str, bytes | None]:
+        """Return a commit of the index at `url` and its file at `path`, None when the index has no such file.
 
-        The file is None when the index has no such file.
+        Without `commit`, the commit is the current one of the index's default branch, fetched once per run.
         """
         with self._locked(url) as mirror:
-            if f"HEAD {url}" not in self._fetched:
-                if not (mirror / "HEAD").is_file():
-                    self._git("init", "--bare", "--quiet", "--", str(mirror))
-                self._git("--git-dir", str(mirror), "fetch", "--quiet", "--force", "--", url, "+HEAD:refs/sigil/index")
-                self._fetched.add(f"HEAD {url}")
-            commit = self._rev_parse(mirror, "refs/sigil/index")
+            if commit is None or not self._has(mirror, commit):
+                self._fetch_index_head(url, mirror)
+            commit = self._rev_parse(mirror, commit or "refs/sigil/index")
             if not self._git("--git-dir", str(mirror), "ls-tree", "--end-of-options", commit, path):
                 return commit, None
             return commit, self._git("--git-dir", str(mirror), "cat-file", "blob", f"{commit}:{path}")
+
+    def _fetch_index_head(self, url: str, mirror: Path) -> None:
+        if f"HEAD {url}" in self._fetched:
+            return
+        if not (mirror / "HEAD").is_file():
+            self._git("init", "--bare", "--quiet", "--", str(mirror))
+        self._git("--git-dir", str(mirror), "fetch", "--quiet", "--force", "--", url, "+HEAD:refs/sigil/index")
+        self._fetched.add(f"HEAD {url}")
+
+    def _has(self, mirror: Path, commit: str) -> bool:
+        try:
+            self._rev_parse(mirror, commit)
+        except GitError:
+            return False
+        return True
 
     def _rev_parse(self, mirror: Path, ref: str) -> str:
         output = self._git(

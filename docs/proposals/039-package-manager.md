@@ -287,8 +287,12 @@ source = "path+../local"
 reference before the commit: `git+<url>?tag=v2.0.0#<commit>` or
 `git+<url>?rev=4f2a9c1#<commit>`. A registry package also has
 `repository = "<git url>#<commit>"`, so the lock pins the index, its commit,
-the package commit, and the checksum; a locked registry package is fetched
-from its repository without reading the index again. `checksum`
+the package commit, and the checksum. Before a locked registry package is
+fetched, and for every locked registry package in `sigil fetch`, the index
+file is read at the locked index commit, and it must list the locked version
+with the same repository, commit, and checksum; otherwise "sigil.lock does not
+match the index" (E0342) fails the command, so an edited lock cannot redirect a
+package to another repository. Offline resolution trusts the lock. `checksum`
 is the SHA-256 of the package's file tree: each file's relative POSIX path and
 content digest (a symlink's target), in path order, without `.git`. Path
 dependencies have no checksum. A lock entry must have a full commit and a

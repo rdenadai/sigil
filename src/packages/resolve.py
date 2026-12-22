@@ -47,12 +47,17 @@ def resolve(
     lock: dict[str, LockEntry],
     fetcher: GitFetcher | None = None,
     warn: Callable[[str], None] = lambda message: None,
+    *,
+    verify_lock: bool = False,
 ) -> Resolution:
-    """Resolve `manifest`, whose relative paths and lock file belong to the folder `base`."""
+    """Resolve `manifest`, whose relative paths and lock file belong to the folder `base`.
+
+    With `verify_lock`, every locked registry package is checked against its index, even when it is cached.
+    """
     pins: dict[str, Version] = {}
     for _ in range(MAX_RESTARTS):
         try:
-            return _Resolver(base, lock, fetcher, pins, warn).run(manifest)
+            return _Resolver(base, lock, fetcher, pins, warn, verify_lock).run(manifest)
         except _Restart as restart:
             pins[restart.name] = restart.version
     raise PackageError("dependency resolution did not settle", manifest.display, code=CONFLICT)
@@ -75,8 +80,10 @@ class _Resolver:
         fetcher: GitFetcher | None,
         pins: dict[str, Version],
         warn: Callable[[str], None],
+        verify_lock: bool = False,
     ) -> None:
         self.base = base
+        self.verify_lock = verify_lock
         self.lock = lock
         self.fetcher = fetcher
         self.pins = pins
@@ -245,6 +252,8 @@ class _Resolver:
             source = f"registry+{index}#{index_commit}"
         repository = f"{entry.git}#{entry.commit}"
         folder = cached_tree(entry.checksum, self.fetcher.cache if self.fetcher else None)
+        if locked is not None and self.fetcher is not None and (folder is None or self.verify_lock):
+            self._check_lock(dependency, origin, index, locked, entry)
         if folder is None and self.fetcher is None:
             hint = f"package '{dependency.name}' is not fetched; {FETCH_HINT}"
             package = Package(dependency.name, entry.version, source, entry.checksum, None, (), hint, repository)
@@ -262,6 +271,21 @@ class _Resolver:
                 )
         version = entry.parsed_version
         return self._fetched_package(dependency, origin, version, source, entry.checksum, folder, repository, index)
+
+    def _check_lock(
+        self, dependency: Dependency, origin: _Origin, index: str, locked: LockEntry, entry: IndexEntry
+    ) -> None:
+        """The lock must name a version that its index listed at the locked commit, with the same repository and
+        files: an edited sigil.lock must not redirect a registry package to another repository."""
+        assert locked.commit is not None
+        listed = self._index(dependency, origin, index, locked.commit)[1]
+        if entry not in [IndexEntry(item.version, item.git, "", item.commit, item.checksum) for item in listed]:
+            raise self._fail(
+                f"sigil.lock does not match the index {index} for package '{dependency.name}' {entry.version}",
+                dependency,
+                origin,
+                NOT_FETCHED,
+            )
 
     def _index_url(self, dependency: Dependency, origin: _Origin) -> str | None:
         """The one index of a registry dependency: the one it names, else its declarer's index, else the default.
@@ -282,11 +306,13 @@ class _Resolver:
             )
         return index
 
-    def _index(self, dependency: Dependency, origin: _Origin, index: str) -> tuple[str, list[IndexEntry]]:
-        """Read the index file of `dependency` at the index's current commit."""
+    def _index(
+        self, dependency: Dependency, origin: _Origin, index: str, commit: str | None = None
+    ) -> tuple[str, list[IndexEntry]]:
+        """Read the index file of `dependency` at `commit`, or at the index's current commit."""
         assert self.fetcher is not None
         try:
-            commit, data = self.fetcher.index_file(index, index_file_name(dependency.name))
+            commit, data = self.fetcher.index_file(index, index_file_name(dependency.name), commit)
         except (GitError, OSError) as error:
             raise self._fail(f"cannot fetch the index {index}: {error}", dependency, origin, NOT_FETCHED) from None
         if data is None:

@@ -146,7 +146,7 @@ def test_lock_checksum_mismatch_fails_the_fetch(tmp_path: Path, index: Path, cac
     lock.write_text(lock.read_text().replace(real, CHECKSUM))
     shutil.rmtree(cache)
     assert sigil(["fetch", str(folder)]) == 1
-    assert f"sigil.lock has {CHECKSUM}" in capsys.readouterr().err
+    assert "sigil.lock does not match the index" in capsys.readouterr().err
 
 
 def test_remote_index_cannot_name_a_local_repository(
@@ -255,3 +255,24 @@ def test_a_registry_package_resolves_bare_versions_through_its_own_index(
     assert sigil(["fetch", str(folder)]) == 1
     assert f"package 'secret' is not in the index {corp}" in capsys.readouterr().err
     assert not (folder / "sigil.lock").exists()
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_lock_cannot_redirect_a_registry_package(
+    tmp_path: Path, index: Path, cache: Path, git_package: Callable[..., Path], cached: bool, capsys
+) -> None:
+    configure(tmp_path, str(index))
+    folder = app(tmp_path, 'mathx = "^1.0"\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    evil = git_package("evil", {**OPS, "sigil.toml": '[package]\nname = "mathx"\nversion = "1.2.0"\n'}, tag="v1.2.0")
+    forged = entry(evil, "v1.2.0", cache)
+    lock = folder / "sigil.lock"
+    real = parse_lock(lock.read_text(), "")["mathx"]
+    assert real.repository is not None and real.checksum is not None
+    text = lock.read_text().replace(real.repository, f"{evil}#{forged.commit}")
+    lock.write_text(text.replace(real.checksum, forged.checksum))
+    if not cached:
+        shutil.rmtree(cache / "src")
+    capsys.readouterr()
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "sigil.lock does not match the index" in capsys.readouterr().err

@@ -78,7 +78,7 @@ def run_package_command(args: Namespace) -> int:
         refresh: Collection[str] | None = ()
         if args.command == "update":
             refresh = args.packages or None
-        resolution = sync(context, refresh=refresh)
+        resolution = sync(context, refresh=refresh, verify_lock=args.command == "fetch")
         unknown = sorted(set(refresh or ()) - set(resolution.packages))
         if unknown:
             print(f"Error: '{unknown[0]}' is not a dependency", file=sys.stderr)
