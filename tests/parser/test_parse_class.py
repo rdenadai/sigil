@@ -171,3 +171,39 @@ def test_super_member_call_parses_inside_template():
     method = next(child for child in ast["body"][0].children if child.type == ASTType.CLASS_METHOD)
     call = find_first(method, ASTType.CALL_EXPRESSION)
     assert call is not None and call.value == "describe"
+
+
+@pytest.mark.parametrize(
+    "modifiers",
+    ["override static", "static override", "pub static", "static pub", "override pub", "pub override"],
+)
+def test_member_modifiers_parse_in_any_order(modifiers: str):
+    code = f"class Base:\n    {modifiers} fn make() -> int32:\n        return 1\n"
+
+    ast = Parser(Lexer(filename="modifiers.sigil", lines=code.splitlines()).tokenize()).parse()
+
+    method = ast["body"][0].children[0].value
+    words = set(modifiers.split())
+    assert (method.is_override, method.is_static, method.is_pub) == (
+        "override" in words,
+        "static" in words,
+        "pub" in words,
+    )
+
+
+@pytest.mark.parametrize(
+    ("member", "message"),
+    [
+        ("pub pub fn make() -> int32:\n        return 1", "Duplicate modifier 'pub'"),
+        ("const fn make() -> int32:\n        return 1", "'const' cannot modify a method"),
+        ("override size: int32 = 1", "'override' cannot modify an attribute"),
+    ],
+)
+def test_member_modifier_misuse_is_rejected(member: str, message: str):
+    code = f"class Base:\n    {member}\n"
+    tokens = Lexer(filename="modifiers.sigil", lines=code.splitlines()).tokenize()
+
+    with pytest.raises(ExceptionGroup) as caught:
+        Parser(tokens).parse()
+
+    assert any(message in str(error) for error in caught.value.exceptions)
