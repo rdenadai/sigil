@@ -90,6 +90,9 @@ class ForeignFunctionCodegenMixin:
         callback, symbol = node.metadata["c_callback"]
         if symbol is None:
             self._emit_lambda(node)
+            if node.metadata["effect_captures"]:
+                # C passes no environment: a capture would read through a null pointer.
+                raise self._error("A C callback lambda cannot capture values")
             target = node.metadata["effect_dispatch_function"]
         else:
             target = self.module.globals.get(symbol.codegen_name)

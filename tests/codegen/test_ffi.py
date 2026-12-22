@@ -10,10 +10,13 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.types import CFunctionPointerType
 from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.codegen import CodeGenerator
+from src.codegen.base import CodegenError
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
+from conftest import find_first
 
 
 def _generate(source: str, **options: object) -> str:
@@ -260,3 +263,21 @@ def test_unsafe_pointer_access_loads_stores_and_moves_by_element() -> None:
     assert re.search(r'store double 0x3ff8000000000000, double\* %"c_address', ir_text)
     assert re.search(r'load double, double\* %"c_address', ir_text)
     assert 'store i8* null, i8** %"scalar_temporary_receiver"' in ir_text
+
+
+def test_callback_lambda_with_captures_is_a_codegen_error() -> None:
+    # The analyzer rejects such a lambda (E0350); codegen refuses it too rather than pass a null environment.
+    source = dedent(
+        """
+        extern 'C' fn each(count: int32, visit: cfn[int32, None]) -> None
+
+        fn run(offset: int32) -> None:
+            let show = lambda index: int32 -> None => print(index + offset)
+            show(1)
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("ffi.sl", source.splitlines()).tokenize()).parse()).analyze()
+    callback = find_first({"body": analysis["body"]}, ASTType.LAMBDA_EXPRESSION)
+    callback.metadata["c_callback"] = (CFunctionPointerType(analysis["node_types"][id(callback)]), None)
+    with pytest.raises(CodegenError, match="cannot capture"):
+        CodeGenerator(analysis).generate()

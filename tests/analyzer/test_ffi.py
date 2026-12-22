@@ -649,3 +649,20 @@ def test_pointer_access_needs_a_c_type(statement: str, text: str) -> None:
 def test_cstring_is_not_dereferenced() -> None:
     source = LIBC + "fn main() -> int32:\n    unsafe:\n        print(env_name().read())\n    return 0\n"
     assert_error(source, None, "Unknown cstring member 'read'")
+
+
+@pytest.mark.parametrize(
+    "callback",
+    [
+        # The capture is only the match subject, which is the node's value, not a child.
+        "lambda left, right => match flag:\n        0 => 0\n        _ => 1\n    )\n",
+        # A nested lambda's parameter has the captured name; the outer lambda still reads the local.
+        "lambda left, right => apply(lambda flag => flag, flag))\n",
+    ],
+)
+def test_lambda_capturing_through_a_match_or_a_shadowing_lambda_is_rejected(callback: str) -> None:
+    source = QSORT + (
+        "fn apply(f: Callable[int32, int32], value: int32) -> int32:\n    return f(value)\n\n"
+        f"fn run(items: ptr[byte], flag: int32) -> None:\n    qsort(items, 2, 1, {callback}"
+    )
+    assert_error(source, "E0350", "captures nothing")

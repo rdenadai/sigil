@@ -45,6 +45,7 @@ from src.analyzer.types import (
     is_c_pointer,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.nodes import walk_nodes
 
 C_SCALARS = (BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64)
 _C_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -315,17 +316,17 @@ class ForeignFunctionAnalyzerMixin:
         return scope is not None and scope.enclosing_scope is not None
 
     def _lambda_captures(self: Any, node: ASTNode) -> bool:
-        """Report whether a lambda reads a local of the function around it."""
-        parameters: set[str] = set()
-        names: set[str] = set()
-        pending = [node]
-        while pending:
-            current = pending.pop()
-            if current.type == ASTType.LAMBDA_EXPRESSION:
-                parameters.update(param.name for param in current.value.params)
-            elif current.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                names.add(str(current.value))
-            pending.extend(current.children)
+        """Report whether a lambda reads a local of the function around it, finding names as codegen does.
+
+        Only the lambda's own parameters are excluded, so a nested parameter that shadows a local is
+        conservatively a capture.
+        """
+        parameters = {param.name for param in node.value.params}
+        names = {
+            str(current.value)
+            for current in walk_nodes(node.children)
+            if current.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}
+        }
         return any(self._is_local_name(name) for name in names - parameters)
 
     def _variadic_call_signature(self: Any, node: ASTNode, signature: FunctionType) -> FunctionType:
