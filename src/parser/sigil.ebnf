@@ -39,7 +39,14 @@ extern_declaration = "extern", string_literal, [ "as", string_literal ],
                      [ colon, block ];
 extern_parameter_list = parameter, { comma, parameter }, [ comma, ellipsis ];
 
+(* `unsafe` is a contextual keyword: `unsafe` followed by a colon starts a
+   block in which a C pointer may be read, written and moved (SEP-038).
+   Everywhere else `unsafe` is an ordinary identifier. The block opens no
+   scope: its statements belong to the enclosing block. *)
+unsafe_block = "unsafe", colon, block;
+
 statement = declaration
+          | unsafe_block
           | macro_invocation
           | assignment_statement
           | expression_statement

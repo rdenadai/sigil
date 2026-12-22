@@ -16,7 +16,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.analyzer.symbols import FunctionSymbol, module_initializer_name
-from src.analyzer.types import BOOL, BYTE, INT8, NONE, STRING, FunctionType, SemanticType
+from src.analyzer.types import BOOL, BYTE, INT8, INT64, NONE, STRING, FunctionType, PointerType, SemanticType
 from src.parser.schema import ASTNode, ASTType
 
 _POINTER = ir.IntType(8).as_pointer()
@@ -64,6 +64,26 @@ class ForeignFunctionCodegenMixin:
         if attribute := _extension(signature.returns):
             function.return_value.add_attribute(attribute)
         return function
+
+    def _emit_pointer_member(
+        self: Any, member: ASTNode, receiver: ir.Value, pointer: PointerType, arguments: list[ASTNode]
+    ) -> ir.Value:
+        """Read, write or move a C pointer inside `unsafe:`; the compiler trusts it, as C does."""
+        address = self._builder.bitcast(receiver, self._llvm_type(pointer.target).as_pointer(), name="c_address")
+        if member.value == "read":
+            return self._builder.load(address, name="c_read")
+        if member.value == "write":
+            self._builder.store(self._emit_expression(arguments[0], pointer.target), address)
+            return ir.Constant(ir.IntType(1), 0)
+        count = self._emit_expression(arguments[0], INT64)
+        moved = self._builder.gep(address, [count], name="c_offset")
+        return self._builder.bitcast(moved, _POINTER, name="c_pointer")
+
+    def _emit_c_pointer_constructor(self: Any, node: ASTNode) -> ir.Value:
+        """`ptr[T]()` is null; `ptr[T](pointer)` is the same address, seen as another type."""
+        if not node.children:
+            return ir.Constant(_POINTER, None)
+        return self._emit_expression(node.children[0])
 
     def _emit_c_callback(self: Any, node: ASTNode) -> ir.Value:
         """Pass a Sigil function to C: a C entry point that calls it without a closure environment."""

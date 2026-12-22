@@ -75,6 +75,11 @@ def c_type_key(semantic_type: SemanticType) -> str:
     return keys.get(semantic_type, str(semantic_type))
 
 
+def is_c_memory(semantic_type: SemanticType) -> bool:
+    """Report whether a value of this type can be read from or written to C memory."""
+    return is_c_value(semantic_type) or isinstance(semantic_type, CRecordType)
+
+
 def contains_c_pointer(semantic_type: SemanticType) -> bool:
     if is_c_pointer(semantic_type):
         return True
@@ -466,6 +471,73 @@ class ForeignFunctionAnalyzerMixin:
                     help="A C struct field is a C scalar, ptr[T], cstring or another @repr(C) record",
                 )
             )
+
+    def _visit_unsafe(self: Any, node: ASTNode) -> Any:
+        """Analyze a statement written in an `unsafe:` block, where a C pointer may be read, written or moved."""
+        self._unsafe_depth += 1
+        try:
+            visitor = getattr(self, f"_visit_{ASTType(node.type).value}", self.generic_visit)
+            return visitor(node)
+        finally:
+            self._unsafe_depth -= 1
+
+    def _check_pointer_access(self: Any, member: ASTNode, pointer: PointerType) -> None:
+        operation = "Pointer arithmetic" if member.value == "offset" else "Dereferencing a C pointer"
+        if not self._unsafe_depth:
+            self._raise_error(
+                f"{operation} ({pointer}.{member.value}) needs an unsafe: block",
+                member,
+                code="E0353",
+                help="The compiler cannot check that the pointer is valid; mark the code with unsafe:",
+            )
+        if not is_c_memory(pointer.target):
+            self._raise_error(
+                f"{pointer}.{member.value} needs a C type in memory, but {pointer.target} is not one",
+                member,
+                TypeMismatchError,
+                code="E0354",
+                help="Cast the pointer first, as in ptr[byte](pointer)",
+            )
+
+    def _c_pointer_constructor(self: Any, node: ASTNode) -> bool:
+        """Recognize `ptr[T](...)`, which the parser reads as an index call when T is a type name."""
+        if node.value == "__junction_index_call":
+            receiver = node.metadata["junction_callable_receiver_expression"]
+            base, target = receiver.children
+            if base.type != ASTType.IDENTIFIER or base.value != "ptr" or self.current_scope.lookup("ptr") is not None:
+                return False
+            node.value = "ptr"
+            node.metadata = {"type_arguments": (target,)}
+            return True
+        return (
+            node.value == "ptr"
+            and "type_arguments" in node.metadata
+            and len(node.metadata["type_arguments"]) == 1
+            and self.current_scope.lookup("ptr") is None
+        )
+
+    def _visit_c_pointer_constructor(self: Any, node: ASTNode) -> ASTNode:
+        """`ptr[T]()` is a null pointer; `ptr[T](pointer)` views a C pointer as a pointer to T."""
+        (argument_type,) = node.metadata["type_arguments"]
+        pointer = PointerType(self._type_from_ast(argument_type))
+        node.metadata["c_pointer_constructor"] = True
+        if node.children:
+            source = node.children[0]
+            self._safe_visit(source)
+            source_type = self._node_type(source)
+            if (
+                len(node.children) > 1
+                or source.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}
+                or not (is_c_pointer(source_type) or isinstance(source_type, UnknownType))
+            ):
+                self._raise_error(
+                    f"{pointer}(...) takes no argument, for a null pointer, or one C pointer to convert",
+                    node,
+                    TypeMismatchError,
+                    code="E0354",
+                )
+        self._record_type(node, pointer)
+        return node
 
     def _record_c_pointer_error(self: Any, owner: str, semantic_type: SemanticType, node: ASTNode) -> None:
         self.diagnostics.append(

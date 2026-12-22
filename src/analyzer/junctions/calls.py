@@ -53,6 +53,8 @@ class JunctionCallAnalyzerMixin:
         )
 
     def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
+        if self._c_pointer_constructor(node):
+            return self._visit_c_pointer_constructor(node)
         receiver_expression = node.metadata.get("junction_callable_receiver_expression")
         if receiver_expression is not None:
             specialized = self._visit_indexed_callable_receiver(node, receiver_expression)

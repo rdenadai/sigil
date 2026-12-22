@@ -1,6 +1,6 @@
 """C foreign function declarations: `extern 'C' fn ...`."""
 
-from src.lexer import TokenIdentifier, TokenKeyword, TokenLiteral
+from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword, TokenLiteral
 from src.parser.base import ParserBase
 from src.parser.schema import ASTNode, ASTType, ParserError
 
@@ -17,6 +17,27 @@ class ExternParserMixin(ParserBase):
             and next_token is not None
             and next_token.type == TokenLiteral.STRING
         )
+
+    def _starts_unsafe_block(self) -> bool:
+        """`unsafe` is a keyword only when a colon follows it, so it stays usable as a name."""
+        token = self._current_token()
+        next_token = self._next_token()
+        return (
+            token is not None
+            and token.type == TokenIdentifier.IDENTIFIER
+            and token.value == "unsafe"
+            and next_token is not None
+            and next_token.type == TokenDelimiter.COLON
+        )
+
+    def _unsafe_block(self) -> ASTNode:
+        """Parse `unsafe:` and its block; the statements join the enclosing block, so it opens no scope."""
+        token = self._match({TokenIdentifier.IDENTIFIER})
+        self._match({TokenDelimiter.COLON})
+        body = self._get_wrapped_block()  # type: ignore[attr-defined]
+        for statement in body:
+            statement.metadata["unsafe"] = True
+        return ASTNode(type=ASTType.UNSAFE_BLOCK, value=None, children=body, token=token)
 
     def _extern_declaration(self) -> ASTNode:
         """Parse `extern 'C' [as 'c_name'] fn name(params) -> type`, with a body for a C export.

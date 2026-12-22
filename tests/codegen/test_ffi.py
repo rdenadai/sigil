@@ -240,3 +240,23 @@ def test_repr_c_record_lays_out_fields_in_order() -> None:
     )
     assert '%"sigil.record.Inner" = type {i1, i8}' in ir_text
     assert '%"sigil.record.Point" = type {i32, double, %"sigil.record.Inner", i8*, i8*}' in ir_text
+
+
+def test_unsafe_pointer_access_loads_stores_and_moves_by_element() -> None:
+    ir_text = _generate(
+        """
+        extern 'C' fn malloc(size: int64) -> ptr[byte]
+
+        fn main() -> int32:
+            let numbers = ptr[float64](malloc(32))
+            unsafe:
+                numbers.offset(2).write(1.5)
+                print(numbers.read())
+            print(ptr[int32]().is_null())
+            return 0
+        """
+    )
+    assert re.search(r'getelementptr double, double\* %"c_address(\.\d+)?", i64 2', ir_text)
+    assert re.search(r'store double 0x3ff8000000000000, double\* %"c_address', ir_text)
+    assert re.search(r'load double, double\* %"c_address', ir_text)
+    assert 'store i8* null, i8** %"scalar_temporary_receiver"' in ir_text

@@ -73,6 +73,8 @@ class NodeVisitor:
     """Dispatch AST nodes to ``_visit_<ASTType>`` methods."""
 
     def visit(self, node: ASTNode) -> Any:
+        if "unsafe" in node.metadata:
+            return self._visit_unsafe(node)  # type: ignore[attr-defined]
         node_name = node.type.value if isinstance(node.type, ASTType) else str(node.type)
         visitor: Callable[[ASTNode], Any] = getattr(self, f"_visit_{node_name}", self.generic_visit)
         return visitor(node)
@@ -127,6 +129,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         # Set while the parameters of an extern import resolve: only they may have a cfn[...] type.
         self._c_callback_parameter = False
         self._c_callbacks: dict[int, tuple[ASTNode, FunctionSymbol]] = {}
+        # How many `unsafe:` blocks enclose the statement being analyzed.
+        self._unsafe_depth = 0
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_annotations: dict[

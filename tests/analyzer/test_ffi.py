@@ -586,3 +586,66 @@ def test_two_exports_in_one_module_cannot_share_a_c_name(tmp_path) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze_modules(tmp_path, "", source)
     assert [item.code for item in error.value.exceptions] == ["E0335"]
+
+
+POINTERS = (
+    C_RECORDS
+    + """extern 'C' fn malloc(size: int64) -> ptr[byte]
+
+"""
+)
+
+
+def test_unsafe_block_reads_writes_and_moves_pointers() -> None:
+    ast, result = analyze(
+        POINTERS + "fn main() -> int32:\n"
+        "    let numbers = ptr[int32](malloc(16))\n"
+        "    let nodes = ptr[Node]()\n"
+        "    unsafe:\n"
+        "        numbers.write(3)\n"
+        "        let second = numbers.offset(1)\n"
+        "        let total = numbers.read() + second.read()\n"
+        "        let pair = nodes.read().pair\n"
+        "        let check = lambda => numbers.read()\n"
+        "    print(total + int32(pair.small))\n"
+        "    print(nodes.is_null())\n    return 0\n"
+    )
+    pair = next(node for node in find_all(ast, ASTType.VARIABLE_DECLARATION) if node.value.name == "pair")
+    assert str(result["node_types"][id(pair.children[0])]) == "Pair"
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["print(numbers.read())", "numbers.write(1)", "let moved = numbers.offset(2)", "let f = lambda => numbers.read()"],
+)
+def test_pointer_access_needs_unsafe(statement: str) -> None:
+    source = POINTERS + f"fn main() -> int32:\n    let numbers = ptr[int32](malloc(8))\n    {statement}\n    return 0\n"
+    assert_error(source, "E0353", "needs an unsafe: block")
+
+
+def test_unsafe_does_not_reach_a_function_called_from_it() -> None:
+    source = POINTERS + (
+        "fn peek(numbers: ptr[int32]) -> int32:\n    return numbers.read()\n\n"
+        "fn main() -> int32:\n    unsafe:\n        print(peek(ptr[int32](malloc(8))))\n    return 0\n"
+    )
+    assert_error(source, "E0353", "needs an unsafe: block")
+
+
+@pytest.mark.parametrize(
+    ("statement", "text"),
+    [
+        ("let text = ptr[string](raw)\n    unsafe:\n        print(text.read())", "string is not one"),
+        ("let items = ptr[list[int32]](raw)\n    unsafe:\n        let moved = items.offset(1)", "is not one"),
+        ("let bad = ptr[int32](5)", "one C pointer to convert"),
+        ("let bad = ptr[int32](raw, raw)", "one C pointer to convert"),
+        ("let bad = ptr[int32](value=raw)", "one C pointer to convert"),
+    ],
+)
+def test_pointer_access_needs_a_c_type(statement: str, text: str) -> None:
+    source = POINTERS + f"fn main() -> int32:\n    let raw = malloc(8)\n    {statement}\n    return 0\n"
+    assert_error(source, "E0354", text)
+
+
+def test_cstring_is_not_dereferenced() -> None:
+    source = LIBC + "fn main() -> int32:\n    unsafe:\n        print(env_name().read())\n    return 0\n"
+    assert_error(source, None, "Unknown cstring member 'read'")

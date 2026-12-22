@@ -489,3 +489,124 @@ def test_explicit_c_names_link_both_ways(tmp_path: Path) -> None:
     assert " T distance\n" not in symbols
     driver = subprocess.run([str(tmp_path / "driver")], capture_output=True, text=True, check=False, timeout=30)
     assert driver.stdout == "7\n"
+
+
+def test_unsafe_pointers_sort_and_hold_structs(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """extern 'C' fn malloc(size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn qsort(base: ptr[int32], count: int64, size: int64, compare: cfn[ptr[int32], ptr[int32], int32]) -> None
+
+@repr(C)
+record Sample:
+    id: int32
+    weight: float64
+    valid: bool
+
+fn ascending(left: ptr[int32], right: ptr[int32]) -> int32:
+    unsafe:
+        return left.read() - right.read()
+
+fn main() -> int32:
+    let memory = malloc(64)
+    let numbers = ptr[int32](memory)
+    let values = [5, -3, 9, 1]
+    unsafe:
+        for index in range(4):
+            numbers.offset(int64(index)).write(values.get(int64(index)))
+    qsort(numbers, 4, 4, ascending)
+    unsafe:
+        for index in range(4):
+            print(numbers.offset(int64(index)).read())
+    let samples = ptr[Sample](memory)
+    unsafe:
+        samples.write(Sample{id: 1, weight: 0.5, valid: true})
+        samples.offset(1).write(Sample{id: 2, weight: 1.5, valid: false})
+        let second = samples.offset(1).read()
+    print(`{second.id} {second.weight} {second.valid}`)
+    print(ptr[Sample]().is_null())
+    print(ptr[byte](samples) == memory)
+    free(memory)
+    return 0
+""",
+        "-3\n1\n5\n9\n2 1.5 false\ntrue\ntrue\n",
+    )
+
+
+SHAPES_C = """#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include "shapes.h"
+
+Node *shape_make(void) {
+    Node *nodes = calloc(2, sizeof(Node));
+    nodes[0] = (Node){-3, 2.5, {true, -7}, 40, "first", &nodes[1], 0.5f, 200};
+    nodes[1] = (Node){4, -1.0, {false, 8}, 41, "second", NULL, 1.5f, 7};
+    return nodes;
+}
+
+int32_t shape_check(const Node *node) {
+    return node->tag == 5 && node->weight == 1.25 && node->inner.flag && node->inner.small == -2
+        && node->count == 77 && node->next == node && node->ratio == 0.25f && node->wide == 255;
+}
+"""
+
+SHAPES = """@repr(C)
+record Inner:
+    flag: bool
+    small: int8
+
+@repr(C)
+record Node:
+    tag: int8
+    weight: float64
+    inner: Inner
+    count: int32
+    label: cstring
+    next: ptr[Node]
+    ratio: float32
+    wide: byte
+
+extern 'C' fn shape_make() -> ptr[Node]
+extern 'C' fn shape_check(node: ptr[Node]) -> int32
+extern 'C' fn free(memory: ptr[Node]) -> None
+
+extern 'C' fn shape_label(node: ptr[Node]) -> cstring:
+    unsafe:
+        return node.read().label
+
+fn main() -> int32:
+    let nodes = shape_make()
+    unsafe:
+        let first = nodes.read()
+        let following = nodes.offset(1)
+        let second = following.read()
+    print(`{first.tag} {first.weight} {first.inner.flag} {first.inner.small} {first.count}`)
+    print(`{string(first.label)} {first.ratio} {first.wide} {string(shape_label(first.next))}`)
+    print(`{second.tag} {second.count} {second.next.is_null()} {first.next == following}`)
+    unsafe:
+        nodes.write(Node{tag: 5, weight: 1.25, inner: Inner{flag: true, small: -2}, count: 77,
+            label: second.label, next: nodes, ratio: 0.25, wide: byte(255)})
+    print(shape_check(nodes))
+    free(nodes)
+    return 0
+"""
+
+
+@needs_ar
+def test_c_struct_layout_matches_c(tmp_path: Path) -> None:
+    # C fills the structs and checks the one Sigil writes: every offset and the struct size must agree.
+    program = tmp_path / "shapes.sl"
+    program.write_text(SHAPES)
+    build = tmp_path / "build"
+    header = compile_program(program, build, "--emit=header")
+    assert header.returncode == 0, header.stderr
+    library = tmp_path / "lib"
+    library.mkdir()
+    (library / "shapes.c").write_text(SHAPES_C)
+    subprocess.run(["cc", f"-I{build}", "-c", "shapes.c", "-o", "shapes.o"], cwd=library, check=True, timeout=60)
+    subprocess.run(["ar", "rcs", "libshapes.a", "shapes.o"], cwd=library, check=True, timeout=60)
+    result = compile_program(program, build, "--link-lib=shapes", f"--link-search={library}", "--run")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "-3 2.5 true -7 40\nfirst 0.5 200 second\n4 41 true true\n1\n"

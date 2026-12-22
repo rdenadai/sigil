@@ -99,3 +99,23 @@ def test_as_gives_an_explicit_c_name(parse, source: str, kind: ASTType) -> None:
     node = parse(source)["body"][0]
     assert node.type == kind
     assert node.metadata["c_name"] == source.split("'")[3]
+
+
+def test_unsafe_block_joins_its_statements_to_the_enclosing_block(parse) -> None:
+    body = parse(
+        "fn main() -> int32:\n    let unsafe = 1\n    unsafe:\n        let a = 1\n        if a > 0:\n"
+        "            print(a)\n    print(a + unsafe)\n    return 0\n"
+    )["body"][0].children
+    assert [node.type for node in body] == [
+        ASTType.VARIABLE_DECLARATION,
+        ASTType.VARIABLE_DECLARATION,
+        ASTType.CONDITIONAL_STATEMENT,
+        ASTType.CALL_EXPRESSION,
+        ASTType.RETURN_STATEMENT,
+    ]
+    assert [bool(node.metadata.get("unsafe")) for node in body] == [False, True, True, False, False]
+
+
+def test_unsafe_block_at_module_top_level(parse) -> None:
+    body = parse("unsafe:\n    print(1)\nprint(2)\n")["body"]
+    assert [node.metadata.get("unsafe", False) for node in body] == [True, False]

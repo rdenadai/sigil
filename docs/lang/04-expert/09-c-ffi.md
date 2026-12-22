@@ -1,8 +1,8 @@
 # C Foreign Functions
 
 **Status: partial.** Sigil calls C functions, passes Sigil functions to C
-as callbacks, declares C structs, and exports functions to C. Pointer
-dereference and shared libraries are not available yet. See
+as callbacks, declares C structs, reads C memory in `unsafe:` blocks, and
+exports functions to C. Shared libraries are not available yet. See
 [SEP-038](../../proposals/038-ffi.md).
 
 ## Call a C Function
@@ -44,8 +44,8 @@ cross the boundary: their layout belongs to the compiler.
 
 ## Use C Pointers and C Strings
 
-`ptr[T]` is an opaque pointer. You can pass it back to C, compare it with
-`==` and `!=`, and check it with `.is_null()`:
+`ptr[T]` is a C pointer. You can pass it back to C, compare it with `==` and
+`!=`, and check it with `.is_null()`:
 
 ```sigil
 extern 'C' fn malloc(size: int64) -> ptr[byte]
@@ -87,6 +87,40 @@ Invalid UTF-8 becomes the replacement character, as with `input()`.
 Converting a null `cstring` stops the program. Sigil never frees C memory:
 call the C function that owns it.
 
+`ptr[T]()` is the null pointer, and `ptr[T](pointer)` views another C
+pointer as a `ptr[T]`, like a cast in C.
+
+### Read and Write C Memory
+
+Reading, writing, and moving a pointer happen inside an `unsafe:` block,
+because the compiler cannot check that the pointer is valid:
+
+```sigil
+extern 'C' fn calloc(count: int64, size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+
+fn main() -> int32:
+    let memory = calloc(4, 4)
+    let numbers = ptr[int32](memory)
+    unsafe:
+        numbers.write(7)
+        numbers.offset(1).write(8)
+        let second = numbers.offset(1).read()
+    print(second)
+    free(memory)
+    return 0
+```
+
+`read()` copies the value out, `write(value)` copies it in, and
+`offset(count)` moves the pointer by `count` values of its type, as
+`pointer + count` does in C. The pointer type must hold a C type: a number,
+`bool`, `byte`, a pointer, `cstring`, or a `@repr(C)` record. A wrong pointer
+is undefined behaviour, as in C.
+
+The block opens no scope: `second` above stays visible after it. Code in a
+lambda or a local function written inside the block counts as inside it; a
+function called from the block does not.
+
 Keep C pointers in locals, globals, parameters, and closures. A list, map,
 `Option`, tuple, or record field cannot hold one, and neither can a generic
 function or type: `ptr[T]` and `cstring` cannot be type arguments.
@@ -117,6 +151,8 @@ A field is a C scalar, `ptr[T]`, `cstring`, or another `@repr(C)` record.
 The record cannot be generic, and its name and field names cannot be C
 keywords. In Sigil it is an ordinary record. It crosses to C as `ptr[Point]`,
 which C sees as `struct Point *`; passing it by value is not supported yet.
+Read and write it through the pointer in an `unsafe:` block. See
+[`28c-c-structs.sl`](../../examples/04-expert/28c-c-structs.sl).
 `--emit=header` writes the `typedef struct Point { ... } Point;` that the
 exports need.
 

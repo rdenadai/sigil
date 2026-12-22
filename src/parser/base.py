@@ -362,7 +362,9 @@ class ParserBase:
         """
         while self._current_token():
             try:
-                if stmt := self._statement():
+                if (stmt := self._statement()) and stmt.type == ASTType.UNSAFE_BLOCK:
+                    self._ast["body"].extend(stmt.children)
+                elif stmt:
                     self._ast["body"].append(stmt)
             except ParserError as error:
                 self._errors.append(error)
