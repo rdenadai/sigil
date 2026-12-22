@@ -213,6 +213,19 @@ built by the same compiler version; only their exports are visible to it. If a
 library waits with `std.io` or `std.net`, the C program must link libuv itself:
 add `-luv`.
 
+To use a C name that differs from the Sigil name, write it after `as`. This
+works for imports too, for example a C function whose name is a Sigil
+keyword:
+
+```sigil
+extern 'C' as 'abs' fn absolute(value: int32) -> int32
+
+extern 'C' as 'mylib_add' fn add(left: int32, right: int32) -> int32:
+    return left + right
+```
+
+C calls `mylib_add`; Sigil code calls `add`.
+
 An export cannot use the name of a C library function that Sigil itself
 calls, such as `printf`, `putchar` or `strlen`, because it would replace that
 function for the whole program.

@@ -298,6 +298,10 @@ def test_module_exports_an_extern(tmp_path) -> None:
         ),
         ("extern 'C' fn add(a: int32) -> int32:\n    return a\n", "extern 'C' fn add(a: int32) -> int32\n"),
         ("extern 'C' fn add(a: int32) -> int32\n", "extern 'C' fn add(a: int32) -> int32:\n    return a\n"),
+        (
+            "extern 'C' as 'shared' fn one() -> int32:\n    return 1\n",
+            "extern 'C' as 'shared' fn two() -> int32:\n    return 2\n",
+        ),
     ],
 )
 def test_modules_must_agree_on_a_c_symbol(tmp_path, library: str, entry: str) -> None:
@@ -543,3 +547,42 @@ def test_record_holding_a_c_struct_with_a_pointer_is_rejected() -> None:
 @pytest.mark.parametrize("signature", ["(node: Node) -> int32", "() -> Pair"])
 def test_repr_c_record_crosses_by_pointer_only(signature: str) -> None:
     assert_error(C_RECORDS + f"extern 'C' fn by_value{signature}\n", "E0333", "cannot cross the C boundary")
+
+
+def test_explicit_c_name_is_the_symbol() -> None:
+    _, result = analyze(
+        "extern 'C' as 'abs' fn absolute(value: int32) -> int32\n\n"
+        "extern 'C' as 'mylib_add' fn add(left: int32, right: int32) -> int32:\n    return absolute(left) + right\n\n"
+        "extern 'C' as 'malloc' fn allocate(size: int64) -> ptr[byte]\n\n"
+        "extern 'C' as 'add' fn sigil_helper() -> int32:\n    return 1\n"
+    )
+    assert result["symbols"]["absolute"].c_function == CFunction("abs")
+    assert result["symbols"]["add"].c_function == CFunction("mylib_add", export=True)
+    assert result["symbols"]["add"].codegen_name == "sigil__add"
+    assert result["symbols"]["sigil_helper"].c_function == CFunction("add", export=True)
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "text"),
+    [
+        ("extern 'C' as 'my-add' fn add() -> int32:\n    return 1\n", "E0332", "is not a C identifier"),
+        ("extern 'C' as '' fn add() -> int32\n", "E0332", "is not a C identifier"),
+        ("extern 'C' as 'long' fn add() -> int32:\n    return 1\n", "E0332", "C or C++ keyword"),
+        ("extern 'C' as 'sigil_add' fn add() -> int32:\n    return 1\n", "E0332", "reserved"),
+        ("extern 'C' as 'main' fn add() -> int32:\n    return 1\n", "E0332", "reserved"),
+        ("extern 'C' as 'printf' fn say() -> int32:\n    return 1\n", "E0335", "would replace"),
+        ("extern 'C' as 'free' fn release(size: int64) -> None\n", "E0335", "conflicts with the declaration"),
+    ],
+)
+def test_explicit_c_name_follows_the_symbol_rules(source: str, code: str, text: str) -> None:
+    assert_error(source, code, text)
+
+
+def test_two_exports_in_one_module_cannot_share_a_c_name(tmp_path) -> None:
+    source = (
+        "extern 'C' as 'shared_name' fn one() -> int32:\n    return 1\n\n"
+        "extern 'C' as 'shared_name' fn two() -> int32:\n    return 2\n\nfn main() -> int32:\n    return 0\n"
+    )
+    with pytest.raises(ExceptionGroup) as error:
+        analyze_modules(tmp_path, "", source)
+    assert [item.code for item in error.value.exceptions] == ["E0335"]

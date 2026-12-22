@@ -86,3 +86,16 @@ def test_record_attribute_must_be_repr_c_at_top_level(parse, source: str, messag
     with pytest.raises(ExceptionGroup) as error:
         parse(source)
     assert any(message in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        ("extern 'C' as 'mylib_add' fn add(a: int32) -> int32:\n    return a\n", ASTType.FUNCTION_DECLARATION),
+        ("extern 'C' as 'abs' fn absolute(value: int32) -> int32\n", ASTType.EXTERN_DECLARATION),
+    ],
+)
+def test_as_gives_an_explicit_c_name(parse, source: str, kind: ASTType) -> None:
+    node = parse(source)["body"][0]
+    assert node.type == kind
+    assert node.metadata["c_name"] == source.split("'")[3]

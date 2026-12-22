@@ -462,3 +462,30 @@ def test_c_library_calls_back_with_each_boundary_type(tmp_path: Path) -> None:
     result = compile_program(program, tmp_path / "build", "--link-lib=each", f"--link-search={library}", "--run")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "66\nvisit 0\nvisit 1\n2\n3\n"
+
+
+@needs_archiver
+def test_explicit_c_names_link_both_ways(tmp_path: Path) -> None:
+    library = tmp_path / "named.sl"
+    library.write_text(
+        "extern 'C' as 'abs' fn absolute(value: int32) -> int32\n\n"
+        "extern 'C' as 'named_distance' fn distance(left: int32, right: int32) -> int32:\n"
+        "    return absolute(left - right)\n"
+    )
+    build = tmp_path / "build"
+    result = compile_program(library, build, "--emit=staticlib", "--emit=header")
+    assert result.returncode == 0, result.stderr
+    assert "int32_t named_distance(int32_t left, int32_t right);" in (build / "named.h").read_text()
+    (tmp_path / "driver.c").write_text(
+        '#include <stdio.h>\n#include "named.h"\nint main(void) { printf("%d\\n", named_distance(3, 10)); return 0; }\n'
+    )
+    subprocess.run(
+        ["cc", f"-I{build}", "driver.c", str(build / "libnamed.a"), "-lm", "-o", "driver"],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )
+    symbols = subprocess.run(["nm", str(build / "libnamed.a")], capture_output=True, text=True, timeout=60).stdout
+    assert " T distance\n" not in symbols
+    driver = subprocess.run([str(tmp_path / "driver")], capture_output=True, text=True, check=False, timeout=30)
+    assert driver.stdout == "7\n"

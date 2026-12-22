@@ -8,6 +8,7 @@ value is rejected.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -46,6 +47,7 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 C_SCALARS = (BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64)
+_C_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Extra arguments of a variadic call, after the C default argument promotions.
 VARIADIC_TYPES = (INT32, INT64, FLOAT64, STRING)
 
@@ -135,18 +137,23 @@ class ForeignFunctionAnalyzerMixin:
         abi = node.metadata["extern_abi"]
         if abi != "C":
             self._raise_error(f"Unsupported ABI '{abi}'; only 'C' is supported", node, code="E0332")
-        if declaration.name == "main" or declaration.name.startswith("sigil_"):
+        name = node.metadata.get("c_name", declaration.name)
+        if not _C_IDENTIFIER.fullmatch(name):
             self._raise_error(
-                f"{kind} '{declaration.name}' uses a name reserved for the program entry point and runtime",
+                f"C name '{name}' of {kind} '{declaration.name}' is not a C identifier", node, code="E0332"
+            )
+        if "main" in {name, declaration.name} or name.startswith("sigil_"):
+            self._raise_error(
+                f"{kind} '{name}' uses a name reserved for the program entry point and runtime",
                 node,
                 code="E0332",
             )
-        if export and is_reserved_c_name(declaration.name):
+        if export and is_reserved_c_name(name):
             self._raise_error(
-                f"C export '{declaration.name}' is a C or C++ keyword or reserved name",
+                f"C export '{name}' is a C or C++ keyword or reserved name",
                 node,
                 code="E0332",
-                help="A C header cannot declare this name; give the export another name",
+                help="A C header cannot declare this name; give the export another C name with as '...'",
             )
         if declaration.type_parameters:
             self._raise_error(f"{kind} '{declaration.name}' cannot be generic", node, code="E0332")
@@ -198,14 +205,14 @@ class ForeignFunctionAnalyzerMixin:
             self._raise_error(f"C export '{declaration.name}' must be effect-pure", node, code="E0336")
         if not export and signature.effects - {"Blocking"}:
             self._raise_error(f"extern '{declaration.name}' can only declare the Blocking effect", node, code="E0336")
-        if export and declaration.name in RESERVED_C_SYMBOLS:
+        if export and name in RESERVED_C_SYMBOLS:
             self._raise_error(
-                f"C export '{declaration.name}' would replace the C library function the program itself uses",
+                f"C export '{name}' would replace the C library function the program itself uses",
                 node,
                 code="E0335",
                 help="Give the export another name",
             )
-        runtime = COMPILER_C_FUNCTIONS.get(declaration.name)
+        runtime = COMPILER_C_FUNCTIONS.get(name)
         if (
             runtime is not None
             and not export
@@ -213,13 +220,13 @@ class ForeignFunctionAnalyzerMixin:
         ):
             parameters, returns = runtime
             self._raise_error(
-                f"extern '{declaration.name}' conflicts with the declaration the compiler uses",
+                f"extern '{name}' conflicts with the declaration the compiler uses",
                 node,
                 code="E0335",
-                note=f"The compiler declares {declaration.name}({', '.join(parameters)}) -> {returns}",
+                note=f"The compiler declares {name}({', '.join(parameters)}) -> {returns}",
             )
         callback = any(isinstance(parameter, CFunctionPointerType) for parameter in signature.parameters)
-        return CFunction(declaration.name, export=export, variadic=variadic, callback=callback)
+        return CFunction(name, export=export, variadic=variadic, callback=callback)
 
     def _check_c_callback_type(self: Any, callback: CFunctionPointerType, name: str, node: ASTNode) -> None:
         signature = callback.signature
