@@ -8,7 +8,7 @@ ordinary calls and are available from every source file.
 | Function | Signature | Behavior |
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
-| `input()` | `() -> string` | Reads one line; EOF returns an empty string. |
+| `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/11-files.md#reading-standard-input). |
 | `len(value)` | `(string or collection) -> int32` | Counts the Unicode scalar values of a string and the elements of an array, list, set, or map. |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |

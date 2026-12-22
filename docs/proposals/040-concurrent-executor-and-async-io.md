@@ -194,7 +194,13 @@ buffered yet, up to 64 KiB at a time, so a program that stops calling
 `io.read_line` leaves the rest of stdin alone. A failed read gives
 `Err(io_failure)` to the first waiting reader; the next reader tries again.
 `input()` has its own C library buffer: bytes that it read ahead are lost to a
-later `io.read_line`, so a program should use only one of them.
+later `io.read_line`, so a program should use only one of them. The compiler
+does not enforce this: it rejects `input()` inside an `async fn`, but a global
+initialized with `input()` runs before `async main`. The readers keep their
+different results at the end of input: `input()` gives `''`, while
+`io.stdin().read_line()` and `io.read_line()` give `Ok(None)` and keep an empty
+line as `Ok('')`. The guide compares them in
+[Reading standard input](../lang/02-intermediate/11-files.md#reading-standard-input).
 A program started with a closed stdin, stdout, or stderr gets `/dev/null` in
 its place when the event loop starts, so `io.read_line` then returns `None`.
 `io.read_line` returns a UTF-8 `string` using Sigil's string-decoding rules;
