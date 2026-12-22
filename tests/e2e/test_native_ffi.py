@@ -605,7 +605,12 @@ def test_c_struct_layout_matches_c(tmp_path: Path) -> None:
     library = tmp_path / "lib"
     library.mkdir()
     (library / "shapes.c").write_text(SHAPES_C)
-    subprocess.run(["cc", f"-I{build}", "-c", "shapes.c", "-o", "shapes.o"], cwd=library, check=True, timeout=60)
+    subprocess.run(
+        ["cc", "-Wall", "-Werror", f"-I{build}", "-c", "shapes.c", "-o", "shapes.o"],
+        cwd=library,
+        check=True,
+        timeout=60,
+    )
     subprocess.run(["ar", "rcs", "libshapes.a", "shapes.o"], cwd=library, check=True, timeout=60)
     result = compile_program(program, build, "--link-lib=shapes", f"--link-search={library}", "--run")
     assert result.returncode == 0, result.stderr
