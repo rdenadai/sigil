@@ -90,6 +90,10 @@ EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net)_", re.MULTILI
 FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
 FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 
+# The natives of std.env, linked only into programs that import it.
+ENV_RUNTIME_SOURCES = ("std/env.c",)
+ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_env_", re.MULTILINE)
+
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
 
@@ -118,6 +122,12 @@ def file_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in FILE_RUNTIME_SOURCES]
 
 
+def env_runtime_inputs() -> list[str]:
+    """Return the C sources of std.env; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
+
+
 def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
     """Whether the program runs an event loop of its own: it has `async main` or runs async tests."""
     for node in analyses[root_name]["body"]:
@@ -137,6 +147,7 @@ def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_m
         "async_runtime": uses_async,
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
+        "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
     }
 
@@ -195,19 +206,25 @@ def link_program(
     async_runtime: bool = False,
     event_loop: bool = False,
     files: bool = False,
+    environment: bool = False,
     generators: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `generators` adds the generator runtime. Other programs link as
-    before.
+    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env; `generators` adds
+    the generator runtime. Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
 
     compiler = c_compiler()
     inputs, cflags, libuv = _runtime_sources(
-        compiler, async_runtime=async_runtime, event_loop=event_loop, files=files, generators=generators
+        compiler,
+        async_runtime=async_runtime,
+        event_loop=event_loop,
+        files=files,
+        environment=environment,
+        generators=generators,
     )
     if libuv is not None:
         link = link.extended(libuv)
@@ -221,7 +238,7 @@ def link_program(
 
 
 def _runtime_sources(
-    compiler: str, *, async_runtime: bool, event_loop: bool, files: bool, generators: bool
+    compiler: str, *, async_runtime: bool, event_loop: bool, files: bool, environment: bool, generators: bool
 ) -> tuple[list[str], list[str], LinkOptions | None]:
     """The C runtime inputs, their compile flags, and the libuv link options when the event loop needs them."""
     inputs = runtime_inputs()
@@ -235,6 +252,8 @@ def _runtime_sources(
     # The async natives of std.io share the errors and the copying of files.
     if files or event_loop:
         inputs += file_runtime_inputs()
+    if environment:
+        inputs += env_runtime_inputs()
     if generators:
         inputs += generator_runtime_inputs()
     # Async Tasks and generators share the fiber runtime: link each source once.
@@ -249,6 +268,7 @@ def archive_library(
     async_runtime: bool = False,
     event_loop: bool = False,
     files: bool = False,
+    environment: bool = False,
     generators: bool = False,
 ) -> bool:
     """Pack the program object and the C runtime into a static library that a C program links.
@@ -260,7 +280,12 @@ def archive_library(
 
     compiler = c_compiler()
     inputs, cflags, _ = _runtime_sources(
-        compiler, async_runtime=async_runtime, event_loop=event_loop, files=files, generators=generators
+        compiler,
+        async_runtime=async_runtime,
+        event_loop=event_loop,
+        files=files,
+        environment=environment,
+        generators=generators,
     )
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
@@ -349,11 +374,22 @@ def main(argv: list[str] | None = None) -> int:
     human-readable text is printed to stderr and the exit status is 1 when
     there are errors.
 
+    Arguments after `--` go to the program that --run starts.
+
     Returns:
         0 when analysis succeeds (with or without diagnostics), 1 on
         validation/pipeline failure, 124 on timeout.
     """
-    args = build_parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    program_args: list[str] = []
+    if "--" in arguments:
+        split = arguments.index("--")
+        arguments, program_args = arguments[:split], arguments[split + 1 :]
+    args = build_parser().parse_args(arguments)
+    args.program_args = program_args
+    if program_args and not args.run:
+        print("Error: arguments after -- require --run", file=sys.stderr)
+        return 1
 
     if args.test:
         if args.check or args.run or args.emit:
@@ -611,7 +647,8 @@ def run_pipeline(args: Namespace) -> int:
         return 1
 
     if args.run:
-        result = run_command([str(exec_path)], timeout=10, check=False, capture_output=False)
+        command = [str(exec_path), *getattr(args, "program_args", [])]
+        result = run_command(command, timeout=10, check=False, capture_output=False)
         return result.returncode
 
     return 0

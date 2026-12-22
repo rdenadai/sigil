@@ -116,6 +116,7 @@ type-oriented codes are:
 | `E0341` | Import of a package that is not a declared dependency ([SEP-039](039-package-manager.md)) |
 | `E0342` | Imported package is not available: not fetched, or a registry version with no index ([SEP-039](039-package-manager.md)) |
 | `E0343` | Invalid dependency declaration, lock file, or script block ([SEP-039](039-package-manager.md)) |
+| `E0344` | `by` argument of `map.contains` is not the literal `'key'` or `'value'` ([SEP-009](009-collections.md#map-operations)) |
 | `E0345` | Package source URL refused: `http://` or `git://`, or credentials in the URL ([SEP-039](039-package-manager.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
@@ -186,6 +187,7 @@ Coded errors include:
 - E0332-E0338 for `extern 'C'` declarations, variadic C calls, C symbols,
   and C pointers (SEP 038).
 - E0339-E0343 and E0345 for package dependencies (SEP 039).
+- E0344 for the `by` argument of `map.contains` (SEP 009).
 
 Junction, effect, and other uncategorized errors keep the legacy `semantic`
 and `type-mismatch` codes, as this SEP allows. Deferred by design: effect and

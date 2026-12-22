@@ -116,6 +116,8 @@ class TestingCodegenMixin:
         self._builder.position_at_end(select)
         atoi = compiler_c_function(self.module, "atoi")
         index = self._builder.call(atoi, (self._builder.load(self._builder.gep(argv, (ir.Constant(int32, 1),))),))
+        # The test index is not an argument of the program.
+        self._emit_environment_start(ir.Constant(int32, 1), argv)
         for module_name in self._module_initializers:
             function_name = module_initializer_name(module_name)
             initializer = self.module.globals.get(function_name) or ir.Function(

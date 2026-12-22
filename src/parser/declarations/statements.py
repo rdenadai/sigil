@@ -1,6 +1,7 @@
 """Class, protocol, and record declaration parsing."""
 
 from src.lexer import (
+    Token,
     TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
@@ -21,6 +22,7 @@ from src.parser.schema import (
     ASTProtocolMethod,
     ASTRecordField,
     ASTType,
+    ParserError,
 )
 
 
@@ -88,15 +90,24 @@ class DeclarationStatementParserMixin(ParserBase):
                 self._advance()
                 continue
 
-            is_override = bool(self._accept({TokenKeyword.OVERRIDE}))
-            is_static = bool(self._accept({TokenKeyword.STATIC}))
-            is_pub = bool(self._accept({TokenKeyword.PUB}))
-            is_const = bool(self._accept({TokenKeyword.CONST}))
+            modifiers = self._member_modifiers()
+            is_override = TokenKeyword.OVERRIDE in modifiers
+            is_static = TokenKeyword.STATIC in modifiers
+            is_pub = TokenKeyword.PUB in modifiers
+            is_const = TokenKeyword.CONST in modifiers
 
             token_n = self._current_token()
             if token_n and token_n.type == TokenKeyword.ASYNC:
                 token_n = self._next_token()
-            if token_n and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+            is_method = bool(token_n and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION})
+            misplaced = TokenKeyword.CONST if is_method else TokenKeyword.OVERRIDE
+            if misplaced in modifiers:
+                place = modifiers[misplaced]
+                target = "a method" if is_method else "an attribute"
+                raise ParserError(
+                    f"'{place.value}' cannot modify {target}", place.type, place.value, place.line, place.column
+                )
+            if is_method:
                 func = self._function_statement(allow_self=not is_static)
                 members.append(
                     ASTNode(
@@ -130,6 +141,18 @@ class DeclarationStatementParserMixin(ParserBase):
                 "type_parameter_bounds": type_parameter_bounds,
             },
         )
+
+    def _member_modifiers(self) -> dict[str, Token]:
+        """Read class member modifiers, in any order and each at most once."""
+        kinds = {TokenKeyword.OVERRIDE, TokenKeyword.STATIC, TokenKeyword.PUB, TokenKeyword.CONST}
+        modifiers: dict[str, Token] = {}
+        while token := self._accept(kinds):
+            if token.type in modifiers:
+                raise ParserError(
+                    f"Duplicate modifier '{token.value}'", token.type, token.value, token.line, token.column
+                )
+            modifiers[token.type] = token
+        return modifiers
 
     @staticmethod
     def _is_abstract_stub(body: list[ASTNode]) -> bool:

@@ -414,7 +414,6 @@ Not implemented yet:
 - Workspaces.
 - An entry file without `main` that runs its top-level statements; today it
   passes `--check` and fails at link time.
-- Program arguments through `std.env.args()`.
 - Caching build artifacts by source hash, compiler version, and dependency
   hash.
 

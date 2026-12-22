@@ -145,6 +145,44 @@ def test_junction_receivers_distribute_queries(tmp_path) -> None:
     )
 
 
+def test_in_tests_keys_and_contains_chooses_keys_or_values(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        "fn has[K, V](entries: map[K, V], key: K) -> bool:\n    return key in entries\n\n"
+        + main_program(
+            "let names: map[string, string] = {text(1): text(2), 'b': text(3)}",
+            "print(text(1) in names)",
+            "print(text(2) in names)",
+            "print(text(2) not in names)",
+            "print(names.contains(text(2), by='value'))",
+            "print(names.contains(text(1), 'value'))",
+            "print(names.contains(key=text(1), by='key'))",
+            "let counts: map[int64, int32] = {1: 10, 2: 20}",
+            "let small: int32 = 2",
+            "print(small in counts)",
+            "print(10 in counts)",
+            "print(counts.contains(10, by='value'))",
+            "print(counts.contains(value=1, by='value'))",
+            "if 'b' in names and not names.contains('b', by='value'):",
+            "    print('keys only')",
+            "let wanted: list[int64] = [3, 1, 2]",
+            "for key in wanted:",
+            "    if key not in counts:",
+            "        print(key)",
+            "let found = wanted |> filter(lambda key: int64 -> bool => key in counts) |> to_list()",
+            "match found:",
+            "    Ok(values) => print(values)",
+            "    Err(_) => print('error')",
+            "print(has(names, 'b'))",
+            "let maybe: Option[map[string, string]] = names",
+            "print(maybe?.contains(text(3), by='value') ?? false)",
+            "let either = any(names, {'c': text(4)})",
+            "print(either.contains(text(4), by='value'))",
+        ),
+        "true\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\nkeys only\n3\n[1, 2]\ntrue\ntrue\nany(false, true)\n",
+    )
+
+
 @pytest.mark.parametrize("call", ["remove(1)", "remove(2)", "clear()"])
 def test_frozen_maps_trap(tmp_path, call: str) -> None:
     result = run_program(
