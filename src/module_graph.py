@@ -26,6 +26,7 @@ CONFLICT = "E0340"
 UNDECLARED = "E0341"
 NOT_FETCHED = "E0342"
 INVALID = "E0343"
+INSECURE_URL = "E0345"
 STD_MODULE_ROOT = Path(__file__).resolve().parent / "std"
 MODULE_INITIALIZER_STATEMENTS = {
     ASTType.ASSIGNMENT_EXPRESSION,
@@ -607,6 +608,7 @@ def attach_filename(error: BaseException, filename: str) -> None:
 
 __all__ = [
     "CONFLICT",
+    "INSECURE_URL",
     "INVALID",
     "LOCAL_SHADOW",
     "MAX_MODULE_BYTES",

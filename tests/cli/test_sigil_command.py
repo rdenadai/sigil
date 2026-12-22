@@ -180,7 +180,7 @@ def test_test_uses_the_runner(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert "Duplicate test name 'same'" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("command", ["new", "script"])
+@pytest.mark.parametrize("command", ["init", "script"])
 def test_unknown_subcommand_is_an_error(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
         sigil([command])
@@ -260,3 +260,18 @@ def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Pa
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith(usage)
+
+
+def test_new_creates_a_project_that_checks_and_is_formatted(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = tmp_path / "hello_app"
+    assert sigil(["new", str(folder)]) == 0
+    assert sorted(path.name for path in folder.iterdir()) == [".gitignore", "main.sl", "sigil.toml"]
+    assert (folder / "sigil.toml").read_text() == '[package]\nname = "hello_app"\nversion = "0.1.0"\n'
+    assert sigil(["check", str(folder / "main.sl")]) == 0
+    assert sigil(["fmt", "--check", str(folder)]) == 0
+    capsys.readouterr()
+    assert sigil(["new", str(folder)]) == 1
+    assert "already exists" in capsys.readouterr().err
+    assert sigil(["new", str(tmp_path / "my-app")]) == 1
+    assert "is not a package name" in capsys.readouterr().err
+    assert not (tmp_path / "my-app").exists()

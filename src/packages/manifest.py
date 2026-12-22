@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from src.module_graph import INSECURE_URL, INVALID
 from src.packages.model import Dependency, Manifest, PackageError
 from src.packages.version import VersionRange, parse_range
 
@@ -16,9 +17,11 @@ PROJECT_FILE = "sigil.toml"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SECTION = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
 _KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
+_USERINFO = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?([^/@]*)@")
 _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*")
-_URL_SCHEMES = {"https", "http", "ssh", "git", "file"}
-_DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version"}
+_URL_SCHEMES = {"https", "ssh", "file"}
+_INSECURE_SCHEMES = {"http", "git"}
+_DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version", "registry"}
 _TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
 SCRIPT_START = "# /// sigil"
 SCRIPT_END = "# ///"
@@ -63,15 +66,33 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
         if version is not None and not isinstance(version, str):
             line, column = _package_key(text, "version")
             raise PackageError("[package] version must be a string", display, line=line, column=column, code=None)
+    registries = _registries(data.get("registries", {}), display, _lines(text, "registries", first_line))
     table = data.get("dependencies", {})
     if not isinstance(table, dict):
         raise PackageError("[dependencies] must be a table", display)
-    lines = dependency_lines(text)
+    lines = _lines(text, "dependencies", first_line)
     dependencies = tuple(
-        _dependency(key, value, display, None if key not in lines else lines[key] + first_line - 1)
-        for key, value in sorted(table.items())
+        _dependency(key, value, display, lines.get(key), registries) for key, value in sorted(table.items())
     )
-    return Manifest(name, version, dependencies, display)
+    return Manifest(name, version, dependencies, display, registries)
+
+
+def _lines(text: str, section: str, first_line: int) -> dict[str, int]:
+    return {key: line + first_line - 1 for key, line in _key_lines(text, section).items()}
+
+
+def _registries(table: object, display: str, lines: dict[str, int]) -> dict[str, str]:
+    """Read `[registries]`: each name maps to the git URL of an index."""
+    if not isinstance(table, dict):
+        raise PackageError("[registries] must be a table", display)
+    for name, url in table.items():
+        line = lines.get(name)
+        if not _IDENTIFIER.fullmatch(name) or not isinstance(url, str) or not url:
+            raise PackageError(f"registry '{name}' must be an identifier set to a git URL", display, line=line)
+        problem = git_url_problem(url)
+        if problem is not None:
+            raise PackageError(f"registry '{name}': {problem[0]}", display, line=line, code=problem[1])
+    return dict(table)
 
 
 def _toml_error(error: str, text: str) -> tuple[str, int | None, int | None]:
@@ -98,7 +119,7 @@ def _package_key(text: str, key: str) -> tuple[int | None, int | None]:
     return None, None
 
 
-def _dependency(name: str, value: object, display: str, line: int | None) -> Dependency:
+def _dependency(name: str, value: object, display: str, line: int | None, registries: dict[str, str]) -> Dependency:
     def fail(message: str) -> PackageError:
         return PackageError(f"dependency '{name}': {message}", display, line=line)
 
@@ -113,17 +134,21 @@ def _dependency(name: str, value: object, display: str, line: int | None) -> Dep
         raise fail(f"unknown key '{unknown[0]}'")
     if any(not isinstance(item, str) or not item for item in value.values()):
         raise fail("every value must be a non-empty string")
+    if "path" not in value and "git" not in value:
+        return _registry_dependency(name, value, line, registries, fail)
     if ("path" in value) == ("git" in value):
         raise fail("give exactly one of 'path' and 'git'")
     if "path" in value:
         if len(value) > 1:
             raise fail("a path dependency takes only 'path'")
         return Dependency(name, path=value["path"], line=line)
+    if "registry" in value:
+        raise fail("'registry' takes a version, not 'git'")
     if sum(key in value for key in ("tag", "rev", "version")) > 1:
         raise fail("give at most one of 'tag', 'rev', and 'version'")
     problem = git_url_problem(value["git"])
     if problem is not None:
-        raise fail(problem)
+        raise PackageError(f"dependency '{name}': {problem[0]}", display, line=line, code=problem[1])
     for key in ("tag", "rev"):
         if key in value and (value[key].startswith("-") or any(char.isspace() for char in value[key])):
             raise fail(f"invalid {key} '{value[key]}'")
@@ -137,6 +162,21 @@ def _dependency(name: str, value: object, display: str, line: int | None) -> Dep
     )
 
 
+def _registry_dependency(
+    name: str, value: dict[str, str], line: int | None, registries: dict[str, str], fail: Callable[[str], PackageError]
+) -> Dependency:
+    """`{ version = "1.2", registry = "name" }`: a version from a declared index; never a fallback to another."""
+    if "tag" in value or "rev" in value:
+        raise fail("'tag' and 'rev' need 'git'")
+    if "version" not in value:
+        raise fail("give one of 'path', 'git', and 'version'")
+    registry = value.get("registry")
+    if registry is not None and registry not in registries:
+        raise fail(f"registry '{registry}' is not declared in [registries]")
+    index = registries[registry] if registry is not None else None
+    return Dependency(name, version=_range(value["version"], fail), line=line, registry=registry, index=index)
+
+
 def _range(text: str, fail: Callable[[str], PackageError]) -> VersionRange:
     try:
         return parse_range(text)
@@ -144,46 +184,66 @@ def _range(text: str, fail: Callable[[str], PackageError]) -> VersionRange:
         raise fail(str(error)) from None
 
 
-def git_url_problem(url: str) -> str | None:
-    """Explain why `url` may not be a git source, or return None.
+def git_url_problem(url: str) -> tuple[str, str] | None:
+    """Explain why `url` may not be a git source, with its diagnostic code, or return None.
 
-    Only URLs of known transports and absolute paths pass. A leading `-` would read as a git option, `::`
-    selects a transport helper such as `ext::`, which runs commands, and a password must not live in a manifest.
+    Only https, ssh (also as `user@host:path`), file URLs and absolute paths pass. http and git send the code
+    unencrypted and unauthenticated, so anyone on the path could swap it, and a password, token, query, or fragment
+    in a URL would end up in `sigil.toml` or `sigil.lock`: all are E0345, checked first, and no message repeats the
+    user part of a URL. A leading `-` would read as a git option and `::` selects a transport helper such as
+    `ext::`, which runs commands.
     """
+    shown = redact_url(url)
+    user = _USERINFO.match(url)
+    if user is not None and (":" in user[1] or url.lower().startswith(("https:", "http:"))):
+        return "a git URL must not hold credentials; let git authenticate", INSECURE_URL
+    if "?" in url or "#" in url:
+        return "a git URL must not have a query or fragment, which can hold tokens", INSECURE_URL
     if url.startswith("-") or any(char.isspace() or ord(char) < 32 for char in url) or "::" in url:
-        return f"invalid git URL '{url}'"
+        return f"invalid git URL '{shown}'", INVALID
     if "://" in url:
         try:
             parts = urlsplit(url)
-            host, user = parts.hostname or "", parts.username or ""
+            host, user_name = parts.hostname or "", parts.username or ""
         except ValueError:
-            return f"invalid git URL '{url}'"
+            return f"invalid git URL '{shown}'", INVALID
+        if parts.scheme in _INSECURE_SCHEMES:
+            return f"git URL '{shown}' is not encrypted; use https:// or ssh://", INSECURE_URL
         if parts.scheme not in _URL_SCHEMES:
-            return f"unsupported git URL scheme '{parts.scheme}'"
-        if parts.password is not None or (parts.scheme.startswith("http") and parts.username is not None):
-            return "a git URL must not hold credentials"
+            return f"unsupported git URL scheme '{parts.scheme}'", INVALID
+        # urlsplit finds a user part that the pattern above, which stops at the first `/`, may not.
+        if parts.password is not None or (parts.scheme == "https" and parts.username is not None):
+            return "a git URL must not hold credentials; let git authenticate", INSECURE_URL
         # ssh reads a host or user that starts with `-` as an option.
-        if host.startswith("-") or user.startswith("-"):
-            return f"invalid git URL '{url}'"
+        if host.startswith("-") or user_name.startswith("-"):
+            return f"invalid git URL '{shown}'", INVALID
         return None
     if Path(url).is_absolute() or _SCP_URL.fullmatch(url):
         return None
-    return f"git dependency '{url}' must be a URL or an absolute path"
+    return f"git dependency '{shown}' must be a URL or an absolute path", INVALID
 
 
-def dependency_lines(text: str) -> dict[str, int]:
-    """Return the 1-based line of each `[dependencies]` key, for diagnostics."""
+def redact_url(url: str) -> str:
+    """Hide everything before the last `@` of a URL's address, where a user name, password, or token sits."""
+    scheme, separator, rest = url.partition("://")
+    if not separator:
+        scheme, rest = "", url
+    return url if "@" not in rest else f"{scheme}{separator}***@{rest.rpartition('@')[2]}"
+
+
+def _key_lines(text: str, table: str) -> dict[str, int]:
+    """Return the 1-based line of each key of a table such as `[dependencies]`, for diagnostics."""
     found: dict[str, int] = {}
     section = None
     for number, line in enumerate(text.splitlines(), 1):
         header = _SECTION.match(line)
         if header is not None:
             section = header[1].replace(" ", "")
-            if section.startswith("dependencies."):
-                found.setdefault(section.removeprefix("dependencies.").strip("\"'"), number)
+            if section.startswith(f"{table}."):
+                found.setdefault(section.removeprefix(f"{table}.").strip("\"'"), number)
             continue
         key = _KEY.match(line)
-        if section == "dependencies" and key is not None:
+        if section == table and key is not None:
             found.setdefault(key[2], number)
     return found
 

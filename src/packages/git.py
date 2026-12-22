@@ -21,8 +21,21 @@ from tempfile import mkdtemp
 from src.packages.version import Version, tag_version
 
 GIT_TIMEOUT = 600
+# The prefix names the checksum algorithm; `sha256:` was an earlier one, whose locks must be fetched again.
+CHECKSUM_PREFIX = "sha256v2:"
+OLD_CHECKSUM_PREFIX = "sha256:"
 # Transport helpers such as ext:: run commands, so they stay off whatever the user's git config allows.
-_GIT_CONFIG = ("-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "core.autocrlf=false")
+# A redirect could take an https fetch to another host, or to plain http.
+_GIT_CONFIG = (
+    "-c",
+    "protocol.ext.allow=never",
+    "-c",
+    "protocol.fd.allow=never",
+    "-c",
+    "core.autocrlf=false",
+    "-c",
+    "http.followRedirects=false",
+)
 
 
 class GitError(Exception):
@@ -38,7 +51,7 @@ def cache_root() -> Path:
 
 def cached_tree(checksum: str, cache: Path | None = None) -> Path | None:
     """Return the cached files of the tree with this checksum, or None; this only reads the filesystem."""
-    folder = (cache or cache_root()) / "src" / checksum.removeprefix("sha256:")
+    folder = (cache or cache_root()) / "src" / checksum.removeprefix(CHECKSUM_PREFIX)
     try:
         return folder.resolve(strict=True) if folder.is_dir() and not folder.is_symlink() else None
     except OSError:
@@ -46,25 +59,28 @@ def cached_tree(checksum: str, cache: Path | None = None) -> Path | None:
 
 
 def tree_checksum(directory: Path) -> str:
-    """Hash a file tree: each file's relative POSIX path and content digest (a symlink's target), in path order.
+    """Hash a file tree: for each entry in path order, its relative POSIX path (length first), kind, mode, and the
+    SHA-256 of its content or link target.
 
-    `.git` folders are left out, so a checkout and an archive of one commit hash the same.
+    Every field has a fixed length or a length prefix, so two different trees never feed the same bytes to the
+    hash. `.git` folders are left out, so a checkout and an archive of one commit hash the same.
     """
-    entries: list[tuple[str, bytes]] = []
+    entries: list[tuple[bytes, bytes]] = []
     for folder, subfolders, files in os.walk(directory):
         subfolders[:] = [name for name in subfolders if name != ".git"]
         base = Path(folder)
         for name in [*files, *(name for name in subfolders if (base / name).is_symlink())]:
             path = base / name
-            relative = path.relative_to(directory).as_posix()
+            relative = path.relative_to(directory).as_posix().encode()
             if path.is_symlink():
-                entries.append((relative, b"L" + os.readlink(path).encode()))
+                kind, payload = b"L000", os.fsencode(os.readlink(path))
             else:
-                entries.append((relative, b"F" + hashlib.sha256(path.read_bytes()).digest()))
+                kind, payload = (b"F755" if path.stat().st_mode & 0o100 else b"F644"), path.read_bytes()
+            entries.append((relative, kind + hashlib.sha256(payload).digest()))
     digest = hashlib.sha256()
     for relative, content in sorted(entries):
-        digest.update(relative.encode() + b"\0" + content + b"\n")
-    return "sha256:" + digest.hexdigest()
+        digest.update(len(relative).to_bytes(4, "big") + relative + content)
+    return CHECKSUM_PREFIX + digest.hexdigest()
 
 
 def git_environment(environment: Mapping[str, str]) -> dict[str, str]:
@@ -75,6 +91,27 @@ def git_environment(environment: Mapping[str, str]) -> dict[str, str]:
     return result
 
 
+def run_git(*arguments: str, feed: bytes | None = None) -> bytes:
+    """Run `git` with list arguments, never through a shell; raise GitError with its last line of errors."""
+    try:
+        result = subprocess.run(
+            ["git", *_GIT_CONFIG, *arguments],
+            capture_output=True,
+            input=feed,
+            check=False,
+            timeout=GIT_TIMEOUT,
+            env=git_environment(os.environ),
+        )
+    except FileNotFoundError:
+        raise GitError("git is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise GitError(f"git {arguments[0]} timed out") from None
+    if result.returncode != 0:
+        lines = result.stderr.decode(errors="replace").strip().splitlines()
+        raise GitError(lines[-1] if lines else f"git {arguments[0]} failed")
+    return result.stdout
+
+
 class GitFetcher:
     """Run `git` with list arguments, never through a shell, and with `--` before every URL."""
 
@@ -83,23 +120,7 @@ class GitFetcher:
         self._fetched: set[str] = set()
 
     def _git(self, *arguments: str, feed: bytes | None = None) -> bytes:
-        try:
-            result = subprocess.run(
-                ["git", *_GIT_CONFIG, *arguments],
-                capture_output=True,
-                input=feed,
-                check=False,
-                timeout=GIT_TIMEOUT,
-                env=git_environment(os.environ),
-            )
-        except FileNotFoundError:
-            raise GitError("git is not installed") from None
-        except subprocess.TimeoutExpired:
-            raise GitError(f"git {arguments[0]} timed out") from None
-        if result.returncode != 0:
-            lines = result.stderr.decode(errors="replace").strip().splitlines()
-            raise GitError(lines[-1] if lines else f"git {arguments[0]} failed")
-        return result.stdout
+        return run_git(*arguments, feed=feed)
 
     def _mirror(self, url: str) -> Path:
         return self.cache / "git" / hashlib.sha256(url.encode()).hexdigest()
@@ -156,6 +177,34 @@ class GitFetcher:
             self._update(url, mirror)
             return self._rev_parse(mirror, ref)
 
+    def index_file(self, url: str, path: str, commit: str | None = None) -> tuple[str, bytes | None]:
+        """Return a commit of the index at `url` and its file at `path`, None when the index has no such file.
+
+        Without `commit`, the commit is the current one of the index's default branch, fetched once per run.
+        """
+        with self._locked(url) as mirror:
+            if commit is None or not self._has(mirror, commit):
+                self._fetch_index_head(url, mirror)
+            commit = self._rev_parse(mirror, commit or "refs/sigil/index")
+            if not self._git("--git-dir", str(mirror), "ls-tree", "--end-of-options", commit, path):
+                return commit, None
+            return commit, self._git("--git-dir", str(mirror), "cat-file", "blob", f"{commit}:{path}")
+
+    def _fetch_index_head(self, url: str, mirror: Path) -> None:
+        if f"HEAD {url}" in self._fetched:
+            return
+        if not (mirror / "HEAD").is_file():
+            self._git("init", "--bare", "--quiet", "--", str(mirror))
+        self._git("--git-dir", str(mirror), "fetch", "--quiet", "--force", "--", url, "+HEAD:refs/sigil/index")
+        self._fetched.add(f"HEAD {url}")
+
+    def _has(self, mirror: Path, commit: str) -> bool:
+        try:
+            self._rev_parse(mirror, commit)
+        except GitError:
+            return False
+        return True
+
     def _rev_parse(self, mirror: Path, ref: str) -> str:
         output = self._git(
             "--git-dir", str(mirror), "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}"
@@ -176,7 +225,7 @@ class GitFetcher:
         try:
             _write_tree(staging, files)
             checksum = tree_checksum(staging)
-            target = self.cache / "src" / checksum.removeprefix("sha256:")
+            target = self.cache / "src" / checksum.removeprefix(CHECKSUM_PREFIX)
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 staging.rename(target)
