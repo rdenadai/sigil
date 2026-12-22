@@ -133,6 +133,8 @@ class BuiltinMemberAnalyzerMixin:
         signature = methods.get(str(member.value)) if member.type == ASTType.CALL_EXPRESSION else None
         if signature is None:
             return self._raise_error(f"Unknown {owner} member '{member.value}'", member)
+        if signature.name == "map.contains":
+            signature = self._map_contains_signature(member, receiver_type)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
             "array.contains",
@@ -174,3 +176,21 @@ class BuiltinMemberAnalyzerMixin:
                 self._visit_declared(child, kinds.get(str(child.value)))
             else:
                 self._visit_declared(child, ordered[index] if index < len(ordered) else None)
+
+    def _map_contains_signature(self: Any, member: ASTNode, receiver_type: MapType) -> FunctionType:
+        """Read what `map.contains` searches from its `by` argument: the literal 'key' (default) or 'value'.
+
+        The mode picks the needle type and the runtime search, so it must be known at compile time.
+        """
+        named = ASTType.NAMED_ARGUMENT
+        positional = [child for child in member.children if child.type != named]
+        by = next((child.children[0] for child in member.children if child.type == named and child.value == "by"), None)
+        if by is None and len(positional) > 1:
+            by = positional[1]
+        mode = "key" if by is None else by.value if by.type == ASTType.STRING_LITERAL else None
+        if mode not in {"key", "value"}:
+            self._raise_error("map.contains argument 'by' must be the literal 'key' or 'value'", by, code="E0344")
+        member.metadata["map_contains_by"] = mode
+        needle = receiver_type.key if mode == "key" else receiver_type.value
+        names = (str(mode), "by") if by is not None else (str(mode),)
+        return FunctionType("map.contains", (needle, STRING)[: len(names)], BOOL, parameter_names=names)

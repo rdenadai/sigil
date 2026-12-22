@@ -481,6 +481,8 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         ]
         call = ASTNode(type=ASTType.CALL_EXPRESSION, value=analyzed_call.value, children=arguments)
         call.metadata["bound_arguments"] = arguments
+        # Whether `map.contains` searches keys or values is decided by a literal, not by an argument here.
+        call.metadata["map_contains_by"] = analyzed_call.metadata.get("map_contains_by")
         access = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=receiver_name, children=[call])
         previous_builder = self._builder
         previous_locals = self._locals
