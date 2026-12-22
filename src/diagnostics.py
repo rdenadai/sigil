@@ -141,7 +141,7 @@ def build_diagnostics(exceptions: list[BaseException], file: str | None) -> list
 
 
 def render_text(exceptions: list[BaseException], file: str, source: str | None = None) -> str:
-    """Render diagnostics for humans while preserving legacy output for uncoded errors."""
+    """Render diagnostics for humans; lexer and parser errors have no code and keep the legacy one-line form."""
     rendered: list[str] = []
     source_lines = source.splitlines() if source is not None else []
     for exception in exceptions:
@@ -151,7 +151,7 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
             line = diagnostic["line"]
             column = diagnostic["column"]
             diagnostic_file = diagnostic["file"]
-            uncoded = code in {None, "semantic", "type-mismatch"}
+            uncoded = code is None
             located_lexer_error = isinstance(exc, SyntaxError) and exc.lineno is not None
             if uncoded:
                 message = diagnostic["message"] if located_lexer_error else str(exc)

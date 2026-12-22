@@ -161,25 +161,25 @@ fn main() -> None:
         pytest.param("class Box[R: row]:\n    x: int32 = 0\n", "E0314", "only valid on functions", id="classrow"),
         pytest.param(
             "fn g(p: { name: string, ... }) -> None:\n    p.name := 'b'\n",
-            None,
+            "E0366",
             "Cannot assign to read-only row field 'name'",
             id="write",
         ),
         pytest.param(
             "fn g[R: row](p: { name: string, ...R }) -> None:\n    p.name := 'b'\n",
-            None,
+            "E0366",
             "Cannot assign to read-only row field 'name'",
             id="tailwrite",
         ),
         pytest.param(
             "fn g(p: { tags: list[string], ... }) -> None:\n    p.tags.append('z')\n",
-            None,
+            "E0366",
             "Cannot mutate constant list 'tags'",
             id="listmutation",
         ),
         pytest.param(
             "fn g[R: row](p: { m: map[string, int32], ...R }) -> None:\n    p.m.clear()\n",
-            None,
+            "E0366",
             "Cannot mutate constant map 'm'",
             id="tailmapmutation",
         ),
@@ -212,6 +212,6 @@ fn main() -> None:
         ),
     ],
 )
-def test_row_rejections_report_their_codes(source: str, code: str | None, text: str) -> None:
+def test_row_rejections_report_their_codes(source: str, code: str, text: str) -> None:
     found = [(item.code, str(item)) for item in errors(HEADER + source)]
     assert any(item_code == code and text in message for item_code, message in found), found

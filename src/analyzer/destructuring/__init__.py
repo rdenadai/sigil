@@ -148,10 +148,10 @@ class DestructuringAnalyzerMixin:
         target_type = self._type_from_ast(rest.metadata["record_rest_type"])
         target_base = target_type.base if isinstance(target_type, GenericType) else target_type
         if not isinstance(target_base, RecordType):
-            self._raise_error("Record rest requires a nominal record destination", rest)
+            self._raise_error("Record rest requires a nominal record destination", rest, code="E0376")
         target = self.current_scope.lookup(target_base.name) or self._lookup_symbol_by_codegen_name(target_base.name)
         if not isinstance(target, RecordSymbol):
-            self._raise_error("Record rest requires a nominal record destination", rest)
+            self._raise_error("Record rest requires a nominal record destination", rest, code="E0376")
         source_bindings = (
             dict(zip(record.type_parameters, subject_type.arguments, strict=True))
             if isinstance(subject_type, GenericType)
@@ -170,7 +170,9 @@ class DestructuringAnalyzerMixin:
         }
         actual = {name: self._substitute_type(field.type, target_bindings) for name, field in target.fields.items()}
         if expected != actual:
-            self._raise_error("Record rest destination must have exactly the remaining fields and types", rest)
+            self._raise_error(
+                "Record rest destination must have exactly the remaining fields and types", rest, code="E0376"
+            )
         rest.metadata["record_rest_fields"] = tuple(expected)
         self._record_type(rest, target_type)
         return target_type
@@ -190,9 +192,9 @@ class DestructuringAnalyzerMixin:
         if len(self.diagnostics) != errors_before:
             return
         if self._contains_unknown(self._node_type(value)):
-            self._raise_error("Inferred value has no concrete type (Unknown)", node)
+            self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if self._node_type(value) == NONE:
-            self._raise_error("Destructuring None requires a concrete type", node)
+            self._raise_error("Destructuring None requires a concrete type", node, code="E0373")
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
@@ -203,7 +205,7 @@ class DestructuringAnalyzerMixin:
             if self.current_scope.contains_local(name):
                 existing = self.current_scope.lookup(name)
                 if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
-                    self._raise_error(f"Variable '{name}' already declared in this scope", leaf)
+                    self._raise_error(f"Variable '{name}' already declared in this scope", leaf, code="E0360")
         for name, (binding_type, leaf) in bindings.items():
             source = sources.get(name)
             source_binding = source.metadata.get("resolved_symbol") if source is not None else None
@@ -289,15 +291,15 @@ class DestructuringAnalyzerMixin:
         for name, (value_type, leaf) in bindings.items():
             symbol = self.current_scope.lookup(name)
             if not isinstance(symbol, VariableSymbol):
-                self._raise_error(f"Cannot assign to unresolved variable '{name}'", leaf)
+                self._raise_error(f"Cannot assign to unresolved variable '{name}'", leaf, code="E0361")
             if id(symbol) in seen:
-                self._raise_error(f"Assignment target '{name}' refers to the same binding twice", leaf)
+                self._raise_error(f"Assignment target '{name}' refers to the same binding twice", leaf, code="E0360")
             seen.add(id(symbol))
             self._reject_captured_assignment(name, leaf)
             if not symbol.is_mutable:
-                self._raise_error(f"Cannot assign to constant variable '{name}'", leaf)
+                self._raise_error(f"Cannot assign to constant variable '{name}'", leaf, code="E0366")
             if not symbol.is_initialized:
-                self._raise_error(f"Cannot reassign uninitialized variable '{name}'", leaf)
+                self._raise_error(f"Cannot reassign uninitialized variable '{name}'", leaf, code="E0367")
             constant = literal_constants.get(name)
             narrowing = (
                 symbol.type in {INT8, INT32, INT64} and value_type in {INT8, INT32, INT64} and constant is not None
@@ -305,7 +307,7 @@ class DestructuringAnalyzerMixin:
             if narrowing:
                 self._validate_literal_range(symbol.type, leaf, node, integer_snapshot=(constant,))
             if not self._is_assignable(symbol.type, value_type, leaf) and not narrowing:
-                self._raise_error(f"Cannot assign {value_type} to {symbol.type}", leaf)
+                self._raise_error(f"Cannot assign {value_type} to {symbol.type}", leaf, code="E0300")
             if merges_keys(symbol.type, value_type):
                 self._reject_merged_keys(leaf, symbol.type, value_type)
             leaf.metadata["resolved_symbol"] = symbol
@@ -398,7 +400,7 @@ class DestructuringAnalyzerMixin:
         if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:
             name = str(pattern.value)
             if name in bindings:
-                self._raise_error(f"Pattern name '{name}' is bound more than once", pattern)
+                self._raise_error(f"Pattern name '{name}' is bound more than once", pattern, code="E0360")
             bindings[name] = (subject_type, pattern)
             return
         if pattern.type == ASTType.TUPLE_PATTERN:
@@ -416,7 +418,7 @@ class DestructuringAnalyzerMixin:
                 or subject_type.variadic
                 or (len(subject_type.elements) < prefix if rest else len(subject_type.elements) != prefix)
             ):
-                self._raise_error("Tuple pattern does not match subject tuple", pattern)
+                self._raise_error("Tuple pattern does not match subject tuple", pattern, code="E0376")
                 return
             for child, child_type in zip(pattern.children[:prefix], subject_type.elements[:prefix], strict=True):
                 self._destructuring_bindings(child, child_type, bindings)
@@ -445,19 +447,19 @@ class DestructuringAnalyzerMixin:
                         break
                     pending.extend(current.base_symbols.values())
                 if not compatible or not isinstance(actual, ClassSymbol):
-                    self._raise_error("Class pattern does not match subject", pattern)
+                    self._raise_error("Class pattern does not match subject", pattern, code="E0376")
                     return
                 seen = set()
                 for field in pattern.children:
                     if field.type == ASTType.REST_PATTERN:
-                        self._raise_error("Record rest requires a record subject", field)
+                        self._raise_error("Record rest requires a record subject", field, code="E0376")
                     name = str(field.value)
                     if name in seen:
-                        self._raise_error(f"Class field '{name}' appears more than once", field)
+                        self._raise_error(f"Class field '{name}' appears more than once", field, code="E0360")
                     seen.add(name)
                     attribute = self._find_attribute(record, name)
                     if attribute is None:
-                        self._raise_error(f"Unknown class field '{name}'", field)
+                        self._raise_error(f"Unknown class field '{name}'", field, code="E0362")
                         continue
                     self._validate_class_member_visibility(record, name, attribute, field, "attribute")
                     self._destructuring_bindings(
@@ -465,7 +467,7 @@ class DestructuringAnalyzerMixin:
                     )
                 return
             if not isinstance(record, RecordSymbol) or not isinstance(base, RecordType) or record.type != base:
-                self._raise_error("Record pattern does not match subject", pattern)
+                self._raise_error("Record pattern does not match subject", pattern, code="E0376")
                 return
             substitutions = (
                 dict(zip(record.type_parameters, subject_type.arguments, strict=True))
@@ -478,7 +480,7 @@ class DestructuringAnalyzerMixin:
                     continue
                 name = str(field.value)
                 if name in seen:
-                    self._raise_error(f"Record field '{name}' appears more than once", field)
+                    self._raise_error(f"Record field '{name}' appears more than once", field, code="E0360")
                 seen.add(name)
                 attribute = record.fields.get(name)
                 if attribute is None:

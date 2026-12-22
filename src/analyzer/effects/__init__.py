@@ -169,11 +169,13 @@ class EffectsAnalyzerMixin:
                         self._raise_error(
                             f"C3-selected method '{name}' has incompatible signature with base '{owner_name}'",
                             class_symbol.declaration,
+                            code="E0377",
                         )
                     if not selected_type.effects <= expected_type.effects:
                         self._raise_error(
                             f"C3-selected method '{name}' adds effects to base '{owner_name}'",
                             class_symbol.declaration,
+                            code="E0375",
                         )
 
     def _apply_inferred_effects(
@@ -204,7 +206,7 @@ class EffectsAnalyzerMixin:
         for effect in effects:
             effect = self._effect_name(effect)
             if self._in_finally and effect != "Blocking":
-                self._raise_error("finally cannot suspend", node)
+                self._raise_error("finally cannot suspend", node, code="E0375")
             covered = {operation for handler in self._effect_handlers for operation in handler.get(effect, ())}
             declared = self._effect_operations.get(effect)
             if (self._collecting_initializer_effects or self._collecting_default_effects) and self._inferred_effects:
@@ -217,7 +219,7 @@ class EffectsAnalyzerMixin:
                     self._inferred_effects[-1].add(effect)
                 continue
             if effect not in self._current_effects and (declared is None or covered != set(declared)):
-                self._raise_error(f"Unhandled effect '{effect}'", node)
+                self._raise_error(f"Unhandled effect '{effect}'", node, code="E0375")
 
     def _predeclare_effect_functions(self) -> None:
         self._predeclare_functions()
@@ -266,7 +268,7 @@ class EffectsAnalyzerMixin:
     def _validate_effect_names(self, node: ASTNode, names: tuple[str, ...] | None = None) -> None:
         for effect in node.value.effects if names is None else names:
             if effect not in self._effect_operations and effect != "Blocking":
-                self._raise_error(f"Unknown effect '{effect}'", node)
+                self._raise_error(f"Unknown effect '{effect}'", node, code="E0361")
 
     def _predeclare_effect_names(self) -> None:
         for alias, symbol in self.current_scope.symbols.items():
@@ -281,7 +283,7 @@ class EffectsAnalyzerMixin:
                 or node.value in self._effect_operations
                 or self.current_scope.contains_local(node.value)
             ):
-                self._raise_error(f"Effect '{node.value}' is reserved or already declared", node)
+                self._raise_error(f"Effect '{node.value}' is reserved or already declared", node, code="E0360")
             operations = {}
             codegen_name = qualified_codegen_name(self._module_namespace, node.value)
             self._effect_operations[node.value] = operations
@@ -304,7 +306,7 @@ class EffectsAnalyzerMixin:
             for operation in node.children:
                 declaration = operation.value
                 if declaration.name in operations:
-                    self._raise_error(f"Duplicate effect operation '{declaration.name}'", operation)
+                    self._raise_error(f"Duplicate effect operation '{declaration.name}'", operation, code="E0360")
                 parameters = tuple(
                     self._type_from_ast(param.declared_type)
                     if param.declared_type is not None
@@ -315,10 +317,12 @@ class EffectsAnalyzerMixin:
                 )
                 for param, parameter_type in zip(declaration.params, parameters, strict=True):
                     if self._contains_unknown(parameter_type):
-                        self._raise_error(f"Unknown type '{param.type_name or param.declared_type.value}'", operation)
+                        self._raise_error(
+                            f"Unknown type '{param.type_name or param.declared_type.value}'", operation, code="E0361"
+                        )
                 result = self._type_from_ast(declaration.return_type_node)
                 if self._contains_unknown(result):
-                    self._raise_error(f"Unknown type '{declaration.return_type_node.value}'", operation)
+                    self._raise_error(f"Unknown type '{declaration.return_type_node.value}'", operation, code="E0361")
                 operations[declaration.name] = (parameters, result)
 
     def _infer_blocking_effects(self) -> None:
@@ -326,25 +330,29 @@ class EffectsAnalyzerMixin:
 
     def _visit_EffectDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types or self.current_scope.enclosing_scope is not None:
-            self._raise_error("Effect declarations require module scope", node)
+            self._raise_error("Effect declarations require module scope", node, code="E0371")
         return None
 
     def _visit_PerformExpression(self, node: ASTNode) -> ASTNode:
         if self._in_finally:
-            self._raise_error("finally cannot suspend", node)
+            self._raise_error("finally cannot suspend", node, code="E0375")
         effect, operation = node.value
         effect = self._effect_name(effect)
         signature = self._effect_operations.get(effect, {}).get(operation)
         if signature is None:
-            self._raise_error(f"Unknown effect operation '{effect}.{operation}'", node)
+            self._raise_error(f"Unknown effect operation '{effect}.{operation}'", node, code="E0362")
         node.metadata["resolved_effect"] = effect
         parameters, result = signature
         if len(node.children) != len(parameters):
-            self._raise_error(f"Effect operation '{effect}.{operation}' expects {len(parameters)} arguments", node)
+            self._raise_error(
+                f"Effect operation '{effect}.{operation}' expects {len(parameters)} arguments", node, code="E0306"
+            )
         for argument, expected in zip(node.children, parameters, strict=True):
             self._visit_declared(argument, expected)
             if not self._is_assignable(expected, self._node_type(argument), argument):
-                self._raise_error(f"Effect operation '{effect}.{operation}' argument type mismatch", argument)
+                self._raise_error(
+                    f"Effect operation '{effect}.{operation}' argument type mismatch", argument, code="E0307"
+                )
             self._convert_storage(argument, expected)
         covered = any(operation in handler.get(effect, ()) for handler in self._effect_handlers)
         if (
@@ -354,7 +362,7 @@ class EffectsAnalyzerMixin:
         ):
             self._inferred_effects[-1].add(effect)
         elif not covered and effect not in self._current_effects:
-            self._raise_error(f"Unhandled effect '{effect}'", node)
+            self._raise_error(f"Unhandled effect '{effect}'", node, code="E0375")
         self._record_type(node, result)
         return node
 
@@ -366,12 +374,14 @@ class EffectsAnalyzerMixin:
             effect = self._effect_name(effect)
             signature = self._effect_operations.get(effect, {}).get(operation)
             if signature is None:
-                self._raise_error(f"Unknown effect operation '{effect}.{operation}'", clause)
+                self._raise_error(f"Unknown effect operation '{effect}.{operation}'", clause, code="E0362")
             clause.metadata["resolved_effect"] = effect
             if operation in covered.get(effect, set()):
-                self._raise_error(f"Duplicate handler for '{effect}.{operation}'", clause)
+                self._raise_error(f"Duplicate handler for '{effect}.{operation}'", clause, code="E0360")
             if len(bindings) != len(signature[0]):
-                self._raise_error(f"Handler for '{effect}.{operation}' has incorrect binding count", clause)
+                self._raise_error(
+                    f"Handler for '{effect}.{operation}' has incorrect binding count", clause, code="E0375"
+                )
             covered.setdefault(effect, set()).add(operation)
         self._effect_handlers.append(covered)
         try:
@@ -402,11 +412,11 @@ class EffectsAnalyzerMixin:
                 clause.children = self._hoist_resumed_patterns(clause.children)  # type: ignore[attr-defined]
                 for statement in clause.children:
                     if aborted:
-                        self._raise_error("abort is terminal within a handler clause", statement)
+                        self._raise_error("abort is terminal within a handler clause", statement, code="E0375")
                     self._safe_visit(statement)
                     aborted = statement.type == ASTType.ABORT_EXPRESSION
                 if not clause.metadata.get("short_form") and not self._block_guarantees_return(clause.children):
-                    self._raise_error("Handler clause must return a handle result or abort", clause)
+                    self._raise_error("Handler clause must return a handle result or abort", clause, code="E0375")
             finally:
                 self._function_return_types.pop()
                 self._current_function_name = previous_function
@@ -418,26 +428,26 @@ class EffectsAnalyzerMixin:
 
     def _visit_ResumeExpression(self, node: ASTNode) -> ASTNode:
         if self._in_finally:
-            self._raise_error("resume is not allowed inside finally", node)
+            self._raise_error("resume is not allowed inside finally", node, code="E0375")
         if not self._effect_clauses:
-            self._raise_error("resume requires a handler clause", node)
+            self._raise_error("resume requires a handler clause", node, code="E0375")
         parameter_type, result_type = self._effect_clauses[-1]
         self._visit_expecting(node.children[0], parameter_type)
         if not self._is_assignable(parameter_type, self._node_type(node.children[0]), node.children[0]):
-            self._raise_error("resume value does not match operation return type", node)
+            self._raise_error("resume value does not match operation return type", node, code="E0375")
         self._convert_storage(node.children[0], parameter_type)
         self._record_type(node, result_type)
         return node
 
     def _visit_AbortExpression(self, node: ASTNode) -> ASTNode:
         if self._in_finally:
-            self._raise_error("abort is not allowed inside finally", node)
+            self._raise_error("abort is not allowed inside finally", node, code="E0375")
         if not self._effect_clauses:
-            self._raise_error("abort requires a handler clause", node)
+            self._raise_error("abort requires a handler clause", node, code="E0375")
         result_type = self._effect_clauses[-1][1]
         self._safe_visit(node.children[0])
         if not self._is_assignable(result_type, self._node_type(node.children[0]), node.children[0]):
-            self._raise_error("abort value does not match handle result type", node)
+            self._raise_error("abort value does not match handle result type", node, code="E0375")
         self._convert_storage(node.children[0], result_type)
         self._record_type(node, result_type)
         return node

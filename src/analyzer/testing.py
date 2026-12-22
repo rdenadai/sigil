@@ -17,7 +17,7 @@ class TestingAnalyzerMixin:
         """Check a test body like `fn () -> None`, under a name no program can call."""
         tests = [item for item in self._ast.get("body", []) if item.type == ASTType.TEST_DECLARATION]
         if next(item for item in tests if item.value == node.value) is not node:
-            self._raise_error(f"Duplicate test name '{node.value}'", node)
+            self._raise_error(f"Duplicate test name '{node.value}'", node, code="E0360")
         function = node.children[0]
         name = function.value.name
         symbol = FunctionSymbol(name, FunctionType(name, (), NONE), declaration=function)
@@ -37,13 +37,13 @@ class TestingAnalyzerMixin:
         if len(node.children) != 2 or any(
             child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children
         ):
-            self._raise_error(f"{node.value} expects two positional arguments: actual and expected", node)
+            self._raise_error(f"{node.value} expects two positional arguments: actual and expected", node, code="E0306")
         # The operands follow the rules of `==`, literal adoption included.
         comparison = ASTNode(ASTType.LOGICAL_EXPRESSION, operator, node.children, node.token)
         self.visit(comparison)
         result = self._node_type(comparison)
         if result != BOOL and not isinstance(result, UnknownType):
-            self._raise_error(f"{node.value} requires operands that compare to bool, got {result}", node)
+            self._raise_error(f"{node.value} requires operands that compare to bool, got {result}", node, code="E0300")
         node.metadata["assert_comparison"] = comparison
         self._record_type(node, NONE)
         return node
@@ -52,7 +52,9 @@ class TestingAnalyzerMixin:
         """Check the value, then the pattern against its type; the pattern's bindings end with the call."""
         if self.current_scope.lookup("assert_matches") is not None:
             # The parser already read the second argument as a pattern, so the call cannot reach a program function.
-            self._raise_error("assert_matches is a builtin that takes a pattern; rename the program's function", node)
+            self._raise_error(
+                "assert_matches is a builtin that takes a pattern; rename the program's function", node, code="E0360"
+            )
         value = self._visit_expecting(node.children[0], None)
         previous_scope = self.current_scope
         self._enter_scope()
@@ -62,7 +64,9 @@ class TestingAnalyzerMixin:
             self._leave_scope(previous_scope)
         if self._pending_initializer_effects(node.metadata["assert_pattern"]):
             # Effect lowering only rewrites the value; a pattern is matched where it stands.
-            self._raise_error("An assert_matches pattern cannot perform an effect; bind the value with let first", node)
+            self._raise_error(
+                "An assert_matches pattern cannot perform an effect; bind the value with let first", node, code="E0375"
+            )
         self._record_type(node, NONE)
         return node
 

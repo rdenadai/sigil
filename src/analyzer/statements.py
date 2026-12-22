@@ -73,7 +73,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_LiteralDeclaration(self, node: ASTNode) -> None:
         if id(node) not in getattr(self, "_predeclared_numeric_literal_nodes", set()):
-            self._raise_error("Numeric literal declarations must be at module scope", node)
+            self._raise_error("Numeric literal declarations must be at module scope", node, code="E0371")
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
@@ -81,7 +81,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if self.current_scope.contains_local(name):
             existing = self.current_scope.lookup(name)
             if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
-                self._raise_error(f"Variable '{name}' already declared in this scope", node)
+                self._raise_error(f"Variable '{name}' already declared in this scope", node, code="E0360")
 
         value_node = node.children[0] if node.children else ASTNode(type=ASTType.NONE_LITERAL, token=node.token)
         previous_expected = self._expected_expression_type
@@ -124,10 +124,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._raise_error(
                 "Bare Callable is not supported for variable declarations; use Callable[...]",
                 node,
+                code="E0381",
             )
 
         if node.value.declared_type is not None and self._contains_unknown(declared):
-            self._raise_error(f"Unknown type in declaration '{name}'", node)
+            self._raise_error(f"Unknown type in declaration '{name}'", node, code="E0361")
         if (
             value.type in {ASTType.SET_LITERAL, ASTType.LIST_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
             and not value.children
@@ -158,10 +159,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and value.type != ASTType.NONE_LITERAL
             and id(value) not in self._error_nodes
         ):
-            self._raise_error("Inferred value has no concrete type (Unknown)", node)
+            self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if isinstance(declared, ArrayType) and value.type == ASTType.ARRAY_LITERAL:
             if len(value.children) != declared.length:
-                self._raise_error(f"Array literal has length {len(value.children)}, expected {declared.length}", node)
+                self._raise_error(
+                    f"Array literal has length {len(value.children)}, expected {declared.length}", node, code="E0380"
+                )
             for element in value.children:
                 element_type = self._node_type(element)
                 constant_narrowing = False
@@ -262,14 +265,18 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 return
             lower, upper = INTEGER_LIMITS[declared]
             if not lower <= number <= upper:
-                self._raise_error(f"Value {self._display_value(value, number)} out of range for {declared}", node)
+                self._raise_error(
+                    f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
+                )
         if declared in FLOAT_LIMITS and value_type in {INT8, INT32, INT64, FLOAT32, FLOAT64}:
             number = self._constant_float(value)
             if number is None:
                 return
             lower, upper = FLOAT_LIMITS[declared]
             if not lower <= number <= upper:
-                self._raise_error(f"Value {self._display_value(value, number)} out of range for {declared}", node)
+                self._raise_error(
+                    f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
+                )
 
     def _display_value(self, node: ASTNode, value: float) -> str:
         """Format a constant value for diagnostic output."""
@@ -303,7 +310,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             try:
                 return decode_integer_literal(str(node.value))
             except ValueError:
-                self._raise_error("Integer literal is out of range", node)
+                self._raise_error("Integer literal is out of range", node, code="E0380")
                 return None
         if node.type == ASTType.IDENTIFIER:
             if self._signature_constants is not None:
@@ -384,17 +391,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_MainDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types:
-            self._raise_error("Nested main declarations are not allowed", node)
+            self._raise_error("Nested main declarations are not allowed", node, code="E0371")
         self._validate_async_declaration(node.value, node)  # type: ignore[attr-defined]
         if self._canonical_effects(node.value.effects) - {"Blocking"}:
-            self._raise_error("User effects cannot escape the program entry point", node)
+            self._raise_error("User effects cannot escape the program entry point", node, code="E0375")
         self._visit_function_body(node)
 
     def _register_local_function(self, node: ASTNode) -> None:
         """Register a local function before analyzing its body for recursion."""
         name = node.value.name
         if self.current_scope.contains_local(name):
-            self._raise_error(f"Function '{name}' already declared", node)
+            self._raise_error(f"Function '{name}' already declared", node, code="E0360")
         type_parameters = self._type_parameter_names(node.value.type_parameters, node)
         self._push_type_parameters(type_parameters)
         try:
@@ -523,7 +530,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 and return_type.error.name == "PipelineError"
             ) or self._is_std_main_result(node, return_type)  # type: ignore[attr-defined]
             if not is_pipeline_result and return_type not in {NONE, INT32}:
-                self._raise_error(self._main_return_error(node), node)  # type: ignore[attr-defined]
+                self._raise_error(self._main_return_error(node), node, code="E0369")  # type: ignore[attr-defined]
             self._main_returns_status = return_type == INT32 or is_pipeline_result
             # Code generation runs the body of `async main` as a Task that returns this type.
             node.metadata["declared_return_type"] = return_type
@@ -546,7 +553,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ):
                 return_type = class_type
             elif return_type != class_type:
-                self._raise_error("Constructor 'new' must return its class type", node)
+                self._raise_error("Constructor 'new' must return its class type", node, code="E0378")
         if node.value.return_type_name and node.value.return_type_node is None:
             return_type = self._validate_named_type(node.value.return_type_name, node)
         return_type = self._enter_generator_body(node, return_type)  # type: ignore[attr-defined]
@@ -572,6 +579,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error(
                     "Bare Callable is not supported for parameters; use Callable[...]",
                     node,
+                    code="E0381",
                 )
             if param.type_name and param.declared_type is None:
                 parameter_type = self._validate_named_type(param.type_name, node)
@@ -585,7 +593,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         ),
                     )
             if self.current_scope.contains_local(param.name):
-                self._raise_error(f"Parameter '{param.name}' already declared", node)
+                self._raise_error(f"Parameter '{param.name}' already declared", node, code="E0360")
             if param.default is not None:
                 self._inferred_effects.append(set())
                 self._collecting_default_effects = True
@@ -623,9 +631,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             for child in effective:
                 collect_super_calls(child)
             if super_calls and effective[0] is not super_calls[0]:
-                self._raise_error("super(...) must be the first constructor statement", super_calls[0])
+                self._raise_error("super(...) must be the first constructor statement", super_calls[0], code="E0371")
             if len(super_calls) > 1:
-                self._raise_error("Constructor can call super(...) only once", super_calls[1])
+                self._raise_error("Constructor can call super(...) only once", super_calls[1], code="E0371")
             if not super_calls:
                 for ancestor_name in self._class_stack[-1].mro[1:]:
                     ancestor = self.current_scope.lookup(ancestor_name)
@@ -634,7 +642,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                     for field_name, field in ancestor.attributes.items():
                         if not field.is_initialized and not isinstance(field.type, OptionType):
                             self._raise_error(
-                                f"Constructor must call super(...) for required parent field '{field_name}'", node
+                                f"Constructor must call super(...) for required parent field '{field_name}'",
+                                node,
+                                code="E0378",
                             )
                     constructor = ancestor.methods.get("new")
                     if constructor is not None:
@@ -644,7 +654,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                             if parameter.default is None
                         }
                         if required_parameters - set(ancestor.attributes):
-                            self._raise_error("Constructor must call super(...) for parent constructor arguments", node)
+                            self._raise_error(
+                                "Constructor must call super(...) for parent constructor arguments", node, code="E0378"
+                            )
                         self._check_effects(
                             constructor.type.effects | frozenset().union(*constructor.type.default_effects), node
                         )
@@ -670,7 +682,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         implicit_return = node.type == ASTType.MAIN_DECLARATION or (self._class_stack and node.value.name == "new")
         implicit_return = implicit_return or "generator_element" in node.metadata
         if return_type != NONE and not implicit_return and not self._block_guarantees_return(node.children):
-            self._raise_error(f"Function '{node.value.name}' must return {return_type} on all paths", node)
+            self._raise_error(
+                f"Function '{node.value.name}' must return {return_type} on all paths", node, code="E0369"
+            )
         inferred = self._inferred_effects.pop()
         self._leave_generator_body(node, inferred)  # type: ignore[attr-defined]
         self._apply_inferred_effects(node, previous_scope, inferred, tuple(default_effects))
@@ -684,7 +698,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 and name not in (self._constructor_explicit_fields or set())
             }
             if missing:
-                self._raise_error(f"Constructor does not initialize field(s): {', '.join(sorted(missing))}", node)
+                self._raise_error(
+                    f"Constructor does not initialize field(s): {', '.join(sorted(missing))}", node, code="E0367"
+                )
         self._constructor_initialized_fields = previous_initialized
         self._constructor_assigned_fields = previous_assigned
         self._constructor_explicit_fields = previous_explicit
@@ -909,7 +925,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                             symbol = current.metadata.get("resolved_local_receiver")
                         if symbol is not None and symbol is maybe_uninitialized.get(current.value):
                             self._raise_error(
-                                f"'{current.value}' may be uninitialized in finally after an effect", current
+                                f"'{current.value}' may be uninitialized in finally after an effect",
+                                current,
+                                code="E0367",
                             )
                         pending.extend(child for child in current.children if isinstance(child, ASTNode))
                         if isinstance(current.value, ASTNode):
@@ -941,7 +959,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             alternatives = [self._analyze_catch_pattern(child, error_type) for child in pattern.children]
             first = alternatives[0]
             if any(candidate != first for candidate in alternatives[1:]):
-                self._raise_error("OR pattern alternatives must define the same bindings", pattern)
+                self._raise_error("OR pattern alternatives must define the same bindings", pattern, code="E0376")
             return first
         return self._analyze_pattern(pattern, error_type)
 
@@ -962,9 +980,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_ReturnStatement(self, node: ASTNode) -> None:
         """Validate a return statement against its enclosing function."""
         if self._in_finally:
-            self._raise_error("return is not allowed inside finally", node)
+            self._raise_error("return is not allowed inside finally", node, code="E0370")
         if not self._function_return_types:
-            self._raise_error("Return outside function", node)
+            self._raise_error("Return outside function", node, code="E0370")
         expected = self._function_return_types[-1]
         actual = NONE
         if self._class_stack and node.children == [] and expected == self._class_stack[-1].type:
@@ -1001,7 +1019,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 and name not in (self._constructor_explicit_fields or set())
             }
             if missing:
-                self._raise_error(f"Constructor does not initialize field(s): {', '.join(sorted(missing))}", node)
+                self._raise_error(
+                    f"Constructor does not initialize field(s): {', '.join(sorted(missing))}", node, code="E0367"
+                )
         self._record_type(node, actual)
 
     def _visit_ConditionalStatement(self, node: ASTNode) -> None:
@@ -1132,7 +1152,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         bindings: tuple[SemanticType, ...]
         if isinstance(iterable_type, IteratorType):
             if self._in_finally:
-                self._raise_error("Iterator loops are not allowed inside finally", node, TypeMismatchError)
+                self._raise_error(
+                    "Iterator loops are not allowed inside finally", node, TypeMismatchError, code="E0371"
+                )
             return_type = self._function_return_types[-1] if self._function_return_types else NONE
             if not (
                 isinstance(return_type, ResultType)
@@ -1140,7 +1162,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 and return_type.error.name == "PipelineError"
             ):
                 self._raise_error(
-                    "Iterator loops require a Result[..., PipelineError] return type", node, TypeMismatchError
+                    "Iterator loops require a Result[..., PipelineError] return type",
+                    node,
+                    TypeMismatchError,
+                    code="E0369",
                 )
         if isinstance(iterable_type, RangeType):
             bindings = (iterable_type.element,)
@@ -1148,10 +1173,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             bindings = (INT64, iterable_type.element) if len(iterators) == 2 else (iterable_type.element,)
         elif isinstance(iterable_type, JunctionType):
             if len(iterators) != 1:
-                self._raise_error("Junction iteration requires one binding", node, TypeMismatchError)
+                self._raise_error("Junction iteration requires one binding", node, TypeMismatchError, code="E0376")
             bindings = (JunctionType(iterable_type.mode, iterable_type.members),)
         elif isinstance(iterable_type, MapType):
-            self._raise_error("map iteration is not supported", iterable, TypeMismatchError)
+            self._raise_error("map iteration is not supported", iterable, TypeMismatchError, code="E0381")
         elif isinstance(iterable_type, TupleType):
             bindings = (iterable_type,)
         elif isinstance(iterable_type, (CollectionType, ArrayType)):
@@ -1167,9 +1192,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         else:
             self._raise_error("Value is not iterable", iterable, TypeMismatchError, code="E0300")
         if len(iterators) not in {1, 2}:
-            self._raise_error("for requires one or two bindings", node)
+            self._raise_error("for requires one or two bindings", node, code="E0376")
         if len(iterators) == 2 and len(bindings) != 2:
-            self._raise_error("Indexed for requires key and value bindings", node, TypeMismatchError)
+            self._raise_error("Indexed for requires key and value bindings", node, TypeMismatchError, code="E0376")
         symbols = self._written_constant_symbols(node.children[iterable_index + 1 :])  # type: ignore[attr-defined]
         for symbol in symbols:
             self._set_compile_time_integer(symbol, None)
@@ -1191,7 +1216,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_BreakStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:
-            self._raise_error("break outside loop", node)
+            self._raise_error("break outside loop", node, code="E0370")
 
     def _visit_AssertStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.children[0])
@@ -1203,7 +1228,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_ContinueStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:
-            self._raise_error("continue outside loop", node)
+            self._raise_error("continue outside loop", node, code="E0370")
 
     def _visit_ImportStatement(self, node: ASTNode) -> None:
         if id(node) in self._predeclared_imports:
@@ -1211,7 +1236,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         module_name = str(node.value)
         module = self.modules.get(module_name)
         if module is None:
-            self._raise_error(f"Unknown module '{module_name}'", node)
+            self._raise_error(f"Unknown module '{module_name}'", node, code="E0361")
         assert isinstance(module, ModuleSymbol)
         if node.children:
             for imported in node.children:
@@ -1219,29 +1244,33 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 symbol = module.members.get(name)
                 numeric_literal = module.numeric_literals.get(name)
                 if symbol is None and numeric_literal is None:
-                    self._raise_error(f"Unknown symbol '{name}' in module '{module_name}'", imported)
+                    self._raise_error(f"Unknown symbol '{name}' in module '{module_name}'", imported, code="E0362")
                 if symbol is not None:
                     assert isinstance(symbol, Symbol)
                     if self.current_scope.contains_local(alias):
-                        self._raise_error(f"Import '{alias}' conflicts with an existing name", imported)
+                        self._raise_error(f"Import '{alias}' conflicts with an existing name", imported, code="E0360")
                     self.current_scope.define(alias, symbol)
                     self._record_type(imported, symbol.type)
                 if numeric_literal is not None:
                     if alias == "i":
-                        self._raise_error("Numeric literal suffix 'i' is reserved for complex literals", imported)
+                        self._raise_error(
+                            "Numeric literal suffix 'i' is reserved for complex literals", imported, code="E0383"
+                        )
                     if not is_custom_numeric_suffix(alias):
-                        self._raise_error("Numeric literal suffix must use identifier characters", imported)
+                        self._raise_error(
+                            "Numeric literal suffix must use identifier characters", imported, code="E0383"
+                        )
                     numeric_literals: dict[str, NumericLiteralSymbol] = getattr(self, "numeric_literals", {})
                     existing_literal = numeric_literals.get(alias)
                     if existing_literal is not None and existing_literal is not numeric_literal:
-                        self._raise_error(f"Numeric literal suffix '{alias}' already imported", imported)
+                        self._raise_error(f"Numeric literal suffix '{alias}' already imported", imported, code="E0360")
                     numeric_literals[alias] = numeric_literal
                     self._record_type(imported, numeric_literal.type)
         else:
             alias = node.metadata.get("alias")
             if alias is not None:
                 if self.current_scope.contains_local(alias):
-                    self._raise_error(f"Import '{alias}' conflicts with an existing name", node)
+                    self._raise_error(f"Import '{alias}' conflicts with an existing name", node, code="E0360")
                 self.current_scope.define(alias, module)
                 return
             parts = module_name.split(".")
@@ -1249,7 +1278,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             existing_root = self.current_scope.lookup(root_name)
             if len(parts) == 1:
                 if existing_root is not None and existing_root is not module:
-                    self._raise_error(f"Import '{root_name}' conflicts with an existing name", node)
+                    self._raise_error(f"Import '{root_name}' conflicts with an existing name", node, code="E0360")
                 root_module = module
             else:
                 root_module = self._copy_import_namespace(root_name, existing_root, node)
@@ -1264,14 +1293,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if existing_module is None:
                     parent.members[parts[-1]] = module
                 elif not isinstance(existing_module, ModuleSymbol) or existing_module.name != module_name:
-                    self._raise_error(f"Import '{module_name}' conflicts with an existing name", node)
+                    self._raise_error(f"Import '{module_name}' conflicts with an existing name", node, code="E0360")
             self.current_scope.define(root_name, root_module)
 
     def _copy_import_namespace(self, path: str, existing: Symbol | None, node: ASTNode) -> ModuleSymbol:
         if existing is None:
             return ModuleSymbol(path, ClassType(f"module.{path}"))
         if not isinstance(existing, ModuleSymbol) or existing.name != path:
-            self._raise_error(f"Import '{path}' conflicts with an existing name", node)
+            self._raise_error(f"Import '{path}' conflicts with an existing name", node, code="E0360")
         return replace(existing, members=existing.members.copy())
 
     def _visit_ModuleDeclaration(self, node: ASTNode) -> None:
@@ -1282,7 +1311,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             name = str(name_node.value)
             symbol = self.current_scope.lookup(name)
             if symbol is None or isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
-                self._raise_error(f"Cannot export unknown name '{name}'", name_node)
+                self._raise_error(f"Cannot export unknown name '{name}'", name_node, code="E0361")
             assert isinstance(symbol, Symbol)
             self._ast.setdefault("module_exports", {})[name] = symbol
             self._record_type(name_node, symbol.type)

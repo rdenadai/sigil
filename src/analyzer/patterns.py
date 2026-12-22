@@ -52,7 +52,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             self._enter_scope()
             pattern = arm.children[0]
             if previous_irrefutable and coverage is None:
-                self._raise_error("Match arm is unreachable after an irrefutable pattern", pattern)
+                self._raise_error("Match arm is unreachable after an irrefutable pattern", pattern, code="E0321")
             bindings = self._analyze_pattern(pattern, subject_type)
             if coverage is not None:
                 self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
@@ -128,11 +128,11 @@ class PatternAnalyzerMixin(AnalyzerBase):
             and final.type != ASTType.TUPLE_PATTERN
             and not list_rest
         ):
-            self._raise_error("Match block must end with a bare '_' wildcard arm", node)
+            self._raise_error("Match block must end with a bare '_' wildcard arm", node, code="E0376")
         elif len(final_arm.children) == 3:
-            self._raise_error("Match wildcard '_' must be unguarded to act as the catch-all arm", node)
+            self._raise_error("Match wildcard '_' must be unguarded to act as the catch-all arm", node, code="E0376")
         elif final_arm.children[0].type != ASTType.WILDCARD_PATTERN and not previous_irrefutable:
-            self._raise_error("Final tuple pattern must be irrefutable", final_arm.children[0])
+            self._raise_error("Final tuple pattern must be irrefutable", final_arm.children[0], code="E0376")
 
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
         if pattern.type == ASTType.RESULT_PATTERN:
@@ -158,7 +158,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 alternatives.append(self._analyze_pattern(alternative, subject_type))
             first = alternatives[0]
             if any(candidate != first for candidate in alternatives[1:]):
-                self._raise_error("OR pattern alternatives must define the same bindings", pattern)
+                self._raise_error("OR pattern alternatives must define the same bindings", pattern, code="E0376")
             return first
         if pattern.type == ASTType.LIST_PATTERN:
             if not isinstance(subject_type, CollectionType) or not subject_type.name.startswith("list["):
@@ -185,7 +185,9 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 return {} if whole.value == "_" else {str(whole.value): subject_type}
             if isinstance(subject_type, TupleType) and subject_type.variadic:
                 if not rest or prefix != 1:
-                    self._raise_error("Variadic tuple match requires one head and a rest", pattern, TypeMismatchError)
+                    self._raise_error(
+                        "Variadic tuple match requires one head and a rest", pattern, TypeMismatchError, code="E0376"
+                    )
                     return {}
                 bindings = self._analyze_pattern(pattern.children[0], subject_type.elements[0])
                 tail = pattern.children[-1]
@@ -227,10 +229,12 @@ class PatternAnalyzerMixin(AnalyzerBase):
             left_value = signed_integer_literal(left)
             right_value = signed_integer_literal(right)
             if left_value is None or right_value is None:
-                self._raise_error("Match range endpoints must be integer constants", pattern, TypeMismatchError)
+                self._raise_error(
+                    "Match range endpoints must be integer constants", pattern, TypeMismatchError, code="E0376"
+                )
                 return {}
             if left_value > right_value:
-                self._raise_error("Match range start must not exceed its end", pattern, TypeMismatchError)
+                self._raise_error("Match range start must not exceed its end", pattern, TypeMismatchError, code="E0376")
             return {}
         if pattern.type == ASTType.STRUCT_PATTERN:
             base = subject_type.base if isinstance(subject_type, GenericType) else subject_type
@@ -250,7 +254,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                         continue
                     name = str(field.value)
                     if name in seen:
-                        self._raise_error(f"Record field '{name}' appears more than once", field)
+                        self._raise_error(f"Record field '{name}' appears more than once", field, code="E0360")
                     seen.add(name)
                     attribute = record.fields.get(name)
                     if attribute is None:
@@ -276,7 +280,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 subject_type.name
             )
             if not isinstance(class_symbol, ClassSymbol):
-                self._raise_error(f"Unknown class '{subject_type.name}'", pattern)
+                self._raise_error(f"Unknown class '{subject_type.name}'", pattern, code="E0361")
                 return {}
             if self.current_scope.lookup(str(pattern.value)) is not class_symbol:
                 self._raise_error(
@@ -287,14 +291,14 @@ class PatternAnalyzerMixin(AnalyzerBase):
             fields: set[str] = set()
             for field in pattern.children:
                 if field.type == ASTType.REST_PATTERN:
-                    self._raise_error("Record rest requires a record subject", field)
+                    self._raise_error("Record rest requires a record subject", field, code="E0376")
                 field_name = str(field.value)
                 if field_name in fields:
-                    self._raise_error(f"Struct field '{field_name}' appears more than once", field)
+                    self._raise_error(f"Struct field '{field_name}' appears more than once", field, code="E0360")
                 fields.add(field_name)
                 attribute = self._find_attribute(class_symbol, field_name)
                 if attribute is None:
-                    self._raise_error(f"Unknown member '{field.value}' on '{class_symbol.name}'", field)
+                    self._raise_error(f"Unknown member '{field.value}' on '{class_symbol.name}'", field, code="E0362")
                     return {}
                 self._validate_class_member_visibility(class_symbol, field_name, attribute, field, "attribute")  # type: ignore[attr-defined]
                 self._merge_pattern_bindings(
@@ -322,7 +326,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         node: ASTNode,
     ) -> None:
         if name in bindings:
-            self._raise_error(f"Pattern name '{name}' is bound more than once", node)
+            self._raise_error(f"Pattern name '{name}' is bound more than once", node, code="E0360")
         bindings[name] = binding_type
 
     def _merge_pattern_bindings(

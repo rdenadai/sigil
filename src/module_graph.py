@@ -64,7 +64,7 @@ class ModuleGraphError(SemanticError):
         node: ASTNode | None = None,
         *,
         line: int | None = None,
-        code: str | None = None,
+        code: str | None = "E0387",
         help: str | None = None,
     ) -> None:
         token = node.token if node is not None else None

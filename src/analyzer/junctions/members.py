@@ -140,14 +140,17 @@ class JunctionMemberAnalyzerMixin:
             for index, is_default in enumerate(defaults)
         ):
             self._raise_error(
-                "Distributed method calls cannot use parameter-dependent defaults", node, TypeMismatchError
+                "Distributed method calls cannot use parameter-dependent defaults",
+                node,
+                TypeMismatchError,
+                code="E0382",
             )
         if any(
             is_default and self._junction_default_references(bound_arguments[index], names, include_receiver=True)
             for index, is_default in enumerate(defaults)
         ):
             self._raise_error(
-                "Distributed method calls cannot use receiver-dependent defaults", node, TypeMismatchError
+                "Distributed method calls cannot use receiver-dependent defaults", node, TypeMismatchError, code="E0382"
             )
         combinations = [()]
         for _, junction_type in distributed:
@@ -236,7 +239,7 @@ class JunctionMemberAnalyzerMixin:
         """Check that nested junction methods agree and order each call's arguments; return omitted indices."""
         signatures = [tuple(call.metadata.get("bound_argument_types", ())) for call in calls]
         if any(signature != signatures[0] for signature in signatures[1:]):
-            self._raise_error("Junction methods require compatible signatures", node, TypeMismatchError)
+            self._raise_error("Junction methods require compatible signatures", node, TypeMismatchError, code="E0382")
         first_call = calls[0]
         first_names = first_call.metadata.get("bound_argument_names", ())
         first_indices = first_call.metadata.get("bound_argument_source_indices", ())
@@ -261,11 +264,15 @@ class JunctionMemberAnalyzerMixin:
                     arguments, call.metadata.get("bound_argument_defaults", ()), strict=True
                 )
             ):
-                self._raise_error("Nested junction methods cannot use dependent defaults", node, TypeMismatchError)
+                self._raise_error(
+                    "Nested junction methods cannot use dependent defaults", node, TypeMismatchError, code="E0382"
+                )
             if (first_omitted or any(arg.type == ASTType.NAMED_ARGUMENT for arg in node.children[0].children)) and any(
                 name not in names for name in first_names
             ):
-                self._raise_error("Junction methods require compatible parameter names", node, TypeMismatchError)
+                self._raise_error(
+                    "Junction methods require compatible parameter names", node, TypeMismatchError, code="E0382"
+                )
             member_indices = call.metadata.get("bound_argument_source_indices", ())
             argument_order = [0, *(index + 1 for index in member_indices)]
             argument_order.extend(names.index(first_names[index]) + 1 for index in first_omitted)
@@ -273,7 +280,10 @@ class JunctionMemberAnalyzerMixin:
             nested_defaults.append(omitted_defaults)
         if any(default != nested_defaults[0] for default in nested_defaults[1:]):
             self._raise_error(
-                "Junction methods require identical defaults for omitted arguments", node, TypeMismatchError
+                "Junction methods require identical defaults for omitted arguments",
+                node,
+                TypeMismatchError,
+                code="E0382",
             )
         return first_omitted
 
@@ -307,6 +317,7 @@ class JunctionMemberAnalyzerMixin:
                     f"Junction member access is not supported for '{member_type}'",
                     node,
                     TypeMismatchError,
+                    code="E0382",
                 )
 
     def _check_junction_method_calls(self: Any, node: ASTNode, plan: tuple) -> None:
@@ -315,7 +326,7 @@ class JunctionMemberAnalyzerMixin:
             tuple(member_plan[2].children[0].metadata.get("bound_argument_types", ())) for member_plan in plan[2]
         ]
         if signatures and any(signature != signatures[0] for signature in signatures[1:]):
-            self._raise_error("Junction methods require compatible signatures", node, TypeMismatchError)
+            self._raise_error("Junction methods require compatible signatures", node, TypeMismatchError, code="E0382")
         defaults = []
         first_call = plan[2][0][2].children[0]
         source_indices = first_call.metadata.get("bound_argument_source_indices", ())
@@ -329,9 +340,13 @@ class JunctionMemberAnalyzerMixin:
             names = analyzed_call.metadata.get("bound_argument_names", ())
             omitted = [argument for index, argument in enumerate(bound_arguments) if index not in supplied]
             if any(self._uses_receiver(argument) for argument in omitted):
-                self._raise_error("Junction methods cannot use receiver-dependent defaults", node, TypeMismatchError)
+                self._raise_error(
+                    "Junction methods cannot use receiver-dependent defaults", node, TypeMismatchError, code="E0382"
+                )
             if any(self._junction_default_references(argument, names) for argument in omitted):
-                self._raise_error("Junction methods cannot use parameter-dependent defaults", node, TypeMismatchError)
+                self._raise_error(
+                    "Junction methods cannot use parameter-dependent defaults", node, TypeMismatchError, code="E0382"
+                )
             defaults.append(
                 tuple(
                     sorted(
@@ -342,13 +357,18 @@ class JunctionMemberAnalyzerMixin:
                 )
             )
             if any(first_names[index] not in names for index in first_omitted):
-                self._raise_error("Junction methods require compatible parameter names", node, TypeMismatchError)
+                self._raise_error(
+                    "Junction methods require compatible parameter names", node, TypeMismatchError, code="E0382"
+                )
             argument_order = [0, *(index + 1 for index in member_indices)]
             argument_order.extend(names.index(first_names[index]) + 1 for index in first_omitted)
             analyzed_call.metadata["junction_method_argument_order"] = tuple(argument_order)
         if defaults and any(default != defaults[0] for default in defaults[1:]):
             self._raise_error(
-                "Junction methods require identical defaults for omitted arguments", node, TypeMismatchError
+                "Junction methods require identical defaults for omitted arguments",
+                node,
+                TypeMismatchError,
+                code="E0382",
             )
 
     @classmethod
@@ -422,7 +442,9 @@ class JunctionMemberAnalyzerMixin:
         if node.children and node.children[0].type == ASTType.CALL_EXPRESSION:
             method = str(node.children[0].value)
             if has_builtin_methods(receiver_type) and method in MUTATING_METHODS:
-                self._raise_error("Cannot mutate frozen collection members of a junction", node, TypeMismatchError)
+                self._raise_error(
+                    "Cannot mutate frozen collection members of a junction", node, TypeMismatchError, code="E0366"
+                )
         member_node = deepcopy(node)
         member_node.metadata["receiver_type"] = receiver_type
         previous_binding = getattr(self, "_junction_call_binding", False)

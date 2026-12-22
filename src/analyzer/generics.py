@@ -76,14 +76,15 @@ class GenericAnalyzerMixin:
             protocol = self._bound_protocol_symbol(str(bound), owner) if bound else None
             arguments = ()
         if protocol is None:
-            self._raise_error(f"Unknown protocol bound '{bound}'", node)
+            self._raise_error(f"Unknown protocol bound '{bound}'", node, code="E0361")
         if not isinstance(protocol.type, ProtocolType):
             name = bound.value if isinstance(bound, ASTNode) else bound
-            self._raise_error(f"Type bound '{name}' is not a protocol", node)
+            self._raise_error(f"Type bound '{name}' is not a protocol", node, code="E0372")
         if protocol.type.type_parameters and not arguments:
             self._raise_error(
                 f"Generic protocol bound '{protocol.name}' expects {len(protocol.type_parameters)} argument(s), got 0",
                 node,
+                code="E0372",
             )
         return protocol, arguments
 
@@ -98,7 +99,7 @@ class GenericAnalyzerMixin:
             if not isinstance(bound, ASTNode):
                 protocol = self._bound_protocol_symbol(str(bound), symbol)
                 if protocol is None or not isinstance(protocol.type, ProtocolType):
-                    self._raise_error(f"Unknown protocol bound '{bound}'", node)
+                    self._raise_error(f"Unknown protocol bound '{bound}'", node, code="E0361")
             else:
                 self._bound_protocol(bound, node, symbol)
 
@@ -214,9 +215,10 @@ class GenericAnalyzerMixin:
             self._raise_error(
                 f"Function '{node.value}' expects {len(type_parameters)} type argument(s), got {len(explicit_nodes)}",
                 node,
+                code="E0372",
             )
         if explicit_nodes and not type_parameters:
-            self._raise_error(f"Function '{node.value}' is not generic", node)
+            self._raise_error(f"Function '{node.value}' is not generic", node, code="E0372")
         bindings = (
             {
                 name: self._type_from_ast(type_node)
@@ -249,7 +251,7 @@ class GenericAnalyzerMixin:
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
-                self._raise_error(f"Could not infer type parameter '{name}'", node)
+                self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
         specialized = self._substitute_type(signature, bindings)
         for parameter in specialized.parameters:
@@ -269,10 +271,12 @@ class GenericAnalyzerMixin:
         type_parameters = symbol.type_parameters
         explicit_nodes = node.metadata.get("type_arguments", ())
         if explicit_nodes and not type_parameters:
-            self._raise_error(f"Class '{node.value}' is not generic", node)
+            self._raise_error(f"Class '{node.value}' is not generic", node, code="E0372")
         if explicit_nodes and len(explicit_nodes) != len(type_parameters):
             self._raise_error(
-                f"Class '{node.value}' expects {len(type_parameters)} type argument(s), got {len(explicit_nodes)}", node
+                f"Class '{node.value}' expects {len(type_parameters)} type argument(s), got {len(explicit_nodes)}",
+                node,
+                code="E0372",
             )
         bindings = (
             {
@@ -324,7 +328,7 @@ class GenericAnalyzerMixin:
                 or isinstance(bound, UnknownType)
                 or (not generic_body and self._contains_type_parameter(bound))  # type: ignore[attr-defined]
             ):
-                self._raise_error(f"Could not infer type parameter '{name}'", node)
+                self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
         resolved = tuple(bindings[name] for name in type_parameters)
         class_bindings = dict(zip(type_parameters, resolved, strict=True))
@@ -598,7 +602,7 @@ class GenericAnalyzerMixin:
         bindings: dict[str, SemanticType],
         node: ASTNode,
         *,
-        error_code: str | None = None,
+        error_code: str = "E0373",
     ) -> None:
         if isinstance(expected, TypeParameterType) and isinstance(actual, JunctionType):
             if not actual.members or any(member != actual.members[0] for member in actual.members[1:]):

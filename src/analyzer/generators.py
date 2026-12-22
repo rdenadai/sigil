@@ -154,7 +154,7 @@ class GeneratorAnalyzerMixin:
         if self._active_generator_element() is None or self._current_function_name == "<handler>":
             return super()._visit_ReturnStatement(node)  # type: ignore[misc]
         if self._in_finally:
-            self._raise_error("return is not allowed inside finally", node)
+            self._raise_error("return is not allowed inside finally", node, code="E0370")
         if node.children:
             self._raise_error(
                 "A generator cannot return a value",

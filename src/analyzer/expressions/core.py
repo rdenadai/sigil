@@ -124,14 +124,14 @@ class ExpressionAnalyzerMixin(
             except (SyntaxError, ValueError):
                 decoded = None
             if not isinstance(decoded, bytes) or len(decoded) != 1:
-                self._raise_error("byte literal must decode to exactly one byte", node)
+                self._raise_error("byte literal must decode to exactly one byte", node, code="E0380")
         elif node.type == ASTType.CHAR_LITERAL:
             try:
                 decoded = decode_char_literal(str(node.value))
             except ValueError as error:
-                self._raise_error(str(error), node)
+                self._raise_error(str(error), node, code="E0380")
             if not _is_unicode_scalar(ord(decoded)):
-                self._raise_error("char literal must decode to exactly one Unicode scalar", node)
+                self._raise_error("char literal must decode to exactly one Unicode scalar", node, code="E0380")
         elif node.type == ASTType.COMPLEX_LITERAL:
             component = str(node.value)[:-1].replace("_", "")
             if component.lower().startswith(("0x", "0o", "0b")):
@@ -149,10 +149,10 @@ class ExpressionAnalyzerMixin(
                 decoded = decode_string_value(str(node.value))
                 decoded.encode("utf-8")
             except (SyntaxError, UnicodeError, ValueError):
-                self._raise_error("string literal must contain valid UTF-8 text", node)
+                self._raise_error("string literal must contain valid UTF-8 text", node, code="E0380")
             else:
                 if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded):
-                    self._raise_error("string literal cannot contain Unicode surrogates", node)
+                    self._raise_error("string literal cannot contain Unicode surrogates", node, code="E0380")
         elif node.type == ASTType.INTEGER_LITERAL:
             return self._record_integer_constant(node)
         elif node.type == ASTType.FLOAT_LITERAL and node.metadata.get("declared_literal_type") == FLOAT64:
@@ -173,7 +173,7 @@ class ExpressionAnalyzerMixin(
                 description = f"Value {number}"
             except ValueError:
                 description = "Integer literal"
-            self._raise_error(f"{description} out of range for {INT64}", node)
+            self._raise_error(f"{description} out of range for {INT64}", node, code="E0380")
         return self._record_type(node, INT64) and node
 
     _visit_BooleanLiteral = _visit_literal
@@ -191,7 +191,7 @@ class ExpressionAnalyzerMixin(
     def _visit_Identifier(self, node: ASTNode) -> ASTNode:
         symbol = self.current_scope.lookup(node.value)
         if symbol is None:
-            self._raise_error(f"Undefined variable '{node.value}'", node)
+            self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
         node.metadata["resolved_symbol"] = symbol
         if isinstance(symbol, FunctionSymbol):
             self._reject_variadic_c_value(symbol, node)  # type: ignore[attr-defined]
@@ -210,12 +210,15 @@ class ExpressionAnalyzerMixin(
             if symbol.type_parameters:
                 type_arguments = node.metadata.get("type_arguments", ())
                 if not type_arguments:
-                    self._raise_error(f"Generic function '{node.value}' requires explicit specialization", node)
+                    self._raise_error(
+                        f"Generic function '{node.value}' requires explicit specialization", node, code="E0372"
+                    )
                 if len(type_arguments) != len(symbol.type_parameters):
                     self._raise_error(
                         f"Function '{node.value}' expects {len(symbol.type_parameters)} type argument(s), "
                         f"got {len(type_arguments)}",
                         node,
+                        code="E0372",
                     )
                 self._push_type_parameters(symbol.type_parameters)
                 try:
@@ -234,11 +237,11 @@ class ExpressionAnalyzerMixin(
                 self._record_type(node, signature)
                 return node
             if node.metadata.get("type_arguments"):
-                self._raise_error(f"Function '{node.value}' is not generic", node)
+                self._raise_error(f"Function '{node.value}' is not generic", node, code="E0372")
             self._record_type(node, symbol.type)
             return node
         if node.metadata.get("type_arguments"):
-            self._raise_error("Type arguments require a function", node)
+            self._raise_error("Type arguments require a function", node, code="E0372")
         if not isinstance(symbol, VariableSymbol):
             self._reject_handle_type_value(symbol, node)  # type: ignore[attr-defined]
             construction = {ClassSymbol: "(...)", RecordSymbol: " { ... }"}.get(type(symbol))
@@ -299,7 +302,7 @@ class ExpressionAnalyzerMixin(
             else signed_integer_literal(divisor)
         )
         if value == 0:
-            self._raise_error("Division by zero", node, TypeMismatchError)
+            self._raise_error("Division by zero", node, TypeMismatchError, code="E0380")
 
     def _visit_ChainedComparisonExpression(self, node: ASTNode) -> ASTNode:
         previous_expected = self._expected_expression_type
@@ -464,7 +467,7 @@ class ExpressionAnalyzerMixin(
         if isinstance(right_type, UnknownType):
             return self._record_type(node, right_type) and node
         if left.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._raise_error("Invalid assignment target", left)
+            self._raise_error("Invalid assignment target", left, code="E0365")
         if left.type == ASTType.CLASS_MEMBER_ACCESS:
             assignment_operator = node.token.value if node.token is not None else "="
             previous_target = self._checking_assignment_target
@@ -479,14 +482,16 @@ class ExpressionAnalyzerMixin(
                 symbol = left.metadata.get("resolved_symbol")
                 member_name = str(left.children[0].value)
                 if not isinstance(symbol, VariableSymbol):
-                    self._raise_error(f"Cannot assign to non-variable module member '{member_name}'", left)
+                    self._raise_error(
+                        f"Cannot assign to non-variable module member '{member_name}'", left, code="E0365"
+                    )
                 if not symbol.is_mutable:
-                    self._raise_error(f"Cannot assign to constant module member '{member_name}'", left)
+                    self._raise_error(f"Cannot assign to constant module member '{member_name}'", left, code="E0366")
                 symbol.reassigned = True
                 if assignment_operator == "=" and symbol.is_initialized:
-                    self._raise_error("Cannot initialize an initialized variable with '='", node)
+                    self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")
                 if assignment_operator == ":=" and not symbol.is_initialized:
-                    self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
+                    self._raise_error("Cannot reassign an uninitialized variable with ':='", node, code="E0367")
                 assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
                 if not self._is_assignable(symbol.type, assigned_type, node):
                     self._raise_error(
@@ -517,7 +522,7 @@ class ExpressionAnalyzerMixin(
                             note=f"Record '{record.name}' does not declare a field named '{field_name}'",
                             help="Use one of the record's declared fields",
                         )
-                    self._raise_error(f"Cannot assign to immutable record field '{field_name}'", left)
+                    self._raise_error(f"Cannot assign to immutable record field '{field_name}'", left, code="E0366")
             if isinstance(receiver_type, TypeParameterType):
                 receiver_type = self._type_parameter_bound_type(receiver_type.name) or receiver_type
             if (
@@ -530,7 +535,7 @@ class ExpressionAnalyzerMixin(
                 and left.children
             ):
                 if isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
-                    self._raise_error(f"Cannot assign through constant variable '{left.value}'", left)
+                    self._raise_error(f"Cannot assign through constant variable '{left.value}'", left, code="E0366")
                 protocol_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
                 protocol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
                     protocol_type.name
@@ -541,10 +546,10 @@ class ExpressionAnalyzerMixin(
                     else None
                 )
                 if attribute is None:
-                    self._raise_error(f"Unknown protocol field '{left.children[0].value}'", left)
+                    self._raise_error(f"Unknown protocol field '{left.children[0].value}'", left, code="E0362")
                 if not attribute.is_mutable:
                     owner = "read-only row" if is_row_type(protocol_type) else "constant protocol"
-                    self._raise_error(f"Cannot assign to {owner} field '{left.children[0].value}'", left)
+                    self._raise_error(f"Cannot assign to {owner} field '{left.children[0].value}'", left, code="E0366")
                 bindings = (
                     dict(zip(protocol.type_parameters, receiver_type.arguments, strict=True))
                     if isinstance(receiver_type, GenericType)
@@ -580,21 +585,25 @@ class ExpressionAnalyzerMixin(
                     field_name = str(left.children[0].value)
                     assigned_fields = self._constructor_assigned_fields
                     if not attribute.is_mutable:
-                        self._raise_error(f"Cannot assign to constant member '{left.children[0].value}'", left)
+                        self._raise_error(
+                            f"Cannot assign to constant member '{left.children[0].value}'", left, code="E0366"
+                        )
                     if assignment_operator == "=" and (assigned_fields is None or field_name in assigned_fields):
-                        self._raise_error("Cannot initialize an initialized member with '='", node)
+                        self._raise_error("Cannot initialize an initialized member with '='", node, code="E0367")
                     if (
                         assignment_operator == ":="
                         and assigned_fields is not None
                         and field_name not in assigned_fields
                     ):
-                        self._raise_error("Cannot reassign an uninitialized member with ':='", node)
+                        self._raise_error("Cannot reassign an uninitialized member with ':='", node, code="E0367")
                     if (
                         assignment_operator not in {"=", ":="}
                         and assigned_fields is not None
                         and field_name not in assigned_fields
                     ):
-                        self._raise_error(f"Cannot apply '{assignment_operator}' to an uninitialized member", node)
+                        self._raise_error(
+                            f"Cannot apply '{assignment_operator}' to an uninitialized member", node, code="E0367"
+                        )
                     right_type = self._contextualized_assignment(assignment_operator, right, attribute_type)
                     assigned_type = self._compound_assignment_type(
                         assignment_operator, attribute_type, right_type, node
@@ -617,21 +626,21 @@ class ExpressionAnalyzerMixin(
             return node
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
-            self._raise_error(f"Undefined variable '{left.value}'", left)
+            self._raise_error(f"Undefined variable '{left.value}'", left, code="E0361")
         if not isinstance(symbol, VariableSymbol):
-            self._raise_error(f"Cannot assign to non-variable '{left.value}'", left)
+            self._raise_error(f"Cannot assign to non-variable '{left.value}'", left, code="E0365")
         left.metadata["resolved_symbol"] = symbol
         if not symbol.is_mutable:
-            self._raise_error(f"Cannot assign to constant variable '{left.value}'", left)
+            self._raise_error(f"Cannot assign to constant variable '{left.value}'", left, code="E0366")
         symbol.reassigned = True
         self._reject_captured_assignment(str(left.value), left)
         if getattr(symbol, "codegen_name", None) is not None:
             left.metadata["codegen_name"] = symbol.codegen_name
         assignment_operator = node.token.value if node.token is not None else "="
         if assignment_operator == "=" and symbol.is_initialized:
-            self._raise_error("Cannot initialize an initialized variable with '='", node)
+            self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")
         if assignment_operator == ":=" and not symbol.is_initialized:
-            self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
+            self._raise_error("Cannot reassign an uninitialized variable with ':='", node, code="E0367")
         self._track_receiver_aliases([(symbol, right)])
         if isinstance(symbol.type, OptionType) and isinstance(symbol.type.inner, UnknownType):
             original_type = symbol.type
@@ -744,7 +753,7 @@ class ExpressionAnalyzerMixin(
                 continue
             if isinstance(value_type, ClassType):
                 if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                    self._raise_error("string interpolation requires a class identifier", child)
+                    self._raise_error("string interpolation requires a class identifier", child, code="E0300")
                 symbol = self.current_scope.lookup(value_type.name)
                 method = self._find_method(symbol, "to_string") if isinstance(symbol, ClassSymbol) else None
                 signature = _stringable_signature(method)
@@ -757,7 +766,7 @@ class ExpressionAnalyzerMixin(
                     )
                 self._check_effects(signature.effects, child)
                 continue
-            self._raise_error(f"string interpolation does not support value type {value_type}", child)
+            self._raise_error(f"string interpolation does not support value type {value_type}", child, code="E0300")
         self._record_type(node, STRING)
         return node
 
@@ -773,7 +782,9 @@ class ExpressionAnalyzerMixin(
             for child in descendants
             if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
         ):
-            self._raise_error("Lambdas cannot capture self because this creates an uncollectable cycle", node)
+            self._raise_error(
+                "Lambdas cannot capture self because this creates an uncollectable cycle", node, code="E0381"
+            )
         expected = self._expected_expression_type
         expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
         parameters = tuple(
@@ -899,7 +910,10 @@ class ExpressionAnalyzerMixin(
             if self._junction_printable(argument_type):  # type: ignore[attr-defined]
                 return False
             self._raise_error(
-                f"print does not support junction member type in '{argument_type}'", node, TypeMismatchError
+                f"print does not support junction member type in '{argument_type}'",
+                node,
+                TypeMismatchError,
+                code="E0382",
             )
         self._raise_error(
             f"print does not support argument type '{argument_type}'", node, TypeMismatchError, code="E0307"
@@ -931,9 +945,11 @@ class ExpressionAnalyzerMixin(
             and self.current_scope.lookup("assert_matches") is None
         ):
             # Its second argument is a pattern, which a pipe cannot supply.
-            self._raise_error("assert_matches cannot be a pipe stage", rhs)
+            self._raise_error("assert_matches cannot be a pipe stage", rhs, code="E0385")
         if isinstance(left_type, CollectionType) and rhs.type == ASTType.IDENTIFIER and rhs.value == "collect":
-            self._raise_error("collection pipes must use to_list() instead of collect", rhs, TypeMismatchError)
+            self._raise_error(
+                "collection pipes must use to_list() instead of collect", rhs, TypeMismatchError, code="E0385"
+            )
         if isinstance(left_type, CollectionType) and rhs.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
             function = self.current_scope.lookup(str(rhs.value))
             if (
@@ -942,7 +958,10 @@ class ExpressionAnalyzerMixin(
                 and isinstance(function.type, FunctionType)
             ):
                 self._raise_error(
-                    "collection pipes must use transform(callback) instead of a bare function", rhs, TypeMismatchError
+                    "collection pipes must use transform(callback) instead of a bare function",
+                    rhs,
+                    TypeMismatchError,
+                    code="E0385",
                 )
         if rhs.type == ASTType.IDENTIFIER:
             lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value=rhs.value, children=[left], token=node.token)
@@ -1124,15 +1143,15 @@ class ExpressionAnalyzerMixin(
                 name = str(argument.value)
                 index = parameter_indices.get(name)
                 if index is None:
-                    self._raise_error(f"Unknown argument '{name}'", argument)
+                    self._raise_error(f"Unknown argument '{name}'", argument, code="E0363")
                 if bound_arguments[index] is not None:
-                    self._raise_error(f"Argument '{name}' was provided more than once", argument)
+                    self._raise_error(f"Argument '{name}' was provided more than once", argument, code="E0363")
                 bound_arguments[index] = argument.children[0]
                 supplied[index] = True
                 source_indices.append(index)
             else:
                 if named_seen:
-                    self._raise_error("Positional argument cannot follow named argument", argument)
+                    self._raise_error("Positional argument cannot follow named argument", argument, code="E0363")
                 if next_position >= len(parameters):
                     self._raise_error(
                         f"Function expects at most {len(parameters)} arguments",
@@ -1185,7 +1204,7 @@ class ExpressionAnalyzerMixin(
                     key=stores_key(signature.name, index),
                 )
         if require_named and any(argument.type != ASTType.NAMED_ARGUMENT for argument in arguments):
-            self._raise_error("Multiple-inheritance super requires named arguments", node)
+            self._raise_error("Multiple-inheritance super requires named arguments", node, code="E0363")
         node.metadata["bound_arguments"] = bound_arguments
         node.metadata["bound_argument_defaults"] = [not value for value in supplied]
         for index, omitted in enumerate(node.metadata["bound_argument_defaults"]):

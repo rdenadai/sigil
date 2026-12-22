@@ -692,7 +692,7 @@ def test_check_text_adds_super_argument_help(
     assert "= help: Provide argument 'right'" in rendered
 
 
-def test_ternary_value_constraint_keeps_legacy_type_mismatch_code(
+def test_ternary_value_constraint_reports_its_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "bad.sl"
@@ -702,7 +702,25 @@ def test_ternary_value_constraint_keeps_legacy_type_mismatch_code(
 
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["diagnostics"][0]["code"] == "type-mismatch"
+    assert payload["diagnostics"][0]["code"] == "E0373"
+
+
+def test_check_renders_every_analyzer_error_with_its_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main() -> int32:\n    return missing\n")
+
+    rc = run_main(monkeypatch, str(source), "--check")
+
+    assert rc == 1
+    assert capsys.readouterr().err == (
+        "error[E0361]: Undefined variable 'missing'\n"
+        "  --> bad.sl:2:12\n"
+        "   |\n"
+        " 2 |     return missing\n"
+        "   |            ^^^^^^^\n"
+    )
 
 
 def test_format_json_without_check_is_rejected(

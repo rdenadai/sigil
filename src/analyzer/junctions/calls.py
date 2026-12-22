@@ -92,7 +92,7 @@ class JunctionCallAnalyzerMixin:
             node.metadata["codegen_name"] = receiver.metadata.get("codegen_name") or receiver_symbol.codegen_name
             return self._visit_CallExpression(node)
         if not isinstance(receiver_type, JunctionType) or self._junction_callable_members(receiver_type) is None:
-            self._raise_error("Indexed call requires a callable junction", node, TypeMismatchError)
+            self._raise_error("Indexed call requires a callable junction", node, TypeMismatchError, code="E0364")
         node.metadata["resolved_symbol"] = VariableSymbol(str(node.value), receiver_type)
         return None
 
@@ -139,20 +139,24 @@ class JunctionCallAnalyzerMixin:
                 )
                 and node
             )
-        self._raise_error(f"'{node.value}' is not callable", node, TypeMismatchError)
+        self._raise_error(f"'{node.value}' is not callable", node, TypeMismatchError, code="E0364")
 
     def _check_callable_junction_members(self: Any, node: ASTNode, callables: tuple[FunctionType, ...]) -> None:
         if node.metadata.get("type_arguments"):
-            self._raise_error("Callable junctions do not accept type arguments", node, TypeMismatchError)
+            self._raise_error("Callable junctions do not accept type arguments", node, TypeMismatchError, code="E0382")
         signature = callables[0]
         if any(
             member.parameters != signature.parameters or member.returns != signature.returns for member in callables[1:]
         ):
-            self._raise_error("Callable junction members require compatible signatures", node, TypeMismatchError)
+            self._raise_error(
+                "Callable junction members require compatible signatures", node, TypeMismatchError, code="E0382"
+            )
         if any(child.type == ASTType.NAMED_ARGUMENT for child in node.children) and any(
             member.parameter_names != signature.parameter_names for member in callables[1:]
         ):
-            self._raise_error("Callable junction members require compatible parameter names", node, TypeMismatchError)
+            self._raise_error(
+                "Callable junction members require compatible parameter names", node, TypeMismatchError, code="E0382"
+            )
 
     def _check_callable_junction_defaults(self: Any, node: ASTNode, callables: tuple[FunctionType, ...]) -> None:
         signature = callables[0]
@@ -172,6 +176,7 @@ class JunctionCallAnalyzerMixin:
                 "Callable junction members require identical defaults for omitted arguments",
                 node,
                 TypeMismatchError,
+                code="E0382",
             )
         if any(
             is_default and self._junction_default_references(argument, names)
@@ -179,7 +184,9 @@ class JunctionCallAnalyzerMixin:
                 node.metadata["bound_arguments"], node.metadata["bound_argument_defaults"], strict=True
             )
         ):
-            self._raise_error("Callable junctions cannot use parameter-dependent defaults", node, TypeMismatchError)
+            self._raise_error(
+                "Callable junctions cannot use parameter-dependent defaults", node, TypeMismatchError, code="E0382"
+            )
 
     def _is_junction_print(self: Any, node: ASTNode, symbol: object) -> bool:
         return (
@@ -203,6 +210,7 @@ class JunctionCallAnalyzerMixin:
                 f"print does not support junction member type in '{argument_type}'",
                 node,
                 TypeMismatchError,
+                code="E0382",
             )
         self._record_type(node, NONE)
         node.metadata["is_builtin_call"] = True
@@ -216,7 +224,10 @@ class JunctionCallAnalyzerMixin:
             argument_type = self._node_type(arguments[0])
             if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
                 self._raise_error(
-                    f"print does not support junction member type in '{argument_type}'", node, TypeMismatchError
+                    f"print does not support junction member type in '{argument_type}'",
+                    node,
+                    TypeMismatchError,
+                    code="E0382",
                 )
 
     def _distribute_call_arguments(self: Any, node: ASTNode, visited: ASTNode) -> ASTNode:
@@ -255,7 +266,10 @@ class JunctionCallAnalyzerMixin:
             for index, is_default in enumerate(defaults):
                 if is_default and self._junction_default_references(bound_arguments[index], names):
                     self._raise_error(
-                        "Distributed calls cannot use parameter-dependent defaults", node, TypeMismatchError
+                        "Distributed calls cannot use parameter-dependent defaults",
+                        node,
+                        TypeMismatchError,
+                        code="E0382",
                     )
             result_type = self._node_type(visited)
             combinations = [()]

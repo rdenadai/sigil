@@ -41,10 +41,10 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             base = current.base_symbols.get(base_name) or self.current_scope.lookup(base_name) if base_name else None
             member = node.children[0] if node.children else None
             if not isinstance(base, ClassSymbol) or member is None:
-                self._raise_error("super is only valid inside a derived class", node)
+                self._raise_error("super is only valid inside a derived class", node, code="E0371")
             method = self._find_method(base, str(member.value))
             if method is None or member.type != ASTType.CALL_EXPRESSION:
-                self._raise_error(f"Unknown super member '{member.value}'", member)
+                self._raise_error(f"Unknown super member '{member.value}'", member, code="E0362")
             self._validate_class_member_visibility(base, str(member.value), method, member, "method")
             member.metadata["resolved_method_owner"] = self._method_owner(base, str(member.value))
             self._check_call(member, method.type, bound=not method.is_static)
@@ -56,7 +56,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
             receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
-            self._raise_error(f"Undefined variable '{node.value}'", node)
+            self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
         if isinstance(receiver, VariableSymbol):
             key = "resolved_receiver_symbol" if receiver.codegen_name else "resolved_local_receiver"
             node.metadata[key] = receiver
@@ -64,7 +64,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return self._visit_module_member_access(node, receiver)
         if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:
             if node.children[0].metadata.get("type_arguments"):
-                self._raise_error("Type arguments require a function", node.children[0])  # type: ignore[attr-defined]
+                self._raise_error("Type arguments require a function", node.children[0], code="E0372")  # type: ignore[attr-defined]
         receiver_type = node.metadata.get("receiver_type")
         if receiver_type is None:
             receiver_type = receiver.type
@@ -72,7 +72,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member = node.children[0]
             member_name = str(member.value)
             if member_name not in {"key", "value"}:
-                self._raise_error(f"Unknown Entry member '{member_name}'", member)
+                self._raise_error(f"Unknown Entry member '{member_name}'", member, code="E0362")
             field_type = receiver_type.elements[0 if member_name == "key" else 1]
             if member.children:
                 member.metadata["receiver_type"] = field_type
@@ -94,7 +94,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         member_name = str(member.value)
         symbol = module.members.get(member_name)
         if symbol is None:
-            self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member)
+            self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member, code="E0362")
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
         if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             if isinstance(symbol, ClassSymbol):
@@ -120,7 +120,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 self._record_type(node, self._node_type(member))
                 return node
             if not isinstance(symbol, ModuleSymbol):
-                self._raise_error(f"'{member_name}' is not a module", member)
+                self._raise_error(f"'{member_name}' is not a module", member, code="E0362")
             self._record_type(member, symbol.type)
             self._visit_module_member_access(member, symbol)
             if member.metadata.get("module_member_call"):
@@ -159,11 +159,13 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             node.metadata["module_value_symbol"] = symbol
         type_arguments = member.metadata.get("type_arguments", ())
         if type_arguments and not isinstance(symbol, FunctionSymbol):
-            self._raise_error("Type arguments require a function", member)  # type: ignore[attr-defined]
+            self._raise_error("Type arguments require a function", member, code="E0372")  # type: ignore[attr-defined]
         if type_arguments and isinstance(symbol, FunctionSymbol):
             if len(type_arguments) != len(symbol.type_parameters):
                 self._raise_error(
-                    f"Function '{symbol.name}' expects {len(symbol.type_parameters)} type argument(s)", member
+                    f"Function '{symbol.name}' expects {len(symbol.type_parameters)} type argument(s)",
+                    member,
+                    code="E0372",
                 )
             bindings = dict(
                 zip(
@@ -173,7 +175,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 )
             )
             if any(isinstance(value, UnknownType) for value in bindings.values()):
-                self._raise_error("Unknown type argument in generic function value", member, TypeMismatchError)
+                self._raise_error(
+                    "Unknown type argument in generic function value", member, TypeMismatchError, code="E0361"
+                )
             self._validate_type_parameter_bounds(symbol, bindings, member)
             result_type = self._substitute_type(symbol.type, bindings)
             for parameter in result_type.parameters:
@@ -228,7 +232,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 protocol_type.name
             )
             if not isinstance(protocol, ProtocolSymbol):
-                self._raise_error(f"Type '{receiver_type}' has no members", node)
+                self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
             member_name = str(member.value)
             bindings = {"Self": receiver_type}
@@ -246,7 +250,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     if attribute is not None and len(member.metadata.get("type_arguments", ())) == 1:
                         if isinstance(self._substitute_type(attribute.type, bindings), JunctionType):
                             return self._call_indexed_junction_field(node, member)
-                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member, code="E0362")
                 signature = self._substitute_type(method.type, bindings)
                 member.metadata["resolved_method_owner"] = protocol.name
                 member.metadata["specialized_signature"] = signature
@@ -254,7 +258,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 unbound = self._unbound_associated_type(signature.returns)
                 if unbound is not None:
                     self._raise_error(
-                        f"Protocol '{protocol.name}' requires an associated type binding for '{unbound.name}'", member
+                        f"Protocol '{protocol.name}' requires an associated type binding for '{unbound.name}'",
+                        member,
+                        code="E0372",
                     )
                 self._check_call(member, signature, bound=True)
                 self._check_effects(signature.effects, member)
@@ -280,7 +286,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if isinstance(receiver_type, TypeParameterType):
             protocol = self._type_parameter_bound(receiver_type.name)
             if protocol is None:
-                self._raise_error(f"Type '{receiver_type}' has no members", node)
+                self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             if not node.children:
                 self._record_type(node, receiver_type)
                 return node
@@ -298,7 +304,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     if attribute is not None and len(member.metadata.get("type_arguments", ())) == 1:
                         if isinstance(self._substitute_type(attribute.type, bindings), JunctionType):
                             return self._call_indexed_junction_field(node, member)
-                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member, code="E0362")
                 signature = self._substitute_type(method.type, bindings)
                 member.metadata["resolved_method_owner"] = protocol.name
                 member.metadata["specialized_signature"] = signature
@@ -330,7 +336,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 record_type.name
             )
             if not isinstance(record, RecordSymbol):
-                self._raise_error(f"Type '{receiver_type}' has no members", node)
+                self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
             attribute = record.fields.get(str(member.value))
             if attribute is None:
@@ -368,7 +374,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             else None
         )
         if not isinstance(class_symbol, ClassSymbol):
-            self._raise_error(f"Type '{receiver_type}' has no members", node)
+            self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
         assert isinstance(class_symbol, ClassSymbol)
         if not node.children:
             self._record_type(node, receiver_type)
@@ -377,9 +383,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         member_name = str(member.value)
         if member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
-                self._raise_error("Constructor 'new' must be called on its class", member)
+                self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")
             if member_name == "new" and class_symbol.is_abstract:
-                self._raise_error(f"Cannot construct abstract class '{class_symbol.name}'", member)
+                self._raise_error(f"Cannot construct abstract class '{class_symbol.name}'", member, code="E0377")
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 type_arguments = member.metadata.get("type_arguments", ())
@@ -390,10 +396,10 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     and isinstance(self._member_type(class_symbol, receiver_type, member_name), JunctionType)
                 ):
                     return self._call_indexed_junction_field(node, member)
-                self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
+                self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362")
             self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
-                self._raise_error(f"Static method '{member_name}' must be called on its class", member)
+                self._raise_error(f"Static method '{member_name}' must be called on its class", member, code="E0368")
             bindings = self._class_type_bindings(receiver_type, class_symbol)
             signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
             method_owner = self._method_owner(class_symbol, member_name)
@@ -414,7 +420,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return node
         attribute = self._find_attribute(class_symbol, member_name)
         if attribute is None:
-            self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
+            self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362")
         self._validate_class_member_visibility(class_symbol, member_name, attribute, member, "attribute")
         if not self._checking_assignment_target and node.value == "self":
             self._check_constructor_field_read(member)
@@ -433,7 +439,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._constructor_initialized_fields is not None
             and str(field.value) not in self._constructor_initialized_fields
         ):
-            self._raise_error(f"Field '{field.value}' read before constructor initialization", field)
+            self._raise_error(f"Field '{field.value}' read before constructor initialization", field, code="E0367")
 
     def _may_be_receiver(self: Any, value: ASTNode, names: frozenset[str] = frozenset()) -> bool:
         """Report whether an expression can evaluate to the object under construction."""
@@ -527,7 +533,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     owner = base
                     break
         if owner.codegen_name != qualified_codegen_name(self._module_namespace, owner.name):
-            self._raise_error(f"Cannot access private {member_kind} '{member_name}'", node)
+            self._raise_error(f"Cannot access private {member_kind} '{member_name}'", node, code="E0368")
 
     def _class_type_bindings(self, receiver_type: SemanticType, class_symbol: ClassSymbol) -> dict[str, SemanticType]:
         if not isinstance(receiver_type, GenericType):

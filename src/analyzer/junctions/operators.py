@@ -117,19 +117,26 @@ class JunctionOperatorAnalyzerMixin:
             symbol = self.current_scope.lookup(str(operand_node.value))
             if operand_node.type == ASTType.IDENTIFIER:
                 if not isinstance(symbol, VariableSymbol) or not symbol.is_mutable:
-                    self._raise_error("Postfix increment requires mutable junction identifier", node, TypeMismatchError)
+                    self._raise_error(
+                        "Postfix increment requires mutable junction identifier", node, TypeMismatchError, code="E0365"
+                    )
             elif operand_node.type == ASTType.CLASS_MEMBER_ACCESS:
                 if operand_node.metadata.get("module_member"):
                     module_symbol = operand_node.metadata.get("resolved_symbol")
                     if not isinstance(module_symbol, VariableSymbol) or not module_symbol.is_mutable:
-                        self._raise_error("Postfix increment requires mutable module junction", node, TypeMismatchError)
+                        self._raise_error(
+                            "Postfix increment requires mutable module junction", node, TypeMismatchError, code="E0365"
+                        )
                 elif (
                     operand_node.metadata.get("junction_receiver_expression")
                     or len(operand_node.children) != 1
                     or operand_node.children[0].children
                 ):
                     self._raise_error(
-                        "Postfix increment requires direct mutable junction field", node, TypeMismatchError
+                        "Postfix increment requires direct mutable junction field",
+                        node,
+                        TypeMismatchError,
+                        code="E0382",
                     )
                 if not operand_node.metadata.get("module_member"):
                     receiver_type = getattr(symbol, "type", None)
@@ -148,9 +155,13 @@ class JunctionOperatorAnalyzerMixin:
                     else:
                         attribute = None
                     if attribute is None or not attribute.is_mutable:
-                        self._raise_error("Postfix increment requires mutable junction field", node, TypeMismatchError)
+                        self._raise_error(
+                            "Postfix increment requires mutable junction field", node, TypeMismatchError, code="E0365"
+                        )
             else:
-                self._raise_error("Postfix increment requires mutable junction target", node, TypeMismatchError)
+                self._raise_error(
+                    "Postfix increment requires mutable junction target", node, TypeMismatchError, code="E0365"
+                )
         result_type = self._distribute_unary_type(node.value, self._node_type(operand), node)
         return self._record_type(node, result_type) and node
 
@@ -165,7 +176,7 @@ class JunctionOperatorAnalyzerMixin:
             if isinstance(symbol, FunctionSymbol) and symbol.type_parameters:
                 if self._has_value_type_argument(argument):
                     self._raise_error(
-                        "Generic type argument must name a type, not a value", argument, TypeMismatchError
+                        "Generic type argument must name a type, not a value", argument, TypeMismatchError, code="E0372"
                     )
                 member = reference
                 while member.children and member.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
@@ -179,7 +190,9 @@ class JunctionOperatorAnalyzerMixin:
                 return self.visit(node)
         if isinstance(symbol, (FunctionSymbol, ClassSymbol)) and symbol.type_parameters and argument is not None:
             if self._has_value_type_argument(argument):
-                self._raise_error("Generic type argument must name a type, not a value", argument, TypeMismatchError)
+                self._raise_error(
+                    "Generic type argument must name a type, not a value", argument, TypeMismatchError, code="E0372"
+                )
             node.type = ASTType.IDENTIFIER
             node.value = reference.value
             node.token = reference.token
@@ -195,9 +208,11 @@ class JunctionOperatorAnalyzerMixin:
         source_type = self._node_type(source)
         index_type = self._node_type(index)
         if not isinstance(source_type, JunctionType):
-            self._raise_error("Indexing is currently supported only for junctions", node, TypeMismatchError)
+            self._raise_error(
+                "Indexing is currently supported only for junctions", node, TypeMismatchError, code="E0381"
+            )
         if index_type not in {BYTE, INT8, INT32, INT64}:
-            self._raise_error("Junction index must be an integer", node, TypeMismatchError)
+            self._raise_error("Junction index must be an integer", node, TypeMismatchError, code="E0300")
         return self._record_type(node, JunctionType(source_type.mode, source_type.members)) and node
 
     def _has_value_type_argument(self: Any, node: ASTNode) -> bool:
@@ -307,7 +322,9 @@ class JunctionOperatorAnalyzerMixin:
             return BOOL
         if operator in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
             if operand_type not in {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
-                self._raise_error("Postfix increment requires numeric junction members", node, TypeMismatchError)
+                self._raise_error(
+                    "Postfix increment requires numeric junction members", node, TypeMismatchError, code="E0382"
+                )
             return operand_type
         if operator == TokenOperator.MINUS:
             if operand_type == BYTE or operand_type not in {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
@@ -317,4 +334,4 @@ class JunctionOperatorAnalyzerMixin:
             if operand_type not in {INT8, INT32, INT64}:
                 self._raise_error("Unary '~' requires integer operand", node, TypeMismatchError, code="E0300")
             return operand_type
-        self._raise_error(f"Unsupported unary operator '{operator}' on junction", node, TypeMismatchError)
+        self._raise_error(f"Unsupported unary operator '{operator}' on junction", node, TypeMismatchError, code="E0382")

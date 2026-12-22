@@ -75,7 +75,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
     def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
         protocol = self.current_scope.lookup(node.value.name)
         if not isinstance(protocol, ProtocolSymbol):
-            self._raise_error(f"Protocol '{node.value.name}' already declared", node)
+            self._raise_error(f"Protocol '{node.value.name}' already declared", node, code="E0360")
         self._protocol_self_type = TypeParameterType("Self")
         self._protocol_associated_types = tuple(
             member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
@@ -86,6 +86,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 f"Protocol '{protocol.name}' associated type conflicts with type parameter "
                 f"'{next(iter(duplicate_names))}'",
                 node,
+                code="E0360",
             )
         self._push_type_parameters(node.value.type_parameters)
         try:
@@ -211,7 +212,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         node: ASTNode,
         bindings: dict[str, SemanticType],
         *,
-        error_code: str | None = None,
+        error_code: str = "E0373",
     ) -> None:
         receiver_type = (
             GenericType(
@@ -328,7 +329,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             None,
         )
         if inherited is not None and inherited.type != attr_type:
-            self._raise_error(f"Class field '{declaration.name}' changes inherited field type", node)
+            self._raise_error(f"Class field '{declaration.name}' changes inherited field type", node, code="E0377")
         class_symbol.attributes[declaration.name] = VariableSymbol(
             declaration.name,
             attr_type,
@@ -346,7 +347,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         function = node.value.fn
         self._validate_effect_names(node, function.effects)
         if function.name == "new" and node.value.is_static:
-            self._raise_error("Constructor 'new' cannot be static", node)
+            self._raise_error("Constructor 'new' cannot be static", node, code="E0378")
         method_parameters = self._type_parameter_names(function.type_parameters, node)
         self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
         class_self_type = (
@@ -383,7 +384,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             ):
                 returns = class_self_type
             elif returns != class_self_type:
-                self._raise_error("Constructor 'new' must return its class type", node)
+                self._raise_error("Constructor 'new' must return its class type", node, code="E0378")
         if function.name == "new":
             parameters_by_name = {
                 param.name: parameter_type for param, parameter_type in zip(function.params, parameters, strict=True)
@@ -393,7 +394,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     continue
                 parameter_type = parameters_by_name.get(field_name)
                 if parameter_type is None:
-                    self._raise_error(f"Constructor 'new' requires parameter '{field_name}'", node)
+                    self._raise_error(f"Constructor 'new' requires parameter '{field_name}'", node, code="E0378")
                 if parameter_type != field.type:
                     self._raise_error(
                         f"Constructor parameter '{field_name}' expects {field.type}, got {parameter_type}",
@@ -402,7 +403,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         code="E0300",
                     )
             if any(self._contains_unknown(parameter_type) for parameter_type in parameters):
-                self._raise_error("Constructor 'new' has an unknown parameter type", node)
+                self._raise_error("Constructor 'new' has an unknown parameter type", node, code="E0361")
         symbol = FunctionSymbol(
             function.name,
             FunctionType(
@@ -422,12 +423,12 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         )
         self._validate_type_parameter_bound_names(symbol, node)
         if node.value.is_abstract_stub and not class_symbol.is_abstract:
-            self._raise_error("Bodyless methods are only valid in abstract classes", node)
+            self._raise_error("Bodyless methods are only valid in abstract classes", node, code="E0377")
         if symbol.is_abstract:
             if symbol.is_static:
-                self._raise_error("Abstract methods cannot be static", node)
+                self._raise_error("Abstract methods cannot be static", node, code="E0377")
             if function.name == "new":
-                self._raise_error("Constructor 'new' cannot be abstract", node)
+                self._raise_error("Constructor 'new' cannot be abstract", node, code="E0378")
         inherited_method = None
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
             base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
@@ -435,12 +436,12 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             if inherited is not None:
                 inherited_method = inherited
                 if inherited.is_static != symbol.is_static:
-                    self._raise_error(f"Override '{function.name}' changes static dispatch", node)
+                    self._raise_error(f"Override '{function.name}' changes static dispatch", node, code="E0377")
                 inherited_signature = self._substitute_type(
                     inherited.type, self._base_type_bindings(class_symbol, base_name)
                 )
                 if function.name != "new" and not symbol.type.effects <= inherited_signature.effects:
-                    self._raise_error(f"Override '{function.name}' adds effects to base method", node)
+                    self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
                 inherited_parameters = (
                     inherited_signature.parameters if inherited.is_static else inherited_signature.parameters[1:]
                 )
@@ -453,14 +454,14 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
                     != symbol.type.parameter_names[1 if not symbol.is_static else 0 :]
                 ):
-                    self._raise_error(f"Override '{function.name}' has incompatible signature", node)
+                    self._raise_error(f"Override '{function.name}' has incompatible signature", node, code="E0377")
         if function.name != "new" and node.value.is_override != (inherited_method is not None):
             message = (
                 f"Method '{function.name}' overrides an inherited method and requires 'override'"
                 if inherited_method is not None
                 else f"'override' is only valid on a method that overrides an inherited method; '{function.name}' does not"
             )
-            self._raise_error(message, node)
+            self._raise_error(message, node, code="E0377")
         class_symbol.methods[function.name] = symbol
         method_node = ASTNode(
             type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
@@ -474,5 +475,5 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 and inherited_method is not None
                 and not symbol.type.effects <= inherited_method.type.effects
             ):
-                self._raise_error(f"Override '{function.name}' adds effects to base method", node)
+                self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
         self._pop_type_parameters()

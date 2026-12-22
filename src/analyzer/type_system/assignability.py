@@ -184,7 +184,7 @@ class AssignabilityMixin:
                 self._validate_hashable_key(member, node)
             return
         if isinstance(semantic_type, (CollectionType, MapType, IteratorType, HandleType)):
-            self._raise_error(f"Map key type '{semantic_type}' is not hashable", node)
+            self._raise_error(f"Map key type '{semantic_type}' is not hashable", node, code="E0305")
         if isinstance(semantic_type, ArrayType):
             self._validate_hashable_key(semantic_type.element, node)
         elif isinstance(semantic_type, OptionType):

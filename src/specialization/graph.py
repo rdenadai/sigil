@@ -151,6 +151,7 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                 f"Generic specialization of '{method_name}' recursively expands type arguments",
                 token.line if token is not None else None,
                 token.column if token is not None else None,
+                code="E0379",
             )
             attach_filename(error, graph.modules[caller_name].filename)
             raise error

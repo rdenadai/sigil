@@ -70,6 +70,7 @@ class ProtocolConformanceMixin:
                 f"Protocol '{protocol_name}' {member_kind} '{member_name}' uses unsupported nested Self type "
                 f"'{self._protocol_self_type_text(semantic_type)}'",
                 node,
+                code="E0386",
             )
 
     def _validate_protocol_method_self_types(
@@ -79,6 +80,7 @@ class ProtocolConformanceMixin:
             self._raise_error(
                 f"Protocol method '{method_name}' must declare 'self' as its first parameter",
                 node,
+                code="E0386",
             )
         for parameter in signature.parameters[1:]:
             self._validate_protocol_self_type(protocol_name, "method", method_name, parameter, node=node)

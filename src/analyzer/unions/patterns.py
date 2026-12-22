@@ -117,9 +117,11 @@ class UnionPatternAnalyzerMixin(UnionMemberMixin):
             )
         left_value, right_value = signed_integer_literal(left), signed_integer_literal(right)
         if left_value is None or right_value is None:
-            self._raise_error("Match range endpoints must be integer constants", pattern, TypeMismatchError)
+            self._raise_error(
+                "Match range endpoints must be integer constants", pattern, TypeMismatchError, code="E0376"
+            )
         if left_value > right_value:  # type: ignore[operator]
-            self._raise_error("Match range start must not exceed its end", pattern, TypeMismatchError)
+            self._raise_error("Match range start must not exceed its end", pattern, TypeMismatchError, code="E0376")
         for endpoint in (left, right):
             self._record_type(endpoint, member)  # type: ignore[arg-type]
         pattern.metadata["union_select"] = member
@@ -132,7 +134,7 @@ class UnionPatternAnalyzerMixin(UnionMemberMixin):
         if pattern.type == ASTType.STRUCT_PATTERN:
             symbol = self.current_scope.lookup(str(pattern.value))
             if not isinstance(symbol, (RecordSymbol, ClassSymbol)):
-                self._raise_error(f"Unknown record or class '{pattern.value}'", pattern)
+                self._raise_error(f"Unknown record or class '{pattern.value}'", pattern, code="E0361")
             candidates = [
                 member
                 for member in present

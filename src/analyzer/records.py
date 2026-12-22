@@ -103,7 +103,7 @@ class RecordAnalyzerMixin:
 
     def _validate_record_application_type(self, semantic_type: SemanticType, node: ASTNode) -> None:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
-            self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError)
+            self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
             symbol = self.current_scope.lookup(semantic_type.base.name)
             if isinstance(symbol, RecordSymbol):
@@ -126,7 +126,7 @@ class RecordAnalyzerMixin:
     def _visit_RecordDeclaration(self, node: ASTNode) -> None:
         record = self.current_scope.lookup(node.value)
         if not isinstance(record, RecordSymbol):
-            self._raise_error(f"Record '{node.value}' already declared", node)
+            self._raise_error(f"Record '{node.value}' already declared", node, code="E0360")
         self._push_type_parameters(record.type_parameters)
         try:
             for member in node.children:
@@ -141,6 +141,7 @@ class RecordAnalyzerMixin:
                         f"Record field '{declaration.name}' requires a type or default value",
                         member,
                         TypeMismatchError,
+                        code="E0373",
                     )
                 field_type = (
                     self._type_from_ast(declaration.declared_type)
@@ -148,7 +149,7 @@ class RecordAnalyzerMixin:
                     else self._annotation_type(declaration.attr_type, declaration.type_name)
                 )
                 if declaration.name in record.fields:
-                    self._raise_error(f"Duplicate record field '{declaration.name}'", member)
+                    self._raise_error(f"Duplicate record field '{declaration.name}'", member, code="E0360")
                 default = member.children[0] if member.children else None
                 initializer_effects = frozenset()
                 if default is not None:
@@ -165,6 +166,7 @@ class RecordAnalyzerMixin:
                             f"Generic record field default for '{declaration.name}' cannot depend on a type parameter",
                             member,
                             TypeMismatchError,
+                            code="E0372",
                         )
                     if (
                         declaration.declared_type is None
@@ -200,11 +202,11 @@ class RecordAnalyzerMixin:
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode) -> None:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
-            self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError)
+            self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
-            self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError)
+            self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, (ClassType, ProtocolType)):
-            self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError)
+            self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         nested = ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
             nested = (semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner,)
@@ -225,12 +227,13 @@ class RecordAnalyzerMixin:
         record = self.current_scope.lookup(str(node.value))
         if not isinstance(record, RecordSymbol):
             self._reject_handle_type_value(record, node)  # type: ignore[attr-defined]
-            self._raise_error(f"Unknown record '{node.value}'", node)
+            self._raise_error(f"Unknown record '{node.value}'", node, code="E0361")
         explicit_nodes = node.metadata.get("type_arguments", ())
         if explicit_nodes and len(explicit_nodes) != len(record.type_parameters):
             self._raise_error(
                 f"Record '{node.value}' expects {len(record.type_parameters)} type argument(s), got {len(explicit_nodes)}",
                 node,
+                code="E0372",
             )
         bindings = (
             {
@@ -273,21 +276,27 @@ class RecordAnalyzerMixin:
                 base = source.base if isinstance(source, GenericType) else source
                 if base != record.type:
                     self._raise_error(  # type: ignore[attr-defined]
-                        "Record spread requires the same nominal record type", field_node, TypeMismatchError
+                        "Record spread requires the same nominal record type",
+                        field_node,
+                        TypeMismatchError,
+                        code="E0300",
                     )
                 if isinstance(source, GenericType):
                     for name, actual in zip(record.type_parameters, source.arguments, strict=True):
                         previous = bindings.get(name)
                         if previous is not None and previous != actual:
                             self._raise_error(  # type: ignore[attr-defined]
-                                "Record spread requires the same specialized type", field_node, TypeMismatchError
+                                "Record spread requires the same specialized type",
+                                field_node,
+                                TypeMismatchError,
+                                code="E0300",
                             )
                         bindings[name] = actual
                 self._record_type(field_node, source)  # type: ignore[attr-defined]
                 continue
             name = str(field_node.value)
             if name in seen and not has_spread:
-                self._raise_error(f"Duplicate field '{name}'", field_node)
+                self._raise_error(f"Duplicate field '{name}'", field_node, code="E0360")
             seen.add(name)
             field = record.fields.get(name)
             if field is None:
@@ -319,14 +328,16 @@ class RecordAnalyzerMixin:
                 )
         for name in record.type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
-                self._raise_error(f"Could not infer type parameter '{name}'", node)
+                self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(record, bindings, node)
         resolved = tuple(bindings[name] for name in record.type_parameters)
         result = GenericType(record.type, resolved) if resolved else record.type
         for field_node in node.children:
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 if self._node_type(field_node) != result:  # type: ignore[attr-defined]
-                    self._raise_error("Record spread requires the same specialized type", field_node, TypeMismatchError)  # type: ignore[attr-defined]
+                    self._raise_error(  # type: ignore[attr-defined]
+                        "Record spread requires the same specialized type", field_node, TypeMismatchError, code="E0300"
+                    )
                 continue
             field = record.fields[str(field_node.value)]
             expected = self._substitute_type(field.type, bindings)

@@ -95,17 +95,17 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
         expansion_stack: list[int] = getattr(self, "_literal_expansion_stack", [])
         literal = numeric_literals.get(suffix)
         if literal is None:
-            self._raise_error(f"Unknown numeric literal suffix '{suffix}'", node)
+            self._raise_error(f"Unknown numeric literal suffix '{suffix}'", node, code="E0361")
             return node
         if literal.origin_scope is None:
-            self._raise_error(f"Numeric literal suffix '{suffix}' has no conversion scope", node)
+            self._raise_error(f"Numeric literal suffix '{suffix}' has no conversion scope", node, code="E0383")
             return node
         if id(literal) in expansion_stack:
-            self._raise_error(f"Recursive numeric literal expansion for suffix '{suffix}'", node)
+            self._raise_error(f"Recursive numeric literal expansion for suffix '{suffix}'", node, code="E0379")
 
         payload = node.children[0]
         if payload.type not in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
-            self._raise_error("Custom numeric literal payload must be an integer or float", node)
+            self._raise_error("Custom numeric literal payload must be an integer or float", node, code="E0383")
         payload_type = LITERAL_TYPES[payload.type]
         self._record_type(payload, payload_type)
         validate_range = getattr(self, "_validate_literal_range", None)
@@ -173,7 +173,7 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
         return replace_placeholders(template)
 
     def _visit_NumericValuePlaceholder(self, node: ASTNode) -> ASTNode:
-        self._raise_error("'$value' is only valid inside a literal declaration", node)
+        self._raise_error("'$value' is only valid inside a literal declaration", node, code="E0371")
         return node
 
 

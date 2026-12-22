@@ -221,7 +221,7 @@ class SemanticAnalyzer(
             if self.current_scope.contains_local(name):
                 existing = self.current_scope.lookup(name)
                 if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
-                    self._raise_error(f"Function '{name}' already declared", node)
+                    self._raise_error(f"Function '{name}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
             self._push_type_parameters(type_parameters)
             params = tuple(
@@ -308,7 +308,7 @@ class SemanticAnalyzer(
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
             if self.current_scope.contains_local(node.value):
-                self._raise_error(f"Class '{node.value}' already declared", node)
+                self._raise_error(f"Class '{node.value}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
             bases = tuple(node.metadata.get("bases", ()))
             symbol = ClassSymbol(
@@ -337,7 +337,7 @@ class SemanticAnalyzer(
             if node.type != ASTType.RECORD_DECLARATION:
                 continue
             if self.current_scope.contains_local(node.value):
-                self._raise_error(f"Record '{node.value}' already declared", node)
+                self._raise_error(f"Record '{node.value}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
             record_symbol = RecordSymbol(
                 node.value,
@@ -360,7 +360,7 @@ class SemanticAnalyzer(
                 continue
             name = node.value.name
             if self.current_scope.contains_local(name):
-                self._raise_error(f"Protocol '{name}' already declared", node)
+                self._raise_error(f"Protocol '{name}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
             associated_types = tuple(
                 member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
@@ -369,7 +369,7 @@ class SemanticAnalyzer(
                 duplicate = next(
                     name for index, name in enumerate(associated_types) if name in associated_types[:index]
                 )
-                self._raise_error(f"Duplicate associated type '{duplicate}'", node)
+                self._raise_error(f"Duplicate associated type '{duplicate}'", node, code="E0360")
             protocol_symbol = ProtocolSymbol(
                 name,
                 ProtocolType(qualified_codegen_name(self._module_namespace, name), type_parameters),
@@ -410,7 +410,7 @@ class SemanticAnalyzer(
                     base_name = str(base_node.value)
                     base_symbol = classes.get(base_name)
                     if base_symbol is None:
-                        self._raise_error(f"Unknown base class '{base_name}'", node)
+                        self._raise_error(f"Unknown base class '{base_name}'", node, code="E0361")
                     assert base_symbol is not None
                     arguments = (
                         tuple(self._type_from_ast(argument) for argument in base_node.children)
@@ -419,15 +419,16 @@ class SemanticAnalyzer(
                     )
                     expected = len(base_symbol.type_parameters)
                     if arguments and not expected:
-                        self._raise_error(f"'{base_name}' is not a generic base", base_node)
+                        self._raise_error(f"'{base_name}' is not a generic base", base_node, code="E0372")
                     if len(arguments) != expected:
                         self._raise_error(
                             f"Generic base '{base_name}' expects {expected} argument(s), got {len(arguments)}",
                             base_node,
+                            code="E0372",
                         )
                     for argument, argument_node in zip(arguments, base_node.children, strict=True):
                         if argument.name == "Unknown" and argument_node.type == ASTType.IDENTIFIER:
-                            self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+                            self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
                     self._validate_type_parameter_bounds(
                         base_symbol,
                         dict(zip(base_symbol.type_parameters, arguments, strict=True)),
@@ -466,12 +467,12 @@ class SemanticAnalyzer(
             if symbol.mro:
                 return symbol.mro
             if name in resolving:
-                self._raise_error(f"Inheritance cycle involving '{name}'", nodes[name])
+                self._raise_error(f"Inheritance cycle involving '{name}'", nodes[name], code="E0377")
             resolving.add(name)
             parent_mros: list[list[str]] = []
             for base in symbol.bases:
                 if base not in classes:
-                    self._raise_error(f"Unknown base class '{base}'", nodes[name])
+                    self._raise_error(f"Unknown base class '{base}'", nodes[name], code="E0361")
                 parent_mros.append(list(linearize(base)))
             parent_mros.append(list(symbol.bases))
             result = [name]
@@ -487,7 +488,7 @@ class SemanticAnalyzer(
                     None,
                 )
                 if candidate is None:
-                    self._raise_error(f"Inconsistent method resolution order for '{name}'", nodes[name])
+                    self._raise_error(f"Inconsistent method resolution order for '{name}'", nodes[name], code="E0377")
                 assert candidate is not None
                 result.append(candidate)
                 for sequence in parent_mros:
@@ -631,6 +632,7 @@ class SemanticAnalyzer(
                         "Numeric literal suffix 'i' is reserved for complex literals",
                         line=node.token.line if node.token else None,
                         column=node.token.column if node.token else None,
+                        code="E0383",
                     )
                 )
                 continue
@@ -641,6 +643,7 @@ class SemanticAnalyzer(
                         f"Numeric literal suffix '{suffix}' already declared or imported",
                         line=token.line if token else None,
                         column=token.column if token else None,
+                        code="E0360",
                     )
                 )
                 continue
@@ -654,6 +657,7 @@ class SemanticAnalyzer(
                         "Numeric literal conversion must contain '$value'",
                         line=token.line if token else None,
                         column=token.column if token else None,
+                        code="E0383",
                     )
                 )
                 continue
@@ -668,6 +672,7 @@ class SemanticAnalyzer(
                         f"Unknown result type for numeric literal suffix '{suffix}'",
                         line=node.token.line if node.token else None,
                         column=node.token.column if node.token else None,
+                        code="E0361",
                     )
                 )
                 continue
@@ -749,7 +754,7 @@ class SemanticAnalyzer(
             if any(
                 record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
             ):
-                self._raise_error(f"Recursive record field involving '{name}'", node)
+                self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             symbol = records.get(name)
             if symbol is None:
                 return
@@ -829,7 +834,7 @@ class SemanticAnalyzer(
                 name = class_type.base.name
             ancestors = [ancestor for ancestor in path if class_name(ancestor) == name]
             if any(class_type == ancestor or type_depth(class_type) >= type_depth(ancestor) for ancestor in ancestors):
-                self._raise_error(f"Recursive class field involving '{name}'", node)
+                self._raise_error(f"Recursive class field involving '{name}'", node, code="E0379")
             symbol = classes.get(name)
             if symbol is None:
                 return
@@ -872,7 +877,7 @@ class SemanticAnalyzer(
             if any(
                 record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
             ):
-                self._raise_error(f"Recursive record field involving '{name}'", node)
+                self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             next_path = (*path, record_type)
             for field in symbol.fields.values():
                 field_type = self._substitute_type(field.type, bindings)
@@ -945,6 +950,7 @@ class SemanticAnalyzer(
                 self._raise_error(
                     f"Concrete class '{name}' does not implement abstract method '{missing}'",
                     nodes.get(name),
+                    code="E0377",
                 )
 
     def _predeclare_compile_time_values(self) -> None:
