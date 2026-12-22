@@ -19,7 +19,7 @@ from left to right, and stop at the first false comparison. Only `<`, `<=`,
 remain binary.
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
-`'é' in 'café'`. Use `is` and `is not` for reference identity or to check
+`'é' in 'café'`. On a map, `in` tests the keys. Use `is` and `is not` for reference identity or to check
 whether an optional value is `None`. With a type on the right, `is` tests the
 member a union holds: `value is Point` is true when `value` holds a `Point`, and
 narrows `value` in the code the test guards. See
