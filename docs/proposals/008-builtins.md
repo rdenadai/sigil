@@ -31,7 +31,7 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 | `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
 | `min(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.minnum` for floats. |
 | `max(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.maxnum` for floats. |
-| `range(stop)` | `() -> range[int32]` | Builds `range {start=0, stop, step=1}`. |
+| `range(stop)` | `() -> range[int32]` or `range[int64]` | Builds `range {start=0, stop, step=1}`. Arguments are `int32` or `int64`; if any is `int64` the range is `range[int64]` and `int32` arguments, literals included, widen (issue #171, so `range(len(values))` works). Other integer types are rejected. |
 | `range(start, stop)` | same | Builds `range {start, stop, step=1}`. |
 | `range(start, stop, step)` | same | Builds `range {start, stop, step}`. Step can be negative for descending iteration. |
 

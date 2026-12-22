@@ -400,7 +400,9 @@ class CallableAnalyzerMixin:
         elif is_builtin_call and node.value == "len":
             result_type = INT64
         elif is_builtin_call and node.value == "range" and arguments:
-            result_type = RangeType(self._node_type(arguments[0]))
+            # One int64 bound makes an int64 range, so `range(len(values))` works; int32 bounds widen.
+            wide = any(self._node_type(argument) == INT64 for argument in arguments)
+            result_type = RangeType(INT64 if wide else INT32)
         elif is_builtin_call and node.value == "iter" and arguments:
             source_type = self._node_type(arguments[0])
             element_type = (

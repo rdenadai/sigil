@@ -875,8 +875,10 @@ class ExpressionAnalyzerMixin(
             return
         if name == "range":
             for argument, argument_type in zip(arguments, types):
-                if argument_type != INT32:
-                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument, code="E0307")
+                if argument_type not in {INT32, INT64}:
+                    self._raise_error(
+                        f"range expects int32 or int64 arguments, got {argument_type}", argument, code="E0307"
+                    )
             return
         if name == "abs":
             if types and types[0] not in NUMERIC_TYPES - {COMPLEX}:

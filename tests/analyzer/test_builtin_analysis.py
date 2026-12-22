@@ -172,8 +172,8 @@ def test_string_iteration_binds_single_value_as_char() -> None:
     )
 
 
-@pytest.mark.parametrize("expression", ("range(int8(3))", "range(int64(3))"))
-def test_range_rejects_non_int32_arguments(expression: str) -> None:
+@pytest.mark.parametrize("expression", ("range(int8(3))", "range(byte(3))", "range(0, int8(3))"))
+def test_range_rejects_integers_other_than_int32_and_int64(expression: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
             f"""
@@ -183,6 +183,33 @@ def test_range_rejects_non_int32_arguments(expression: str) -> None:
             """
         )
     assert any("int32" in str(item) or "range" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("expression", "element"),
+    (
+        ("range(len(values))", "int64"),
+        ("range(0, len(values), 2)", "int64"),
+        ("range(start, len(values))", "int64"),
+        ("range(start, 3)", "int32"),
+    ),
+)
+def test_range_with_an_int64_bound_is_an_int64_range(expression: str, element: str) -> None:
+    # Coverage: docs/examples/02-intermediate/09-ranges.sl
+    tokens = Lexer(
+        "builtins.sl",
+        dedent(
+            f"""
+            fn main() -> None:
+                let values: list[int32] = [1, 2, 3]
+                let start: int32 = 0
+                let numbers = {expression}
+            """
+        ).splitlines(),
+    ).tokenize()
+    ast = Parser(tokens).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+    assert str(analysis["node_types"][id(_find_call_node(ast, "range"))]) == f"range[{element}]"
 
 
 def test_generic_len_rejects_unconstrained_type_parameter() -> None:

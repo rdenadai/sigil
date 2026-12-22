@@ -12,7 +12,7 @@ ordinary calls and are available from every source file.
 | `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |
-| `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. |
+| `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
 | `assert(condition)` | `(bool) -> None` | Aborts when the condition is false, after printing the assertion's source text and location to stderr. |
 | `assert_eq(actual, expected)` / `assert_ne(actual, expected)` | `(T, T) -> None` | Compares like `==` or `!=`; on failure prints the source text, location, and both values, then aborts. See [Testing](../02-intermediate/09-testing.md). |
 
@@ -64,7 +64,9 @@ signature.
 **Breaking change.** Before issue #171, `len(value)` returned `int32`. Code
 that stored the result in an `int32`, returned it from an `int32` function, or
 mixed it with `int32` operands must now use `int64` or convert with
-`int32(len(value))`.
+`int32(len(value))`. `range` accepts `int64` arguments for this reason:
+`range(len(values))` gives a `range[int64]`, and `int32` arguments next to an
+`int64` one widen.
 
 Records cannot declare methods, so they have no length. String length counts
 Unicode scalar values, and embedded NUL values are preserved. The lazy iterator functions `transform`, `filter`, and `to_list` are

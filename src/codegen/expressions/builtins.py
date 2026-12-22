@@ -454,15 +454,16 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
 
     def _emit_builtin_range(self, node) -> ir.Value:
         """Lower range(stop), range(start, stop), or range(start, stop, step)."""
-        int32 = ir.IntType(32)
-        zero = ir.Constant(int32, 0)
-        one = ir.Constant(int32, 1)
+        element = self._node_semantic_type(node).element
+        bound = ir.IntType(64 if element == INT64 else 32)
+        zero = ir.Constant(bound, 0)
+        one = ir.Constant(bound, 1)
         spread_arguments = node.metadata.get("builtin_spread_arguments")
         if spread_arguments is not None:
             values, temporaries = self._emit_call_arguments(  # type: ignore[attr-defined]
                 node.children,
                 spread_arguments,
-                argument_types=tuple(INT32 for _ in spread_arguments),
+                argument_types=tuple(element for _ in spread_arguments),
                 source_indices=list(range(len(spread_arguments))),
             )
             self._release_call_temporaries(temporaries)
@@ -473,16 +474,16 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
             )
         elif len(node.children) == 1:
             start = zero
-            stop = self._emit_expression(node.children[0], INT32)
+            stop = self._emit_expression(node.children[0], element)
             step = one
         elif len(node.children) == 2:
-            start = self._emit_expression(node.children[0], INT32)
-            stop = self._emit_expression(node.children[1], INT32)
+            start = self._emit_expression(node.children[0], element)
+            stop = self._emit_expression(node.children[1], element)
             step = one
         else:
-            start = self._emit_expression(node.children[0], INT32)
-            stop = self._emit_expression(node.children[1], INT32)
-            step = self._emit_expression(node.children[2], INT32)
+            start = self._emit_expression(node.children[0], element)
+            stop = self._emit_expression(node.children[1], element)
+            step = self._emit_expression(node.children[2], element)
         return self._emit_range_value(start, stop, step, ir.Constant(ir.IntType(8), 0))
 
     def _emit_range_value(self, start: ir.Value, stop: ir.Value, step: ir.Value, inclusive: ir.Value) -> ir.Value:

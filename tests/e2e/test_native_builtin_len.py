@@ -153,3 +153,46 @@ fn main() -> None:
 """,
         "1\n8\n2\n100\n2\n7\n",
     )
+
+
+# Coverage: docs/examples/02-intermediate/09-ranges.sl
+def test_range_over_len_loops_and_tests_membership_with_int64_bounds(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn walk(values: list[string]) -> int64 & {Choice}:
+    let total: int64 = 0
+    for i in range(len(values)):
+        total += i + int64(perform Choice.pick())
+    return total
+
+fn main() -> None:
+    let xs: list[string] = [`a{1}`, `b{2}`, `c{3}`, `d{4}`, `e{5}`]
+    for i in range(len(xs)):
+        print(xs.get(i))
+    for i in range(0, len(xs), 2):
+        print(i)
+    let n: int32 = 1
+    for i in range(n, len(xs)):
+        print(i)
+    for i in range(len(xs) - 1, -1, -2):
+        print(i)
+    print(3 in range(len(xs)))
+    print(int64(7) in range(len(xs)))
+    let r = range(len(xs))
+    match r |> transform(lambda i: int64 -> int64 => i * 10) |> to_list():
+        Ok(values) => print(values)
+        Err(_) => print('error')
+    for i in range(3):
+        print(i)
+    let result: int64 = handle walk(xs):
+        effect Choice.pick() => resume 1
+    print(result)
+    for i, x in xs:
+        print(i)
+""",
+        "a1\nb2\nc3\nd4\ne5\n0\n2\n4\n1\n2\n3\n4\n4\n2\n0\ntrue\nfalse\n[0, 10, 20, 30, 40]\n0\n1\n2\n15\n0\n1\n2\n3\n4\n",
+    )
