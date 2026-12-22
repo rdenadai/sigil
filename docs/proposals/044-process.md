@@ -101,7 +101,7 @@ export async fn run(program: string, args: list[string], options: Options = Opti
     ...
 
 export fn success(status: ExitStatus) -> bool:
-    return status.code == Some(0)
+    return (status.code ?? -1) == 0
 ```
 
 The signal constants are the ones with the same number on Linux and macOS.
@@ -207,7 +207,7 @@ OS pid, which stays readable after exit.
 
 ### Pipes
 
-`process.stdin(child)` returns `Some(pipe)` when `stdin` was `'pipe'`, and
+`process.stdin(child)` returns the pipe when `stdin` was `'pipe'`, and
 `None` otherwise; the same for `stdout` and `stderr`. Repeated calls return
 aliases of one `Pipe`.
 
@@ -224,7 +224,7 @@ read end, is `Err(invalid_argument)`.
 
 `process.run(program, args, options, input)` spawns with
 `stdout = 'pipe'` and `stderr = 'pipe'`, reads both concurrently, waits for
-the child, and returns a `ProcessResult`. With `input = Some(data)` stdin is a
+the child, and returns a `ProcessResult`. With `input = data` stdin is a
 pipe that receives `data` and is then closed; with `None` stdin is `'null'`,
 so a captured child cannot block on the parent's terminal. `run` always sets
 `kill_on_drop`: cancelling the `run` Task kills the child with `SIGKILL`,

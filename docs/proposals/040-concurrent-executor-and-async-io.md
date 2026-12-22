@@ -72,10 +72,10 @@ Reads on one `TcpStream` are serialized FIFO and consume disjoint bytes;
 writes on that stream have a separate FIFO queue and preserve submission
 order. Read and write directions may progress concurrently. An observed
 remote EOF is sticky: subsequent reads return `Ok(None)` until local close.
-`net.read(stream, 0)` returns `Ok(Some([]))` without consuming data while the
+`net.read(stream, 0)` returns `Ok([])` without consuming data while the
 stream is open, except that an already-observed EOF returns `Ok(None)`.
 After local close, every new read or write returns `Err` with code `closed`.
-For positive `count`, `net.read` returns `Ok(Some(bytes))` with 1 through
+For positive `count`, `net.read` returns `Ok(bytes)` with 1 through
 `count` bytes as soon as data is available; it need not fill the request.
 `Ok(None)` means EOF with no remaining bytes. Buffered bytes are returned
 before EOF is reported. A read failure is sticky too: every pending and later
@@ -158,12 +158,12 @@ that globals or reference cycles still hold when the program ends are closed
 then, without a drain.
 
 `io.read_line()` serializes concurrent readers of stdin FIFO: each successful
-line goes to one reader, `Some('')` is an empty line, and EOF remains `None`
+line goes to one reader, `Ok('')` is an empty line, and EOF remains `None`
 for every later reader. Cancelling a reader before line delivery removes it
 from the queue. Bytes already read for that reader remain buffered: the next
 complete line goes to the first active reader, or waits for a future reader
 if none is active. If EOF arrives with buffered bytes but no line ending,
-those bytes form a final `Some(line)` for the first active or future reader;
+those bytes form a final line for the first active or future reader;
 only the following read returns `None`. This also applies after cancellation
 of an earlier reader, matching synchronous `input()`. Cancelled code is never
 resumed. `io.write_file` overwrites the target; errors and cancellation may
