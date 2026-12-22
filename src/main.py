@@ -349,11 +349,22 @@ def main(argv: list[str] | None = None) -> int:
     human-readable text is printed to stderr and the exit status is 1 when
     there are errors.
 
+    Arguments after `--` go to the program that --run starts.
+
     Returns:
         0 when analysis succeeds (with or without diagnostics), 1 on
         validation/pipeline failure, 124 on timeout.
     """
-    args = build_parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    program_args: list[str] = []
+    if "--" in arguments:
+        split = arguments.index("--")
+        arguments, program_args = arguments[:split], arguments[split + 1 :]
+    args = build_parser().parse_args(arguments)
+    args.program_args = program_args
+    if program_args and not args.run:
+        print("Error: arguments after -- require --run", file=sys.stderr)
+        return 1
 
     if args.test:
         if args.check or args.run or args.emit:
@@ -611,7 +622,8 @@ def run_pipeline(args: Namespace) -> int:
         return 1
 
     if args.run:
-        result = run_command([str(exec_path)], timeout=10, check=False, capture_output=False)
+        command = [str(exec_path), *getattr(args, "program_args", [])]
+        result = run_command(command, timeout=10, check=False, capture_output=False)
         return result.returncode
 
     return 0
