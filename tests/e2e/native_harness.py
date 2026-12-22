@@ -118,7 +118,7 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     A root Task comes from `async main` or an async test. These are the programs `sigilc` links with libuv.
     """
     ir_text = program.read_text()
-    uses_io = "@sigil_io_" in ir_text or "@sigil_net_" in ir_text
+    uses_io = any(f"@sigil_{name}_" in ir_text for name in ("io", "net", "stream"))
     if "@sigil_task_" not in ir_text and not uses_io:
         return []
     runtime = _runtime_objects(*flags)

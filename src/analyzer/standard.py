@@ -88,9 +88,9 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
         "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
-        "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_net_read"),
-        "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_net_write"),
-        "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_net_close"),
+        "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
+        "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_stream_write"),
+        "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_stream_close"),
     },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),

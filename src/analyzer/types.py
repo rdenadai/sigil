@@ -146,7 +146,7 @@ class TcpStreamType(HandleType):
     """The TCP connection that std.net opens."""
 
     kind: ClassVar[str] = "TcpStream"
-    runtime: ClassVar[str] = "sigil_net_stream"
+    runtime: ClassVar[str] = "sigil_stream"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
