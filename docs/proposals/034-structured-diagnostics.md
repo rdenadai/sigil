@@ -226,7 +226,8 @@ Every analyzer error now has a code, so text output always uses the
 legacy `semantic` or `type-mismatch` only for an analyzer exception raised
 without a code, which the compiler no longer does; text output renders such an
 error in the same `error[...]` form. Errors of `sigil publish` have no code and
-keep the `Error: ...` line.
+keep the `Error: ...` line. A call with too few arguments names the callee and
+the missing parameters: `'get' expects 2 arguments, got 1: missing 'default'`.
 Deferred by design: linear codes wait for SEP 025, and structured fix edits
 wait for `sigilc.diagnostics/2`.
 

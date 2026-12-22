@@ -1129,11 +1129,15 @@ class ExpressionAnalyzerMixin(
             and not any(default is not None for default in defaults)
             and len(arguments) != len(parameters)
         ):
+            callee = f"'{node.value}'" if isinstance(node.value, str) and node.value else "Function"
+            # Names are positions when the signature has none; a position says nothing to the reader.
+            missing = ", ".join(f"'{name}'" for name in names[len(arguments) :] if not name.isdigit())
             self._raise_error(
-                f"Function expects {len(parameters)} arguments, got {len(arguments)}",
+                f"{callee} expects {len(parameters)} arguments, got {len(arguments)}"
+                + (f": missing {missing}" if missing else ""),
                 node,
                 code="E0306",
-                help=f"Provide {len(parameters)} arguments",
+                help=f"Provide {missing}" if missing else f"Provide {len(parameters)} arguments",
             )
         next_position = 0
         named_seen = False

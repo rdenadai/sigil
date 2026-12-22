@@ -723,6 +723,20 @@ def test_check_renders_every_analyzer_error_with_its_code(
     )
 
 
+def test_map_get_without_default_names_the_method_and_the_missing_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main() -> int32:\n    let m = {'a': 1}\n    let x = m.get('a')\n    return 0\n")
+
+    rc = run_main(monkeypatch, str(source), "--check")
+
+    assert rc == 1
+    rendered = capsys.readouterr().err
+    assert "error[E0306]: 'get' expects 2 arguments, got 1: missing 'default'" in rendered
+    assert "= help: Provide 'default'" in rendered
+
+
 def test_format_json_without_check_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
