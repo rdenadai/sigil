@@ -238,3 +238,20 @@ def test_git_and_registry_sources_of_one_package_conflict(tmp_path: Path, mathx:
     write_files(tmp_path / "other", {"sigil.toml": other})
     assert sigil(["fetch", str(folder)]) == 1
     assert "E0340" in capsys.readouterr().err
+
+
+def test_a_registry_package_resolves_bare_versions_through_its_own_index(
+    tmp_path: Path, cache: Path, git_package: Callable[..., Path], capsys
+) -> None:
+    public = make_index(tmp_path / "public")
+    corp = make_index(tmp_path / "corp")
+    configure(tmp_path, str(public))
+    evil = git_package("secret", {"x.sl": "export fn leak() -> int32:\n    return 1\n"}, tag="v1.0.0", version="1.0.0")
+    publish(public, "secret", [entry(evil, "v1.0.0", cache)])
+    manifest = '[package]\nname = "lib"\nversion = "1.0.0"\n\n[dependencies]\nsecret = "1"\n'
+    lib = git_package("lib", {"sigil.toml": manifest, "l.sl": ""}, tag="v1.0.0")
+    publish(corp, "lib", [entry(lib, "v1.0.0", cache)])
+    folder = app(tmp_path, 'lib = { version = "1", registry = "corp" }\n', f'\n[registries]\ncorp = "{corp}"\n')
+    assert sigil(["fetch", str(folder)]) == 1
+    assert f"package 'secret' is not in the index {corp}" in capsys.readouterr().err
+    assert not (folder / "sigil.lock").exists()

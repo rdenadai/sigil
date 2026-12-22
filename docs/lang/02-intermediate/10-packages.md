@@ -90,7 +90,9 @@ report = { version = "2.0", registry = "work" }
 
 Each dependency comes from exactly one index. If `report` is not in `work`,
 resolution fails; it never looks in another index, so a public package with
-the same name cannot replace a private one. Authentication is git's own
+the same name cannot replace a private one. For the same reason, a package
+that came from an index takes its own plain versions from that index, not
+from your default one. Authentication is git's own
 (credential helpers, ssh keys): never put a token in `sigil.toml`.
 
 ## Publishing

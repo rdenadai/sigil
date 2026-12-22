@@ -233,6 +233,9 @@ a git package; the index only says which commit, and with which files.
 - `[registries] name = "<git URL>"` declares other indexes, and
   `{ version = "2.0", registry = "name" }` selects one. A registry name is
   resolved in the manifest that uses it.
+- A package fetched from an index resolves its own bare versions through that
+  same index, never the default index of the user who builds. A private
+  package therefore never pulls a public package that shares a name.
 - One index per dependency. A name missing from its index is an error, never a
   lookup in another index, so a public package cannot take the place of a
   private one (dependency confusion).
@@ -365,8 +368,6 @@ is a runnable project with a path dependency. `sigil add json --version
   dependencies, so no archive format is needed.
 - Open: yanking a published version; today a version is removed by editing the
   index by hand.
-- Open: transitive registry dependencies use the default index of the user
-  who builds, not the index the package came from; the lock pins the result.
 - Resolved: lock files are TOML written by a compiler-owned emitter.
 - Resolved: the first part of an import names a package (see Import mapping).
 

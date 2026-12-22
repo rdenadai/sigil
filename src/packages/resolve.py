@@ -27,10 +27,12 @@ MAX_RESTARTS = 32
 
 @dataclass(frozen=True, slots=True)
 class _Origin:
-    """Who declares a dependency: its manifest, and the folder of its relative paths (None in a git package)."""
+    """Who declares a dependency: its manifest, the folder of its relative paths (None in a fetched package), and
+    for a package from a registry, that registry's index, which its bare versions resolve through."""
 
     display: str
     folder: Path | None
+    index: str | None = None
 
 
 class _Restart(Exception):
@@ -200,6 +202,7 @@ class _Resolver:
         checksum: str,
         folder: Path,
         repository: str | None = None,
+        index: str | None = None,
     ) -> tuple[Package, Manifest, _Origin]:
         # Online, a cached tree is hashed again before use, so a file changed in the cache is caught. Offline
         # (`--check` on every keystroke) trusts the cache.
@@ -217,12 +220,12 @@ class _Resolver:
             version = parse_version(manifest.version)
         text = format_version(version) if version else manifest.version
         package = Package(dependency.name, text, source, checksum, folder, _names(manifest), repository=repository)
-        return package, manifest, _Origin(display, None)
+        return package, manifest, _Origin(display, None, index)
 
     def _select_registry(
         self, dependency: Dependency, origin: _Origin
     ) -> tuple[Package, Manifest | None, _Origin | None]:
-        """A version from one index: the index the dependency names, or the default one, and never another."""
+        """A version from one index (see `_index_url`), and never another."""
         index = self._index_url(dependency, origin)
         if index is None:
             hint = NO_INDEX.format(config=config_path())
@@ -258,11 +261,18 @@ class _Resolver:
                     NOT_FETCHED,
                 )
         version = entry.parsed_version
-        return self._fetched_package(dependency, origin, version, source, entry.checksum, folder, repository)
+        return self._fetched_package(dependency, origin, version, source, entry.checksum, folder, repository, index)
 
     def _index_url(self, dependency: Dependency, origin: _Origin) -> str | None:
+        """The one index of a registry dependency: the one it names, else its declarer's index, else the default.
+
+        A package from an index resolves its bare versions through that same index, never the default of the
+        user who builds: a private package must not pull a public package that happens to share a name.
+        """
         if dependency.index is not None:
             return dependency.index
+        if origin.index is not None:
+            return origin.index
         if self._default_index is None:
             self._default_index = (default_index(),)
         index = self._default_index[0]
