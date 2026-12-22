@@ -39,7 +39,7 @@ def add_link_arguments(parser: ArgumentParser) -> None:
     )
 
 
-EMIT_KINDS = ("exe", "staticlib", "header")
+EMIT_KINDS = ("exe", "staticlib", "shared", "header")
 
 
 def add_emit_argument(parser: ArgumentParser) -> None:
@@ -49,7 +49,8 @@ def add_emit_argument(parser: ArgumentParser) -> None:
         action="append",
         choices=EMIT_KINDS,
         default=None,
-        help="Output to write: exe (default), staticlib (lib<name>.a with the runtime), or header (<name>.h)",
+        help="Output to write: exe (default), staticlib (lib<name>.a with the runtime), "
+        "shared (lib<name>.so or .dylib), or header (<name>.h)",
     )
 
 
@@ -78,6 +79,39 @@ def link_command(
     command += options.args
     if platform.startswith("linux"):
         command += ["-no-pie", "-lm"]
+    return [*command, "-o", output]
+
+
+def shared_library_suffix(platform: str = sys.platform) -> str:
+    return ".dylib" if platform.startswith("darwin") else ".so"
+
+
+def export_list(symbols: Sequence[str], *, platform: str = sys.platform) -> str:
+    """The linker file that keeps only `symbols` visible: a macOS export list, else a GNU version script."""
+    if platform.startswith("darwin"):
+        return "".join(f"_{symbol}\n" for symbol in symbols)
+    exported = "  global:\n" + "".join(f"    {symbol};\n" for symbol in symbols) if symbols else ""
+    return "{\n" + exported + "  local: *;\n};\n"
+
+
+def shared_library_command(
+    compiler: str,
+    inputs: Sequence[str],
+    output: str,
+    options: LinkOptions,
+    exports_file: str,
+    *,
+    platform: str = sys.platform,
+) -> list[str]:
+    """Return the command that links position-independent objects into a shared library exporting only C exports."""
+    command = [compiler, "-dynamiclib" if platform.startswith("darwin") else "-shared", *inputs]
+    command += [f"-L{folder}" for folder in options.search]
+    command += [f"-l{name}" for name in options.libs]
+    command += options.args
+    if platform.startswith("darwin"):
+        command.append(f"-Wl,-exported_symbols_list,{exports_file}")
+    else:
+        command += [f"-Wl,--version-script={exports_file}", "-lm"]
     return [*command, "-o", output]
 
 

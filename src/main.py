@@ -38,10 +38,13 @@ from src.cli.toolchain import (
     add_emit_argument,
     add_link_arguments,
     archive_command,
+    export_list,
     is_msvc,
     libuv_flags,
     link_command,
     link_options,
+    shared_library_command,
+    shared_library_suffix,
 )
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
@@ -277,6 +280,46 @@ def archive_library(
     return True
 
 
+def shared_library(
+    obj_path: Path,
+    library_path: Path,
+    build_dir: Path,
+    link: LinkOptions,
+    exports: list[str],
+    *,
+    async_runtime: bool = False,
+    event_loop: bool = False,
+    files: bool = False,
+    generators: bool = False,
+) -> bool:
+    """Link the program object and a private, position-independent copy of the runtime into a shared library.
+
+    Unlike a static library, it links its own dependencies, libuv included, and only the C exports stay visible.
+    """
+    from src.runtime_build import cached_runtime_inputs
+
+    compiler = c_compiler()
+    if is_msvc(compiler):
+        print("Error: --emit=shared is not supported with cl.exe yet; use --emit=staticlib", file=sys.stderr)
+        return False
+    inputs, cflags, libuv = _runtime_sources(
+        compiler, async_runtime=async_runtime, event_loop=event_loop, files=files, generators=generators
+    )
+    if libuv is not None:
+        link = link.extended(libuv)
+    try:
+        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=[*cflags, "-fPIC"])
+    except OSError as error:
+        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+        return False
+    exports_file = build_dir / f"{library_path.name}.exports"
+    exports_file.write_text(export_list(exports))
+    run_command(
+        shared_library_command(compiler, [str(obj_path), *runtime_objects], str(library_path), link, str(exports_file))
+    )
+    return True
+
+
 class _BoundedDump(Repr):
     def repr1(self, value: object, level: int) -> str:
         if isinstance(value, dict):
@@ -377,8 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.emit and args.check:
         print("Error: --emit cannot be combined with --check", file=sys.stderr)
         return 1
-    if args.emit and {"exe", "staticlib"} <= set(args.emit):
-        print("Error: --emit=exe and --emit=staticlib need separate builds", file=sys.stderr)
+    if args.emit and "exe" in args.emit and {"staticlib", "shared"} & set(args.emit):
+        print("Error: --emit=exe and a library (staticlib, shared) need separate builds", file=sys.stderr)
         return 1
     if args.run and args.emit and "exe" not in args.emit:
         print("Error: --run requires --emit=exe", file=sys.stderr)
@@ -437,6 +480,7 @@ def run_pipeline(args: Namespace) -> int:
     exec_path = build_dir_path / name
     header_path = build_dir_path / f"{name}.h"
     library_path = build_dir_path / (f"{name}.lib" if is_msvc(c_compiler()) else f"lib{name}.a")
+    shared_path = build_dir_path / f"lib{name}{shared_library_suffix()}"
     emit = set(getattr(args, "emit", None) or ["exe"])
 
     # --check mode does not touch the filesystem: no symlink probe, no
@@ -460,7 +504,8 @@ def run_pipeline(args: Namespace) -> int:
             print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
             return 1
 
-        for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path, header_path, library_path):
+        artifacts = (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path, header_path, library_path)
+        for artifact in (*artifacts, shared_path):
             # A script without `.sl` shares its name with its executable when built in its own folder.
             if artifact.parent.resolve() / artifact.name == source_path:
                 print(f"Error: build artifact '{artifact}' would overwrite the source file.", file=sys.stderr)
@@ -569,13 +614,15 @@ def run_pipeline(args: Namespace) -> int:
         if emit == {"header"}:
             return 0
     root_body = module_analyses[module_graph.root_name]["body"]
-    if "staticlib" in emit and any(node.type == ASTType.MAIN_DECLARATION for node in root_body):
-        print(f"Error: --emit=staticlib builds a library for C; remove main from '{input_file}'.", file=sys.stderr)
+    library = emit & {"staticlib", "shared"}
+    if library and any(node.type == ASTType.MAIN_DECLARATION for node in root_body):
+        kind = min(library)
+        print(f"Error: --emit={kind} builds a library for C; remove main from '{input_file}'.", file=sys.stderr)
         return 1
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(module_graph, module_analyses, library="staticlib" in emit)
+        llvm_ir = compile_module_graph(module_graph, module_analyses, library=bool(library))
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return 1
@@ -601,12 +648,16 @@ def run_pipeline(args: Namespace) -> int:
         run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
         output_ll = opt_ll_path
 
-    # A static library is linked into programs that may be position independent.
-    relocation = ["-relocation-model=pic"] if "staticlib" in emit else []
+    # A library is linked into programs that may be position independent, or loaded at any address.
+    relocation = ["-relocation-model=pic"] if library else []
     run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
     runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir)
     if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
         return 1
+    if "shared" in emit:
+        exports = [symbol.c_function.symbol for symbol in c_exports(module_graph, module_analyses) if symbol.c_function]
+        if not shared_library(obj_path, shared_path, build_dir, link_options(args), exports, **runtime_options):
+            return 1
     if "exe" in emit and not link_program(obj_path, exec_path, build_dir, link_options(args), **runtime_options):
         return 1
 

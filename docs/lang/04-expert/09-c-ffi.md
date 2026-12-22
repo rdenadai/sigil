@@ -1,8 +1,8 @@
 # C Foreign Functions
 
-**Status: partial.** Sigil calls C functions, passes Sigil functions to C
-as callbacks, declares C structs, reads C memory in `unsafe:` blocks, and
-exports functions to C. Shared libraries are not available yet. See
+**Status: implemented on Linux.** Sigil calls C functions, passes Sigil
+functions to C as callbacks, declares C structs, reads C memory in `unsafe:`
+blocks, and exports functions to C in static or shared libraries. See
 [SEP-038](../../proposals/038-ffi.md).
 
 ## Call a C Function
@@ -265,6 +265,19 @@ C calls `mylib_add`; Sigil code calls `add`.
 An export cannot use the name of a C library function that Sigil itself
 calls, such as `printf`, `putchar` or `strlen`, because it would replace that
 function for the whole program.
+
+To build a shared library instead, use `--emit=shared`:
+
+```sh
+sigilc mathlib.sl --emit=header --emit=shared
+cc -Ibuild main.c -Lbuild -lmathlib -o main
+```
+
+`build/libmathlib.so` (`.dylib` on macOS) holds its own copy of the Sigil
+runtime and links libuv itself when needed; only the exports are visible,
+so a C program can also load it with `dlopen`. Several Sigil shared
+libraries can live in one process, each with its own globals. Shared
+libraries are not supported with cl.exe yet.
 
 An export cannot perform effects. Call exports from one C thread at a time.
 An error inside Sigil code, such as a failed `assert`, ends the C program.

@@ -17,7 +17,7 @@ import pytest
 from src.analyzer.c_symbols import RUNTIME_C_SYMBOLS
 from src.cli.toolchain import archive_command
 from src.main import async_runtime_inputs, c_compiler, event_loop_inputs, file_runtime_inputs, runtime_inputs
-from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
+from tests.e2e.native_harness import ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 needs_ar = pytest.mark.skipif(shutil.which("ar") is None, reason="ar is not installed")
@@ -610,3 +610,78 @@ def test_c_struct_layout_matches_c(tmp_path: Path) -> None:
     result = compile_program(program, build, "--link-lib=shapes", f"--link-search={library}", "--run")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "-3 2.5 true -7 40\nfirst 0.5 200 second\n4 41 true true\n1\n"
+
+
+SHARED_HOST = """#include <dlfcn.h>
+#include <stdio.h>
+#include <stdint.h>
+
+typedef int32_t (*apply_fn)(int32_t);
+
+static apply_fn load(const char *path, const char *name) {
+    void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (library == NULL) { fprintf(stderr, "%s\\n", dlerror()); return NULL; }
+    if (dlsym(library, "sigil_list_new") != NULL) { fprintf(stderr, "runtime symbol is visible\\n"); return NULL; }
+    return (apply_fn)dlsym(library, name);
+}
+
+int main(int argc, char **argv) {
+    apply_fn alpha = load(argv[1], "alpha_apply");
+    apply_fn beta = load(argv[2], "beta_apply");
+    if (alpha == NULL || beta == NULL) return 1;
+    int32_t first = alpha(1), second = beta(2), third = alpha(3);
+    printf("%d %d %d\\n", first, second, third);
+    return 0;
+}
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shared libraries are tested on Linux")
+def test_shared_libraries_load_into_a_c_host(tmp_path: Path) -> None:
+    # Each library carries its own hidden runtime and globals; only exports are visible.
+    build = tmp_path / "build"
+    for name, operation in (("alpha", "+"), ("beta", "*")):
+        (tmp_path / f"{name}.sl").write_text(
+            f"let base: int32 = {len(name)}\nlet seen: list[int32] = []\n\n"
+            f"fn helper(value: int32) -> int32:\n    seen.append(value)\n    return value {operation} base\n\n"
+            f"extern 'C' as '{name}_apply' fn apply(value: int32) -> int32:\n"
+            "    return helper(value) + int32(len(seen))\n"
+        )
+        # The harness links a prebuilt runtime that is not position independent; sigilc compiles one that is.
+        result = subprocess.run(
+            [sys.executable, "-m", "src.main", str(tmp_path / f"{name}.sl"), "--build-dir", str(build)]
+            + ["--emit=shared", "--emit=header"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert result.returncode == 0, result.stderr
+        exported = subprocess.run(
+            ["nm", "-D", "--defined-only", str(build / f"lib{name}.so")], capture_output=True, text=True, timeout=60
+        )
+        assert [line.split()[-1] for line in exported.stdout.splitlines()] == [f"{name}_apply"]
+    (tmp_path / "linked.c").write_text(
+        '#include <stdio.h>\n#include "alpha.h"\nint main(void) { printf("%d\\n", alpha_apply(10)); return 0; }\n'
+    )
+    subprocess.run(
+        ["cc", f"-I{build}", "linked.c", f"-L{build}", "-lalpha", "-o", "linked"], cwd=tmp_path, check=True, timeout=60
+    )
+    linked = subprocess.run(
+        [str(tmp_path / "linked")],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LD_LIBRARY_PATH": str(build)},
+        timeout=30,
+    )
+    assert linked.stdout == "16\n", linked.stderr
+    (tmp_path / "host.c").write_text(SHARED_HOST)
+    subprocess.run(["cc", "host.c", "-ldl", "-o", "host"], cwd=tmp_path, check=True, timeout=60)
+    host = subprocess.run(
+        [str(tmp_path / "host"), str(build / "libalpha.so"), str(build / "libbeta.so")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert host.returncode == 0, host.stderr
+    assert host.stdout == "7 9 10\n"
