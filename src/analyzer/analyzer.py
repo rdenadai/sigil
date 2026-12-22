@@ -131,7 +131,9 @@ class SemanticAnalyzer(
         stringable = ProtocolSymbol("Stringable", ProtocolType("Stringable"))
         stringable.methods["to_string"] = FunctionSymbol(
             "to_string",
-            FunctionType("to_string", parameters=(TypeParameterType("Self"),), returns=STRING),
+            FunctionType(
+                "to_string", parameters=(TypeParameterType("Self"),), returns=STRING, parameter_names=("self",)
+            ),
         )
         self.current_scope.define("Stringable", stringable)
         self.current_scope.define(

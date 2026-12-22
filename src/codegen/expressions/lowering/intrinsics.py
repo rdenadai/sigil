@@ -7,18 +7,30 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import FunctionSymbol
-from src.analyzer.types import NONE, CollectionType, IteratorType, OptionType, ResultType, SemanticType, TaskType
+from src.analyzer.types import (
+    NONE,
+    CollectionType,
+    IteratorType,
+    MapType,
+    OptionType,
+    ResultType,
+    SemanticType,
+    TaskType,
+)
 
 
-def _returned_source(returns: SemanticType) -> CollectionType | IteratorType | None:
-    """The list or iterator that a native returns, directly, as the success of a Result, or inside the Task it creates."""
+def _returned_elements(returns: SemanticType) -> tuple[SemanticType, ...]:
+    """The element types of the list, iterator or map that a native returns, directly, as the success of a Result,
+    or inside the Task it creates."""
     if isinstance(returns, TaskType):
         returns = returns.result
     if isinstance(returns, ResultType):
         returns = returns.success
         if isinstance(returns, OptionType):
             returns = returns.inner
-    return returns if isinstance(returns, (CollectionType, IteratorType)) else None
+    if isinstance(returns, MapType):
+        return (returns.key, returns.value)
+    return (returns.element,) if isinstance(returns, (CollectionType, IteratorType)) else ()
 
 
 def emit_native_intrinsic(
@@ -26,20 +38,21 @@ def emit_native_intrinsic(
 ) -> ir.Value:
     """Call the LLVM intrinsic of a native function, or its C function when the name has no ``llvm.`` prefix.
 
-    A C function that returns a list or an iterator takes the type-ops descriptor of its elements as an extra last argument.
-    One that returns a Result directly writes it through a pointer, after the other arguments.
+    A C function that returns a list or an iterator takes the type-ops descriptor of its elements as an extra last argument;
+    one that returns a map takes those of its keys and of its values.
+    One that returns a Result or an Option directly writes it through a pointer, after the other arguments: C has no
+    type for the `i1` tag of an Option.
     """
     name, returns = symbol.native_intrinsic, symbol.signature.returns
     assert name is not None
     if name.startswith("llvm."):
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
-    source = _returned_source(returns)
-    if source is not None:
-        descriptor = codegen._type_ops_descriptor(source.element)
+    for element in _returned_elements(returns):
+        descriptor = codegen._type_ops_descriptor(element)
         arguments = [*arguments, builder.bitcast(descriptor, ir.IntType(8).as_pointer())]
     return_type = codegen._llvm_type(returns)
     slot = None
-    if isinstance(returns, ResultType):
+    if isinstance(returns, (ResultType, OptionType)):
         with builder.goto_entry_block():
             slot = builder.alloca(return_type, name="native_result")
         arguments = [*arguments, slot]

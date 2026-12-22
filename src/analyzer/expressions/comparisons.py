@@ -58,7 +58,7 @@ def _membership_candidates(container: SemanticType) -> tuple[tuple[str, Semantic
     if isinstance(container, RangeType):
         return (("range", container.element),)
     if isinstance(container, MapType):
-        return (("map_key", container.key), ("map_value", container.value))
+        return (("map_key", container.key),)
     if isinstance(container, ArrayType):
         return (("array", container.element),)
     if isinstance(container, CollectionType):

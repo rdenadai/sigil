@@ -84,7 +84,8 @@ arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
 store the checked integer or floating-point increment/decrement.
 
 `in` and `∈` search strings for a substring, lists, sets and arrays for an
-equal element, and maps for an equal key or value. Range membership respects
+equal element, and maps for an equal key (values are searched with
+`m.contains(value, by='value')`, see [SEP-009](009-collections.md#map-operations)). Range membership respects
 the bounds, direction, inclusivity, and step. `not in` negates the result.
 Needles may use the same type as the stored element, a supported numeric
 widening, or promotion into an optional element. Other type combinations

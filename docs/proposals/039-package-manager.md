@@ -306,7 +306,6 @@ Not implemented yet:
 - A registry, its archive format, publishing, and workspaces.
 - An entry file without `main` that runs its top-level statements; today it
   passes `--check` and fails at link time.
-- Program arguments through `std.env.args()`.
 - Caching build artifacts by source hash, compiler version, and dependency
   hash.
 - Verifying a cached tree when it is used. The checksum is checked when a

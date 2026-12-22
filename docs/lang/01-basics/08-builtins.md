@@ -7,8 +7,8 @@ ordinary calls and are available from every source file.
 
 | Function | Signature | Behavior |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. Scalars, strings, collections, tuples, options, results, and records print in their literal form. |
-| `input()` | `() -> string` | Reads one line; EOF returns an empty string. |
+| `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
+| `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/11-files.md#reading-standard-input). |
 | `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |
@@ -27,6 +27,21 @@ fn main() -> None:
     print(value)
     print(string(value))
 ```
+
+## What `print` accepts
+
+`print` takes one value of these types:
+
+- numbers (`int8`, `int32`, `int64`, `float32`, `float64`, `complex`), `byte`,
+  `char`, `bool`, and `string`;
+- arrays, lists, sets, maps, and tuples whose elements are printable;
+- junctions such as `any(1, 2)`.
+
+A collection prints its elements without quotes: `print(['a', 'b'])` writes
+`[a, b]` and `print({'a': 1})` writes `{a: 1}`. Analysis rejects every other
+type with E0307, including `None`, `Option[T]`, `Result[T, E]`, records, and
+classes. Print what they hold instead: `print(found ?? 0)` for an option, a
+`match` for a result, a field for a record, and `to_string()` for a class.
 
 `assert` is a statement and `range(...)` is an iterable-producing expression
 used throughout the corpus. See [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl),

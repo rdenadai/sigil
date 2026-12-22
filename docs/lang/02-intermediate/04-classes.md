@@ -21,15 +21,72 @@ fn main() -> int32:
     return counter.current() + 2
 ```
 
-Abstract classes, generic classes, managed fields, and implicit `self` have
-passing corpus programs. See [`11b-abstract-classes.sl`](../../examples/02-intermediate/11b-abstract-classes.sl),
+Abstract classes, generic classes, and managed fields have passing corpus
+programs. See [`11b-abstract-classes.sl`](../../examples/02-intermediate/11b-abstract-classes.sl),
 [`11c-generic-abstract-classes.sl`](../../examples/02-intermediate/11c-generic-abstract-classes.sl),
 and [`11d-c3-next-method-resolution.sl`](../../examples/02-intermediate/11d-c3-next-method-resolution.sl),
 along with the original [`11-classes.sl`](../../examples/02-intermediate/11-classes.sl).
 
-Keep construction and member access as separate expressions. Constructors are
-ordinary calls, while methods are selected from a named value. `self` is
-explicit in ordinary methods; supported inheritance forms are shown in the
-later corpus examples.
+## Receivers, `Self`, and `override`
+
+An instance method may name its receiver as the first parameter, `fn
+current(self)`, or leave it out, `fn current()`; the compiler supplies `self`
+either way. Fields and other methods are still reached through it: write
+`self.value` and `self.reset()`, since a bare `reset()` is not a method call.
+A `static` method has no receiver and is called on the class.
+
+`Self` is a type name for the class that declares the method. A constructor
+returns `Self` when no return type is written.
+
+A method that redeclares an inherited name must say `override`; without it,
+analysis rejects the class. `super.describe()` runs the next implementation in
+the method resolution order. In a constructor, `super(...)` runs the parent
+constructor and must come first. With one parent, its arguments may be
+positional; with several parents, name them, as in `super(a=a, b=b)`.
+
+```sigil
+class Animal:
+    pub name: string
+    legs: int32 = 4
+
+    fn new(name: string):
+        self.name = name
+
+    fn describe() -> string:
+        return `{self.name} has {self.legs} legs`
+
+    fn with_legs(legs: int32) -> Self:
+        self.legs := legs
+        return self
+
+    pub static fn kind() -> string:
+        return 'animal'
+
+class Bird(Animal):
+    fn new(name: string):
+        super(name)
+        self.legs := 2
+
+    override fn describe() -> string:
+        return `bird: {super.describe()}`
+
+fn main() -> None:
+    print(Bird('kiwi').describe())
+    print(Animal('cat').with_legs(3).describe())
+    print(Animal.kind())
+```
+
+This prints `bird: kiwi has 2 legs`, `cat has 3 legs`, and `animal`. `legs`
+has an initializer, so the constructor changes it with `:=`; `=` only fills a
+field that has no value yet. See
+[`16-implicit-self-and-positional-super.sl`](../../examples/02-intermediate/16-implicit-self-and-positional-super.sl).
+
+## Modifiers
+
+Members are private unless marked `pub`. `static` makes a member belong to the
+class, `const` makes an attribute immutable, and `override` marks a method
+that replaces an inherited one. Modifiers come in any order before the member,
+each at most once: `pub static fn` and `static pub fn` are the same.
+`override` applies only to methods and `const` only to attributes.
 
 [Previous: Pipes](03-pipes.md) | [Intermediate](README.md) | Next: [Modules](05-modules.md)
