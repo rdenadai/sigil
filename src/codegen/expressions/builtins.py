@@ -454,7 +454,7 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
 
     def _emit_builtin_range(self, node) -> ir.Value:
         """Lower range(stop), range(start, stop), or range(start, stop, step)."""
-        element = self._node_semantic_type(node).element
+        element = self._node_semantic_type(node).element  # type: ignore[attr-defined]
         bound = ir.IntType(64 if element == INT64 else 32)
         zero = ir.Constant(bound, 0)
         one = ir.Constant(bound, 1)
