@@ -47,6 +47,9 @@ if __name__ == "__main__":
     main.file_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.FILE_RUNTIME_SOURCES
     ]
+    main.env_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in main.ENV_RUNTIME_SOURCES
+    ]
     main.async_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.ASYNC_RUNTIME_SOURCES
     ]

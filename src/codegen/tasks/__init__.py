@@ -114,8 +114,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         self._emit_function(node, replace(symbol.type, returns=result_type), body_name, task_body=True)
         body = self.module.globals[body_name]
         int32 = ir.IntType(32)
-        function = ir.Function(self.module, ir.FunctionType(int32, ()), name="main")
-        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._emit_main_entry()
         self._expression_temporaries: list[tuple[ir.Value, SemanticType]] = []
         for module_name in self._module_initializers:
             function_name = module_initializer_name(module_name)
