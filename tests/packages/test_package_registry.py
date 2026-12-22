@@ -211,3 +211,30 @@ def test_index_file_round_trips_and_is_strict() -> None:
     assert raised.value.code == "E0345"
     with pytest.raises(PackageError, match="bad commit or checksum"):
         parse_index(text.replace("a" * 40, "--upload-pack=x"), "x", "x.toml")
+
+
+def test_transitive_registry_versions_settle_on_a_common_one(
+    tmp_path: Path, index: Path, cache: Path, git_package: Callable[..., Path], capsys
+) -> None:
+    configure(tmp_path, str(index))
+    manifest = '[package]\nname = "wrap"\nversion = "1.0.0"\n\n[dependencies]\nmathx = "~1.0"\n'
+    use = "import mathx.ops\n\nexport fn six() -> int32:\n    return mathx.ops.triple(2)\n"
+    wrap = git_package("wrap", {"sigil.toml": manifest, "six.sl": use}, tag="v1.0.0")
+    publish(index, "wrap", [entry(wrap, "v1.0.0", cache)])
+    main = "import wrap.six\nimport mathx.ops\n\nfn main() -> None:\n    print(wrap.six.six() + mathx.ops.triple(1))\n"
+    folder = write_files(tmp_path / "app", {"main.sl": main})
+    write_files(folder, {"sigil.toml": '[package]\nname = "app"\n[dependencies]\nwrap = "1"\nmathx = "^1.0"\n'})
+    assert sigil(["fetch", str(folder)]) == 0
+    versions = {name: value[0] for name, value in locked(folder).items()}
+    assert versions == {"mathx": "1.0.0", "wrap": "1.0.0"}
+    assert check(folder / "main.sl", capsys) == []
+
+
+def test_git_and_registry_sources_of_one_package_conflict(tmp_path: Path, mathx: Path, index: Path, capsys) -> None:
+    configure(tmp_path, str(index))
+    manifest = '[package]\nname = "app"\n[dependencies]\nmathx = "^1.0"\nother = { path = "../other" }\n'
+    folder = write_files(tmp_path / "app", {"sigil.toml": manifest, "main.sl": USE_MATH})
+    other = f'[package]\nname = "other"\n[dependencies]\nmathx = {{ git = "{mathx}", tag = "v1.0.0" }}\n'
+    write_files(tmp_path / "other", {"sigil.toml": other})
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "E0340" in capsys.readouterr().err
