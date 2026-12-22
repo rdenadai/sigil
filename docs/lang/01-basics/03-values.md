@@ -35,11 +35,11 @@ lose information. See
   be inferred. A binding annotated `None`, such as `let done: None = print(1)`,
   holds the `None` value itself. Tuples, globals, and closures can hold it too.
   `let done = print(1)` infers the same `None` type; only a bare `None` literal
-  starts an `Option`. This is a behavior change: `let v = nothing()` followed
+  starts an `Option`. This is a behavior change: `let v = print(1)` followed
   by `v := 5` was accepted before, because `v` was an `Option`. It is now
   rejected, because `v` has type `None`. Write `let v: Option[int32] = None`
-  for a value that is filled in later. `let v = None` with no later
-  assignment has no type to compile and is rejected.
+  for a value that is filled in later. `let v = None` takes its type from the
+  first later assignment; with none, it has no type to compile and is rejected.
 - A number widens without a cast where a wider type is declared, such as an
   `int32` variable assigned to an `int64` or `float64` binding. Use an explicit
   [cast](09-casts.md) for every narrower conversion.
@@ -57,5 +57,45 @@ lose information. See
 - `char` is one Unicode scalar value. String loops bind `char`; use
   `int32(c)` or `int64(c)` for its code point. `byte(c)` traps when the code
   point is above `255`. See [casts](09-casts.md#characters).
+
+## Optional values
+
+`Option[T]` holds either a `T` or `None`. There is no `Some(...)` wrapper: a
+plain `T` converts to `Option[T]` wherever one is expected, in a declaration,
+an assignment, an argument, or a `return`.
+
+```sigil
+fn find(names: list[string], wanted: string) -> Option[int32]:
+    let index: int32 = 0
+    for name in names:
+        if name == wanted:
+            return index
+        index += 1
+    return None
+
+fn main() -> None:
+    let limit: Option[int32] = 3
+    let found = find(['ana', 'bia'], 'bia')
+    print(found ?? -1)
+    print(limit is None)
+    match found:
+        position: int32 => print(`at {position}`)
+        None => print('missing')
+```
+
+This prints `1`, `false`, and `at 1`. To read the value:
+
+- `value ?? fallback` gives the value, or `fallback` for `None`.
+- `value is None` and `value is not None` test for a value.
+- `value is int32` tests for a value and, inside the `if`, lets the name be
+  used as an `int32`. `is not None` does not narrow the type.
+- A `match` arm with a type pattern, such as `position: int32 =>`, binds the
+  value; a `None =>` arm handles the empty case.
+- `value?.member` calls a member only when the value is present. See
+  [Operators](05-operators.md#optional-access-and-fallback).
+
+An `Option[T]` does not convert back to `T`, so `let n: int32 = limit` is
+rejected. `print` and string interpolation reject an `Option`; unwrap it first
+with `??` or `match`.
 
 [Previous: Bindings](02-bindings.md) | [Basics](README.md) | Next: [Strings](04-strings.md)
