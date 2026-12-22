@@ -91,7 +91,7 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "3\n2\n2.23607\n18\n"
+    assert result.stdout == "3\n2\n2.23606797749979\n18\n"
 
 
 # Coverage program: docs/examples/02-intermediate/11-classes.sl
