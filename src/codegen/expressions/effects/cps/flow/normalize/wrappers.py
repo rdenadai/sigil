@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
+from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.analyzer.types import NONE, STRING, ClassType, FunctionType, GenericType, IteratorType, RecordType, ResultType
 from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
@@ -415,8 +415,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
             }:
                 continue
-            owner = self._analysis["symbols"].get(child_type.name)
-            method = owner.methods.get("to_string") if isinstance(owner, ClassSymbol) else None
+            owner, method = self._stringable_owner(child_type)
             if method is not None and method.type.effects - {"Blocking"}:
                 selected.append((index, child, child_type, owner, method))
         if not selected:

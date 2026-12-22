@@ -310,6 +310,45 @@ fn main() -> None:
     assert result.stdout == "user=Person(Ada)\n"
 
 
+def test_native_compiler_reaches_an_inherited_or_implicit_self_to_string(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Named:
+    fn to_string(self) -> string:
+        ...
+
+class Person:
+    name: string
+
+    fn new(name: string):
+        self.name = name
+
+    fn to_string() -> string:
+        return `Person({self.name})`
+
+class Child(Person):
+    fn new(name: string):
+        super(name)
+
+fn show(value: Stringable) -> string:
+    return value.to_string()
+
+fn named(value: Named) -> string:
+    return value.to_string()
+
+fn main() -> None:
+    let child = Child('Bo')
+    print(`user={child}`)
+    print(show(child))
+    print(named(Person('Ada')))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "user=Person(Bo)\nPerson(Bo)\nPerson(Ada)\n"
+
+
 def test_native_compiler_preserves_embedded_nul_string_data(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

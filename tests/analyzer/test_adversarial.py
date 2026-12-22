@@ -256,6 +256,24 @@ def test_a_stringable_value_calls_to_string() -> None:
     )
 
 
+def test_interpolation_finds_an_inherited_to_string() -> None:
+    analyze(
+        """
+        class Base:
+            fn to_string() -> string:
+                return 'base'
+
+        class Child(Base):
+            fn new():
+                return self
+
+        fn main() -> None:
+            let child = Child()
+            print(`{child}`)
+        """
+    )
+
+
 def test_interpolation_rejects_static_to_string() -> None:
     rejects(
         """
