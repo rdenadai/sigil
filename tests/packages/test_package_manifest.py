@@ -59,8 +59,6 @@ def test_table_form_records_its_header_line() -> None:
         ('x = { git = "ssh://-oProxyCommand=x/r" }', "invalid git URL"),
         ('x = { git = "ssh://-oProxyCommand=x@example.com/r" }', "invalid git URL"),
         ('x = { git = "git@-oProxyCommand=x:r" }', "must be a URL or an absolute path"),
-        ('x = { git = "https://user:secret@example.com/x.git" }', "credentials"),
-        ('x = { git = "https://token@example.com/x.git" }', "credentials"),
         ('x = { git = "ftp://example.com/x.git" }', "unsupported git URL scheme"),
         ('x = { git = "../relative" }', "must be a URL or an absolute path"),
         ('x = { git = "/srv/a", tag = "--force" }', "invalid tag"),
@@ -73,6 +71,31 @@ def test_invalid_dependency_is_an_error(entry: str, message: str) -> None:
         dependencies(f"[dependencies]\n{entry}\n")
     assert raised.value.line == 6
     assert raised.value.code == "E0343"
+
+
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        ("http://example.com/x.git", "is not encrypted; use https:// or ssh://"),
+        ("HTTP://example.com/x.git", "is not encrypted"),
+        ("git://example.com/x.git", "is not encrypted"),
+        ("https://user:secret@example.com/x.git", "must not hold credentials"),
+        ("https://token@example.com/x.git", "must not hold credentials"),
+        ("ssh://git:secret@example.com/x.git", "must not hold credentials"),
+    ],
+)
+def test_insecure_git_url_is_refused(url: str, message: str) -> None:
+    with pytest.raises(PackageError, match=message) as raised:
+        dependencies(f'[dependencies]\nx = {{ git = "{url}" }}\n')
+    assert (raised.value.line, raised.value.code) == (6, "E0345")
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://example.com/x.git", "ssh://git@example.com/x.git", "git@example.com:x.git", "file:///srv/x", "/srv/x"],
+)
+def test_secure_git_url_is_accepted(url: str) -> None:
+    assert dependencies(f'[dependencies]\nx = {{ git = "{url}" }}\n')["x"].git == url
 
 
 def test_script_block_after_a_shebang() -> None:

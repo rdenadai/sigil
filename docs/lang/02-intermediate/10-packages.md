@@ -52,8 +52,10 @@ error. `import text` alone is an error: import a module of the package.
 - `{ git = "<url>", tag = "v1.2.0" }` or `{ git = "<url>", rev = "<commit>" }`:
   one tag or one revision.
 
-A git URL uses `https`, `http`, `ssh`, `git`, or `file`, the `user@host:path`
-form, or an absolute path. It may not hold a password. Version ranges are
+A git URL uses `https`, `ssh`, or `file`, the `user@host:path` form, or an
+absolute path. `http://` and `git://` are refused (E0345) because they are not
+encrypted, and so is a URL that holds a password or token: git's credential
+helpers and ssh keys authenticate instead. Version ranges are
 `1.2.0` (exact), `=1.2`, `^1.2.0`, `~1.2.0`, `>=1.0,<2.0`, and `*`. A plain
 version string such as `json = "0.5.1"` names a registry package, which is
 not supported yet.

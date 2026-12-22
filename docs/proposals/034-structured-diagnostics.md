@@ -116,6 +116,7 @@ type-oriented codes are:
 | `E0341` | Import of a package that is not a declared dependency ([SEP-039](039-package-manager.md)) |
 | `E0342` | Imported package is not available: not fetched, or from a registry ([SEP-039](039-package-manager.md)) |
 | `E0343` | Invalid dependency declaration, lock file, or script block ([SEP-039](039-package-manager.md)) |
+| `E0345` | Package source URL refused: `http://` or `git://`, or credentials in the URL ([SEP-039](039-package-manager.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -184,7 +185,7 @@ Coded errors include:
 - E0326-E0328 for generator rules (SEP 041).
 - E0332-E0338 for `extern 'C'` declarations, variadic C calls, C symbols,
   and C pointers (SEP 038).
-- E0339-E0343 for package dependencies (SEP 039).
+- E0339-E0343 and E0345 for package dependencies (SEP 039).
 
 Junction, effect, and other uncategorized errors keep the legacy `semantic`
 and `type-mismatch` codes, as this SEP allows. Deferred by design: effect and

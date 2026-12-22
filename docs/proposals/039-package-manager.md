@@ -240,9 +240,14 @@ The system `git` runs with a list of arguments, never through a shell, with
 `--` or `--end-of-options` before every URL and revision, with
 `GIT_TERMINAL_PROMPT=0`, with ssh in batch mode unless the user sets
 `GIT_SSH_COMMAND` or `GIT_SSH`, and with the `ext` and `fd` transports turned off. A
-git URL may use `https`, `http`, `ssh`, `git`, or `file`, the `user@host:path`
-form, or an absolute path. It may not start with `-`, contain `::` or spaces,
-or hold credentials. A `tag` or `rev` may not start with `-`. A path dependency
+git URL may use `https`, `ssh`, or `file`, the `user@host:path` form, or an
+absolute path. `http://` and `git://` are refused with E0345: they are neither
+encrypted nor authenticated, so anyone on the network path could replace the
+code. A URL that holds credentials (`user:password@`, or any user name in an
+`https` URL, which is how tokens are passed) is E0345 too: git's credential
+helpers and ssh keys authenticate instead, so no secret reaches `sigil.toml` or
+`sigil.lock`. A URL may not start with `-` or contain `::` or spaces. A `tag`
+or `rev` may not start with `-`. A path dependency
 reached through a symlink prints a warning, and the lock file records its real
 folder.
 

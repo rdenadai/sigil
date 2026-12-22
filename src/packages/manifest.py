@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from src.module_graph import INSECURE_URL, INVALID
 from src.packages.model import Dependency, Manifest, PackageError
 from src.packages.version import VersionRange, parse_range
 
@@ -17,7 +18,8 @@ _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SECTION = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
 _KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
 _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*")
-_URL_SCHEMES = {"https", "http", "ssh", "git", "file"}
+_URL_SCHEMES = {"https", "ssh", "file"}
+_INSECURE_SCHEMES = {"http", "git"}
 _DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version"}
 _TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
 SCRIPT_START = "# /// sigil"
@@ -123,7 +125,7 @@ def _dependency(name: str, value: object, display: str, line: int | None) -> Dep
         raise fail("give at most one of 'tag', 'rev', and 'version'")
     problem = git_url_problem(value["git"])
     if problem is not None:
-        raise fail(problem)
+        raise PackageError(f"dependency '{name}': {problem[0]}", display, line=line, code=problem[1])
     for key in ("tag", "rev"):
         if key in value and (value[key].startswith("-") or any(char.isspace() for char in value[key])):
             raise fail(f"invalid {key} '{value[key]}'")
@@ -144,31 +146,36 @@ def _range(text: str, fail: Callable[[str], PackageError]) -> VersionRange:
         raise fail(str(error)) from None
 
 
-def git_url_problem(url: str) -> str | None:
-    """Explain why `url` may not be a git source, or return None.
+def git_url_problem(url: str) -> tuple[str, str] | None:
+    """Explain why `url` may not be a git source, with its diagnostic code, or return None.
 
-    Only URLs of known transports and absolute paths pass. A leading `-` would read as a git option, `::`
-    selects a transport helper such as `ext::`, which runs commands, and a password must not live in a manifest.
+    Only https, ssh (also as `user@host:path`), file URLs and absolute paths pass. http and git send the code
+    unencrypted and unauthenticated, so anyone on the path could swap it, and a password in a URL would end up in
+    `sigil.toml` or `sigil.lock`: both are E0345. A leading `-` would read as a git option and `::` selects a
+    transport helper such as `ext::`, which runs commands.
     """
     if url.startswith("-") or any(char.isspace() or ord(char) < 32 for char in url) or "::" in url:
-        return f"invalid git URL '{url}'"
+        return f"invalid git URL '{url}'", INVALID
     if "://" in url:
         try:
             parts = urlsplit(url)
             host, user = parts.hostname or "", parts.username or ""
         except ValueError:
-            return f"invalid git URL '{url}'"
+            return f"invalid git URL '{url}'", INVALID
+        if parts.scheme in _INSECURE_SCHEMES:
+            return f"git URL '{url}' is not encrypted; use https:// or ssh://", INSECURE_URL
         if parts.scheme not in _URL_SCHEMES:
-            return f"unsupported git URL scheme '{parts.scheme}'"
-        if parts.password is not None or (parts.scheme.startswith("http") and parts.username is not None):
-            return "a git URL must not hold credentials"
+            return f"unsupported git URL scheme '{parts.scheme}'", INVALID
+        # An https user name is a token; git's credential helpers and ssh keys hold credentials instead.
+        if parts.password is not None or (parts.scheme == "https" and parts.username is not None):
+            return "a git URL must not hold credentials; let git authenticate", INSECURE_URL
         # ssh reads a host or user that starts with `-` as an option.
         if host.startswith("-") or user.startswith("-"):
-            return f"invalid git URL '{url}'"
+            return f"invalid git URL '{url}'", INVALID
         return None
     if Path(url).is_absolute() or _SCP_URL.fullmatch(url):
         return None
-    return f"git dependency '{url}' must be a URL or an absolute path"
+    return f"git dependency '{url}' must be a URL or an absolute path", INVALID
 
 
 def dependency_lines(text: str) -> dict[str, int]:
