@@ -218,7 +218,7 @@ version = "1.2.0"
 git = "https://git.example.com/me/json.git"
 tag = "v1.2.0"
 commit = "4f2a9c1..."
-checksum = "sha256:..."
+checksum = "sha256v2:..."
 ```
 
 Each version names the package's git repository, the tag it was published
@@ -274,7 +274,7 @@ version = 1
 name = "json"
 version = "0.5.3"
 source = "git+https://example.com/json.git#4f2a9c1..."
-checksum = "sha256:..."
+checksum = "sha256v2:..."
 
 [[package]]
 name = "local"
@@ -293,10 +293,16 @@ file is read at the locked index commit, and it must list the locked version
 with the same repository, commit, and checksum; otherwise "sigil.lock does not
 match the index" (E0342) fails the command, so an edited lock cannot redirect a
 package to another repository. Offline resolution trusts the lock. `checksum`
-is the SHA-256 of the package's file tree: each file's relative POSIX path and
-content digest (a symlink's target), in path order, without `.git`. Path
+is `sha256v2:` and the SHA-256 of the package's file tree, without `.git`: for
+each entry in path order, the length of its relative POSIX path (4 bytes, big
+endian), the path, its kind and mode (`F644`, `F755`, or `L000` for a
+symlink), and the SHA-256 of its content or link target. Every field has a
+fixed length or a length prefix, so two different trees never hash the same
+bytes. The earlier `sha256:` checksum left out the mode; a git entry locked
+with it is reported offline with "run `sigil fetch` to lock it again", and
+online resolution computes the new checksum at the locked commit. Path
 dependencies have no checksum. A lock entry must have a full commit and a
-`sha256:` checksum of 64 hex digits, so no lock entry can name a path outside
+`sha256v2:` checksum of 64 hex digits, so no lock entry can name a path outside
 the cache; a registry entry needs a release version and a `repository` whose
 URL follows the git URL rules.
 

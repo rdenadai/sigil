@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.packages.git import GitError, GitFetcher, cached_tree, tree_checksum
+from src.packages.git import OLD_CHECKSUM_PREFIX, GitError, GitFetcher, cached_tree, tree_checksum
 from src.packages.lock import LockEntry
 from src.packages.manifest import PROJECT_FILE, read_manifest
 from src.module_graph import CONFLICT, INVALID, NOT_FETCHED
@@ -177,7 +177,13 @@ class _Resolver:
             version = parse_version(locked.version) if locked.version else None
             assert commit is not None and checksum is not None
             folder = cached_tree(checksum, self.fetcher.cache if self.fetcher else None)
-            if folder is None and self.fetcher is not None:
+            if checksum.startswith(OLD_CHECKSUM_PREFIX):
+                if self.fetcher is None:
+                    hint = f"sigil.lock uses an older checksum format; {FETCH_HINT} to lock it again"
+                    return Package(dependency.name, None, dependency.git_source, None, None, (), hint), None, None
+                # The locked commit still pins the files; only their checksum is computed again.
+                checksum, folder = self._materialize(dependency, origin, commit)
+            elif folder is None and self.fetcher is not None:
                 fetched, folder = self._materialize(dependency, origin, commit)
                 if fetched != checksum:
                     raise self._fail(

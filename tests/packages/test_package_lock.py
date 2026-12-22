@@ -14,7 +14,7 @@ from src.packages.resolve import lock_entries, resolve
 
 # docs/examples/02-intermediate/21-packages/main.sl: the committed sigil.lock is written by this emitter.
 COMMIT = "a" * 40
-CHECKSUM = "sha256:" + "b" * 64
+CHECKSUM = "sha256v2:" + "b" * 64
 ENTRIES = [
     LockEntry("zeta", "1.2.0", f"git+https://example.com/zeta.git?tag=v1.2.0#{COMMIT}", CHECKSUM),
     LockEntry("alpha", None, "path+../alpha", None),

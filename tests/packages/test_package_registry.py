@@ -23,7 +23,7 @@ pytestmark = GIT_SKIP
 
 USE_MATH = "import mathx.ops\n\nfn main() -> None:\n    print(mathx.ops.triple(5))\n"
 OPS = {"ops.sl": "export fn triple(x: int32) -> int32:\n    return x * 3\n"}
-CHECKSUM = "sha256:" + "c" * 64
+CHECKSUM = "sha256v2:" + "c" * 64
 
 
 @pytest.fixture
