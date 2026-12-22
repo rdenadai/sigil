@@ -116,11 +116,12 @@ def test_unfetched_git_dependency_says_how_to_fetch(
     assert not cache.exists() and not (tmp_path / "app/sigil.lock").exists()
 
 
-def test_registry_dependency_is_not_supported_yet(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_registry_dependency_without_an_index_asks_for_one(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     entry = project(tmp_path, 'greet = "0.2.0"\n', USE_GREET)
     [diagnostic] = check(entry, capsys)
     assert diagnostic["code"] == "E0342"
-    assert "registry dependencies are not supported yet" in str(diagnostic["message"])
+    assert "no default package index is configured" in str(diagnostic["message"])
+    assert "sigil/config.toml" in str(diagnostic["message"])
 
 
 def test_unused_unavailable_dependency_is_fine(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

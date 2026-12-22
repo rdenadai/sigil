@@ -60,7 +60,7 @@ def test_fetch_picks_the_highest_matching_tag_and_locks_it(
     assert sigil(["fetch", str(folder)]) == 0
     assert lock(folder) == {"mathx": ("1.2.0", f"git+file://{mathx}")}
     [tree] = list((cache / "src").iterdir())
-    assert "sha256:" + tree.name == parse_lock((folder / "sigil.lock").read_text(), "")["mathx"].checksum
+    assert "sha256v2:" + tree.name == parse_lock((folder / "sigil.lock").read_text(), "")["mathx"].checksum
     assert sorted(path.name for path in tree.iterdir()) == ["extra.sl", "inner.sl", "ops.sl", "sigil.toml"]
     assert check(folder / "main.sl", capsys) == []
 
@@ -102,7 +102,7 @@ def test_changed_checksum_fails_instead_of_updating(tmp_path: Path, mathx: Path,
     text = lock_path.read_text()
     real = parse_lock(text, "")["mathx"].checksum
     assert real is not None
-    lock_path.write_text(text.replace(real, "sha256:" + "0" * 64))
+    lock_path.write_text(text.replace(real, "sha256v2:" + "0" * 64))
     capsys.readouterr()
     assert sigil(["fetch", str(folder)]) == 1
     assert "checksum of package 'mathx' changed" in capsys.readouterr().err
@@ -165,6 +165,17 @@ def test_no_matching_tag(tmp_path: Path, mathx: Path, capsys) -> None:
     assert "no vX.Y.Z tag" in capsys.readouterr().err
 
 
+def test_changed_cached_tree_fails_online_use(tmp_path: Path, mathx: Path, cache: Path, capsys) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", tag = "v1.0.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    [tree] = list((cache / "src").iterdir())
+    (tree / "ops.sl").write_text("export fn triple(x: int32) -> int32:\n    return 0\n")
+    capsys.readouterr()
+    assert sigil(["fetch", str(folder)]) == 1
+    assert f"the cached files of package 'mathx' at {tree} do not match" in capsys.readouterr().err
+    assert check(folder / "main.sl", capsys) == []
+
+
 def test_check_reports_a_locked_package_missing_from_the_cache(
     tmp_path: Path, mathx: Path, cache: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -198,6 +209,32 @@ def test_add_and_remove_edit_the_manifest(
     assert sigil(["add", "nope", "--git", f"file://{tmp_path}/missing"]) == 1
     assert "cannot fetch package 'nope'" in capsys.readouterr().err
     assert "nope" not in (folder / "sigil.toml").read_text()
+
+
+def test_tree_checksum_covers_the_executable_bit_and_link_targets(tmp_path: Path) -> None:
+    plain = write_files(tmp_path / "plain", {"run.sh": "echo hi\n"})
+    executable = write_files(tmp_path / "executable", {"run.sh": "echo hi\n"})
+    (executable / "run.sh").chmod(0o755)
+    assert tree_checksum(plain) != tree_checksum(executable)
+    assert tree_checksum(plain).startswith("sha256v2:")
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "run.sh").symlink_to("echo hi\n")
+    assert len({tree_checksum(plain), tree_checksum(linked)}) == 2
+
+
+def test_lock_with_the_older_checksum_is_locked_again(tmp_path: Path, mathx: Path, capsys) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", tag = "v1.0.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    lock_path = folder / "sigil.lock"
+    current = lock_path.read_text()
+    entry = parse_lock(current, "")["mathx"]
+    assert entry.checksum is not None
+    lock_path.write_text(current.replace(entry.checksum, "sha256:" + "0" * 64))
+    [diagnostic] = check(folder / "main.sl", capsys)
+    assert diagnostic["message"] == "sigil.lock uses an older checksum format; run `sigil fetch` to lock it again"
+    assert sigil(["fetch", str(folder)]) == 0
+    assert lock_path.read_text() == current
 
 
 def test_option_like_sources_never_reach_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
@@ -275,10 +312,10 @@ def test_symlink_out_of_a_package_is_not_extracted(tmp_path: Path, git_package, 
     assert not any((cache / "tmp").iterdir())
 
 
-def test_registry_only_dependencies_get_no_lock(tmp_path: Path, capsys) -> None:
+def test_registry_dependency_without_an_index_fails_to_fetch(tmp_path: Path, capsys) -> None:
     folder = app(tmp_path, 'json = "0.5.1"\n', "fn main() -> None:\n    print(1)\n")
-    assert sigil(["fetch", str(folder)]) == 0
-    assert "registry dependencies are not supported yet" in capsys.readouterr().err
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "no default package index is configured" in capsys.readouterr().err
     assert not (folder / "sigil.lock").exists()
 
 
@@ -376,7 +413,7 @@ def test_git_package_cannot_use_local_git_dependencies(
     bad = git_package("bad", {"sigil.toml": manifest})
     folder = app(tmp_path, f'bad = {{ git = "file://{bad}", rev = "HEAD" }}\n', "fn main() -> None:\n    print(1)\n")
     assert sigil(["fetch", str(folder)]) == 1
-    assert "a git package cannot have the local git dependency 'mathx'" in capsys.readouterr().err
+    assert "a fetched package cannot have the local git dependency 'mathx'" in capsys.readouterr().err
 
 
 def test_ssh_never_prompts_unless_the_user_configured_it() -> None:
