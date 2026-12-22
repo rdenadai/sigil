@@ -1,0 +1,111 @@
+# Child Processes
+
+**Status: partial.** `std.process` works on Linux; macOS is best effort and
+Windows waits for SEP-040. Shared memory between processes (`std.shared`) is
+designed but not implemented. See
+[SEP-044](../../proposals/044-process.md).
+
+`std.process` starts other programs from async code, reads what they write,
+and waits for them:
+
+```sigil
+import std.io as io
+import std.process as process
+from std.process import ProcessError
+
+async fn main() -> Result[None, ProcessError]:
+    let listed = try await process.run('ls', ['-l'])
+    print(io.decode_utf8(listed.stdout))
+    print(process.success(listed.status))
+    return Ok(None)
+```
+
+Run [`21d-child-processes.sl`](../../examples/04-expert/21d-child-processes.sl)
+for a complete program.
+
+There is no shell. The program and its arguments are separate values, so no
+argument is ever read as a command. To use a shell, name it:
+`process.run('sh', ['-c', script])`.
+
+A program name without `/` is searched in the absolute folders of `PATH`;
+empty and relative entries are skipped, so a name never runs a file from
+the current directory. A path such as `./tool` is relative to `cwd` when it
+is set. `run` keeps all of the output in memory; read a large output from
+the pipes of `start` instead.
+
+## Run a program
+
+`process.run(program, args=[], cwd=None, env={}, inherit_env=true, input=None)`
+starts the program, reads its output, waits for it, and returns a
+`ProcessResult` with `status`, `stdout`, and `stderr`. The output is bytes;
+`io.decode_utf8` turns it into text.
+
+A program that exits with a code other than 0 is still `Ok`. Look at the
+status:
+
+| `ExitStatus` field | Set when |
+|---|---|
+| `code: Option[int32]` | the program exited, with this code |
+| `signal: Option[int32]` | a signal ended it |
+
+`process.success(status)` is true for code 0. `Err` means that the program
+could not start: `not_found`, `permission_denied`, or `invalid_argument` for
+an empty name, a NUL character, or a bad environment name.
+
+`input` gives the program bytes to read on its stdin. Without it, stdin is
+empty.
+
+## Start a program and talk to it
+
+`process.start` returns a `Child` once the program runs. Each of its standard
+streams is `'inherit'` (shared with your program, the default), `'pipe'`, or
+`'null'`. The mode must be written as one of these literals; anything else is
+error E0346.
+
+```sigil
+let child = try await process.start('cat', stdin='pipe', stdout='pipe')
+let input = process.stdin(child)
+if input is Pipe:
+    try await process.write(input, io.encode_utf8('ping'))
+    try await process.close(input)
+let output = process.stdout(child)
+if output is Pipe:
+    let reply = try await process.read(output, 100)
+    print(io.decode_utf8(reply ?? []))
+let status = try await process.wait(child)
+```
+
+`process.stdin`, `process.stdout`, and `process.stderr` return the `Pipe`, or
+`None` when that stream is not a pipe. `read`, `write`, and `close` work like
+those of `std.net`: `read` returns `None` at the end, and `close` waits for
+the bytes already written.
+
+| Call | Use |
+|---|---|
+| `process.wait(child)` | the `ExitStatus`; every later call returns it again |
+| `process.kill(child, signal)` | send `process.SIGTERM`, `process.SIGKILL`, or another number |
+| `process.pid(child)` | the system's id of the child |
+| `process.id()` | the id of your own program |
+
+## When children end
+
+- A child that nobody waits for is still reaped: it never becomes a zombie.
+- When `async main` ends, the children that still run are killed.
+- `process.start(..., kill_on_drop=true)` kills the child as soon as your
+  program no longer refers to it. `run` always does this, so cancelling a
+  `run` Task stops its program.
+- When your program no longer refers to a `Child`, its pipes close.
+
+## Exit status of your program
+
+Return the status from `main` (`fn main() -> int32`) when cleanup matters:
+`finally` blocks run and Tasks finish first. `process.exit(code)` ends the
+program at once, from anywhere. It writes out what `print` and open files
+hold, kills the running children, and skips `finally` blocks and pending
+Tasks.
+
+## Is it a terminal?
+
+`io.stdout().is_terminal()` from `std.io` is true when the output goes to a
+terminal, and false for files and pipes. Use it to decide whether to print
+colors or progress bars.

@@ -7,7 +7,7 @@ import pytest
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import CFunction
-from src.analyzer.types import BOOL, CSTRING, INT64, STRING, PointerType, BYTE
+from src.analyzer.types import BOOL, CSTRING, INT64, STRING, CRecordType, PointerType, BYTE
 from src.lexer import Lexer
 from src.parser import ASTType, Parser
 from conftest import find_all
@@ -26,9 +26,10 @@ def analyze(source: str):
 
 
 def errors(source: str) -> list:
-    with pytest.raises(ExceptionGroup) as error:
+    # A signature type error stops analysis before the other errors are collected.
+    with pytest.raises((ExceptionGroup, SemanticError)) as error:
         analyze(source)
-    return list(error.value.exceptions)
+    return list(getattr(error.value, "exceptions", [error.value]))
 
 
 def assert_error(source: str, code: str, text: str) -> None:
@@ -297,6 +298,10 @@ def test_module_exports_an_extern(tmp_path) -> None:
         ),
         ("extern 'C' fn add(a: int32) -> int32:\n    return a\n", "extern 'C' fn add(a: int32) -> int32\n"),
         ("extern 'C' fn add(a: int32) -> int32\n", "extern 'C' fn add(a: int32) -> int32:\n    return a\n"),
+        (
+            "extern 'C' as 'shared' fn one() -> int32:\n    return 1\n",
+            "extern 'C' as 'shared' fn two() -> int32:\n    return 2\n",
+        ),
     ],
 )
 def test_modules_must_agree_on_a_c_symbol(tmp_path, library: str, entry: str) -> None:
@@ -385,3 +390,301 @@ def test_stored_c_pointer_is_reported_once() -> None:
         item.code for item in errors(LIBC + "fn main() -> int32:\n    let items = [getenv(env_name())]\n    return 0\n")
     ]
     assert codes == ["E0338"]
+
+
+QSORT = """extern 'C' fn memcmp(left: ptr[byte], right: ptr[byte], count: int64) -> int32
+extern 'C' fn qsort(base: ptr[byte], count: int64, size: int64, compare: cfn[ptr[byte], ptr[byte], int32]) -> None
+extern 'C' fn sleep(seconds: int32) -> int32 & {Blocking}
+
+fn ascending(left: ptr[byte], right: ptr[byte]) -> int32:
+    return memcmp(left, right, 1)
+
+"""
+
+
+def sort_with(argument: str, prelude: str = "") -> str:
+    return QSORT + prelude + f"fn run(items: ptr[byte]) -> None:\n    qsort(items, 3, 1, {argument})\n"
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "ascending",
+        "lambda left, right => memcmp(right, left, 1)",
+        "lambda left: ptr[byte], right: ptr[byte] -> int32 => 0",
+        "compare=ascending",
+    ],
+)
+def test_c_callback_is_a_top_level_function_or_a_plain_lambda(argument: str) -> None:
+    ast, result = analyze(sort_with(argument))
+    (call,) = [node for node in find_all(ast, ASTType.CALL_EXPRESSION) if node.value == "qsort"]
+    callback = call.children[-1]
+    callback = callback.children[0] if callback.type == ASTType.NAMED_ARGUMENT else callback
+    assert str(callback.metadata["c_callback"][0]) == "cfn[ptr[byte], ptr[byte], int32]"
+    assert result["symbols"]["qsort"].c_function == CFunction("qsort", callback=True)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fn f(compare: cfn[int32]) -> None:\n    return\n",
+        "let compare: cfn[int32] = ascending\n",
+        "extern 'C' fn f(compare: cfn[int32]) -> None:\n    return\n",
+        "extern 'C' fn f() -> cfn[int32]\n",
+        "extern 'C' fn f(compare: ptr[cfn[int32]]) -> None\n",
+        "extern 'C' fn f(compare: cfn[cfn[int32], int32]) -> None\n",
+        "extern 'C' fn f(compare: cfn[string, int32]) -> None\n",
+    ],
+)
+def test_cfn_is_only_an_import_parameter_of_c_types(source: str) -> None:
+    assert_error(QSORT + source, "E0350", "")
+
+
+@pytest.mark.parametrize(
+    ("prelude", "argument"),
+    [
+        ("", "lambda left, right => memcmp(left, items, 1)"),
+        ("fn pick[T](left: ptr[byte], right: ptr[byte]) -> int32:\n    return 0\n\n", "pick"),
+        ("let chosen = ascending\n\n", "chosen"),
+        ("fn choose() -> Callable[ptr[byte], ptr[byte], int32]:\n    return ascending\n\n", "choose()"),
+    ],
+)
+def test_c_callback_cannot_capture_or_be_a_value(prelude: str, argument: str) -> None:
+    assert_error(sort_with(argument, prelude), "E0350", "top-level function or be a lambda that captures nothing")
+
+
+def test_local_function_cannot_be_a_c_callback() -> None:
+    source = QSORT + (
+        "fn run(items: ptr[byte]) -> None:\n"
+        "    fn inner(left: ptr[byte], right: ptr[byte]) -> int32:\n        return 0\n"
+        "    qsort(items, 3, 1, inner)\n"
+    )
+    assert_error(source, "E0350", "captures nothing")
+
+
+@pytest.mark.parametrize(
+    ("prelude", "argument"),
+    [
+        ("fn wide(left: ptr[byte], right: ptr[byte]) -> int64:\n    return 0\n\n", "wide"),
+        ("fn typed(left: ptr[int32], right: ptr[byte]) -> int32:\n    return 0\n\n", "typed"),
+        ("", "lambda left: ptr[byte] -> int32 => 0"),
+    ],
+)
+def test_c_callback_has_exactly_the_cfn_types(prelude: str, argument: str) -> None:
+    assert_error(sort_with(argument, prelude), "E0350", "does not match cfn[ptr[byte], ptr[byte], int32]")
+
+
+@pytest.mark.parametrize(
+    ("prelude", "argument", "text"),
+    [
+        ("", "slow", "has Blocking"),
+        ("async fn later(left: ptr[byte], right: ptr[byte]) -> int32:\n    return 0\n\n", "later", "cannot be async"),
+    ],
+)
+def test_c_callback_is_effect_pure_and_synchronous(prelude: str, argument: str, text: str) -> None:
+    # `slow` is declared after the call, so its effects are inferred after the call is checked.
+    source = (
+        sort_with(argument, prelude) + "\nfn slow(left: ptr[byte], right: ptr[byte]) -> int32:\n    return sleep(1)\n"
+    )
+    assert_error(source, "E0351", text)
+
+
+def test_import_with_a_callback_is_called_directly() -> None:
+    assert_error(QSORT + "fn main() -> int32:\n    let sort = qsort\n    return 0\n", "E0337", "C callback")
+
+
+C_RECORDS = """@repr(C)
+record Pair:
+    small: int8
+    wide: float64
+
+@repr(C)
+record Node:
+    pair: Pair
+    label: cstring
+    next: ptr[Node]
+
+"""
+
+
+def test_repr_c_record_is_a_c_struct() -> None:
+    _, result = analyze(
+        C_RECORDS + "extern 'C' fn walk(node: ptr[Node]) -> ptr[Pair]\n\n"
+        "fn main() -> int32:\n    let pairs = [Pair{small: 1, wide: 2.0}]\n    return 0\n"
+    )
+    node = result["symbols"]["Node"].type
+    assert isinstance(node, CRecordType) and node.c_name == "Node"
+    assert list(node.fields) == ["pair", "label", "next"]
+
+
+@pytest.mark.parametrize(
+    ("source", "text"),
+    [
+        ("@repr(C)\nrecord Box[T]:\n    value: int32\n", "cannot be generic"),
+        ("@repr(C)\nrecord Words:\n    text: string\n", "field 'text' of type string"),
+        ("record Plain:\n    x: int32\n\n@repr(C)\nrecord Outer:\n    inner: Plain\n", "field 'inner' of type Plain"),
+        ("@repr(C)\nrecord Many:\n    items: list[int32]\n", "which is not a C type"),
+        ("@repr(C)\nrecord Keyword:\n    long: int32\n", "field 'long', a name that C reserves"),
+        ("@repr(C)\nrecord double:\n    x: int32\n", "a name that C reserves"),
+    ],
+)
+def test_repr_c_record_fields_are_c_types(source: str, text: str) -> None:
+    assert_error(source, "E0352", text)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["let nodes: list[Node] = []", "let maybe: Option[Node] = None", "let pairs: list[Option[Node]] = []"],
+)
+def test_repr_c_record_with_a_pointer_is_stored_like_a_pointer(statement: str) -> None:
+    assert_error(C_RECORDS + f"fn main() -> int32:\n    {statement}\n    return 0\n", "E0338", "C pointer")
+
+
+def test_record_holding_a_c_struct_with_a_pointer_is_rejected() -> None:
+    assert_error(C_RECORDS + "record Holder:\n    node: Node\n", "E0338", "Field 'node' of 'Holder'")
+
+
+@pytest.mark.parametrize("signature", ["(node: Node) -> int32", "() -> Pair"])
+def test_repr_c_record_crosses_by_pointer_only(signature: str) -> None:
+    assert_error(C_RECORDS + f"extern 'C' fn by_value{signature}\n", "E0333", "cannot cross the C boundary")
+
+
+def test_explicit_c_name_is_the_symbol() -> None:
+    _, result = analyze(
+        "extern 'C' as 'abs' fn absolute(value: int32) -> int32\n\n"
+        "extern 'C' as 'mylib_add' fn add(left: int32, right: int32) -> int32:\n    return absolute(left) + right\n\n"
+        "extern 'C' as 'malloc' fn allocate(size: int64) -> ptr[byte]\n\n"
+        "extern 'C' as 'add' fn sigil_helper() -> int32:\n    return 1\n"
+    )
+    assert result["symbols"]["absolute"].c_function == CFunction("abs")
+    assert result["symbols"]["add"].c_function == CFunction("mylib_add", export=True)
+    assert result["symbols"]["add"].codegen_name == "sigil__add"
+    assert result["symbols"]["sigil_helper"].c_function == CFunction("add", export=True)
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "text"),
+    [
+        ("extern 'C' as 'my-add' fn add() -> int32:\n    return 1\n", "E0332", "is not a C identifier"),
+        ("extern 'C' as '' fn add() -> int32\n", "E0332", "is not a C identifier"),
+        ("extern 'C' as 'long' fn add() -> int32:\n    return 1\n", "E0332", "C or C++ keyword"),
+        ("extern 'C' as 'sigil_add' fn add() -> int32:\n    return 1\n", "E0332", "reserved"),
+        ("extern 'C' as 'main' fn add() -> int32:\n    return 1\n", "E0332", "reserved"),
+        ("extern 'C' as 'printf' fn say() -> int32:\n    return 1\n", "E0335", "would replace"),
+        ("extern 'C' as 'free' fn release(size: int64) -> None\n", "E0335", "conflicts with the declaration"),
+    ],
+)
+def test_explicit_c_name_follows_the_symbol_rules(source: str, code: str, text: str) -> None:
+    assert_error(source, code, text)
+
+
+def test_two_exports_in_one_module_cannot_share_a_c_name(tmp_path) -> None:
+    source = (
+        "extern 'C' as 'shared_name' fn one() -> int32:\n    return 1\n\n"
+        "extern 'C' as 'shared_name' fn two() -> int32:\n    return 2\n\nfn main() -> int32:\n    return 0\n"
+    )
+    with pytest.raises(ExceptionGroup) as error:
+        analyze_modules(tmp_path, "", source)
+    assert [item.code for item in error.value.exceptions] == ["E0335"]
+    assert "C symbol 'shared_name' is exported twice" in str(error.value.exceptions[0])
+
+
+@pytest.mark.parametrize(
+    ("main_record", "codes"),
+    [
+        # Each module defines its own Point: the header would define `struct Point` twice.
+        ("@repr(C)\nrecord Point:\n    x: int32\n\n", ["E0352"]),
+        # Both exports use the one Point of clib.
+        ("from clib import Point\n\n", []),
+    ],
+)
+def test_exported_c_structs_need_distinct_names(tmp_path, main_record: str, codes: list[str]) -> None:
+    library = "export @repr(C)\nrecord Point:\n    x: int32\n\nexport extern 'C' fn first(p: ptr[Point]) -> bool:\n    return p.is_null()\n"
+    source = main_record + "extern 'C' fn second(p: ptr[Point]) -> bool:\n    return p.is_null()\n\nimport clib\n"
+    if not codes:
+        analyze_modules(tmp_path, library, source)
+        return
+    with pytest.raises(ExceptionGroup) as error:
+        analyze_modules(tmp_path, library, source)
+    assert [item.code for item in error.value.exceptions] == codes
+    assert "struct 'Point'" in str(error.value.exceptions[0])
+
+
+POINTERS = (
+    C_RECORDS
+    + """extern 'C' fn malloc(size: int64) -> ptr[byte]
+
+"""
+)
+
+
+def test_unsafe_block_reads_writes_and_moves_pointers() -> None:
+    ast, result = analyze(
+        POINTERS + "fn main() -> int32:\n"
+        "    let numbers = ptr[int32](malloc(16))\n"
+        "    let nodes = ptr[Node]()\n"
+        "    unsafe:\n"
+        "        numbers.write(3)\n"
+        "        let second = numbers.offset(1)\n"
+        "        let total = numbers.read() + second.read()\n"
+        "        let pair = nodes.read().pair\n"
+        "        let check = lambda => numbers.read()\n"
+        "    print(total + int32(pair.small))\n"
+        "    print(nodes.is_null())\n    return 0\n"
+    )
+    pair = next(node for node in find_all(ast, ASTType.VARIABLE_DECLARATION) if node.value.name == "pair")
+    assert str(result["node_types"][id(pair.children[0])]) == "Pair"
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["print(numbers.read())", "numbers.write(1)", "let moved = numbers.offset(2)", "let f = lambda => numbers.read()"],
+)
+def test_pointer_access_needs_unsafe(statement: str) -> None:
+    source = POINTERS + f"fn main() -> int32:\n    let numbers = ptr[int32](malloc(8))\n    {statement}\n    return 0\n"
+    assert_error(source, "E0353", "needs an unsafe: block")
+
+
+def test_unsafe_does_not_reach_a_function_called_from_it() -> None:
+    source = POINTERS + (
+        "fn peek(numbers: ptr[int32]) -> int32:\n    return numbers.read()\n\n"
+        "fn main() -> int32:\n    unsafe:\n        print(peek(ptr[int32](malloc(8))))\n    return 0\n"
+    )
+    assert_error(source, "E0353", "needs an unsafe: block")
+
+
+@pytest.mark.parametrize(
+    ("statement", "text"),
+    [
+        ("let text = ptr[string](raw)\n    unsafe:\n        print(text.read())", "string is not one"),
+        ("let items = ptr[list[int32]](raw)\n    unsafe:\n        let moved = items.offset(1)", "is not one"),
+        ("let bad = ptr[int32](5)", "one C pointer to convert"),
+        ("let bad = ptr[int32](raw, raw)", "one C pointer to convert"),
+        ("let bad = ptr[int32](value=raw)", "one C pointer to convert"),
+    ],
+)
+def test_pointer_access_needs_a_c_type(statement: str, text: str) -> None:
+    source = POINTERS + f"fn main() -> int32:\n    let raw = malloc(8)\n    {statement}\n    return 0\n"
+    assert_error(source, "E0354", text)
+
+
+def test_cstring_is_not_dereferenced() -> None:
+    source = LIBC + "fn main() -> int32:\n    unsafe:\n        print(env_name().read())\n    return 0\n"
+    assert_error(source, "E0362", "Unknown cstring member 'read'")
+
+
+@pytest.mark.parametrize(
+    "callback",
+    [
+        # The capture is only the match subject, which is the node's value, not a child.
+        "lambda left, right => match flag:\n        0 => 0\n        _ => 1\n    )\n",
+        # A nested lambda's parameter has the captured name; the outer lambda still reads the local.
+        "lambda left, right => apply(lambda flag => flag, flag))\n",
+    ],
+)
+def test_lambda_capturing_through_a_match_or_a_shadowing_lambda_is_rejected(callback: str) -> None:
+    source = QSORT + (
+        "fn apply(f: Callable[int32, int32], value: int32) -> int32:\n    return f(value)\n\n"
+        f"fn run(items: ptr[byte], flag: int32) -> None:\n    qsort(items, 2, 1, {callback}"
+    )
+    assert_error(source, "E0350", "captures nothing")

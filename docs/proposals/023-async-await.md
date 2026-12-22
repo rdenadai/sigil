@@ -166,10 +166,11 @@ If every Task is waiting and nothing can wake one, the runtime aborts with
 ## Async main
 
 `async fn main() -> None` starts the executor automatically. It may also
-return `int32`, `Result[None, PipelineError]`, `Result[None, IoError]`, or
-`Result[None, NetError]`, with the same process-facing success/error behavior
-as synchronous `main`. `IoError` and `NetError` must be the records exported
-by `std.io` and `std.net`: the analyzer matches them by standard-module
+return `int32`, `Result[None, PipelineError]`, `Result[None, IoError]`,
+`Result[None, NetError]`, or `Result[None, ProcessError]`, with the same
+process-facing success/error behavior as synchronous `main`. `IoError`,
+`NetError`, and `ProcessError` must be the records exported by `std.io`,
+`std.net`, and `std.process`: the analyzer matches them by standard-module
 nominal identity, so a local record named `IoError` does not qualify. An
 entry point must not silently leave spawned Tasks running after it returns:
 the executor waits for children started by that entry point, including
@@ -239,7 +240,8 @@ spawns opens a join scope. `sigilc`, `sigil run`, `sigil build`, and
 libuv only for `async main`, an async test, or a module that waits on the
 event loop, such as `std.io` or `std.net` (SEP-040).
 `async main` can return `Result[None, IoError]` with the record of `std.io`,
-or `Result[None, NetError]` with the record of `std.net`.
+`Result[None, NetError]` with the record of `std.net`, or
+`Result[None, ProcessError]` with the record of `std.process`.
 [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) and, with
 `std.io`, [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) run
 end to end.

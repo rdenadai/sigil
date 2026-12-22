@@ -141,6 +141,8 @@ class ASTType(StrEnum):
     MAIN_DECLARATION = "MainDeclaration"
     FUNCTION_DECLARATION = "FunctionDeclaration"
     EXTERN_DECLARATION = "ExternDeclaration"
+    # Only while parsing: a block splices its statements, each marked ``unsafe``, into the enclosing block.
+    UNSAFE_BLOCK = "UnsafeBlock"
     CLASS_DECLARATION = "ClassDeclaration"
     CLASS_ATTRIBUTE = "ClassAttribute"
     CLASS_METHOD = "ClassMethod"

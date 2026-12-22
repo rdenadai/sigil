@@ -30,6 +30,7 @@ from src.analyzer.types import (
     NONE,
     OBJECT,
     OptionType,
+    CFunctionPointerType,
     PointerType,
     RangeType,
     ResultType,
@@ -310,6 +311,16 @@ class TypeResolutionMixin:
             if len(args) != 1:
                 self._raise_error("ptr expects one target type: ptr[T]", node, code="E0333")
             return PointerType(args[0])
+        if str(value) == "cfn" and self.current_scope.lookup("cfn") is None:
+            if not self._c_callback_parameter or not args:
+                self._raise_error(
+                    "cfn[...] is a C function pointer: only a parameter of an extern import can have this type"
+                    if args
+                    else "cfn expects its parameter types and a return type: cfn[P, ..., R]",
+                    node,
+                    code="E0350",
+                )
+            return CFunctionPointerType(FunctionType("cfn", tuple(args[:-1]), args[-1]))
         if name == "entry" and len(args) == 2:
             return EntryType(args[0], args[1])
         if name == "union":

@@ -75,8 +75,8 @@ Diagnostics use stable codes and preserve the distinction between source
 location, expectation, value provenance, and suggested action. Every analyzer
 error has one code. A code names a kind of mistake, not a place in the
 compiler, so many checks share one. The list lives in
-`src/diagnostic_codes.py`, and a test keeps this table equal to it. E0346-E0359
-are reserved for SEP-044 and SEP-038. The codes are:
+`src/diagnostic_codes.py`, and a test keeps this table equal to it. E0347-E0349
+are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 
 | Code | Meaning |
 |---|---|
@@ -112,7 +112,7 @@ are reserved for SEP-044 and SEP-038. The codes are:
 | `E0334` | Invalid argument of a variadic C call ([SEP-038](038-ffi.md)) |
 | `E0335` | C symbol declared with conflicting signatures ([SEP-038](038-ffi.md)) |
 | `E0336` | Effects on an extern or C export ([SEP-038](038-ffi.md)) |
-| `E0337` | Variadic extern used as a value ([SEP-038](038-ffi.md)) |
+| `E0337` | Variadic extern, or extern with a callback parameter, used as a value ([SEP-038](038-ffi.md)) |
 | `E0338` | C pointer stored in a collection, field, or other value ([SEP-038](038-ffi.md)) |
 | `E0339` | Local module or folder has the name of a dependency ([SEP-039](039-package-manager.md)) |
 | `E0340` | Package version or source conflict ([SEP-039](039-package-manager.md)) |
@@ -121,6 +121,12 @@ are reserved for SEP-044 and SEP-038. The codes are:
 | `E0343` | Invalid dependency declaration, lock file, or script block ([SEP-039](039-package-manager.md)) |
 | `E0344` | `by` argument of `map.contains` is not the literal `'key'` or `'value'` ([SEP-009](009-collections.md#map-operations)) |
 | `E0345` | Package source URL refused: `http://` or `git://`, or credentials, a query or a fragment in the URL ([SEP-039](039-package-manager.md)) |
+| `E0346` | stdio mode of `process.start` is not the literal `'inherit'`, `'pipe'`, or `'null'` ([SEP-044](044-process.md#starting-a-child)) |
+| `E0350` | Invalid C callback type or argument ([SEP-038](038-ffi.md#callbacks)) |
+| `E0351` | C callback with effects, or async ([SEP-038](038-ffi.md#callbacks)) |
+| `E0352` | Invalid `@repr(C)` record ([SEP-038](038-ffi.md#c-structs)) |
+| `E0353` | C pointer access outside an `unsafe:` block ([SEP-038](038-ffi.md#pointers)) |
+| `E0354` | C pointer access to a non-C type, or invalid `ptr[T](...)` ([SEP-038](038-ffi.md#pointers)) |
 | `E0360` | Name declared twice: declaration, field, parameter, type parameter, binding, import, or test |
 | `E0361` | Unknown name: variable, type, class, record, module, effect, or protocol bound |
 | `E0362` | Unknown member of a class, protocol, module, builtin value, or effect |
@@ -214,9 +220,10 @@ Coded errors include:
 - E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).
 - E0326-E0328 for generator rules (SEP 041).
 - E0332-E0338 for `extern 'C'` declarations, variadic C calls, C symbols,
-  and C pointers (SEP 038).
+  and C pointers, and E0350-E0354 for C callbacks, C structs and `unsafe:` (SEP 038).
 - E0339-E0343 and E0345 for package dependencies (SEP 039).
 - E0344 for the `by` argument of `map.contains` (SEP 009).
+- E0346 for the stdio modes of `process.start` (SEP 044).
 
 - E0360-E0387 for every other analyzer error, grouped by kind of mistake,
   and E0387 for modules that cannot be loaded or imported.

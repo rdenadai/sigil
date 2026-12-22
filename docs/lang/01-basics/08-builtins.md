@@ -49,6 +49,20 @@ used throughout the corpus. See [`08-builtins-and-casts.sl`](../../examples/01-b
 [`09-ranges.sl`](../../examples/02-intermediate/09-ranges.sl), and the native
 coverage in [`test_native_builtins.py`](../../../tests/e2e/test_native_builtins.py).
 
+A float prints as the shortest decimal that reads back to the same value, the
+rule of Python's `repr`. A `float32` is judged as a `float32`, so
+`float32(0.1)` prints `0.1` while `float64(float32(0.1))` prints
+`0.10000000149011612`. A whole number has no decimal point (`1`, `100000`),
+the exponent form starts at `1e+06` unless more digits are needed (`1234567`),
+and `0.0001` is followed by `1e-05`. Infinities print as `inf` and `-inf`,
+NaN as `nan`, and negative zero as `-0`. A `complex` prints both parts this way,
+as in `0.5-0.25i`. The text is the same for `print`, `string(value)`,
+interpolation, collections, and junctions, and it always uses `.` whatever the
+C locale is. Before this rule, floats printed with six significant digits, so
+`1.0 / 3.0` as a `float64` printed `0.333333`; it now prints
+`0.3333333333333333`.
+
+
 ## `len`
 
 `len(value)` works like Python's `len`: every value that has a length accepts

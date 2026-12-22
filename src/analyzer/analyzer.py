@@ -43,6 +43,7 @@ from src.analyzer.types import (
     GenericType,
     IteratorType,
     ProtocolType,
+    CRecordType,
     RecordType,
     MapType,
     OptionType,
@@ -224,12 +225,16 @@ class SemanticAnalyzer(
                     self._raise_error(f"Function '{name}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
             self._push_type_parameters(type_parameters)
-            params = tuple(
-                self._type_from_ast(param.declared_type)
-                if param.declared_type is not None
-                else self._annotation_type(param.value, param.type_name)
-                for param in node.value.params
-            )
+            self._c_callback_parameter = node.type == ASTType.EXTERN_DECLARATION
+            try:
+                params = tuple(
+                    self._type_from_ast(param.declared_type)
+                    if param.declared_type is not None
+                    else self._annotation_type(param.value, param.type_name)
+                    for param in node.value.params
+                )
+            finally:
+                self._c_callback_parameter = False
             returns = (
                 self._type_from_ast(node.value.return_type_node)
                 if node.value.return_type_node is not None
@@ -346,6 +351,8 @@ class SemanticAnalyzer(
                 type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
                 declaration=node,
             )
+            if node.metadata.get("repr_c"):
+                record_symbol.type = CRecordType(record_symbol.type.name, node.value, record_symbol.fields)
             record_symbol.codegen_name = qualified_codegen_name(self._module_namespace, node.value)
             self.current_scope.define(node.value, record_symbol)
         for node in self._ast.get("body", []):

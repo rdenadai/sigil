@@ -18,7 +18,7 @@
 
 program = { source_item }, eof;
 source_item = statement | effect_declaration | module_declaration | export_declaration
-            | test_declaration | extern_declaration;
+            | test_declaration | extern_declaration | c_record_declaration;
 
 (* `test` is a contextual keyword: a top-level `test` followed by a string
    literal starts a test declaration. Everywhere else `test` is an ordinary
@@ -29,16 +29,26 @@ test_declaration = "test", string_literal, colon, block;
    literal starts a C foreign function declaration (SEP-038). Everywhere else
    `extern` is an ordinary identifier. Without a block the declaration imports
    the C function of that name; with a block it defines a Sigil function and
-   exports it to C under its own name. Only the ABI string 'C' is accepted, and
-   only an imported function may end its parameters with `...`. `ptr[T]` and
-   `cstring` are type names that the analyzer resolves, not keywords. *)
-extern_declaration = "extern", string_literal, function_keyword, function_name,
+   exports it to C under its own name. `as` and a string give a different C
+   name. Only the ABI string 'C' is accepted, and only an imported function
+   may end its parameters with `...`. `ptr[T]`,
+   `cstring` and `cfn[P, ..., R]` (a C function pointer, only an import
+   parameter type) are type names that the analyzer resolves, not keywords. *)
+extern_declaration = "extern", string_literal, [ "as", string_literal ],
+                     function_keyword, function_name,
                      lparen, [ extern_parameter_list ], rparen,
                      [ arrow, function_return_type ], [ effect_clause ],
                      [ colon, block ];
 extern_parameter_list = parameter, { comma, parameter }, [ comma, ellipsis ];
 
+(* `unsafe` is a contextual keyword: `unsafe` followed by a colon starts a
+   block in which a C pointer may be read, written and moved (SEP-038).
+   Everywhere else `unsafe` is an ordinary identifier. The block opens no
+   scope: its statements belong to the enclosing block. *)
+unsafe_block = "unsafe", colon, block;
+
 statement = declaration
+          | unsafe_block
           | assignment_statement
           | expression_statement
           | conditional_statement
@@ -188,6 +198,10 @@ exportable_declaration = variable_declaration | function_declaration
                        | protocol_declaration | literal_declaration
                        | extern_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration;
+(* A record takes no decorator. `@repr(C)` before a top-level record is a
+   compiler attribute that gives it C struct layout (SEP-038). *)
+c_record_declaration = "@", "repr", lparen, "C", rparen, newline,
+                       [ "export" ], record_declaration;
 decorated_declaration = decorated_function_declaration | class_declaration;
 decorated_function_declaration = [ "async" ], [ "reloadable" ], function_keyword,
                                  identifier, [ type_parameters ], lparen,

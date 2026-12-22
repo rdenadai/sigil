@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from src.analyzer.c_symbols import is_reserved_c_name
+from src.analyzer.ffi import reached_c_records
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import (
     BOOL,
@@ -15,6 +16,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     NONE,
+    CRecordType,
     CStringType,
     FunctionType,
     PointerType,
@@ -37,8 +39,30 @@ def c_type(semantic_type: SemanticType) -> str:
     if isinstance(semantic_type, CStringType):
         return "const char *"
     if isinstance(semantic_type, PointerType):
-        return "void *"
+        # `struct R *` needs no definition before it, so a struct may point to itself.
+        target = semantic_type.target
+        return f"struct {target.c_name} *" if isinstance(target, CRecordType) else "void *"
+    if isinstance(semantic_type, CRecordType):
+        return f"struct {semantic_type.c_name}"
     return _C_TYPES[semantic_type]
+
+
+def _declare(semantic_type: SemanticType, name: str) -> str:
+    kind = c_type(semantic_type)
+    return f"{kind}{'' if kind.endswith('*') else ' '}{name}"
+
+
+def _structs(exports: list[FunctionSymbol]) -> list[str]:
+    """Define each `@repr(C)` struct the exports reach, a struct held by value before the struct holding it."""
+    types: list[SemanticType] = []
+    for symbol in exports:
+        assert isinstance(symbol.type, FunctionType)
+        types += (*symbol.type.parameters, symbol.type.returns)
+    structs = []
+    for record in reached_c_records(tuple(types)):
+        fields = "".join(f"    {_declare(field.type, name)};\n" for name, field in record.fields.items())
+        structs.append(f"typedef struct {record.c_name} {{\n{fields}}} {record.c_name};\n")
+    return structs
 
 
 def _parameter_names(names: tuple[str, ...]) -> list[str]:
@@ -58,7 +82,7 @@ def _parameter_names(names: tuple[str, ...]) -> list[str]:
 def _declaration(symbol: FunctionSymbol) -> str:
     assert symbol.c_function is not None and isinstance(symbol.type, FunctionType)
     parameters = ", ".join(
-        f"{c_type(kind)}{'' if c_type(kind).endswith('*') else ' '}{name}"
+        _declare(kind, name)
         for kind, name in zip(symbol.type.parameters, _parameter_names(symbol.type.parameter_names), strict=True)
     )
     returns = c_type(symbol.type.returns)
@@ -81,6 +105,7 @@ def render_header(source_name: str, exports: list[FunctionSymbol]) -> str:
         'extern "C" {',
         "#endif",
         "",
+        *_structs(exports),
         *map(_declaration, exports),
         "",
         "#ifdef __cplusplus",

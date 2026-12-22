@@ -111,6 +111,8 @@ class ParserBase:
         self._source_lines = source_lines
         self._ast: dict[str, Any] = {"type": ASTType.PROGRAM, "body": []}
         self._errors: list[ParserError] = []
+        # Open `unsafe:` blocks, so a declaration C must see can say why it cannot sit there.
+        self._unsafe_blocks = 0
         # Depth before each token (and at end of input), even after a cursor jump.
         self._indentation_depths = [0]
         depth = 0
@@ -362,7 +364,9 @@ class ParserBase:
         """
         while self._current_token():
             try:
-                if stmt := self._statement():
+                if (stmt := self._statement()) and stmt.type == ASTType.UNSAFE_BLOCK:
+                    self._ast["body"].extend(stmt.children)
+                elif stmt:
                     self._ast["body"].append(stmt)
             except ParserError as error:
                 self._errors.append(error)

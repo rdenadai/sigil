@@ -75,6 +75,7 @@ up only then.
 | `position()`, `seek(position)` | the offset in bytes, from the beginning |
 | `size()`, `truncate(size)` | the size in bytes |
 | `close()` | `None` |
+| `is_terminal()` | a plain `bool`: true for a terminal, false for files, pipes, and closed files |
 
 This loop reads a file of any size:
 

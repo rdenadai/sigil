@@ -2,18 +2,21 @@
 
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
 from src.analyzer.types import (
+    BOOL,
     BYTE,
     FLOAT64,
     INT32,
     INT64,
     NONE,
     STRING,
+    ChildType,
     CollectionType,
     FileHandleType,
     FunctionType,
     IteratorType,
     MapType,
     OptionType,
+    PipeType,
     RecordType,
     ResultType,
     SemanticType,
@@ -21,15 +24,25 @@ from src.analyzer.types import (
     TcpStreamType,
 )
 
-# The records that src/std/io.sl, src/std/net.sl and src/std/fs.sl declare. Natives return them, so their C layout is in
-# src/runtime/std/results.h.
+# The records that the std modules declare and natives return. Their C layout is in src/runtime/std/.
 IO_ERROR = RecordType(qualified_codegen_name("std.io", "IoError"))
 NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
 FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
+PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
+EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
-STD_ERRORS: dict[SemanticType, str] = {IO_ERROR: "io", NET_ERROR: "net"}
+STD_ERRORS: dict[SemanticType, str] = {IO_ERROR: "io", NET_ERROR: "net", PROCESS_ERROR: "process"}
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
+CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
+PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
+# Parameters whose argument must be one of these string literals, because no enum type can name the choice.
+# The runtime checks the value again for a call through a Callable value.
+LITERAL_CHOICES: dict[str, dict[str, frozenset[str]]] = {
+    qualified_codegen_name("std.process", "start"): dict.fromkeys(
+        ("stdin", "stdout", "stderr"), frozenset({"inherit", "pipe", "null"})
+    ),
+}
 _BYTES = CollectionType("list", BYTE)
 
 
@@ -43,6 +56,10 @@ def _net_task(success: SemanticType) -> TaskType:
 
 def _io_result(success: SemanticType) -> ResultType:
     return ResultType(success, IO_ERROR)
+
+
+def _process_task(success: SemanticType) -> TaskType:
+    return TaskType(ResultType(success, PROCESS_ERROR))
 
 
 _FILE: dict[str, SemanticType] = {"source": FILE_HANDLE}
@@ -77,6 +94,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "file_size": (_FILE, _io_result(INT64), "sigil_file_size"),
         "file_truncate": ({**_FILE, "size": INT64}, _io_result(NONE), "sigil_file_truncate"),
         "file_close": (_FILE, _io_result(NONE), "sigil_file_close"),
+        "file_is_terminal": (_FILE, BOOL, "sigil_file_is_terminal"),
         "standard_file": ({"descriptor": INT32}, FILE_HANDLE, "sigil_file_standard"),
         **{f"buffer_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},
         "buffer_new": ({"text": STRING}, FILE_HANDLE, "sigil_file_memory"),
@@ -88,9 +106,38 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
         "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
-        "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_net_read"),
-        "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_net_write"),
-        "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_net_close"),
+        "read": ({"stream": TCP_STREAM, "count": INT32}, _net_task(OptionType(_BYTES)), "sigil_stream_read"),
+        "write": ({"stream": TCP_STREAM, "data": _BYTES}, _net_task(NONE), "sigil_stream_write"),
+        "close": ({"stream": TCP_STREAM}, _net_task(NONE), "sigil_stream_close"),
+    },
+    "std.process": {
+        "start_child": (
+            {
+                "program": STRING,
+                "args": CollectionType("list", STRING),
+                "cwd": STRING,
+                "has_cwd": INT32,
+                "names": CollectionType("list", STRING),
+                "values": CollectionType("list", STRING),
+                "inherit_env": INT32,
+                "stdin": STRING,
+                "stdout": STRING,
+                "stderr": STRING,
+                "kill_on_drop": INT32,
+            },
+            _process_task(CHILD),
+            "sigil_process_start",
+        ),
+        "child_pipe": ({"child": CHILD, "index": INT32}, ResultType(PIPE, PROCESS_ERROR), "sigil_process_pipe"),
+        "wait": ({"child": CHILD}, _process_task(EXIT_STATUS), "sigil_process_wait"),
+        "kill": ({"child": CHILD, "signal": INT32}, ResultType(NONE, PROCESS_ERROR), "sigil_process_kill"),
+        "pid": ({"child": CHILD}, INT32, "sigil_process_pid"),
+        "read": ({"pipe": PIPE, "count": INT32}, _process_task(OptionType(_BYTES)), "sigil_stream_read"),
+        "read_all": ({"pipe": PIPE}, _process_task(_BYTES), "sigil_stream_read_all"),
+        "write": ({"pipe": PIPE, "data": _BYTES}, _process_task(NONE), "sigil_stream_write"),
+        "close": ({"pipe": PIPE}, _process_task(NONE), "sigil_stream_close"),
+        "id": ({}, INT32, "sigil_process_id"),
+        "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
     },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
@@ -172,6 +219,7 @@ _PRIVATE_NATIVES = frozenset(
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
+    | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
 
 
@@ -179,7 +227,7 @@ def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
     if module_name == "std.fs":
         return name != "current_dir"  # The system answers it from memory.
-    return module_name == "std.io" and name.startswith("file_")
+    return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
 def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
@@ -205,4 +253,6 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
         return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
     if module_name == "std.net":
         return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
+    if module_name == "std.process":
+        return tuple(HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (CHILD, PIPE))
     return ()

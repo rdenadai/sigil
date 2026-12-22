@@ -63,3 +63,72 @@ def test_invalid_extern_forms_are_rejected(parse, source: str, message: str) -> 
     with pytest.raises(ExceptionGroup) as error:
         parse(source)
     assert any(message in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("prefix", ["", "export "])
+def test_repr_c_attribute_marks_a_record(parse, prefix: str) -> None:
+    node = parse(f"@repr(C)\n{prefix}record Point:\n    x: int32\n")["body"][0]
+    record = node.children[0] if prefix else node
+    assert record.type == ASTType.RECORD_DECLARATION
+    assert record.metadata["repr_c"] is True
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("@repr(Rust)\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
+        ("@trace\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
+        ("@repr(C, D)\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
+        ("fn main() -> int32:\n    @repr(C)\n    record Point:\n        x: int32\n    return 0\n", "module top level"),
+    ],
+)
+def test_record_attribute_must_be_repr_c_at_top_level(parse, source: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse(source)
+    assert any(message in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        ("extern 'C' as 'mylib_add' fn add(a: int32) -> int32:\n    return a\n", ASTType.FUNCTION_DECLARATION),
+        ("extern 'C' as 'abs' fn absolute(value: int32) -> int32\n", ASTType.EXTERN_DECLARATION),
+    ],
+)
+def test_as_gives_an_explicit_c_name(parse, source: str, kind: ASTType) -> None:
+    node = parse(source)["body"][0]
+    assert node.type == kind
+    assert node.metadata["c_name"] == source.split("'")[3]
+
+
+def test_unsafe_block_joins_its_statements_to_the_enclosing_block(parse) -> None:
+    body = parse(
+        "fn main() -> int32:\n    let unsafe = 1\n    unsafe:\n        let a = 1\n        if a > 0:\n"
+        "            print(a)\n    print(a + unsafe)\n    return 0\n"
+    )["body"][0].children
+    assert [node.type for node in body] == [
+        ASTType.VARIABLE_DECLARATION,
+        ASTType.VARIABLE_DECLARATION,
+        ASTType.CONDITIONAL_STATEMENT,
+        ASTType.CALL_EXPRESSION,
+        ASTType.RETURN_STATEMENT,
+    ]
+    assert [bool(node.metadata.get("unsafe")) for node in body] == [False, True, True, False, False]
+
+
+def test_unsafe_block_at_module_top_level(parse) -> None:
+    body = parse("unsafe:\n    print(1)\nprint(2)\n")["body"]
+    assert [node.metadata.get("unsafe", False) for node in body] == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message"),
+    [
+        ("extern 'C' fn abs(x: int32) -> int32\n", "extern declarations cannot appear inside 'unsafe:'"),
+        ("@repr(C)\n    record Point:\n        x: int32\n", "@repr(C) records cannot appear inside 'unsafe:'"),
+    ],
+)
+def test_unsafe_block_cannot_hold_c_declarations(parse, declaration: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse(f"unsafe:\n    {declaration}")
+    assert message in str(error.value.exceptions[0])

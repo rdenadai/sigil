@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, overload
+from typing import Any, ClassVar, overload
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -146,7 +146,23 @@ class TcpStreamType(HandleType):
     """The TCP connection that std.net opens."""
 
     kind: ClassVar[str] = "TcpStream"
-    runtime: ClassVar[str] = "sigil_net_stream"
+    runtime: ClassVar[str] = "sigil_stream"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ChildType(HandleType):
+    """A child process that std.process started."""
+
+    kind: ClassVar[str] = "Child"
+    runtime: ClassVar[str] = "sigil_process_child"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class PipeType(HandleType):
+    """A pipe to the stdin, stdout or stderr of a child process. It shares the stream code of TcpStream."""
+
+    kind: ClassVar[str] = "Pipe"
+    runtime: ClassVar[str] = "sigil_stream"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -188,6 +204,18 @@ class ClassValueType(SemanticType):
 @dataclass(frozen=True, slots=True, eq=False)
 class RecordType(SemanticType):
     """Named immutable record type."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CRecordType(RecordType):
+    """A `@repr(C)` record, laid out as a C struct.
+
+    ``c_name`` is its source name, which C code uses; ``fields`` is its symbol's field table, filled
+    while the record is analyzed.
+    """
+
+    c_name: str = ""
+    fields: Any = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -309,6 +337,24 @@ class CStringType(PrimitiveType):
 
     Checks use ``isinstance``: types compare by name, and a user type may be named ``cstring``.
     """
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CFunctionPointerType(PointerType):
+    """``cfn[P..., R]``: a C function pointer, only a parameter type of an extern import.
+
+    The argument is a Sigil function that C calls back through a generated C entry point.
+    """
+
+    def __init__(self, signature: FunctionType) -> None:
+        names = ", ".join(map(str, (*signature.parameters, signature.returns)))
+        object.__setattr__(self, "name", f"cfn[{names}]")
+        object.__setattr__(self, "target", signature)
+
+    @property
+    def signature(self) -> FunctionType:
+        assert isinstance(self.target, FunctionType)
+        return self.target
 
 
 def is_c_pointer(semantic_type: object) -> bool:
@@ -469,6 +515,12 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
                 for expected, actual in zip(target.parameters, value.parameters, strict=True)
             )
             and _same_callable_type(target.returns, value.returns)
+        )
+    if isinstance(target, CFunctionPointerType) and isinstance(value, FunctionType):
+        # The analyzer checks that the argument is a function C can call; see _check_c_callback.
+        return not value.effects and (value.parameters, value.returns) == (
+            target.signature.parameters,
+            target.signature.returns,
         )
     if isinstance(target, JunctionType) and isinstance(value, JunctionType):
         return target.mode == value.mode and all(
@@ -649,6 +701,7 @@ __all__ = [
     "ClassType",
     "ClassValueType",
     "CollectionType",
+    "CRecordType",
     "ELLIPSIS",
     "FLOAT32",
     "FLOAT64",
@@ -668,9 +721,11 @@ __all__ = [
     "ProtocolType",
     "ResultType",
     "IteratorType",
+    "ChildType",
     "FileHandleType",
     "HandleType",
     "TaskType",
+    "PipeType",
     "TcpStreamType",
     "RangeType",
     "STRING",

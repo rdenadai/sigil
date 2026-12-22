@@ -10,10 +10,13 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.types import CFunctionPointerType
 from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.codegen import CodeGenerator
+from src.codegen.base import CodegenError
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
+from conftest import find_first
 
 
 def _generate(source: str, **options: object) -> str:
@@ -194,3 +197,87 @@ def test_export_in_a_non_root_module_runs_every_initializer(tmp_path: Path) -> N
     init = ir_text[re.search(r'define void @"?sigil\.ffi\.init"?\(\)', ir_text).start() :]
     init = init[: init.index("}")]
     assert init.count(".sigil.module.init.") == 2
+
+
+def test_callback_passes_a_c_entry_point_without_environment() -> None:
+    ir_text = _generate(
+        """
+        extern 'C' fn each(count: int32, visit: cfn[int32, bool, None]) -> None
+
+        fn visit(index: int32, flag: bool) -> None:
+            print(index)
+
+        fn main() -> int32:
+            each(2, visit)
+            each(2, visit)
+            each(1, lambda index, flag => print(flag))
+            return 0
+        """
+    )
+    assert ir_text.count('define internal void @"sigil__visit.c_callback"(i32 %".1", i1 zeroext %".2")') == 1
+    entry = ir_text[ir_text.index('@"sigil__visit.c_callback"(i32') :]
+    assert 'call void @"sigil__visit"(i8* null, i32 %".1", i1 %".2")' in entry[: entry.index("}")]
+    assert re.search(r'define internal void @"[^"]*lambda[^"]*\.c_callback"', ir_text)
+    assert 'declare void @"each"(i32 %".1", i8* %".2")' in ir_text
+
+
+def test_repr_c_record_lays_out_fields_in_order() -> None:
+    ir_text = _generate(
+        """
+        @repr(C)
+        record Inner:
+            flag: bool
+            small: int8
+
+        @repr(C)
+        record Point:
+            x: int32
+            y: float64
+            inner: Inner
+            name: cstring
+            next: ptr[Point]
+
+        extern 'C' fn first(point: ptr[Point]) -> ptr[Point]:
+            return point
+        """
+    )
+    assert '%"sigil.record.Inner" = type {i1, i8}' in ir_text
+    assert '%"sigil.record.Point" = type {i32, double, %"sigil.record.Inner", i8*, i8*}' in ir_text
+
+
+def test_unsafe_pointer_access_loads_stores_and_moves_by_element() -> None:
+    ir_text = _generate(
+        """
+        extern 'C' fn malloc(size: int64) -> ptr[byte]
+
+        fn main() -> int32:
+            let numbers = ptr[float64](malloc(32))
+            unsafe:
+                numbers.offset(2).write(1.5)
+                print(numbers.read())
+            print(ptr[int32]().is_null())
+            return 0
+        """
+    )
+    assert re.search(r'getelementptr double, double\* %"c_address(\.\d+)?", i64 2', ir_text)
+    assert re.search(r'store double 0x3ff8000000000000, double\* %"c_address', ir_text)
+    assert re.search(r'load double, double\* %"c_address', ir_text)
+    assert 'store i8* null, i8** %"scalar_temporary_receiver"' in ir_text
+
+
+def test_callback_lambda_with_captures_is_a_codegen_error() -> None:
+    # The analyzer rejects such a lambda (E0350); codegen refuses it too rather than pass a null environment.
+    source = dedent(
+        """
+        extern 'C' fn each(count: int32, visit: cfn[int32, None]) -> None
+
+        fn run(offset: int32) -> None:
+            let show = lambda index: int32 -> None => print(index + offset)
+            show(1)
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("ffi.sl", source.splitlines()).tokenize()).parse()).analyze()
+    callback = find_first({"body": analysis["body"]}, ASTType.LAMBDA_EXPRESSION)
+    callback.metadata["c_callback"] = (CFunctionPointerType(analysis["node_types"][id(callback)]), None)
+    with pytest.raises(CodegenError, match="cannot capture"):
+        CodeGenerator(analysis).generate()

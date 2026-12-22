@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.ffi import c_symbol_conflicts
+from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions, standard_types
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, RecordSymbol
@@ -190,11 +190,14 @@ def _validate_c_symbols(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]
             if isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and id(symbol) not in owners:
                 owners[id(symbol)] = unit
                 symbols.append(symbol)
-    for symbol, message in c_symbol_conflicts(symbols):
+    exports = [symbol for symbol in symbols if symbol.c_function is not None and symbol.c_function.export]
+    conflicts = [(*conflict, "E0335") for conflict in c_symbol_conflicts(symbols)]
+    conflicts += [(*conflict, "E0352") for conflict in c_struct_conflicts(exports)]
+    for symbol, message, code in conflicts:
         token = symbol.declaration.token
         errors = SemanticExceptionGroup(
             "Semantic analysis errors occurred",
-            [SemanticError(message, line=token.line, column=token.column, code="E0335")],
+            [SemanticError(message, line=token.line, column=token.column, code=code)],
         )
         attach_filename(errors, owners[id(symbol)].filename)
         raise errors

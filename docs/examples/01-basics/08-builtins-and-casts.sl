@@ -55,4 +55,11 @@ fn main() -> int32:
     print(code)
     print(point)
 
+    # A float prints as the shortest text that reads back to the same value.
+    let third: float64 = 1.0 / 3.0
+    let tenth: float32 = 0.1
+    print(third)
+    print(string(tenth))
+    print(`{third} {tenth}`)
+
     return 0
