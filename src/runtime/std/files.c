@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -228,6 +229,10 @@ sigil_file *sigil_file_standard(int32_t descriptor) {
     sigil_string_release(name);
     file->standard = 1;
     return file;
+}
+
+bool sigil_file_is_terminal(const sigil_file *file) {
+    return file->stream != NULL && !file->closed && isatty(fileno(file->stream));
 }
 
 /* Close the stream once. Returns an errno value or 0. */

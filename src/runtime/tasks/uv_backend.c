@@ -12,14 +12,18 @@
 
 static uv_loop_t loop;
 static uint8_t loop_open;
-static void (*close_open_handles)(void);
+/* One for the streams, one for the child processes. */
+enum { CLOSERS = 2 };
+static void (*close_open_handles[CLOSERS])(void);
 
 static void poll_loop(uint8_t block) {
     uv_run(&loop, block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
 }
 
 static void close_loop(void) {
-    if (close_open_handles != NULL) close_open_handles();
+    for (size_t index = 0; index < CLOSERS && close_open_handles[index] != NULL; ++index) {
+        close_open_handles[index]();
+    }
     /* Every Task has finished; this runs pending close callbacks and waits for DNS workers that cannot stop. */
     uv_run(&loop, UV_RUN_DEFAULT);
     if (uv_loop_close(&loop) != 0) abort();
@@ -47,7 +51,10 @@ uv_loop_t *sigil_uv_loop(void) {
 }
 
 void sigil_uv_before_close(void (*close_handles)(void)) {
-    close_open_handles = close_handles;
+    size_t index = 0;
+    while (index < CLOSERS && close_open_handles[index] != NULL && close_open_handles[index] != close_handles) ++index;
+    if (index == CLOSERS) abort();
+    close_open_handles[index] = close_handles;
 }
 
 typedef struct {

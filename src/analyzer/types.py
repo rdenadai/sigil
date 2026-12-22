@@ -150,6 +150,22 @@ class TcpStreamType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class ChildType(HandleType):
+    """A child process that std.process started."""
+
+    kind: ClassVar[str] = "Child"
+    runtime: ClassVar[str] = "sigil_process_child"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class PipeType(HandleType):
+    """A pipe to the stdin, stdout or stderr of a child process. It shares the stream code of TcpStream."""
+
+    kind: ClassVar[str] = "Pipe"
+    runtime: ClassVar[str] = "sigil_stream"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class FileHandleType(HandleType):
     """The open file or memory buffer behind the classes File and Buffer of std.io."""
 
@@ -705,9 +721,11 @@ __all__ = [
     "ProtocolType",
     "ResultType",
     "IteratorType",
+    "ChildType",
     "FileHandleType",
     "HandleType",
     "TaskType",
+    "PipeType",
     "TcpStreamType",
     "RangeType",
     "STRING",
