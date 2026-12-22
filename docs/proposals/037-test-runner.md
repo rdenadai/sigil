@@ -11,8 +11,8 @@ superseded-by:
 > **Status:** implemented. Test declarations, `assert_eq`, `assert_ne`,
 > `assert_matches`, located `assert` failures, and the `sigil test` runner
 > with `--filter`, `--no-capture`, `--fail-fast`, and JSON results work end to
-> end. Async test bodies wait for SEP-023 code generation. Fixtures, snapshot
-> tests, documentation tests, and coverage are follow-ups for new SEPs.
+> end, including async test bodies. Fixtures, snapshot tests, documentation
+> tests, and coverage are follow-ups for new SEPs.
 > See [Testing](../lang/02-intermediate/09-testing.md).
 
 ## Motivation
@@ -152,9 +152,7 @@ test output, so `--no-capture` with `--format=json` is rejected. The
 `sigilc.diagnostics/1` envelope of `--check` does not change.
 
 A test body that uses `await` or the builtin `spawn` runs under the executor,
-like an async `main`. The analyzer accepts such bodies today; running them
-needs SEP-023 code generation, and until then `--test` reports that async code
-generation is not implemented.
+like an async `main`.
 
 ### Mocking
 
@@ -238,8 +236,6 @@ Implemented: the `test` declaration through parser, analyzer, and codegen,
 `sigil test` runner with discovery, isolation, `--filter`, `--no-capture`,
 `--fail-fast`, `sigilc.tests/1` JSON results, and exit status. In a project,
 the folder that holds `sigil.toml` is the module root of test files.
-
-Waiting on SEP-023: running test bodies that use `await` or `spawn`.
 
 Follow-ups for new SEPs: fixtures and teardown, snapshot tests, documentation
 tests, and coverage.

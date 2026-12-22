@@ -123,7 +123,7 @@ def test_result_patterns_select_the_result_member_of_an_option() -> None:
     # Coverage program: docs/examples/03-advanced/15f-union-patterns.sl
     analyze(
         """
-        fn show(value: Option[Result[int32, string]]) -> int32:
+        fn show(value: Option[Result[int64, string]]) -> int64:
             return match value:
                 None => 0
                 Ok(number) => number

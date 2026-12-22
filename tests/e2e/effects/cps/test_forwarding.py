@@ -54,7 +54,7 @@ fn outer() -> int32 & {Choice}:
 fn main() -> None:
     let result: int32 = handle outer():
         effect Choice.first(value) => resume value
-        effect Choice.second(label) => resume len(label)
+        effect Choice.second(label) => resume int32(len(label))
     print(result)
 """,
         "12\n",
@@ -74,7 +74,7 @@ def test_forwarded_addition_handles_distinct_operation_result_types(tmp_path: Pa
 fn inner() -> int32 & {Choice}:
     let first: int32 = perform Choice.first(2)
     let second: string = perform Choice.second('label')
-    return first + len(second)
+    return first + int32(len(second))
 
 fn outer() -> int32 & {Choice}:
     return inner() + 5

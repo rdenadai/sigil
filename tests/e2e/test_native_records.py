@@ -230,7 +230,7 @@ record Person:
     name: string
 
 fn read(value: Named) -> int32:
-    return len(value.name)
+    return int32(len(value.name))
 
 fn main() -> int32:
     return read(Person { name: 'sigil' })
@@ -252,7 +252,7 @@ record Item:
 fn read(label: string) -> int32:
     let item: Item = Item { name: label }
     let value: Named = item
-    return len(value.name)
+    return int32(len(value.name))
 
 fn main() -> None:
     let label: string = input()
@@ -309,7 +309,7 @@ fn main() -> int32:
     let values: map[Key[int32], int32] = {Key { value: 1 }: 10}
     values.set(Key { value: 1 }, 20)
     let unique: set[Key[int32]] = {Key { value: 1 }, Key { value: 1 }}
-    return values.get(Key { value: 1 }, 0) + len(unique)
+    return values.get(Key { value: 1 }, 0) + int32(len(unique))
 """,
     )
 
@@ -414,7 +414,7 @@ class User:
     name: string = 'x'
 
 fn show(value: Named) -> int32:
-    return len(value.name)
+    return int32(len(value.name))
 
 fn count[T: Named](value: T) -> int32:
     let named: Named = value
@@ -422,7 +422,7 @@ fn count[T: Named](value: T) -> int32:
     let lookup: map[string, Named] = {`k`: value}
     let items: list[Named] = [value]
     let fixed: array[Named, 2] = ![value, value]
-    return show(value) + show(value) + len(unique) + len(lookup) + len(items) + len(fixed)
+    return show(value) + show(value) + int32(len(unique)) + int32(len(lookup)) + int32(len(items)) + int32(len(fixed))
 
 fn main() -> None:
     let user = User()

@@ -172,7 +172,7 @@ def test_check_reports_unknown_standard_module_when_local_hint_is_unavailable(
     assert diagnostics[0]["file"] == source.name
     assert diagnostics[0]["line"] == 1
     assert (
-        "unknown standard module 'std.unknown'; available: std.fs, std.io, std.math, std.net, std.path"
+        "unknown standard module 'std.unknown'; available: std.env, std.fs, std.io, std.math, std.net, std.path"
         in diagnostics[0]["message"]
     )
     assert not build_dir.exists()

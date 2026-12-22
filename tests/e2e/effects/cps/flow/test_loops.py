@@ -488,7 +488,7 @@ fn choose() -> int32 & {Choice}:
     for item in values:
         DECLARATION
         let selected: int32 = select(item == 100)
-        total := total + selected + len(label) - len(label)
+        total := total + selected + int32(len(label)) - int32(len(label))
     return total
 fn main() -> None:
     let result: int32 = handle choose():
@@ -737,7 +737,7 @@ fn choose(label: string) -> int32 & {Choice}:
     let total: int32 = 0
     for index in 0..3:
         let picked: int32 = perform Choice.pick()
-        total := total + picked + len(label)
+        total := total + picked + int32(len(label))
     return total
 
 fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
@@ -802,7 +802,7 @@ fn choose(label: string) -> int32 & {Choice}:
     let total: int32 = 0
     for index in 0..3:
         let picked: int32 = perform Choice.pick()
-        total := total + picked + len(label)
+        total := total + picked + int32(len(label))
     return total
 
 fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
@@ -899,7 +899,7 @@ fn choose(label: string) -> int32 & {Choice}:
     try:
         let first: int32 = perform Choice.first()
         let second: int32 = perform Choice.second()
-        return first + second + len(label)
+        return first + second + int32(len(label))
     finally:
         print('cleanup')
 
@@ -1029,7 +1029,7 @@ fn choose() -> int32 & {Choice}:
     for index in 0..3:
         let label: string = 'x'
         let picked: int32 = perform Choice.pick()
-        total := total + picked + len(label)
+        total := total + picked + int32(len(label))
     return total
 
 fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
@@ -1062,7 +1062,7 @@ fn choose() -> int32 & {Choice}:
     let total: int32 = 0
     for index in 0..2:
         let picked: int32 = perform Choice.pick()
-        total := total + picked + len(label)
+        total := total + picked + int32(len(label))
     return total
 
 fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
@@ -1361,7 +1361,7 @@ fn route(callback: Callable[string, int32] & {Choice}) -> int32 & {Choice}:
 fn main() -> None:
     let result: int32 = handle route(choose):
         effect Choice.first(prompt) => resume 99
-        effect Choice.second(text) => resume len(text)
+        effect Choice.second(text) => resume int32(len(text))
     print(result)
 """,
         "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\n13\n",
@@ -1395,7 +1395,7 @@ fn route(callback: Callable[string, int32] & {Choice}) -> int32 & {Choice}:
 fn main() -> None:
     let result: int32 = handle route(choose):
         effect Choice.first() => resume 99
-        effect Choice.second(text) => resume len(text)
+        effect Choice.second(text) => resume int32(len(text))
     print(result)
 """,
         "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\n13\n",
@@ -1448,7 +1448,7 @@ def test_partial_handler_clause_delegates_owned_string_result(tmp_path: Path) ->
 fn choose() -> int32 & {Choice}:
     let first: int32 = perform Choice.first()
     let label: string = perform Choice.second()
-    return first + len(label)
+    return first + int32(len(label))
 
 fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
     return handle callback():

@@ -23,7 +23,7 @@ fn double(value: int32) -> int32:
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     return double(match items:
-        [head, ...tail] => len(head) + len(tail) + perform Choice.pick()
+        [head, ...tail] => int32(len(head)) + int32(len(tail)) + perform Choice.pick()
         _ => 0
     )
 
@@ -50,7 +50,7 @@ def test_effectful_match_statement_arm_preserves_rest(tmp_path: Path) -> None:
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     match items:
-        [head, ...tail] => print(len(head) + len(tail) + perform Choice.pick())
+        [head, ...tail] => print(int32(len(head)) + int32(len(tail)) + perform Choice.pick())
         _ => print(0)
     return 3
 
@@ -77,7 +77,7 @@ def test_effectful_guard_and_statement_arm_preserve_rest(tmp_path: Path) -> None
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     match items:
-        [head, ...tail] if perform Choice.pick() > 0 => print(len(head) + len(tail) + perform Choice.pick())
+        [head, ...tail] if perform Choice.pick() > 0 => print(int32(len(head)) + int32(len(tail)) + perform Choice.pick())
         _ => print(0)
     return 3
 
@@ -108,7 +108,7 @@ def test_effectful_guard_and_expression_arm_preserve_rest(tmp_path: Path, handle
 
 fn choose(items: list[string]) -> int32 & {Choice}:
     return match items:
-        [head, ...tail] if perform Choice.pick() > 0 => len(head) + len(tail) + perform Choice.pick()
+        [head, ...tail] if perform Choice.pick() > 0 => int32(len(head)) + int32(len(tail)) + perform Choice.pick()
         _ => 0
 
 fn main() -> None:
@@ -131,11 +131,11 @@ def test_effectful_match_arm_preserves_tuple_rest(tmp_path: Path) -> None:
 
 fn size(items: tuple[string, string]) -> int32:
     let (first, second) = items
-    return len(first) + len(second)
+    return int32(len(first)) + int32(len(second))
 
 fn choose(items: tuple[string, string, string]) -> int32 & {Choice}:
     return match items:
-        (head, ...tail) => len(head) + size(tail) + perform Choice.pick()
+        (head, ...tail) => int32(len(head)) + size(tail) + perform Choice.pick()
 
 fn main() -> None:
     let items: tuple[string, string, string] = (input(), input(), input())
@@ -153,7 +153,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize(
     ("expression", "fallback"),
-    [("len(head) + perform Choice.pick()", "0"), ("string(perform Choice.pick())", "'empty'")],
+    [("int32(len(head)) + perform Choice.pick()", "0"), ("string(perform Choice.pick())", "'empty'")],
 )
 def test_effectful_match_statement_discards_expression(tmp_path: Path, expression: str, fallback: str) -> None:
     run_with_asan(
@@ -531,7 +531,7 @@ class Box:
 
 fn choose(value: Option[Box]) -> int32 & {Choice}:
     return match `owned:{1}`:
-        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => len(label)
+        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => int32(len(label))
         _ => 9
 
 fn main() -> None:
@@ -556,7 +556,7 @@ class Box:
 
 fn choose(value: Option[Box]) -> int32 & {Choice}:
     return match `owned:{1}`:
-        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => len(label)
+        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => int32(len(label))
         _ => 9
 
 fn main() -> None:
@@ -585,8 +585,8 @@ class Box:
 fn choose(value: Option[Box]) -> int32 & {Choice}:
     let label: string = `outer:{1}`
     return match `subject:{2}`:
-        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => len(label)
-        _ => len(label)
+        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => int32(len(label))
+        _ => int32(len(label))
 
 fn main() -> None:
     let result: int32 = handle choose(Box()):
@@ -616,7 +616,7 @@ fn choose(value: Option[Box]) -> int32 & {Choice}:
     match `subject:{2}`:
         label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => print(label)
         _ => print(label)
-    return len(label)
+    return int32(len(label))
 
 fn main() -> None:
     let result: int32 = handle choose(Box()):
@@ -708,7 +708,7 @@ class Box:
 
 fn choose(value: Option[Box]) -> int32 & {Choice}:
     return match `owned:{1}`:
-        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => len(label)
+        label if len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10 => int32(len(label))
         _ => 9
 
 fn main() -> None:
@@ -785,8 +785,8 @@ fn identity(value: bool) -> bool:
 fn choose(value: Option[Box]) -> int32 & {Choice}:
     let label: string = `outer:{1}`
     return match `subject:{2}`:
-        label if identity(len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10) => len(label)
-        _ => len(label)
+        label if identity(len(label) > 0 and (value?.add(perform Choice.pick()) ?? 0) > 10) => int32(len(label))
+        _ => int32(len(label))
 
 fn main() -> None:
     let result: int32 = handle choose(Box()):

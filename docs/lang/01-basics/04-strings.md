@@ -33,6 +33,31 @@ evaluates each expression and inserts its text representation. The braces
 themselves are not part of the output. A `complex` value appears as `print`
 shows it, such as `1+2i`.
 
+An interpolated value must be a number, `bool`, `byte`, `char`, `string`, or a
+class with a `to_string(self) -> string` method, the `Stringable` protocol.
+Interpolating a class without that method is error E0305. The class value must
+be a name or a field, such as `{item}` or `{self.item}`, not a call. Records,
+collections, and `Option` values are rejected: interpolate their parts, such as
+`{point.x}` or `{found ?? 0}`.
+
+```sigil
+class Temperature:
+    degrees: int32
+
+    fn new(degrees: int32):
+        self.degrees = degrees
+
+    fn to_string() -> string:
+        return `{self.degrees} C`
+
+fn main() -> None:
+    let today = Temperature(21)
+    print(`now: {today}`)
+```
+
+This prints `now: 21 C`. `print(today)` and `string(today)` are rejected;
+interpolate the value or call `today.to_string()`.
+
 Run [`05-strings-and-interpolation.sl`](../../examples/01-basics/05-strings-and-interpolation.sl)
 for the full program, including escape sequences.
 
@@ -55,6 +80,7 @@ Unicode, and byte conversion rules.
 | Search | `contains(text)`, `starts_with(text)`, `ends_with(text)`, `find(text)` |
 | Take apart and put together | `split(separator)`, `join(parts)` |
 | Make a changed copy | `replace(old, new)`, `trim()` |
+| Count | `len()`, the number of Unicode scalar values, as `int64` |
 
 Strings never change, so `replace` and `trim` return a new string. `find` returns
 an `Option`: the position in characters, or `None` when the text does not occur.

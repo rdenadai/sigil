@@ -3,7 +3,8 @@
 **Status: implemented.** See [SEP-017](../../proposals/017-protocols.md).
 
 Protocols describe required behavior without prescribing storage. A type can
-provide a protocol witness by implementing its required methods. Generic
+provide a protocol witness by implementing its required methods and declaring
+its required fields. Generic
 protocols may have associated types and separate specializations.
 
 ```sigil
@@ -38,7 +39,15 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
 
 ## Rules
 
-- A protocol lists behavior; it does not add fields to conforming values.
+- A protocol lists methods, fields, or both. A required field, such as
+  `name: string`, is satisfied by a class or record that declares a field with
+  that name and type. The protocol does not add the field to the value.
+- A record conforms only to protocols without methods, since records have
+  none. Through such a protocol value, a record field can be read; assigning
+  to it stops the program with a trap. A class field can be read and assigned.
+  [`15b-generic-records-as-protocol-values.sl`](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
+  shows a field-only protocol, and [Row types](07-row-types.md) write one
+  inline.
 - A generic bound such as `T: Display` lets a function call the required
   operations on `T`.
 - A protocol value can use a generic record or class as its witness when the

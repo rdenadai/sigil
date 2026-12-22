@@ -107,7 +107,7 @@ fn route(callback: Callable[int32] & {Choice}, items: list[string]) -> int32 & {
     return handle callback():
         effect Choice.first():
             match items:
-                [head, ...tail] if perform Choice.guard() > len(tail) => print(head)
+                [head, ...tail] if perform Choice.guard() > int32(len(tail)) => print(head)
                 _ => print('fallback')
             return resume 1
 fn main() -> None:

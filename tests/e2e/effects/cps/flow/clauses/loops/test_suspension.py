@@ -392,7 +392,7 @@ fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
             for n in 1..3:
                 let shift: string = perform Choice.third()
                 print(shift)
-                resume n + len(shift)
+                resume n + int32(len(shift))
             return 99
 
 fn main() -> None:

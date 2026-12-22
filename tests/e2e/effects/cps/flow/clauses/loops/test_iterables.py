@@ -277,7 +277,7 @@ fn route(callback: Callable[int32] & {Choice}, values: list[string]) -> int32 & 
     return handle callback():
         effect Choice.first():
             for value in values:
-                resume len(value)
+                resume int32(len(value))
             return 9
 
 fn main() -> None:
@@ -574,7 +574,7 @@ fn route(callback: Callable[int32] & {Choice}, values: list[int32], index: strin
             for index, n in values:
                 resume n
                 continue
-            return len(index)
+            return int32(len(index))
 
 fn main() -> None:
     let result: int32 = handle route(choose, [1, 2], 'abc'):

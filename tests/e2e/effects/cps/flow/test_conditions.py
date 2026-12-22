@@ -201,7 +201,7 @@ def test_dynamic_cps_linear_suffix_retains_managed_parameter(tmp_path: Path) -> 
 fn choose(label: string) -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     print(label)
-    return picked + len(label)
+    return picked + int32(len(label))
 
 fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
     let alias: Callable[string, int32] & {Choice} = callback
@@ -399,7 +399,7 @@ def test_dynamic_cps_sequence_clones_owned_string_across_performs(tmp_path: Path
 fn choose(label: string) -> int32 & {Choice}:
     let first: int32 = perform Choice.first()
     let second: int32 = perform Choice.second(first)
-    return first + second + len(label)
+    return first + second + int32(len(label))
 
 fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
     let alias: Callable[string, int32] & {Choice} = callback
@@ -505,7 +505,7 @@ def test_dynamic_cps_sequence_retains_owned_operation_result(tmp_path: Path) -> 
 fn choose() -> int32 & {Choice}:
     let label: string = perform Choice.read()
     let picked: int32 = perform Choice.pick()
-    return len(label) + picked
+    return int32(len(label)) + picked
 
 fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
     let alias: Callable[int32] & {Choice} = callback
@@ -610,7 +610,7 @@ fn choose() -> int32 & {Choice}:
     let first: int32 = perform Choice.first()
     let label: string = 'owned'
     let second: int32 = perform Choice.second()
-    return first + second + len(label)
+    return first + second + int32(len(label))
 
 fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
     let alias: Callable[int32] & {Choice} = callback
@@ -646,9 +646,9 @@ fn choose(flag: bool) -> int32 & {Choice}:
     let label: string = 'owned'
     if flag:
         let second: int32 = perform Choice.second()
-        return first + second + len(label)
+        return first + second + int32(len(label))
     else:
-        return first + len(label)
+        return first + int32(len(label))
 
 fn factory(callback: Callable[bool, int32] & {Choice}) -> (Callable[bool, int32] & {Choice}):
     let alias: Callable[bool, int32] & {Choice} = callback
@@ -691,7 +691,7 @@ fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, in
 fn main() -> None:
     let operation: Callable[string, int32] & {Choice} = factory(choose)
     let result: int32 = handle operation('owned'):
-        effect Choice.first(text) => resume len(text)
+        effect Choice.first(text) => resume int32(len(text))
         effect Choice.second() => resume 2
     print(result)
 """,
@@ -711,7 +711,7 @@ def test_dynamic_cps_sequence_preserves_heterogeneous_operation_layout(tmp_path:
 fn choose(prompt: string) -> int32 & {Choice}:
     let first: int32 = perform Choice.first(3, true, prompt)
     let second: int32 = perform Choice.second(first)
-    return second + len(prompt)
+    return second + int32(len(prompt))
 
 fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
     let alias: Callable[string, int32] & {Choice} = callback
@@ -721,7 +721,7 @@ fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, in
 fn main() -> None:
     let operation: Callable[string, int32] & {Choice} = factory(choose)
     let result: int32 = handle operation('owned'):
-        effect Choice.first(code, enabled, text) => resume code + len(text)
+        effect Choice.first(code, enabled, text) => resume code + int32(len(text))
         effect Choice.second(value) => resume value + 1
     print(result)
 """,

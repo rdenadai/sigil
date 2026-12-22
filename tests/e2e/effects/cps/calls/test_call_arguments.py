@@ -27,8 +27,8 @@ fn choose() -> int32 & {Choice}:
     let names: list[string] = []
     for i in 0..3:
         names.append(perform Choice.name())
-    report(len(names), perform Choice.pick())
-    return len(names)
+    report(int32(len(names)), perform Choice.pick())
+    return int32(len(names))
 
 fn main() -> None:
     let result: int32 = handle choose():

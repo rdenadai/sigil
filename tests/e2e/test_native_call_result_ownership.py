@@ -296,7 +296,7 @@ fn first(items: list[int32]) -> int32:
     return items.get(0)
 
 fn optional(items: Option[list[int32]]) -> int32:
-    return len(items ?? [1, 2])
+    return int32(len(items ?? [1, 2]))
 
 fn same[T](value: T) -> T:
     return value

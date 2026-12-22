@@ -224,7 +224,7 @@ def test_closure_retains_destructured_value(tmp_path):
         """fn make() -> Callable[int32]:
     let (text, _) = (`hello {42}`, 1)
     fn length() -> int32:
-        return len(text)
+        return int32(len(text))
     return length
 fn main() -> int32:
     let length = make()
@@ -294,7 +294,7 @@ def test_managed_destructuring_inside_loop_with_continue_and_break(tmp_path):
         let (first, second) = tail
         if first == 0:
             continue
-        total += len(label) + second
+        total += int32(len(label)) + second
         if first == 2:
             break
     return total

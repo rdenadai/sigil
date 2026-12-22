@@ -134,7 +134,7 @@ def test_codegen_lowers_len_string_via_scalar_length() -> None:
     ir_text = _generate(
         """
         fn main() -> None:
-            let n: int32 = len('hello')
+            let n: int64 = len('hello')
         """
     )
     assert 'declare i64 @"sigil_string_scalar_length"' in ir_text
@@ -276,7 +276,7 @@ def test_codegen_releases_nested_junction_write_used_by_len() -> None:
 
         fn main() -> None:
             let items: any[Item] = any(Item())
-            let length: int32 = len(items.name := (items.name := make_name()))
+            let length: int64 = len(items.name := (items.name := make_name()))
         """
     )
     main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
@@ -290,7 +290,7 @@ def test_codegen_releases_nested_junction_write_used_by_distributed_call() -> No
         class Item:
             name: string = ''
 
-        fn measure(id: int32, value: string) -> int32:
+        fn measure(id: int64, value: string) -> int64:
             return len(value) + id
 
         fn make_name() -> string:
@@ -298,7 +298,7 @@ def test_codegen_releases_nested_junction_write_used_by_distributed_call() -> No
 
         fn main() -> None:
             let items: any[Item] = any(Item())
-            let sizes: any[int32] = measure(any(1), items.name := (items.name := make_name()))
+            let sizes: any[int64] = measure(any(1), items.name := (items.name := make_name()))
         """
     )
     main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
@@ -403,7 +403,7 @@ def test_codegen_lowers_len_list_via_generic_runtime() -> None:
         """
         fn main() -> None:
             let xs: list[int32] = [1, 2, 3]
-            let n: int32 = len(xs)
+            let n: int64 = len(xs)
         """
     )
     assert 'call i64 @"sigil_list_len"' in ir_text
@@ -414,7 +414,7 @@ def test_codegen_lowers_len_map_via_generic_runtime() -> None:
         """
         fn main() -> None:
             let m: map[string, int32] = {'a': 1}
-            let n: int32 = len(m)
+            let n: int64 = len(m)
         """
     )
     assert 'call i64 @"sigil_map_len"' in ir_text
@@ -516,7 +516,7 @@ def test_codegen_lowers_len_set_via_generic_runtime() -> None:
         """
         fn main() -> None:
             let s: set[int32] = {1, 2, 3}
-            let n: int32 = len(s)
+            let n: int64 = len(s)
         """
     )
     assert 'call i64 @"sigil_set_len"' in ir_text
@@ -600,15 +600,15 @@ def test_codegen_lowers_len_inside_generic_function() -> None:
     monomorphized to a concrete list/set before the length dispatch."""
     ir_text = _generate(
         """
-        fn length[T](xs: list[T]) -> int32:
+        fn length[T](xs: list[T]) -> int64:
             return len(xs)
 
         fn main() -> int32:
             let xs: list[int32] = [1, 2, 3]
-            return length(xs)
+            return int32(length(xs))
         """
     )
-    assert 'define i32 @"sigil__length.int32"' in ir_text
+    assert 'define i64 @"sigil__length.int32"' in ir_text
     assert "getelementptr" in ir_text
     assert "load" in ir_text
 

@@ -104,7 +104,7 @@ The logical pull operation is:
 Iterator.next() -> Result[Option[T], PipelineError]
 ```
 
-`Ok(Some(value))` produces one owned value, `Ok(None)` means normal
+`Ok(value)`, with the `Option` holding the value, produces one owned value, `Ok(None)` means normal
 exhaustion, and `Err(error)` means the iterator failed. Exhaustion and failure
 must not share a boolean runtime state. After an error, the iterator is
 sticky: every later pull through every alias returns the same error, and the
