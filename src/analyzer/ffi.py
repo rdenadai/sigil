@@ -570,13 +570,11 @@ def c_symbol_conflicts(symbols: list[FunctionSymbol]) -> list[tuple[FunctionSymb
         other = previous.c_function
         assert other is not None
         if function.export and other.export:
-            conflicts.append((symbol, f"C symbol '{function.symbol}' is exported by more than one module"))
+            conflicts.append((symbol, f"C symbol '{function.symbol}' is exported twice"))
         elif function.export or other.export:
             conflicts.append((symbol, f"C symbol '{function.symbol}' is both exported and imported as an extern"))
         elif (symbol.type, function.variadic) != (previous.type, other.variadic):
-            conflicts.append(
-                (symbol, f"C symbol '{function.symbol}' is declared with a different signature in another module")
-            )
+            conflicts.append((symbol, f"C symbol '{function.symbol}' is declared with two different signatures"))
     return conflicts
 
 

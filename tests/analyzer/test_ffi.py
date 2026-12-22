@@ -586,6 +586,7 @@ def test_two_exports_in_one_module_cannot_share_a_c_name(tmp_path) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze_modules(tmp_path, "", source)
     assert [item.code for item in error.value.exceptions] == ["E0335"]
+    assert "C symbol 'shared_name' is exported twice" in str(error.value.exceptions[0])
 
 
 @pytest.mark.parametrize(
