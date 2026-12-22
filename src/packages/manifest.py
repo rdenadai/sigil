@@ -17,6 +17,7 @@ PROJECT_FILE = "sigil.toml"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SECTION = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
 _KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
+_USERINFO = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?([^/@]*)@")
 _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*")
 _URL_SCHEMES = {"https", "ssh", "file"}
 _INSECURE_SCHEMES = {"http", "git"}
@@ -187,32 +188,47 @@ def git_url_problem(url: str) -> tuple[str, str] | None:
     """Explain why `url` may not be a git source, with its diagnostic code, or return None.
 
     Only https, ssh (also as `user@host:path`), file URLs and absolute paths pass. http and git send the code
-    unencrypted and unauthenticated, so anyone on the path could swap it, and a password in a URL would end up in
-    `sigil.toml` or `sigil.lock`: both are E0345. A leading `-` would read as a git option and `::` selects a
-    transport helper such as `ext::`, which runs commands.
+    unencrypted and unauthenticated, so anyone on the path could swap it, and a password, token, query, or fragment
+    in a URL would end up in `sigil.toml` or `sigil.lock`: all are E0345, checked first, and no message repeats the
+    user part of a URL. A leading `-` would read as a git option and `::` selects a transport helper such as
+    `ext::`, which runs commands.
     """
+    shown = redact_url(url)
+    user = _USERINFO.match(url)
+    if user is not None and (":" in user[1] or url.lower().startswith(("https:", "http:"))):
+        return "a git URL must not hold credentials; let git authenticate", INSECURE_URL
+    if "?" in url or "#" in url:
+        return "a git URL must not have a query or fragment, which can hold tokens", INSECURE_URL
     if url.startswith("-") or any(char.isspace() or ord(char) < 32 for char in url) or "::" in url:
-        return f"invalid git URL '{url}'", INVALID
+        return f"invalid git URL '{shown}'", INVALID
     if "://" in url:
         try:
             parts = urlsplit(url)
-            host, user = parts.hostname or "", parts.username or ""
+            host, user_name = parts.hostname or "", parts.username or ""
         except ValueError:
-            return f"invalid git URL '{url}'", INVALID
+            return f"invalid git URL '{shown}'", INVALID
         if parts.scheme in _INSECURE_SCHEMES:
-            return f"git URL '{url}' is not encrypted; use https:// or ssh://", INSECURE_URL
+            return f"git URL '{shown}' is not encrypted; use https:// or ssh://", INSECURE_URL
         if parts.scheme not in _URL_SCHEMES:
             return f"unsupported git URL scheme '{parts.scheme}'", INVALID
-        # An https user name is a token; git's credential helpers and ssh keys hold credentials instead.
+        # urlsplit finds a user part that the pattern above, which stops at the first `/`, may not.
         if parts.password is not None or (parts.scheme == "https" and parts.username is not None):
             return "a git URL must not hold credentials; let git authenticate", INSECURE_URL
         # ssh reads a host or user that starts with `-` as an option.
-        if host.startswith("-") or user.startswith("-"):
-            return f"invalid git URL '{url}'", INVALID
+        if host.startswith("-") or user_name.startswith("-"):
+            return f"invalid git URL '{shown}'", INVALID
         return None
     if Path(url).is_absolute() or _SCP_URL.fullmatch(url):
         return None
-    return f"git dependency '{url}' must be a URL or an absolute path", INVALID
+    return f"git dependency '{shown}' must be a URL or an absolute path", INVALID
+
+
+def redact_url(url: str) -> str:
+    """Hide everything before the last `@` of a URL's address, where a user name, password, or token sits."""
+    scheme, separator, rest = url.partition("://")
+    if not separator:
+        scheme, rest = "", url
+    return url if "@" not in rest else f"{scheme}{separator}***@{rest.rpartition('@')[2]}"
 
 
 def _key_lines(text: str, table: str) -> dict[str, int]:

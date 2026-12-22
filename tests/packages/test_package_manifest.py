@@ -82,12 +82,30 @@ def test_invalid_dependency_is_an_error(entry: str, message: str) -> None:
         ("https://user:secret@example.com/x.git", "must not hold credentials"),
         ("https://token@example.com/x.git", "must not hold credentials"),
         ("ssh://git:secret@example.com/x.git", "must not hold credentials"),
+        ("http://user:secret@example.com/x.git", "must not hold credentials"),
+        ("git://user:secret@example.com/x.git", "must not hold credentials"),
+        ("ftp://user:secret@example.com/x.git", "must not hold credentials"),
+        ("git:secret@example.com:x.git", "must not hold credentials"),
+        ("https://example.com/x.git?private_token=secret", "must not have a query or fragment"),
+        ("https://example.com/x.git#secret", "must not have a query or fragment"),
+        ("/srv/x?secret", "must not have a query or fragment"),
     ],
 )
 def test_insecure_git_url_is_refused(url: str, message: str) -> None:
     with pytest.raises(PackageError, match=message) as raised:
         dependencies(f'[dependencies]\nx = {{ git = "{url}" }}\n')
     assert (raised.value.line, raised.value.code) == (6, "E0345")
+    assert "secret" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["ext::secret@host", "secret@-host:r", "ssh://secret @host/r", "ssh://secret@-host/r", "ftp://secret@h/r"],
+)
+def test_invalid_git_url_message_hides_the_user_part(url: str) -> None:
+    with pytest.raises(PackageError) as raised:
+        dependencies(f'[dependencies]\nx = {{ git = "{url}" }}\n')
+    assert "secret" not in str(raised.value)
 
 
 @pytest.mark.parametrize(

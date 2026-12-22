@@ -324,9 +324,11 @@ git URL may use `https`, `ssh`, or `file`, the `user@host:path` form, or an
 absolute path. `http://` and `git://` are refused with E0345: they are neither
 encrypted nor authenticated, so anyone on the network path could replace the
 code. A URL that holds credentials (`user:password@`, or any user name in an
-`https` URL, which is how tokens are passed) is E0345 too: git's credential
-helpers and ssh keys authenticate instead, so no secret reaches `sigil.toml` or
-`sigil.lock`. A URL may not start with `-` or contain `::` or spaces. A `tag`
+`https` URL, which is how tokens are passed) is E0345 too, and so is a URL
+with a query (`?`) or fragment (`#`), where tokens are also passed: git's
+credential helpers and ssh keys authenticate instead, so no secret reaches
+`sigil.toml` or `sigil.lock`. These checks come first, and no message repeats
+the user part of a URL. A URL may not start with `-` or contain `::` or spaces. A `tag`
 or `rev` may not start with `-`. A path dependency
 reached through a symlink prints a warning, and the lock file records its real
 folder.
