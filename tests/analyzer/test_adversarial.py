@@ -222,6 +222,27 @@ def test_interpolation_accepts_to_string_with_explicit_or_implicit_self(receiver
     )
 
 
+@pytest.mark.parametrize("protocol", ["Stringable", "Named"])
+def test_protocol_accepts_a_method_with_implicit_self(protocol: str) -> None:
+    analyze(
+        f"""
+        protocol Named:
+            fn to_string(self) -> string:
+                ...
+
+        class Money:
+            fn to_string() -> string:
+                return 'money'
+
+        fn show(value: {protocol}) -> string:
+            return value.to_string()
+
+        fn main() -> None:
+            print(show(Money()))
+        """
+    )
+
+
 def test_a_stringable_value_calls_to_string() -> None:
     analyze(
         """
