@@ -8,8 +8,9 @@ superseded-by:
 ---
 # Async and Await
 
-> **Status:** partial. Async programs compile and run on the Task executor;
-> the file functions of `std.io` and Windows are pending.
+> **Status:** partial. Async programs compile and run on the Task executor
+> on Linux, with `std.io` and `std.net` (SEP-040, SEP-056). macOS CI and
+> Windows are pending.
 
 ## Overview
 
