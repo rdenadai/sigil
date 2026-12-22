@@ -116,6 +116,7 @@ EXPECTED_OUTPUTS = {
         "report.tar.gz\nreport.tar\nnotes/today.md\na/c\n../in/a.csv\ntrue\ncurrent\nnotes\nnotes/old.md\n"
         "notes/today.md\nold.md\ntoday.md\nnotes/today.md\nmilk\n9\n"
     ),
+    "02-intermediate/22d-program-arguments.sl": "no arguments\nhi\ntrue\n",
     "02-intermediate/22b-open-files.sl": "- milk\n- bread\n- coffee\ntrue\n- milk\n4\n- MILK\n- bread\n- coffee\n- tea\n\n",
     "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nnot_found\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",

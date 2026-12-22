@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir
 
 from src.analyzer.symbols import module_initializer_name
@@ -17,9 +19,7 @@ class EntryPointCodegenMixin:
             self._emit_async_main(node)
             return
         int32 = ir.IntType(32)
-        function = ir.Function(self.module, ir.FunctionType(int32, ()), name="main")
-        builder = ir.IRBuilder(function.append_basic_block("entry"))
-        self._builder = builder
+        builder = self._emit_main_entry()
         self._locals = {}
         self._current_class = None
         self._local_semantic_types = {}
@@ -46,6 +46,22 @@ class EntryPointCodegenMixin:
         if not self._emit_function_block(node.children, "main", is_main=True):
             self._release_lists()
             builder.ret(ir.Constant(int32, 0))
+
+    def _emit_main_entry(self: Any) -> ir.IRBuilder:
+        """Define the C main and return its builder; a program that imports std.env keeps its arguments."""
+        int32 = ir.IntType(32)
+        parameters = (int32, ir.IntType(8).as_pointer().as_pointer()) if "std.env" in self._module_initializers else ()
+        function = ir.Function(self.module, ir.FunctionType(int32, parameters), name="main")
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        if parameters:
+            self._emit_environment_start(*function.args)
+        return self._builder
+
+    def _emit_environment_start(self: Any, count: ir.Value, values: ir.Value) -> None:
+        """Hand the program arguments to std.env, before any module initializer can read them."""
+        if "std.env" in self._module_initializers:
+            start_type = ir.FunctionType(ir.VoidType(), (count.type, values.type))
+            self._builder.call(ir.Function(self.module, start_type, "sigil_env_start"), (count, values))
 
     def _emit_module_initializer(self) -> None:
         function_name = module_initializer_name(self._module_name)

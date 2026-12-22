@@ -113,6 +113,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [054](054-property-based-testing.md) | Property-Based Testing | proposed | 2026-12-19 |  |  | |
 | [055](055-static-verification.md) | Static Verification | proposed | 2026-12-19 |  |  | |
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
+| [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
 
 ## Implementation order for effects and async
 
