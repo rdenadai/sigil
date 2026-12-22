@@ -331,7 +331,8 @@ print(values.len())          # 2
 |---|---|---|
 | `get(key, fallback)` | `V` | returns the value of `key`, or `fallback` when the key is absent |
 | `set(key, value)` | `None` | stores `value` under `key`; a present key keeps its position |
-| `contains(key)` | `bool` | reports whether the map has `key` |
+| `contains(key)` | `bool` | reports whether the map has `key`; same as `key in map` |
+| `contains(value, by='value')` | `bool` | reports whether some entry has a value equal to `value` |
 | `remove(key)` | `Option[V]` | removes `key` and returns its value; `None` when the key is absent |
 | `keys()` | `list[K]` | returns a new list with the keys, in insertion order |
 | `values()` | `list[V]` | returns a new list with the values, in insertion order |
@@ -341,6 +342,15 @@ print(values.len())          # 2
 `keys` and `values` copy the entries that exist when they run, so a later change
 of the map does not change the lists, and a loop over `keys()` can change the
 map. `remove` keeps the order of the other entries.
+
+`contains` takes a second parameter, `by`, of type `string`. Its argument must
+be the literal `'key'` (the default) or `'value'`, given by name or by
+position, because it chooses the needle type and the search at compile time;
+any other argument, including a variable or a constant, is error `E0344`. The
+needle has type `K`, or `V` with `by='value'`, and is converted as an argument
+of that type. The first parameter is named `key` or `value` to match. `in` and
+`not in` on a map test keys only, as `contains(key)` does. A search by key uses
+the hash index; a search by value compares every value in insertion order.
 
 The methods that change a map trap when the map is frozen. `set` with an equal
 value, `remove` of an absent key, and `clear` of an empty map keep

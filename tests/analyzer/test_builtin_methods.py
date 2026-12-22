@@ -118,6 +118,36 @@ def test_invalid_map_calls_are_rejected(body: str, message: str) -> None:
     assert message in errors(body)
 
 
+@pytest.mark.parametrize("body", ["print('a' in counts)", "print(counts.contains(1, by='value'))", "print(1 in [1])"])
+def test_map_membership_searches_keys_unless_asked_for_values(body: str) -> None:
+    # Coverage program: docs/examples/02-intermediate/08g-map-methods.sl
+    analyze(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("print(1 in counts)", "Cannot check membership of int32 in map[string, int32]"),
+        ("print(1 not in counts)", "Cannot check membership of int32 in map[string, int32]"),
+        ("counts.contains('a', by='value')", "Argument 1 expects int32, got string"),
+        ("counts.contains(1, by='values')", "'by' must be the literal 'key' or 'value'"),
+        ("counts.contains(1, 'Value')", "'by' must be the literal 'key' or 'value'"),
+        ("counts.contains(1, by=name)", "'by' must be the literal 'key' or 'value'"),
+        ("counts.contains(1, by=1)", "'by' must be the literal 'key' or 'value'"),
+        ("counts.contains(value=1)", "Unknown argument 'value'"),
+    ],
+)
+def test_invalid_map_membership_is_rejected(body: str, message: str) -> None:
+    # Coverage program: docs/examples/02-intermediate/08g-map-methods.sl
+    assert message in errors(body)
+
+
+def test_map_contains_mode_has_a_code() -> None:
+    with pytest.raises(ExceptionGroup) as raised:
+        analyze("counts.contains(1, by=name)")
+    assert [error.code for error in raised.value.exceptions] == ["E0344"]
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [
