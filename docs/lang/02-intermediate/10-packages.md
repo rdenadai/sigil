@@ -1,12 +1,14 @@
 # Packages
 
 **Status: partial.** Path, git, and registry dependencies, `sigil.lock`, the
-package cache, script blocks, and the `sigil fetch`, `add`, `remove`,
-`update`, `tree`, and `publish` commands work.
+package cache, script blocks, and the `sigil new`, `fetch`, `add`, `remove`,
+`update`, `tree`, and `publish` commands work. Workspaces are not available
+yet.
 See [SEP-039](../../proposals/039-package-manager.md).
 
-A package is a folder with a `sigil.toml`. A project lists the packages it uses
-under `[dependencies]`:
+A package is a folder with a `sigil.toml`. `sigil new hello_app` creates one,
+with a `main.sl` to start from. A project lists the packages it uses under
+`[dependencies]`:
 
 ```toml
 [package]

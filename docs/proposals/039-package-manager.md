@@ -67,8 +67,8 @@ sigil build <file.sl>             compile to a native executable (implemented)
 sigil check <file.sl>             stop after semantic analysis (implemented)
 sigil test <file-or-directory>    run tests, SEP-037 (implemented)
 sigil fmt [path]                  SEP-035 (implemented)
-sigil lint [path]                 SEP-036
-sigil new <name>
+sigil lint [path]                 SEP-036 (implemented)
+sigil new <folder>
 sigil add <name> [--path DIR | --git URL [--tag T | --rev R] | --registry NAME] [--version RANGE]
 sigil publish [project] [--index PATH-OR-NAME] [--git URL] [--test]
 sigil remove <name>
@@ -79,7 +79,10 @@ sigil tree [project-or-script]
 
 `fetch` fetches what `sigil.lock` names and resolves dependencies that are not
 locked yet. `add` without `--path` or `--git` adds a registry dependency, `*`
-when no `--version` is given. `update` resolves again, ignoring the locked versions of the named
+when no `--version` is given. `new` creates a folder with a `sigil.toml`
+(`[package] name` is the folder name, which must be an identifier, and
+`version = "0.1.0"`), a `main.sl` that prints a greeting, and a `.gitignore`
+for `build/`; it refuses a folder that exists. `update` resolves again, ignoring the locked versions of the named
 packages, or of every package. `add` and `remove` edit the `[dependencies]`
 line of `sigil.toml` in place and keep the rest of the file; `add` restores the
 manifest when the new dependency cannot be resolved. `add --path` takes a path
@@ -382,13 +385,12 @@ Partial. Implemented:
 - `sigil publish` into a local clone of an index.
 - `sigil.lock`, the content-addressed cache, verified when online resolution
   uses it, and offline `--check`.
-- `sigil fetch`, `add`, `remove`, `update`, and `tree`; `build`, `run`, and
-  `test` fetch before they compile.
+- `sigil new`, `lint` (SEP-036), `fetch`, `add`, `remove`, `update`, and
+  `tree`; `build`, `run`, and `test` fetch before they compile.
 - Script dependency blocks.
 
 Not implemented yet:
 
-- `sigil new` and `lint` (SEP-036).
 - Workspaces.
 - An entry file without `main` that runs its top-level statements; today it
   passes `--check` and fails at link time.

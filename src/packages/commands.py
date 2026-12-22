@@ -1,4 +1,4 @@
-"""The package subcommands of `sigil`: `fetch`, `add`, `remove`, `update`, `tree`, and `publish`."""
+"""The package subcommands of `sigil`: `new`, `fetch`, `add`, `remove`, `update`, `tree`, and `publish`."""
 
 from __future__ import annotations
 
@@ -17,11 +17,15 @@ from src.packages.lock import replace_text
 from src.packages.manifest import PROJECT_FILE, edit_dependency, parse_manifest, toml_string
 from src.packages.model import Resolution
 
-PACKAGE_COMMANDS = ("fetch", "add", "remove", "update", "tree", "publish")
+PACKAGE_COMMANDS = ("new", "fetch", "add", "remove", "update", "tree", "publish")
+NEW_MAIN = "fn main() -> None:\n    print('hello, world')\n"
 
 
 def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     target_help = "Project folder or script (default: the current folder)"
+    new = commands.add_parser("new", help="Create a project folder with sigil.toml and main.sl")
+    new.add_argument("folder", type=Path, help="Folder to create; its name is the package name")
+
     fetch = commands.add_parser("fetch", help="Fetch the locked dependencies; resolve the ones not locked yet")
     fetch.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
 
@@ -59,6 +63,8 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
 
 def run_package_command(args: Namespace) -> int:
     try:
+        if args.command == "new":
+            return _new(args.folder)
         if args.command == "publish":
             from src.packages.publish import publish
 
@@ -130,6 +136,23 @@ def _edit(args: Namespace) -> int:
     except BaseException:
         replace_text(manifest_path, original)  # A dependency that cannot resolve, or an interrupted add, is undone.
         raise
+    return 0
+
+
+def _new(folder: Path) -> int:
+    name = folder.name
+    if not name.isidentifier() or not name.isascii():
+        print(f"Error: '{name}' is not a package name; use an identifier such as my_app", file=sys.stderr)
+        return 1
+    if folder.exists() or folder.is_symlink():
+        print(f"Error: '{folder}' already exists", file=sys.stderr)
+        return 1
+    folder.mkdir(parents=True)
+    (folder / PROJECT_FILE).write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n', encoding="utf-8")
+    (folder / "main.sl").write_text(NEW_MAIN, encoding="utf-8")
+    # The build folder sits next to each compiled file; sigil.lock is meant to be committed.
+    (folder / ".gitignore").write_text("build/\n", encoding="utf-8")
+    print(f"Created package '{name}' in {folder}")
     return 0
 
 
