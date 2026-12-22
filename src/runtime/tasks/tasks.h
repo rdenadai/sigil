@@ -83,7 +83,8 @@ void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(v
 
 /* libuv backend (uv_backend.c, linked only into async programs). */
 struct uv_loop_s *sigil_uv_loop(void);
-/* `close_handles` runs when every Task has finished. It closes the handles that the program still holds. */
+/* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
+ * Registering the same function again changes nothing; the runtime registers at most two. */
 void sigil_uv_before_close(void (*close_handles)(void));
 /* A cold native Task that completes with `result` after `milliseconds`. The Task never releases
  * `result`, so it must be static or NULL. The std layer validates the duration: values near

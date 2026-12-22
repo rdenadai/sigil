@@ -34,14 +34,16 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_loop_close", "uv_loop_init", "uv_mutex_init", "uv_mutex_lock", "uv_mutex_unlock", "uv_queue_work",
         "uv_read_start", "uv_read_stop", "uv_run", "uv_strerror", "uv_tcp_connect", "uv_tcp_init", "uv_thread_create",
         "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write", "write",
+        "access", "isatty", "kill", "sprintf", "uv_pipe_init", "uv_process_get_pid", "uv_process_kill", "uv_spawn",
     }
 )  # fmt: skip
-# What libuv calls for its loop, sockets and DNS lookups. An export in the program replaces it there too.
+# What libuv calls for its loop, sockets, DNS lookups and child processes. An export in the program replaces it there too.
 LIBUV_C_SYMBOLS = frozenset(
     {
         "accept", "accept4", "bind", "connect", "epoll_create1", "epoll_ctl", "epoll_pwait", "eventfd", "fcntl",
         "freeaddrinfo", "getaddrinfo", "getpeername", "getsockname", "getsockopt", "ioctl", "listen", "pipe2",
         "readv", "recvmsg", "sendmsg", "setsockopt", "shutdown", "socket", "writev",
+        "chdir", "execvp", "fork", "waitpid",
     }
 )  # fmt: skip
 # An export with one of these names would replace the C function the compiled program calls.

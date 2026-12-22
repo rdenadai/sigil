@@ -200,5 +200,6 @@ def test_async_runtime_sources_live_in_subfolders() -> None:
         str(runtime / "std/io.c"),
         str(runtime / "std/net.c"),
         str(runtime / "std/streams.c"),
+        str(runtime / "std/process.c"),
     ]
     assert not set(main_module.async_runtime_inputs()) & set(main_module.runtime_inputs())

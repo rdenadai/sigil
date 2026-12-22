@@ -6,7 +6,7 @@
 
 #include <signal.h>
 
-/* Reading, writing and closing the byte streams of std.net (SEP-040). */
+/* Reading, writing and closing the byte streams of std.net and std.process (SEP-040, SEP-044). */
 
 /* A write goes to libuv one chunk at a time, so a cancelled write stops at the next chunk. */
 enum { CHUNK = 64 * 1024, CHUNK_LIMIT = 16 };
@@ -24,11 +24,22 @@ typedef struct {
     std_error error;
 } bytes_result;
 
+/* Result[list[byte], ProcessError] */
+typedef struct {
+    uint8_t ok;
+    sigil_list *bytes;
+    std_error error;
+} all_bytes_result;
+
 typedef struct reader {
     sigil_task *task;
     sigil_stream *stream;
     int32_t count;
     const sigil_type_ops *byte_ops;
+    uint8_t collect; /* read to the end, into `collected` */
+    uint8_t *collected;
+    size_t collected_size;
+    size_t capacity;
     struct reader *previous;
     struct reader *next;
 } reader;
@@ -59,6 +70,8 @@ typedef struct closer {
 struct sigil_stream {
     uint64_t aliases; /* Sigil values that name the stream */
     uint64_t holds;   /* I/O Tasks, plus the native handle until its close callback */
+    uint8_t pipe;     /* a pipe to a child process, whose errors are ProcessError codes */
+    uint8_t access;   /* STREAM_READS and STREAM_WRITES */
     uint8_t state;
     uint8_t reading;
     uint8_t at_eof;
@@ -71,7 +84,10 @@ struct sigil_stream {
     outgoing *last_write;
     closer *closers;
     failure outcome; /* what every net.close returns */
-    uv_tcp_t handle;
+    union {
+        uv_tcp_t tcp;
+        uv_pipe_t pipe;
+    } handle;
     uv_write_t request;
 };
 
@@ -90,8 +106,13 @@ const char *sigil_net_error_code(int status) {
     }
 }
 
-static failure failed_status(const char *operation, int status) {
-    return failed(sigil_net_error_code(status), operation, uv_strerror(status));
+static const char *status_code(const sigil_stream *stream, int status) {
+    if (!stream->pipe) return sigil_net_error_code(status);
+    return status == UV_EPIPE || status == UV_ECONNRESET ? "closed" : "process_failure";
+}
+
+static failure failed_status(const sigil_stream *stream, const char *operation, int status) {
+    return failed(status_code(stream, status), operation, uv_strerror(status));
 }
 
 static failure stream_closed(const char *operation) {
@@ -112,7 +133,23 @@ static void drop_hold(sigil_stream *stream) {
     if (--stream->holds == 0 && stream->aliases == 0) free(stream);
 }
 
+static void complete_collect(reader *waiting, const failure *error) {
+    all_bytes_result *result = allocate(sizeof(*result));
+    result->ok = error == NULL;
+    if (error != NULL) {
+        result->error = failure_error(error);
+    } else {
+        result->bytes = sigil_list_new(waiting->byte_ops, waiting->collected, waiting->collected_size);
+        if (result->bytes == NULL) sigil_abort_oom();
+    }
+    sigil_task_complete(waiting->task, result);
+}
+
 static void complete_read(reader *waiting, const uint8_t *bytes, size_t count, const failure *error) {
+    if (waiting->collect) {
+        complete_collect(waiting, error);
+        return;
+    }
     bytes_result *result = allocate(sizeof(*result));
     result->ok = error == NULL;
     if (error != NULL) {
@@ -169,7 +206,7 @@ static void handle_closed(uv_handle_t *handle) {
  * callbacks, where another Task must not finish. */
 static void close_handle(sigil_stream *stream) {
     stream->state = CLOSING;
-    uv_close((uv_handle_t *)&stream->handle, handle_closed);
+    uv_close((uv_handle_t *)sigil_stream_handle(stream), handle_closed);
 }
 
 /* Close without draining: unfinished writes are cancelled, and no close reports a drain. */
@@ -180,7 +217,8 @@ void sigil_stream_abandon(sigil_stream *stream) {
 
 static void abandon_open_stream(uv_handle_t *handle, void *unused) {
     (void)unused;
-    if (uv_handle_get_type(handle) == UV_TCP && !uv_is_closing(handle)) sigil_stream_abandon(handle->data);
+    uv_handle_type type = uv_handle_get_type(handle);
+    if ((type == UV_TCP || type == UV_NAMED_PIPE) && !uv_is_closing(handle)) sigil_stream_abandon(handle->data);
 }
 
 /* The program ends with streams in globals or in reference cycles. */
@@ -188,11 +226,15 @@ static void abandon_open_streams(void) {
     uv_walk(sigil_uv_loop(), abandon_open_stream, NULL);
 }
 
-sigil_stream *sigil_stream_new_tcp(void) {
+static sigil_stream *new_stream(uint8_t pipe, uint8_t access) {
     sigil_stream *stream = allocate(sizeof(*stream));
     sigil_uv_before_close(abandon_open_streams);
-    if (uv_tcp_init(sigil_uv_loop(), &stream->handle) != 0) abort();
-    stream->handle.data = stream;
+    int status = pipe ? uv_pipe_init(sigil_uv_loop(), &stream->handle.pipe, 0)
+                      : uv_tcp_init(sigil_uv_loop(), &stream->handle.tcp);
+    if (status != 0) abort();
+    stream->handle.tcp.data = stream;
+    stream->pipe = pipe;
+    stream->access = access;
     stream->holds = 1;
     /* Without this, writing to a connection that the peer closed kills the program. */
     struct sigaction action;
@@ -201,6 +243,14 @@ sigil_stream *sigil_stream_new_tcp(void) {
         sigaction(SIGPIPE, &action, NULL);
     }
     return stream;
+}
+
+sigil_stream *sigil_stream_new_tcp(void) {
+    return new_stream(0, STREAM_READS | STREAM_WRITES);
+}
+
+sigil_stream *sigil_stream_new_pipe(uint8_t access) {
+    return new_stream(1, access);
 }
 
 uv_stream_t *sigil_stream_handle(sigil_stream *stream) {
@@ -231,11 +281,26 @@ static void offer_buffer(uv_handle_t *handle, size_t suggested, uv_buf_t *buffer
 
 static void update_reading(sigil_stream *stream);
 
+/* A reader that collects stays first until the end of the stream. */
+static void collect(reader *waiting, const uint8_t *bytes, size_t count) {
+    if (waiting->collected_size + count > waiting->capacity) {
+        waiting->capacity = 2 * (waiting->collected_size + count);
+        waiting->collected = realloc(waiting->collected, waiting->capacity);
+        if (waiting->collected == NULL) sigil_abort_oom();
+    }
+    memcpy(waiting->collected + waiting->collected_size, bytes, count);
+    waiting->collected_size += count;
+}
+
 static void bytes_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *buffer) {
     sigil_stream *stream = handle->data;
     if (count == 0) return;
     if (count > 0) {
         reader *first = stream->first_reader;
+        if (first->collect) {
+            collect(first, (const uint8_t *)buffer->base, (size_t)count);
+            return;
+        }
         unlink_reader(first);
         complete_read(first, (const uint8_t *)buffer->base, (size_t)count, NULL);
     } else if (count == UV_EOF) {
@@ -243,7 +308,7 @@ static void bytes_arrived(uv_stream_t *handle, ssize_t count, const uv_buf_t *bu
         end_reads(stream, NULL);
     } else {
         stream->read_failure = (int)count;
-        failure error = failed_status("read", stream->read_failure);
+        failure error = failed_status(stream, "read", stream->read_failure);
         end_reads(stream, &error);
     }
     update_reading(stream);
@@ -254,13 +319,13 @@ static void update_reading(sigil_stream *stream) {
     if (stream->reading == (stream->first_reader != NULL) || stream->state != OPEN) return;
     stream->reading = !stream->reading;
     if (!stream->reading) {
-        uv_read_stop((uv_stream_t *)&stream->handle);
+        uv_read_stop(sigil_stream_handle(stream));
         return;
     }
-    int status = uv_read_start((uv_stream_t *)&stream->handle, offer_buffer, bytes_arrived);
+    int status = uv_read_start(sigil_stream_handle(stream), offer_buffer, bytes_arrived);
     if (status != 0) {
         stream->reading = 0;
-        failure error = failed_status("read", status);
+        failure error = failed_status(stream, "read", status);
         end_reads(stream, &error);
     }
 }
@@ -272,11 +337,14 @@ static void start_read(sigil_task *task, void *env) {
     if (waiting->count < 0) {
         failure error = failed("invalid_argument", "read", "the count must not be negative");
         complete_read(waiting, NULL, 0, &error);
+    } else if (!(stream->access & STREAM_READS)) {
+        failure error = failed("invalid_argument", "read", "the pipe only takes writes");
+        complete_read(waiting, NULL, 0, &error);
     } else if (stream->state != OPEN) {
         failure error = stream_closed("read");
         complete_read(waiting, NULL, 0, &error);
     } else if (stream->read_failure != 0) {
-        failure error = failed_status("read", stream->read_failure);
+        failure error = failed_status(stream, "read", stream->read_failure);
         complete_read(waiting, NULL, 0, &error);
     } else if (stream->at_eof) {
         complete_read(waiting, NULL, 0, NULL);
@@ -299,6 +367,7 @@ static void stop_read(void *env) {
 static void release_reader(void *env) {
     reader *waiting = env;
     drop_hold(waiting->stream);
+    free(waiting->collected);
     free(waiting);
 }
 
@@ -309,13 +378,31 @@ static void release_bytes(void *value) {
     free(result);
 }
 
-sigil_task *sigil_stream_read(sigil_stream *stream, int32_t count, const sigil_type_ops *byte_ops) {
+static reader *new_reader(sigil_stream *stream, int32_t count, const sigil_type_ops *byte_ops) {
     reader *waiting = allocate(sizeof(*waiting));
     waiting->stream = stream;
     waiting->count = count;
     waiting->byte_ops = byte_ops;
     ++stream->holds;
+    return waiting;
+}
+
+sigil_task *sigil_stream_read(sigil_stream *stream, int32_t count, const sigil_type_ops *byte_ops) {
+    reader *waiting = new_reader(stream, count, byte_ops);
     return sigil_task_new_native(start_read, stop_read, waiting, release_reader, release_bytes);
+}
+
+static void release_all_bytes(void *value) {
+    all_bytes_result *result = value;
+    sigil_list_release(result->bytes);
+    release_error(&result->error);
+    free(result);
+}
+
+sigil_task *sigil_stream_read_all(sigil_stream *stream, const sigil_type_ops *byte_ops) {
+    reader *waiting = new_reader(stream, CHUNK, byte_ops);
+    waiting->collect = 1;
+    return sigil_task_new_native(start_read, stop_read, waiting, release_reader, release_all_bytes);
 }
 
 /* write */
@@ -337,7 +424,8 @@ static void send_next(sigil_stream *stream) {
         outgoing *write = stream->first_write;
         if (write->task == NULL) {
             if (write->cancelled_in_drain && stream->outcome.code == NULL) {
-                stream->outcome = failed("net_failure", "close", "a write was cancelled before it drained");
+                const char *code = stream->pipe ? "process_failure" : "net_failure";
+                stream->outcome = failed(code, "close", "a write was cancelled before it drained");
             }
             pop_write(stream);
             continue;
@@ -349,11 +437,11 @@ static void send_next(sigil_stream *stream) {
         size_t left = write->size - write->offset;
         stream->chunk = left < CHUNK ? left : CHUNK;
         uv_buf_t buffer = uv_buf_init((char *)write->bytes + write->offset, (unsigned)stream->chunk);
-        int status = uv_write(&stream->request, (uv_stream_t *)&stream->handle, &buffer, 1, chunk_written);
+        int status = uv_write(&stream->request, sigil_stream_handle(stream), &buffer, 1, chunk_written);
         if (status == 0) {
             stream->writing = 1;
         } else {
-            failure error = failed_status("write", status);
+            failure error = failed_status(stream, "write", status);
             finish_write(stream, &error);
         }
     }
@@ -368,7 +456,7 @@ static void chunk_written(uv_write_t *request, int status) {
     if (status == 0) write->offset += stream->chunk;
     /* handle_closed cancels what an abandoned stream did not finish. */
     if (stream->state == CLOSING && write->offset < write->size) return;
-    if (status != 0) error = failed_status("write", status);
+    if (status != 0) error = failed_status(stream, "write", status);
     if (write->task != NULL && (status != 0 || write->offset == write->size)) finish_write(stream, &error);
     if (stream->state != CLOSING) send_next(stream);
 }
@@ -383,6 +471,11 @@ static size_t occupied_chunks(const outgoing *write) {
 static void start_write(sigil_task *task, void *env) {
     writer *request = env;
     sigil_stream *stream = request->stream;
+    if (!(stream->access & STREAM_WRITES)) {
+        failure error = failed("invalid_argument", "write", "the pipe only gives reads");
+        complete_none(task, &error);
+        return;
+    }
     if (stream->state != OPEN) {
         failure error = stream_closed("write");
         complete_none(task, &error);
