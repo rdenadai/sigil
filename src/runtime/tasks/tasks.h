@@ -46,7 +46,7 @@ sigil_task *sigil_task_new_native(sigil_task_native_start start, sigil_task_nati
  * of from the ready queue. The operation then takes effect before the caller's next statement. */
 void sigil_task_set_eager(sigil_task *task);
 void sigil_task_retain(sigil_task *task);
-/* Dropping the last handle of a pending native Task that was awaited but never spawned cancels it. */
+/* Dropping the last handle of a pending Task that was awaited but never spawned cancels it. */
 void sigil_task_release(sigil_task *task);
 uint8_t sigil_task_status(const sigil_task *task);
 

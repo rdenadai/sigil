@@ -142,7 +142,9 @@ spawned, but was started by an `await`, is cancelled with its awaiter when
 nothing else awaits or holds it: `await work()` in a cancelled Task stops
 `work` too. A Task that was spawned, or that another variable, collection, or
 awaiter still holds, keeps running. This covers native I/O waits (SEP-040) as
-well. I/O that cannot be
+well. Work that must finish even when its caller is cancelled is spawned.
+Cleanup runs from the cancelled Task inward: its `finally` blocks do not wait
+for those of the Task it awaited. I/O that cannot be
 stopped at the OS level may finish internally, but its result is discarded
 safely and cannot resume cancelled code. SEP-040 owns I/O shutdown and reactor
 lifecycle.

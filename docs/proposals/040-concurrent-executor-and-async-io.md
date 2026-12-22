@@ -259,8 +259,8 @@ operation that was awaited but never spawned stops when its last awaiter is
 cancelled and no handle to it is left: cancelling a Task that waits in
 `await io.sleep(60000)` stops the timer, and cancelling one that waits in
 `await io.read_line()` removes its reader, so it cannot take a later line.
-This rule covers native operations only. An async function that a cancelled
-Task was awaiting keeps running (SEP-023). Some queued file
+SEP-023 applies the same rule to async functions, so a native wait reached
+through `await work()` stops too. Some queued file
 or DNS operations cannot be interrupted at the OS level; their workers finish,
 but callbacks discard results, keep required buffers alive until completion,
 and never wake cancelled user code. Cancelling a pending TCP Task removes its
