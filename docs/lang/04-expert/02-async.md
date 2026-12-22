@@ -79,7 +79,8 @@ and `io.sleep(0)` lets the other ready Tasks run first. Tasks that call
 wait, and an input line that a cancelled Task was waiting for goes to the next
 reader. A line that `io.read_line` had already delivered when the Task was
 cancelled is lost with it. Use either `input()` or `io.read_line()` in a
-program, not both.
+program, not both: each keeps bytes the other cannot see. See
+[Reading standard input](../02-intermediate/11-files.md#reading-standard-input).
 
 `io.read_file` and `io.write_file` accept regular files only: a directory is
 `is_directory`, and a pipe or a device is `invalid_argument`. `write_file` takes

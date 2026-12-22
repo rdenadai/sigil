@@ -24,6 +24,13 @@ class EffectDispatchCodegenMixin:
             None,
         )
 
+    def _stringable_owner(self, kind):
+        """Return the class in the MRO of `kind` that defines `to_string`, and that method."""
+        symbol = self._analysis["symbols"].get(kind.name) if isinstance(kind, ClassType) else None
+        owner_name = self._method_owner(kind.name, "to_string") if isinstance(symbol, ClassSymbol) else None
+        owner = self._class_mro_symbol(symbol, owner_name) if owner_name is not None else None
+        return (owner, owner.methods["to_string"]) if isinstance(owner, ClassSymbol) else (None, None)
+
     def _function_has_indirect_effect(self, node: ASTNode) -> bool:
         pending = list(node.children)
         while pending:
@@ -35,9 +42,7 @@ class EffectDispatchCodegenMixin:
                 continue
             if child.type == ASTType.STRING_TEMPLATE:
                 for piece in child.children:
-                    kind = self._node_semantic_type(piece)
-                    owner = self._analysis["symbols"].get(kind.name) if isinstance(kind, ClassType) else None
-                    method = owner.methods.get("to_string") if isinstance(owner, ClassSymbol) else None
+                    _, method = self._stringable_owner(self._node_semantic_type(piece))
                     if method is not None and method.type.effects - {"Blocking"}:
                         return True
             if child.type == ASTType.RECORD_LITERAL:

@@ -1,8 +1,10 @@
 (* SIGIL language grammar.
 
    This file describes the complete language surface, including syntax that is
-   reserved or proposed but not implemented by the current parser. Parser and
-   analyzer status is documented separately in docs/lang/.
+   reserved or proposed but not implemented by the current parser. Every such
+   production or alternative carries a "reserved" comment; the parser rejects
+   it, usually with "Keyword '...' is reserved". Everything else is what the
+   parser accepts. Analyzer status is documented in docs/lang/.
 
    EBNF notation:
      { item }  zero or more
@@ -37,25 +39,28 @@ extern_declaration = "extern", string_literal, function_keyword, function_name,
 extern_parameter_list = parameter, { comma, parameter }, [ comma, ellipsis ];
 
 statement = declaration
-          | macro_invocation
           | assignment_statement
           | expression_statement
           | conditional_statement
           | loop_statement
           | for_statement
-           | match_statement
-           | try_statement
-           | handler_statement
-           | yield_statement
-            | region_statement
-           | return_statement
-           | assert_statement
-           | break_statement
+          | match_statement
+          | try_statement
+          | handler_statement
+          | yield_statement
+          | return_statement
+          | assert_statement
+          | break_statement
           | continue_statement
-          | defer_statement
-          | errdefer_statement
-          | raise_statement
-          | throw_statement;
+          | macro_invocation      (* reserved: SEP-027 *)
+          | region_statement      (* reserved: SEP-024 *)
+          | defer_statement       (* reserved *)
+          | errdefer_statement    (* reserved *)
+          | raise_statement       (* reserved *)
+          | throw_statement;      (* reserved *)
+(* The lexer produces a token for `;`, but no rule uses it, so a `;` is
+   always a syntax error. *)
+expression_statement = expression;
 
 declaration = variable_declaration
             | function_declaration
@@ -63,14 +68,15 @@ declaration = variable_declaration
             | record_declaration
             | literal_declaration
             | protocol_declaration
-            | enum_declaration
-            | struct_declaration
-            | union_declaration
-            | macro_declaration
-            | migration_declaration
             | import_statement
-            | decorator_statement;
+            | decorator_statement
+            | enum_declaration        (* reserved *)
+            | struct_declaration      (* reserved *)
+            | union_declaration       (* reserved; SEP-043 uses Union[...] types *)
+            | macro_declaration       (* reserved: SEP-027 *)
+            | migration_declaration;  (* reserved: SEP-026 *)
 
+(* `ownership_qualifier` (SEP-025) and `live` (SEP-026) are reserved. *)
 variable_declaration = [ ownership_qualifier ], [ "live" ],
                        ( "let" | "const" ), identifier,
                        [ colon, type ], [ equal, expression ]
@@ -96,7 +102,8 @@ assignment_operator = equal | walrus | compound_operator;
 compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
                    | "&=" | "|=" | "^=" | "<<=" | ">>=";
 
-function_declaration = [ "async" ], [ reloadable ], function_keyword,
+(* `reloadable` is reserved here and in methods (SEP-026). *)
+function_declaration = [ "async" ], [ "reloadable" ], function_keyword,
                           function_name, [ type_parameters ], lparen, [ parameter_list ], rparen,
                          [ arrow, function_return_type ], [ effect_clause ], colon, block;
 function_keyword = "fn" | "function";
@@ -122,19 +129,23 @@ type_argument = [ identifier, equal ], type;
    rejects duplicate/cyclic/inconsistent hierarchies, and resolves `super`
    through the active MRO rather than a hard-coded direct parent. *)
 class_block = indent, { class_member }, dedent;
-class_member = [ "static" ], [ "pub" ], [ "const" ], identifier,
-                [ colon, type ], [ equal, expression ], newline
-             | [ "static" ], [ "pub" ], method_declaration
-              | method_declaration;
-(* Class attributes and methods are private by default. `pub` explicitly opts
-   a member into the public interface; there is no `private` modifier. *)
-method_declaration = [ "override" ], [ "async" ], [ reloadable ], function_keyword,
-                      identifier, lparen, [ method_parameter,
+class_member = { member_modifier }, ( class_attribute | method_declaration );
+(* Modifiers come in any order, each at most once: `pub static fn` and
+   `static pub fn` are the same. `override` applies only to methods and
+   `const` only to attributes; the parser rejects them elsewhere. Class
+   attributes and methods are private by default. `pub` explicitly opts a
+   member into the public interface; there is no `private` modifier. *)
+member_modifier = "override" | "static" | "pub" | "const";
+class_attribute = identifier, [ colon, type ], [ equal, expression ], newline;
+method_declaration = [ "async" ], [ "reloadable" ], function_keyword,
+                      identifier, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
-                       [ arrow, function_return_type ], [ effect_clause ], colon, block;
-(* An abstract method uses the normal colon-and-block form. A single `pass`,
-   `...`, or bare `return` statement marks it as declaration-only. A concrete
+                       [ arrow, function_return_type ], [ effect_clause ], colon, method_body;
+(* In an abstract class, a body made of a single `pass`, `...`, or bare
+   `return` statement marks a method as declaration-only. A concrete
    subclass must implement every inherited abstract method. *)
+method_body = abstract_stub | block;
+abstract_stub = newline, indent, ( "pass" | ellipsis | "return" ), newline, dedent;
 (* Constructors are ordinary methods named `new`. `super(...)` continues
    cooperative construction through the concrete C3 MRO. *)
 (* Protocol conformance is implicit; `impl` and `implements` are reserved and rejected. *)
@@ -170,19 +181,22 @@ module_declaration = "module", module_path, newline;
 module_path = identifier, { dot, identifier };
 export_declaration = "export", ( exportable_declaration
                                 | identifier, { comma, identifier } );
+(* `variable_declaration` covers `let` and `const`, with a name or a
+   destructuring pattern: `export let (a, b) = pair`. *)
 exportable_declaration = variable_declaration | function_declaration
                        | class_declaration | record_declaration
                        | protocol_declaration | literal_declaration
                        | extern_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration;
 decorated_declaration = decorated_function_declaration | class_declaration;
-decorated_function_declaration = [ "async" ], [ reloadable ], function_keyword,
+decorated_function_declaration = [ "async" ], [ "reloadable" ], function_keyword,
                                  identifier, [ type_parameters ], lparen,
                                  [ parameter_list ], rparen, [ arrow, function_return_type ],
                                  [ effect_clause ], colon, block;
 (* Decorated functions may be module-level or local, but never `main`. Class
    decorators apply only to module-level classes; class methods and local
    classes are not decorator targets. *)
+(* Macros are reserved (SEP-027). *)
 macro_declaration = "macro", function_keyword, identifier,
                      lparen, [ macro_parameters ], rparen, colon, block;
 macro_invocation = identifier,
@@ -330,12 +344,13 @@ factor = junction_literal
         | handle_expression
         | resume_expression
         | abort_expression
-        | allocation_expression
-        | heap_expression
-        | region_expression
+        | allocation_expression   (* reserved: SEP-024 *)
+        | heap_expression         (* reserved: SEP-024 *)
+        | region_expression       (* reserved: SEP-024 *)
         | await_expression
-        | until_expression
-        | quote_expression
+        | until_expression        (* reserved *)
+        | quote_expression        (* reserved: SEP-027 *)
+        | macro_splice            (* reserved: SEP-027 *)
         | parenthesized_expression
         | placeholder_expression;
 junction_literal = ( "any" | "all" | "∃" | "∀" ), lparen,
@@ -395,6 +410,7 @@ map_entry_or_expression = expression, [ colon, expression ];
 type = plain_type | effectful_type;
 plain_type = [ type_qualifier ], base_type;
 effectful_type = ( function_type | task_type ), effect_clause;
+(* Type qualifiers are reserved (SEP-025). *)
 type_qualifier = "linear" | "affine" | "count" | "at_least";
 base_type = row_type | junction_type | task_type | generic_type | function_type | primitive_type | custom_type;
 (* A row lists at least one field. A `...` tail, when present, is the last
@@ -486,6 +502,7 @@ resume_expression = "resume", expression;
 abort_expression = "abort", expression;
 until_expression = "until", lbrace, effect_type, rbrace, colon, block;
 
+(* Regions are reserved (SEP-024). *)
 region_statement = "region", identifier, colon, block;
 allocation_expression = "alloc", [ "to", "region" ], expression;
 heap_expression = "to_heap", expression;
@@ -499,7 +516,6 @@ await_expression = "await", expression;
    `Iterator[T]` as its return type. *)
 yield_statement = "yield", [ "from" ], expression;
 
-reload_declaration = "reloadable", function_declaration;
 migration_declaration = "migrate", identifier, colon, block;
 
 (* ------------------------------------------------------------------------- *)
@@ -553,7 +569,6 @@ power = "**";
 mod = "%";
 tilde = "~";
 dollar = "$";
-exclamation = "!";
 ampersand = "&";
 bar = "|";
 caret = "^";

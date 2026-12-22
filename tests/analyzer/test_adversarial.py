@@ -207,6 +207,88 @@ def test_string_template_interpolation_is_analyzed() -> None:
     )
 
 
+@pytest.mark.parametrize("receiver", ["self", ""])
+def test_interpolation_accepts_to_string_with_explicit_or_implicit_self(receiver: str) -> None:
+    analyze(
+        f"""
+        class Money:
+            fn to_string({receiver}) -> string:
+                return 'money'
+
+        fn main() -> None:
+            let price = Money()
+            print(`total: {{price}}`)
+        """
+    )
+
+
+@pytest.mark.parametrize("protocol", ["Stringable", "Named"])
+def test_protocol_accepts_a_method_with_implicit_self(protocol: str) -> None:
+    analyze(
+        f"""
+        protocol Named:
+            fn to_string(self) -> string:
+                ...
+
+        class Money:
+            fn to_string() -> string:
+                return 'money'
+
+        fn show(value: {protocol}) -> string:
+            return value.to_string()
+
+        fn main() -> None:
+            print(show(Money()))
+        """
+    )
+
+
+def test_a_stringable_value_calls_to_string() -> None:
+    analyze(
+        """
+        class Money:
+            fn to_string(self) -> string:
+                return 'money'
+
+        fn show(value: Stringable) -> string:
+            return value.to_string()
+        """
+    )
+
+
+def test_interpolation_finds_an_inherited_to_string() -> None:
+    analyze(
+        """
+        class Base:
+            fn to_string() -> string:
+                return 'base'
+
+        class Child(Base):
+            fn new():
+                return self
+
+        fn main() -> None:
+            let child = Child()
+            print(`{child}`)
+        """
+    )
+
+
+def test_interpolation_rejects_static_to_string() -> None:
+    rejects(
+        """
+        class Money:
+            static fn to_string() -> string:
+                return 'money'
+
+        fn main() -> None:
+            let price = Money()
+            print(`total: {price}`)
+        """,
+        "must implement Stringable.to_string()",
+    )
+
+
 def test_class_method_call_is_type_checked() -> None:
     analyze(
         """

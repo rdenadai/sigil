@@ -95,7 +95,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-Error: SemanticError: unknown standard module 'std.maths'; available: std.fs, std.io, std.math, std.net, std.path
+Error: SemanticError: unknown standard module 'std.maths'; available: std.env, std.fs, std.io, std.math, std.net, std.path
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -127,6 +127,7 @@ src/std/
   fs.sl          std.fs     (SEP-056)
   path.sl        std.path   (SEP-056)
   net.sl         std.net    (SEP-040)
+  env.sl         std.env    (SEP-057)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   worker.sl      std.worker   (SEP-045)
