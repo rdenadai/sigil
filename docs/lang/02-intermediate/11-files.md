@@ -171,9 +171,10 @@ taken the rest. So a program reads standard input with one family only:
 `input()` and `io.stdin()` in synchronous programs, `io.read_line()` in async
 ones.
 
-The compiler rejects `input()` and `io.stdin()` inside an `async fn`, but not
-everywhere in an async program: a global set with `input()` runs before
-`async main`. Keeping to one family is up to the program.
+Inside an `async fn`, the compiler rejects `input()` and the reading methods
+of `io.stdin()`, such as `read_line()`; calling `io.stdin()` alone is allowed.
+It does not check the rest of an async program: a global set with `input()`
+runs before `async main`. Keeping to one family is up to the program.
 
 ## Directories and information
 
