@@ -127,7 +127,7 @@ class TaskAnalyzerMixin:
         if node.value.is_async:
             return (
                 "async main must return None, int32, Result[None, PipelineError], "
-                "Result[None, IoError], or Result[None, NetError]"
+                "Result[None, IoError], Result[None, NetError], or Result[None, ProcessError]"
             )
         return "main must return None, int32, Result[None, PipelineError], or Result[None, IoError]"
 
