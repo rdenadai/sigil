@@ -87,26 +87,8 @@ def _emit_membership(
     targets = membership_targets(item_type, container_type)
     if not targets:
         raise codegen._error(f"Cannot check membership of {item_type} in {container_type}")
-    (kind, element_type), *remaining = targets
-    first = _emit_membership_test(codegen, kind, element_type, item, container, item_type)
-    if not remaining:
-        return first
-
-    builder = codegen._builder
-    key_block = builder.block
-    value_block = builder.function.append_basic_block("map_search_value")
-    merge = builder.function.append_basic_block("map_membership")
-    builder.cbranch(first, merge, value_block)
-    builder.position_at_end(value_block)
-    ((kind, element_type),) = remaining
-    found_value = _emit_membership_test(codegen, kind, element_type, item, container, item_type)
-    value_end = builder.block
-    builder.branch(merge)
-    builder.position_at_end(merge)
-    result = builder.phi(ir.IntType(1), name="contains_key_or_value")
-    result.add_incoming(first, key_block)
-    result.add_incoming(found_value, value_end)
-    return result
+    ((kind, element_type),) = targets
+    return _emit_membership_test(codegen, kind, element_type, item, container, item_type)
 
 
 def _emit_membership_test(

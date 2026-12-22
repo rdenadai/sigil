@@ -153,10 +153,14 @@ class BuiltinMemberCodegenMixin:
             runtime = self._builtin_member_runtime(f"sigil_map_{member.value}", _POINTER, _POINTER)
             return self._mark_owned_typeops_result(node, self._builder.call(runtime, (receiver,), name="column"))
         if member.value == "contains":
-            runtime = self._builtin_member_runtime("sigil_map_contains", _FLAG, _POINTER, _POINTER)
-            key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_contains_key")
-            found = self._builder.call(runtime, (receiver, key_slot))
-            self._release_collection_operand(arguments[0], key, key_type)
+            by_value = member.metadata.get("map_contains_by") == "value"
+            name, needle_type = (
+                ("sigil_map_value_contains", value_type) if by_value else ("sigil_map_contains", key_type)
+            )
+            runtime = self._builtin_member_runtime(name, _FLAG, _POINTER, _POINTER)
+            needle, needle_slot = self._emit_member_operand(arguments[0], needle_type, "map_contains_needle")
+            found = self._builder.call(runtime, (receiver, needle_slot))
+            self._release_collection_operand(arguments[0], needle, needle_type)
             return self._builder.icmp_unsigned("!=", found, ir.Constant(_FLAG, 0), name="map_contains")
         if member.value == "remove":
             slot = self._entry_alloca(self._collection_element_llvm_type(value_type), "map_remove_value")
