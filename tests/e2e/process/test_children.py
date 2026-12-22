@@ -38,7 +38,9 @@ def test_kill_signals_a_running_child_and_waits_share_its_status(tmp_path: Path)
         "print(word(process.kill(child, process.SIGKILL)))",
         "print(process.pid(child) > 0)",
     )
-    run_with_asan(tmp_path, source, "true\ninvalid_argument invalid_argument\nok\nsignal 15 signal 15 signal 15\nok\ntrue\n")
+    run_with_asan(
+        tmp_path, source, "true\ninvalid_argument invalid_argument\nok\nsignal 15 signal 15 signal 15\nok\ntrue\n"
+    )
 
 
 def test_a_child_that_cannot_start_is_an_error_of_the_start(tmp_path: Path) -> None:
@@ -90,8 +92,36 @@ def test_a_child_that_shares_stdout_prints_after_what_the_program_printed(tmp_pa
 
 def test_async_main_reports_a_process_error(tmp_path: Path) -> None:
     source = f"{PRELUDE}async fn main() -> Result[None, ProcessError]:\n"
-    source += "    let ran = try await process.run('no-such-program-sigil')\n    print('unreachable')\n    return Ok(None)\n"
+    source += (
+        "    let ran = try await process.run('no-such-program-sigil')\n    print('unreachable')\n    return Ok(None)\n"
+    )
     for binary in binaries(tmp_path, source):
         result = run_asan_binary(binary)
         assert (result.returncode, result.stdout) == (1, "")
         assert result.stderr.startswith("process error [not_found]: start 'no-such-program-sigil': ")
+
+
+def test_path_lookup_skips_empty_and_relative_entries(tmp_path: Path) -> None:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    script = folder / "sigil-found"
+    script.write_text("#!/bin/sh\necho found\n")
+    script.chmod(0o755)
+    found = "fn found(result: Result[ProcessResult, ProcessError]) -> string:\n"
+    found += "    return match result:\n        Ok(ran) => text(ran.stdout).trim()\n        Err(e) => e.code\n\n"
+    source = program(
+        *(
+            f"print(found(await process.run('sigil-found', env={{'PATH': '{path}'}})))"
+            for path in (":", ":bin", "bin:", "", "bin", f":{folder}:")
+        ),
+        # A relative entry would name another file after the child changes its directory.
+        "print(found(await process.run('sigil-found', cwd='/', env={'PATH': 'bin'})))",
+        # A program with a '/' is found from the child's working directory.
+        f"print(found(await process.run('./sigil-found', cwd='{folder}')))",
+        prelude=found,
+    )
+    expected = "not_found\n" * 5 + "found\nnot_found\nfound\n"
+    for binary in binaries(tmp_path, source):
+        # The program runs next to `bin`, so a relative entry would find the script.
+        result = run_asan_binary(binary, cwd=tmp_path)
+        assert (result.returncode, result.stdout) == (0, expected), result.stderr

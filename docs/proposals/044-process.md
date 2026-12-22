@@ -193,8 +193,13 @@ export record SharedError:
 `argv[1..]`; `argv[0]` is `program`. There is no shell. A `program` without
 `/` is searched in `PATH`: the child's `PATH` when `env` sets one or
 `inherit_env` is false, otherwise the parent's; without any `PATH`,
-`/usr/bin:/bin`. The runtime resolves the path itself before `uv_spawn`, so
-the rule does not depend on the libuv version. A candidate must be a regular
+`/usr/bin:/bin`. Like Go's `os/exec`, the search skips empty and relative
+`PATH` entries, so a bare name never resolves to the current directory or to
+a path that depends on it. The runtime resolves the path itself before
+`uv_spawn`, so the rule does not depend on the libuv version. A `program`
+that contains `/` is not searched; when `cwd` is set, a relative one such as
+`./tool` names a file in the child's working directory, because the child
+changes directory before it runs the program. A candidate must be a regular
 file that the user may execute; one that exists but may not be executed gives
 `permission_denied` when no later folder has the program.
 
@@ -303,7 +308,13 @@ executor sends `SIGKILL` to every child that is still running and waits for
 its exit callback before the loop closes. Waiting for an external program
 that may never end would hang the exit silently; code that wants a graceful
 stop calls `process.kill(child, process.SIGTERM)` and then awaits `wait`.
-Detached children (daemons) are not supported in this SEP.
+The executor joins spawned Tasks before it kills children, so a spawned Task
+that still awaits `wait` (or `run`) keeps the program alive until that child
+exits. Detached children (daemons) are not supported in this SEP.
+
+`run` collects all of `stdout` and `stderr` in memory, without a cap; a
+child that writes without end grows the program's memory until it ends.
+Use `start` with pipes to read a large or endless output in chunks.
 
 Only async code can start a child, because `start` returns a Task. A
 synchronous `main` can still call `process.id()` and `process.exit(code)`.

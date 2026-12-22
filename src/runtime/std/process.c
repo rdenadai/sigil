@@ -260,23 +260,27 @@ static void kill_running_children(void) {
 
 /* start */
 
-/* The program in the folders of PATH, like execvp, so the result does not depend on the libuv version. */
+/* The program in the absolute folders of PATH. The runtime searches itself, so the result does not depend on the
+ * libuv version. Unlike execvp, it skips empty and relative entries, as Go's os/exec does: the child runs in its own
+ * working directory, so such an entry would name another file there than the one checked here. */
 static int find_program(const char *name, const char *path, char **found) {
     int error = UV_ENOENT;
     for (const char *folder = path;;) {
         const char *end = strchr(folder, ':');
         int length = end != NULL ? (int)(end - folder) : (int)strlen(folder);
-        char *candidate = allocate((size_t)length + strlen(name) + 3);
-        sprintf(candidate, "%.*s/%s", length, length > 0 ? folder : ".", name);
-        struct stat details;
-        if (stat(candidate, &details) == 0 && S_ISREG(details.st_mode)) {
-            if (access(candidate, X_OK) == 0) {
-                *found = candidate;
-                return 0;
+        if (length > 0 && folder[0] == '/') {
+            char *candidate = allocate((size_t)length + strlen(name) + 2);
+            sprintf(candidate, "%.*s/%s", length, folder, name);
+            struct stat details;
+            if (stat(candidate, &details) == 0 && S_ISREG(details.st_mode)) {
+                if (access(candidate, X_OK) == 0) {
+                    *found = candidate;
+                    return 0;
+                }
+                error = UV_EACCES;
             }
-            error = UV_EACCES;
+            free(candidate);
         }
-        free(candidate);
         if (end == NULL) return error;
         folder = end + 1;
     }

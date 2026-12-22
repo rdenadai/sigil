@@ -27,6 +27,12 @@ There is no shell. The program and its arguments are separate values, so no
 argument is ever read as a command. To use a shell, name it:
 `process.run('sh', ['-c', script])`.
 
+A program name without `/` is searched in the absolute folders of `PATH`;
+empty and relative entries are skipped, so a name never runs a file from
+the current directory. A path such as `./tool` is relative to `cwd` when it
+is set. `run` keeps all of the output in memory; read a large output from
+the pipes of `start` instead.
+
 ## Run a program
 
 `process.run(program, args=[], cwd=None, env={}, inherit_env=true, input=None)`
