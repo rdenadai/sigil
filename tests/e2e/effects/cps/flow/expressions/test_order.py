@@ -139,7 +139,7 @@ fn prefix() -> string:
     return 'owned'
 
 fn add(label: string, value: int32) -> int32:
-    return len(label) + value
+    return int32(len(label)) + value
 
 fn choose() -> int32 & {Choice}:
     return add(prefix(), perform Choice.pick())
@@ -223,7 +223,7 @@ fn prefix() -> list[int32]:
     return [1, 2]
 
 fn length_plus(items: list[int32], picked: int32) -> int32:
-    return len(items) + picked
+    return int32(len(items)) + picked
 
 fn choose() -> int32 & {Choice}:
     return length_plus(prefix(), perform Choice.pick())
@@ -784,7 +784,7 @@ fn prefix() -> string:
     return 'owned'
 
 fn helper(label: string, value: int32) -> int32 & {Choice}:
-    return perform Choice.next(len(label) + value)
+    return perform Choice.next(int32(len(label)) + value)
 
 fn choose() -> int32 & {Choice}:
     return helper(prefix(), perform Choice.pick())

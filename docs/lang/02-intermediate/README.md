@@ -17,6 +17,7 @@ pipelines, and object-oriented code.
 9. [Testing](09-testing.md) - implemented
 10. [Packages](10-packages.md) - partial
 11. [Files](11-files.md) - partial
+12. [Program arguments and environment](12-program-arguments.md) - implemented
 
 The matching runnable programs are in
 [`docs/examples/02-intermediate/`](../../examples/02-intermediate/).

@@ -12,7 +12,8 @@ fn main() -> None:
     print(text.ends_with('Recife'))
     print(text.contains('Olinda'))
 
-    # Positions count Unicode scalar values, not bytes.
+    # Positions and lengths count Unicode scalar values, not bytes.
+    print(text.len())
     print(text.find('Paulo') ?? -1)
     print(text.find('Natal') ?? -1)
 

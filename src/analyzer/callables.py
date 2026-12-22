@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from typing import Any
+
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.standard import LITERAL_CHOICES
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
     ArrayType,
@@ -23,10 +26,12 @@ from src.analyzer.types import (
     GenericType,
     OptionType,
     PrimitiveType,
+    ProtocolType,
     RangeType,
     ResultType,
     STRING,
     TupleType,
+    TypeParameterType,
     SemanticType,
     UnknownType,
     can_assign,
@@ -114,6 +119,7 @@ class CallableAnalyzerMixin:
             self._raise_error(f"'{node.value}' is not callable", node)
         expected_result = self._nested_result_context(self._expected_expression_type)
         builtin_integer_snapshots = {}
+        len_receiver = None
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
             spreads = [argument for argument in node.children if argument.type == ASTType.SPREAD_EXPRESSION]
             multi_spread = bool(
@@ -148,6 +154,9 @@ class CallableAnalyzerMixin:
                     for argument in argument_nodes
                 ]
             else:
+                if node.value == "len" and len(argument_nodes) == 1 and not spreads:
+                    # Kept unvisited: a class argument becomes the receiver of its `len` method.
+                    len_receiver = deepcopy(argument_nodes[0])
                 arguments = []
                 for argument in argument_nodes:
                     visited = self._safe_visit(argument)
@@ -366,6 +375,10 @@ class CallableAnalyzerMixin:
                 if isinstance(callback_type, FunctionType):
                     self._check_effects(callback_type.effects, node)
             self._validate_builtin_arguments(node, arguments)
+            if node.value == "len" and self._len_method(self._node_type(arguments[0]), node):  # type: ignore[attr-defined]
+                if len_receiver is not None:
+                    return self._visit_len_method(node, len_receiver)
+                self._raise_error("len cannot spread a value with a len method", node, code="E0307")  # type: ignore[attr-defined]
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol)
             self._bind_call_arguments(node, signature)
@@ -389,9 +402,11 @@ class CallableAnalyzerMixin:
         elif is_builtin_call and node.value in {"abs", "min", "max"} and arguments:
             result_type = self._node_type(arguments[0])
         elif is_builtin_call and node.value == "len":
-            result_type = INT32
+            result_type = INT64
         elif is_builtin_call and node.value == "range" and arguments:
-            result_type = RangeType(self._node_type(arguments[0]))
+            # One int64 bound makes an int64 range, so `range(len(values))` works; int32 bounds widen.
+            wide = any(self._node_type(argument) == INT64 for argument in arguments)
+            result_type = RangeType(INT64 if wide else INT32)
         elif is_builtin_call and node.value == "iter" and arguments:
             source_type = self._node_type(arguments[0])
             element_type = (
@@ -427,6 +442,45 @@ class CallableAnalyzerMixin:
         self._record_type(node, result_type)
         node.metadata["is_builtin_call"] = is_builtin_call
         return node
+
+    def _len_method(self: Any, semantic_type: SemanticType, node: ASTNode) -> bool:
+        """Report whether `len` reads a value through the `len(self) -> int64` method of its class or protocol."""
+        if isinstance(semantic_type, TypeParameterType):
+            semantic_type = self._type_parameter_bound_type(semantic_type.name)
+        base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+        if not isinstance(base, (ClassType, ProtocolType)):
+            return False
+        symbol = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+        if isinstance(symbol, ClassSymbol):
+            method = self._find_method(symbol, "len")
+        elif isinstance(symbol, ProtocolSymbol):
+            method = symbol.methods.get("len")
+        else:
+            return False
+        if method is None:
+            return False
+        signature = method.type
+        if method.is_static or signature.parameter_names != ("self",) or signature.returns != INT64:
+            self._raise_error(
+                f"len needs '{base.name}.len' to be a method len(self) -> int64",
+                node,
+                TypeMismatchError,
+                code="E0307",
+            )
+        return True
+
+    def _visit_len_method(self: Any, node: ASTNode, receiver: ASTNode) -> ASTNode:
+        """Analyze `len(value)` as the call `value.len()`, rewriting the node in place."""
+        call = ASTNode(type=ASTType.CALL_EXPRESSION, value="len", token=node.token)
+        node.type = ASTType.CLASS_MEMBER_ACCESS
+        node.children = [call]
+        node.metadata = {}
+        if receiver.type == ASTType.IDENTIFIER:
+            node.value = receiver.value
+        else:
+            node.value = f"__len_receiver_{node.token.line}_{node.token.column}"
+            node.metadata["junction_receiver_expression"] = receiver
+        return self.visit(node)
 
     @staticmethod
     def _iterator_element_type(source_type: SemanticType) -> SemanticType | None:

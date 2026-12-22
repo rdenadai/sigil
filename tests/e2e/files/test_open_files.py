@@ -360,6 +360,19 @@ def test_standard_streams_share_their_buffers(tmp_path: Path) -> None:
     assert err == "problem"
 
 
+def test_standard_input_tells_an_empty_line_from_the_end(tmp_path: Path) -> None:
+    # input() gives '' for both; io.stdin().read_line() gives Ok('') and Ok(None), every time after the end.
+    out, _ = run(
+        tmp_path,
+        "let source = io.stdin()\n"
+        "for _ in range(3):\n"
+        "    print(`[{input()}]`)\n"
+        "    print(`<{(try source.read_line()) ?? 'none'}>`)",
+        input_data="first\n\r\nlast",
+    )
+    assert out == "[first]\n<>\n[last]\n<none>\n[]\n<none>\n"
+
+
 def test_a_pipe_has_no_position_or_size(tmp_path: Path) -> None:
     out, _ = run(
         tmp_path,

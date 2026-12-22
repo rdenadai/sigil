@@ -772,9 +772,9 @@ def test_perform_in_condition_runs_finally_for_clones_and_original(tmp_path: Pat
 fn choose(shared: list[int32]) -> int32 & {Choice}:
     try:
         if perform Choice.decide():
-            return len(shared)
+            return int32(len(shared))
         else:
-            return len(shared) + 10
+            return int32(len(shared)) + 10
     finally:
         shared.append(1)
 

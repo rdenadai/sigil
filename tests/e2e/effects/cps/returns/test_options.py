@@ -427,7 +427,7 @@ def test_match_arm_constructs_complex_result_from_effect(tmp_path: Path) -> None
 
 fn choose(items: list[string]) -> Result[complex, string] & {Choice}:
     return match items:
-        [head, ...tail] => Ok(complex(float64(len(head) + perform Choice.pick()), 2.0))
+        [head, ...tail] => Ok(complex(float64(int32(len(head)) + perform Choice.pick()), 2.0))
         _ => Err('empty')
 
 fn main() -> None:

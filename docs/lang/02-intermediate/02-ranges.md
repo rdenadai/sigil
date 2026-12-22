@@ -32,7 +32,9 @@ fn main() -> None:
         print(value)              # 10, 8, 6, 4, 2
 ```
 
-Range arguments are `int32`. The third argument controls the step and must not
+Range arguments are `int32` or `int64`. When one of them is `int64`, the range
+is `range[int64]` and the `int32` arguments, literals included, widen, so
+`for i in range(len(values))` works. Other integer types are rejected. The third argument controls the step and must not
 be zero. A literal zero step is rejected during semantic analysis; a dynamic
 zero step traps when the range is evaluated. A range loop accepts one binding:
 indexed `for index, value` syntax applies to concrete collections and strings,

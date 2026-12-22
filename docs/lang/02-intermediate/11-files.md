@@ -97,8 +97,8 @@ so a `for` loop over it belongs in a function that returns
 outside it, with `from std.fs import File` for the type:
 
 ```sigil
-fn longest(file: File) -> Result[int32, PipelineError]:
-    let size = 0
+fn longest(file: File) -> Result[int64, PipelineError]:
+    let size: int64 = 0
     for line in file.lines():
         size := len(line) > size ? len(line) : size
     return Ok(size)
@@ -108,7 +108,7 @@ fn longest(file: File) -> Result[int32, PipelineError]:
 
 `io.buffer(text='')` from `std.io` is a file in memory. It has the same methods
 to read and write, and `text()`, `bytes()`, `size()`, and `clear()` for all its
-content. `io.stdin()`, `io.stdout()`, and `io.stderr()` are files too. They
+content. `len(buffer)` is its size in bytes, like `size()`. `io.stdin()`, `io.stdout()`, and `io.stderr()` are files too. They
 share their buffers with `input()` and `print`.
 
 `Reader` and `Writer` are protocols that all of them satisfy. Write a function
@@ -129,6 +129,53 @@ fn main() -> Result[None, IoError]:
     print(try out.text())
     return report(io.stdout(), ['milk'])
 ```
+
+## Reading standard input
+
+Three calls read one line of standard input:
+
+| Call | Use in | A line | Empty line | End of input | Read failure | Bytes that are not UTF-8 |
+|---|---|---|---|---|---|---|
+| `input()` | synchronous code | `string` | `''` | `''` | `''` | become `U+FFFD` |
+| `io.stdin().read_line()` | synchronous code | `Ok(line)` | `Ok('')` | `Ok(None)` | `Err` | `Err` with code `invalid_data`; the line is skipped |
+| `await io.read_line()` | `async fn` | `Ok(line)` | `Ok('')` | `Ok(None)` | `Err` with code `io_failure` | become `U+FFFD` |
+
+All three remove the line ending, `\n` or `\r\n`, and return a last line that
+has no line ending. Every call after the end of input gives the end again.
+`input()` returns `''` for an empty line, for the end of input, and for a
+failure alike, so it suits short interactive programs. Use
+`io.stdin().read_line()` when the input can end, as from a pipe or a file:
+
+```sigil
+import std.io as io
+from std.io import IoError
+
+fn main() -> Result[None, IoError]:
+    let count = 0
+    loop:
+        let line = try io.stdin().read_line()
+        if line is None:
+            break
+        count += 1
+    print(`{count} lines`)
+    return Ok(None)
+```
+
+`input()` and `io.stdin()` read through one buffer, so a synchronous program
+can mix them: each line goes to one call, in order. `io.read_line()` has a
+buffer of its own. A background thread reads standard input for it in large
+pieces, so that Tasks can wait for lines while others run. Each buffer takes
+more bytes than the line it returns, and the other buffer never sees them.
+With input from a pipe or a file, a program that reads a line with `input()`
+and then awaits `io.read_line()` usually gets `None`: `input()` had already
+taken the rest. So a program reads standard input with one family only:
+`input()` and `io.stdin()` in synchronous programs, `io.read_line()` in async
+ones.
+
+Inside an `async fn`, the compiler rejects `input()` and the reading methods
+of `io.stdin()`, such as `read_line()`; calling `io.stdin()` alone is allowed.
+It does not check the rest of an async program: a global set with `input()`
+runs before `async main`. Keeping to one family is up to the program.
 
 ## Directories and information
 

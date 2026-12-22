@@ -362,7 +362,7 @@ def test_a_deadlock_aborts_with_the_runtime_message(tmp_path: Path) -> None:
 
 def test_async_main_returns_a_result_or_a_status(tmp_path: Path) -> None:
     failing = (
-        "async fn check(mutate: bool) -> Result[int32, PipelineError]:\n"
+        "async fn check(mutate: bool) -> Result[int64, PipelineError]:\n"
         "    let values: list[int32] = [1, 2]\n"
         "    for value in iter(values):\n"
         "        if mutate:\n            values.append(3)\n"

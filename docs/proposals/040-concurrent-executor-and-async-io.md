@@ -72,10 +72,10 @@ Reads on one `TcpStream` are serialized FIFO and consume disjoint bytes;
 writes on that stream have a separate FIFO queue and preserve submission
 order. Read and write directions may progress concurrently. An observed
 remote EOF is sticky: subsequent reads return `Ok(None)` until local close.
-`net.read(stream, 0)` returns `Ok(Some([]))` without consuming data while the
+`net.read(stream, 0)` returns `Ok([])` without consuming data while the
 stream is open, except that an already-observed EOF returns `Ok(None)`.
 After local close, every new read or write returns `Err` with code `closed`.
-For positive `count`, `net.read` returns `Ok(Some(bytes))` with 1 through
+For positive `count`, `net.read` returns `Ok(bytes)` with 1 through
 `count` bytes as soon as data is available; it need not fill the request.
 `Ok(None)` means EOF with no remaining bytes. Buffered bytes are returned
 before EOF is reported. A read failure is sticky too: every pending and later
@@ -158,12 +158,12 @@ that globals or reference cycles still hold when the program ends are closed
 then, without a drain.
 
 `io.read_line()` serializes concurrent readers of stdin FIFO: each successful
-line goes to one reader, `Some('')` is an empty line, and EOF remains `None`
+line goes to one reader, `Ok('')` is an empty line, and EOF remains `None`
 for every later reader. Cancelling a reader before line delivery removes it
 from the queue. Bytes already read for that reader remain buffered: the next
 complete line goes to the first active reader, or waits for a future reader
 if none is active. If EOF arrives with buffered bytes but no line ending,
-those bytes form a final `Some(line)` for the first active or future reader;
+those bytes form a final line for the first active or future reader;
 only the following read returns `None`. This also applies after cancellation
 of an earlier reader, matching synchronous `input()`. Cancelled code is never
 resumed. `io.write_file` overwrites the target; errors and cancellation may
@@ -194,7 +194,13 @@ buffered yet, up to 64 KiB at a time, so a program that stops calling
 `io.read_line` leaves the rest of stdin alone. A failed read gives
 `Err(io_failure)` to the first waiting reader; the next reader tries again.
 `input()` has its own C library buffer: bytes that it read ahead are lost to a
-later `io.read_line`, so a program should use only one of them.
+later `io.read_line`, so a program should use only one of them. The compiler
+does not enforce this: it rejects `input()` inside an `async fn`, but a global
+initialized with `input()` runs before `async main`. The readers keep their
+different results at the end of input: `input()` gives `''`, while
+`io.stdin().read_line()` and `io.read_line()` give `Ok(None)` and keep an empty
+line as `Ok('')`. The guide compares them in
+[Reading standard input](../lang/02-intermediate/11-files.md#reading-standard-input).
 A program started with a closed stdin, stdout, or stderr gets `/dev/null` in
 its place when the event loop starts, so `io.read_line` then returns `None`.
 `io.read_line` returns a UTF-8 `string` using Sigil's string-decoding rules;

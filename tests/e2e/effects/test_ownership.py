@@ -50,7 +50,7 @@ fn choose() -> int32 & {Choice}:
     let shared: list[int32] = [1]
     let picked: int32 = perform Choice.pick()
     shared.append(picked)
-    return len(shared)
+    return int32(len(shared))
 
 fn main() -> None:
     let result: int32 = handle choose():
@@ -76,7 +76,7 @@ def test_multi_shot_list_result_owns_each_resume_binding(tmp_path: Path, resume_
 
 fn choose() -> int32 & {Choice}:
     let selected: list[int32] = perform Choice.pick()
-    return len(selected)
+    return int32(len(selected))
 
 fn main() -> None:
     let shared: list[int32] = [1]
@@ -103,7 +103,7 @@ def test_multi_shot_reassigns_list_result_without_releasing_resume_source(tmp_pa
 fn choose() -> int32 & {Choice}:
     let selected: list[int32] = perform Choice.pick()
     selected := [9]
-    return len(selected)
+    return int32(len(selected))
 
 fn main() -> None:
     let shared: list[int32] = [1]
@@ -158,7 +158,7 @@ fn choose(shared: list[int32]) -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     let alias: list[int32] = shared
     alias.append(picked)
-    return len(alias)
+    return int32(len(alias))
 
 fn main() -> None:
     let shared: list[int32] = [1]
@@ -186,7 +186,7 @@ def test_multi_shot_releases_fresh_list_declared_after_perform(tmp_path: Path) -
 fn choose() -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick()
     let values: list[int32] = [picked]
-    return len(values)
+    return int32(len(values))
 
 fn main() -> None:
     let result: int32 = handle choose():
@@ -209,14 +209,14 @@ def test_multi_shot_operation_borrows_list_argument_without_freeing_source(tmp_p
 
 fn choose(shared: list[int32]) -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick(shared)
-    return picked + len(shared)
+    return picked + int32(len(shared))
 
 fn main() -> None:
     let shared: list[int32] = [1]
     let result: int32 = handle choose(shared):
         effect Choice.pick(values):
-            let first: int32 = resume len(values)
-            let second: int32 = resume len(values)
+            let first: int32 = resume int32(len(values))
+            let second: int32 = resume int32(len(values))
             return first + second
     print(result)
     print(len(shared))
@@ -234,16 +234,16 @@ def test_multi_shot_handler_mutation_is_visible_to_later_resume(tmp_path: Path) 
 
 fn choose(shared: list[int32]) -> int32 & {Choice}:
     let picked: int32 = perform Choice.pick(shared)
-    return picked + len(shared)
+    return picked + int32(len(shared))
 
 fn main() -> None:
     let shared: list[int32] = [1]
     let result: int32 = handle choose(shared):
         effect Choice.pick(values):
             values.append(2)
-            let first: int32 = resume len(values)
+            let first: int32 = resume int32(len(values))
             values.append(3)
-            let second: int32 = resume len(values)
+            let second: int32 = resume int32(len(values))
             print(first)
             print(second)
             return first + second
@@ -266,7 +266,7 @@ fn main() -> None:
     let result: int32 = handle perform Choice.pick(shared):
         effect Choice.pick(values):
             values.append(2)
-            return resume len(values)
+            return resume int32(len(values))
     print(result)
     print(len(shared))
 """,
@@ -285,7 +285,7 @@ def test_direct_operation_owns_list_argument(tmp_path: Path, operand: str, expec
 fn main() -> None:
     let values: list[int32] = [1]
     let result: int32 = handle perform Choice.pick(OPERAND):
-        effect Choice.pick(items) => resume len(items)
+        effect Choice.pick(items) => resume int32(len(items))
     print(result)
     print(len(values))
 """.replace("OPERAND", operand),
@@ -334,7 +334,7 @@ fn choose(shared: list[int32]) -> int32 & {Choice}:
     try:
         return perform Choice.pick()
     finally:
-        shared.append(len(shared) + 1)
+        shared.append(int32(len(shared)) + 1)
 
 fn main() -> None:
     let shared: list[int32] = []

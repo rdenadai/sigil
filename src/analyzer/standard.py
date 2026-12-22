@@ -14,6 +14,7 @@ from src.analyzer.types import (
     FileHandleType,
     FunctionType,
     IteratorType,
+    MapType,
     OptionType,
     PipeType,
     RecordType,
@@ -167,6 +168,11 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     # std.fs imports std.path, so std.path has an entry of its own for what both need.
     "std.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
+    "std.env": {
+        "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
+        "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
+        "vars": ({}, MapType(STRING, STRING), "sigil_env_vars"),
+    },
     "std.math": {
         name: (dict.fromkeys(parameters, FLOAT64), FLOAT64, lowering)
         for name, (parameters, lowering) in {

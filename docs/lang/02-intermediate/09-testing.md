@@ -2,9 +2,8 @@
 
 **Status: implemented.** Test declarations, `assert_eq`, `assert_ne`,
 `assert_matches`, and the `sigil test` runner with `--fail-fast` and JSON
-results work. Test bodies that use `await` run once async code generation
-(SEP-023) lands. Fixtures, snapshot tests, documentation tests, and coverage
-are not available yet. See [SEP-037](../../proposals/037-test-runner.md).
+results work, including test bodies that use `await` or `spawn`. Fixtures,
+snapshot tests, documentation tests, and coverage are not available yet. See [SEP-037](../../proposals/037-test-runner.md).
 
 A test is a top-level `test` block with a string name. Tests live in any
 source file, next to the code they check, or in separate `*_test.sl` files:
@@ -33,6 +32,19 @@ call. A normal build checks tests but leaves them out of the program.
 
 `test` is a keyword only at the start of a top-level line followed by a string
 literal. Everywhere else it is an ordinary name, so `fn test()` still works.
+
+A test body that uses `await` or `spawn` runs on the executor, like an
+`async fn main`:
+
+```sigil
+async fn square(value: int32) -> int32:
+    return value * value
+
+test 'square awaits':
+    assert_eq(await square(3), 9)
+    let task = spawn(square(4))
+    assert_eq(await task, 16)
+```
 
 ## Assertions
 

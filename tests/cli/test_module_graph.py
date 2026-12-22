@@ -42,7 +42,7 @@ def test_standard_and_local_math_have_separate_roots(tmp_path: Path) -> None:
         ("import std\n", "'std' is not a module"),
         ("from std import math\n", "'std' is not a module"),
         ("import std.tools\n", "local 'std/tools.sl' is not searched"),
-        ("import std.maths\n", "available: std.fs, std.io, std.math, std.net, std.path, std.process"),
+        ("import std.maths\n", "available: std.env, std.fs, std.io, std.math, std.net, std.path, std.process"),
     ],
 )
 def test_std_imports_never_fall_back_to_local_files(tmp_path: Path, source: str, message: str) -> None:

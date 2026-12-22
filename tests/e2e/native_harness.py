@@ -16,11 +16,13 @@ import pytest
 from src.cli.toolchain import libuv_flags
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
+    ENV_RUNTIME_SOURCES,
     EVENT_LOOP_SOURCES,
     FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
     async_runtime_inputs,
+    env_runtime_inputs,
     event_loop_inputs,
     file_runtime_inputs,
     generator_runtime_inputs,
@@ -28,7 +30,9 @@ from src.main import (
 )
 
 # Async Tasks and generators share the fiber runtime: build and link each source once.
-NATIVE_RUNTIME_SOURCES = tuple(dict.fromkeys((*RUNTIME_SOURCES, *FILE_RUNTIME_SOURCES, *GENERATOR_RUNTIME_SOURCES)))
+NATIVE_RUNTIME_SOURCES = tuple(
+    dict.fromkeys((*RUNTIME_SOURCES, *FILE_RUNTIME_SOURCES, *ENV_RUNTIME_SOURCES, *GENERATOR_RUNTIME_SOURCES))
+)
 # The Task executor objects an async program adds to them.
 TASK_RUNTIME_SOURCES = tuple(source for source in ASYNC_RUNTIME_SOURCES if source not in NATIVE_RUNTIME_SOURCES)
 
@@ -71,7 +75,13 @@ def _runtime_objects(*flags: str) -> Path:
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     # Generators and async programs also link fiber objects; they keep their base names.
-    inputs = [*runtime_inputs(), *file_runtime_inputs(), *generator_runtime_inputs(), *async_runtime_inputs()]
+    inputs = [
+        *runtime_inputs(),
+        *file_runtime_inputs(),
+        *env_runtime_inputs(),
+        *generator_runtime_inputs(),
+        *async_runtime_inputs(),
+    ]
     sources = list(dict.fromkeys(inputs))
     subprocess.run(["cc", *flags, "-c", *sources], cwd=directory, check=True, timeout=120)
     return directory
@@ -296,13 +306,18 @@ def run_with_asan(
 
 
 def run_asan_binary(
-    binary: Path, *arguments: str, input_data: str | None = None, cwd: Path = ROOT
+    binary: Path,
+    *arguments: str | bytes,
+    input_data: str | None = None,
+    cwd: Path = ROOT,
+    env: dict[str, str | bytes] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run an instrumented binary; fail on any sanitizer report, whatever the program's own exit status."""
+    """Run an instrumented binary in `env`, or else in this environment; fail on any sanitizer report, whatever the
+    program's own exit status."""
     checked = subprocess.run(
         [str(binary), *arguments],
         cwd=cwd,
-        env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS},
+        env={**(os.environ if env is None else env), "ASAN_OPTIONS": ASAN_OPTIONS},
         input=input_data if input_data is not None else "",
         capture_output=True,
         text=True,

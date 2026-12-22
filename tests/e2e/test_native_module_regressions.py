@@ -36,7 +36,7 @@ fn main() -> None:
 
 def test_analyzer_rejects_imported_generic_collection_specialized_to_complex(tmp_path: Path) -> None:
     (tmp_path / "collections.sl").write_text(
-        "export fn collect[T](value: T) -> int32:\n    let values: list[T] = [value]\n    return len(values)\n",
+        "export fn collect[T](value: T) -> int64:\n    let values: list[T] = [value]\n    return len(values)\n",
         encoding="utf-8",
     )
     result = run_program(
@@ -52,7 +52,7 @@ def test_analyzer_rejects_imported_generic_collection_specialized_to_complex(tmp
 
 def test_analyzer_keeps_generic_validation_metadata_through_reexport(tmp_path: Path) -> None:
     (tmp_path / "collections.sl").write_text(
-        "export fn collect[T](value: T) -> int32:\n    let values: list[T] = [value]\n    return len(values)\n",
+        "export fn collect[T](value: T) -> int64:\n    let values: list[T] = [value]\n    return len(values)\n",
         encoding="utf-8",
     )
     (tmp_path / "facade.sl").write_text("from collections import collect\nexport collect\n", encoding="utf-8")
@@ -72,7 +72,7 @@ def test_analyzer_validates_nested_generic_collection_in_imported_function(tmp_p
         "export fn outer[T](value: T) -> int32:\n"
         "    fn inner[U](item: U) -> int32:\n"
         "        let values: list[U] = [item]\n"
-        "        return len(values)\n"
+        "        return int32(len(values))\n"
         "    return inner[T](value)\n",
         encoding="utf-8",
     )
@@ -93,7 +93,7 @@ def test_analyzer_rejects_imported_generic_class_collection_specialized_to_compl
         "export class Box[T]:\n"
         "    pub fn count(self, value: T) -> int32:\n"
         "        let values: list[T] = [value]\n"
-        "        return len(values)\n",
+        "        return int32(len(values))\n",
         encoding="utf-8",
     )
     result = run_program(
@@ -783,7 +783,7 @@ def test_native_compiler_does_not_specialize_local_same_named_method_from_import
 class Box:
     pub fn echo[T](self, value: T) -> int32:
         let items: list[T] = [value]
-        return len(items)
+        return int32(len(items))
 
 fn main() -> None:
     let boxes: any[Remote] = any(Remote())
@@ -1664,7 +1664,7 @@ def test_analyzer_rejects_undeclared_qualified_function_type_argument(tmp_path: 
 )
 def test_analyzer_rejects_complex_collection_in_qualified_generic_value(tmp_path: Path, body: str) -> None:
     (tmp_path / "functions.sl").write_text(
-        "export fn collect[T](value: T) -> int32:\n    let values: list[T] = [value]\n    return len(values)\n",
+        "export fn collect[T](value: T) -> int64:\n    let values: list[T] = [value]\n    return len(values)\n",
         encoding="utf-8",
     )
     result = run_program(

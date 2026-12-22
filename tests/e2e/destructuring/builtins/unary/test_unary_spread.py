@@ -76,12 +76,12 @@ fn main() -> None:
 def test_unary_builtin_releases_argument_when_later_spread_fails(tmp_path):
     run_asan(tmp_path, """fn fail() -> Result[tuple[], string]:
     return Err(`failure {1}`)
-fn run() -> Result[int32, string]:
+fn run() -> Result[int64, string]:
     let size = len([`temporary {2}`], ...(try fail()))
     return Ok(size)
 fn main() -> None:
     let result = run()
-    let expected: Result[int32, string] = Err(`failure {1}`)
+    let expected: Result[int64, string] = Err(`failure {1}`)
     print(result == expected)
 """, "true\n")
 

@@ -143,7 +143,7 @@ def test_lines_longer_than_a_chunk_and_many_short_lines(tmp_path: Path) -> None:
         "        open := line != 'EOF'\n"
         "        if open:\n"
         "            count++\n"
-        "            total += len(line)\n"
+        "            total += int32(len(line))\n"
         "    print(`{count} {total}`)\n"
         "    return Ok(None)\n"
     )
@@ -283,7 +283,7 @@ def test_managed_values_survive_waits_on_the_loop(tmp_path: Path) -> None:
     source = IMPORTS + (
         "class Log:\n    lines: list[string]\n\n"
         "    fn new(lines: list[string]) -> None:\n        self.lines = lines\n\n"
-        "    async fn collect(self, ms: int64) -> Result[int32, IoError]:\n"
+        "    async fn collect(self, ms: int64) -> Result[int64, IoError]:\n"
         "        let table = {'ms': `{ms}`}\n"
         "        try:\n"
         "            try await io.sleep(ms)\n"
