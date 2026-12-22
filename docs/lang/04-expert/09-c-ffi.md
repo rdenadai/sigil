@@ -1,6 +1,6 @@
 # C Foreign Functions
 
-**Status: implemented on Linux.** Sigil calls C functions, passes Sigil
+**Status: implemented.** On Linux, Sigil calls C functions, passes Sigil
 functions to C as callbacks, declares C structs, reads C memory in `unsafe:`
 blocks, and exports functions to C in static or shared libraries. See
 [SEP-038](../../proposals/038-ffi.md).
