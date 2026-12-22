@@ -143,7 +143,7 @@ class BuiltinMemberAnalyzerMixin:
         member = node.children[0]
         signature = methods.get(str(member.value)) if member.type == ASTType.CALL_EXPRESSION else None
         if signature is None:
-            return self._raise_error(f"Unknown {owner} member '{member.value}'", member)
+            return self._raise_error(f"Unknown {owner} member '{member.value}'", member, code="E0362")
         if signature.name == "map.contains":
             signature = self._map_contains_signature(member, receiver_type)
         if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
@@ -161,7 +161,7 @@ class BuiltinMemberAnalyzerMixin:
         source = node.metadata.get("receiver_symbol", receiver)
         if member.value in MUTATING_METHODS and isinstance(source, VariableSymbol) and source.is_const:
             kind = str(receiver_type).partition("[")[0]
-            self._raise_error(f"Cannot mutate constant {kind} '{source.name}'", node)
+            self._raise_error(f"Cannot mutate constant {kind} '{source.name}'", node, code="E0366")
         if signature.parameters or any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children):
             self._check_call(member, signature, bound=False)
         elif member.children:
@@ -179,7 +179,9 @@ class BuiltinMemberAnalyzerMixin:
             else isinstance(element, (PrimitiveType, ClassType)) or record or is_protocol_value(element)
         )
         if not supported:
-            self._raise_error(f"{method} does not support element type {element}", node, TypeMismatchError)
+            self._raise_error(
+                f"{method} does not support element type {element}", node, TypeMismatchError, code="E0300"
+            )
 
     def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
         """Visit the arguments of a collection member with the types it stores."""

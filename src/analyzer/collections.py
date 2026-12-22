@@ -42,7 +42,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             node.metadata["invalid_spread"] = True
             self._record_type(node, UnknownType())
             if not isinstance(source, UnknownType):
-                self._raise_error("Call spread requires a fixed tuple", node, TypeMismatchError)
+                self._raise_error("Call spread requires a fixed tuple", node, TypeMismatchError, code="E0300")
             return node
         self._record_type(node, source)
         return node

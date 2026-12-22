@@ -643,7 +643,7 @@ def test_match_rejects_non_integer_range_endpoints() -> None:
         analyze(source)
 
     assert any("range endpoints" in str(item) for item in error.value.exceptions)
-    assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "type-mismatch"
+    assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "E0376"
 
 
 def test_match_rejects_irrefutable_pattern_before_later_arm() -> None:
@@ -673,7 +673,7 @@ def test_match_rejects_descending_range_pattern() -> None:
         analyze(source)
 
     assert any("must not exceed" in str(item) for item in error.value.exceptions)
-    assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "type-mismatch"
+    assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "E0376"
 
 
 def test_final_tuple_rest_accepts_irrefutable_or_alternative(parse):

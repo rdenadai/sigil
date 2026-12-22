@@ -86,12 +86,14 @@ class TypeResolutionMixin:
                     self._raise_error(
                         f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
                         node=None,
+                        code="E0372",
                     )
                 return symbol.type
             if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
                     node=None,
+                    code="E0372",
                 )
             return (
                 symbol.type if isinstance(symbol, (ClassSymbol, HandleSymbol, RecordSymbol)) else ClassType(type_name)
@@ -110,7 +112,7 @@ class TypeResolutionMixin:
         seen: set[str] = set()
         for name in names:
             if name in seen:
-                self._raise_error(f"Duplicate type parameter '{name}'", node)
+                self._raise_error(f"Duplicate type parameter '{name}'", node, code="E0360")
             seen.add(name)
         return names
 
@@ -179,7 +181,7 @@ class TypeResolutionMixin:
         if type_name == "Self":
             if self._class_stack:
                 return self._class_stack[-1].type
-            self._raise_error("'Self' is only valid inside a class", node)
+            self._raise_error("'Self' is only valid inside a class", node, code="E0371")
         parameter = self._lookup_type_parameter(type_name)
         if parameter is not None:
             return parameter
@@ -189,9 +191,9 @@ class TypeResolutionMixin:
         if symbol is None and type_name == "ptr":
             self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
         if symbol is None and type_name == "Task":
-            self._raise_error("Task requires a result type: Task[T]", node)
+            self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
         if symbol is None:
-            self._raise_error(f"Unknown type '{type_name}'", node)
+            self._raise_error(f"Unknown type '{type_name}'", node, code="E0361")
         return symbol.type
 
     def _declared_type(self: Any, declaration: Any) -> SemanticType:
@@ -225,7 +227,7 @@ class TypeResolutionMixin:
             if str(value).lower() in {"option", "result", "union"}:
                 return UnknownType(f"generic type requires arguments: {value}")
             if str(value) == "Task" and self.current_scope.lookup("Task") is None:
-                self._raise_error("Task requires a result type: Task[T]", node)
+                self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
             if str(value) in {"cstring", "ptr"} and self.current_scope.lookup(str(value)) is None:
                 if str(value) == "ptr":
                     self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
@@ -240,11 +242,15 @@ class TypeResolutionMixin:
             symbol = self.current_scope.lookup(str(value))
             if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
                 self._raise_error(
-                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
+                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0",
+                    node,
+                    code="E0372",
                 )
             if isinstance(symbol, ProtocolSymbol) and symbol.type_parameters:
                 self._raise_error(
-                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
+                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0",
+                    node,
+                    code="E0372",
                 )
             return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
         if node.type != ASTType.GENERIC_TYPE:
@@ -259,17 +265,17 @@ class TypeResolutionMixin:
             duplicate = next(
                 name for index, (name, _) in enumerate(named_associated) if name in dict(named_associated[:index])
             )
-            self._raise_error(f"Duplicate associated type binding '{duplicate}'", node)
+            self._raise_error(f"Duplicate associated type binding '{duplicate}'", node, code="E0360")
         args = tuple(self._type_from_ast(child) for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         positional_nodes = tuple(child for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         if name == "array":
             if len(node.children) != 2:
-                self._raise_error("Array type expects an element type and compile-time length", node)
+                self._raise_error("Array type expects an element type and compile-time length", node, code="E0372")
             element = self._type_from_ast(node.children[0])
             self._reject_complex_collection_element(element, node)
             length = self._constant_integer(node.children[1])
             if length is None or length < 0 or length > 9223372036854775807:
-                self._raise_error("Array length must be a non-negative compile-time integer", node)
+                self._raise_error("Array length must be a non-negative compile-time integer", node, code="E0380")
             return ArrayType(element, length)
         if name in {"list", "set"} and len(args) == 1:
             self._reject_complex_collection_element(args[0], node)
@@ -285,13 +291,13 @@ class TypeResolutionMixin:
             if len(args) == 2 and args[1] == ELLIPSIS:
                 return TupleType((args[0],), variadic=True)
             if any(argument == ELLIPSIS for argument in args):
-                self._raise_error("Tuple ellipsis must be the final type argument", node)
+                self._raise_error("Tuple ellipsis must be the final type argument", node, code="E0372")
             return TupleType(args, variadic=False)
         if name == "option" and len(args) == 1:
             return OptionType(args[0])
         if name == "range" and len(args) == 1:
             if args[0] not in {BYTE, INT8, INT32, INT64}:
-                self._raise_error("Range values require integer bounds", node)
+                self._raise_error("Range values require integer bounds", node, code="E0372")
             return RangeType(args[0])
         if name == "result" and len(args) == 2:
             return ResultType(args[0], args[1])
@@ -329,23 +335,29 @@ class TypeResolutionMixin:
         if isinstance(symbol, RecordSymbol):
             expected = len(symbol.type_parameters)
             if len(args) != expected:
-                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+                self._raise_error(
+                    f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node, code="E0372"
+                )
             for argument, argument_node in zip(args, positional_nodes, strict=True):
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
-                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
             self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
             result = GenericType(symbol.type, args)
             self._validate_record_application_type(result, node)
             return result
         if isinstance(symbol, ClassSymbol) and symbol.type_parameters:
             if named_associated:
-                self._raise_error(f"Generic class '{symbol.name}' does not accept associated type bindings", node)
+                self._raise_error(
+                    f"Generic class '{symbol.name}' does not accept associated type bindings", node, code="E0372"
+                )
             expected = len(symbol.type_parameters)
             if len(args) != expected:
-                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+                self._raise_error(
+                    f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node, code="E0372"
+                )
             for argument, argument_node in zip(args, positional_nodes, strict=True):
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
-                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
             bindings = dict(zip(symbol.type_parameters, args, strict=True))
             self._validate_type_parameter_bounds(symbol, bindings, node)
             result = GenericType(symbol.type, args, named_associated)
@@ -355,19 +367,23 @@ class TypeResolutionMixin:
         if isinstance(symbol, ProtocolSymbol):
             expected = len(symbol.type_parameters)
             if len(args) != expected:
-                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+                self._raise_error(
+                    f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node, code="E0372"
+                )
             for argument, argument_node in zip(
                 args, (child for child in node.children if child.type != ASTType.NAMED_ARGUMENT), strict=True
             ):
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
-                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
             self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
             invalid = [name for name, _ in named_associated if name not in symbol.associated_types]
             if invalid:
-                self._raise_error(f"Unknown associated type '{invalid[0]}' on protocol '{symbol.name}'", node)
+                self._raise_error(
+                    f"Unknown associated type '{invalid[0]}' on protocol '{symbol.name}'", node, code="E0362"
+                )
             for name, argument in named_associated:
                 if isinstance(argument, UnknownType):
-                    self._raise_error(f"Unknown type for associated binding '{name}'", node)
+                    self._raise_error(f"Unknown type for associated binding '{name}'", node, code="E0361")
             canonical_bindings = tuple(
                 (name, value)
                 for name in symbol.associated_types
@@ -376,6 +392,6 @@ class TypeResolutionMixin:
             )
             return GenericType(symbol.type, args, canonical_bindings)
         if symbol is not None:
-            self._raise_error(f"'{value}' is not a generic type", node)
-        self._raise_error(f"Unknown generic type '{value}'", node)
+            self._raise_error(f"'{value}' is not a generic type", node, code="E0372")
+        self._raise_error(f"Unknown generic type '{value}'", node, code="E0361")
         return UnknownType(f"unknown generic type: {value}")

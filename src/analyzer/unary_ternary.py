@@ -101,21 +101,29 @@ class UnaryTernaryAnalyzerMixin:
         if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
             target = node.children[0]
             if target.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                self._raise_error("Postfix increment requires mutable assignable target", node, TypeMismatchError)
+                self._raise_error(
+                    "Postfix increment requires mutable assignable target", node, TypeMismatchError, code="E0365"
+                )
             if target.type == ASTType.CLASS_MEMBER_ACCESS and target.metadata.get("module_member"):
                 module_member = target.metadata.get("resolved_symbol")
                 if not isinstance(module_member, VariableSymbol) or not module_member.is_mutable:
-                    self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
+                    self._raise_error(
+                        "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
+                    )
             if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children and target.children[0].children:
-                self._raise_error("Postfix increment requires mutable assignable target", node, TypeMismatchError)
+                self._raise_error(
+                    "Postfix increment requires mutable assignable target", node, TypeMismatchError, code="E0365"
+                )
             symbol = self.current_scope.lookup(str(target.value))
             if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
-                self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
+                self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError, code="E0366")
             if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children:
                 receiver_type = symbol.type if isinstance(symbol, VariableSymbol) else None
                 record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
                 if isinstance(record_type, RecordType):
-                    self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
+                    self._raise_error(
+                        "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
+                    )
                 protocol_type = (
                     receiver_type.base
                     if isinstance(receiver_type, GenericType) and isinstance(receiver_type.base, ProtocolType)
@@ -123,7 +131,9 @@ class UnaryTernaryAnalyzerMixin:
                 )
                 if isinstance(protocol_type, ProtocolType):
                     if isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
-                        self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
+                        self._raise_error(
+                            "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
+                        )
                     protocol = self.current_scope.lookup(protocol_type.name)
                     attribute = (
                         protocol.attributes.get(str(target.children[0].value))
@@ -131,7 +141,9 @@ class UnaryTernaryAnalyzerMixin:
                         else None
                     )
                     if attribute is not None and not attribute.is_mutable:
-                        self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
+                        self._raise_error(
+                            "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
+                        )
                 class_name = (
                     receiver_type.base.name
                     if isinstance(receiver_type, GenericType)
@@ -141,7 +153,9 @@ class UnaryTernaryAnalyzerMixin:
                 if isinstance(class_symbol, ClassSymbol):
                     attribute = self._find_attribute(class_symbol, str(target.children[0].value))
                     if attribute is not None and not attribute.is_mutable:
-                        self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
+                        self._raise_error(
+                            "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
+                        )
             if operand_type not in NUMERIC_TYPES:
                 self._raise_error("Postfix increment requires numeric target", node, TypeMismatchError, code="E0300")
             if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol):
@@ -192,7 +206,9 @@ class UnaryTernaryAnalyzerMixin:
         true_value, false_value = self._visit_ternary_branches(node, condition)
         result_type = common_type(self._node_type(true_value), self._node_type(false_value))
         if result_type == NONE:
-            self._raise_error("Ternary result cannot be none", node, TypeMismatchError)
+            self._raise_error("Ternary result cannot be none", node, TypeMismatchError, code="E0373")
         if isinstance(result_type, UnionType):
-            self._raise_error("Union-valued ternaries require generic Union support", node, TypeMismatchError)
+            self._raise_error(
+                "Union-valued ternaries require generic Union support", node, TypeMismatchError, code="E0381"
+            )
         return self._record_type(node, result_type) and node

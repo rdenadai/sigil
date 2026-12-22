@@ -670,7 +670,7 @@ def test_pointer_access_needs_a_c_type(statement: str, text: str) -> None:
 
 def test_cstring_is_not_dereferenced() -> None:
     source = LIBC + "fn main() -> int32:\n    unsafe:\n        print(env_name().read())\n    return 0\n"
-    assert_error(source, None, "Unknown cstring member 'read'")
+    assert_error(source, "E0362", "Unknown cstring member 'read'")
 
 
 @pytest.mark.parametrize(

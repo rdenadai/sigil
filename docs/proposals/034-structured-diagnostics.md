@@ -71,9 +71,12 @@ token, and note and help text when the analyzer has them.
 
 ## Semantics
 
-Type diagnostics use stable codes and preserve the distinction between source
-location, expectation, value provenance, and suggested action. The initial
-type-oriented codes are:
+Diagnostics use stable codes and preserve the distinction between source
+location, expectation, value provenance, and suggested action. Every analyzer
+error has one code. A code names a kind of mistake, not a place in the
+compiler, so many checks share one. The list lives in
+`src/diagnostic_codes.py`, and a test keeps this table equal to it. E0347-E0349
+are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 
 | Code | Meaning |
 |---|---|
@@ -124,21 +127,48 @@ type-oriented codes are:
 | `E0352` | Invalid `@repr(C)` record ([SEP-038](038-ffi.md#c-structs)) |
 | `E0353` | C pointer access outside an `unsafe:` block ([SEP-038](038-ffi.md#pointers)) |
 | `E0354` | C pointer access to a non-C type, or invalid `ptr[T](...)` ([SEP-038](038-ffi.md#pointers)) |
+| `E0360` | Name declared twice: declaration, field, parameter, type parameter, binding, import, or test |
+| `E0361` | Unknown name: variable, type, class, record, module, effect, or protocol bound |
+| `E0362` | Unknown member of a class, protocol, module, builtin value, or effect |
+| `E0363` | Invalid argument binding: unknown or repeated named argument, positional after named |
+| `E0364` | Value is not callable |
+| `E0365` | Invalid assignment target |
+| `E0366` | Write to a constant, immutable, or captured binding ([SEP-002](002-variables.md)) |
+| `E0367` | Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, or a field not initialized ([SEP-002](002-variables.md)) |
+| `E0368` | Member not accessible here: private, or static or constructor through an instance ([SEP-012](012-classes.md)) |
+| `E0369` | Return rule broken: a path without a return, or a wrong `main` or iterator-loop return type |
+| `E0370` | `break`, `continue`, or `return` outside its construct or inside `finally` ([SEP-006](006-control-flow.md)) |
+| `E0371` | Declaration or construct in a place it is not allowed |
+| `E0372` | Invalid type arguments: wrong count, target not generic, or invalid type form ([SEP-021](021-generics.md)) |
+| `E0373` | Type cannot be inferred ([SEP-021](021-generics.md)) |
+| `E0374` | `async`, `await`, `spawn`, or `Task` misuse ([SEP-023](023-async-await.md)) |
+| `E0375` | Effect misuse: unhandled effect, `resume` or `abort` outside a handler, effect not allowed ([SEP-022](022-effects.md)) |
+| `E0376` | Pattern does not fit its subject ([SEP-015](015-match.md)) |
+| `E0377` | Class inheritance, abstract method, or override rule broken ([SEP-012](012-classes.md)) |
+| `E0378` | Invalid constructor ([SEP-012](012-classes.md)) |
+| `E0379` | Recursive type or expansion with no finite size |
+| `E0380` | Invalid constant value: literal out of range or malformed, or division by zero |
+| `E0381` | Construct the compiler does not support |
+| `E0382` | Junction rule broken ([SEP-019](019-junctions.md)) |
+| `E0383` | Invalid numeric literal suffix declaration or use ([SEP-020](020-custom-numeric-literals.md)) |
+| `E0384` | Invalid decorator ([SEP-014](014-decorators.md)) |
+| `E0385` | Invalid pipe stage ([SEP-011](011-pipe.md)) |
+| `E0386` | Invalid protocol member declaration ([SEP-017](017-protocols.md)) |
+| `E0387` | Module cannot be loaded or imported ([SEP-013](013-modules.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
 and help text must be actionable without requiring users to infer the
-compiler's intent. Analyzer errors receive codes at their source; uncategorized
-errors may continue to use legacy codes while coverage advances.
+compiler's intent. Analyzer errors receive codes at their source: the analyzer's
+error helper requires one, and a test checks every call. Lexer and parser errors
+have no code yet and keep the one-line `Error: ...` text form.
 
 Row types use `E0301` for a value that is not a record, `E0302` and `E0303`
 for missing and mismatched fields, `E0308` for reading a field the row does
-not list, and `E0310`-`E0314` for the row-specific errors. The remaining codes
-may be adopted incrementally as analyzer errors gain stable categories.
+not list, and `E0310`-`E0314` for the row-specific errors.
 
-Effect and linear diagnostics are separate follow-up work. Their code ranges
-must integrate with this format after SEP 022 and SEP 025 are implemented; this
-SEP does not prematurely specify behavior for reserved features.
+Effect errors use `E0375`. Linear-type diagnostics wait for SEP 025; this SEP
+does not prematurely specify behavior for reserved features.
 
 ## Alternatives considered
 
@@ -166,7 +196,6 @@ The JSON envelope carries the same text in its `note` and `help` keys.
 
 ## Open questions
 
-- Exact assignment of codes for future analyzer error categories.
 - The shape of structured fix edits for `sigilc.diagnostics/2`. They are
   left for that version because nothing produces them yet.
 
@@ -196,10 +225,18 @@ Coded errors include:
 - E0344 for the `by` argument of `map.contains` (SEP 009).
 - E0346 for the stdio modes of `process.start` (SEP 044).
 
-Junction, effect, and other uncategorized errors keep the legacy `semantic`
-and `type-mismatch` codes, as this SEP allows. Deferred by design: effect and
-linear codes wait for SEP 022 and SEP 025, and structured fix edits wait for
-`sigilc.diagnostics/2`.
+- E0360-E0387 for every other analyzer error, grouped by kind of mistake,
+  and E0387 for modules that cannot be loaded or imported.
+
+Every analyzer error now has a code, so text output always uses the
+`error[E....]` form with the source line. The JSON `code` falls back to the
+legacy `semantic` or `type-mismatch` only for an analyzer exception raised
+without a code, which the compiler no longer does; text output renders such an
+error in the same `error[...]` form. Errors of `sigil publish` have no code and
+keep the `Error: ...` line. A call with too few arguments names the callee and
+the missing parameters: `'get' expects 2 arguments, got 1: missing 'default'`.
+Deferred by design: linear codes wait for SEP 025, and structured fix edits
+wait for `sigilc.diagnostics/2`.
 
 ## See also
 

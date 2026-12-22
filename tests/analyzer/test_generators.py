@@ -106,7 +106,7 @@ def test_return_inside_finally_in_a_generator_is_rejected() -> None:
             finally:
                 return
         """
-    assert errors(source) == [(None, "return is not allowed inside finally")]
+    assert errors(source) == [("E0370", "return is not allowed inside finally")]
 
 
 def test_try_body_may_yield() -> None:
@@ -174,7 +174,7 @@ fn g() -> Iterator[int32]:
 
 
 def test_unhandled_effect_in_a_generator_is_rejected() -> None:
-    assert errors(EFFECT + "\nfn g() -> Iterator[int32]:\n    yield ask()\n") == [(None, "Unhandled effect 'Ask'")]
+    assert errors(EFFECT + "\nfn g() -> Iterator[int32]:\n    yield ask()\n") == [("E0375", "Unhandled effect 'Ask'")]
 
 
 def test_generator_cannot_declare_effects() -> None:

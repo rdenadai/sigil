@@ -31,16 +31,16 @@ class DecoratorAnalyzerMixin:
     def _type_from_ast(self, node: ASTNode) -> SemanticType:
         type_name = node.value.name if hasattr(node.value, "name") else str(node.value)
         if node.type == ASTType.IDENTIFIER and type_name.lower() == "classvalue":
-            self._raise_error("ClassValue requires a class type argument", node)
+            self._raise_error("ClassValue requires a class type argument", node, code="E0372")
         if node.type == ASTType.GENERIC_TYPE and type_name.lower() == "classvalue":
             if len(node.children) != 1:
-                self._raise_error("ClassValue expects one class type argument", node)
+                self._raise_error("ClassValue expects one class type argument", node, code="E0372")
             instance_type = AnalyzerBase._type_from_ast(self, node.children[0])
             if isinstance(instance_type, TypeParameterType):
                 return ClassValueType(instance_type)
             class_type = instance_type.base if isinstance(instance_type, GenericType) else instance_type
             if not isinstance(class_type, ClassType):
-                self._raise_error("ClassValue expects a class type", node)
+                self._raise_error("ClassValue expects a class type", node, code="E0372")
             return ClassValueType(instance_type)
         return super()._type_from_ast(node)
 
@@ -58,7 +58,7 @@ class DecoratorAnalyzerMixin:
                 self._register_local_function(target)
                 target_symbol = self.current_scope.lookup(target.value.name)
             if not isinstance(target_symbol, FunctionSymbol):
-                self._raise_error(f"Decorated function '{target.value.name}' is not declared", target)
+                self._raise_error(f"Decorated function '{target.value.name}' is not declared", target, code="E0361")
             original = target.metadata.get("predecorated_signature")
             if isinstance(original, FunctionType):
                 target_symbol.type = original
@@ -66,10 +66,10 @@ class DecoratorAnalyzerMixin:
             target_type = target_symbol.type
         elif target.type == ASTType.CLASS_DECLARATION:
             if self._function_return_types:
-                self._raise_error("Class decorators are only supported at module scope", target)
+                self._raise_error("Class decorators are only supported at module scope", target, code="E0371")
             target_symbol = self.current_scope.lookup(str(target.value))
             if not isinstance(target_symbol, ClassSymbol):
-                self._raise_error(f"Decorated class '{target.value}' is not declared", target)
+                self._raise_error(f"Decorated class '{target.value}' is not declared", target, code="E0361")
             instance_type = (
                 GenericType(
                     target_symbol.type,
@@ -80,7 +80,7 @@ class DecoratorAnalyzerMixin:
             )
             target_type = ClassValueType(instance_type)
         else:
-            self._raise_error("Decorators may only precede function or class declarations", node)
+            self._raise_error("Decorators may only precede function or class declarations", node, code="E0371")
 
         expected_decorator = FunctionType("decorator", (target_type,), target_type)
         decorator_types = [self._visit_decorator_expression(wrapper.value, expected_decorator) for wrapper in wrappers]
@@ -97,19 +97,19 @@ class DecoratorAnalyzerMixin:
         if target.type == ASTType.FUNCTION_DECLARATION:
             symbol = self.current_scope.lookup(target.value.name)
             if not isinstance(symbol, FunctionSymbol):
-                self._raise_error(f"Decorated function '{target.value.name}' is not declared", target)
+                self._raise_error(f"Decorated function '{target.value.name}' is not declared", target, code="E0361")
             target_type = symbol.type
             target.metadata["original_signature"] = target_type
         elif target.type == ASTType.CLASS_DECLARATION:
             symbol = self.current_scope.lookup(str(target.value))
             if not isinstance(symbol, ClassSymbol):
-                self._raise_error(f"Decorated class '{target.value}' is not declared", target)
+                self._raise_error(f"Decorated class '{target.value}' is not declared", target, code="E0361")
         else:
-            self._raise_error("Decorators may only precede function or class declarations", node)
+            self._raise_error("Decorators may only precede function or class declarations", node, code="E0371")
 
         for wrapper, decorator_type in reversed(tuple(zip(wrappers, decorator_types, strict=True))):
             if not isinstance(decorator_type, FunctionType) or len(decorator_type.parameters) != 1:
-                self._raise_error("Decorator must be a unary callable", wrapper.value, TypeMismatchError)
+                self._raise_error("Decorator must be a unary callable", wrapper.value, TypeMismatchError, code="E0384")
             self._check_effects(decorator_type.effects, wrapper.value)
             bindings: dict[str, str] = {}
             compatible = self._same_decorated_signature(
@@ -121,6 +121,7 @@ class DecoratorAnalyzerMixin:
                     f"{kind.capitalize()} decorator must accept and return the same {kind} value type",
                     wrapper.value,
                     TypeMismatchError,
+                    code="E0384",
                 )
             if isinstance(target_type, FunctionType) and isinstance(decorator_type.returns, FunctionType):
                 target_type = replace(target_type, effects=decorator_type.returns.effects)
@@ -137,7 +138,9 @@ class DecoratorAnalyzerMixin:
                 self._infer_type_arguments(symbol.type, expected, bindings, expression)
                 missing = [name for name in symbol.type_parameters if name not in bindings]
                 if missing:
-                    self._raise_error(f"Could not infer decorator type parameter '{missing[0]}'", expression)
+                    self._raise_error(
+                        f"Could not infer decorator type parameter '{missing[0]}'", expression, code="E0373"
+                    )
                 self._validate_type_parameter_bounds(symbol, bindings, expression)
                 resolved = tuple(bindings[name] for name in symbol.type_parameters)
                 specialized = self._substitute_type(symbol.type, bindings)

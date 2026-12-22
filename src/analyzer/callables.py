@@ -53,14 +53,14 @@ class CallableAnalyzerMixin:
         """Analyze a call expression and bind its arguments."""
         if node.value == "super":
             if not self._class_stack or len(self._class_stack[-1].mro) < 2:
-                self._raise_error("super is only valid in a derived constructor", node)
+                self._raise_error("super is only valid in a derived constructor", node, code="E0371")
             if not self._function_return_types or self._current_function_name != "new":
-                self._raise_error("super is only valid in a constructor", node)
+                self._raise_error("super is only valid in a constructor", node, code="E0371")
             parent_name = self._class_stack[-1].mro[1]
             parent = self._class_stack[-1].base_symbols.get(parent_name) or self.current_scope.lookup(parent_name)
             constructor = parent.methods.get("new") if isinstance(parent, ClassSymbol) else None
             if constructor is None and len(self._class_stack[-1].bases) == 1:
-                self._raise_error("Parent class has no constructor", node)
+                self._raise_error("Parent class has no constructor", node, code="E0378")
             if len(self._class_stack[-1].bases) > 1:
                 self._check_super_pool(node)
             elif constructor is not None:
@@ -79,7 +79,7 @@ class CallableAnalyzerMixin:
             if symbol.codegen_name is not None:
                 node.metadata["codegen_name"] = symbol.codegen_name
             if symbol.is_abstract:
-                self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node)
+                self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node, code="E0377")
             constructor = symbol.methods.get("new")
             if constructor is not None:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
@@ -89,7 +89,7 @@ class CallableAnalyzerMixin:
                 not field.is_initialized and not isinstance(field.type, OptionType)
                 for field in symbol.attributes.values()
             ):
-                self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
+                self._raise_error(f"Class '{node.value}' has required fields but no constructor", node, code="E0378")
             elif symbol.type_parameters:
                 signature = self._specialize_class_call(node, FunctionType("new"), symbol)
                 self._bind_call_arguments(node, signature, bound=True)
@@ -103,7 +103,7 @@ class CallableAnalyzerMixin:
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
             self._reject_handle_type_value(symbol, node)  # type: ignore[attr-defined]
-            self._raise_error(f"Unknown callable '{node.value}'", node)
+            self._raise_error(f"Unknown callable '{node.value}'", node, code="E0361")
         if isinstance(symbol, FunctionSymbol) and isinstance(symbol.declaration, ASTNode):
             if symbol.declaration.metadata.get("local_function"):
                 node.metadata["local_function"] = True
@@ -111,12 +111,12 @@ class CallableAnalyzerMixin:
         if isinstance(symbol, FunctionSymbol) and symbol.codegen_name is not None:
             node.metadata["codegen_name"] = symbol.codegen_name
         if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, PrimitiveType) and symbol.type == CALLABLE:
-            self._raise_error(f"Callable '{node.value}' is missing a signature", node, TypeMismatchError)
+            self._raise_error(f"Callable '{node.value}' is missing a signature", node, TypeMismatchError, code="E0364")
         signature = symbol.type
         if not isinstance(signature, FunctionType) and isinstance(symbol, FunctionSymbol):
             signature = symbol.signature
         if not isinstance(signature, FunctionType):
-            self._raise_error(f"'{node.value}' is not callable", node)
+            self._raise_error(f"'{node.value}' is not callable", node, code="E0364")
         expected_result = self._nested_result_context(self._expected_expression_type)
         builtin_integer_snapshots = {}
         len_receiver = None
@@ -138,7 +138,7 @@ class CallableAnalyzerMixin:
                     or len(node.children) != 1
                 )
             ):
-                self._raise_error("Call spread on builtins is not yet supported", node)
+                self._raise_error("Call spread on builtins is not yet supported", node, code="E0381")
             argument_nodes = [
                 argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
                 for argument in node.children
@@ -198,7 +198,9 @@ class CallableAnalyzerMixin:
                 spread = spreads[0]
                 spread_type = self._node_type(spread)  # type: ignore[attr-defined]
                 if not isinstance(spread_type, TupleType) or len(spread_type.elements) != 1:
-                    self._raise_error(f"{node.value} spread requires a one-element tuple", spread, TypeMismatchError)  # type: ignore[attr-defined]
+                    self._raise_error(  # type: ignore[attr-defined]
+                        f"{node.value} spread requires a one-element tuple", spread, TypeMismatchError, code="E0300"
+                    )
                 spread.metadata["builtin_spread_type"] = spread_type
                 if node.value in {"Ok", "Err"}:
                     spread.metadata["result_spread_payload"] = True
@@ -269,7 +271,7 @@ class CallableAnalyzerMixin:
             if node.value == "range" and len(arguments) == 3:
                 step = arguments[2]
                 if builtin_integer_snapshots.get(id(step), self._constant_integer(step)) == 0:
-                    self._raise_error("range step cannot be zero", step, TypeMismatchError)
+                    self._raise_error("range step cannot be zero", step, TypeMismatchError, code="E0380")
             if node.value == "iter":
                 source_type = self._node_type(arguments[0])
                 valid_tuple = isinstance(source_type, TupleType) and source_type.variadic and source_type.elements
@@ -310,12 +312,14 @@ class CallableAnalyzerMixin:
                     )
                 literal = builtin_integer_snapshots.get(id(arguments[1]), self._constant_integer(arguments[1]))
                 if literal is not None and literal < 0:
-                    self._raise_error(f"{node.value} count cannot be negative", arguments[1], TypeMismatchError)
+                    self._raise_error(
+                        f"{node.value} count cannot be negative", arguments[1], TypeMismatchError, code="E0380"
+                    )
             if is_callback_builtin:
                 source_type = self._node_type(arguments[0])
                 callback_type = self._node_type(arguments[1])
                 if isinstance(callback_type, FunctionType) and callback_type.effects:
-                    self._raise_error(f"{node.value} callback must be effect-set pure", arguments[1])
+                    self._raise_error(f"{node.value} callback must be effect-set pure", arguments[1], code="E0375")
                 source_element = self._iterator_element_type(source_type)
                 if source_element is None:
                     self._raise_error(
@@ -541,6 +545,7 @@ class CallableAnalyzerMixin:
                         "Omitted defaults on a mutable callable are not supported; provide the argument explicitly",
                         line=node.token.line if node and node.token else None,
                         column=node.token.column if node and node.token else None,
+                        code="E0381",
                     )
                 )
 
@@ -548,7 +553,7 @@ class CallableAnalyzerMixin:
         """Validate named values against every constructor in the concrete MRO."""
         current = self._class_stack[-1]
         if any(argument.type != ASTType.NAMED_ARGUMENT for argument in node.children):
-            self._raise_error("Multiple-inheritance super requires named arguments", node)
+            self._raise_error("Multiple-inheritance super requires named arguments", node, code="E0363")
         names: dict[str, SemanticType] = {}
         required: set[str] = set()
         default_effects: dict[str, frozenset[str]] = {}
@@ -573,7 +578,7 @@ class CallableAnalyzerMixin:
             )
             for parameter, expected in zip(parameters, expected_types, strict=True):
                 if parameter.name in names:
-                    self._raise_error(f"Constructor parameter '{parameter.name}' collides in MRO", node)
+                    self._raise_error(f"Constructor parameter '{parameter.name}' collides in MRO", node, code="E0378")
                 names[parameter.name] = expected
                 if parameter.default is None:
                     required.add(parameter.name)
@@ -586,9 +591,9 @@ class CallableAnalyzerMixin:
         for argument in node.children:
             name = str(argument.value)
             if name not in names:
-                self._raise_error(f"Unknown super argument '{name}'", argument)
+                self._raise_error(f"Unknown super argument '{name}'", argument, code="E0363")
             if name in seen:
-                self._raise_error(f"Argument '{name}' was provided more than once", argument)
+                self._raise_error(f"Argument '{name}' was provided more than once", argument, code="E0363")
             seen.add(name)
             value = self._safe_visit(argument.children[0])
             if not can_assign(names[name], self._node_type(value)):

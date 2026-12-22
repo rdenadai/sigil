@@ -93,12 +93,13 @@ class TaskAnalyzerMixin:
     def _task_type_from_ast(self: Any, arguments: tuple[SemanticType, ...], node: ASTNode) -> TaskType:
         self._uses_async = True
         if len(arguments) != 1:
-            self._raise_error(f"Task expects 1 type argument, got {len(arguments)}", node)
+            self._raise_error(f"Task expects 1 type argument, got {len(arguments)}", node, code="E0374")
         if node.metadata.get("effects"):
             self._raise_error(
                 "Task types cannot carry effects",
                 node,
                 help="Handle the effects inside the async function body",
+                code="E0374",
             )
         return TaskType(arguments[0])
 
@@ -111,9 +112,10 @@ class TaskAnalyzerMixin:
                 "async functions cannot declare effects",
                 node,
                 help="Handle the effects inside the async function body",
+                code="E0374",
             )
         if self._class_stack and declaration.name == "new":
-            self._raise_error("Constructor 'new' cannot be async", node)
+            self._raise_error("Constructor 'new' cannot be async", node, code="E0374")
 
     def _is_std_main_result(self: Any, node: ASTNode, return_type: SemanticType) -> bool:
         return (
@@ -175,7 +177,7 @@ class TaskAnalyzerMixin:
                 if isinstance(part, CollectionType) and part.name.startswith("set["):
                     self._reject_handle_set_element(part.element, call)
                 elif isinstance(part, MapType) and self._held_handle(part.key):
-                    self._raise_error(f"Map key type '{part.key}' is not hashable", call)
+                    self._raise_error(f"Map key type '{part.key}' is not hashable", call, code="E0305")
         for conversion in body_node.metadata.get(DEFERRED_HANDLE_PROTOCOL_VALUE, ()):
             target, value = (self._substitute_type(part, bindings) for part in conversion)
             self._reject_handle_protocol_value(target, value, call)
@@ -216,7 +218,7 @@ class TaskAnalyzerMixin:
 
     def _reject_handle_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:
         if self._held_handle(element):
-            self._raise_error(f"Set element type '{element}' is not hashable", node)
+            self._raise_error(f"Set element type '{element}' is not hashable", node, code="E0305")
 
     def _check_blocking_in_async(self: Any, node: ASTNode) -> None:
         if self._in_async_context():
@@ -226,20 +228,22 @@ class TaskAnalyzerMixin:
                 help="Await io.read_line() from std.io instead of calling input()"
                 if node.value == "input"
                 else "The call reads input or uses files. Await io.read_line(), io.read_file() or io.write_file() instead",
+                code="E0374",
             )
 
     def _visit_AwaitExpression(self: Any, node: ASTNode) -> ASTNode:
         self._uses_async = True
         if not self._in_async_context():
-            self._raise_error("await is only valid inside async fn", node)
+            self._raise_error("await is only valid inside async fn", node, code="E0374")
         if self._in_finally:
-            self._raise_error("await is not allowed inside finally", node)
+            self._raise_error("await is not allowed inside finally", node, code="E0374")
         if self._handle_depth:
             self._raise_error(
                 "await is not allowed inside a handle expression",
                 node,
                 note="A Task cannot suspend while an effect handler is active",
                 help="await before the handle, and pass the result in",
+                code="E0374",
             )
         value = self._visit_expecting(node.children[0], None)
         value_type = self._node_type(value)
@@ -274,6 +278,7 @@ class TaskAnalyzerMixin:
                 "spawn is only valid inside async fn",
                 node,
                 help="Spawn from an async function, or await the Task there",
+                code="E0374",
             )
         task = self._safe_visit(node.children[0])
         task_type = self._node_type(task)

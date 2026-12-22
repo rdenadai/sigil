@@ -128,7 +128,7 @@ def test_unreferenced_literal_conversion_still_resolves_identifiers() -> None:
         ("literal m: int32 = $value + true", "Cannot perform operation"),
         (
             "fn one(value: int32) -> int32:\n    return value\nliteral m: int32 = one($value, 2)",
-            "Function expects 1 arguments, got 2",
+            "'one' expects 1 arguments, got 2",
         ),
     ],
 )

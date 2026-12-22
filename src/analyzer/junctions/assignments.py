@@ -40,7 +40,7 @@ class JunctionAssignmentAnalyzerMixin:
         if target.type != ASTType.CLASS_MEMBER_ACCESS or not isinstance(receiver_type, JunctionType):
             return super()._visit_AssignmentExpression(node)  # type: ignore[misc]
         if len(target.children) != 1 or target.children[0].type != ASTType.CLASS_MEMBER_ACCESS:
-            self._raise_error("Junction field writes require field access", target, TypeMismatchError)
+            self._raise_error("Junction field writes require field access", target, TypeMismatchError, code="E0365")
         field_path = []
         field_node = target.children[0]
         while True:
@@ -48,7 +48,9 @@ class JunctionAssignmentAnalyzerMixin:
             if not field_node.children:
                 break
             if len(field_node.children) != 1 or field_node.children[0].type != ASTType.CLASS_MEMBER_ACCESS:
-                self._raise_error("Junction field writes require field access", field_node, TypeMismatchError)
+                self._raise_error(
+                    "Junction field writes require field access", field_node, TypeMismatchError, code="E0365"
+                )
             field_node = field_node.children[0]
         operator = node.token.value if node.token is not None else "="
         compound = operator != ":="
@@ -56,7 +58,7 @@ class JunctionAssignmentAnalyzerMixin:
         right = self._safe_visit(node.children[1])
         right_type = self._node_type(right)
         if isinstance(right_type, JunctionType):
-            self._raise_error("Junction-valued assignment is not supported", node, TypeMismatchError)
+            self._raise_error("Junction-valued assignment is not supported", node, TypeMismatchError, code="E0382")
 
         if compound:
             right_type = self._junction_literal_operand_type(receiver_type, field_path, right, right_type, target)
@@ -134,14 +136,18 @@ class JunctionAssignmentAnalyzerMixin:
         if operator != ":=":
             compound_type = field_type.inner if isinstance(field_type, OptionType) else field_type
             if compound_type not in {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}:
-                self._raise_error("Compound assignment requires numeric junction fields", node, TypeMismatchError)
+                self._raise_error(
+                    "Compound assignment requires numeric junction fields", node, TypeMismatchError, code="E0382"
+                )
             self._binary_result(operator[:-1], compound_type, right_type, node)
             if not self._is_assignable(compound_type, right_type, node):
-                self._raise_error(f"Cannot assign {right_type} to {compound_type}", node, TypeMismatchError)
+                self._raise_error(
+                    f"Cannot assign {right_type} to {compound_type}", node, TypeMismatchError, code="E0300"
+                )
         elif not (right_type == NONE and isinstance(field_type, OptionType)) and not self._is_assignable(
             field_type, right_type, node
         ):
-            self._raise_error(f"Cannot assign {right_type} to {field_type}", node, TypeMismatchError)
+            self._raise_error(f"Cannot assign {right_type} to {field_type}", node, TypeMismatchError, code="E0300")
         return field_type
 
     def _junction_field_type(
@@ -156,10 +162,14 @@ class JunctionAssignmentAnalyzerMixin:
                     class_type.name
                 )
                 if not isinstance(protocol, ProtocolSymbol):
-                    self._raise_error(f"Type '{field_type}' has no mutable members", target, TypeMismatchError)
+                    self._raise_error(
+                        f"Type '{field_type}' has no mutable members", target, TypeMismatchError, code="E0366"
+                    )
                 attribute = protocol.attributes.get(field_name)
                 if attribute is None:
-                    self._raise_error(f"Unknown member '{field_name}' on '{protocol.name}'", target, TypeMismatchError)
+                    self._raise_error(
+                        f"Unknown member '{field_name}' on '{protocol.name}'", target, TypeMismatchError, code="E0362"
+                    )
                 bindings = (
                     dict(zip(protocol.type_parameters, field_type.arguments, strict=True))
                     if isinstance(field_type, GenericType)
@@ -175,11 +185,20 @@ class JunctionAssignmentAnalyzerMixin:
                 else None
             )
             if not isinstance(class_symbol, ClassSymbol):
-                self._raise_error("Nested junction field writes require class fields", target, TypeMismatchError)
+                self._raise_error(
+                    "Nested junction field writes require class fields", target, TypeMismatchError, code="E0382"
+                )
             attribute = self._find_attribute(class_symbol, field_name)
             if attribute is None:
-                self._raise_error(f"Unknown member '{field_name}' on '{class_symbol.name}'", target, TypeMismatchError)  # type: ignore[union-attr]
+                self._raise_error(
+                    f"Unknown member '{field_name}' on '{class_symbol.name}'",  # type: ignore[union-attr]
+                    target,
+                    TypeMismatchError,
+                    code="E0362",
+                )
             if index == len(field_path) - 1 and not attribute.is_mutable:
-                self._raise_error(f"Cannot assign to constant member '{field_name}'", target, TypeMismatchError)
+                self._raise_error(
+                    f"Cannot assign to constant member '{field_name}'", target, TypeMismatchError, code="E0366"
+                )
             field_type = self._substitute_type(attribute.type, self._class_type_bindings(field_type, class_symbol))
         return field_type

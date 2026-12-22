@@ -57,10 +57,13 @@ class JunctionLiteralAnalyzerMixin:
                 f"Cannot initialize {expected_junction.mode} junction with {mode} constructor",
                 node,
                 TypeMismatchError,
+                code="E0373",
             )
         if not node.children:
             if expected_junction is None:
-                self._raise_error(f"Empty {mode} junction requires an expected type", node, TypeMismatchError)
+                self._raise_error(
+                    f"Empty {mode} junction requires an expected type", node, TypeMismatchError, code="E0373"
+                )
             node.metadata["junction_resolved_member_types"] = ()
             return self._record_type(node, expected_junction) and node
 
@@ -92,9 +95,13 @@ class JunctionLiteralAnalyzerMixin:
                 self._expected_expression_type = previous_expected
             member_type = self._node_type(visited)
             if isinstance(member_type, UnknownType):
-                self._raise_error(f"Cannot infer junction member type: {member_type.reason}", child, TypeMismatchError)
+                self._raise_error(
+                    f"Cannot infer junction member type: {member_type.reason}", child, TypeMismatchError, code="E0373"
+                )
             if self._junction_contains_union(member_type):
-                self._raise_error(f"{member_type} is not supported as a junction member", child, TypeMismatchError)
+                self._raise_error(
+                    f"{member_type} is not supported as a junction member", child, TypeMismatchError, code="E0382"
+                )
             if expected_junction is not None and not expected_has_type_parameters:
                 resolved_type = next(
                     (
@@ -116,6 +123,7 @@ class JunctionLiteralAnalyzerMixin:
                         f"Junction member type {member_type} is not allowed by {expected_junction}",
                         child,
                         TypeMismatchError,
+                        code="E0382",
                     )
                 if child.type == ASTType.JUNCTION_LITERAL and isinstance(resolved_type, JunctionType):
                     self._expected_expression_type = resolved_type
@@ -219,7 +227,10 @@ class JunctionLiteralAnalyzerMixin:
                 for member in value.members
             ):
                 self._raise_error(
-                    "Distributed record members cannot be converted to protocol parameters", node, TypeMismatchError
+                    "Distributed record members cannot be converted to protocol parameters",
+                    node,
+                    TypeMismatchError,
+                    code="E0382",
                 )
             return all(self._is_assignable(target, member, node) for member in value.members)
         if target == BOOL and self._junction_contains_only_bools(value):

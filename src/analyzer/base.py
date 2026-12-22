@@ -80,7 +80,7 @@ class NodeVisitor:
         return visitor(node)
 
     def generic_visit(self, node: ASTNode) -> Any:
-        self._raise_error(f"No semantic visitor for {node.type}", node)
+        self._raise_error(f"No semantic visitor for {node.type}", node, code="E0381")
 
 
 class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceMixin, RowTypeMixin, NodeVisitor):
@@ -164,7 +164,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         node: ASTNode | None,
         error_class: type[SemanticError] = SemanticError,
         *,
-        code: str | None = None,
+        code: str,
         note: str | None = None,
         help: str | None = None,
     ) -> NoReturn:
@@ -274,6 +274,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 "Complex values are not supported as collection elements",
                 node,
                 TypeMismatchError,
+                code="E0381",
             )
 
     def _validate_complex_collection_types(self, semantic_type: SemanticType, node: ASTNode) -> None:
@@ -322,6 +323,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 f"Generic specialization of '{function_name}' recursively expands type arguments",
                 call_node,
                 TypeMismatchError,
+                code="E0379",
             )
         if key in seen_specializations:
             return
@@ -523,7 +525,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _reject_captured_assignment(self, name: str, node: ASTNode) -> None:
         """A function captures by value, so an assignment would change only its copy."""
         if self.current_scope.captures(name):
-            self._raise_error(f"Cannot assign to captured variable '{name}'", node)
+            self._raise_error(f"Cannot assign to captured variable '{name}'", node, code="E0366")
 
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope

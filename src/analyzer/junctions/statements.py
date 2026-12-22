@@ -71,7 +71,9 @@ class JunctionStatementAnalyzerMixin:
         result_type: SemanticType
         if isinstance(true_type, JunctionType) and isinstance(false_type, JunctionType):
             if true_type.mode != false_type.mode:
-                self._raise_error("Ternary junction branches must use the same mode", node, TypeMismatchError)
+                self._raise_error(
+                    "Ternary junction branches must use the same mode", node, TypeMismatchError, code="E0382"
+                )
             if isinstance(expected, JunctionType):
                 if not self._is_assignable(expected, true_type, node) or not self._is_assignable(
                     expected, false_type, node
@@ -80,20 +82,26 @@ class JunctionStatementAnalyzerMixin:
                         f"Ternary branch type is not allowed by expected junction type {expected}",
                         node,
                         TypeMismatchError,
+                        code="E0382",
                     )
                 result_type = expected
             else:
                 result_type = JunctionType(true_type.mode, (*true_type.members, *false_type.members))
         elif isinstance(true_type, JunctionType) or isinstance(false_type, JunctionType):
             self._raise_error(
-                "Ternary branches must both be junctions or both be scalar values", node, TypeMismatchError
+                "Ternary branches must both be junctions or both be scalar values",
+                node,
+                TypeMismatchError,
+                code="E0382",
             )
         else:
             result_type = common_type(true_type, false_type)
         if result_type == NONE:
-            self._raise_error("Ternary result cannot be none", node, TypeMismatchError)
+            self._raise_error("Ternary result cannot be none", node, TypeMismatchError, code="E0373")
         if isinstance(result_type, UnionType):
-            self._raise_error("Union-valued ternaries require generic Union support", node, TypeMismatchError)
+            self._raise_error(
+                "Union-valued ternaries require generic Union support", node, TypeMismatchError, code="E0381"
+            )
         for branch in node.children[1:]:
             self._convert_storage(branch, result_type)
         return self._record_type(node, result_type) and node

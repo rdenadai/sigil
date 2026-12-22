@@ -88,14 +88,14 @@ need to be imported. When an import fails and the local file exists, the
 error says so:
 
 ```text
-Error: SemanticError: unknown standard module 'std.tools'; local 'std/tools.sl'
+error[E0387]: unknown standard module 'std.tools'; local 'std/tools.sl'
 is not searched because 'std' is reserved
 ```
 
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-Error: SemanticError: unknown standard module 'std.maths'; available: std.env, std.fs, std.io, std.math, std.net, std.path
+error[E0387]: unknown standard module 'std.maths'; available: std.env, std.fs, std.io, std.math, std.net, std.path
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
