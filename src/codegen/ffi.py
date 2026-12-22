@@ -16,8 +16,8 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.analyzer.symbols import FunctionSymbol, module_initializer_name
-from src.analyzer.types import BOOL, BYTE, INT8, NONE, STRING, FunctionType, SemanticType
-from src.parser.schema import ASTType
+from src.analyzer.types import BOOL, BYTE, INT8, INT64, NONE, STRING, FunctionType, PointerType, SemanticType
+from src.parser.schema import ASTNode, ASTType
 
 _POINTER = ir.IntType(8).as_pointer()
 FFI_INIT = "sigil.ffi.init"
@@ -64,6 +64,52 @@ class ForeignFunctionCodegenMixin:
         if attribute := _extension(signature.returns):
             function.return_value.add_attribute(attribute)
         return function
+
+    def _emit_pointer_member(
+        self: Any, member: ASTNode, receiver: ir.Value, pointer: PointerType, arguments: list[ASTNode]
+    ) -> ir.Value:
+        """Read, write or move a C pointer inside `unsafe:`; the compiler trusts it, as C does."""
+        address = self._builder.bitcast(receiver, self._llvm_type(pointer.target).as_pointer(), name="c_address")
+        if member.value == "read":
+            return self._builder.load(address, name="c_read")
+        if member.value == "write":
+            self._builder.store(self._emit_expression(arguments[0], pointer.target), address)
+            return ir.Constant(ir.IntType(1), 0)
+        count = self._emit_expression(arguments[0], INT64)
+        moved = self._builder.gep(address, [count], name="c_offset")
+        return self._builder.bitcast(moved, _POINTER, name="c_pointer")
+
+    def _emit_c_pointer_constructor(self: Any, node: ASTNode) -> ir.Value:
+        """`ptr[T]()` is null; `ptr[T](pointer)` is the same address, seen as another type."""
+        if not node.children:
+            return ir.Constant(_POINTER, None)
+        return self._emit_expression(node.children[0])
+
+    def _emit_c_callback(self: Any, node: ASTNode) -> ir.Value:
+        """Pass a Sigil function to C: a C entry point that calls it without a closure environment."""
+        callback, symbol = node.metadata["c_callback"]
+        if symbol is None:
+            self._emit_lambda(node)
+            if node.metadata["effect_captures"]:
+                # C passes no environment: a capture would read through a null pointer.
+                raise self._error("A C callback lambda cannot capture values")
+            target = node.metadata["effect_dispatch_function"]
+        else:
+            target = self.module.globals.get(symbol.codegen_name)
+            if not isinstance(target, ir.Function):
+                target = ir.Function(self.module, self._callable_function_type(symbol.type), name=symbol.codegen_name)
+        name = f"{target.name}.c_callback"
+        function = self.module.globals.get(name)
+        if not isinstance(function, ir.Function):
+            function = self._c_function(name, callback.signature)
+            function.linkage = "internal"
+            builder = ir.IRBuilder(function.append_basic_block("entry"))
+            result = builder.call(target, [self._null_environment(), *function.args])
+            if callback.signature.returns == NONE:
+                builder.ret_void()
+            else:
+                builder.ret(result)
+        return self._builder.bitcast(function, _POINTER, name="c_callback")
 
     def _emit_c_call(
         self: Any, symbol: FunctionSymbol, arguments: list[ir.Value], argument_types: tuple[SemanticType, ...]

@@ -209,7 +209,11 @@ class CallableAnalyzerMixin:
             c_function = getattr(symbol, "c_function", None)
             if c_function is not None and c_function.variadic:
                 signature = self._variadic_call_signature(node, signature)  # type: ignore[attr-defined]
-            arguments = self._visit_call_arguments(node, self._explicit_signature(node, signature, symbol))
+            callbacks = c_function is not None and c_function.callback
+            visited = self._c_callback_view(signature) if callbacks else signature  # type: ignore[attr-defined]
+            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, symbol))
+            if callbacks:
+                self._check_c_callbacks(node, signature)  # type: ignore[attr-defined]
             choices = LITERAL_CHOICES.get(getattr(symbol, "codegen_name", None) or "")
             if choices is not None:
                 self._check_literal_choices(node, signature, choices)

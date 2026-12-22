@@ -92,6 +92,8 @@ class CFunction:
     symbol: str
     export: bool = False
     variadic: bool = False
+    # An import with a cfn[...] parameter, which only a direct call can fill.
+    callback: bool = False
 
 
 @dataclass(slots=True)

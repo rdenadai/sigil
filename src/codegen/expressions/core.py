@@ -94,6 +94,8 @@ class CoreCodegenMixin:
             return self._active_effect_value
         if node.type == ASTType.PERFORM_EXPRESSION and getattr(self, "_active_effect_handler", None) is not None:
             return self._emit_deep_perform(node, self._active_effect_handler)
+        if "c_callback" in node.metadata:
+            return self._emit_c_callback(node)  # type: ignore[attr-defined]
         if node.type == ASTType.HANDLE_EXPRESSION:
             return self._emit_task_scope(node, lambda: emit_handle(self, node, expected_type))  # type: ignore[attr-defined]
         if "cps_option_part" in node.metadata:

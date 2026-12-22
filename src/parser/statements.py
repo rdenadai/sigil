@@ -152,7 +152,9 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
                 self._errors.append(error)
                 self._synchronize_to_depth(block_depth)
                 continue
-            if stmt:
+            if stmt and stmt.type == ASTType.UNSAFE_BLOCK:
+                body.extend(stmt.children)
+            elif stmt:
                 body.append(stmt)
 
         # Consume trailing DEDENT/EOF but do not emit it.
@@ -686,6 +688,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             return self._unit_test()
         if self._starts_extern_declaration():
             return self._extern_declaration()
+        if self._starts_unsafe_block():
+            return self._unsafe_block()
         if token.type == TokenKeyword.MODULE:
             return self._module_declaration()
         if token.type == TokenKeyword.EXPORT:

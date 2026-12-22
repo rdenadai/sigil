@@ -14,7 +14,7 @@ import pytest
 
 import src.main as main_module
 from src.cli import command
-from src.cli.toolchain import archive_command
+from src.cli.toolchain import archive_command, export_list, shared_library_command
 
 LIBRARY = """extern 'C' fn add(left: int32, right: int32) -> int32:
     return left + right
@@ -114,6 +114,8 @@ def test_default_build_is_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         (["--check", "--emit=header"], "--emit cannot be combined with --check"),
         (["--run", "--emit=staticlib"], "--run requires --emit=exe"),
         (["--emit=exe", "--emit=staticlib"], "need separate builds"),
+        (["--emit=exe", "--emit=shared"], "need separate builds"),
+        (["--run", "--emit=shared"], "--run requires --emit=exe"),
         (["--test", "--emit=header"], "--test cannot be combined with --check, --run, --emit"),
     ],
 )
@@ -126,14 +128,54 @@ def test_invalid_emit_combinations(
     assert message in capsys.readouterr().err
 
 
-def test_staticlib_rejects_main(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("kind", ["staticlib", "shared"])
+def test_library_rejects_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     toolchain_calls(monkeypatch)
     source = tmp_path / "main.sl"
     source.write_text("fn main() -> None:\n    print(1)\n")
-    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--emit=staticlib") == 1
-    assert "remove main" in capsys.readouterr().err
+    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), f"--emit={kind}") == 1
+    assert f"--emit={kind} builds a library for C; remove main" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the shared library suffix and export file are per platform")
+def test_shared_library_links_a_pic_object_and_exports_only_c_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import src.runtime_build
+
+    calls = toolchain_calls(monkeypatch)
+    compiled: list[list[str]] = []
+    monkeypatch.setattr(
+        src.runtime_build,
+        "cached_runtime_inputs",
+        lambda inputs, *_, cflags: compiled.append(list(cflags)) or ["runtime.o"],
+    )
+    source = tmp_path / "mathlib.sl"
+    source.write_text(LIBRARY)
+    build = tmp_path / "build"
+
+    assert run_main(monkeypatch, str(source), "--build-dir", str(build), "--emit=shared", "--link-lib=m") == 0
+
+    assert "-relocation-model=pic" in calls[0]
+    assert compiled == [["-fPIC"]]
+    link = calls[-1]
+    assert link[:4] == ["cc", "-shared", str(build / "mathlib.o"), "runtime.o"]
+    assert link[-2:] == ["-o", str(build / "libmathlib.so")]
+    assert "-lm" in link and f"-Wl,--version-script={build / 'libmathlib.so.exports'}" in link
+    assert (build / "libmathlib.so.exports").read_text() == (
+        "{\n  global:\n    add;\n    find;\n    reset;\n  local: *;\n};\n"
+    )
+
+
+def test_shared_library_command_on_macos() -> None:
+    command = shared_library_command(
+        "clang", ["a.o"], "liba.dylib", main_module.LinkOptions(), "a.exports", platform="darwin"
+    )
+    assert command == ["clang", "-dynamiclib", "a.o", "-Wl,-exported_symbols_list,a.exports", "-o", "liba.dylib"]
+    assert export_list(["add", "sub"], platform="darwin") == "_add\n_sub\n"
+    assert export_list([], platform="linux") == "{\n  local: *;\n};\n"
 
 
 def test_sigil_build_passes_emit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

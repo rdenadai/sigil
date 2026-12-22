@@ -25,6 +25,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    PointerType,
     PrimitiveType,
     RecordType,
     SemanticType,
@@ -68,6 +69,15 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
     """Return what to call a builtin receiver in errors and the signatures of its methods."""
     if receiver == STRING:
         return "string", _STRING_METHODS
+    if isinstance(receiver, PointerType):
+        target = receiver.target
+        return str(receiver), _methods(
+            "pointer",
+            is_null=({}, BOOL),
+            read=({}, target),
+            write=({"value": target}, NONE),
+            offset=({"count": INT64}, receiver),
+        )
     if is_c_pointer(receiver):
         return str(receiver), _methods("pointer", is_null=({}, BOOL))
     if isinstance(receiver, MapType):
@@ -136,6 +146,8 @@ class BuiltinMemberAnalyzerMixin:
             return self._raise_error(f"Unknown {owner} member '{member.value}'", member)
         if signature.name == "map.contains":
             signature = self._map_contains_signature(member, receiver_type)
+        if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
+            self._check_pointer_access(member, receiver_type)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
             "array.contains",
