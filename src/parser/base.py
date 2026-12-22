@@ -166,6 +166,34 @@ class ParserBase:
         lines[0] = lines[0][first.column - 1 :]
         return " ".join(line.strip() for line in lines)
 
+    def _reserved_keyword_error(self, token: Token | None) -> ParserError | None:
+        reserved = {
+            "var",
+            "struct",
+            "enum",
+            "with",
+            "defer",
+            "region",
+            "alloc",
+            "to_heap",
+            "to_region",
+            "linear",
+            "affine",
+            "until",
+            "errdefer",
+            "migrate",
+            "goto",
+            "impl",
+            "implements",
+            "macro",
+        }
+        if token is None or not isinstance(token.type, TokenKeyword) or token.value not in reserved:
+            return None
+        message = f"Keyword '{token.value}' is reserved"
+        if token.value == "var":
+            message += ". Use 'let' to declare a variable and ':=' to reassign it"
+        return ParserError(message, token.type, token.value, token.line, token.column)
+
     def _match(self, expected_types: set[str]) -> Token:
         """Consume token if it matches expected_type, else raise SyntaxError."""
         if expected_types & {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}:
@@ -181,6 +209,8 @@ class ParserBase:
         if token and token.type in expected_types:
             self._advance()
             return token
+        if error := self._reserved_keyword_error(token):
+            raise error
         raise ParserError(
             f"Expected {_describe_expected(expected_types)} but got {_describe_token(token)}",
             token.type if token else None,

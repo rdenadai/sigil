@@ -204,7 +204,8 @@ fn main() -> None:
 def test_invalid_indexes_trap(tmp_path, line: str) -> None:
     result = run_program(tmp_path, main_program("let values: list[int32] = [1, 2]", line, "print('unreachable')"))
 
-    assert result.returncode != 0
+    assert result.returncode == 1
+    assert "out of range for length 2" in result.stderr
     assert "unreachable" not in result.stdout
 
 
@@ -278,3 +279,9 @@ fn main() -> None:
 """,
         "true\nfalse\ntrue\ntrue\ntrue\n",
     )
+
+
+def test_get_reports_invalid_index(tmp_path) -> None:
+    result = run_program(tmp_path, main_program("let values: list[int32] = [1, 2]", "print(values.get(99))"))
+    assert result.returncode == 1
+    assert "list.get: index 99 out of range for length 2" in result.stderr

@@ -1,6 +1,6 @@
 # Algebraic Effects
 
-**Availability: implemented.** [SEP-022](../../proposals/022-effects.md)
+**Status: implemented.** [SEP-022](../../proposals/022-effects.md)
 defines the design. Synchronous handlers run natively with multi-shot and
 ownership coverage. Operation values may be `complex` or unions of any members,
 including records, tuples, options, and classes. Async Task integration is

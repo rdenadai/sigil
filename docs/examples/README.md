@@ -64,6 +64,7 @@ docs/examples/
 | `02-intermediate/21-packages/main.sl` | A project with a path dependency in `sigil.toml` and its `sigil.lock` | passing |
 | `02-intermediate/22-files.sl` | Whole files, directories, and `main() -> Result[None, IoError]` | passing |
 | `02-intermediate/22b-open-files.sl` | Open files, memory buffers, standard streams, `Reader`, and `Writer` | passing |
+| `02-intermediate/22c-paths-and-names.sl` | `std.path`, `walk`, `glob`, `copy`, atomic writes, links, and temporary files | passing |
 | `03-advanced/15-records.sl` | Records | passing |
 | `03-advanced/15b-generic-records-as-protocol-values.sl` | Generic records used as field-only protocol values | passing |
 | `03-advanced/15c-hashable-record-keys.sl` | Records as hashable map keys and deduplicated set values | passing |
@@ -84,6 +85,7 @@ docs/examples/
 | [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.io` timers | passing |
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |
+| [`04-expert/21c-async-files.sl`](04-expert/21c-async-files.sl) | `io.read_file` and `io.write_file` in async code | passing |
 | `04-expert/22-regions-and-defer.sl` | `region`, `defer`, `errdefer` | xfail reserved |
 | `04-expert/23-linear-types.sl` | `linear`, `affine` | xfail reserved |
 | `04-expert/24-hot-reload.sl` | `live`, `reloadable` | xfail reserved |

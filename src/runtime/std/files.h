@@ -3,6 +3,7 @@
 
 #include "results.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 
 /* The resource behind File and Buffer: an open C stream, or bytes in memory. */
@@ -18,5 +19,19 @@ const char *sigil_file_error_code(int error);
 std_error sigil_file_path_error(const char *code, const char *operation, const sigil_string *path, const char *reason);
 std_error sigil_file_system_error(int error, const char *operation, const sigil_string *path);
 std_error sigil_file_text_error(const char *operation, const sigil_string *path, uint64_t offset);
+/* Let a write to a pipe that nobody reads any more return an error instead of ending the program. */
+void sigil_file_expect_broken_pipe(int descriptor);
+
+/* Work on an open descriptor, also from another thread: they touch no Sigil value. Both return an errno
+ * value or 0, and ECANCELED soon after `stop`, when not NULL, becomes true. */
+typedef struct {
+    uint8_t *bytes; /* the caller frees it */
+    size_t length;
+} sigil_file_contents;
+int sigil_file_read_rest(int descriptor, const atomic_bool *stop, sigil_file_contents *read_bytes);
+/* A list[byte] that takes over the bytes, without a copy that would double the memory and hold the
+ * thread for seconds on a large file. */
+sigil_list *sigil_file_bytes_list(const sigil_type_ops *byte_ops, sigil_file_contents *contents);
+int sigil_file_write_all(int descriptor, const atomic_bool *stop, const uint8_t *bytes, size_t length);
 
 #endif

@@ -3,6 +3,8 @@
 Coverage program: docs/examples/02-intermediate/22-files.sl.
 """
 
+import os
+import pty
 import subprocess
 import time
 from pathlib import Path
@@ -60,3 +62,59 @@ def test_a_large_file_costs_little_per_byte(tmp_path: Path, body: str, line: byt
     # The bound only catches a cost per byte or per line that grows out of hand.
     assert elapsed < 5.0, f"the program took {elapsed:.2f}s"
     print(f"{len(content) >> 20} MiB: {elapsed:.2f}s")
+
+
+def test_a_large_tree_is_walked_and_searched_quickly(tmp_path: Path) -> None:
+    for number in range(200):
+        folder = tmp_path / f"tree/{number % 10}/{number}"
+        folder.mkdir(parents=True)
+        for name in range(100):
+            (folder / f"file{name}.txt").touch()
+    body = "    print((try fs.walk('tree')).len())\n    print((try fs.glob('tree/**/*7.txt')).len())\n"
+    source = tmp_path / "files.sl"
+    source.write_text(HEADER + body + "    return Ok(None)\n")
+    compilation = compile_program(source, tmp_path / "build")
+    assert compilation.returncode == 0, compilation.stderr
+    started = time.perf_counter()
+    result = subprocess.run(
+        [str(tmp_path / "build/files")], cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60
+    )
+    elapsed = time.perf_counter() - started
+    print(f"20000 files: {elapsed:.2f}s")
+    assert (result.returncode, result.stdout) == (0, "20210\n2000\n"), result.stderr
+    assert elapsed < 10
+
+
+def test_a_large_async_read_leaves_the_other_tasks_running(tmp_path: Path) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text(
+        "import std.io as io\nfrom std.io import IoError\n\n"
+        "async fn ticks() -> Result[None, IoError]:\n    loop:\n        print('tick')\n        try await io.sleep(10)\n    return Ok(None)\n\n"
+        "async fn main() -> Result[None, IoError]:\n    let ticker = spawn(ticks())\n    try await io.sleep(30)\n"
+        "    let data = try await io.read_file('file')\n    print(len(data))\n    cancel(ticker)\n    return Ok(None)\n"
+    )
+    assert compile_program(program, tmp_path / "build").returncode == 0
+    (tmp_path / "file").write_bytes(b"x" * 2**28)
+    # A terminal makes the output line-buffered, so each tick arrives when it is printed.
+    leader, follower = pty.openpty()
+    process = subprocess.Popen([str(tmp_path / "build/program")], cwd=tmp_path, stdout=follower)
+    os.close(follower)
+    seen = []
+    with open(leader, "rb", buffering=0) as terminal:
+        pending = b""
+        while True:
+            try:
+                chunk = terminal.read(65536)
+            except OSError:  # the program closed the terminal
+                break
+            if not chunk:
+                break
+            now = time.perf_counter()
+            pending += chunk
+            *lines, pending = pending.split(b"\n")
+            seen += [(now, line.strip()) for line in lines]
+    assert process.wait(timeout=60) == 0
+    assert seen[-1][1] == str(2**28).encode()
+    # The bytes become a list without a copy on the thread that runs the Tasks.
+    gaps = [later - earlier for (earlier, _), (later, _) in zip(seen, seen[1:], strict=False)]
+    assert max(gaps) < 0.3, max(gaps)

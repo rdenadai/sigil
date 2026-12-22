@@ -194,7 +194,7 @@ def test_export_cannot_replace_a_c_function_the_program_uses(name: str) -> None:
 
 
 def test_export_may_use_other_c_library_names() -> None:
-    analyze("extern 'C' fn getenv(x: int32) -> int32:\n    return x\n")
+    analyze("extern 'C' fn rand(x: int32) -> int32:\n    return x\n")
 
 
 def test_runtime_c_functions_with_the_same_signature_are_accepted() -> None:

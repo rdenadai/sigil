@@ -1,6 +1,6 @@
 # Formatting Source Code
 
-> **Availability:** implemented. See [SEP-035](../proposals/035-formatter.md).
+> **Status:** implemented. See [SEP-035](../proposals/035-formatter.md).
 
 `sigil fmt` rewrites Sigil files in one fixed style. It has no options for the
 style itself.

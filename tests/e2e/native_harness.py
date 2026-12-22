@@ -295,11 +295,13 @@ def run_with_asan(
     assert checked.stdout == expected, (checked.stdout, expected)
 
 
-def run_asan_binary(binary: Path, *arguments: str, input_data: str | None = None) -> subprocess.CompletedProcess[str]:
+def run_asan_binary(
+    binary: Path, *arguments: str, input_data: str | None = None, cwd: Path = ROOT
+) -> subprocess.CompletedProcess[str]:
     """Run an instrumented binary; fail on any sanitizer report, whatever the program's own exit status."""
     checked = subprocess.run(
         [str(binary), *arguments],
-        cwd=ROOT,
+        cwd=cwd,
         env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS},
         input=input_data if input_data is not None else "",
         capture_output=True,

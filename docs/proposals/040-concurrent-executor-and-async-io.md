@@ -9,9 +9,9 @@ superseded-by:
 # Concurrent Executor and Async I/O
 
 > **Status:** partial. Sigil programs run on the Task executor through
-> SEP-023 code generation. `std.io` provides `sleep`, `read_line`, and the
-> UTF-8 helpers on Linux, and `std.net` provides the TCP client and
-> `resolve`. The file functions, macOS CI, and Windows are pending.
+> SEP-023 code generation. `std.io` provides `sleep`, `read_line`, the file
+> functions, and the UTF-8 helpers on Linux, and `std.net` provides the TCP
+> client and `resolve`. macOS CI and Windows are pending.
 
 ## Motivation
 
@@ -480,12 +480,25 @@ transfer. There is no program in `docs/examples/`, since one needs a server.
 
 Still missing:
 
-- phase 2: `io.read_file` and `io.write_file`, after the safe-open proof.
-  Importing them is an ordinary unknown-symbol error until then;
 - macOS and Windows CI runners, and Windows fibers.
 
 SEP-022 and SEP-023 own the language syntax and Task type; SEP-013 owns import
 resolution, and SEP-018 owns existing `Result` and `PipelineError` behavior.
+
+Phase 2 is done on Linux. `io.read_file` and `io.write_file` run on a libuv
+worker, which opens the path with `O_NONBLOCK | O_NOCTTY | O_CLOEXEC`, checks
+the open descriptor with `fstat`, and only then clears `O_NONBLOCK`. A pipe
+without a writer, a socket, or a device is `invalid_argument` without waiting,
+also when the path changes while it is opened. `write_file` opens without
+`O_TRUNC` and empties the file only after the check, so it never truncates a
+device. A cancelled transfer stops at its next 64 MiB step; the worker frees
+its copies in its callback on the loop thread. The worker shares the copying
+and the error codes of `std.fs` ([SEP-056](056-files-and-io-buffers.md)), so a
+program that runs the event loop also links the file runtime. Native tests in
+`tests/e2e/tasks/test_std_io_files.py` cover the special paths, a path that
+changes kind during the reads, snapshots, cancellation, and many transfers at
+once, under ASan; [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl)
+runs end to end.
 
 ## See also
 

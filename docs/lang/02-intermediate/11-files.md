@@ -1,7 +1,6 @@
 # Files
 
-**Status: partial.** `std.path`, `glob`, atomic writes, links, and temporary
-files are planned. See
+**Status: partial.** Files in async code are planned. See
 [SEP-056](../../proposals/056-files-and-io-buffers.md).
 
 `std.fs` reads and writes files:
@@ -17,9 +16,10 @@ fn main() -> Result[None, IoError]:
     return Ok(None)
 ```
 
-Run [`22-files.sl`](../../examples/02-intermediate/22-files.sl) and
-[`22b-open-files.sl`](../../examples/02-intermediate/22b-open-files.sl) for
-complete programs.
+Run [`22-files.sl`](../../examples/02-intermediate/22-files.sl),
+[`22b-open-files.sl`](../../examples/02-intermediate/22b-open-files.sl), and
+[`22c-paths-and-names.sl`](../../examples/02-intermediate/22c-paths-and-names.sl)
+for complete programs.
 
 ## Whole files
 
@@ -35,6 +35,10 @@ Writing creates a missing file, but not a missing directory. Text is UTF-8 and
 newlines are kept as they are. Reading text that is not UTF-8 is an error. To
 read it anyway, use `io.decode_utf8(try fs.read_bytes(path))`, which replaces
 the bad bytes.
+
+Pass `atomic=true` to `write_text` or `write_bytes` for a file that other
+programs read, or that must survive a crash. The new content is written beside
+the file and then takes its name in one step, so nobody sees half of it.
 
 ## Open files
 
@@ -132,10 +136,19 @@ fn main() -> Result[None, IoError]:
 | `fs.exists(path)`, `fs.is_file(path)`, `fs.is_dir(path)` | a plain `bool`, not a `Result` |
 | `fs.info(path, follow=true)` | `FileInfo` with `kind`, `size`, `modified_ms`, and `mode` |
 | `fs.list_dir(path)` | the names, sorted |
+| `fs.walk(path)` | the path of everything below, sorted |
+| `fs.glob(pattern)` | the paths that match, sorted |
 | `fs.make_dir(path, parents=false)` | `None` |
+| `fs.copy(source, target)` | `None`; content and permissions of one file; a target of another owner keeps its permissions |
 | `fs.rename(source, target)` | `None`; replaces an existing file |
 | `fs.remove(path)` | `None`; a file or a link |
 | `fs.remove_dir(path, recursive=false)` | `None` |
+| `fs.make_link(target, path)` | `None`; makes a symbolic link at `path` |
+| `fs.read_link(path)` | the target of a symbolic link |
+| `fs.set_mode(path, mode)` | `None`; permission bits such as `0o644` |
+| `fs.current_dir()` | the directory where the program runs |
+| `fs.temp_dir()` | a new private directory, which you remove |
+| `fs.temp_file()` | a `File` to write and read, which disappears when closed |
 
 `kind` is `'file'`, `'directory'`, `'link'`, or `'other'`. `fs.info` describes
 the target of a link, unless you pass `follow=false`.
@@ -144,6 +157,50 @@ the target of a link, unless you pass `follow=false`.
 directory that exists. `fs.remove_dir(path, recursive=true)` deletes everything
 below the path. It removes links without following them, and refuses the root
 directory and paths that end in `.` or `..`.
+
+`fs.glob` matches each part of a pattern with the names in one directory:
+
+| Pattern | Matches |
+|---|---|
+| `*` | any text in a name, also none |
+| `?` | one character |
+| `[abc]`, `[a-z]`, `[!abc]` | one of the characters, or none of them |
+| `**` as a whole part | any number of directories |
+
+`src/**/*.sl` finds the `.sl` files of `src` and below. Names that start with
+`.` match only a part that starts with `.` too. A pattern that ends in `/`
+finds directories. Put a special character in brackets to match it: `[*]`.
+Neither `**` nor `fs.walk` enters directories through links.
+
+## Paths
+
+`std.path` works on the text of a path and never looks at the disk:
+
+```sigil
+import std.path as path
+
+fn main() -> None:
+    let report = path.join('data', 'report.tar.gz')
+    print(path.name(report))
+    print(path.with_extension(report, '.zip'))
+    print(path.relative('/data/in/a.csv', '/data/out') ?? 'unknown')
+```
+
+This prints `report.tar.gz`, `data/report.tar.zip`, and `../in/a.csv`.
+
+| Call | Value |
+|---|---|
+| `path.join(first, second)`, `path.join_all(parts)` | one path; an absolute part drops what comes before it |
+| `path.parts(path)` | the names, with `/` first in an absolute path |
+| `path.parent('a/b.txt')` | `'a'`; `'.'` when there is none |
+| `path.name('a/b.txt')` | `'b.txt'` |
+| `path.stem('a/b.txt')`, `path.extension('a/b.txt')` | `'b'` and `'.txt'` |
+| `path.with_extension('a/b.txt', '.md')` | `'a/b.md'`; `'md'` gets its dot too |
+| `path.normalize('a/./b/../c')` | `'a/c'` |
+| `path.relative(path, base)` | an `Option`, the way from `base` to `path` |
+| `path.matches(name, pattern)` | whether one name fits one part of a `glob` pattern |
+| `path.is_absolute(path)` | `bool` |
+| `path.absolute(path)` | a `Result`, because it reads the current directory |
 
 ## Errors
 
@@ -181,5 +238,8 @@ change the file in between. Make the call and check the code.
 ## Async code
 
 Files stop the whole thread, so `async fn` cannot use them. The compiler
-reports the call. Async functions for files are planned. A `Buffer` works
-everywhere, but not through a `Reader` or `Writer` in async code.
+reports the call. Async code awaits `io.read_file(path)` and
+`io.write_file(path, data)` instead, which read and write whole files as bytes
+while other Tasks run; see [Async](../04-expert/02-async.md). A `Buffer` works
+everywhere, but not through a `Reader` or `Writer` in async code. `std.path` and
+`fs.current_dir` work everywhere too.

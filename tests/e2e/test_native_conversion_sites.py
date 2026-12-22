@@ -348,3 +348,21 @@ fn main() -> Result[None, PipelineError]:
 """,
         "true\ntrue\ntrue\n[-8]\n[-5]\ntrue\n[-6]\ntrue\n",
     )
+
+
+def test_exhaustive_result_match_without_wildcard(tmp_path):
+    run_with_asan(
+        tmp_path,
+        """fn classify(value: Result[int32, string]) -> int32:
+    return match value:
+        Ok(number) => number
+        Err(error) => 0
+
+fn main() -> None:
+    let ok: Result[int32, string] = Ok(42)
+    let err: Result[int32, string] = Err('error')
+    print(classify(ok))
+    print(classify(err))
+""",
+        "42\n0\n",
+    )

@@ -1,6 +1,6 @@
 # Async and Await
 
-**Availability: partial.** [SEP-023](../../proposals/023-async-await.md)
+**Status: partial.** [SEP-023](../../proposals/023-async-await.md)
 defines the accepted language design. Async programs compile and run on a
 single-threaded Task executor; Linux is the tested platform. `std.io` offers
 timers and line input, and `std.net` offers DNS lookups and TCP clients. Files,
@@ -70,6 +70,8 @@ Both countdowns wait at once, so the program takes 300 ms, not 500.
 |---|---|
 | `io.sleep(milliseconds)` | `Result[None, IoError]` |
 | `io.read_line()` | `Result[Option[string], IoError]`, with `None` at the end of the input |
+| `io.read_file(path)` | `Result[list[byte], IoError]`, the whole file |
+| `io.write_file(path, data)` | `Result[None, IoError]`; creates the file or replaces its content |
 
 `io.sleep` gives `Err` with code `invalid_argument` for a negative duration,
 and `io.sleep(0)` lets the other ready Tasks run first. Tasks that call
@@ -78,6 +80,12 @@ wait, and an input line that a cancelled Task was waiting for goes to the next
 reader. A line that `io.read_line` had already delivered when the Task was
 cancelled is lost with it. Use either `input()` or `io.read_line()` in a
 program, not both.
+
+`io.read_file` and `io.write_file` accept regular files only: a directory is
+`is_directory`, and a pipe or a device is `invalid_argument`. `write_file` takes
+a copy of `data` when it starts, so later changes to the list do not reach the
+file. A cancelled write can leave part of the file written. See
+[`21c-async-files.sl`](../../examples/04-expert/21c-async-files.sl).
 
 `io.encode_utf8(text)` returns the bytes of a string as `list[byte]`, and
 `io.decode_utf8(data)` turns bytes into a string, with `U+FFFD` in place of
@@ -163,7 +171,8 @@ thread is done.
 `Task` and `spawn`/`cancel` are not keywords; `async`/`await` are. `input()`
 carries the compiler-owned `Blocking` effect, propagated through helpers and
 callables, and is rejected in async functions even when called indirectly;
-await `io.read_line()` there.
+await `io.read_line()` there. The calls of `std.fs` are rejected the same way;
+await `io.read_file()` and `io.write_file()` instead.
 `print()` stays synchronous and may block. See
 [`21a-async-tasks.sl`](../../examples/04-expert/21a-async-tasks.sl) and, for
 I/O with `std.io`,

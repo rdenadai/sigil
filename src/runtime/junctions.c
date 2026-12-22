@@ -31,10 +31,10 @@ sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *ite
 
     for (uint64_t index = 0; index < length; ++index) {
         const sigil_junction_input *input = &items[index];
-        if (input->ops == NULL || input->type_name == NULL || input->value == NULL || input->ops->copy == NULL) abort();
+        if (input->ops == NULL || input->type_name == NULL || input->value == NULL) abort();
         void *value = sigil_alloc_payload(1, (size_t)input->ops->size, input->ops->alignment);
         if (value == NULL) abort();
-        input->ops->copy(value, input->value);
+        sigil_value_copy(input->ops, value, input->value);
         junction->members[index] = (sigil_junction_member){input->ops, input->type_name, value, input->print};
     }
     return junction;

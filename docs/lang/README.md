@@ -7,9 +7,9 @@ LLVM native code generation.
 This guide is organized as a progressive course. Read chapters in order if you
 are learning Sigil; use each feature page as a compact reference when you
 already know what you need. The guide covers the language design, including
-features still being implemented. Every page states its availability.
+features still being implemented. Feature pages state their status.
 
-## Availability
+## Status
 
 - **Implemented**: supported by the complete compiler pipeline. Start with the
   linked runnable example.
@@ -18,7 +18,9 @@ features still being implemented. Every page states its availability.
 - **Proposed**: design is under discussion and may change.
 
 Incomplete pages are intentionally useful: they explain the direction without
-claiming that a program can use it today. The matching SEP in
+claiming that a program can use it today. These four guide statuses describe availability to users. SEP statuses additionally
+cover accepted, rejected, and superseded proposals and track the design lifecycle.
+The matching SEP in
 [`docs/proposals/`](../proposals/README.md) is the authoritative design.
 
 ## Run Your First Program
