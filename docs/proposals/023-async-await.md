@@ -1,16 +1,16 @@
 ---
 sep: 023
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-10-08
-implemented:
+implemented: 2026-12-22
 superseded-by:
 ---
 # Async and Await
 
-> **Status:** partial. Async programs compile and run on the Task executor
-> on Linux, with `std.io` and `std.net` (SEP-040, SEP-056). macOS CI and
-> Windows are pending.
+> **Status:** implemented on Linux. Async programs compile and run on the
+> Task executor with `std.io`, `std.net` and `std.process` (SEP-040, SEP-044,
+> SEP-056). There is no macOS CI runner, and Windows is future work.
 
 ## Overview
 
@@ -246,9 +246,10 @@ event loop, such as `std.io` or `std.net` (SEP-040).
 `std.io`, [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) run
 end to end.
 
-Not implemented yet:
+Future work, outside the Linux implementation:
 
 - Windows: the context switch exists for x86-64 SysV and aarch64 only.
+- macOS: no CI runner checks it.
 
 `yield` is specified separately by SEP-041.
 

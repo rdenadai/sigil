@@ -1,17 +1,17 @@
 ---
 sep: 040
-status: partial
+status: implemented
 proposed: 2026-10-08
 approved: 2026-12-18
-implemented:
+implemented: 2026-12-22
 superseded-by:
 ---
 # Concurrent Executor and Async I/O
 
-> **Status:** partial. Sigil programs run on the Task executor through
-> SEP-023 code generation. `std.io` provides `sleep`, `read_line`, the file
-> functions, and the UTF-8 helpers on Linux, and `std.net` provides the TCP
-> client and `resolve`. macOS CI and Windows are pending.
+> **Status:** implemented on Linux. Sigil programs run on the Task executor
+> through SEP-023 code generation. `std.io` provides `sleep`, `read_line`, the
+> file functions, and the UTF-8 helpers, and `std.net` provides the TCP client
+> and `resolve`. There is no macOS CI runner, and Windows is future work.
 
 ## Motivation
 
@@ -460,7 +460,7 @@ the runtime call it; it is never exposed through FFI. It has three layers:
 
 ## Status
 
-This design is accepted and partly implemented. The C runtime core exists:
+This design is implemented on Linux. The C runtime core exists:
 fibers, the Task executor with join scopes, cancellation and deadlock
 detection, and libuv timers. C harnesses in `tests/e2e/tasks/` cover it,
 including ASan runs. Steps 1 and 2 of the implementation sequence are done:
@@ -485,7 +485,7 @@ loopback servers under ASan, including the example of the
 `tests/performance/test_native_net_throughput.py` bounds the cost of a
 transfer. There is no program in `docs/examples/`, since one needs a server.
 
-Still missing:
+Future work, outside the Linux implementation:
 
 - macOS and Windows CI runners, and Windows fibers.
 
