@@ -2,7 +2,7 @@
 
 **Status: partial.** Path, git, and registry dependencies, `sigil.lock`, the
 package cache, script blocks, and the `sigil fetch`, `add`, `remove`,
-`update`, and `tree` commands work. Publishing is not available yet.
+`update`, `tree`, and `publish` commands work.
 See [SEP-039](../../proposals/039-package-manager.md).
 
 A package is a folder with a `sigil.toml`. A project lists the packages it uses
@@ -90,6 +90,28 @@ Each dependency comes from exactly one index. If `report` is not in `work`,
 resolution fails; it never looks in another index, so a public package with
 the same name cannot replace a private one. Authentication is git's own
 (credential helpers, ssh keys): never put a token in `sigil.toml`.
+
+## Publishing
+
+`sigil publish` adds a version of your package to an index. Commit your work,
+tag it with the version from `sigil.toml`, and publish:
+
+```sh
+git tag v0.3.0
+git push origin v0.3.0
+sigil publish --index ../sigil-index   # a clone of the index
+git -C ../sigil-index push
+```
+
+The project must be the top of its git repository, with no uncommitted
+changes, and `HEAD` must carry the tag `v<version>`. Publish checks every
+source file (`--test` also runs the tests), refuses path dependencies,
+computes the checksum of the tagged commit, and commits the entry into the
+index clone. It does not push: you push, with your own git credentials.
+`--index work` or `--index default` names a registry instead of a folder;
+sigil then keeps its own clone and prints where it is. The package URL written
+to the index is your `origin` remote, or `--git URL`. A version cannot be
+published twice.
 
 A program has one version of each package. Two requirements that no single
 version satisfies are an error.

@@ -1,4 +1,4 @@
-"""The package subcommands of `sigil`: `fetch`, `add`, `remove`, `update`, and `tree`."""
+"""The package subcommands of `sigil`: `fetch`, `add`, `remove`, `update`, `tree`, and `publish`."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ from src import diagnostics
 from src.cli.project import find_project
 from src.module_graph import ModuleGraphError
 from src.packages.context import DependencyContext, context_for, sync
+from src.packages.git import GitError
 from src.packages.lock import replace_text
 from src.packages.manifest import PROJECT_FILE, edit_dependency, parse_manifest, toml_string
 from src.packages.model import Resolution
 
-PACKAGE_COMMANDS = ("fetch", "add", "remove", "update", "tree")
+PACKAGE_COMMANDS = ("fetch", "add", "remove", "update", "tree", "publish")
 
 
 def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
@@ -47,9 +48,21 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     tree = commands.add_parser("tree", help="Print the dependency tree")
     tree.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
 
+    publish = commands.add_parser("publish", help="Add the tagged version of a project to a registry index clone")
+    publish.add_argument("target", nargs="?", type=Path, default=Path("."), help="Project folder (default: .)")
+    publish.add_argument(
+        "--index", default="default", help="Path of an index clone, or a registry name (default: the default index)"
+    )
+    publish.add_argument("--git", help="Package URL written in the index (default: the origin remote)")
+    publish.add_argument("--test", action="store_true", help="Run the package's tests first")
+
 
 def run_package_command(args: Namespace) -> int:
     try:
+        if args.command == "publish":
+            from src.packages.publish import publish
+
+            return publish(args)
         if args.command in {"add", "remove"}:
             return _edit(args)
         context = _context(args.target)
@@ -66,7 +79,7 @@ def run_package_command(args: Namespace) -> int:
             return 1
         if args.command == "tree":
             print(_tree(context, resolution), end="")
-    except (ModuleGraphError, OSError, KeyboardInterrupt) as error:
+    except (ModuleGraphError, GitError, OSError, KeyboardInterrupt) as error:
         return _report(error)
     return 0
 

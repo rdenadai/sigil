@@ -90,7 +90,7 @@ class _Resolver:
         while queue:
             dependency, origin = queue.popleft()
             url = dependency.git or dependency.index
-            if origin.folder is None and url is not None and _is_local(url):
+            if origin.folder is None and url is not None and is_local_url(url):
                 # A fetched package names nothing on the machine that fetched it, as with path dependencies.
                 raise self._fail(
                     f"a fetched package cannot have the local {'git' if dependency.git else 'registry'} "
@@ -279,7 +279,7 @@ class _Resolver:
             entries = parse_index(data.decode("utf-8"), dependency.name, display)
         except UnicodeError as error:
             raise self._fail(f"cannot read {display}: {error}", dependency, origin, INVALID) from None
-        if not _is_local(index) and any(_is_local(entry.git) for entry in entries):
+        if not is_local_url(index) and any(is_local_url(entry.git) for entry in entries):
             raise self._fail(f"{display} names a local repository", dependency, origin, INVALID)
         self.indexes[dependency.name] = entries
         return commit, entries
@@ -418,7 +418,8 @@ class _Resolver:
             raise _Restart(dependency.name, max(common))
 
 
-def _is_local(url: str) -> bool:
+def is_local_url(url: str) -> bool:
+    """A git URL that names this machine: a `file:` URL or an absolute path."""
     return url.lower().startswith("file:") or Path(url).is_absolute()
 
 

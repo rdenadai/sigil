@@ -70,6 +70,7 @@ sigil fmt [path]                  SEP-035 (implemented)
 sigil lint [path]                 SEP-036
 sigil new <name>
 sigil add <name> [--path DIR | --git URL [--tag T | --rev R] | --registry NAME] [--version RANGE]
+sigil publish [project] [--index PATH-OR-NAME] [--git URL] [--test]
 sigil remove <name>
 sigil fetch [project-or-script]
 sigil update [package...] [--target project-or-script]
@@ -237,6 +238,18 @@ a git package; the index only says which commit, and with which files.
   pass the same rules as git dependencies, and an index that is not local may
   not name a local repository; a bad entry fails the whole file.
 - A fetched tree whose checksum differs from the index entry fails the command.
+- A version is immutable: `sigil publish` refuses a version already listed.
+
+`sigil publish` adds the current version of a project to an index without any
+web API. The project folder must be the top of a git repository with a clean
+working tree whose `HEAD` carries the tag `v<version>`; `[package] version` is
+required, and path dependencies and local git dependencies are refused. It
+checks every source file (`--test` also runs `sigil test`), computes the
+checksum of the tagged commit, writes the entry into a local clone of the
+index, commits it there, and prints the `git push` to run. `--index` takes the
+path of a clone, or a registry name (`default` for the default index), which
+publish clones into the cache folder `index/` (or fast-forwards) first. The
+package's git URL is its `origin` remote unless `--git URL` names another.
 
 ### Lock file
 
@@ -360,6 +373,7 @@ Partial. Implemented:
 - Registry dependencies through git indexes: the default index from the user
   configuration, `[registries]`, and `registry = "name"`, locked with the index
   commit, package commit, and checksum.
+- `sigil publish` into a local clone of an index.
 - `sigil.lock`, the content-addressed cache, and offline `--check`.
 - `sigil fetch`, `add`, `remove`, `update`, and `tree`; `build`, `run`, and
   `test` fetch before they compile.
@@ -368,7 +382,7 @@ Partial. Implemented:
 Not implemented yet:
 
 - `sigil new` and `lint` (SEP-036).
-- Publishing and workspaces.
+- Workspaces.
 - An entry file without `main` that runs its top-level statements; today it
   passes `--check` and fails at link time.
 - Program arguments through `std.env.args()`.
