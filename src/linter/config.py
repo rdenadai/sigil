@@ -22,7 +22,7 @@ class LintConfig:
     levels: dict[str, str] = field(default_factory=dict)
 
     def level(self, rule: str | None) -> str:
-        return self.levels.get(rule or "", "warn")
+        return self.levels.get(rule or "") or (RULES[rule].default if rule in RULES else "warn")
 
 
 def parse_config(text: str, manifest: str) -> tuple[LintConfig, list[LintDiagnostic]]:

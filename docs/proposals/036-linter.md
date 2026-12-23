@@ -78,6 +78,7 @@ suppression comments; the `L` code is the diagnostic code.
 | `L0003` | `unreachable-code` | warning | no |
 | `L0004` | `shadowed-variable` | warning | no |
 | `L0005` | `duplicate-match-arm` | warning | no |
+| `L0201` | `pure-candidate` | allowed | no |
 
 Common to the name rules: a name that starts with `_`, including `_` itself,
 is never reported. Function, method, lambda, and effect handler parameters are
@@ -119,6 +120,12 @@ not checked, and neither are names declared with `export` or re-exported with
   guarded arm never makes a later arm a duplicate, but a guarded arm can be a
   duplicate. The compiler already rejects arms after an irrefutable pattern
   and arms a union match has already covered.
+- **`pure-candidate` (L0201).** A function or method with no effect of any kind
+  that is not declared `pure` ([SEP-046](046-pure-functions.md)). `main`,
+  constructors, decorated and abstract functions, and local functions are not
+  reported, nor is a generic function whose bound does not promise a pure method.
+  The answer comes from the analyzer and not from the parsed tree. The rule is
+  off unless `[lint]` lists it, because most programs have many such functions.
 
 ### Levels and exit status
 
