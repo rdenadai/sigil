@@ -468,10 +468,8 @@ class ExpressionAnalyzerMixin(
         owner = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
         if not isinstance(owner, ClassSymbol):
             return None
-        attribute = self._find_attribute(owner, str(target.children[0].value))
-        if attribute is None:
-            return None
-        return self._substitute_type(attribute.type, self._class_type_bindings(kind, owner))
+        name = str(target.children[0].value)
+        return self._member_type(owner, kind, name) if self._find_attribute(owner, name) is not None else None
 
     def _visit_AssignmentExpression(self, node: ASTNode) -> ASTNode:
         """Analyze an assignment and validate its target and value types."""
@@ -601,11 +599,12 @@ class ExpressionAnalyzerMixin(
             if isinstance(class_symbol, ClassSymbol) and left.children:
                 attribute = self._find_attribute(class_symbol, str(left.children[0].value))
                 if attribute is not None:
-                    attribute_type = self._substitute_type(
-                        attribute.type,
-                        self._class_type_bindings(receiver.type, class_symbol) if receiver is not None else {},
-                    )
                     field_name = str(left.children[0].value)
+                    attribute_type = (
+                        self._member_type(class_symbol, receiver.type, field_name)
+                        if receiver is not None
+                        else attribute.type
+                    )
                     assigned_fields = self._constructor_assigned_fields if left.value == "self" else None
                     if not attribute.is_mutable:
                         self._raise_error(

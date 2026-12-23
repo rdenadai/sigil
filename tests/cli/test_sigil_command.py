@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,7 +22,8 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], di
     calls: list[tuple[list[str], dict[str, object]]] = []
 
     def fake_run_command(command: list[str], **options: object) -> SimpleNamespace:
-        calls.append((command, options))
+        # Each build works in a private folder, whose name is random.
+        calls.append(([re.sub(r"/\.build-[^/]+", "", part) for part in command], options))
         if "-o" in command:
             Path(command[command.index("-o") + 1]).write_text("")
         return SimpleNamespace(returncode=0, stdout="", stderr="")

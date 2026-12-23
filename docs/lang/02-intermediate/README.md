@@ -14,7 +14,7 @@ pattern matching, files, tests, and packages.
 7. [Pattern matching](07-match.md) - implemented
 8. [Files](08-files.md) - implemented
 9. [Testing](09-testing.md) - implemented
-10. [Packages](10-packages.md) - partial
+10. [Packages](10-packages.md) - implemented
 
 Some pages use `try` and `Result`, which [Result and `try`](../03-advanced/03-result.md)
 explains. The modules that come with the compiler are in

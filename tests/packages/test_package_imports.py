@@ -220,3 +220,90 @@ def test_project_manifest_is_read_once(
     monkeypatch.setattr(Path, "read_bytes", counting)
     assert check(entry, capsys) == []
     assert len(reads) == 1
+
+
+SELF = {
+    "sigil.toml": '[package]\nname = "text"\nversion = "1.0.0"\n',
+    "frame.sl": "module text.frame\n\nexport fn wrap(line: string) -> string:\n    return `[{line}]`\n",
+    "banner.sl": "module text.banner\n\nimport text.frame\n\nexport let title = text.frame.wrap('a')\n",
+}
+
+
+def self_errors(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[tuple[str, str]]:
+    capsys.readouterr()
+    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    return [(item["file"], item["message"]) for item in json.loads(capsys.readouterr().out)["diagnostics"]]
+
+
+def test_a_module_of_a_package_compiles_on_its_own(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_files(tmp_path, SELF)
+    assert self_errors(tmp_path / "banner.sl", capsys) == []
+    write_files(tmp_path, {"tests/banner_test.sl": "import text.banner\n\ntest 'title':\n    assert_eq(1, 1)\n"})
+    assert self_errors(tmp_path / "tests/banner_test.sl", capsys) == []
+    write_files(tmp_path, {"frame.sl": "module text.frame\n\nexport let wrap: int32 = 'a'\n"})
+    assert self_errors(tmp_path / "banner.sl", capsys)[0][0] == "frame.sl"
+    write_files(tmp_path, {"banner.sl": "module text.other\n"})
+    [(_, message)] = self_errors(tmp_path / "banner.sl", capsys)
+    assert message == "module declaration 'text.other' does not match path 'banner'"
+
+
+def test_a_local_folder_with_the_name_of_the_package_comes_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_files(tmp_path, {**SELF, "text/frame.sl": "module text.frame\n\nexport let nearby = 1\n"})
+    write_files(tmp_path, {"main.sl": "from text.frame import nearby\n\nprint(nearby)\n"})
+    assert self_errors(tmp_path / "main.sl", capsys) == []
+
+
+def test_lint_finds_the_packages_of_a_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from src.cli.command import main as sigil
+
+    write_files(tmp_path / "text", SELF)
+    write_files(
+        tmp_path / "app",
+        {
+            "sigil.toml": '[package]\nname = "app"\n[dependencies]\ntext = { path = "../text" }\n',
+            "main.sl": "import text.banner\n\nprint(text.banner.title)\n",
+        },
+    )
+    assert sigil(["lint", str(tmp_path)]) == 0
+    assert "not linted" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_a_dependency_cannot_have_the_name_of_the_program(
+    tmp_path: Path, direct: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from src.cli.command import main as sigil
+
+    # The program's own folder must not take the place of the package that the lock file pins.
+    write_files(
+        tmp_path / "other", {"sigil.toml": '[package]\nname = "app"\n', "tool.sl": "export let from_other = 1\n"}
+    )
+    write_files(
+        tmp_path / "lib", {"sigil.toml": '[package]\nname = "lib"\n[dependencies]\napp = { path = "../other" }\n'}
+    )
+    write_files(tmp_path / "lib", {"use.sl": "import app.tool\n\nexport let value = 1\n"})
+    dependency = 'app = { path = "../other" }' if direct else 'lib = { path = "../lib" }'
+    manifest = f'[package]\nname = "app"\n[dependencies]\n{dependency}\n'
+    main = "import app.tool\n" if direct else "import lib.use\n"
+    write_files(tmp_path / "app", {"sigil.toml": manifest, "main.sl": main, "tool.sl": "export let own = 1\n"})
+    [(file, message)] = self_errors(tmp_path / "app/main.sl", capsys)
+    assert message.startswith("version conflict for package 'app': this requires path+../other, but the package at")
+    assert sigil(["fetch", str(tmp_path / "app")]) == 1
+    assert "E0340" in capsys.readouterr().err
+    assert not (tmp_path / "app/sigil.lock").exists()
+
+
+def test_a_package_can_come_back_through_its_dependency(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_files(
+        tmp_path,
+        {
+            "app/sigil.toml": '[package]\nname = "app"\n[dependencies]\nlib = { path = "../lib" }\n',
+            "app/main.sl": "import lib.use\n\nprint(lib.use.value)\n",
+            "app/base.sl": "export let one = 1\n",
+            "lib/sigil.toml": '[package]\nname = "lib"\n[dependencies]\napp = { path = "../app" }\n',
+            "lib/use.sl": "import app.base\n\nexport let value = app.base.one\n",
+        },
+    )
+    assert self_errors(tmp_path / "app/main.sl", capsys) == []

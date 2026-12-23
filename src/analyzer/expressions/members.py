@@ -46,15 +46,32 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if not inherited or member.type != ASTType.CALL_EXPRESSION:
                 self._raise_error(f"Unknown super member '{member.value}'", member, code="E0362")
             owner, method = inherited[0]
+            if method.name == "new":
+                self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")  # type: ignore[attr-defined]
+            if method.is_static:
+                self._raise_error(f"Static method '{member.value}' must be called on its class", member, code="E0368")
+            if method.is_abstract:
+                self._raise_error(
+                    f"super method '{member.value}' is abstract in '{owner}'",
+                    member,
+                    code="E0377",
+                    help="Call a method that has a body",
+                )
             bindings = self._base_type_bindings(current, owner)  # type: ignore[attr-defined]
-            signature = self._substitute_type(method.type, bindings)
+            signature, own = self._call_instance(method.type, method)  # type: ignore[attr-defined]
+            signature = self._substitute_type(signature, bindings)
             if bindings and any(signature.defaults):
                 member.metadata["default_type_substitutions"] = bindings
             self._validate_class_member_visibility(current, str(member.value), method, member, "method")  # type: ignore[arg-type]
             member.metadata["resolved_method_owner"] = owner
             member.metadata["super_class"] = current.unique_name  # the class whose order has this owner
             self._called_methods[id(member)] = method
-            self._check_call(member, signature, bound=not method.is_static)  # type: ignore[attr-defined]
+            if method.type_parameters:
+                self._visit_call_arguments(member, self._explicit_signature(member, signature, own))  # type: ignore[attr-defined]
+                signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)  # type: ignore[attr-defined]
+            elif bindings:
+                member.metadata["specialized_signature"] = signature
+            self._check_call(member, signature, bound=True)  # type: ignore[attr-defined]
             self._check_effects(signature.effects, member)  # type: ignore[attr-defined]
             self._record_type(member, signature.returns)  # type: ignore[attr-defined]
             self._record_type(node, signature.returns)  # type: ignore[attr-defined]
@@ -456,8 +473,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if bindings and any(signature.defaults):
                 member.metadata["default_type_substitutions"] = bindings
             if method.type_parameters:
-                for argument in member.children:
-                    self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+                self._visit_call_arguments(member, self._explicit_signature(member, signature, own))  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)

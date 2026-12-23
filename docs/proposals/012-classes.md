@@ -247,6 +247,10 @@ wherever it appears in the hierarchy; anything else is an error (`E0377`).
 An inherited method that calls `super` is compiled again for each class with
 several bases, because its next method depends on the class of the object.
 
+`super` may call a generic method, with any type arguments. It names one
+implementation and not a slot, so only the methods that such a call can reach are
+compiled for them, and not the overrides of every subclass.
+
 ### Cooperative `super`
 
 `super.method(...)` continues lookup at the next class in the active MRO. It is
@@ -281,6 +285,11 @@ The same named-argument rules apply to `super(...)`: positional values may be
 used for single inheritance, while a multiple-inheritance pool must use names.
 The call must be the first effective statement in `new` and may appear only
 once.
+
+`super` needs an instance method with a body. A call that finds an abstract
+method is an error (`E0377`), also when only the order of a later class with
+several bases leads there; that class is then rejected. A static method and the
+constructor are called on their class, and not through `super` (`E0368`).
 
 ### Constructors And `super`
 
