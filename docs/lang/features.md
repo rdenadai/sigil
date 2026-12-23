@@ -71,7 +71,7 @@ Designs without a guide page are in the
 | [`Result`, `try`, `catch`, `finally`](03-advanced/03-result.md) | [018](../proposals/018-result-and-try.md) | [`17-result-and-try.sl`](../examples/03-advanced/17-result-and-try.sl) | implemented |
 | [Effects and handlers](04-expert/01-effects.md) | [022](../proposals/022-effects.md) | [`20-effects.sl`](../examples/04-expert/20-effects.sl) | implemented |
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
-| [Linear and affine values](04-expert/planned.md#linear-and-affine-values) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | accepted |
+| [Linear and affine variables, `@finishes`](04-expert/13-linear-and-affine.md) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | implemented |
 
 ## Sequences and concurrency
 

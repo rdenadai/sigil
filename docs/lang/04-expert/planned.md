@@ -23,22 +23,6 @@ The design is in [SEP-024](../../proposals/024-regions.md), and
 [`22-regions-and-defer.sl`](../../examples/04-expert/22-regions-and-defer.sl) shows
 it in a program.
 
-## Linear and Affine Values
-
-`affine` and `linear` before `let` or `const` make the compiler follow a variable:
-an `affine` one is finished at most once and never used after that, and a `linear`
-one must be finished on every path:
-
-```sigil
-affine let file = try fs.create('out.txt')
-try file.close()
-file.write('more')     # error: `file` was finished by `close`
-```
-
-The design is in [SEP-025](../../proposals/025-linear-types.md), and
-[`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl) shows it in a
-program.
-
 ## Hot Reload
 
 A `reloadable` function can be replaced while the program runs, and a `live`
@@ -79,6 +63,6 @@ Names in the template and names in the caller's code never mix. That is what
 The design is in [SEP-027](../../proposals/027-macros.md), and
 [`25-macros.sl`](../../examples/04-expert/25-macros.sl) shows the reserved syntax.
 
-[Previous: Shared memory](11-shared-memory.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | [Language guide](../README.md)
 
-Designed in: [SEP-024: Regions and Cleanup](../../proposals/024-regions.md), [SEP-025: Linear and Affine Values](../../proposals/025-linear-types.md), [SEP-026: Hot Reload](../../proposals/026-hot-reload.md), [SEP-027: Hygienic Macros](../../proposals/027-macros.md).
+Designed in: [SEP-024: Regions and Cleanup](../../proposals/024-regions.md), [SEP-026: Hot Reload](../../proposals/026-hot-reload.md), [SEP-027: Hygienic Macros](../../proposals/027-macros.md).

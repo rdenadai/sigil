@@ -122,5 +122,11 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0387", "Module cannot be loaded or imported", "013-modules.md"),
     ("E0388", "Text after the end of a statement on the same line", "001-comments-and-layout.md"),
     ("E0389", "Indented lines where no block can start", "001-comments-and-layout.md"),
+    ("E0394", "A `linear` variable is not finished on a path", "025-linear-types.md"),
+    (
+        "E0395",
+        "Wrong use of a `linear` or `affine` variable: after its end, by a second name, or where no path can be followed",
+        "025-linear-types.md",
+    ),
     ("E0396", "Test parameter without a builtin generator", "054-property-based-testing.md#generators"),
 )

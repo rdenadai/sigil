@@ -153,6 +153,9 @@ EXPECTED_OUTPUTS = {
         "guarded cleanup\nguarded cleanup\nguarded cleanup\n-2\n"
     ),
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
+    "04-expert/23-linear-types.sl": (
+        "[done, cancelled: ana has only 30]\n{ana: 30, bia: 90}\ndone\ncancelled: ana has only 30\n\n3 names\n"
+    ),
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
     "04-expert/20d-effect-clauses.sl": (
         "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"

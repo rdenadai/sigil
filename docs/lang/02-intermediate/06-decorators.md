@@ -2,7 +2,8 @@
 
 **Status: implemented.** Imported-module declarations are initialized with
 their dependencies before `main`. Class-member methods and local classes are
-not decorated. See
+not decorated; the only `@` of a method is
+[`@finishes`](../04-expert/13-linear-and-affine.md). See
 [SEP-014](../../proposals/014-decorators.md).
 
 Decorators are Python-style syntax sugar for applying callables to supported

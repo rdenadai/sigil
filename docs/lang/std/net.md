@@ -57,7 +57,8 @@ nothing: await the earlier ones, then try again.
 Waits for the writes before it. If it matters that the peer gets them, read until
 `None` first: closing with unread input makes the system drop the connection, and
 with it what it had not sent yet. Cancelling a pending `close` closes the
-connection at once. Another `close` returns the result of the first.
+connection at once. Another `close` returns the result of the first. It ends a
+[`linear` or `affine`](../04-expert/13-linear-and-affine.md) variable.
 
 Reads of a stream are served in order, and so are its writes. A read and a write
 can wait at the same time.

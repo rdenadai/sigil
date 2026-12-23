@@ -108,6 +108,6 @@ what you read before you use it as a count or an offset. If another process make
 the memory itself smaller, an access to the lost part ends your program with
 `Runtime error: shared buffer: its memory is gone`.
 
-[Previous: Child processes](10-processes.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Child processes](10-processes.md) | [Expert](README.md) | Next: [Linear and affine variables](13-linear-and-affine.md)
 
 Designed in: [SEP-044: Child Processes and Shared Buffers](../../proposals/044-process.md).
