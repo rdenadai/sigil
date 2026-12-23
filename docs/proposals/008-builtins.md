@@ -6,7 +6,7 @@ approved: 2026-09-14
 implemented: 2026-09-23
 superseded-by:
 ---
-# Built-in functions
+# Built-in Functions
 
 > **Status:** implemented.
 > `input`, `len`, `abs`, `min`, `max`, the full cast surface (`int8/32/64`,
@@ -14,8 +14,7 @@ superseded-by:
 > The `for` loop is fully lowered for ranges, lists, sets, and strings.
 > Complex arithmetic (`+`, `-`, `*`, `/`, `==`, `!=`) is implemented. `print(complex)`
 > formats as `real+imagi`. `print` and `len` work inside generic functions
-> after specialization; `abs`, `min`, and `max` still require concrete
-> argument types during code generation.
+> after specialization; `abs`, `min`, and `max` need a concrete numeric type.
 
 A small set of functions live in every Sigil program's prelude. They have no
 declaration site and no import; they resolve through the analyzer's builtin
@@ -50,7 +49,7 @@ and SEP 029, using the Result contract from SEP 018:
 | `reduce(source, seed, f)` | `(Iterator[T], A, (A, T) -> A) -> Result[A, PipelineError]` | Left fold. |
 | `each(source, f)` | `(Iterator[T], T -> None) -> Result[None, PipelineError]` | Terminal side effects. |
 
-SEP-023 specifies two additional global builtins:
+SEP-023 adds two global builtins:
 `spawn(task: Task[T]) -> Task[T]` schedules the Task and returns the same
 handle; it is valid only inside `async fn`. `cancel(task: Task[T]) -> None` is
 idempotent and valid anywhere. They are callable names, not new lexer
@@ -58,8 +57,8 @@ keywords. Asynchronous file, stdin, timer, DNS, and TCP calls are instead
 members of the explicitly imported `std.io` and `std.net` modules of
 SEP-040. Existing `input()` is synchronous and is rejected inside `async fn`,
 including through helpers and effect-bearing callable values: the analyzer
-infers the compiler-owned `Blocking` effect described by SEP-022. Existing `print()` remains synchronous and may block; it is not
-tracked as `Blocking` in this first contract.
+infers the compiler-owned `Blocking` effect described by SEP-022. `print()`
+remains synchronous and may block; it is not tracked as `Blocking`.
 
 ## Casts
 
@@ -172,7 +171,7 @@ fn main() -> None:
         print(x)
     for i, x in [10, 20, 30]:    # index + value
         print(x)
-    for c in 'abc':               # byte iteration (97, 98, 99)
+    for c in 'abc':               # characters: a, b, c
         print(c)
 ```
 
@@ -232,19 +231,15 @@ fn main() -> None:
 
 ## Open items
 
-- `abs(x)`, `min/max(a,b)`, `len(x)`, and `range(x)` require concrete
-  argument types. Unresolved generic type parameters are rejected by the
-  analyzer instead of reaching codegen. Concrete specializations such as
-  `print(value)` in `show[int32]` work.
-- Custom iteration types require a separate effort; `iter`, `next`, and
-  iterator `for` already work for the sources supported by SEP-028.
+- `abs(x)`, `min/max(a,b)`, and `range(x)` do not accept a value whose type is a
+  type parameter (`E0307`). `print(value)` and `len(values)` in a generic
+  function work.
+- A class cannot be a source of `iter` or `for`. A generator
+  ([SEP-041](041-generators-and-yield.md)) gives an `Iterator[T]` from code.
 - `assert <condition>, <message>` — a custom message form is not yet
   parsed; the runtime reports the assertion's source text instead.
 - Range struct is opaque and codegen-defined; programs cannot
   construct or pattern-match ranges directly.
-- Strings returned by `input()` and numeric/bool-to-string casts are runtime
-  allocations. String ownership/refcounting is not yet part of the string ABI;
-  these allocations live until process termination.
 
 ## See also
 

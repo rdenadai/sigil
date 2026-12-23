@@ -29,4 +29,3 @@ fn main() -> None:
         match validate(reading):
             Ok(valid) => report_alert(valid)
             Err(reason) => print(reason)
-            _ => print('Unexpected validation result')

@@ -59,6 +59,9 @@ fn main() -> None:
 This prints `now: 21 C`. `print(today)` and `string(today)` are rejected;
 interpolate the value or call `today.to_string()`.
 
+There is no `+` for strings: `'a' + 'b'` is a compile-time error. Use a template,
+or `join` for many parts.
+
 Run [`05-strings-and-interpolation.sl`](../../examples/01-basics/05-strings-and-interpolation.sl)
 for the full program, including escape sequences.
 

@@ -1,6 +1,7 @@
 # Files
 
-**Status: partial.** Files in async code are planned. See
+**Status: implemented.** Linux is tested, macOS is best effort, and Windows is
+not supported yet. See
 [SEP-056](../../proposals/056-files-and-io-buffers.md).
 
 `std.fs` reads and writes files:
@@ -108,8 +109,9 @@ fn longest(file: File) -> Result[int64, PipelineError]:
 
 `io.buffer(text='')` from `std.io` is a file in memory. It has the same methods
 to read and write, and `text()`, `bytes()`, `size()`, and `clear()` for all its
-content. `len(buffer)` is its size in bytes, like `size()`. `io.stdin()`, `io.stdout()`, and `io.stderr()` are files too. They
-share their buffers with `input()` and `print`.
+content. `len(buffer)` is its size in bytes, like `size()`. `io.stdin()`,
+`io.stdout()`, and `io.stderr()` are files too. They share their buffers with
+`input()` and `print`.
 
 `Reader` and `Writer` are protocols that all of them satisfy. Write a function
 for a `Writer`, and a test can pass a buffer:
@@ -291,3 +293,5 @@ reports the call. Async code awaits `io.read_file(path)` and
 while other Tasks run; see [Async](../04-expert/02-async.md). A `Buffer` works
 everywhere, but not through a `Reader` or `Writer` in async code. `std.path` and
 `fs.current_dir` work everywhere too.
+
+[Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Program arguments](12-program-arguments.md)

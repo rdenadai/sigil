@@ -4,9 +4,13 @@ Converts raw source lines into a flat token stream, generating layout tokens
 (INDENT/DEDENT/NEWLINE/EOF) and collecting all errors before raising an
 ``ExceptionGroup``. Operator and keyword tables live in ``rules``; pure
 numeric / string / template scanners live in ``scanners``. ``Lexer``
-orchestrates them and owns indentation + error aggregation.
+orchestrates them and aggregates errors; ``layout`` decides where blocks and
+statements end.
 """
 
+import re
+
+from src.lexer.layout import BLOCK_EXPRESSIONS, LAYOUT_OPERATORS, Layout
 from src.lexer.rules import (
     KEYWORD_CASEFOLD,
     KEYWORD_LEXEMES,
@@ -31,7 +35,6 @@ from src.lexer.token import (
     TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenKeywordSpecial,
     TokenLiteral,
@@ -52,7 +55,8 @@ class Lexer:
         self._filename = filename
         self._line_number = 0
         self._tokens: list[Token] = []
-        self._indent_stack = [0]  # Stack to manage indentation levels
+        self._layout = Layout(filename, self._tokens)
+        self._indentation = 0  # Leading spaces of the current line
         self._errors: list[Exception] = []
         # Operator and keyword lookup tables are module-level constants
         # (OPERATORS_SORTED, OP_FIRST_CHARS, KEYWORD_SPECIAL_MAP,
@@ -180,7 +184,10 @@ class Lexer:
                     j = i
                     while j < L and line[j].isspace():
                         j += 1
-                    if j >= L or not (line[j].isalpha() or line[j] == "_"):
+                    # Inside brackets the name may be on the next line; the parser checks that it is there.
+                    ends_line = j >= L or line[j] == "#"
+                    named = self._layout.in_brackets if ends_line else line[j].isalpha() or line[j] == "_"
+                    if not named:
                         self._record_error("Expected member name after '.'", column_offset + start)
                         i = L
                         continue
@@ -215,6 +222,7 @@ class Lexer:
                     i = L
                     continue
                 body_start = column_offset + i + 1
+                around = self._layout.isolate()
                 self._add_token(TokenDelimiter.BACKSTICK, "`", column_offset + i)
                 self._add_token(TokenLiteral.STRING_TEMPLATE, lexeme, body_start)
                 segments = self._match_string_interpolation_internals(lexeme)
@@ -226,6 +234,7 @@ class Lexer:
                             self._tokenize_line(body, body_start + segment_start)
                 else:
                     self._add_token(TokenLiteral.STRING, lexeme, body_start)
+                self._layout.restore(around)
                 self._add_token(TokenDelimiter.BACKSTICK, "`", column_offset + new_i - 1)
                 i = new_i
                 continue
@@ -309,13 +318,18 @@ class Lexer:
                     self._record_error(f"Invalid identifier starting with a digit: '{lexeme}'", index)
                 keyword_type = self._match_regular_keyword(lexeme, index)
                 self._add_token(keyword_type, lexeme, index)
+                if keyword_type in BLOCK_EXPRESSIONS:
+                    self._layout.block_expression(self._indentation)
                 continue
 
             # Operators and Delimiters
             op_result = self._match_operator(line, i)
             if op_result:
                 lexeme, new_i = op_result
-                self._add_token(OP_MAP[lexeme], lexeme, column_offset + i)
+                kind = OP_MAP[lexeme]
+                if kind in LAYOUT_OPERATORS:
+                    self._layout.before_operator(kind, self._line_number, column_offset + i)
+                self._add_token(kind, lexeme, column_offset + i)
                 i = new_i
                 continue
 
@@ -326,8 +340,8 @@ class Lexer:
     def tokenize(self) -> list[Token]:
         """Tokenizes all input lines into a flat list of tokens.
 
-        Emits INDENT/DEDENT pairs from the indentation stack, NEWLINE after
-        each content line, and a final EOF. Raises ``ExceptionGroup`` if any
+        Emits INDENT/DEDENT pairs for blocks, NEWLINE after each line outside
+        brackets, and a final EOF. Raises ``ExceptionGroup`` if any
         lexing errors were collected.
 
         Returns:
@@ -348,21 +362,13 @@ class Lexer:
 
             # Skip blank lines and comment-only lines
             if i >= len(line) or (i < len(line) and line[i] == "#"):
-                self._add_token(TokenIndentation.NEWLINE, "\n", len(line))
+                self._layout.end_line(line_number, len(line))
                 continue
 
-            leading_spaces = i
-
-            # Handle INDENT/DEDENT (spaces only)
-            if leading_spaces > self._indent_stack[-1]:
-                self._indent_stack.append(leading_spaces)
-                self._add_token(TokenIndentation.INDENT, " " * leading_spaces, 0)
-
-            while leading_spaces < self._indent_stack[-1]:
-                self._indent_stack.pop()
-                self._add_token(TokenIndentation.DEDENT, "", 0)
-
-            if leading_spaces != self._indent_stack[-1]:
+            leading_spaces = self._indentation = i
+            word = re.match(r"\w+", line[i:]) if self._layout.in_brackets else None
+            first = KEYWORD_LEXEMES.get(word.group()) if word else line[i]
+            if not self._layout.start_line(line_number, leading_spaces, first):
                 self._record_error(
                     "Unindent does not match any outer indentation level.", leading_spaces, IndentationError
                 )
@@ -370,14 +376,9 @@ class Lexer:
             # Tokenize the actual line content (without leading indentation)
             content = line[leading_spaces:]
             self._tokenize_line(content, column_offset=leading_spaces)
-            self._add_token(TokenIndentation.NEWLINE, "\n", len(line))
+            self._layout.end_line(line_number, len(line))
 
-        # Close remaining indentations
-        while len(self._indent_stack) > 1:
-            self._indent_stack.pop()
-            self._add_token(TokenIndentation.DEDENT, "", 0)
-
-        self._add_token(TokenIndentation.EOF, "", 0)
+        self._layout.end_file(self._line_number)
 
         if self._errors:
             raise ExceptionGroup("Lexing errors occurred", self._errors)

@@ -160,7 +160,11 @@ class CallableAnalyzerMixin:
                     len_receiver = deepcopy(argument_nodes[0])
                 arguments = []
                 for argument in argument_nodes:
-                    visited = self._safe_visit(argument)
+                    if argument.type == ASTType.LAMBDA_EXPRESSION:
+                        callback = self._stage_callback_type(node, arguments)
+                        visited = self._visit_expecting(argument, callback)  # type: ignore[attr-defined]
+                    else:
+                        visited = self._safe_visit(argument)
                     arguments.append(visited)
                     if multi_spread and node.value in {"range", "take", "skip"}:
                         builtin_integer_snapshots[id(visited)] = self._constant_integer(visited)
@@ -492,6 +496,19 @@ class CallableAnalyzerMixin:
             node.value = f"__len_receiver_{node.token.line}_{node.token.column}"
             node.metadata["junction_receiver_expression"] = receiver
         return self.visit(node)
+
+    def _stage_callback_type(self, node: ASTNode, arguments: list[ASTNode]) -> SemanticType | None:
+        """The type a pipeline stage gives a lambda that follows ``arguments``; a transform infers its return type."""
+        if (
+            node.value not in {"transform", "filter", "reduce", "each"}
+            or len(arguments) != (node.value == "reduce") + 1
+        ):
+            return self._expected_expression_type  # type: ignore[attr-defined]
+        types = [self._node_type(argument) for argument in arguments]  # type: ignore[attr-defined]
+        # A source that is not iterable is reported by the stage; its lambda is not reported too.
+        element = self._iterator_element_type(types[0]) or UnknownType()
+        returns = {"filter": BOOL, "each": NONE, "reduce": types[-1]}.get(str(node.value), UnknownType())
+        return FunctionType("<lambda>", (*types[1:], element), returns)
 
     @staticmethod
     def _iterator_element_type(source_type: SemanticType) -> SemanticType | None:

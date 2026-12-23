@@ -42,7 +42,7 @@ block.
   `_ if condition` can fail, so it may appear before the final arm.
 - `_` inside another pattern, as in `Ok(_)`, `(1, _)` or `Point { x: _ }`, may
   appear in any arm. It matches like a name and binds nothing.
-- The final arm must be an unguarded `_`, an irrefutable tuple pattern,
+- The final arm must be such a `_` arm without a guard, an irrefutable tuple pattern,
   or a rest-only list pattern. See [SEP-033](033-surface-ergonomics.md).
   A match on a `Result` needs none of these when `Ok` and `Err` each have an
   unguarded arm whose payload is a name or `_`.

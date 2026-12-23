@@ -267,3 +267,27 @@ def test_bare_assert_is_reported_at_its_position() -> None:
     [error] = group.exceptions
     assert isinstance(error, ParserError)
     assert (error.line, error.column) == (2, 5)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "let u: Union",
+        "let x: Union(float64, int64] = 3\nprint(x)\n",
+        "fn f(a: Union) -> None:\n    return\n",
+        "fn f() -> Union:\n    return\n",
+        "class A:\n    x: Union\n",
+        "record R:\n    x: Union = 1\n",
+        "let f = lambda a: Union => a\n",
+    ],
+)
+def test_union_without_members_is_a_parser_error(source: str) -> None:
+    # docs/examples/03-advanced/15e-union-members.sl
+    _, group = _parse(source)
+
+    assert group is not None
+    error = group.exceptions[0]
+    assert isinstance(error, ParserError)
+    assert error.message == "'Union' needs its member types"
+    line = source.splitlines()[(error.line or 1) - 1]
+    assert line[(error.column or 1) - 1 :].startswith("Union")
