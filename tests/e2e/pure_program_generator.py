@@ -20,11 +20,29 @@ WEAK = "Callable[int32, int32]"
 PURE = "Callable[int32, int32] & {}"
 GIVES = "Callable[int32, list[int32]] & {}"
 STORE = "list[Callable[int32, int32]]"
+TAKES = "Callable[list[int32], list[int32], int32]"
 CLASSES = ("A", "B", "D", "E")
 PROTOCOLS = ("Val", "PureVal")
-PARAMETERS = (LIST, LIST, NESTED, WEAK, PURE, PURE, GIVES, STORE, "A", "B", "D", "Val", "PureVal", "Keep", "Hold")
-KINDS = (NUMBER, LIST, NESTED, WEAK, PURE, GIVES, STORE, *CLASSES, *PROTOCOLS, "Hold", "Keep")
-RESULTS = (NUMBER, NUMBER, LIST, LIST, NESTED, "A", GIVES)
+PARAMETERS = (
+    LIST,
+    LIST,
+    NESTED,
+    WEAK,
+    PURE,
+    PURE,
+    GIVES,
+    STORE,
+    "A",
+    "B",
+    "D",
+    "Val",
+    "PureVal",
+    "Keep",
+    "Hold",
+    "Duo",
+)
+KINDS = (NUMBER, LIST, NESTED, WEAK, PURE, GIVES, STORE, TAKES, *CLASSES, *PROTOCOLS, "Hold", "Keep", "Duo", "Made")
+RESULTS = (NUMBER, NUMBER, LIST, LIST, NESTED, "A", GIVES, "Duo", "Duo")
 
 HEADER = """effect Ask:
     fn ask() -> int32:
@@ -83,6 +101,22 @@ class Keep:
     pub xs: list[int32]
     pub fn new(self, xs: list[int32]):
         self.xs = xs
+class Duo:
+    pub a: Keep = Keep([1])
+    pub b: Keep = Keep([2])
+let K0: Keep = Keep([3])
+fn same_list(xs: list[int32]) -> list[int32]:
+    return xs
+fn same_keep(k: Keep) -> Keep:
+    return k
+fn first_grows(a: list[int32], b: list[int32]) -> int32:
+    a.append(1)
+    return size(b)
+fn second_grows(b: list[int32], a: list[int32]) -> int32:
+    a.append(1)
+    return size(b)
+fn none_grows(b: list[int32], a: list[int32]) -> int32:
+    return (size(a) + size(b)) % 1000
 """
 
 
@@ -107,6 +141,7 @@ class Generator:
         self.methods = 0
         self.names = 0
         self.depth = 0
+        self.can_make = False
 
     # Text.
 
@@ -148,7 +183,10 @@ class Generator:
             GIVES: ("fresh", "give"),
             STORE: ("[inc, same]", "[inc, noisy]"),
             "Hold": ("Hold()",),
-            "Keep": ("Keep([4])", "Keep(G0)"),
+            "Keep": ("Keep([4])", "Keep(G0)", "K0"),
+            "Duo": ("Duo()",),
+            "Made": ("Made()",),
+            TAKES: ("first_grows", "second_grows", "none_grows"),
         }
         if kind in CLASSES:
             return f"{self.random.choice(CLASSES[CLASSES.index(kind) :] if kind != 'B' else ('B', 'E'))}()"
@@ -177,7 +215,8 @@ class Generator:
             options += [lambda: f"(({value(NUMBER)} + {value(NUMBER)}) % 1000)", lambda: f"size({value(LIST)})"]
             options += [lambda: "N0"]
             options += [lambda name=name: f"{name}({value(NUMBER)})" for name in of(WEAK, PURE) for _ in "12"]
-            options += [lambda name=name: f"{name}.n" for name in of(*CLASSES)]
+            options += [lambda name=name: f"{name}.n" for name in of(*CLASSES, "Made")]
+            options += [lambda name=name: f"{name}({value(LIST)}, {value(LIST)})" for name in of(TAKES) for _ in "123"]
             options += [lambda name=name: f"{name}.m0({value(NUMBER)})" for name in objects if self.methods > 0]
             if objects and self.methods > 0:
                 options += [lambda: f"through({self.random.choice(objects)}, {value(NUMBER)})"]
@@ -187,6 +226,8 @@ class Generator:
             options += [lambda name=name: f"{name}.get(0)" for name in of(NESTED)]
             options += [lambda name=name: f"{name}({value(NUMBER)})" for name in of(GIVES) for _ in "12"]
             options += [lambda name=name: f"{name}.xs" for name in of(*CLASSES, "Keep") for _ in "12"]
+            options += [lambda name=name: f"{name}.{self.random.choice('ab')}.xs" for name in of("Duo") for _ in "12"]
+            options += [lambda name=name: f"{name}.l" for name in of("Made")]
             options += [lambda name=name: f"{name}.m1({value(LIST)})" for name in objects if self.methods > 1]
         elif kind == NESTED:
             options += [lambda: f"[{value(LIST)}, {value(LIST)}]"] * 2
@@ -200,6 +241,10 @@ class Generator:
             options += [lambda: f"lambda q: int32 -> list[int32] => {self.value(LIST, {**names, 'q': NUMBER})}"] * 2
         elif kind == "Keep":
             options += [lambda: f"Keep({value(LIST)})"] * 2
+            options += [lambda name=name: f"{name}.{self.random.choice('ab')}" for name in of("Duo") for _ in "12"]
+            options += [lambda name=name: f"{name}.k" for name in of("Made")]
+        elif kind == TAKES:
+            options += [lambda: f"({value(NUMBER)} > 2 ? {value(TAKES)} : {value(TAKES)})"] * 3
         return self.pick(*options)
 
     # Statements.
@@ -230,6 +275,9 @@ class Generator:
             STORE: "[inc, same]",
             "Hold": "Hold()",
             "Keep": "Keep([4])",
+            "Duo": "Duo()",
+            "Made": "1",
+            TAKES: "none_grows",
         }[kind]
 
     def statement(self, indent: int, names: dict[str, str]) -> None:
@@ -239,7 +287,8 @@ class Generator:
         def write(text: str) -> Callable[[], None]:
             return lambda: self.line(indent, text, "inc(1)")
 
-        kinds = (NUMBER, LIST, LIST, LIST, NESTED, WEAK, PURE, GIVES, STORE, "Hold", "Keep")
+        kinds = (NUMBER, LIST, LIST, LIST, NESTED, WEAK, PURE, GIVES, STORE, "Hold", "Keep", "Duo", "Duo", TAKES)
+        kinds += ("Made",) if self.can_make else ()
         kinds += ("A", "B", "E", "Val") if self.methods > 1 else ()
         options: list[Callable[[], None]] = [lambda: self.declare(indent, names, self.random.choice(kinds))] * 5
         options += [write(f"{name}.append({self.value(NUMBER, names)})") for name in of(LIST) for _ in "12"]
@@ -248,6 +297,19 @@ class Generator:
         options += [write(f"{name}.xs := {self.value(LIST, names)}") for name in of(*CLASSES, "Keep")]
         options += [write(f"{name}.xs.append(1)") for name in of(*CLASSES, "Keep")]
         options += [write(f"{name}.n := {self.value(NUMBER, names)}") for name in of(*CLASSES)]
+        options += [write(f"{name}.n{self.random.choice(('++', '--'))}") for name in of(*CLASSES)]
+        for name in of("Duo"):
+            part = self.random.choice("ab")
+            options += [write(f"{name}.{part}.xs := {self.value(LIST, names)}"), write(f"{name}.{part}.xs.append(1)")]
+            options += [lambda name=name: self.fill_both(indent, names, name)] * 2
+        functions = [name for name in of(WEAK, TAKES) if name.startswith("v")]
+        options += [
+            write(f"({name}, {other}) := ({other}, {name})")
+            for name in functions
+            for other in functions
+            if name < other and names[name] == names[other]
+        ]
+        options += [lambda name=name: self.maybe_assign(indent, names, name) for name in of(LIST) if name[0] == "v"]
         options += [write(f"{name}.f := {self.value(WEAK, names)}") for name in of("Hold")]
         options += [
             write(f"{name} := {self.value(names[name], names)}")
@@ -255,7 +317,11 @@ class Generator:
             if name.startswith("v") and names[name] not in {PURE, GIVES}
         ]
         if self.random.random() < 0.12:
-            options += [write(f"N0 := {self.value(NUMBER, names)}"), write(f"print({self.value(NUMBER, names)})")]
+            options += [
+                write("N0--"),
+                write(f"N0 := {self.value(NUMBER, names)}"),
+                write(f"print({self.value(NUMBER, names)})"),
+            ]
             options += [
                 write(f"G0.append({self.value(NUMBER, names)})"),
                 write(f"S.items := {self.value(LIST, names)}"),
@@ -266,10 +332,84 @@ class Generator:
                 lambda: self.branch(indent, names),
                 lambda: self.loop(indent, names),
                 lambda: self.local(indent, names),
+                lambda: self.filler(indent, names),
             ]
             # The compiler cannot follow every handler inside a method yet.
             options += [lambda: self.handle(indent, names)] if "self" not in names else []
         self.random.choice(options)()
+
+    def fill_both(self, indent: int, names: dict[str, str], pair: str) -> None:
+        """Store one object in both fields, or make both hold one list."""
+        if self.random.random() < 0.6:
+            self.declare(indent, names, "Keep")
+            kept = list(names)[-1]
+            texts = [f"{pair}.a := {kept}", f"{pair}.b := {kept}"]
+        else:
+            self.declare(indent, names, LIST)
+            kept = list(names)[-1]
+            texts = [f"{pair}.a.xs := {kept}", f"{pair}.b.xs := {kept}"]
+        for text in self.random.sample(texts, 2):
+            self.line(indent, text, "inc(1)")
+
+    def maybe_assign(self, indent: int, names: dict[str, str], name: str) -> None:
+        """Assign inside an expression that may not run, or in a condition."""
+        value = f"size(({name} := {self.value(LIST, names)}))"
+        test = f"{self.value(NUMBER, names)} > {self.random.randrange(4)}"
+        form = self.random.randrange(4)
+        if form == 0:
+            word, limit = self.random.choice((("and", 0), ("or", 9)))
+            self.line(indent, f"let {self.name('c')}: bool = {test} {word} {value} > {limit}", "inc(1)")
+        elif form == 1:
+            self.line(indent, f"let {self.name('c')}: int32 = ({test} ? 1 : {value})", "inc(1)")
+        elif form == 2:
+            self.line(indent, f"if {test}:", "if inc(1) > 1:")
+            self.line(indent + 1, "inc(1)")
+            self.line(indent, f"else if {value} > 1:", "else if inc(1) > 1:")
+            self.line(indent + 1, "inc(1)")
+        else:
+            count = self.name("c")
+            self.line(indent, f"let {count} = {self.random.randrange(3)}")
+            self.line(indent, f"loop {count} < 2 and {value} >= 0:", f"loop {count} < 2:")
+            self.line(indent + 1, f"{count}++")
+
+    def filler(self, indent: int, names: dict[str, str]) -> None:
+        """A local function that shares what it captures with its argument, and one or two calls of it."""
+        target = self.random.choice(("Keep", "Duo"))
+        name = self.name("g")
+        self.line(indent, f"fn {name}(w: {target}) -> None:")
+        frozen = {"w": target}
+        for index, (key, own) in enumerate(names.items()):
+            if own in KINDS:
+                self.line(indent + 1, f"let {name}_{index} = {key}")
+                frozen[f"{name}_{index}"] = own
+        if self.random.random() < 0.5:
+            self.declare(indent + 1, frozen, self.random.choice((LIST, "Keep")))
+        for part in ("w",) if target == "Keep" else ("w.a", "w.b"):
+            text = f"{part}.xs := {self.value(LIST, frozen)}"
+            self.line(indent + 1, text, "inc(1)")
+        for _ in range(self.random.randrange(1, 3)):
+            self.line(indent, f"{name}({self.value(target, names)})", "inc(1)")
+
+    def made(self) -> None:
+        """A class whose fields start as objects of the module, and a constructor that says that it is pure."""
+        self.line(0, "class Made:")
+        self.line(1, f"pub l: list[int32] = {self.random.choice(('same_list(G0)', 'same_list(G1)', '[1]'))}")
+        self.line(1, f"pub k: Keep = {self.random.choice(('same_keep(K0)', 'Keep([1])', 'Keep(same_list(G1))'))}")
+        self.line(1, "pub n: int32 = 0")
+        self.line(1, "pub pure fn new(self):")
+        self.line(2, "self.n++")
+        for _ in range(self.random.randrange(3)):
+            text = self.random.choice(
+                (
+                    "self.l.append(1)",
+                    "self.k.xs.append(1)",
+                    "self.l := [2]",
+                    "self.k.xs := [2]",
+                    "self.n := size(self.l)",
+                )
+            )
+            self.line(2, text, "inc(1)")
+        self.can_make = True
 
     def branch(self, indent: int, names: dict[str, str]) -> None:
         self.line(indent, f"if {self.value(NUMBER, names)} > 1:", "if inc(1) > 1:")
@@ -374,6 +514,7 @@ class Generator:
                 text = self.random.choice([*inherited * 2, self.value(result, names)])
                 self.line(2, f"return {text}", f"return {self.safe(result)}")
         self.methods = 2
+        self.made()
 
     def generate(self) -> Program:
         for index in range(3):
@@ -405,7 +546,7 @@ class Generator:
 
     def main(self) -> None:
         self.line(0, "fn world() -> None:")
-        for line in ("print(N0)", "show(G0)", "show(G1)", "show_all(GG)", "show(S.items)", "print(';')"):
+        for line in ("print(N0)", "show(G0)", "show(G1)", "show_all(GG)", "show(S.items)", "show(K0.xs)", "print(';')"):
             self.line(1, line)
         self.line(0, "fn churn(n: int32) -> None:")
         self.line(1, "let r = n")
@@ -416,9 +557,19 @@ class Generator:
             self.line(1, f"let {holder} = {name}({given})", f"let {holder} = {name}({instead})")
             if result == LIST and self.random.random() < 0.5:
                 self.line(1, f"{holder}.append(9)")
+            elif result == "Duo" and self.random.random() < 0.7:
+                # A pure function gives each caller an object of its own.
+                self.line(1, f"{holder}.{self.random.choice('ab')}.xs.append(9)")
             elif result in CLASSES and self.random.random() < 0.5:
                 self.line(1, f"{holder}.xs.append(9)")
-        for text in ("G0.append(9)", "N0 := (N0 + 7) % 1000", "S.items := [4, 4]", "GG.append([1])", "GF := noisy"):
+        for text in (
+            "G0.append(9)",
+            "K0.xs.append(9)",
+            "N0 := (N0 + 7) % 1000",
+            "S.items := [4, 4]",
+            "GG.append([1])",
+            "GF := noisy",
+        ):
             if self.random.random() < 0.2:
                 self.line(1, text)
         self.line(0, "fn main() -> None:")
@@ -463,6 +614,7 @@ class Generator:
             STORE: "[inc, same]",
             "Hold": "Hold()",
             "Keep": f"Keep({numbers})",
+            "Duo": "Duo()",
             "Val": f"{name}()",
             "PureVal": f"{name}()",
             "B": self.random.choice(("B()", "E()")),
@@ -486,6 +638,9 @@ class Generator:
             self.line(1, f"show({name}.xs)")
         elif kind == "Keep":
             self.line(1, f"show({name}.xs)")
+        elif kind == "Duo":
+            self.line(1, f"show({name}.a.xs)")
+            self.line(1, f"show({name}.b.xs)")
         elif kind == GIVES:
             self.line(1, f"show({name}(1))")
 

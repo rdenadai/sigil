@@ -13,8 +13,8 @@ from tests.e2e.pure_program_generator import Generator, settle, violation
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
-# Before the analyzer followed stored and captured values, it accepted a function with an effect in both programs.
-@pytest.mark.parametrize("seed", [45, 48])
+# Each program had a function with an effect that an earlier version of the analyzer accepted.
+@pytest.mark.parametrize("seed", [13, 24, 38])
 def test_a_function_that_stays_pure_leaves_no_trace(seed: int, tmp_path: Path) -> None:
     program = Generator(seed).generate()
     pure = settle(program, lambda source: errors(tmp_path, source))
