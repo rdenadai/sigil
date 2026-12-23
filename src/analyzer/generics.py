@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any, overload
 
-from src.analyzer.type_parts import component_types
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -339,17 +338,11 @@ class GenericAnalyzerMixin:
     def _accepts_open_arguments(self: Any, symbol: ClassSymbol, arguments: tuple[Any, ...], *, written: bool) -> bool:
         """Report whether class arguments may name type parameters of the enclosing body.
 
-        A specialized function or method asks for the classes its body names, so `Counter[T]()` gets a layout for
-        each `T`. A local generic function has no such specialization. Arguments that are only inferred may be open
-        just for the class itself, as in `Box(value)` in `Box[T]`.
+        A specialized body asks for the classes it names, so `Counter[T]()` gets a layout for each `T`. Arguments
+        that are only inferred may be open just for the class itself, as in `Box(value)` in `Box[T]`.
         """
         if written:
-            local = {name for body in self._function_body_stack[1:] for name in body.value.type_parameters}
-            return not any(
-                isinstance(part, TypeParameterType) and part.name in local
-                for argument in arguments
-                for part in component_types(argument)
-            )
+            return True
         names = symbol.type_parameters
         return (
             bool(self._class_stack)

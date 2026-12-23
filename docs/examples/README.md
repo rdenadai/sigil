@@ -33,7 +33,7 @@ docs/examples/
 | `01-basics/06-control-flow.sl` | `if`, `loop`, `break`, `continue`, ternary | passing |
 | `01-basics/07-functions.sl` | `fn`, `function`, lambdas and the types they take from their context | passing |
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
-| `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls, and bounds | passing |
+| `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local functions, and bounds | passing |
 | `01-basics/08-builtins-and-casts.sl` | Built-ins, primitive casts, and complex values | passing |
 | `01-basics/09-chained-comparisons.sl` | Ordered comparison chains with single evaluation and short-circuiting | passing |
 | [`01-basics/10-temperature-alert.sl`](01-basics/10-temperature-alert.sl) | Monitor stage 1: function, conditional, and interpolation | passing |

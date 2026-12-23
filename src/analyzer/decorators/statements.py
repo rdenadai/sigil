@@ -56,6 +56,8 @@ class DecoratorAnalyzerMixin:
             target_symbol = self.current_scope.lookup(target.value.name)
             if target_symbol is None and local_function:
                 self._register_local_function(target)
+                if target.value.type_parameters:
+                    self._local_generic_functions[id(target)] = node  # type: ignore[attr-defined]
                 target_symbol = self.current_scope.lookup(target.value.name)
             if not isinstance(target_symbol, FunctionSymbol):
                 self._raise_error(f"Decorated function '{target.value.name}' is not declared", target, code="E0361")

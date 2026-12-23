@@ -200,6 +200,12 @@ same way as top-level generic functions; the specialization is keyed
 by the concrete type arguments at the call site. Bounds are checked at the
 declaration and at each call ([SEP-021](021-generics.md)).
 
+A generic local function may call itself, with the same or with other type
+arguments, and may be declared in a generic function or method. Its body can use
+the type parameters around it and their bounds. A type parameter with the name of
+an enclosing one hides it; they stay different types, and a message writes the
+inner one as `T'`.
+
 A local function declaration does not leak outside its block. A local
 function declared inside an `if` branch is unavailable after the branch
 ends.

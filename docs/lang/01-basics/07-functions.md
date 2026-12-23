@@ -71,7 +71,8 @@ See [`07-functions.sl`](../../examples/01-basics/07-functions.sl) for named,
 inline, and returned callables, and
 [`07c-local-functions-captures-and-generics.sl`](../../examples/01-basics/07c-local-functions-captures-and-generics.sl)
 for local and recursive functions. A local function can be generic, with the same
-[bounds](../03-advanced/06-generics.md) as any other.
+[bounds](../03-advanced/06-generics.md) as any other. It can call itself, and it
+can be declared in another generic function.
 
 The [temperature monitor](../temperature-monitor.md#1-check-one-reading)
 uses a named function to keep a comparison separate from the message it

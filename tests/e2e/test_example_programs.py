@@ -68,7 +68,7 @@ EXPECTED_OUTPUTS = {
         "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\n"
     ),
     "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\n-128\n-1\n127\nHello\n",
-    "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\n",
+    "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\nleft 2\nextra\nleft 1\nextra\n[5]\n",
     "01-basics/08-builtins-and-casts.sl": (
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n3\n2\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
         "0.3333333333333333\n0.1\n0.3333333333333333 0.1\n"

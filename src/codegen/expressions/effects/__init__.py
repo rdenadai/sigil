@@ -506,12 +506,17 @@ class EffectsCodegenMixin(
             self._current_return_type = None
         self._locals = dict(previous_locals)
         self._local_semantic_types = dict(previous_types)
-        owned = []
+        owned: list[tuple] = []
         try:
             for statement in statements:
                 if statement.type == ASTType.FUNCTION_DECLARATION:
+                    before = dict(self._locals)
                     self._emit_local_function_declaration(statement)
-                    owned.append((self._locals[statement.value.name], self._local_semantic_types[statement.value.name]))
+                    owned.extend(
+                        (slot, self._local_semantic_types[name])
+                        for name, slot in self._locals.items()
+                        if before.get(name) is not slot
+                    )
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     semantic_type = self._analysis["node_types"][id(statement)]
                     if self._type_substitutions:

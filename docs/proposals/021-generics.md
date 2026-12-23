@@ -64,12 +64,14 @@ classes, and generic methods until no new one appears, so a body may apply any
 generic class or function, of any module, to its own type parameters. A class
 request includes its bases, its fields, and all its methods, called or not. The
 arguments are written, as in `Other[T](value)`; only a class building itself
-with its own parameters may leave them out. A local generic function is not
-specialized this way and cannot build a class of its own parameters.
+with its own parameters may leave them out. A generic local function is
+specialized the same way, once for its own arguments and those of the bodies
+around it.
 
 Requests whose type arguments grow at each step never end. The compiler stops
 when a type argument is nested more than 32 levels, or has more than 2000 parts,
-and reports `E0379` at the code that made the request. Generic
+and reports `E0379` at the code that made the request. A generic local function that
+calls itself with a larger type grows as well. Generic
 methods exist for every specialization of their class, so a method of `Box[T]`
 that builds `Box[Pair[T, U]]` grows too; a top-level function does not.
 

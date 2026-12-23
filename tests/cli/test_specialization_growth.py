@@ -110,6 +110,22 @@ fn main() -> None:
         ),
         pytest.param(
             {
+                "main.sl": """fn outer[Q](q: Q) -> int32:
+    fn f[T](v: T, n: int32) -> int32:
+        if n == 0:
+            return 0
+        return f([v], n - 1)
+    return f(q, 2)
+fn main() -> None:
+    print(outer(1))
+""",
+            },
+            "main.sl",
+            5,
+            id="local_function",
+        ),
+        pytest.param(
+            {
                 "main.sl": """class Pair[A, B]:
     pub a: A
     pub b: B

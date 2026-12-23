@@ -256,7 +256,7 @@ class SpecializationDiscovery:
                 ):
                     continue
                 concrete_arguments = tuple(substitute_type(argument, substitutions) for argument in nested_arguments)
-                if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
+                if any(self._contains_unresolved_type(argument) for argument in concrete_arguments):
                     continue
                 concrete_signature = substitute_type(nested_signature, substitutions)
                 nested_name = str(call.value)

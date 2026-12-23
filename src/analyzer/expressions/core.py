@@ -213,14 +213,10 @@ class ExpressionAnalyzerMixin(
                         node,
                         code="E0372",
                     )
-                self._push_type_parameters(symbol.type_parameters)
-                try:
-                    bindings = {
-                        name: self._type_from_ast(type_node)
-                        for name, type_node in zip(symbol.type_parameters, type_arguments, strict=True)
-                    }
-                finally:
-                    self._pop_type_parameters()
+                bindings = {
+                    name: self._type_from_ast(type_node)
+                    for name, type_node in zip(symbol.type_parameters, type_arguments, strict=True)
+                }
                 self._validate_type_parameter_bounds(symbol, bindings, node)
                 signature = self._substitute_type(symbol.type, bindings)
                 if isinstance(symbol.declaration, ASTNode):

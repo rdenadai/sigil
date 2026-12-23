@@ -51,9 +51,17 @@ fn twin[T](value: T) -> Pair[T, T]:
 ```
 
 Write the type arguments there: `Pair(value, value)` gets "Could not infer type
-parameter". Only `Box(value)` inside `Box[T]` may leave them out. A generic
-function declared inside another function cannot build a class of its own type
-parameters.
+parameter". Only `Box(value)` inside `Box[T]` may leave them out.
+
+A generic function declared inside another function follows the same rules. It can
+also use the type parameters of the function or method around it:
+
+```sigil
+fn labeled[T](value: T) -> Pair[T, string]:
+    fn join[U](extra: U) -> Pair[T, U]:
+        return Pair[T, U](value, extra)
+    return join('label')
+```
 
 A specialized class compiles all its methods, also the ones that nothing calls.
 So a class whose method builds a larger version of the class never ends, and is
