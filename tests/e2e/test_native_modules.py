@@ -727,3 +727,47 @@ def test_native_compiler_boxes_one_record_for_protocols_in_two_modules(tmp_path:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "Mo\ntrue\n"
+
+
+def test_a_class_of_a_module_interpolates(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12-modules-and-imports.sl
+    (tmp_path / "shapes.sl").write_text(
+        """module shapes
+
+export class Plain:
+    pub fn show(self) -> string:
+        return `<{self}>`
+
+    pub fn to_string(self) -> string:
+        return 'plain'
+
+export class Box[T]:
+    value: T
+
+    pub fn new(value: T):
+        self.value = value
+
+    pub fn show(self) -> string:
+        return `<{self}>`
+
+    pub fn to_string(self) -> string:
+        return 'box'
+"""
+    )
+    result = run_program(
+        tmp_path,
+        """import shapes
+from shapes import Box
+
+fn main() -> None:
+    let plain = shapes.Plain()
+    print(`{plain} {plain.show()}`)
+    let named = shapes.Box[int32](1)
+    print(`{named} {named.show()}`)
+    let box = Box[string]('a')
+    print(`{box} {box.show()}`)
+""",
+    )
+
+    assert result.stderr == ""
+    assert result.stdout.splitlines() == ["plain <plain>", "box <box>", "box <box>"]

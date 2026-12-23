@@ -41,7 +41,9 @@ class StringTemplateAnalyzerMixin(AnalyzerBase):
             if isinstance(class_type, ClassType):
                 if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                     self._raise_error("string interpolation requires a class identifier", child, code="E0300")
-                symbol = self.current_scope.lookup(class_type.name)
+                symbol = self.current_scope.lookup(class_type.name) or self._lookup_symbol_by_codegen_name(
+                    class_type.name
+                )
                 method = self._find_method(symbol, "to_string") if isinstance(symbol, ClassSymbol) else None  # type: ignore[attr-defined]
                 signature = _stringable_signature(method)
                 if signature is None:
