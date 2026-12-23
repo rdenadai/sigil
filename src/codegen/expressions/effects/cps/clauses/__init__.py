@@ -32,7 +32,8 @@ def _resumes(node):
             pending.append(current.children[0])
         elif current.type not in _OWN_RESUMES:
             nested = current.value if isinstance(current.value, (list, tuple)) else (current.value,)
-            pending.extend(child for child in (*nested, *current.children) if isinstance(child, ASTNode))
+            receiver = current.metadata.get("junction_receiver_expression")
+            pending.extend(child for child in (*nested, *current.children, receiver) if isinstance(child, ASTNode))
     return False
 
 
@@ -135,14 +136,25 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
             )
             self._cps_surface_type(performed, self._node_semantic_type(node))
             return performed
-        return self._cps_rebuild(node, value=value, children=children)
+        receiver = node.metadata.get("junction_receiver_expression")
+        if isinstance(receiver, ASTNode):
+            receiver = self._cps_resume_operation(receiver, operation_type)
+        return self._cps_rebuild(node, value=value, children=children, receiver=receiver)
 
-    def _cps_rebuild(self, node, *, value=None, children=None):
+    def _cps_rebuild(self, node, *, value=None, children=None, receiver=None):
         value = node.value if value is None else value
         children = node.children if children is None else children
-        if value is node.value and all(new is old for new, old in zip(children, node.children, strict=True)):
+        held = node.metadata.get("junction_receiver_expression")
+        receiver = held if receiver is None else receiver
+        if (
+            value is node.value
+            and receiver is held
+            and all(new is old for new, old in zip(children, node.children, strict=True))
+        ):
             return node
         metadata = dict(node.metadata)
+        if receiver is not held:
+            metadata["junction_receiver_expression"] = receiver
         if "bound_arguments" in metadata:
             # A call emits its arguments from this list.
             replaced = {id(old): new for old, new in zip(node.children, children, strict=True)}
@@ -232,10 +244,19 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
         return self._builder.call(clone, (request, outer, ir.Constant(size, len(holders))))
 
     def _cps_clause_outward_effects(self, statements):
+        """Return the effects that statements perform and do not handle, with those of the defaults that they use."""
         effects = set()
         pending = list(statements)
+        visited = set()
         while pending:
             node = pending.pop()
+            if id(node) in visited:
+                continue
+            visited.add(id(node))
+            if node.type == ASTType.HANDLE_EXPRESSION:
+                effects |= self._cps_clause_outward_effects(node.children[:1]) - self._cps_handled_effects(node)
+                pending.extend(node.children[1:])
+                continue
             if node.type == ASTType.PERFORM_EXPRESSION and "cps_resume" not in node.metadata:
                 effects.add(str(node.metadata.get("resolved_effect", node.value[0])))
             elif node.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
@@ -245,8 +266,33 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
                 if access is not None and access.children:
                     effects |= self._cps_clause_safe_member_effects(access.children[0])
             nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
-            pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
+            receiver = node.metadata.get("junction_receiver_expression")
+            defaults = zip(
+                node.metadata.get("bound_arguments") or (),
+                node.metadata.get("bound_argument_defaults") or (),
+                strict=False,
+            )
+            used = (argument for argument, omitted in defaults if omitted)
+            pending.extend(item for item in (*nested, *node.children, receiver, *used) if isinstance(item, ASTNode))
         return effects
+
+    def _cps_handled_effects(self, node):
+        """Return the effects whose every operation has a clause in a `handle`."""
+        handled = {}
+        for clause in node.children[1:]:
+            effect = str(clause.metadata.get("resolved_effect", clause.value[0]))
+            handled.setdefault(effect, set()).add(str(clause.value[1]))
+        return {name for name, operations in handled.items() if operations >= set(self._effect_symbol(name).operations)}
+
+    def _cps_check_effects(self, effects, node):
+        """Reject an effect that the function being emitted does not declare.
+
+        Its callers know how to pass on only the declared ones, so a request of another one would stop the program.
+        """
+        missing = sorted(effects - self._cps_declared_effects - {"Blocking"})
+        if missing:
+            names = ", ".join(missing)
+            raise self._unsupported_effect_code(f"Continuation lowering does not support the effect {names} here", node)
 
     def _cps_called_effects(self, node):
         """Return the effects of a call and of the defaults that it uses, whatever its arguments are.
@@ -259,17 +305,19 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
             return frozenset()
         bare = ASTNode(call.type, call.value, [], call.token, {**call.metadata, "bound_argument_defaults": ()})
         if member:
-            bare = ASTNode(node.type, node.value, [bare, *node.children[1:]], node.token, node.metadata)
+            metadata = {**node.metadata, "junction_receiver_expression": None}
+            bare = ASTNode(node.type, node.value, [bare, *node.children[1:]], node.token, metadata)
         signature = self._runtime_cps_signature(bare)
+        resolved = self._analyzed_member_effects(node) if member else frozenset()
         if signature is None:
-            return frozenset()
+            return resolved
         used = call.metadata.get("bound_argument_defaults")
         defaults = signature.default_effects
         if signature.parameter_names[:1] == ("self",):
             defaults = defaults[1:]
         # Without a list of the omitted arguments, any default may run.
         kept = defaults if used is None else [item for run, item in zip(used, defaults, strict=False) if run]
-        return signature.effects.union(*(item for item in kept if item))
+        return signature.effects.union(resolved, *(item for item in kept if item))
 
     def _cps_clause_safe_member_effects(self, member):
         owner = self._method_owner_symbol(member)

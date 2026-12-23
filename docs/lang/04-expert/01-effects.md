@@ -147,7 +147,9 @@ When a call at the end of a member chain, such as `box.items.append(perform
 Name.get())`, has an argument that performs, the argument runs before the chain
 is read, so a clause that reassigns `box.items` makes the call reach the new
 list. A chain that starts with a call, such as `box.me().items.append(perform
-Name.get())`, runs that call once, after every argument.
+Name.get())`, runs that call once, after every argument. When that call performs,
+or constructs an object, as in `Box(name).add(perform Name.get())`, it runs
+first, as in code without effects.
 
 ## Surface ergonomics
 

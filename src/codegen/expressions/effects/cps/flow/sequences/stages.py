@@ -273,6 +273,8 @@ def emit_perform(
         self._list_locals = saved_lists
         self._class_locals = saved_classes
 
+    if not resumes:
+        self._cps_check_effects({str(performed.metadata.get("resolved_effect", performed.value[0]))}, performed)
     request = self._effect_step_request(
         performed,
         callback,

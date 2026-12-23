@@ -341,17 +341,21 @@ clause locals may wrap a record or class in an `Option`.
 A function with effects may declare local functions, with or without effects of
 their own; a local function keeps the values it captured while its caller is
 suspended.
-These forms are not lowered yet. The compiler rejects them when it generates
-code, so `--check` does not report them. Except for the
-default below, a `let` before the statement avoids each one:
+A method call may suspend in its receiver, in an argument, in an omitted
+default, and in the method itself, each with effects of its own. It may stand
+wherever an expression may: `(perform E.read()).len()`,
+`self.store.save(perform E.read())`, and `resume t.get()` in a clause, or the
+guard of a `match` arm. A receiver that suspends, or that constructs an object,
+runs before the arguments, as in code without effects.
+A `handle` may also be a statement of its own, which drops its value.
 
-- `resume` or `try` inside a computation that is more than one call or
-  `perform`, such as `handle f(resume k):` or `handle f(try parse(perform E.read())):`;
-- a call that omits an argument whose default performs, when the called function
-  declares effects of its own; pass the argument instead;
-- a method called directly on a performed value, such as `(perform E.read()).len()`;
-- a method with effects called on a field of `self` with an argument that performs
-  or resumes, such as `self.store.save(perform E.read())`.
+One form is not lowered yet: `resume` or `try` inside a computation that is more
+than one call or `perform`, such as `handle f(resume k):` or
+`handle f(try parse(perform E.read())):`. The compiler rejects it when it
+generates code, so `--check` does not report it. A `let` before the statement
+avoids it. The compiler also checks that each effect that leaves a function is
+one that the function declares, so a form that the lowering gets wrong is an
+error with a line, not a program that stops.
 
 A clause that runs code after its `resume` stays suspended until the rest of the
 computation ends. When such a clause also performs an operation of an outer

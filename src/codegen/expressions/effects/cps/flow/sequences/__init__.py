@@ -63,7 +63,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 return True
             if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
                 values = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
-                pending.extend(child for child in (*node.children, *values) if isinstance(child, ASTNode))
+                receiver = node.metadata.get("junction_receiver_expression")
+                pending.extend(child for child in (*node.children, *values, receiver) if isinstance(child, ASTNode))
         return False
 
     def _emit_sequence_cps_entry(self, node, function, signature, argument_offset=1):
@@ -109,6 +110,10 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         self._active_try_handler, self._pending_finally_values = None, []
         saved_clause = self._cps_environments, self._cps_request
         self._cps_environments, self._cps_request = environments, node.metadata.get("cps_clause")
+        saved_effects = getattr(self, "_cps_declared_effects", None)
+        # The signature of a clause body names the resume. What it lets out is in the signature around it.
+        declared = signature if self._cps_request is None else self._current_effect_signature
+        self._cps_declared_effects = declared.effects
         saved_options = getattr(self, "_option_locals", None)
         saved_lists = getattr(self, "_list_locals", None)
         saved_scope = self._cps_enter_runtime_scope()
@@ -137,6 +142,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         finally:
             self._cps_catch = saved_catch
             self._cps_environments, self._cps_request = saved_clause
+            self._cps_declared_effects = saved_effects
             self._active_try_handler, self._pending_finally_values = saved_try
             self._cps_leave_runtime_scope(saved_scope)
             self._builder = saved_builder

@@ -4,10 +4,11 @@ from src.analyzer.types import BOOL, NONE
 from src.lexer.token import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
+from .members import MemberCPSCodegenMixin
 from .operands import OperandCPSCodegenMixin
 
 
-class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
+class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixin):
     def _cps_specialize_method_default(self, node, substitutions):
         copies = {}
 
@@ -125,8 +126,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
                     self._analysis["node_types"][self._keep_synthetic_node(item)] = self._node_semantic_type(
                         spread_source
                     )
-                normalized = self._cps_normalize_statement(binding, name)
-                bindings.extend(normalized if normalized is not None else [binding])
+                bindings.extend(self._cps_stage_binding(binding, name))
                 projected, references = self._cps_method_spread_bindings(reference, index, kinds, name)
                 for element_index, identifier in zip(index, references, strict=True):
                     identifiers[element_index] = identifier
@@ -153,8 +153,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
             for item in (identifier, binding):
                 self._cps_surface_type(item, kind)
-            normalized = self._cps_normalize_statement(binding, f"{position}.argument.{index}")
-            bindings.extend(normalized if normalized is not None else [binding])
+            bindings.extend(self._cps_stage_binding(binding, f"{position}.argument.{index}"))
             identifiers[index] = identifier
             renamed[names[index]] = name
         metadata = {
@@ -179,6 +178,9 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
 
     def _cps_normalize_statement(self, statement, position):
         """Split a statement where it suspends, or return None when nothing in it needs a stage of its own."""
+        members = self._cps_stage_members(statement, position)
+        if members is not None:
+            return members
         staged = self._cps_stage_statement(statement, position)
         last = staged[-1] if staged else statement
         if (
@@ -337,16 +339,20 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
         if (
             expression.type == ASTType.CLASS_MEMBER_ACCESS
             and isinstance(receiver, ASTNode)
-            and not self._handle_computation_is_pure(receiver)
+            and (not self._handle_computation_is_pure(receiver) or self._cps_constructs_receiver(expression, receiver))
         ):
             kind = self._node_semantic_type(receiver)
             name = f".sigil.effect.receiver.{position}"
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [receiver], receiver.token)
             self._cps_surface_type(binding, kind)
-            staged = self._cps_normalize_statement(binding, f"{position}.receiver")
-            if staged is None and self._cps_effectful_call(receiver) is not None:
-                staged = [binding]
-            if staged is not None:
+            staged = self._cps_stage_binding(binding, f"{position}.receiver")
+            # A call whose effects are not known, such as one of a generic local function, may have none.
+            if (
+                len(staged) > 1
+                or receiver.type == ASTType.PERFORM_EXPRESSION
+                or self._cps_effectful_call(receiver)
+                or self._handle_computation_is_pure(receiver)
+            ):
                 metadata = dict(expression.metadata)
                 metadata.pop("junction_receiver_expression", None)
                 metadata.pop("resolved_receiver_symbol", None)

@@ -132,7 +132,8 @@ class RuntimeCPSCodegenMixin(
             if node.type in {ASTType.HANDLER_CLAUSE, ASTType.LAMBDA_EXPRESSION}:
                 continue
             nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
-            pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
+            receiver = node.metadata.get("junction_receiver_expression")
+            pending.extend(child for child in (*nested, *node.children, receiver) if isinstance(child, ASTNode))
 
     def _cps_computation_call(self, computation, kind, effects):
         """Return a call of a local function that holds one expression, so that the expression suspends as a call."""

@@ -189,8 +189,11 @@ class CallCPSCodegenMixin:
         effects = signature.effects | (
             enclosing.effects if call.type == ASTType.HANDLE_EXPRESSION and enclosing else set()
         )
+        outward = signature.effects
         if call.type == ASTType.HANDLE_EXPRESSION:
             effects |= self._cps_clause_outward_effects(call.children[1:])
+            outward = self._cps_clause_outward_effects([call])
+        self._cps_check_effects(outward, call)
         layouts = {
             (name, operation): (parameters, returned)
             for name in sorted(effects - {"Blocking"})

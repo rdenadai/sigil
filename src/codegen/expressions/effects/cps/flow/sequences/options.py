@@ -115,15 +115,21 @@ def _cps_coalesce_option(self, left):
 
 
 def _nests_operations(self, value):
-    """Report an operation in a string template or in an argument of another operation."""
-    return self._cps_surface_spills(value) or (
-        value.type == ASTType.PERFORM_EXPRESSION
-        and not all(self._handle_computation_is_pure(argument) for argument in value.children)
+    """Report an operation in a string template, or in what an operation or a method call evaluates first."""
+    return (
+        self._cps_surface_spills(value)
+        or self._cps_holds_member(value)
+        or (
+            value.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}
+            and not all(self._handle_computation_is_pure(argument) for argument in value.children)
+        )
     )
 
 
 def _cps_coalesce_fallback_supported(self, fallback):
     """Report whether a coalescing fallback can suspend while it is evaluated."""
+    if _nests_operations(self, fallback):
+        return self._cps_staged_value_supported(fallback)
     if self._cps_effectful_call(fallback) is not None:
         return True
     if fallback.type == ASTType.MATCH_EXPRESSION and self._cps_embedded_conditional(fallback):
@@ -133,8 +139,6 @@ def _cps_coalesce_fallback_supported(self, fallback):
             self._handle_computation_is_pure(item) or self._cps_coalesce_fallback_supported(item)
             for item in fallback.children
         )
-    if _nests_operations(self, fallback):
-        return self._cps_staged_value_supported(fallback)
     performed = self._cps_performed_expression(fallback)
     if performed is not None:
         return all(self._handle_computation_is_pure(argument) for argument in performed.children)
@@ -158,7 +162,7 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
     (supported, statements). The statements are None when the fallback is
     emitted as a single expression.
     """
-    if self._cps_effectful_call(fallback) is not None:
+    if self._cps_effectful_call(fallback) is not None and not _nests_operations(self, fallback):
         if template.type == ASTType.RETURN_STATEMENT:
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[fallback], token=template.token)
             statements = self._cps_normalize_statement(returned, position)

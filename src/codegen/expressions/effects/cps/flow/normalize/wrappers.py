@@ -479,7 +479,6 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         if (
             call.type != ASTType.CALL_EXPRESSION
             or not isinstance(signature, FunctionType)
-            or signature.effects - {"Blocking"}
             or not signature.parameters
             or len(omitted) != len(signature.parameters)
             or len(source_indices) != len(call.children)
@@ -487,7 +486,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         ):
             return None
         arguments = call.metadata.get("bound_arguments", ())
-        if len(arguments) != len(signature.parameters) or not self._cps_supported_operation_result(signature.returns):
+        if len(arguments) != len(signature.parameters):
             return None
         suspended = [
             index
@@ -496,6 +495,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         ]
         if (
             not suspended
+            or not self._cps_supported_operation_result(signature.returns)
             or any(not self._cps_stageable_default(arguments[index]) for index in suspended)
             or any(
                 not self._handle_computation_is_pure(argument) and index not in suspended
@@ -545,12 +545,19 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             tuple(kind for _, kind in captures),
             signature.returns,
             parameter_names=tuple(capture for capture, _ in captures),
-            effects=frozenset().union(*(signature.default_effects[index] for index in suspended)),
+            effects=signature.effects.union(*(signature.default_effects[index] for index in suspended)),
         )
+        result = rebound
+        if signature.effects - {"Blocking"}:
+            result = ASTNode(ASTType.IDENTIFIER, f"{name}.result", token=call.token)
+            binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(result.value, None), [rebound], call.token)
+            for item in (result, binding):
+                self._cps_surface_type(item, signature.returns)
+            bindings.append(binding)
         source = ASTNode(
             ASTType.FUNCTION_DECLARATION,
             ASTFunctionDeclaration(name, [ASTTypeValue(capture, None) for capture, _ in captures], None),
-            [*bindings, ASTNode(ASTType.RETURN_STATEMENT, children=[rebound])],
+            [*bindings, ASTNode(ASTType.RETURN_STATEMENT, children=[result])],
             metadata={"cps_normalized": True},
         )
         function = ir.Function(self.module, self._callable_function_type(wrapper_signature), name=name)

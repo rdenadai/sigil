@@ -135,7 +135,7 @@ class MatchCPSCodegenMixin:
                 or self._cps_effectful_call(guard) is not None
                 or self._cps_embedded_conditional(guard)
                 or self._cps_normalized_operands(guard) is not None
-                or self._cps_surface_spills(guard)
+                or (self._cps_surface_spills(guard) or self._cps_holds_member(guard))
                 and self._cps_staged_value_supported(guard)
             )
         )
@@ -168,8 +168,8 @@ class MatchCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=guard.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, "bool"), [guard], guard.token)
         remaining = ASTNode(ASTType.MATCH_EXPRESSION, node.value, node.children[index + 1 :], node.token)
-        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
-        self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+        for item in (identifier, binding):
+            self._cps_surface_type(item, BOOL)
         self._synthetic_node_types[self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
         self._analysis["node_types"][self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
         chosen = ASTNode(ASTType.RETURN_STATEMENT, children=[arm.children[-1]], token=arm.token)
@@ -207,8 +207,8 @@ class MatchCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=guard.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, "bool"), [guard], guard.token)
         remaining = ASTNode(ASTType.MATCH_STATEMENT, node.value, node.children[index + 1 :], node.token)
-        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
-        self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+        for item in (identifier, binding):
+            self._cps_surface_type(item, BOOL)
         if arm.metadata.get("cps_guarded"):
             body = arm.children[2:]
         else:

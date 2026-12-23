@@ -4,7 +4,7 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import ClassType, FunctionType, GenericType, ProtocolType
-from src.parser.schema import ASTType
+from src.parser.schema import ASTNode, ASTType
 
 from .constructors import ConstructorCPSCodegenMixin
 
@@ -122,6 +122,9 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             return signature if all(self._handle_computation_is_pure(item) for item in static_call.children) else None
         member = node.children[0] if node.children else None
         if member is None or member.type != ASTType.CALL_EXPRESSION:
+            return None
+        held = node.metadata.get("junction_receiver_expression")
+        if isinstance(held, ASTNode) and not self._handle_computation_is_pure(held):
             return None
         if node.metadata.get("module_member_call"):
             symbol = member.metadata.get("resolved_symbol")

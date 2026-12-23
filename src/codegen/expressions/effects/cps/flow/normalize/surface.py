@@ -44,9 +44,11 @@ _LITERALS = {
 }
 # Expressions that evaluate every child, left to right, before their own work.
 _EAGER = {
+    ASTType.ABORT_EXPRESSION,
     ASTType.BINARY_EXPRESSION,
     ASTType.CAST_EXPRESSION,
     ASTType.PERFORM_EXPRESSION,
+    ASTType.RESUME_EXPRESSION,
     ASTType.TRY_EXPRESSION,
     ASTType.UNARY_EXPRESSION,
     ASTType.TUPLE_LITERAL,
@@ -69,6 +71,12 @@ _ACTIVE = {
     ASTType.STRING_TEMPLATE,
     ASTType.RECORD_LITERAL,
     ASTType.CUSTOM_NUMERIC_LITERAL,
+}
+_SUSPENDING = {
+    ASTType.ABORT_EXPRESSION,
+    ASTType.PERFORM_EXPRESSION,
+    ASTType.RESUME_EXPRESSION,
+    ASTType.TRY_EXPRESSION,
 }
 _ARMS = {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT, ASTType.ELSE_STATEMENT}
 _BLOCKS = {
@@ -111,8 +119,6 @@ class SurfaceCPSCodegenMixin:
             if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
                 self._cps_surface_children(child)
                 node.children[index] = self._cps_surface_expression(child, condition_first=_runs_first(node, index))
-                if node.type not in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
-                    node.children[index] = self._cps_surface_defaults(node.children[index])
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
             # A call emits its arguments from this list, so it must hold the rewritten arguments too.
@@ -121,6 +127,9 @@ class SurfaceCPSCodegenMixin:
         if isinstance(node.value, ASTNode) and not self._cps_surface_inert(node.value):
             self._cps_surface_children(node.value)
             node.value = self._cps_surface_expression(node.value)
+        receiver = node.metadata.get("junction_receiver_expression")
+        if isinstance(receiver, ASTNode) and not self._cps_surface_inert(receiver):
+            node.metadata["junction_receiver_expression"] = self._cps_surface_tree(receiver)
 
     def _cps_surface_inert(self, node):
         """Report a subtree with nothing to rewrite, without walking it recursively when it is deep."""
@@ -131,22 +140,12 @@ class SurfaceCPSCodegenMixin:
         self._cps_surface_children(node)
         return self._cps_surface_expression(node)
 
-    def _cps_surface_defaults(self, node):
-        """Name an operand that is a method call whose defaults perform: only a statement can bind them."""
-        call = node.children[0] if node.type == ASTType.CLASS_MEMBER_ACCESS and node.children else None
-        if call is None or call.type != ASTType.CALL_EXPRESSION:
-            return node
-        bound = zip(call.metadata.get("bound_arguments") or (), call.metadata.get("bound_argument_defaults") or ())
-        if all(self._handle_computation_is_pure(argument) for argument, omitted in bound if omitted):
-            return node
-        return self._cps_computation_call(node, self._node_semantic_type(node), _performed_effects(call))
-
     def _cps_surface_expression(self, node, condition_first=True):
         if node.type == ASTType.HANDLE_EXPRESSION and self._handle_computation_is_pure(node.children[0]):
             return node.children[0]  # No clause can run.
         if node.type == ASTType.PIPE_EXPRESSION and not self._handle_computation_is_pure(node):
             return self._cps_surface_pipe(node)
-        if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
+        if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3 and not self._cps_chooses_function(node):
             condition, taken, skipped = node.children
             # A performing condition becomes a `match` subject, which the lowering binds before the match. That
             # binding runs first, so a ternary that may not run, or that a handle computation lowers itself, stays.
@@ -233,7 +232,7 @@ class SurfaceCPSCodegenMixin:
                 if value.type not in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE}:
                     value = self._cps_surface_spill_handles(value, prefix) or value
                 statement.children[start] = value
-        elif statement.type in {ASTType.PERFORM_EXPRESSION, ASTType.TRY_EXPRESSION} or (
+        elif statement.type in _SUSPENDING or (
             statement.type == ASTType.CALL_EXPRESSION
             and any(
                 child.type != ASTType.STRING_TEMPLATE and self._cps_surface_spills(child)
@@ -255,6 +254,7 @@ class SurfaceCPSCodegenMixin:
             value.type != ASTType.TERNARY_EXPRESSION
             or len(value.children) != 3
             or all(self._handle_computation_is_pure(branch) for branch in value.children[1:])
+            and not (self._cps_chooses_function(value) and not self._handle_computation_is_pure(value))
         ):
             return None
         condition, taken, skipped = value.children
@@ -375,8 +375,14 @@ class SurfaceCPSCodegenMixin:
     def _cps_surface_spills(self, node):
         """Report a `handle` or an effectful string template evaluated as part of `node`."""
         return _contains_handle(node) or any(
-            not self._handle_computation_is_pure(template) for template in _templates(node)
+            not self._handle_computation_is_pure(nested)
+            and (nested.type == ASTType.STRING_TEMPLATE or self._cps_chooses_function(nested))
+            for nested in _nested(node, {ASTType.STRING_TEMPLATE, ASTType.TERNARY_EXPRESSION})
         )
+
+    def _cps_chooses_function(self, node):
+        """Report a ternary of functions. Only a local that has a value from the start can hold its result."""
+        return node.type == ASTType.TERNARY_EXPRESSION and isinstance(self._node_semantic_type(node), FunctionType)
 
     def _cps_surface_spill_handles(self, node, prefix):
         """Bind each `handle` or effectful template nested in an eagerly evaluated `node`, and the operands
@@ -389,7 +395,7 @@ class SurfaceCPSCodegenMixin:
         """
         if not self._cps_surface_spills(node):
             return node
-        if node.type == ASTType.HANDLE_EXPRESSION or node.type == ASTType.STRING_TEMPLATE:
+        if node.type in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE} or self._cps_chooses_function(node):
             return self._cps_surface_bind(node, prefix)
         if (
             node.type not in _EAGER
@@ -509,36 +515,17 @@ def _runs_first(node, index):
     return not (node.type == ASTType.LOGICAL_EXPRESSION and node.value in {TokenKeyword.AND, TokenKeyword.OR} and index)
 
 
-def _performed_effects(call):
-    """Return the effects of a call with those of its arguments and defaults, from the recorded signatures."""
-    effects = set()
-    pending = [call]
-    while pending:
-        node = pending.pop()
-        if node.type == ASTType.PERFORM_EXPRESSION:
-            effects.add(str(node.metadata.get("resolved_effect", node.value[0])))
-        signature = node.metadata.get("specialized_signature")
-        effects |= getattr(signature, "effects", frozenset())
-        values = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
-        pending.extend(
-            item
-            for item in (*node.children, *values, *(node.metadata.get("bound_arguments") or ()))
-            if isinstance(item, ASTNode)
-        )
-    return frozenset(effects - {"Blocking"})
-
-
 def _contains_handle(node):
     """Report a `handle` evaluated as part of `node`; a lambda body runs later."""
     return _contains(node, {ASTType.HANDLE_EXPRESSION}, skip={ASTType.LAMBDA_EXPRESSION})
 
 
-def _templates(node):
-    """Yield the string templates evaluated as part of `node`; a lambda body runs later."""
+def _nested(node, types):
+    """Yield the outermost nodes of `types` evaluated as part of `node`; a lambda body runs later."""
     pending = [node]
     while pending:
         current = pending.pop()
-        if current.type == ASTType.STRING_TEMPLATE:
+        if current.type in types:
             yield current
             continue
         if current.type == ASTType.LAMBDA_EXPRESSION:
@@ -558,5 +545,6 @@ def _contains(node, types, skip=frozenset()):
             continue
         # A `try` keeps its protected statements in its value.
         nested = current.value if isinstance(current.value, list) else (current.value,)
-        pending.extend(child for child in (*nested, *current.children) if isinstance(child, ASTNode))
+        receiver = current.metadata.get("junction_receiver_expression")
+        pending.extend(child for child in (*nested, *current.children, receiver) if isinstance(child, ASTNode))
     return False
