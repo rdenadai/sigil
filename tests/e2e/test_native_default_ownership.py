@@ -17,6 +17,7 @@ MANAGED = {
     "set": ("set[string]", "{`s{1}`}"),
     "map": ("map[string, list[int32]]", "{`s{1}`: [1]}"),
     "tuple": ("tuple[list[int32], string]", "([1], `s{1}`)"),
+    "complex": ("Option[complex]", "complex(1.0, 2.0)"),
     "object": ("Item", "Item()"),
     "closure": ("Callable[int32, int32]", "adder(2)"),
 }
@@ -184,6 +185,31 @@ fn main() -> None:
         print(holder.written.text)
 """,
         "made 42\nwritten 1\n" * 2,
+    )
+
+
+def test_an_optional_field_takes_an_optional_default(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/11-classes.sl
+    run_with_asan(
+        tmp_path,
+        """let SHARED: Option[list[int32]] = [1]
+
+fn find(n: int32) -> Option[string]:
+    return `found {n}`
+
+class Holder:
+    pub items: Option[list[int32]] = SHARED
+    pub name: Option[string] = find(4)
+    pub empty: Option[string] = None
+
+fn main() -> None:
+    for i in range(2):
+        let holder = Holder()
+        print(holder.items is None)
+        print(holder.name ?? 'missing')
+        print(holder.empty ?? 'missing')
+""",
+        "false\nfound 4\nmissing\n" * 2,
     )
 
 
