@@ -203,7 +203,7 @@ class ASTFunctionDeclaration:
     Attributes:
         name: Function name (``"<lambda>"`` for lambdas, ``"main"`` for main).
         params: Typed parameters as ``ASTTypeValue`` list.
-        return_type: ``TokenAnnotationTypes`` member, or ``NONE``.
+        return_type: ``TokenAnnotationTypes`` member, or ``NONE``. ``None`` for a lambda without one.
         return_type_name: Declared custom return type name when
             ``return_type`` is ``OBJECT``, else ``None``.
         return_type_node: ``GENERIC_TYPE`` AST node for parameterized

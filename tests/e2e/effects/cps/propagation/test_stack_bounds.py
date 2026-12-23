@@ -117,7 +117,7 @@ fn route(label: string) -> int32 & {Choice}:
         effect Choice.pick():
             let text: string = `{label}!`
             let value: int32 = resume 1
-            after := after + len(text)
+            after := after + int32(len(text))
             return value + 1
     print(after)
     return result

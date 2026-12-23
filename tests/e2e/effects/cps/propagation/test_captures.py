@@ -194,7 +194,7 @@ fn choose() -> string & {Choice}:
 
 fn route(callback: Callable[string] & {Choice}, label: string) -> string & {Choice}:
     return handle callback():
-        effect Choice.second() => resume len(label)
+        effect Choice.second() => resume int32(len(label))
 
 fn main() -> None:
     let label: string = 'owned'
@@ -257,7 +257,7 @@ fn choose() -> string & {Choice}:
 fn route(callback: Callable[string] & {Choice}, label: string) -> string & {Choice}:
     return handle callback():
         effect Choice.first():
-            let first: string = resume len(label)
+            let first: string = resume int32(len(label))
             return first
 
 fn main() -> None:
@@ -289,7 +289,7 @@ fn route(callback: Callable[int32] & {Choice}, shared: list[int32]) -> int32 & {
     return handle callback():
         effect Choice.second():
             shared.append(7)
-            return resume len(shared)
+            return resume int32(len(shared))
 
 fn main() -> None:
     let shared: list[int32] = [1]
@@ -300,7 +300,7 @@ fn main() -> None:
             return first + second
         effect Choice.second() => resume 3
     print(result)
-    print(len(shared))
+    print(int32(len(shared)))
 """,
         "8\n3\n",
     )
