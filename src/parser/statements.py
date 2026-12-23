@@ -487,7 +487,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         start = self.pos
         token = self._match({TokenKeyword.ASSERT})
         if not self._has_expression_ahead():
-            raise ParserError("assert requires a condition", token.type, token.value, token)
+            raise ParserError("assert requires a condition", token.type, token.value, token.line, token.column)
         condition = self._expression()
         node = ASTNode(
             type=ASTType.ASSERT_STATEMENT,

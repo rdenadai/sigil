@@ -259,3 +259,12 @@ def test_a_statement_may_end_with_a_block_or_the_file(source: str) -> None:
 
     assert group is None
     assert parser.ast["body"]
+
+
+def test_bare_assert_is_reported_at_its_position() -> None:
+    _, group = _parse("fn main() -> None:\n    assert\n")
+
+    assert group is not None
+    [error] = group.exceptions
+    assert isinstance(error, ParserError)
+    assert (error.line, error.column) == (2, 5)
