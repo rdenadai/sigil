@@ -399,7 +399,10 @@ call_argument = expression | ellipsis, expression | identifier, equal, expressio
    to it always means the builtin. A pattern has no guard here, and its
    bindings do not escape the call. *)
 assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rparen;
- member_access = ( identifier | "self" | "super" ),
+(* `Box[int32].make(3)` calls a static method of one specialization. The parser
+   reads a single type name, as in `Box[Item].make(3)`, as an index; the
+   analyzer takes it as a type argument when the name before it is a class. *)
+ member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
                  { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],

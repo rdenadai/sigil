@@ -5,7 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ModuleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    VariableSymbol,
+)
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -214,6 +221,32 @@ class JunctionOperatorAnalyzerMixin:
         if index_type not in {BYTE, INT8, INT32, INT64}:
             self._raise_error("Junction index must be an integer", node, TypeMismatchError, code="E0300")
         return self._record_type(node, JunctionType(source_type.mode, source_type.members)) and node
+
+    def _apply_class_argument(self: Any, node: ASTNode) -> None:
+        """Read `Box[Item].make()` as a type argument when Box is a class; the parser cannot tell it from an index."""
+        index = node.metadata.get("junction_receiver_expression")
+        if index is None or index.type != ASTType.INDEX_EXPRESSION:
+            return
+        reference, raw_argument = index.children
+        if reference.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            return
+        symbol = self.current_scope.lookup(str(reference.value))
+        owner = reference
+        while isinstance(symbol, ModuleSymbol) and owner.children:
+            owner = owner.children[0]
+            symbol = symbol.members.get(str(owner.value))
+        names_type = isinstance(symbol, ClassSymbol) or symbol is None and reference.value == "ptr"
+        argument = self._ambiguous_type_argument(raw_argument) if names_type and not owner.children else None
+        if argument is None:
+            return
+        if self._has_value_type_argument(argument):
+            self._raise_error(
+                "Generic type argument must name a type, not a value", argument, TypeMismatchError, code="E0372"
+            )
+        owner.children = node.children
+        owner.metadata["type_arguments"] = (argument,)
+        node.value, node.token, node.children = reference.value, reference.token, reference.children
+        node.metadata = reference.metadata
 
     def _has_value_type_argument(self: Any, node: ASTNode) -> bool:
         if node.type == ASTType.IDENTIFIER and self._lookup_type_parameter(str(node.value)) is None:

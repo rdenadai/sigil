@@ -228,6 +228,16 @@ class CallScanner:
         """Yield calls of `owner.member...`; return True when a field chain consumed the access."""
         member = expression.children[0]
         name = str(expression.value)
+        index = expression.metadata.get("junction_receiver_expression")
+        if (
+            index is not None
+            and index.type == ASTType.INDEX_EXPRESSION
+            and index.children[0].type == ASTType.IDENTIFIER
+        ):
+            # `Box[Item].make()` still reads as an index here; a class cannot be indexed, so Item is its argument.
+            indexed = str(index.children[0].value)
+            if indexed not in scope and isinstance(self.analyzer.current_scope.lookup(indexed), ClassSymbol):
+                name = indexed
         if member.type == ASTType.CALL_EXPRESSION:
             for target, bound in self.member_call_targets(name, str(member.value), scope):
                 if bound:
