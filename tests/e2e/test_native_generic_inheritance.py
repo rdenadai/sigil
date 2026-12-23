@@ -243,3 +243,104 @@ fn main() -> None:
 """,
         "[a, b2]\nb2\n2\nk1\n[3]\n7\n2\n",
     )
+
+
+def test_a_generic_constructor_of_an_imported_base_runs_in_the_subclass(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: three modules, each with one level of the hierarchy.
+    (tmp_path / "base.sl").write_text(
+        """export class Box[A]:
+    pub value: A
+    fn new(value: A):
+        self.value = value
+    pub fn get(self) -> A:
+        return self.value
+"""
+    )
+    (tmp_path / "mid.sl").write_text(
+        """from base import Box
+export class Mid[A](Box[list[A]]):
+    fn new(value: A):
+        super([value])
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from mid import Mid
+
+class Named[T](Mid[T]):
+    fn new(value: T):
+        super(value)
+
+class Other(Mid[string]):
+    fn new():
+        super(`q{1}`)
+
+fn main() -> None:
+    print(Named[int32](4).value)
+    print(Named[string](`x{1}`).get())
+    print(Other().get())
+    let m = Mid[string]('w')
+    print(m.get())
+""",
+        "[4]\n[x1]\n[q1]\n[w]\n",
+    )
+
+
+def test_an_imported_constructor_keeps_the_types_of_its_body(tmp_path):
+    # docs/examples/02-intermediate/16-implicit-self-and-positional-super.sl: `super` runs an imported constructor.
+    (tmp_path / "base.sl").write_text(
+        """fn twice(n: int32) -> int32:
+    return n * 2
+export class Box:
+    pub value: int32
+    pub l: list[int32]
+    fn new(value: int32, l: list[int32]):
+        let k = twice(value) + 1
+        self.value = k
+        if k > 3:
+            self.l = [k, int32(len(l))]
+        else:
+            self.l = []
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from base import Box
+class Named(Box):
+    fn new(value: int32):
+        super(value, [])
+fn main() -> None:
+    print(Named(4).value)
+    print(Named(4).l)
+""",
+        "9\n[9, 0]\n",
+    )
+
+
+def test_super_calls_cross_three_modules(tmp_path):
+    # docs/examples/02-intermediate/16-implicit-self-and-positional-super.sl: `super` runs an imported constructor.
+    (tmp_path / "base.sl").write_text(
+        """export class Box:
+    pub value: int32
+    fn new(value: int32):
+        self.value = value
+"""
+    )
+    (tmp_path / "mid.sl").write_text(
+        """from base import Box
+export class Mid(Box):
+    fn new(value: int32):
+        super(value + 1)
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from mid import Mid
+class Named(Mid):
+    fn new(value: int32):
+        super(value)
+fn main() -> None:
+    print(Named(4).value)
+""",
+        "5\n",
+    )

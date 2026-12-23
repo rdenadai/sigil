@@ -276,12 +276,13 @@ class ClassMethodMixin:
     ) -> None:
         """Emit one owner constructor in a concrete class chain."""
         source_name = self._class_source_name(concrete_name)
-        mro = self._analysis["symbols"][source_name].mro
+        source_symbol = self._analysis["symbols"][source_name]
+        mro = source_symbol.mro
         if owner_index in self._constructor_executed:
             return
         self._constructor_executed.add(owner_index)
         owner_name = mro[owner_index]
-        owner = self._analysis["symbols"][owner_name]
+        owner = self._class_mro_symbol(source_symbol, owner_name)
         # Each `super` call runs with the type arguments of its own class, so start from the class being built.
         layout_name = self._local_semantic_types["self"].name
         concrete_bindings = self._class_type_substitutions[layout_name]
