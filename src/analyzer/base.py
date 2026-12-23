@@ -24,6 +24,7 @@ from src.analyzer.types import (
     COMPLEX,
     ELLIPSIS,
     FLOAT32,
+    FLOAT64,
     INT32,
     NONE,
     OBJECT,
@@ -49,6 +50,7 @@ from src.analyzer.type_system import (
     RowTypeMixin,
     TypeResolutionMixin,
 )
+from src.analyzer.float_range import fits_float
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.parser.schema import ASTNode, ASTType
 
@@ -158,6 +160,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         # Handle expressions around the current point of the innermost function body.
         self._handle_depth = 0
         self._uses_async = False
+        # Literals that do not fit in every floating type; an operand visited later can still give them a wider one.
+        self._large_literals: list[ASTNode] = []
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()
         self._reported_callable_default_checks: set[int] = set()
@@ -587,9 +591,32 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         result["uses_async"] = self._uses_async
         return result
 
+    def _check_large_literals(self) -> None:
+        """Report each number that its final floating type rounds to infinity."""
+        reported = set()
+        for node in self._large_literals:
+            kind = self._node_type(node)
+            position = (node.token.line, node.token.column) if node.token else None
+            if kind not in {FLOAT32, FLOAT64} or position in reported or fits_float(str(node.value), kind):
+                continue
+            reported.add(position)
+            # float64 is an answer only for a number that fits it, where no type was declared.
+            widen = "declared_literal_type" not in node.metadata and fits_float(str(node.value), FLOAT64)
+            try:
+                self._raise_error(
+                    f"Value {node.value} out of range for {kind}",
+                    node,
+                    code="E0380",
+                    note="A float literal is a float32 where nothing expects a float64" if widen else None,
+                    help=f"Write `float64({node.value})`, or annotate the type as float64" if widen else None,
+                )
+            except SemanticError as error:
+                self.diagnostics.append(error)
+
     def analyze(self) -> AnalysisResult:
         for node in record_dependency_order(self._ast.get("body", [])):
             self._safe_visit(node)
+        self._check_large_literals()
         constructed = {
             (id(symbol), tuple(bindings.values())) for symbol, bindings, _ in self._deferred_generic_class_checks
         }

@@ -93,3 +93,22 @@ def test_a_chained_comparison_compiles_with_literals_side_by_side(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["true", "false"]
+
+
+def test_arithmetic_that_overflows_gives_infinity(tmp_path):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    print(3e38 * 10.0)
+    print(-3e38 * 10.0)
+    print(float64(1e308 * 10.0))
+    print(float32(float64(1e300)))
+    let largest: float64 = 1.7976931348623157e308
+    print(largest)
+    print(largest * 2)
+    let narrow: float32 = 3.4028234663852886e38
+    print(narrow + narrow)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["inf", "-inf", "inf", "inf", "1.7976931348623157e+308", "inf", "inf"]

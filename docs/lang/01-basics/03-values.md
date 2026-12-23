@@ -53,6 +53,10 @@ lose information. See
   for arithmetic made only of literals (`float64(1 / 3)` too), and for the
   components of a `complex`. Where nothing expects a type, a floating literal is
   `float32`: after `let x = 0.1`, `float64(x)` widens the rounded value.
+- A floating literal must fit its type. `print(1e300)` is an error, because the
+  literal is a `float32`; write `float64(1e300)`. The largest values are accepted,
+  `1.7976931348623157e308` for `float64`. Only the literal is checked: arithmetic
+  that overflows gives infinity, so `3e38 * 10.0` prints `inf`.
 - An integer literal also takes a narrower declared type when it fits, so
   `tiny(-128)` works for an `int8` parameter. This holds for arguments,
   returned values, defaults, fields, and collection elements. `byte` takes only

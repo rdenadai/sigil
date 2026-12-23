@@ -133,3 +133,101 @@ def test_integers_in_a_chain_of_literals_take_the_type_of_a_float(parse):
 def test_a_literal_does_not_take_two_types_in_a_chain(parse):
     body = "let x: float64 = 1.5\n    let y: int32 = 1\n    print(x < 7 < y)"
     assert _errors(parse, body) == ["Cannot compare float64 with int32"]
+
+
+OUT_OF_RANGE = "Value 1e300 out of range for float32"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "print(1e300 * 10.0)",
+        "print(-1e300)",
+        "print(-(1e300))",
+        "print(true ? 1e300 : 1.5)",
+        "print([1.5, 1e300])",
+        "print({'a': 1e300})",
+        "print((1e300, 1))",
+        "print(any(1e300, 1.5))",
+        "print(1e300 < 1.5)",
+        "print(1.5 < 2.5 < 1e300)",
+        "print(1e300 |> _ * 1.5)",
+        "print(`{1e300}`)",
+        "print(int64(1e300))",
+        "print(float32(1e300))",
+        "let x = 1e300\n    print(x)",
+        "let x: float32 = 1e300\n    print(x)",
+        "let (x, y) = (1e300, 1)",
+        "let x: float32 = 1\n    print(x * 1e300)",
+        "let x: float32 = 1\n    x := 1e300",
+        "let x: list[float32] = [1e300]",
+        "let x: list[float32] = [1]\n    x.append(1e300)",
+        "let x: list[float32] = [1]\n    print(1e300 in x)",
+        "let x: map[float32, int32] = {1e300: 1}",
+        "let x: float32 = 1\n    match x:\n        1e300 => print(1)\n        _ => print(2)",
+        "let x: Callable[float32] = lambda -> float32 => 1e300",
+        "let x: Option[float32] = None\n    print(x ?? 1e300)",
+        "print(narrow(1e300))",
+        "print(narrow())\n\nfn other(value: float32 = 1e300) -> None:\n    print(value)",
+        "print(1)\n\nfn other() -> float32:\n    return 1e300",
+        "print(1)\n\nrecord Point:\n    x: float32 = 1e300",
+        "print(1)\n\nclass Point:\n    x: float32 = 1e300",
+        "print(1.5t)\n\nliteral t: float32 = $value * 1e300",
+        "print(1e300t)\n\nliteral t: float32 = $value * $value",
+    ],
+)
+def test_a_literal_that_float32_cannot_hold_is_reported_once_where_it_is_written(parse, body):
+    source = f"fn main() -> None:\n    {body}\n\nfn narrow(value: float32 = 1.5) -> float32:\n    return value\n"
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(parse(source)).analyze()
+    [item] = error.value.exceptions
+    assert (item.message, item.code) == (OUT_OF_RANGE, "E0380")
+    assert source.split("\n")[item.line - 1][item.column - 1 :].startswith("1e300")
+
+
+@pytest.mark.parametrize(
+    ("body", "help"),
+    [
+        ("print(1e300)", "Write `float64(1e300)`, or annotate the type as float64"),
+        ("let x: float32 = 1e300", None),
+        ("print(1e400)", None),
+    ],
+)
+def test_the_help_offers_float64_only_where_it_answers(parse, body, help):
+    with pytest.raises(ExceptionGroup) as error:
+        _analyze(parse, body)
+    assert [item.help for item in error.value.exceptions] == [help]
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("print(float64(1e400))", "Value 1e400 out of range for float64"),
+        ("print(1e400i)", "Complex literal component is out of range for float64"),
+        (f"print(float32({10**39}))", f"Value {10**39} out of range for float32"),
+        (f"let x: float32 = -{10**39}", f"Value {10**39} out of range for float32"),
+        (f"print(float64({10**400}))", f"Value {10**400} out of range for float64"),
+        (f"print(float64({hex(10**400)}))", f"Value {hex(10**400)} out of range for float64"),
+    ],
+)
+def test_other_numbers_too_large_for_a_floating_type_are_reported(parse, body, message):
+    assert _errors(parse, body) == [message]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let x: float64 = 1\n    print(x * 1e300)",
+        "let x: float64 = 1\n    print(1.5 < x < 1e300)",
+        "let x: float64 = 1\n    print([x, 1e300])",
+        "let x: float64 = 1\n    print(1e300 |> _ * x)",
+        "let x: float64 = 1\n    match x:\n        1e300 => print(1)\n        _ => print(2)",
+        "let x: float64 = match 1:\n        1 => 1e300\n        _ => -1e300",
+        "let x: Union[float64, string] = 1e300",
+        "let x: Union[float64, string] = 'a'\n    match x:\n        1e300 => print(1)\n        _ => print(2)",
+        "print(complex(1e300, 1e300 * 10.0))",
+        "print(1e300s)\n\nliteral s: float64 = $value * 1e300",
+    ],
+)
+def test_a_large_literal_is_accepted_where_float64_is_expected(parse, body):
+    _analyze(parse, body)

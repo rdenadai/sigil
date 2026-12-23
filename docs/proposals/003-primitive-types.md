@@ -60,6 +60,9 @@ a ternary, and next to an operand of the wider type (`x * 2.5`, `[x, 2.5]`,
 `2.5 in xs`). In a union it takes the member type that would store it. A
 quotient of integer literals is a floating value, so `float64(1 / 3)` is the
 `float64` nearest to one third. Everywhere else the literal is a `float32`.
+A literal that its type rounds to infinity is an error (`E0380`) at the literal,
+so `print(1e300)` needs `float64(1e300)`; every finite value of the type is
+accepted. Constant arithmetic follows IEEE 754 instead: `3e38 * 10.0` is `inf`.
 
 The parser can infer a declaration annotation from a literal when no explicit
 annotation is present. It also creates a default AST value for some annotated

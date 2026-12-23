@@ -16,7 +16,8 @@ from src.analyzer.expressions.comparisons import (
 )
 from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin, literal_chain
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
-from src.lexer.scanners import decode_char_literal, decode_integer_literal, decode_string_value
+from src.analyzer.float_range import fits_float, float_value
+from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
@@ -133,17 +134,10 @@ class ExpressionAnalyzerMixin(
             if not _is_unicode_scalar(ord(decoded)):
                 self._raise_error("char literal must decode to exactly one Unicode scalar", node, code="E0380")
         elif node.type == ASTType.COMPLEX_LITERAL:
-            component = str(node.value)[:-1].replace("_", "")
-            if component.lower().startswith(("0x", "0o", "0b")):
-                try:
-                    float(decode_integer_literal(component))
-                except OverflowError:
-                    self._raise_error(
-                        "Complex literal component is out of range for float64",
-                        node,
-                        TypeMismatchError,
-                        code="E0300",
-                    )
+            if not fits_float(str(node.value)[:-1], FLOAT64):
+                self._raise_error(
+                    "Complex literal component is out of range for float64", node, TypeMismatchError, code="E0300"
+                )
         elif node.type == ASTType.STRING_LITERAL:
             try:
                 decoded = decode_string_value(str(node.value))
@@ -155,9 +149,12 @@ class ExpressionAnalyzerMixin(
                     self._raise_error("string literal cannot contain Unicode surrogates", node, code="E0380")
         elif node.type == ASTType.INTEGER_LITERAL:
             return self._record_integer_constant(node)
-        elif node.type == ASTType.FLOAT_LITERAL and node.metadata.get("declared_literal_type") == FLOAT64:
-            self._record_type(node, FLOAT64)
-            return node
+        elif node.type == ASTType.FLOAT_LITERAL:
+            if not fits_float(str(node.value), FLOAT32):
+                self._large_literals.append(node)
+            if node.metadata.get("declared_literal_type") == FLOAT64:
+                self._record_type(node, FLOAT64)
+                return node
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
 
     def _record_integer_constant(self, node: ASTNode) -> ASTNode:
@@ -167,6 +164,8 @@ class ExpressionAnalyzerMixin(
             return self._record_type(node, INT32) and node
         declared = node.metadata.get("declared_literal_type")
         if declared is not None:
+            if node.type == ASTType.INTEGER_LITERAL:
+                self._large_literals.append(node)
             return self._record_type(node, declared) and node
         if not -(2**63) <= number < 2**63 and not node.metadata.get("signed_literal_operand"):
             try:
@@ -297,7 +296,7 @@ class ExpressionAnalyzerMixin(
         if operator not in {"/", "//", "%"}:
             return
         value = (
-            float(str(divisor.value).replace("_", ""))
+            float_value(str(divisor.value))
             if divisor.type == ASTType.FLOAT_LITERAL
             else signed_integer_literal(divisor)
         )

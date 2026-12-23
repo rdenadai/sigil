@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
-from src.analyzer.expressions.literal_operands import is_finite_in
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import (
@@ -17,15 +16,12 @@ from src.analyzer.symbols import (
     VariableSymbol,
     linkable_codegen_name,
 )
-from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
     BOOL,
     CALLABLE,
     ArrayType,
     CHAR,
-    FLOAT32,
-    FLOAT64,
     INT8,
     INT32,
     INT64,
@@ -293,18 +289,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error(
                     f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
                 )
-        if declared in {FLOAT32, FLOAT64} and value_type in {INT8, INT32, INT64, FLOAT32, FLOAT64}:
-            number = self._constant_float(value)
-            if number is None:
-                return
-            if not is_finite_in(declared, number):
-                self._raise_error(
-                    f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
-                )
 
-    def _display_value(self, node: ASTNode, value: float) -> str:
+    def _display_value(self, node: ASTNode, value: int) -> str:
         """Format a constant value for diagnostic output."""
-        if node.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
+        if node.type == ASTType.INTEGER_LITERAL:
             return str(node.value)
         return str(value)
 
@@ -387,17 +375,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if not INTEGER_LIMITS[INT64][0] <= result <= INTEGER_LIMITS[INT64][1]:
             return None
         return result
-
-    def _constant_float(self, node: ASTNode) -> float | None:
-        if node.type == ASTType.FLOAT_LITERAL:
-            return float(str(node.value).replace("_", ""))
-        integer = signed_integer_literal(node)
-        if integer is None:
-            return None
-        try:
-            return float(integer)
-        except OverflowError:
-            return float("-inf" if integer < 0 else "inf")
 
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
         self._validate_async_declaration(node.value, node)  # type: ignore[attr-defined]
