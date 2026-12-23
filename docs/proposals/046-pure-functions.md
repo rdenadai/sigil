@@ -294,6 +294,23 @@ pure fn fill(values: list[int32]) -> Result[None, PipelineError]:
 
 `fill` may read each `box`, keep it, or give it a copy with `[...values]`.
 
+A change of an object that the function just made is the one place where the order of
+the statements counts. A function can fill a new object and then store it next to a
+parameter:
+
+```sigil
+pure fn with_total(rows: list[Row]) -> list[Row]:
+    let out = [...rows]
+    let total = Row()
+    total.cells.append('total')    # no one else has `total` yet
+    out.append(total)
+    return out
+```
+
+This holds only while nothing can run the statement again or later. In a loop the
+object must come from the same round, and a closure, a generator, a task or a lazy
+stage gets no such exception.
+
 ### What purity does not promise
 
 - **Termination.** A pure function may loop forever or recurse without
