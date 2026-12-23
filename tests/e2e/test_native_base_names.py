@@ -36,6 +36,25 @@ fn main() -> None:
     )
 
 
+def test_a_base_class_may_name_its_module(tmp_path):
+    # docs/examples/02-intermediate/12-modules-and-imports.sl: `shapes.Box` as a base, like any other type.
+    (tmp_path / "shapes.sl").write_text("export class Box:\n    pub n: int32 = 1\n")
+    run_with_asan(
+        tmp_path,
+        """import shapes
+
+class Sub(shapes.Box):
+    pub m: int32 = 2
+
+fn main() -> None:
+    let base: shapes.Box = Sub()
+    print(base.n)
+    print(Sub().n + Sub().m)
+""",
+        "1\n3\n",
+    )
+
+
 def test_a_generic_hidden_base_is_not_an_unrelated_local_class(tmp_path):
     # docs/examples/03-advanced/20-generics.sl: an unrelated local class has the name of the base.
     (tmp_path / "m1.sl").write_text(
