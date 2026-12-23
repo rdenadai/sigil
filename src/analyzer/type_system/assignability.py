@@ -97,8 +97,11 @@ class AssignabilityMixin:
                         same_type_argument(expected, actual_argument)
                         for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
                     )
-        if isinstance(target, ClassType) and isinstance(value, ClassType):
-            actual = self.current_scope.lookup(value.name) or self._lookup_symbol_by_codegen_name(value.name)
+        value_class = value.base if isinstance(value, GenericType) else value
+        if isinstance(target, ClassType) and isinstance(value_class, ClassType):
+            actual = self.current_scope.lookup(value_class.name) or self._lookup_symbol_by_codegen_name(
+                value_class.name
+            )
             expected = self.current_scope.lookup(target.name) or self._lookup_symbol_by_codegen_name(target.name)
             if isinstance(actual, ClassSymbol) and isinstance(expected, ClassSymbol):
                 return any(
@@ -175,7 +178,10 @@ class AssignabilityMixin:
         if (
             isinstance(target, OptionType)
             and value != NONE
-            and isinstance(target.inner.base if isinstance(target.inner, GenericType) else target.inner, ProtocolType)
+            and isinstance(
+                target.inner.base if isinstance(target.inner, GenericType) else target.inner, (ClassType, ProtocolType)
+            )
+            and not isinstance(value, UnionType)
         ):
             return self._is_assignable(target.inner, value, node)
         if isinstance(value, UnionType):
