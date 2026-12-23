@@ -930,3 +930,32 @@ def test_bang_unary_is_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
     """`!value` is not a unary operator and must be rejected."""
     with pytest.raises(ExceptionGroup):
         parse("fn main() -> None:\n    let ok = !flag\n")
+
+
+@pytest.mark.parametrize(
+    "stage", ["Box[int32].of", "Box[Item].of", "Pair[int32, Item].of(1)", "boxes.Box[int32].of", "boxes.Box[Item].of"]
+)
+def test_pipe_accepts_a_static_method_of_a_generic_class(parse: Callable[[str], dict[str, Any]], stage: str) -> None:
+    pipe = find_first(parse(f"fn main() -> None:\n    let y = 9 |> {stage}\n"), ASTType.PIPE_EXPRESSION)
+
+    assert pipe is not None
+    member = pipe.children[1]
+    assert member.type == ASTType.CLASS_MEMBER_ACCESS
+    while member.children and member.type == ASTType.CLASS_MEMBER_ACCESS:
+        member = member.children[0]
+    assert member.value == "of"
+
+
+@pytest.mark.parametrize("stage", ["show[int32]()", "show[Item](1)", "shapes.show[Item](1)"])
+def test_pipe_accepts_a_generic_call_with_type_arguments(parse: Callable[[str], dict[str, Any]], stage: str) -> None:
+    pipe = find_first(parse(f"fn main() -> None:\n    let y = 9 |> {stage}\n"), ASTType.PIPE_EXPRESSION)
+
+    assert pipe is not None
+    assert find_first(pipe.children[1], ASTType.CALL_EXPRESSION) is not None
+
+
+@pytest.mark.parametrize("stage", ["show[int32]", "items[0]", "shapes.items[0]", "Box[int32].of().value"])
+def test_pipe_rejects_other_brackets(parse: Callable[[str], dict[str, Any]], stage: str) -> None:
+    with pytest.raises(ExceptionGroup, match="Parsing errors") as excinfo:
+        parse(f"fn main() -> None:\n    let y = 9 |> {stage}\n")
+    assert "Brackets in a pipe stage hold" in str(excinfo.value.exceptions[0])

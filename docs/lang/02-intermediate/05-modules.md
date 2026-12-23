@@ -27,6 +27,10 @@ fn main() -> None:
     print(twice(4))
 ```
 
+A module's types are used the same way, in annotations and type arguments:
+`fn close(file: fs.File) -> None` after `import std.fs as fs`, or
+`list[app.Item]`. A class can only extend a class imported by name.
+
 `--check` reads imported sources but creates no build artifacts. Missing
 modules or exports, cyclic imports, path escapes, and symlinked module files
 are errors. Each module is limited to 10 MiB; a project may load up to 256

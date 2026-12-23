@@ -203,7 +203,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 if protocol.associated_types
                 else protocol.type
             )
-            class_symbol.protocol_implementations.setdefault(protocol.name, implementation)
+            class_symbol.protocol_implementations.setdefault(protocol.type.name, implementation)
 
     def _infer_implemented_associated_types(
         self,

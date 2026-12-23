@@ -136,6 +136,27 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                 continue
             record_class_specialization(caller_name, base_target, tuple(specialized_base.arguments), seen)
 
+    def reject_growing_arguments(caller_name: str, name: str, arguments: tuple[Any, ...], origin: ASTNode) -> None:
+        if not any(_generic_specialization_too_deep(argument) for argument in arguments):
+            return
+        token = origin.token
+        error = TypeMismatchError(
+            f"Generic specialization of '{name}' recursively expands type arguments",
+            token.line if token is not None else None,
+            token.column if token is not None else None,
+            code="E0379",
+        )
+        attach_filename(error, graph.modules[caller_name].filename)
+        raise error
+
+    def record_static_receiver(caller_name: str, call: ASTNode, substitutions: dict[str, Any]) -> None:
+        """Request the class that `Box[int32].zero()` names, since no value of that type may exist."""
+        receiver = substitute_type(call.metadata["static_receiver"], substitutions)
+        reject_growing_arguments(caller_name, str(call.value), receiver.arguments, call)
+        target = owners.get(receiver.base.name)
+        if target is not None:
+            record_class_specialization(caller_name, target, tuple(receiver.arguments))
+
     def record_junction_method_specialization(
         caller_name: str,
         receiver_name: str,
@@ -145,16 +166,7 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
         slot_root: str | None,
         origin: ASTNode,
     ) -> None:
-        if any(_generic_specialization_too_deep(argument) for argument in arguments):
-            token = origin.token
-            error = TypeMismatchError(
-                f"Generic specialization of '{method_name}' recursively expands type arguments",
-                token.line if token is not None else None,
-                token.column if token is not None else None,
-                code="E0379",
-            )
-            attach_filename(error, graph.modules[caller_name].filename)
-            raise error
+        reject_growing_arguments(caller_name, method_name, arguments, origin)
         if any(_contains_type_parameter(argument) for argument in arguments):
             return
 
@@ -301,6 +313,8 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                     signature = substitute_type(signature, nested_bindings)
                     specializations = analyses[owner_name].setdefault("module_generic_specializations", {})
                     specializations.setdefault(source_name, {})[arguments] = signature
+            if "static_receiver" in node.metadata:
+                record_static_receiver(caller_name, node, {})
             if node.type == ASTType.CALL_EXPRESSION:
                 for receiver_name, method_name, arguments, method_owner, slot_root in node.metadata.get(
                     "junction_member_method_specializations", ()
@@ -569,6 +583,8 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
             declaration_nodes = list(_walk_ast_nodes({"body": [declaration]}))
             for call in declaration_nodes:
                 record_specialized_method_calls(module_name, call, substitutions)
+                if "static_receiver" in call.metadata:
+                    record_static_receiver(module_name, call, substitutions)
             for call in declaration_nodes:
                 semantic_type = analyses[module_name]["node_types"].get(id(call))
                 if not isinstance(semantic_type, GenericType) or not isinstance(semantic_type.base, RecordType):

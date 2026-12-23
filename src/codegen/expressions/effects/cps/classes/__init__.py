@@ -290,8 +290,7 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         )
         protocol_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
         if isinstance(protocol_type, ProtocolType):
-            protocol = self._analysis["symbols"].get(protocol_type.name)
-            method = protocol.methods.get(str(member.value)) if isinstance(protocol, ProtocolSymbol) else None
+            method = self._protocols[protocol_type.name].methods.get(str(member.value))
             signature = member.metadata.get("specialized_signature") or getattr(method, "type", None)
             if not isinstance(signature, FunctionType) or not signature.effects - {"Blocking"}:
                 return None

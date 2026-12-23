@@ -56,6 +56,13 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
             receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
+            if node.value == "ptr" and "type_arguments" in node.metadata:
+                self._raise_error(
+                    "ptr[T] has no static members",
+                    node,
+                    code="E0362",
+                    help="Write `ptr[T]()` for a null pointer and `pointer.is_null()` to test one",
+                )
             self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
         if isinstance(receiver, VariableSymbol):
             key = "resolved_receiver_symbol" if receiver.codegen_name else "resolved_local_receiver"
@@ -65,9 +72,14 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:
             if node.children[0].metadata.get("type_arguments"):
                 self._raise_error("Type arguments require a function", node.children[0], code="E0372")  # type: ignore[attr-defined]
-        receiver_type = node.metadata.get("receiver_type")
+        receiver_type: Any = node.metadata.get("receiver_type")
         if receiver_type is None:
-            receiver_type = receiver.type
+            if isinstance(receiver, ClassSymbol) and node.value != "self":
+                receiver_type = self._static_receiver_type(node, receiver)  # type: ignore[attr-defined]
+            elif "type_arguments" in node.metadata:
+                self._raise_error(f"Type arguments require a class, but '{node.value}' is not one", node, code="E0372")
+            else:
+                receiver_type = receiver.type
         if isinstance(receiver_type, EntryType) and node.children:
             member = node.children[0]
             member_name = str(member.value)
@@ -98,8 +110,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
         if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             if isinstance(symbol, ClassSymbol):
-                self._record_type(member, symbol.type)
-                self._visit_protocol_record_or_class_member(member, symbol, symbol.type)
+                receiver_type = self._static_receiver_type(member, symbol)  # type: ignore[attr-defined]
+                self._record_type(member, receiver_type)
+                self._visit_protocol_record_or_class_member(member, symbol, receiver_type)
                 if member.children[0].type == ASTType.CALL_EXPRESSION:
                     node.metadata["module_class_static_call"] = True
                     node.metadata["module_class_static_owner"] = (
@@ -407,6 +420,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member.metadata["resolved_method_owner"] = method_owner
             member.metadata["receiver_class"] = class_name
             member.metadata["receiver_type"] = receiver_type
+            if isinstance(receiver, ClassSymbol) and isinstance(receiver_type, GenericType):
+                member.metadata["static_receiver"] = receiver_type
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)

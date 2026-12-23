@@ -38,6 +38,29 @@ let box: Box[int32] = Box[int32](42)
 let value: int32 = box.get()
 ```
 
+A static method belongs to one specialization, so its call names the type
+arguments before the member. They are never inferred, and leaving them out is an
+error (`E0372`):
+
+```sigil
+class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    static fn of(value: T) -> Box[T]:
+        return Box[T](value)
+
+let box = Box[int32].of(3)
+```
+
+The same form works through a module, as `boxes.Box[int32].of(3)`, and for an
+inherited static method, as `IntBox.of(3)` when `IntBox` extends `Box[int32]`.
+A method body is specialized with its class only, so a class application in it
+may name the class's own parameters just for the class itself: `Box[T]` inside
+`Box[T]`, not `Other[T]`.
+
 Type parameters may be bounded by structural protocols. Use `T: Protocol` or
 `T: Protocol[Arguments]` in the type parameter list; parameters without a bound
 remain unrestricted. This form works for functions and classes, with multiple

@@ -443,7 +443,18 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             and (next_token := self._next_token()) is not None
             and next_token.type == TokenDelimiter.DOT
         ):
-            return self._factor()
+            start = self.pos
+            stage = self._factor()
+            if (following := self._current_token()) is None or following.type != TokenDelimiter.LBRACKET:
+                return stage
+            self.pos = start
+            return self._bracketed_pipe_stage()
+        if (
+            current.type == TokenIdentifier.IDENTIFIER
+            and (next_token := self._next_token()) is not None
+            and next_token.type == TokenDelimiter.LBRACKET
+        ):
+            return self._bracketed_pipe_stage()
 
         # `|> _ op rhs`  -> value op rhs
         if current.type == TokenIdentifier.PLACEHOLDER:
@@ -468,6 +479,36 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             current.value,
             current.line,
             current.column,
+        )
+
+    def _bracketed_pipe_stage(self) -> ASTNode:
+        """Parse a stage with type arguments: ``Box[int32].of`` or ``f[int32](a)``.
+
+        A single type name, as in ``Box[Item].of``, still reads as an index.
+        Any other receiver follows a call, as in ``a.f().g``, and is rejected.
+        """
+        token = self._current_token()
+        stage = self._postfix_expression()
+        metadata = stage.metadata
+        if stage.type == ASTType.CLASS_MEMBER_ACCESS:
+            receiver = metadata.get("junction_receiver_expression")
+        elif stage.type == ASTType.CALL_EXPRESSION:
+            receiver = metadata.get("junction_callable_receiver_expression")
+        else:
+            receiver = stage
+        if receiver is None or (
+            receiver is not stage
+            and receiver.type == ASTType.INDEX_EXPRESSION
+            and receiver.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+        ):
+            return stage
+        raise ParserError(
+            "Brackets in a pipe stage hold the type arguments of a call or of a class, "
+            "as in `f[int32]()` or `Box[int32].of`",
+            token.type if token else None,
+            token.value if token else None,
+            token.line if token else None,
+            token.column if token else None,
         )
 
     def _placeholder_expression(self) -> ASTNode:
@@ -568,7 +609,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             # Custom type: OBJECT annotation, keep the declared name.
             return (
                 TokenAnnotationTypes.OBJECT,
-                "Self" if type_token.type == TokenKeyword.SELF_TYPE else type_token.value,
+                "Self" if type_token.type == TokenKeyword.SELF_TYPE else self._qualified_type_name(type_token),  # type: ignore[attr-defined]
             )
         if isinstance(type_token.type, TokenAnnotationTypes):
             return type_token.type, None

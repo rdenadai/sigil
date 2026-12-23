@@ -33,8 +33,13 @@ to `Box[int64]`.
 
 A generic function can name its own type parameter in a class it builds:
 `fn wrap[T](value: T) -> Box[T]: return Box[T](value)` builds a `Box[int32]`
-for `wrap(1)`. Only a top-level generic function can do this. A method or a
-local function that writes `Box[T]` gets "Could not infer type parameter".
+for `wrap(1)`. A top-level generic function can do this with any class. A
+method can only build its own class with its own parameters, as `Box[T](value)`
+inside `Box[T]`; anything else gets "Could not infer type parameter".
+
+A static method of a generic class is called on one specialization, so the type
+arguments are always written: `Box[int32].of(3)`. `Box.of(3)` is an error
+(`E0372`), even when the argument would tell the type.
 
 Generic support is partial: the examples cover functions, classes, bounds, and
 protocol specialization, while some future combinations remain proposal work.

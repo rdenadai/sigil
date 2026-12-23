@@ -365,7 +365,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         data = builder.extract_value(protocol_value, 0)
         witness = builder.extract_value(protocol_value, 1)
         protocol_name = self._protocol_global_name(receiver_type)
-        protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
+        protocol = self._protocols.get(protocol_name)  # type: ignore[attr-defined]
         if not isinstance(protocol, ProtocolSymbol):
             raise self._error(f"Unknown protocol '{protocol_name}' in nested junction write")
         bindings = (

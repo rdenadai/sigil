@@ -32,6 +32,9 @@ _TOKEN_NAMES: dict[str, str] = {
 }
 
 
+_LAYOUT_TOKENS = frozenset(TokenIndentation)
+
+
 def _describe_expected(expected: set[Any]) -> str:
     """Name the expected tokens as they are written in a program, in a stable order."""
     if TokenAnnotationTypes.INT32 in expected:
@@ -49,7 +52,16 @@ def _describe_expected(expected: set[Any]) -> str:
 def _describe_token(token: Token | None) -> str:
     if token is None:
         return _TOKEN_NAMES[TokenIndentation.EOF]
-    return _TOKEN_NAMES[token.type] if token.type in set(TokenIndentation) else f"'{token.value}'"
+    return _TOKEN_NAMES[token.type] if token.type in _LAYOUT_TOKENS else f"'{token.value}'"
+
+
+def _starts_operand(token: Token) -> bool:
+    return isinstance(token.type, TokenIdentifier | TokenLiteral | TokenAnnotationTypes) or token.type in {
+        TokenDelimiter.LBRACE,
+        TokenDelimiter.BACKSTICK,
+        TokenKeyword.SELF,
+        TokenKeyword.AWAIT,
+    }
 
 
 class ParserBase:
@@ -267,6 +279,45 @@ class ParserBase:
             self._advance()
         return []
 
+    def _expect_line_end(self, statement: ASTNode | None) -> None:
+        """Report text that follows a statement on its line, and skip it.
+
+        A statement that ends with an indented block has already consumed its line break.
+        """
+        token, previous = self._current_token(), self._previous_token()
+        if token is None or token.type in _LAYOUT_TOKENS or previous is None or previous.type in _LAYOUT_TOKENS:
+            return
+        depth = self._indentation_depth()
+        self._synchronize()
+        error = self._reserved_keyword_error(token)
+        if error is None:
+            last = statement
+            while last is not None and last.children:
+                last = last.children[-1]
+            help_text = "Write each statement on its own line"
+            if token.type in {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}:
+                help_text = f"This '{token.value}' has no opening bracket"
+            elif token.type == TokenDelimiter.COMMA:
+                help_text = "A tuple needs parentheses: `(first, second)`"
+            elif token.type == TokenDelimiter.LBRACE and previous.type == TokenIdentifier.IDENTIFIER:
+                help_text = f"A record literal takes a plain name: import '{previous.value}' by name to build it"
+            elif last is not None and last.token is previous and last.type == ASTType.IDENTIFIER:
+                if getattr(self._previous_token(), "type", None) == TokenDelimiter.COLON:
+                    help_text = f"'{previous.value}' does not start a block"
+                elif _starts_operand(token):
+                    help_text = f"To call '{previous.value}', put its arguments in parentheses: `{previous.value}(...)`"
+            error = ParserError(
+                f"Expected a new line after the statement but got {_describe_token(token)}",
+                token.type,
+                token.value,
+                token.line,
+                token.column,
+                code="E0388",
+                help=help_text,
+            )
+        self._errors.append(error)
+        self._synchronize_nested_block(depth)
+
     def _indentation_depth(self, position: int | None = None) -> int:
         """Indentation depth before the given token position or current cursor."""
         return self._indentation_depths[self.pos if position is None else position]
@@ -368,6 +419,7 @@ class ParserBase:
                     self._ast["body"].extend(stmt.children)
                 elif stmt:
                     self._ast["body"].append(stmt)
+                self._expect_line_end(stmt)
             except ParserError as error:
                 self._errors.append(error)
                 self._synchronize()
