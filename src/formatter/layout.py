@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from src.formatter.spacing import LAYOUT, join_units, line_units, same_tokens
 from src.lexer import Lexer, Token, TokenIndentation
-from src.lexer.layout import CLOSING_BRACKETS, OPENING_BRACKETS
+from src.lexer.layout import BLOCK_EXPRESSIONS, CLOSING_BRACKETS, OPENING_BRACKETS
 from src.parser import Parser, ParserError
 
 INDENT = "    "
@@ -86,20 +86,29 @@ def _levels(tokens: list[Token], widths: dict[int, int]) -> dict[int, int]:
     """The indentation level of every code line.
 
     The lexer gives the level of a block. The lines of a bracket have no layout tokens, so theirs comes from the
-    source: one level for each deeper width, and never left of the statement.
+    source: one level for each deeper width, and never left of the statement. The lexer compares widths where a
+    `match` or `handle` block in brackets starts and ends, so the levels there must keep their order: the block is
+    deeper than the line of its keyword, and the line after the block is not as deep as the block.
     """
     levels: dict[int, int] = {}
     stack = [_Level(0, 0, 0)]
     brackets = 0
+    headers: list[tuple[int, int]] = []  # Open brackets and line level of each `match`/`handle` before its block.
+    limit: int | None = None  # Deepest level of the line after a block.
     for token in tokens:
         if token.type == TokenIndentation.INDENT:
             width = len(token.value)
             while stack[-1].brackets is None and (brackets == 0 or stack[-1].width >= width):
                 stack.pop()
-            stack.append(_Level(width, stack[-1].level + 1, brackets))
+            level = stack[-1].level
+            while headers and headers[-1][0] >= brackets:
+                level = max(level, headers.pop()[1])
+            stack.append(_Level(width, level + 1, brackets))
         elif token.type == TokenIndentation.DEDENT:
-            while stack.pop().brackets is None:
+            while (closed := stack.pop()).brackets is None:
                 pass
+            if token.line not in levels:
+                limit = closed.level - 1
         elif token.type not in LAYOUT:
             if token.line not in levels:
                 width = widths[token.line]
@@ -107,8 +116,12 @@ def _levels(tokens: list[Token], widths: dict[int, int]) -> dict[int, int]:
                 while stack[-1].brackets is None and (brackets == block or stack[-1].width > width):
                     stack.pop()
                 if brackets > block and width > stack[-1].width:
-                    stack.append(_Level(width, stack[-1].level + 1, None))
+                    level = stack[-1].level + 1
+                    stack.append(_Level(width, level if limit is None else min(level, limit), None))
                 levels[token.line] = stack[-1].level
+                limit = None
+            if token.type in BLOCK_EXPRESSIONS:
+                headers.append((brackets, levels[token.line]))
             brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
     return levels
 

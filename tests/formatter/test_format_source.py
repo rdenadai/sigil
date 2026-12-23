@@ -144,3 +144,26 @@ def test_bracket_lines_keep_their_relative_depth_and_never_start_left_of_the_sta
     )
     assert format_source(source) == formatted
     assert format_source(formatted) == formatted
+
+
+@pytest.mark.parametrize(
+    ("source", "formatted"),
+    [
+        (
+            "print(max(match 1:\n            1 => 2\n            _ => 3\n        , 4))\n",
+            "print(max(match 1:\n    1 => 2\n    _ => 3\n, 4))\n",
+        ),
+        (
+            "print(g(match a:\n    _ => 1), match b:\n        _ => 2)\n",
+            "print(g(match a:\n    _ => 1), match b:\n        _ => 2)\n",
+        ),
+        (
+            "print([\n   match a:\n      _ => match b:\n          _ => 1\n    , 2,\n         3])\n",
+            "print([\n    match a:\n        _ => match b:\n            _ => 1\n    , 2,\n        3])\n",
+        ),
+    ],
+)
+def test_lines_around_a_block_in_brackets_keep_its_limits(source: str, formatted: str) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    assert format_source(source) == formatted
+    assert format_source(formatted) == formatted
