@@ -238,3 +238,66 @@ fn main() -> None:
     assert (result.stdout, result.stderr) == ("6 2 b 1\n", "")
     private = run_program(tmp_path, "import state\n\nfn main() -> None:\n    state.holder.leaf.hidden := 1\n")
     assert "error[E0368]: Cannot access private attribute 'hidden'" in private.stderr
+
+
+def test_a_target_is_read_before_a_value_that_suspends(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+class L:
+    pub n: int32 = 1
+    pub s: string = 's'
+class B:
+    pub l: L = L()
+    pub m: int32 = 1
+fn assign(b: B) -> int32 & {Ask}:
+    b.l.n := perform Ask.ask()
+    return b.l.n
+fn compound(b: B) -> int32 & {Ask}:
+    b.l.n += perform Ask.ask()
+    b.m += perform Ask.ask()
+    let x = 10
+    x -= perform Ask.ask()
+    x += (perform Ask.ask()) * 2
+    return x
+fn call(b: B) -> int32 & {Ask}:
+    let v = inner(b)
+    b.m += v
+    return b.m
+fn inner(b: B) -> int32 & {Ask}:
+    return perform Ask.ask()
+fn loops(b: B) -> int32 & {Ask}:
+    for i in 0..2:
+        b.l.n += perform Ask.ask()
+        if i == 1:
+            b.m += perform Ask.ask()
+    return b.m
+fn inclause(b: B) -> int32 & {Ask}:
+    let r = handle inner(b):
+        effect Ask.ask():
+            b.m += perform Ask.ask()
+            b.l.n := perform Ask.ask()
+            return resume 1
+    return b.m
+fn run(f: Callable[B, int32] & {Ask}, name: string) -> None:
+    let b = B()
+    let old = b.l
+    let r = handle f(b):
+        effect Ask.ask():
+            b.l := L()
+            b.l.n := 100
+            b.m := 50
+            return resume 5
+    print(`{name} {r} {old.n} {b.l.n} {b.m}`)
+fn main() -> None:
+    run(assign, 'assign')
+    run(compound, 'compound')
+    run(call, 'call')
+    run(loops, 'loops')
+    run(inclause, 'inclause')
+""",
+        "assign 100 5 100 50\ncompound 15 6 100 50\ncall 55 1 100 55\nloops 55 6 100 55\ninclause 50 1 100 50\n",
+    )

@@ -1,7 +1,7 @@
 """Reject the lambdas of a method that would keep the receiver alive through a reference cycle."""
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.symbols import ClassSymbol, ModuleSymbol, RecordSymbol, Symbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     FunctionType,
     GenericType,
@@ -60,7 +60,7 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
     def _can_own_receiver(self, kind: SemanticType) -> bool:
         """Tell whether a value of this type can hold, directly or through its members, the current receiver."""
         receiver: ClassSymbol = self._class_stack[-1]
-        classes = self._module_classes()
+        classes = self._loaded_classes()
         pending = [kind]
         seen: set[SemanticType] = set()
         while pending:
@@ -82,8 +82,8 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
                 pending.extend(self._substitute_type(field.type, bindings) for field in symbol.fields.values())  # type: ignore[attr-defined]
             elif isinstance(symbol, ClassSymbol):
                 # A field can hold an object of a derived class.
-                for held in (symbol, *(derived for derived in classes if symbol.name in derived.mro[1:])):
-                    if held is receiver or held.name in receiver.mro or receiver.name in held.mro:
+                for held in (symbol, *(derived for derived in classes if _extends(derived, symbol))):
+                    if held is receiver or _extends(receiver, held) or _extends(held, receiver):
                         return True
                     owners = [self._mro_symbol(held, name) for name in held.mro or (held.name,)]  # type: ignore[attr-defined]
                     fields = {name for owner in owners if isinstance(owner, ClassSymbol) for name in owner.attributes}
@@ -91,12 +91,16 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
                     pending.extend(self._member_type(held, held_type, name) for name in sorted(fields))  # type: ignore[attr-defined]
         return False
 
-    def _module_classes(self) -> list[ClassSymbol]:
+    def _loaded_classes(self) -> list[ClassSymbol]:
+        """Return the classes of this module and of those analyzed before it, whether or not it imports them."""
         scope = self.current_scope
         while scope.enclosing_scope is not None:
             scope = scope.enclosing_scope
-        found: list[ClassSymbol] = []
-        for symbol in scope.symbols.values():
-            members: list[Symbol] = list(symbol.members.values()) if isinstance(symbol, ModuleSymbol) else [symbol]
-            found.extend(member for member in members if isinstance(member, ClassSymbol))
-        return found
+        symbols = [*scope.symbols.values()]
+        for module in self.modules.values():
+            symbols.extend(module.codegen_symbols.values())
+        return [symbol for symbol in symbols if isinstance(symbol, ClassSymbol)]
+
+
+def _extends(derived: ClassSymbol, base: ClassSymbol) -> bool:
+    return any(symbol is base or _extends(symbol, base) for symbol in derived.base_symbols.values())

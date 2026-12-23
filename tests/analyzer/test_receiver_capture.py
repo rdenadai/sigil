@@ -1,10 +1,14 @@
 """A lambda of a method can capture a value taken from `self`, unless that value can hold `self`."""
 
+from pathlib import Path
+
 import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticExceptionGroup
 from src.lexer import Lexer
+from src.module_compiler import analyze_module_graph
+from src.module_graph import load_module_graph
 from src.parser import Parser
 
 TYPES = """record Point:
@@ -104,3 +108,51 @@ def test_a_lambda_parameter_hides_an_alias_of_the_receiver() -> None:
     source = "class User:\n    fn run(self) -> int32:\n        let me = self\n"
     source += "        let twice = lambda me: int32 -> int32 => me * 2\n        return twice(2)\n"
     SemanticAnalyzer(Parser(Lexer("hidden.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+
+def test_a_derived_class_of_a_module_that_is_not_imported_can_hold_the_receiver(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12-modules.sl
+    (tmp_path / "base.sl").write_text(
+        """export class Node:
+    pub n: int32 = 1
+
+export class Thing:
+    pub t: int32 = 1
+"""
+    )
+    (tmp_path / "holder.sl").write_text(
+        """from base import Node, Thing
+
+class Holder(Node):
+    pub thing: Thing
+
+    fn new(thing: Thing):
+        self.thing = thing
+
+export fn hold(thing: Thing) -> Node:
+    return Holder(thing)
+"""
+    )
+    main = tmp_path / "main.sl"
+    main.write_text(
+        """from base import Node, Thing
+from holder import hold
+
+class Owner(Thing):
+    pub act: Option[Callable[int32]]
+
+    fn node(self) -> Node:
+        return hold(self)
+
+    fn run(self) -> None:
+        let node = self.node()
+        self.act := lambda => node.n
+
+fn main() -> None:
+    Owner().run()
+"""
+    )
+    parsed = Parser(Lexer("main.sl", main.read_text().splitlines()).tokenize()).parse()
+    with pytest.raises(ExceptionGroup) as caught:
+        analyze_module_graph(load_module_graph(main, parsed))
+    assert [error.code for error in caught.value.exceptions] == ["E0381"]

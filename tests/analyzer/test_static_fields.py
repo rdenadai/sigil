@@ -126,3 +126,78 @@ def test_a_statement_can_reach_a_static_field_that_is_ready() -> None:
     assert errors(f"{decorated}{MAKER}class A:\n    static name: string = make()\n") == []
     tested = "test 'name':\n    assert A.name == 'x'\n\nclass A:\n    static name: string = make()\n"
     assert errors(MAKER + tested) == []
+
+
+def test_only_code_that_runs_reaches_a_static_field() -> None:
+    # A type names the class, and a field and a local have the name of a function that uses it.
+    assert (
+        errors(
+            """fn g() -> string:
+    return `{1}`
+let a: Option[Shop] = None
+class Bill:
+    pub total: int32 = 4
+let b = Bill()
+let c = b.total
+print(b.total)
+fn total() -> string:
+    return Shop.made
+fn loc() -> int32:
+    let total = 3
+    return total
+let d = loc()
+fn typed(s: Option[Shop]) -> int32:
+    return 1
+let e = typed(None)
+class Shop:
+    pub static last: Option[Shop]
+    pub static made: string = g()
+    pub static many: list[Option[Shop]] = [a]
+    fn new():
+        Shop.last := self
+"""
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            """fn g() -> string:
+    return `{1}`
+class Base:
+    fn go(self) -> string:
+        return Shop.made
+class Kid(Base):
+    pub k: int32 = 1
+let kid = Kid()
+let e = kid.go()
+class Shop:
+    pub static made: string = g()
+""",
+            id="inherited_method",
+        ),
+        pytest.param(
+            """class L:
+    pub n: int32 = 1
+fn mk() -> L:
+    return L()
+fn deco(f: Callable[int32]) -> Callable[int32]:
+    fn w() -> int32:
+        return Shop.leaf.n
+    return w
+@deco
+fn dd() -> int32:
+    return 1
+let e = dd()
+class Shop:
+    pub static leaf: L = mk()
+""",
+            id="decorator_wrapper",
+        ),
+    ],
+)
+def test_a_static_field_is_reached_through_other_declarations(source: str) -> None:
+    assert [code for code, _ in errors(source)] == ["E0367"]

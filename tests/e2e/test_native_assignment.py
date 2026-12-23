@@ -372,3 +372,98 @@ def test_compound_assignment_traps_when_the_target_cannot_hold_the_result(tmp_pa
     result = run_program(tmp_path, f"fn main() -> None:\n    {body}\n    print('no')\n", capture_native_output=True)
     assert result.returncode < 0
     assert result.stdout == ""
+
+
+def test_an_assigned_value_can_replace_the_target_that_it_is_added_to(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Cell:
+    pub value: complex = 1i
+    pub maybe: Option[complex]
+    pub count: int32 = 1
+    pub static shared: complex = 1i
+
+protocol Valued:
+    value: complex
+
+let whole = 1i
+let optional: Option[complex] = 1i
+let held = Cell()
+let top = Cell()
+let behind: Valued = Cell()
+
+fn replace() -> complex:
+    whole := 6 + 6i
+    optional := 6 + 6i
+    held.value := 6 + 6i
+    held.maybe := 7i
+    Cell.shared := 6i
+    behind.value := 9i
+    return 1 + 0i
+
+fn swap() -> int32:
+    top := Cell()
+    return 5
+
+fn swap_complex() -> complex:
+    top := Cell()
+    return 5i
+
+fn fail() -> Result[complex, string]:
+    return Err(`failed {1}`)
+
+fn attempt(first: bool) -> Result[int32, string]:
+    if first:
+        whole += try fail()
+    held.value += try fail()
+    return Ok(1)
+
+fn attempt_optional() -> Result[int32, string]:
+    held.maybe += try fail()
+    return Ok(1)
+
+fn show(result: Result[int32, string]) -> None:
+    match result:
+        Ok(value) => print(value)
+        Err(error) => print(error)
+
+fn main() -> None:
+    whole += replace()
+    print(whole)
+    optional := 1i
+    optional += replace()
+    print(optional ?? 0i)
+    held.value := 1i
+    held.value += replace()
+    print(held.value)
+    held.maybe := 1i
+    held.maybe += replace()
+    print(held.maybe ?? 0i)
+    Cell.shared := 1i
+    Cell.shared += replace()
+    print(Cell.shared)
+    behind.value := 1i
+    behind.value += replace()
+    print(behind.value)
+    show(attempt(true))
+    show(attempt(false))
+    show(attempt_optional())
+    let before = top
+    top.count := swap()
+    print(`{before.count} {top.count}`)
+    let kept = top
+    top.value += swap_complex()
+    print(kept.value)
+    print(top.value)
+    let one = Cell()
+    let other = one
+    one.count := (one := Cell()).count + 6
+    print(`{other.count} {one.count}`)
+    one.value += (one := Cell()).value
+    print(one.value)
+    let c = 1i
+    c += (c := 5i)
+    print(c)
+""",
+        "1+1i\n1+1i\n1+1i\n1+1i\n1+1i\n1+1i\nfailed 1\nfailed 1\nfailed 1\n5 1\n0+6i\n0+1i\n7 1\n0+1i\n0+6i\n",
+    )

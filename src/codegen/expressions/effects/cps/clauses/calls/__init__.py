@@ -56,6 +56,7 @@ class ClauseCallCPSCodegenMixin:
             or self._cps_normalized_operands(value) is not None
         ):
             return None
+        *target_steps, statement = self._cps_stage_assignment_target(statement, position)
         kind = self._node_semantic_type(value)
         name = f".sigil.effect.clause.assignment.{position}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [value], value.token)
@@ -70,7 +71,7 @@ class ClauseCallCPSCodegenMixin:
             statement.token,
             dict(statement.metadata),
         )
-        return [*prefix, assigned]
+        return [*target_steps, *prefix, assigned]
 
     def _cps_clause_assignment_supported(self, statement, bound):
         return (

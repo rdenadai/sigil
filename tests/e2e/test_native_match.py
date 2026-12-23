@@ -418,3 +418,25 @@ fn main() -> None:
         "some\nv2\nrecord two\nok\n"
         "three\nv3\nrecord three\nok\n",
     )
+
+
+def test_match_final_wildcard_may_name_the_value_or_follow_alternatives(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    run_with_asan(
+        tmp_path,
+        """fn name[T](value: T) -> T:
+    return match value:
+        _ as same => same
+
+fn main() -> None:
+    for n in [1, 2]:
+        print(match `v{n}`:
+            'v1' => 'first'
+            _ as other => other)
+        match [`a{n}`]:
+            [] => print('empty')
+            ['a1'] or _ => print('list')
+    print(name(`text{1}`))
+""",
+        "first\nlist\nv2\nlist\ntext1\n",
+    )

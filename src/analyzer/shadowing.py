@@ -34,14 +34,22 @@ def rename_hidden_names(statements: list[ASTNode], is_hidden: Callable[[str], bo
             if statement.type == ASTType.DESTRUCTURING_DECLARATION:
                 _rename([statement.children[-1]], name, unique)
             else:
-                statement.value.name = unique
-                if statement.type == ASTType.FUNCTION_DECLARATION:
-                    _rename([statement], name, unique)
+                declaration = _undecorated(statement)
+                declaration.value.name = unique
+                if declaration.type == ASTType.FUNCTION_DECLARATION:
+                    _rename([declaration], name, unique)
             _rename(statements[index + 1 :], name, unique)
     return renamed
 
 
+def _undecorated(statement: ASTNode) -> ASTNode:
+    while statement.type == ASTType.DECORATOR and statement.children:
+        statement = statement.children[0]
+    return statement
+
+
 def _declared_names(statement: ASTNode) -> list[str]:
+    statement = _undecorated(statement)
     if statement.type in DECLARATIONS:
         return [statement.value.name]
     names = []

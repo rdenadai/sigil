@@ -3,7 +3,6 @@
 from src.lexer import (
     TokenDelimiter,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenLiteral,
     TokenOperator,
@@ -20,6 +19,13 @@ TYPE_PATTERN_HEADS = {
     ASTType.LIST_PATTERN,
     ASTType.STRUCT_PATTERN,
 }
+
+
+def has_bare_wildcard(pattern: ASTNode) -> bool:
+    """Whether a pattern is `_`, `_ as name`, or an alternative of either: it matches every subject."""
+    if pattern.type in {ASTType.BINDING_PATTERN, ASTType.OR_PATTERN}:
+        return any(has_bare_wildcard(child) for child in pattern.children)
+    return pattern.type == ASTType.WILDCARD_PATTERN
 
 
 class MatchParserMixin(ParserBase):
@@ -117,20 +123,12 @@ class MatchParserMixin(ParserBase):
             return ASTNode(type=ASTType.BINDING_PATTERN, value=binding.value, children=[left], token=binding)
         return left
 
-    def _has_bare_wildcard(self, pattern: ASTNode) -> bool:
-        """Whether a pattern is `_`, `_ as name`, or an alternative of either: it matches every subject."""
-        if pattern.type in {ASTType.BINDING_PATTERN, ASTType.OR_PATTERN}:
-            return any(self._has_bare_wildcard(child) for child in pattern.children)
-        return pattern.type == ASTType.WILDCARD_PATTERN
-
     def _parse_match(self, expression: bool) -> ASTNode:
         outer_depth = self._indentation_depth()
         token = self._match({TokenKeyword.MATCH})
         subject = self._expression()
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
-        depth = self._indentation_depth()
+        depth = self._open_block()
         arms: list[ASTNode] = []
         try:
             while current := self._next_block_line(depth):
@@ -144,14 +142,13 @@ class MatchParserMixin(ParserBase):
                 arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
                 self._expect_line_end(result)
 
-            self._match({TokenIndentation.DEDENT})
-            if not arms:
+            if not arms and depth is not None:
                 raise ParserError(
                     "Match block requires at least one arm", token.type, token.value, token.line, token.column
                 )
             for arm in arms[:-1]:
                 # A guarded `_` can fail, so the arms after it are reachable.
-                if len(arm.children) == 2 and self._has_bare_wildcard(arm.children[0]):
+                if len(arm.children) == 2 and has_bare_wildcard(arm.children[0]):
                     raise ParserError(
                         "Match wildcard '_' is only valid as the final arm",
                         token.type,
