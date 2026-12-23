@@ -150,7 +150,10 @@ cannot dispatch to an impure witness; an override of a pure method must be
 pure; a `handle` that discharges every user effect inside a pure function
 keeps it pure. A call through a class can run the override of any subclass, so
 every override in the program counts, unless the called method is itself
-declared pure.
+declared pure. With more than one base class, the method that runs is the first in
+the order of the class of the object, so `class C(M, A)` can bring a method of `M`
+to a call through `A`. The same order decides what `super` calls, and whether `C`
+keeps a promise of `A` (`E0393` when it does not).
 
 ### Compatibility: weak effects
 
@@ -181,6 +184,27 @@ could be added.
 
 `Blocking` keeps its current, strong behavior.
 
+### What the analysis does not follow counts as an effect
+
+The analyzer reads the body of every function that a pure function reaches. Where
+it cannot read further, it assumes the worst, and then makes exceptions for the
+cases that it can prove:
+
+- A call whose function is not known, such as a parameter or a field typed
+  `Callable[P, R]`, is an effect (`E0390`).
+- A list or an object that reaches such a call can be changed by it. When it
+  comes from a parameter, the pure function changes that parameter (`E0391`);
+  when it comes from a module variable, that variable is one that changes
+  (`E0392`).
+- A function value that is stored in a list or a field, also by another
+  function, can be the one that a later call through that list or field runs.
+- A kind of expression or statement without a rule of its own is an effect.
+
+The exceptions are what keeps ordinary code valid. A string, a number, a tuple of
+them and any other value that nothing can change is safe to give to any code, and
+the result of `s.split(',')` is a new list. A type with `& {}` or a protocol method
+that is declared pure promises that the call changes nothing.
+
 ### Parameters are read-only
 
 Mutation of caller-visible values is not an effect in the effect set, because
@@ -201,6 +225,8 @@ a `pure` function, v1 applies a body rule instead:
   that writes a field.
 - An `Iterator` parameter is read-only too, so it cannot be consumed: the
   caller would see it move.
+- A function value holds what it captured. When `f` captured a list, a result of
+  `f` can be that list, so it is as read-only as `f` itself.
 - A value that crosses between a computation and its handler, through
   `perform` or `resume`, is read-only on both sides.
 - The rule is conservative. A local variable that holds a parameter in one
@@ -241,7 +267,8 @@ that no code ever changes after its declaration. Reading a binding that
 something changes is an error (`E0392`): its value depends on when the call
 runs. The rule follows calls like an effect does, and it looks at the whole
 program: a list that another module appends to is a changed binding, also when
-that module gets the list from a function. The same holds for a `const` that
+that module gets the list from a function, holds it under another name or in a
+field, or gives it to code that the analysis does not follow. The same holds for a `const` that
 holds a mutable collection or object, and for static fields.
 
 ### Effects on other features
@@ -254,7 +281,8 @@ holds a mutable collection or object, and for static fields.
   specialization, because a type argument may pick a method whose effects
   differ. A type argument whose method has an effect is an error (`E0393`) at
   the call that gives it, also when that call reaches the pure function through
-  other generic functions. A bound whose protocol declares the method pure
+  other generic functions, when an object of a generic class converts to its base
+or to a protocol, and when the generic function is used as a value. A bound whose protocol declares the method pure
   settles the question in the bound. The check of a function value inside a
   generic body needs such a bound.
 - **Protocols.** A protocol method can be `pure`. Every class that converts to
@@ -286,7 +314,8 @@ whether two types are equal, which keeps every existing program valid.
 Other parts of the compiler ask the same analysis. After analysis,
 `analysis["purity"].call_impurity(call)` returns None for a call with no effect
 of any kind, declared pure or not, and otherwise the chain of statements that
-leads to the effect. Code that runs earlier, inside the analyzer, records a
+leads to the effect. The effects of its arguments and of its receiver count too, and
+the answer does not depend on earlier questions. Code that runs earlier, inside the analyzer, records a
 promise in `src/analyzer/purity/requests.py` and the check verifies it.
 
 `--optimize` does not use purity yet.

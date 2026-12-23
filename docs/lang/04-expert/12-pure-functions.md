@@ -69,6 +69,10 @@ helper that appends to it all count. The compiler decides this without running
 the code, so a variable that holds a parameter in one branch of an `if` and a new
 list in the other counts as the parameter.
 
+A function that the compiler cannot see, such as a `Callable` parameter without
+`& {}`, could do anything with what it gets. Giving it a parameter, or a list of the
+module, counts as a change.
+
 A method that only reads can be called on a parameter: `cart.count()` is fine,
 `cart.add(item)` is not. A method can be pure as well, and then every override
 of it must be: `pub pure fn area(self) -> int64`.
@@ -88,7 +92,11 @@ pure fn change_all(values: list[int64], change: Callable[int64, int64] & {}) -> 
 `change_all(prices, lambda price => price + 1)` is accepted, and so is the name of
 any function without effects. A function that prints is `E0393`. Without `& {}`, a
 pure function cannot call its `change` parameter, because nothing says what the
-caller will give it.
+caller will give it. The error says how to fix the type:
+
+```text
+  = help: Write the type of 'change' as `Callable[...] & {}`, or drop `pure`
+```
 
 `& {}` also works on a declaration: `fn f(x: int32) -> int32 & {}` is the same as
 `pure fn f(x: int32) -> int32`. A function that returns a pure function needs
