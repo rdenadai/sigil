@@ -383,7 +383,15 @@ def _run_all(
             if binary is None:
                 return 1
             binaries.append(binary)
-        return _run_selected(binaries, outcomes, out, name_filter=name_filter, capture=capture, fail_fast=fail_fast)
+        return _run_selected(
+            binaries,
+            outcomes,
+            out,
+            name_filter=name_filter,
+            capture=capture,
+            fail_fast=fail_fast,
+            properties=properties,
+        )
     finally:
         for binary in binaries:
             if binary.files is not None:
@@ -398,6 +406,7 @@ def _run_selected(
     name_filter: str | None,
     capture: bool,
     fail_fast: bool,
+    properties: PropertySettings,
 ) -> int:
     """Run the selected tests of every binary and print the report; return 0 only when all of them pass."""
     stopped = False
