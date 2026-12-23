@@ -18,7 +18,6 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     UnknownType,
-    common_type,
 )
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import signed_integer_literal
@@ -99,14 +98,15 @@ class PatternAnalyzerMixin(AnalyzerBase):
             if not isinstance(subject_type, ResultType) or result_arms != {"Ok", "Err"}:
                 self._check_final_catch_all(node, previous_irrefutable)
         if expression and result_types:
-            result_type = result_types[0]
-            for candidate in result_types[1:]:
-                result_type = common_type(result_type, candidate)
+            arms = [arm.children[-1] for arm in node.children]
+            result_type = self._join_arms(arms, result_types)  # type: ignore[attr-defined]
             if self._expected_expression_type is None:
                 self._reject_none_union_member(result_type, node)
+            if self._expected_expression_type is None and all(arm.type == ASTType.NONE_LITERAL for arm in arms):
+                self._raise_error("Every arm of the match is None", node, TypeMismatchError, code="E0373")
             self._record_type(node, result_type)
-            for arm in node.children:
-                self._convert_storage(arm.children[-1], result_type)
+            for arm in arms:
+                self._convert_storage(arm, result_type)
         else:
             self._record_type(node, subject_type)
         return node

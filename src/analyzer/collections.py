@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.open_types import OpenType, common_type
 from src.analyzer.types import (
     ArrayType,
     BYTE,
@@ -20,7 +21,6 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     can_assign,
-    common_type,
 )
 from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenOperator
@@ -86,6 +86,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             element_type = self._declared_protocol_element(element_type, declared.element, node)
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
+                self._close_literal(child, CollectionType("list", element_type))  # type: ignore[attr-defined]
                 spread_type = self._node_type(child)
                 if (
                     isinstance(spread_type, CollectionType)
@@ -187,7 +188,9 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         self, elements: tuple[SemanticType, ...], node: ASTNode | None = None, *, declared: bool = False
     ) -> SemanticType:
         if not elements:
-            return UnknownType("empty collection requires context")
+            if node is not None:
+                self._empty_literals.append(node)
+            return OpenType("empty collection requires context")
         result = elements[0]
         for element in elements[1:]:
             result = common_type(result, element)

@@ -142,6 +142,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._expected_expression_type: SemanticType | None = None
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
+        self._empty_literals: list[ASTNode] = []
         self._option_inference_nodes: dict[int, set[int]] = {}
         # Declarations whose only value so far is None, by symbol id; an assignment gives them a type.
         self.open_option_declarations: dict[int, ASTNode] = {}

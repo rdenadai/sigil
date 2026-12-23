@@ -40,6 +40,7 @@ Designs without a guide page are in the
 | [Set methods](02-intermediate/01-collections.md#set-methods) | [009](../proposals/009-collections.md) | [`08f-set-methods.sl`](../examples/02-intermediate/08f-set-methods.sl) | implemented |
 | [Map methods](02-intermediate/01-collections.md#map-methods) | [009](../proposals/009-collections.md) | [`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl) | implemented |
 | [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
+| [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
 | [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
 | [Classes and inheritance](02-intermediate/04-classes.md) | [012](../proposals/012-classes.md) | [`11-classes.sl`](../examples/02-intermediate/11-classes.sl) | implemented |

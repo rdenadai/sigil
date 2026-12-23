@@ -19,6 +19,7 @@ from src.analyzer.symbols import (
 from src.analyzer.type_system.resolution import spelled
 from src.analyzer.shadowing import rename_hidden_names
 from src.analyzer.unions.members import union_use_help
+from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     BOOL,
     CALLABLE,
@@ -182,6 +183,13 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and id(value) not in self._error_nodes
         ):
             self._require_known_parts(value)
+            if is_open(value_type):
+                self._raise_error(
+                    f"Cannot infer the type of '{node.value.name}' from an empty literal",
+                    node,
+                    code="E0373",
+                    help="Declare its type, as in `let empty: list[int32] = []`",
+                )
             self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if isinstance(declared, ArrayType) and value.type == ASTType.ARRAY_LITERAL:
             if len(value.children) != declared.length:

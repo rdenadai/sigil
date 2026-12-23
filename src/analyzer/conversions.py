@@ -351,6 +351,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         there too, because no later stage does it. ``key`` marks a map key or a set
         element, whose conversion must keep different values different.
         """
+        self._close_literal(node, target)  # type: ignore[attr-defined]
         literal_target = _literal_target(target, self._node_type(node))
         slots = self._literal_slots(node, literal_target)
         if slots is not None:

@@ -439,7 +439,7 @@ let groups: map[string, list[int32]] = {
 ## Empty and Ambiguous Literals
 
 An empty `{}` has no syntax-level information that distinguishes a set from a
-map. Use an annotation:
+map. When nothing around it decides, use an annotation:
 
 ```sigil
 let empty_set: set[int32] = {}
@@ -457,8 +457,36 @@ print(tables.get('b', {}))   # {}
 ```
 
 A colon inside an entry selects the map shape. Without a colon, the shape is a
-set literal. Empty collection annotations are therefore part of the intended
-type contract, even while the parser only records the syntax.
+set literal.
+
+Without a declared type, an empty literal takes the type of the values beside it.
+The order does not matter, and the rule reaches into nested literals:
+
+| Place | Example | Type |
+|---|---|---|
+| Arms of a `match` or a ternary | `n == 1 ? [] : [n]` | `list[int32]` |
+| Elements of a literal | `[[1], []]`, `{'a': {}, 'b': {1}}` | `list[list[int32]]`, `map[string, set[int32]]` |
+| Fallback chain of `??` | `(n == 1 ? None : []) ?? [1]` | `list[int32]` |
+| Operands of `==` and `!=` | `values == []` | the type of `values` |
+| Arguments of one generic call | `pick([1], [])` for `fn pick[A](a: A, b: A)` | `list[int32]` |
+
+`{}` becomes a map or a set to match the other value. When the other arms have
+several list types, as in `['a']`, `[1]`, and `[]`, none is a better guess.
+
+An arm that is the literal `None` makes the result an `Option` of the other
+arms: `n == 1 ? None : 5` is an `Option[int32]`. This holds for arms only.
+`None` as an element of a list, set, or map still needs a declared type.
+
+A literal that gets no type this way is error `E0373`:
+
+```sigil
+let a = []                    # Cannot infer the type of 'a' from an empty literal
+let b = n == 1 ? {} : {}      # the same for 'b'
+print([])                     # Cannot infer the type of '[]'
+```
+
+[`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl)
+shows these rules.
 
 ## See Also
 

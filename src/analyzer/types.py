@@ -694,26 +694,6 @@ def union_member_for_value(source: SemanticType, target: UnionType) -> SemanticT
     )
 
 
-def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
-    """Return a common type for branches or ``Unknown`` when unavailable."""
-    if isinstance(left, UnknownType):
-        return left
-    if isinstance(right, UnknownType):
-        return right
-    if left == right:
-        return left
-    if isinstance(left, JunctionType) and isinstance(right, JunctionType) and left.mode == right.mode:
-        members = tuple(dict.fromkeys((*left.members, *right.members)))
-        return JunctionType(left.mode, members)
-    if left in _NUMERIC_INDEX and right in _NUMERIC_INDEX:
-        return promote_numeric(left, right)
-    if can_assign(left, right):
-        return left
-    if can_assign(right, left):
-        return right
-    return UnionType((left, right))
-
-
 __all__ = [
     "BOOL",
     "BYTE",
@@ -762,7 +742,6 @@ __all__ = [
     "UnknownType",
     "can_assign",
     "can_cast",
-    "common_type",
     "promote_numeric",
     "substitute_type",
     "takes_junction",

@@ -38,6 +38,7 @@ from src.analyzer.types import (
     substitute_type,
 )
 from src.analyzer.base import INSTANCE_MARK
+from src.analyzer.open_types import close_type
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.rows import ROW_KIND
 
@@ -700,6 +701,8 @@ class GenericAnalyzerMixin:
                 return
             if previous is not None and actual == expected and self._is_open(expected):
                 return
+            if previous is not None:
+                previous, actual = close_type(previous, actual), close_type(actual, previous)
             if previous is not None and previous != actual:
                 if isinstance(expected, AssociatedType):
                     self._raise_error(

@@ -41,6 +41,23 @@ The first four lines of output from
 above. The same program also matches a tuple: `(1, b)` requires its first item
 to be `1` and binds its second item to `b`.
 
+## Arms Without a Value
+
+An arm can be an empty literal or `None`. An empty `[]` or `{}` takes the type of
+the other arms. `None` makes the result an `Option` of them:
+
+```sigil
+fn report(code: int32) -> string:
+    let problem = match code:
+        0 => None
+        404 => 'not found'
+        _ => 'failed'
+    return problem ?? 'fine'
+```
+
+`problem` is an `Option[string]`. Ternaries follow the same rule. See
+[Empty Literals](01-collections.md#empty-literals).
+
 ## Match a Collection
 
 List patterns can match an exact length or bind a final rest:

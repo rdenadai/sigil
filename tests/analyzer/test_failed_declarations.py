@@ -42,7 +42,7 @@ def _errors(parse, body: str, declarations: str = "") -> list[str]:
         ("let x: list[Nope] = [1]", "Unknown type in declaration 'x'"),
         ("let x: array[int32, 2] = ![1]", "Array literal has length 1, expected 2"),
         ("let x: Callable = 1", "Bare Callable is not supported for variable declarations; use Callable[...]"),
-        ("let x = []", "Inferred value has no concrete type (Unknown)"),
+        ("let x = []", "Cannot infer the type of 'x' from an empty literal"),
         ("let x = missing", UNDEFINED),
         ("let (x, y) = (1, missing)", UNDEFINED),
         ("let (x, y) = (1, 2, 3)", "Tuple pattern does not match subject tuple"),
@@ -120,7 +120,7 @@ def test_value_without_a_type_reports_no_other_error(parse, use):
     [
         ("for item in x:\n    print(1 + 'a')", "Cannot perform operation '+' between int32 and string"),
         ("print(x + other)", "Undefined variable 'other'"),
-        ("let y = []", "Inferred value has no concrete type (Unknown)"),
+        ("let y = []", "Cannot infer the type of 'y' from an empty literal"),
         ("let y: array[int32, other] = ![1]", "Array length must be a non-negative compile-time integer"),
         ("print(same())", "Could not infer type parameter 'T'"),
         ("let y = Ok(1)", "Inferred value has no concrete type (Unknown)"),
