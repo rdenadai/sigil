@@ -9,7 +9,7 @@ it, in their order, so the lowering sees a plain template of locals.
 
 from itertools import count
 
-from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING
+from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING, OptionType
 from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
@@ -286,9 +286,12 @@ class SurfaceCPSCodegenMixin:
             **{integer: (ASTType.INTEGER_LITERAL, "0") for integer in (BYTE, INT8, INT32, INT64)},
             **{real: (ASTType.FLOAT_LITERAL, "0.0") for real in (FLOAT32, FLOAT64)},
         }
-        if kind not in literals:
+        if isinstance(kind, OptionType):
+            literal_type, text = ASTType.NONE_LITERAL, None
+        elif kind in literals:
+            literal_type, text = literals[kind]
+        else:
             return None
-        literal_type, text = literals[kind]
         literal = ASTNode(literal_type, text, token=node.token)
         self._analysis["node_types"][self._keep_synthetic_node(literal)] = kind
         return literal

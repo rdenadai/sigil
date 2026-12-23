@@ -49,6 +49,11 @@ def _program(body: str) -> str:
             id="declaration",
         ),
         pytest.param(
+            "let value: Option[string] = flag ? `{perform Choice.pick()}` : `f`\nreturn value ?? `none`",
+            "1|2\n",
+            id="option-declaration",
+        ),
+        pytest.param(
             "let value: int32 = 7\nvalue := flag ? 0 : perform Choice.pick()\nreturn `{value}`",
             "0\n",
             id="skipped-branch",
