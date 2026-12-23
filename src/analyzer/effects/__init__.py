@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from src.analyzer.effects.fixpoint import EffectFixpointMixin
 from src.analyzer.effects.inference import BlockingEffectInference
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -20,7 +21,7 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 
-class EffectsAnalyzerMixin:
+class EffectsAnalyzerMixin(EffectFixpointMixin):
     _in_finally: bool
 
     def _effect_name(self, name: str) -> str:

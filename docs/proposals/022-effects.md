@@ -246,7 +246,9 @@ declaration is reached. A local decorator calling `input()` is invalid inside
 async code even when the decorated function's body is pure. The decorated
 name retains the effective effects of the returned Callable, which may differ
 from the original function's effects; later calls must check that set
-(SEP-014). The original parameter defaults remain attached to the decorated
+(SEP-014). A decorator whose parameter type does not declare `Blocking`
+does not know that it wraps a blocking function, so the decorated name
+keeps that effect. The original parameter defaults remain attached to the decorated
 name separately from the returned Callable's effects. When a decorated call
 omits an argument, its default's immediate effects still run and must be
 checked, even if the replacement Callable is pure; an explicit argument skips

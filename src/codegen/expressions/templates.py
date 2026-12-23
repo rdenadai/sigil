@@ -4,7 +4,20 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, BYTE, CHAR, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING, ClassType
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    CHAR,
+    COMPLEX,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    STRING,
+    ClassType,
+    GenericType,
+)
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -26,7 +39,9 @@ class StringTemplateCodegenMixin:
             elif child_type in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}:
                 value = self._emit_expression(child, child_type)
                 piece = self._format_string_value(value, child, child_type)
-            elif isinstance(child_type, ClassType):
+            elif isinstance(child_type, ClassType) or (
+                isinstance(child_type, GenericType) and isinstance(child_type.base, ClassType)
+            ):
                 piece = self._emit_stringable(child, child_type)
             else:
                 raise self._error(f"string interpolation does not support value type {child_type}")
@@ -78,7 +93,7 @@ class StringTemplateCodegenMixin:
         imag = builder.extract_value(loaded, 1, name="format_complex_imag")
         return builder.call(runtime, (real, imag), name="complex_as_string")
 
-    def _emit_stringable(self, node: ASTNode, semantic_type: ClassType) -> ir.Value:
+    def _emit_stringable(self, node: ASTNode, semantic_type: ClassType | GenericType) -> ir.Value:
         if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
             raise self._error("string interpolation requires a Stringable class value")
         call = ASTNode(type=ASTType.CALL_EXPRESSION, value="to_string", children=[], token=node.token)

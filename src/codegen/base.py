@@ -336,16 +336,7 @@ class CodegenBase:
                 self._decorated_function_source_names[function_name] = declaration.name
         self._emit_record_protocol_witnesses()
         self._declare_protocol_witnesses()  # type: ignore[attr-defined]
-        for node in self._ast.get("body", []):
-            if node.type == ASTType.CLASS_DECLARATION:
-                symbol = self._analysis["symbols"].get(node.value)
-                type_parameters = getattr(symbol, "type_parameters", ())
-                if not type_parameters:
-                    self._emit_class(node)
-                    continue
-                class_specializations = self._class_specializations(node.value)
-                for type_arguments in class_specializations:
-                    self._emit_class(node, type_arguments=type_arguments)
+        self._emit_classes()  # type: ignore[attr-defined]
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)

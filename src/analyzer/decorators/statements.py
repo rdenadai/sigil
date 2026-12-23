@@ -124,7 +124,9 @@ class DecoratorAnalyzerMixin:
                     code="E0384",
                 )
             if isinstance(target_type, FunctionType) and isinstance(decorator_type.returns, FunctionType):
-                target_type = replace(target_type, effects=decorator_type.returns.effects)
+                # A decorator that does not declare that it takes a blocking function cannot hide that this one blocks.
+                hidden = (target_type.effects & {"Blocking"}) - decorator_type.parameters[0].effects  # type: ignore[attr-defined]
+                target_type = replace(target_type, effects=decorator_type.returns.effects | hidden)
                 symbol.type = target_type
                 symbol.signature = target_type
         for wrapper in wrappers:

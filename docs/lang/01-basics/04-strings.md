@@ -35,10 +35,11 @@ shows it, such as `1+2i`.
 
 An interpolated value must be a number, `bool`, `byte`, `char`, `string`, or a
 class with a `to_string(self) -> string` method, the `Stringable` protocol.
-Interpolating a class without that method is error E0305. The class value must
-be a name or a field, such as `{item}` or `{self.item}`, not a call. Records,
-collections, and `Option` values are rejected: interpolate their parts, such as
-`{point.x}` or `{found ?? 0}`.
+A generic class, such as `Box[int32]`, follows the same rule. Interpolating a
+class without that method is error E0305. The class value must be a name or a
+field, such as `{item}` or `{self.item}`, not a call. Records, collections, and
+`Option` values are rejected: interpolate their parts, such as `{point.x}` or
+`{found ?? 0}`.
 
 ```sigil
 class Temperature:
