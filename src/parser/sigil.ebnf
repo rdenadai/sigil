@@ -558,7 +558,7 @@ indented_names = newline, indent, identifier, { newline, identifier }, dedent;
    after the header's colon, deeper than the line of its keyword, and ends at a
    line that starts left of it, or at the bracket that closes around it. *)
 (* A blank or comment-only line adds a NEWLINE, which the parser skips wherever
-   the next line of a block or a file may start. *)
+   the next line of a block or a file may start, and after a decorator. *)
 newline = "<NEWLINE>";
 indent = "<INDENT>";
 dedent = "<DEDENT>";

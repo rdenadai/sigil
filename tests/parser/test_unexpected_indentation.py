@@ -143,3 +143,24 @@ def test_a_missing_or_misplaced_block_is_one_error(source: str, line: int) -> No
 
     assert len(errors) == 1, errors
     assert errors[0][1] == line
+
+
+@pytest.mark.parametrize("gap", ["\n", "# note\n", "\n        # note\n\n"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@log\n{gap}fn f() -> None:\n    print(1)\n",
+        "@log\n{gap}@trace\n{gap}async fn f() -> None:\n    print(1)\n",
+        "@repr(C)\n{gap}export record R:\n    x: int32\n",
+        "@log\n{gap}class A:\n    x: int32 = 1\n{gap}    fn f(self) -> None:\n        print(1)\n",
+        "fn g() -> None:\n    @log\n{gap}    fn f() -> None:\n        print(1)\n    f()\n",
+    ],
+)
+def test_comments_may_follow_a_decorator(source: str, gap: str) -> None:
+    # docs/examples/02-intermediate/13-decorators.sl
+    assert _errors(source.format(gap=gap)) == []
+
+
+def test_a_decorator_still_needs_a_declaration() -> None:
+    assert _errors("@log\n# note\n") == [(None, 1, 1)]
+    assert _errors("@log\n\n    fn f() -> None:\n        print(1)\n") == [("E0389", 3, 5)]
