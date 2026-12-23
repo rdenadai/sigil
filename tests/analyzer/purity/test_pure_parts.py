@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from tests.analyzer.purity import programs
@@ -267,3 +272,49 @@ pure fn good(xs: list[int32]) -> int64:
 )
 def test_parts_that_are_told_apart_stay_pure(purity_errors, source: str) -> None:
     assert purity_errors(source) == []
+
+
+RECURSIVE = """class N:
+    pub v: int32 = 0
+    pub kids: list[N] = []
+fn f(a: N, b: N, k: int32) -> None:
+    if k == 0:
+        return None
+    f(b, b, k - 1)
+    a.v += 1
+    g(N(), N(), k - 1)
+fn g(a: N, b: N, k: int32) -> None:
+    if k == 0:
+        return None
+    a.kids.append(b)
+    f(b, a, k - 1)
+pure fn p(x: N) -> int32:
+    f(x, N(), 3)
+    return 1
+let shared: list[N] = []
+let other: list[N] = shared
+fn put(n: N) -> None:
+    shared.append(n)
+    other.append(n)
+pure fn q(x: N) -> int64:
+    put(x)
+    return other.len() + shared.len()
+"""
+
+
+def test_the_order_of_a_hash_changes_no_message(tmp_path: Path) -> None:
+    path = tmp_path / "main.sl"
+    path.write_text(RECURSIVE)
+    outputs = set()
+    for seed in range(6):
+        result = subprocess.run(
+            [sys.executable, "-m", "src.main", str(path), "--check"],
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        outputs.add(result.stdout + result.stderr)
+    assert len(outputs) == 1
+    assert "E0391" in outputs.pop()

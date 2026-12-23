@@ -185,6 +185,8 @@ class PurityAnalysis:
         pending.append((start, None))
         while pending:
             cause, caller = pending.pop()
+            if id(cause) in before:
+                continue  # Its caller is on the way to it already.
             before[id(cause)] = caller
             causes: list[Cause] = []
             if cause.callee is not None:
