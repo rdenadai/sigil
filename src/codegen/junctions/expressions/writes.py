@@ -303,7 +303,9 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
                 else class_type.name
             )
             field_pointer = self._object_field_pointer(receiver, layout_name, field_name, builder)  # type: ignore[attr-defined]
-            if index != len(field_path) - 1:
+            if index == len(field_path) - 1:
+                self._refuse_frozen_object(receiver, builder)  # type: ignore[attr-defined]
+            else:
                 current_type = self._class_field_types[layout_name][field_name]
                 if self._protocol_value_type(current_type):
                     apply = self._emit_junction_field_write_callback(
