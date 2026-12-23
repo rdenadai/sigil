@@ -302,6 +302,25 @@ pure fn q(x: N) -> int64:
 """
 
 
+def test_a_change_behind_a_recursive_call_is_explained(purity_errors) -> None:
+    """The first statement that changes the parameter is the call of the function by itself."""
+    source = """fn count(tree: Tree, depth: int32) -> None:
+    if depth > 0:
+        count(tree, depth - 1)
+    tree.names.append(1)
+fn both(tree: Tree, depth: int32) -> None:
+    if depth > 0:
+        both(tree, depth - 1)
+        count(tree, depth - 1)
+fn take(change: Callable[Tree, int32, None] & {}) -> None:
+    change(Tree(), 1)
+fn main() -> None:
+    take(count)
+    take(both)
+"""
+    assert [code for code, *_ in purity_errors(source)] == ["E0393", "E0393"]
+
+
 def test_the_order_of_a_hash_changes_no_message(tmp_path: Path) -> None:
     path = tmp_path / "main.sl"
     path.write_text(RECURSIVE)
