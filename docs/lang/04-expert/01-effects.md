@@ -88,6 +88,23 @@ The full program is
 `try` that no `catch` of the clause takes ends the clause with the error, as it
 ends a function.
 
+The clauses and the handled expression use the variables of the function around the
+`handle` in place. Here the clause changes `seen` before the template reads it, so
+the program prints `one, one`:
+
+```sigil
+let seen: string = 'none'
+let text: string = handle `{perform Lines.next('first')}, {seen}`:
+    effect Lines.next(prompt):
+        seen := 'one'
+        return resume 'one'
+print(text)
+```
+
+A clause that performs an operation of an outer handler and still has code to run
+after its `resume` is copied by each outer `resume`. Avoid this in a loop of
+thousands of iterations: its time and memory grow with the square of the length.
+
 A function with effects, or a clause, may declare local functions, with or without
 effects of their own. They keep the values they captured while the function waits.
 

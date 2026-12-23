@@ -318,6 +318,12 @@ functions, nested handlers, and `resume` inside a larger expression. The program
 As in a function, a `try` in a clause needs a `Result`: the handle result must be
 one, and a `try` that no `catch` of the clause takes ends the clause with its error.
 The computation may be any expression, such as `handle f(perform E.read()):`.
+The computation and the clauses read and write the variables of the function
+around the `handle` in place, so each sees what the other assigned. A second
+`resume` starts from the same suspended computation, but from the current values
+of these variables: only the state inside the computation is copied. When an
+outer clause resumes a computation that contains the whole `handle`, that copy
+has its own variables too.
 The synchronous effects gate covers types with a supported clone-safe native
 value ABI; a value type without one is rejected at compile time. A handler keeps its pending resumes on the heap, so a long loop may
 use `finally`, call other functions, forward operations, and suspend without
@@ -335,6 +341,24 @@ clause locals may wrap a record or class in an `Option`.
 A function with effects may declare local functions, with or without effects of
 their own; a local function keeps the values it captured while its caller is
 suspended.
+These forms are not lowered yet. The compiler rejects them when it generates
+code, so `--check` does not report them. Except for the
+default below, a `let` before the statement avoids each one:
+
+- `resume` or `try` inside a computation that is more than one call or
+  `perform`, such as `handle f(resume k):` or `handle f(try parse(perform E.read())):`;
+- a call that omits an argument whose default performs, when the called function
+  declares effects of its own; pass the argument instead;
+- a method called directly on a performed value, such as `(perform E.read()).len()`;
+- a method with effects called on a field of `self` with an argument that performs
+  or resumes, such as `self.store.save(perform E.read())`.
+
+A clause that runs code after its `resume` stays suspended until the rest of the
+computation ends. When such a clause also performs an operation of an outer
+handler, each outer `resume` copies all the clauses that are waiting. A loop that
+does this at each iteration therefore costs time and memory that grow with the
+square of its length: 2,000 iterations use about 820 MB. A clause that returns
+its `resume`, or that does not forward, does not have this cost.
 Operation arguments and results may be unions of any members with a native
 union layout: scalars, `complex`, `string`, collections, records, generic
 records, tuples, options, and classes. These unions pass through `perform`,
