@@ -544,3 +544,25 @@ def test_missing_type_arguments_suggest_only_a_static_call(expression: str, help
 
     first = error.value.exceptions[0]
     assert (first.code, first.help) == ("E0372", help_text)
+
+
+def test_self_names_the_specialized_class() -> None:
+    # docs/examples/03-advanced/20-generics.sl: `Self` in `Box[T]` is `Box[T]`, as an argument and a result.
+    result = analyze(
+        """
+        class Box[T]:
+            pub value: T
+
+            fn new(value: T):
+                self.value = value
+
+            pub fn pick(self, other: Self, first: bool) -> Self:
+                return first ? self : other
+
+        fn main() -> None:
+            let box = Box[int32](1).pick(Box[int32](2), true)
+        """
+    )
+
+    declaration = result["body"][-1].children[0]
+    assert str(result["node_types"][id(declaration.children[0])]) == "Box[int32]"
