@@ -91,7 +91,8 @@ Designs without a guide page are in the
 | [Open files, buffers, standard streams](02-intermediate/08-files.md#open-files) | [056](../proposals/056-files-and-io-buffers.md) | [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl) | implemented |
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
-| [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | partial |
+| [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
+| [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
 | [Hot reload](04-expert/planned.md#hot-reload) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |
 

@@ -50,8 +50,8 @@ fn main() -> None:
 ```
 
 [Standard library](../std/README.md) lists the modules: files, paths, streams,
-math, program arguments, child processes, and the network. The name `std` is
-reserved, so a local folder named `std` cannot be imported.
+math, program arguments, child processes, shared memory, and the network. The
+name `std` is reserved, so a local folder named `std` cannot be imported.
 
 Modules of other packages are imported the same way, with the dependency name
 as the first part of the path. See [Packages](10-packages.md).

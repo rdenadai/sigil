@@ -175,6 +175,9 @@ def requires_storage_conversion(target: SemanticType, source: SemanticType) -> b
         if isinstance(source, OptionType):
             return _requires_payload_conversion(target.inner, source.inner)
         return requires_storage_conversion(target.inner, source)
+    if isinstance(target, JunctionType) and isinstance(source, JunctionType):
+        # Each member carries its own type, so only a member of another type must change.
+        return any(member not in target.members for member in source.members)
     if isinstance(source, UnionType):
         return any(requires_storage_conversion(target, member) for member in source.members)
     if isinstance(target, UnionType):

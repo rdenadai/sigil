@@ -54,6 +54,8 @@ fn main() -> None:
     print(sums)  # any(11, 21, 12, 22)
     print(raised)  # any(2, 3)
     print(values)  # any(1, 2)
+    let maybe: Option[any[int32]] = counters.current()
+    print(maybe ?? any(0))  # any(1, 2)
     counters.value += 1
     print(counters.current())  # any(2, 3)
     counters.value **= 2

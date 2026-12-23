@@ -26,7 +26,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.codegen.union_typeops import union_member_for_value, union_member_inline
+from src.codegen.union_typeops import union_member_inline
 
 if TYPE_CHECKING:
     from src.codegen.expressions.core import CoreCodegenMixin
@@ -123,7 +123,7 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
         node.metadata["owned_typeops_result"] = True
         codegen._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
         return result
-    actual_type = union_member_for_value(source_type, semantic_type)
+    actual_type = codegen._union_member_for(source_type, semantic_type)  # type: ignore[attr-defined]
     if actual_type is None:
         raise codegen._error("Union literal does not match any member")
     tag = semantic_type.members.index(actual_type)

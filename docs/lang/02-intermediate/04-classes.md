@@ -59,6 +59,9 @@ analysis rejects the class. `super.describe()` runs the next implementation in
 the method resolution order. In a constructor, `super(...)` runs the parent
 constructor and must come first. With one parent, its arguments may be
 positional; with several parents, name them, as in `super(a=a, b=b)`.
+A class without `new` takes the values that the constructors of its parents
+require and runs them: with `class Bird(Animal)` and `Animal.new(name)`, write
+`Bird('kiwi')`.
 
 ```sigil
 class Animal:

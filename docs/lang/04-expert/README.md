@@ -15,8 +15,9 @@ without a terminal, start with
 3. [Iterators and lazy pipelines](07-iterators.md) - implemented
 4. [Generators and yield](08-generators.md) - implemented
 5. [C foreign functions](09-c-ffi.md) - implemented
-6. [Child processes](10-processes.md) - partial (Linux; no shared memory yet)
-7. [Planned features](planned.md) - reserved: regions, linear values, hot reload,
+6. [Child processes](10-processes.md) - implemented (Linux)
+7. [Shared memory](11-shared-memory.md) - implemented (Linux)
+8. [Planned features](planned.md) - reserved: regions, linear values, hot reload,
    and macros
 
 The programs are in [`docs/examples/04-expert/`](../../examples/04-expert/).

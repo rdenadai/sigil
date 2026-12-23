@@ -66,6 +66,7 @@ Control over when and how a program runs.
 - [Generators and yield](04-expert/08-generators.md)
 - [C foreign functions](04-expert/09-c-ffi.md)
 - [Child processes](04-expert/10-processes.md)
+- [Shared memory](04-expert/11-shared-memory.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up
@@ -78,6 +79,7 @@ Control over when and how a program runs.
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.process`](std/process.md): other programs
+- [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
 - [`std.net`](std/net.md): names and TCP clients
 
 ### [Tools](tools/README.md)

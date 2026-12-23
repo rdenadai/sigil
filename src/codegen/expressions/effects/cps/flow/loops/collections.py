@@ -12,6 +12,7 @@ from src.analyzer.types import (
     ArrayType,
     CollectionType,
 )
+from src.analyzer.walk import assigns
 from src.parser.schema import ASTType
 
 from .iterators import IteratorCPSCodegenMixin
@@ -202,12 +203,15 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         iterators = loop.value
         iterable = loop.children[len(iterators)]
         bindings = [iterator.value for iterator in iterators]
+        body = loop.children[len(iterators) + 1 :]
+        # Normalization gives the loop a local of its own when the body assigns the collection.
         return (
             iterable.value in names
+            and not assigns(body, iterable.value)
             and len(set(bindings)) == len(bindings)
             and not set(bindings) & names
             and self._cps_sequence_supported(
-                loop.children[len(iterators) + 1 :],
+                body,
                 names | set(bindings),
                 result_type=result_type,
                 allow_fallthrough=True,

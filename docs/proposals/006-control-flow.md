@@ -137,7 +137,9 @@ for index, value in values:
 
 The loop variable is a mutable binding inside the body. `break` exits the
 loop; `continue` skips the remainder of the current iteration. The loop
-collection is evaluated once at loop entry.
+collection is evaluated once at loop entry. Assigning the variable that named
+it does not change the running loop, also in functions with effects and in
+handler clauses.
 
 ## Edge cases
 
