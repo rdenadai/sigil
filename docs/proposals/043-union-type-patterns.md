@@ -673,8 +673,8 @@ No program that compiles and runs today changes meaning:
 
 ## Alternatives considered
 
-- **Declared tagged unions** (`union Shape: Circle {...}`). The grammar
-  reserves `union_declaration` for this. It names variants instead of types,
+- **Declared tagged unions.** [SEP-049](049-sum-types.md) adds them as
+  `enum Shape: Circle {...}`. An enum names variants instead of types,
   so two variants can carry the same payload type, but it is a separate
   nominal feature. It can reuse the coverage checks of this SEP later.
 - **Value-level exhaustiveness** (a full usefulness algorithm, so `true` and

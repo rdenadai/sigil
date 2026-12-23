@@ -1,16 +1,16 @@
 ---
 sep: 049
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Sum Types
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. Prerequisite of [SEP-050](050-gadts.md).
+> **Status:** accepted. The design is approved; nothing is implemented yet.
+> Prerequisite of [SEP-050](050-gadts.md).
 
 ## Motivation
 
@@ -27,11 +27,9 @@ Sigil can describe "all of these fields" with records
   pattern (SEP-033, SEP-043).
 - Protocols ([SEP-017](017-protocols.md)), which are open by design.
 
-SEP-043 lists declared tagged unions as the natural next step, and the
-grammar already reserves the shape: `union_declaration` in
-`src/parser/sigil.ebnf` has variants with a tuple or inline record payload.
-The parser rejects it today (`union` at the start of a line is a parse
-error), so the form is free to define.
+SEP-043 lists declared tagged unions as the natural next step. `enum` is
+already a reserved keyword and the parser rejects it today, so no program can
+use the word and the form is free to define.
 
 Sum types are also part of the static-guarantee story: exhaustiveness proves
 at compile time that every case is handled, and pattern facts feed the
@@ -40,21 +38,34 @@ optional verifier ([SEP-055](055-static-verification.md)).
 ## Syntax
 
 ```sigil
-union Shape:
+enum Shape:
     Circle { radius: float64 }
     Rect { width: float64, height: float64 }
     Empty
 
-union Tree[T]:
+enum Tree[T]:
     Leaf
     Node { left: Tree[T], value: T, right: Tree[T] }
 ```
 
-A variant is a name, optionally followed by a brace block of typed fields.
-Field rules follow records: types are required, defaults are allowed, and
-names are unique within the variant.
+An enum lists the variants of a closed type. A variant is a name, optionally
+followed by a brace block of typed fields. An enum whose variants are all plain
+names is a simple enumeration:
 
-Construction is qualified by the union name and uses record construction
+```sigil
+enum Color:
+    Red
+    Green
+    Blue
+```
+
+Variants have no integer value: `Color.Red` is not a number and does not
+convert to one.
+
+Field rules follow records: types are required, defaults are allowed, and names
+are unique within the variant.
+
+Construction is qualified by the enum name and uses record construction
 syntax:
 
 ```sigil
@@ -78,24 +89,19 @@ pure fn area(shape: Shape) -> float64:
         Empty => 0.0
 ```
 
-A bare name that equals a variant of the subject's union is a variant
+A bare name that equals a variant of the subject's enum is a variant
 pattern, not a binding. Binding such a name in that `match` is therefore
 impossible; use another name.
 
 Grammar change in `src/parser/sigil.ebnf`, replacing the reserved shape:
 
 ```ebnf
-union_declaration = "union", identifier, [ type_parameters ], colon, union_block;
-union_block = indent, union_variant, { union_variant }, dedent;
-union_variant = identifier, [ lbrace, [ record_field_inline,
-                { comma, record_field_inline } ], rbrace ], newline;
+enum_declaration = "enum", identifier, [ type_parameters ], colon, enum_block;
+enum_block = indent, enum_variant, { enum_variant }, dedent;
+enum_variant = identifier, [ lbrace, [ record_field_inline,
+               { comma, record_field_inline } ], rbrace ], newline;
 record_field_inline = identifier, colon, type, [ equal, expression ];
 ```
-
-The lexer maps both `union` and `Union` to one keyword token. The parser
-tells them apart by position: a lowercase `union` at the start of a
-declaration followed by a name is a declaration; `Union[` in a type is the
-structural union. `Union Shape:` is rejected.
 
 ## Semantics
 
@@ -124,26 +130,26 @@ Coverage is per variant and reuses the SEP-043 checker:
 - An arm that cannot match is error `E0321`.
 - A final `_` covers the rest.
 
-A union declared in another module is closed: adding a variant is a breaking
+An enum declared in another module is closed: adding a variant is a breaking
 change for every exhaustive `match`, which is the point.
 
 ### Generics
 
-`union Tree[T]` is specialized per type argument, like generic records and
+`enum Tree[T]` is specialized per type argument, like generic records and
 classes. The SEP-043 rule holds: coverage checks run on the generic body
 once; a specialization never adds coverage errors.
 
 ### Recursive variants
 
-A field whose type contains the union itself, directly or through another
-declared union, `Option`, a tuple, or a record, makes the union recursive.
+A field whose type contains the enum itself, directly or through another enum,
+`Option`, a tuple, or a record, makes the enum recursive.
 Recursive fields are stored indirectly: the field holds a reference-counted
 pointer to a heap cell with the field's value. The compiler chooses this
 automatically; there is no `indirect` marker.
 
 Because values are immutable, a recursive value cannot point back to itself,
 so reference counting reclaims every cell and no cycle collector is needed.
-Collections of the union (`list[Tree[T]]`) already store values out of line
+Collections of the enum (`list[Tree[T]]`) already store values out of line
 and do not need the extra indirection.
 
 Records still reject recursive layouts (SEP-016). A record that needs
@@ -160,17 +166,16 @@ Variant order is not a stable ABI.
 
 ### Relation to `Union[A, B]`, `Option`, and `Result`
 
-- A declared union is nominal and selects by variant name. `Union[A, B]` is
-  structural and selects by member type. They coexist; a declared union can
-  be a member of a `Union[...]` and of an `Option`.
-- `Option` and `Result` stay builtin. They could be written as declared
-  unions, but their runtime layouts, `try`, `??`, and `?.` are already
+- An enum is nominal and selects by variant name. `Union[A, B]` is structural
+  and selects by member type. They coexist; an enum can be a member of a
+  `Union[...]` and of an `Option`.
+- `Option` and `Result` stay builtin. They could be written as enums, but their runtime layouts, `try`, `??`, and `?.` are already
   specified; changing them is out of scope.
 
 ### Effects and contracts
 
 Construction evaluates field defaults with their effects, as for records
-(SEP-022). A union may declare an `invariant` per variant once
+(SEP-022). An enum may declare an `invariant` per variant once
 [SEP-047](047-design-by-contract.md) lands; the syntax is an open question.
 
 ### Static facts
@@ -186,7 +191,7 @@ proven per arm.
 - [SEP-016](016-records.md): field rules, immutability, storage.
 - [SEP-015](015-match.md) and [SEP-043](043-union-type-patterns.md): pattern
   matching, exhaustiveness checker, and native union layout.
-- [SEP-021](021-generics.md): specialization of generic unions.
+- [SEP-021](021-generics.md): specialization of generic enums.
 
 Optional: [SEP-055](055-static-verification.md), which uses pattern facts as
 assumptions. Sum types are complete without it.
@@ -195,18 +200,17 @@ Depended on by [SEP-050](050-gadts.md).
 
 ## Phasing
 
-1. **MVP:** non-generic, non-recursive unions with unit and field variants,
+1. **MVP:** non-generic, non-recursive enums with unit and field variants,
    qualified construction, patterns, exhaustiveness, equality, hashing,
    `print`.
-2. Generic unions.
+2. Generic enums.
 3. Recursive variants with automatic indirection.
 4. Effect operation arguments and results with sum-type payloads (clone-safe
    layout, SEP-022 follow-up).
 
 ## Alternatives considered
 
-- **Positional variants** (`Circle(float64)`), reserved by the current EBNF
-  sketch as `tuple_type`. Deferred: named fields match record construction
+- **Positional variants** (`Circle(float64)`). Deferred: named fields match record construction
   and patterns, and positional payloads add a second construction form.
   They can be added later without breaking programs.
 - **Parenthesized fields** (`Circle(radius: float64)`), as in the design
@@ -217,24 +221,30 @@ Depended on by [SEP-050](050-gadts.md).
   unqualified because the subject type resolves them.
 - **Explicit `indirect` on recursive variants** (Swift). Rejected: the
   compiler can find recursion itself, and the marker adds nothing for users.
-- **`enum` for this feature.** `enum` is reserved separately by the grammar
-  for name-only enumerations. A sum type with only unit variants covers that
-  case; whether `enum` becomes sugar for it is an open question.
+- **`union Shape:` as the keyword.** Rejected: it differs from the type
+  `Union[A, B]` only in its first letter, while the two mean different things.
+  One selects by variant name, the other by member type.
+- **`variant Shape:`.** It describes cases with data well, but it is less known,
+  reads oddly for a plain list of names, and would reserve a new word.
+- **`type Shape = Circle { ... } | Empty`.** Rejected: `type` declares
+  refinements ([SEP-048](048-refinement-types.md)), and a long list of variants
+  is hard to read without an indented block.
+- **Two declarations**, `enum` for plain names and another word for variants
+  with fields. Rejected: adding a field to one variant would then change the
+  kind of the declaration.
 
 ## Open questions
 
 - Should variants become types (`Shape.Circle` as a parameter type), with
   narrowing after a type test?
 - Positional variants: add in v1 or later?
-- Should `enum Color: Red, Green` become sugar for a unit-only `union`, or
-  stay reserved?
 - Syntax for per-variant invariants with SEP-047.
 - Should unqualified construction be allowed when the expected type is
   known (`let s: Shape = Circle { radius: 1.0 }`)?
 
 ## Status
 
-Proposed. The grammar reserves `union_declaration`; no compiler stage
+Accepted. The grammar reserves `enum_declaration`; no compiler stage
 implements it.
 
 ## See also
