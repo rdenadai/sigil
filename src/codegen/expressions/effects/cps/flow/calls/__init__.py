@@ -25,6 +25,7 @@ class CallCPSCodegenMixin:
             for index, (name, (_, semantic_type)) in enumerate(captures.items()):
                 self._locals[name] = self._builder.gep(frame, (zero, ir.Constant(ir.IntType(32), index)))
                 self._local_semantic_types[name] = semantic_type
+            self._cps_bind_environments()
             self._emit_effect_cleanup(statements)
             self._builder.ret_void()
         finally:
@@ -38,6 +39,7 @@ class CallCPSCodegenMixin:
         if node.type == ASTType.HANDLE_EXPRESSION:
             if not self._cps_supported_operation_result(result_type) or not node.children:
                 return None
+            self._cps_name_computation(node)
             return self._runtime_cps_signature(node.children[0])
         if node.type not in {
             ASTType.CALL_EXPRESSION,
@@ -64,13 +66,9 @@ class CallCPSCodegenMixin:
         if not isinstance(signature, FunctionType) or not signature.effects - {"Blocking"}:
             return None
         call = static_call or (node.children[0] if node.type == ASTType.CLASS_MEMBER_ACCESS else node)
-        omitted = call.metadata.get("bound_argument_defaults")
-        if any(not self._handle_computation_is_pure(argument) for argument in call.children) or (
-            omitted is None
-            and any(signature.default_effects)
-            or omitted is not None
-            and any(used and effects for used, effects in zip(omitted, signature.default_effects, strict=False))
-        ):
+        if any(
+            not self._handle_computation_is_pure(argument) for argument in call.children
+        ) or self._cps_default_suspends(call, signature):
             return None
         for name in signature.effects - {"Blocking"}:
             effect = self._effect_symbol(name)
@@ -84,6 +82,17 @@ class CallCPSCodegenMixin:
                 return None
         return signature
 
+    @staticmethod
+    def _cps_default_suspends(call, signature):
+        """Report whether a call leaves out an argument whose default has effects."""
+        defaults = signature.default_effects
+        if signature.parameter_names[:1] == ("self",):
+            defaults = defaults[1:]  # A call does not list its receiver among the arguments.
+        omitted = call.metadata.get("bound_argument_defaults")
+        if omitted is None:
+            return any(defaults)
+        return any(used and effects for used, effects in zip(omitted, defaults, strict=False))
+
     def _emit_cps_call_stage(
         self, statement, statements, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue=None
     ):
@@ -96,7 +105,7 @@ class CallCPSCodegenMixin:
         if call.type == ASTType.HANDLE_EXPRESSION:
             captures = {
                 name: (self._builder.load(slot), self._local_semantic_types[name])
-                for name, slot in self._locals.items()
+                for name, slot in self._cps_frame_locals().items()
             }
             frame = captures or {".effect.empty": (ir.Constant(ir.IntType(8), 0), NONE)}
             environment, frame_type = self._emit_effect_heap_frame(frame)
@@ -112,24 +121,17 @@ class CallCPSCodegenMixin:
             for index, name in enumerate(captures):
                 self._locals[name] = self._builder.gep(parent, (zero, ir.Constant(ir.IntType(32), index)))
             try:
-                call_type = self._node_semantic_type(call)
-                if self._type_substitutions:
-                    call_type = self._substitute_type(call_type, self._type_substitutions)
-                emitter = (
-                    self._emit_recursive_managed_handle
-                    if self._cps_managed_result_type(call_type)
-                    else self._emit_recursive_runtime_handle
-                )
-                step = emitter(call, propagate_unmatched=True, shared_environment=shared)
+                step = self._emit_handled_value(call, shared)
             finally:
                 self._locals = previous_locals
             if step is None:
                 raise self._unsupported_effect_code("Continuation lowering does not support this nested handle", call)
         else:
             step = self._emit_expression(call)
+            self._drain_expression_temporaries()
             captures = {
                 name: (self._builder.load(slot), self._local_semantic_types[name])
-                for name, slot in self._locals.items()
+                for name, slot in self._cps_frame_locals().items()
             }
             frame = captures or {".effect.empty": (ir.Constant(ir.IntType(8), 0), NONE)}
             environment, frame_type = self._emit_effect_heap_frame(frame)
@@ -162,6 +164,7 @@ class CallCPSCodegenMixin:
             for index, (name, (_, semantic_type)) in enumerate(captures.items()):
                 self._locals[name] = self._builder.gep(payload, (zero, ir.Constant(ir.IntType(32), index)))
                 self._local_semantic_types[name] = semantic_type
+            self._cps_bind_environments()
             if standalone and self._cps_owned_value_type(result_type):
                 self._release_managed(continuation.args[1], result_type)
             if not standalone:
@@ -192,13 +195,7 @@ class CallCPSCodegenMixin:
             enclosing.effects if call.type == ASTType.HANDLE_EXPRESSION and enclosing else set()
         )
         if call.type == ASTType.HANDLE_EXPRESSION:
-            for node in self._nodes(call.children[1:]):
-                if node.type == ASTType.PERFORM_EXPRESSION:
-                    effects |= {str(node.metadata.get("resolved_effect", node.value[0]))}
-                elif node.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                    nested = self._cps_effectful_call(node)
-                    if nested is not None:
-                        effects |= nested.effects
+            effects |= self._cps_clause_outward_effects(call.children[1:])
         layouts = {
             (name, operation): (parameters, returned)
             for name in sorted(effects - {"Blocking"})

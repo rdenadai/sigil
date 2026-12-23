@@ -76,9 +76,18 @@ def _cps_sequence_supported(
         self._cps_checked_statement = statement
         if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             return allow_break
+        aborted = self._cps_aborted_value(statement)
+        if aborted is not None:
+            return self._handle_computation_is_pure(aborted)
         if statement.type == ASTType.RETURN_STATEMENT:
             if result_type == NONE:
-                return not statement.children or statement.children[0].type == ASTType.NONE_LITERAL
+                returned = statement.children[0] if statement.children else None
+                return (
+                    returned is None
+                    or returned.type == ASTType.NONE_LITERAL
+                    or returned.type == ASTType.PERFORM_EXPRESSION
+                    and all(self._handle_computation_is_pure(argument) for argument in returned.children)
+                )
             expression = statement.children[0] if statement.children else None
             if expression is not None and self._cps_safe_perform(expression) is not None:
                 return self._node_semantic_type(expression) == result_type
@@ -275,11 +284,13 @@ def _cps_sequence_supported(
         if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             target = statement.children[0]
             holder = target.metadata.get("junction_receiver_expression")
+            module_variable = target.metadata.get("module_member") or "codegen_name" in target.metadata
             if (
                 target.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-                or not target.metadata.get("module_member")
+                or not module_variable
                 and (target.value not in names if holder is None else not self._handle_computation_is_pure(holder))
                 or target.type == ASTType.IDENTIFIER
+                and not module_variable
                 and not self._cps_supported_operation_result(types.get(target.value))
                 and types.get(target.value) != COMPLEX
                 and not (isinstance(types.get(target.value), OptionType) and types[target.value].inner == COMPLEX)

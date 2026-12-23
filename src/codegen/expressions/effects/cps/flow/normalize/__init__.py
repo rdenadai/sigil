@@ -129,6 +129,8 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = BOOL
                     staged = self._cps_normalize_statement(binding, f"{position}.condition")
+                    if staged is None and self._cps_effectful_call(statement.value) is not None:
+                        staged = [binding]
                     if staged is not None:
                         identifier = ASTNode(ASTType.IDENTIFIER, name, token=statement.value.token)
                         self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
@@ -160,7 +162,7 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
             if statement.type == ASTType.TRY_STATEMENT:
                 rewritten = self._cps_normalize_try(statement, position)
                 if rewritten is not None:
-                    body.append(rewritten)
+                    body.extend(rewritten)
                     changed = True
                     continue
             body.append(statement)
@@ -179,7 +181,10 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                 node.value,
                 body,
                 node.token,
-                {"cps_normalized": True},
+                {
+                    **{key: node.metadata[key] for key in ("cps_clause", "cps_environments") if key in node.metadata},
+                    "cps_normalized": True,
+                },
             )
             if self._emit_sequence_cps_entry(transformed, function, signature, argument_offset):
                 node.metadata["cps_normalized"] = True

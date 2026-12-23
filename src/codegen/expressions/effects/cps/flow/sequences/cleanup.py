@@ -264,6 +264,7 @@ def _emit_cps_frame_cleanup(self, statements, frame_type, captures, argument_cou
         for offset, (name, _) in enumerate(captures, start=2 + argument_count):
             self._locals[name] = self._builder.gep(frame, (zero, ir.Constant(ir.IntType(32), offset)))
             self._local_semantic_types[name] = semantic_types[name]
+        self._cps_bind_environments()
         self._emit_effect_cleanup(statements)
         self._builder.ret_void()
     finally:

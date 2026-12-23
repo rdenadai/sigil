@@ -73,4 +73,4 @@ def test_clause_statement_lowers(body: str) -> None:
     tokens = Lexer("clause.sl", source.splitlines()).tokenize()
     ir_text = CodeGenerator(SemanticAnalyzer(Parser(tokens).parse()).analyze()).generate()
 
-    assert ".clause.0" in ir_text
+    assert ".sigil.effect.clause." in ir_text

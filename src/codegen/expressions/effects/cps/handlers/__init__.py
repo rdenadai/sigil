@@ -7,27 +7,6 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class HandlerSignatureCPSCodegenMixin:
-    def _cps_shared_capture_names(self):
-        shared = getattr(self, "_cps_shared_handler", None)
-        if shared is None:
-            return set()
-        return {name for name, (_, slot) in shared[1].items() if self._locals.get(name) is slot}
-
-    def _cps_rebind_shared_captures(self, environment, names):
-        shared = getattr(self, "_cps_shared_handler", None)
-        if shared is None or environment is None or not names:
-            return
-        layout, original = shared
-        slots = dict(original)
-        parent = self._builder.bitcast(environment, layout.as_pointer())
-        zero = ir.Constant(ir.IntType(32), 0)
-        for name in sorted(names):
-            index = original[name][0]
-            slot = self._builder.gep(parent, (zero, ir.Constant(ir.IntType(32), index)))
-            self._locals[name] = slot
-            slots[name] = (index, slot)
-        self._cps_shared_handler = (layout, slots)
-
     def _cps_referenced_locals(self, statements):
         pending = list(self._nodes(statements))
         visited = set()
@@ -59,12 +38,14 @@ class HandlerSignatureCPSCodegenMixin:
             if name in referenced and name in self._local_semantic_types
         ]
 
-    def _cps_handler_environment(self, captures):
+    def _cps_handler_layout(self, captures):
+        return self._effect_frame_type(slot.type.pointee for _, slot, _ in captures) if captures else None
+
+    def _cps_handler_environment(self, captures, layout):
         if not captures:
-            return None, None
+            return None
         integer = ir.IntType(32)
         pointer = ir.IntType(8).as_pointer()
-        layout = self._effect_frame_type(slot.type.pointee for _, slot, _ in captures)
         storage = self._entry_alloca(layout, "handler.captures")
         for index, (_, slot, _) in enumerate(captures):
             field = self._builder.gep(storage, (ir.Constant(integer, 0), ir.Constant(integer, index)))
@@ -98,17 +79,7 @@ class HandlerSignatureCPSCodegenMixin:
         size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(layout.as_pointer(), None), (ir.Constant(integer, 1),)), ir.IntType(64)
         )
-        return self._builder.call(allocate, (self._builder.bitcast(storage, pointer), size, *callbacks)), layout
-
-    def _cps_restore_handler_captures(self, runner, layout, captures):
-        if not captures:
-            return
-        integer = ir.IntType(32)
-        environment = self._builder.bitcast(runner.args[1], layout.as_pointer())
-        for index, (name, _, semantic_type) in enumerate(captures):
-            field = self._builder.gep(environment, (ir.Constant(integer, 0), ir.Constant(integer, index)))
-            self._locals[name] = field
-            self._local_semantic_types[name] = semantic_type
+        return self._builder.call(allocate, (self._builder.bitcast(storage, pointer), size, *callbacks))
 
     def _cps_release_handler_environment(self, environment, layout, captures):
         if not captures:
@@ -147,27 +118,4 @@ class HandlerSignatureCPSCodegenMixin:
             )
         ):
             return None
-        omitted = computation.metadata.get("bound_argument_defaults")
-        if (
-            omitted is None
-            and any(signature.default_effects)
-            or omitted is not None
-            and any(used and effects for used, effects in zip(omitted, signature.default_effects, strict=False))
-        ):
-            return None
-        callable_types = [self._callable_function_type(signature)]
-        callable_types.extend(
-            self._callable_function_type(parameter)
-            for parameter in signature.parameters
-            if isinstance(parameter, FunctionType) and parameter.effects - {"Blocking"}
-        )
-        if any(
-            function.linkage != "private"
-            and function.name.startswith(self._module_symbol_name("lambda."))
-            and any(function.function_type == callable_type for callable_type in callable_types)
-            and function.blocks
-            and "llvm.trap" in str(function.blocks[0])
-            for function in self.module.functions
-        ):
-            return None
-        return signature
+        return None if self._cps_default_suspends(computation, signature) else signature

@@ -494,13 +494,11 @@ class ClassMethodMixin:
                         node.children,
                         node.token,
                     )
-                    entry = self._emit_static_effect_entry if is_static else self._emit_simple_effect_entry  # type: ignore[attr-defined]
-                    if entry(source, function, method_signature):
+                    # A static method has no receiver and no environment before its parameters.
+                    if self._emit_linear_cps_entry(source, function, method_signature, 0 if is_static else 1):  # type: ignore[attr-defined]
                         return
                 else:
                     source = ASTNode(ASTType.FUNCTION_DECLARATION, declaration, node.children, node.token)
-                    if self._emit_scalar_expression_entry(source, function, signature, argument_offset=0):
-                        return
                     if self._emit_linear_cps_entry(source, function, signature, argument_offset=0):
                         return
             finally:

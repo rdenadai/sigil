@@ -77,6 +77,8 @@ void *sigil_effect_frame_new_owned(const void *source, uint64_t size, sigil_effe
 void *sigil_effect_frame_clone(const void *payload);
 void sigil_effect_frame_defer_clone(void **slot);
 void sigil_effect_frame_defer_release(void *payload);
+void sigil_effect_frame_defer_share(void **slot);
+void sigil_effect_frame_retain(void *payload);
 void *sigil_effect_frame_hold(void *payload);
 void sigil_effect_frame_set_ancestor(void *payload, void *ancestor);
 void sigil_effect_frame_set_cleanup(void *payload, sigil_effect_frame_action cleanup);

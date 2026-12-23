@@ -14,9 +14,6 @@ NEXT, COPIED, REQUEST, ENVIRONMENT, CONTINUATION, RESUMED = range(6)
 
 
 class DispatchFrameCPSCodegenMixin:
-    # Set while emitting clause code whose outcome goes straight back to a loop.
-    _cps_resume_request = None
-
     def _cps_dispatch_pending_type(self, outcome_type):
         pointer = ir.IntType(8).as_pointer()
         return ir.LiteralStructType((pointer, pointer, pointer, pointer, pointer, outcome_type))
@@ -40,10 +37,6 @@ class DispatchFrameCPSCodegenMixin:
             owned = (ENVIRONMENT, NEXT) if action == CLONE else (COPIED, REQUEST, ENVIRONMENT, NEXT)
             slots = [self._cps_dispatch_field(frame, index) for index in owned]
             actions = [(self._builder.load(slot), slot, action) for slot in slots]
-            if action == CLONE:
-                # Every clone of the stack abandons the same original request.
-                request = self._builder.load(self._cps_dispatch_field(frame, REQUEST))
-                self._builder.call(self._cps_dispatch_hold(), (request,))
             self._emit_cps_frame_actions(actions)
             self._builder.ret_void()
         finally:
@@ -56,8 +49,12 @@ class DispatchFrameCPSCodegenMixin:
             self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_effect_frame_hold"
         )
 
-    def _emit_cps_resume_request(self, name, outcome_type):
-        """Emit the function that hands one resume to the dispatch loop."""
+    def _cps_resume_request(self, outcome_type):
+        """Return the function that hands one resume with this outcome to the dispatch loop."""
+        requests = self.__dict__.setdefault("_cps_resume_requests", {})
+        if outcome_type in requests:
+            return requests[outcome_type]
+        name = f".sigil.effect.resume.request.{len(self.module.globals)}"
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)
         frame_type = self._cps_dispatch_pending_type(outcome_type)
@@ -90,13 +87,14 @@ class DispatchFrameCPSCodegenMixin:
             self._builder.ret(self._builder.insert_value(outcome, pending, 2))
         finally:
             self._builder = saved_builder
+        requests[outcome_type] = request
         return request
 
     def _cps_request_resume(self, resumed, copied, *, request=None, environment=None, continuation=None):
         pointer = ir.IntType(8).as_pointer()
         null = ir.Constant(pointer, None)
         return self._builder.call(
-            self._cps_resume_request,
+            self._cps_resume_request(resumed.type),
             (
                 resumed,
                 copied,
@@ -232,16 +230,9 @@ class DispatchFrameCPSCodegenMixin:
             resumed = self._builder.call(
                 self._cps_dispatch_callback(child, outcome_type, result_type), (child, resume.args[1])
             )
-            finished = resume.append_basic_block("child_finished")
-            ready = resume.append_basic_block("child_ready")
-            self._builder.cbranch(
-                self._builder.icmp_unsigned("==", self._builder.extract_value(resumed, 0), SUSPENDED), ready, finished
-            )
-            self._builder.position_at_end(finished)
+            # A child that suspends again leaves a new frame. The old one would keep the requests of the clause alive.
             self._builder.store(ir.Constant(pointer, None), child_slot)
             self._builder.call(self._cps_clause_runtime()[1], (child,))
-            self._builder.branch(ready)
-            self._builder.position_at_end(ready)
             moved = self._builder.load(pending_slot)
             self._builder.store(ir.Constant(pointer, None), pending_slot)
             root = self._builder.load(self._cps_dispatch_field(fields, root_index))
@@ -255,7 +246,6 @@ class DispatchFrameCPSCodegenMixin:
                     root,
                 ),
             )
-            self._cps_transfer_cleanup_context(resume.args[0], result)
             self._builder.ret(self._cps_dispatch_boundary(result, root))
         finally:
             self._builder = saved_builder

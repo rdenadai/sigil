@@ -252,6 +252,19 @@ void sigil_effect_frame_defer_clone(void **slot) {
     }
 }
 
+void sigil_effect_frame_retain(void *payload) {
+    sigil_effect_frame_hold(payload);
+}
+
+/* A new frame holds the shared one; a clone gets the copy that belongs to the cloned graph. */
+void sigil_effect_frame_defer_share(void **slot) {
+    if (active_clone != NULL) {
+        sigil_effect_frame_defer_clone(slot);
+    } else {
+        sigil_effect_frame_retain(*slot);
+    }
+}
+
 void sigil_effect_frame_defer_release(void *payload) {
     if (payload == NULL) return;
     if (release_work != NULL) {

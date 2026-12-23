@@ -142,6 +142,8 @@ def emit_named_call(
         return codegen._emit_super_constructor_call(node)
     if "c_pointer_constructor" in node.metadata:
         return codegen._emit_c_pointer_constructor(node)  # type: ignore[attr-defined]
+    if "cps_computation" in node.metadata:
+        return codegen._emit_handled_computation(node)  # type: ignore[attr-defined]
     spread_arguments = node.metadata.get("builtin_spread_arguments")
     if (
         spread_arguments is not None

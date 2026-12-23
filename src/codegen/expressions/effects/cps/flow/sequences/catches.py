@@ -15,7 +15,8 @@ _PIPELINE_ERROR = ClassType("PipelineError")
 
 def _cps_outer_scope(self, outer):
     """Return the slots and types of the variables in `outer`, without the ones that a block declared since."""
-    slots = {name: slot for name, slot in self._locals.items() if name in outer}
+    visible = self._cps_environment_names().union(outer)
+    slots = {name: slot for name, slot in self._locals.items() if name in visible}
     return slots, {name: self._local_semantic_types[name] for name in slots}
 
 

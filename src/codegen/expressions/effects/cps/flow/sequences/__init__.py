@@ -43,6 +43,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _cps_outer_scope = catches._cps_outer_scope
 
     _cps_performed_expression = stages._cps_performed_expression
+    _cps_aborted_value = stages._cps_aborted_value
+    _emit_cps_abort = stages._emit_cps_abort
+    _emit_cps_outcome = stages._emit_cps_outcome
     _emit_cps_sequence_return = stages._emit_cps_sequence_return
     _emit_cps_resumed_expression = stages._emit_cps_resumed_expression
 
@@ -52,12 +55,14 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         parameter_types = dict(
             zip((parameter.name for parameter in node.value.params), signature.parameters, strict=True)
         )
+        environments = node.metadata.get("cps_environments", ())
+        shared = {name: kind for _, _, fields in environments for name, (_, kind) in fields.items()}
         if len(statements) == 1 and statements[0].type == ASTType.TRY_STATEMENT:
             protected = statements[0]
             if len(protected.children) == 1 and protected.children[0].type == ASTType.FINALLY_CLAUSE:
                 statements = protected.value
                 cleanup = protected.children[0].children
-                if not self._cps_cleanup_statements_supported(cleanup, parameter_types.copy()):
+                if not self._cps_cleanup_statements_supported(cleanup, {**parameter_types, **shared}):
                     return False
         if (
             not self._cps_runtime_result_type(signature.returns)
@@ -110,13 +115,15 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             for child in self._nodes(statements)
         )
         if (
-            not performs and not effectful_loop and not node.metadata.get("cps_constructor")
+            not performs
+            and not effectful_loop
+            and not node.metadata.keys() & {"cps_constructor", "cps_clause", "cps_captured", "cps_normalized"}
         ) or not self._cps_sequence_supported(
             statements,
-            {parameter.name for parameter in node.value.params},
+            parameter_types.keys() | shared.keys(),
             result_type=signature.returns,
             allow_fallthrough=signature.returns == NONE,
-            types=parameter_types.copy(),
+            types={**parameter_types, **shared},
         ):
             return False
         saved_builder = getattr(self, "_builder", None)
@@ -125,6 +132,11 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         saved_constructor = getattr(self, "_is_constructor", None)
         saved_result_type = getattr(self, "_cps_return_type", None)
         saved_catch, self._cps_catch = self._cps_catch, None
+        # A `handle` inside a `try` lowers its clauses while that `try` is open; they do not fail into it.
+        saved_try = getattr(self, "_active_try_handler", None), getattr(self, "_pending_finally_values", [])
+        self._active_try_handler, self._pending_finally_values = None, []
+        saved_clause = self._cps_environments, self._cps_request
+        self._cps_environments, self._cps_request = environments, node.metadata.get("cps_clause")
         saved_options = getattr(self, "_option_locals", None)
         saved_lists = getattr(self, "_list_locals", None)
         saved_scope = self._cps_enter_runtime_scope()
@@ -148,9 +160,12 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 self._locals[parameter.name] = slot
                 self._local_semantic_types[parameter.name] = semantic_type
                 self._track_managed_local(slot, semantic_type)
+            self._cps_bind_environments()
             self._emit_cps_sequence(statements, function, cleanup=cleanup or None)
         finally:
             self._cps_catch = saved_catch
+            self._cps_environments, self._cps_request = saved_clause
+            self._active_try_handler, self._pending_finally_values = saved_try
             self._cps_leave_runtime_scope(saved_scope)
             self._builder = saved_builder
             self._locals = saved_locals
@@ -278,6 +293,10 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     )
                 ):
                     self._emit_cps_match(statement.children[0], function, cleanup, parent_frame)
+                    return
+                aborted = self._cps_aborted_value(statement)
+                if aborted is not None:
+                    self._emit_cps_abort(aborted, cleanup, parent_frame, outcome_type)
                     return
                 if statement.type == ASTType.BREAK_STATEMENT:
                     on_break(parent_frame)

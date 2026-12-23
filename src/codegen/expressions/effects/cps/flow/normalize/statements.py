@@ -1,6 +1,6 @@
 """Stage statement values in source order across effect suspensions."""
 
-from src.analyzer.types import BOOL, INT32, MapType
+from src.analyzer.types import BOOL, INT32, IteratorType, MapType
 from src.analyzer.walk import assigns
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -18,11 +18,30 @@ class StatementCPSCodegenMixin:
                     changed = True
             clauses.append(clause)
         catches = [clause for clause in clauses if clause.type == ASTType.CATCH_CLAUSE]
+        if catches and not self._cps_can_fail(protected):
+            catches, changed = [], True
         finalizers = [clause for clause in clauses if clause.type != ASTType.CATCH_CLAUSE]
         if not changed and not (catches and finalizers):
             return None
+        if not catches and not finalizers:
+            return protected
         rewritten = ASTNode(statement.type, protected, catches or finalizers, statement.token, dict(statement.metadata))
-        return ASTNode(statement.type, [rewritten], finalizers) if catches and finalizers else rewritten
+        return [ASTNode(statement.type, [rewritten], finalizers) if catches and finalizers else rewritten]
+
+    def _cps_can_fail(self, statements):
+        """Report a `try`, or a loop over an iterator, whose error a `catch` around the statements takes."""
+        pending = list(statements)
+        while pending:
+            node = pending.pop()
+            if node.type == ASTType.TRY_EXPRESSION or (
+                node.type == ASTType.FOR_STATEMENT
+                and isinstance(self._node_semantic_type(node.children[len(node.value)]), IteratorType)
+            ):
+                return True
+            if node.type not in {ASTType.LAMBDA_EXPRESSION, ASTType.FUNCTION_DECLARATION}:
+                nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
+                pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
+        return False
 
     def _cps_normalize_for_iterable(self, statement, rewritten, position, start):
         iterable = statement.children[start - 1]
@@ -137,24 +156,6 @@ class StatementCPSCodegenMixin:
 
         later = compare(1, initial[1])
         return [*initial[0], *later] if later is not None else None
-
-    @staticmethod
-    def _cps_composable_type(node_type):
-        return node_type in {
-            ASTType.BINARY_EXPRESSION,
-            ASTType.LOGICAL_EXPRESSION,
-            ASTType.CHAINED_COMPARISON_EXPRESSION,
-            ASTType.LIST_LITERAL,
-            ASTType.TUPLE_LITERAL,
-            ASTType.ARRAY_LITERAL,
-            ASTType.SET_LITERAL,
-            ASTType.MAP_LITERAL,
-            ASTType.CALL_EXPRESSION,
-            ASTType.CAST_EXPRESSION,
-            ASTType.UNARY_EXPRESSION,
-            ASTType.TERNARY_EXPRESSION,
-            ASTType.MATCH_EXPRESSION,
-        }
 
     def _cps_chained_operands(self, expression):
         if expression.type != ASTType.CHAINED_COMPARISON_EXPRESSION or len(expression.children) < 3:

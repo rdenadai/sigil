@@ -114,6 +114,14 @@ def _cps_coalesce_option(self, left):
     return self._builder.load(self._locals[name])
 
 
+def _nests_operations(self, value):
+    """Report an operation in a string template or in an argument of another operation."""
+    return self._cps_surface_spills(value) or (
+        value.type == ASTType.PERFORM_EXPRESSION
+        and not all(self._handle_computation_is_pure(argument) for argument in value.children)
+    )
+
+
 def _cps_coalesce_fallback_supported(self, fallback):
     """Report whether a coalescing fallback can suspend while it is evaluated."""
     if self._cps_effectful_call(fallback) is not None:
@@ -125,6 +133,8 @@ def _cps_coalesce_fallback_supported(self, fallback):
             self._handle_computation_is_pure(item) or self._cps_coalesce_fallback_supported(item)
             for item in fallback.children
         )
+    if _nests_operations(self, fallback):
+        return self._cps_staged_value_supported(fallback)
     performed = self._cps_performed_expression(fallback)
     if performed is not None:
         return all(self._handle_computation_is_pure(argument) for argument in performed.children)
@@ -155,7 +165,8 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
             return statements is not None, statements
         return True, None
     if (
-        fallback.type == ASTType.MATCH_EXPRESSION
+        _nests_operations(self, fallback)
+        or fallback.type == ASTType.MATCH_EXPRESSION
         and self._cps_embedded_conditional(fallback)
         or fallback.type == ASTType.COALESCE_EXPRESSION
         and self._cps_coalesce_fallback_supported(fallback)
@@ -164,7 +175,7 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
         candidate = ASTNode(template.type, template.value, [fallback], template.token, dict(template.metadata))
         self._synthetic_node_types[self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
         self._analysis["node_types"][self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
-        return True, self._cps_normalize_statement(candidate, position) or [candidate]
+        return True, self._cps_match_arm_statements(candidate, position) or [candidate]
     performed = self._cps_performed_expression(fallback)
     if performed is None and self._cps_normalized_operands(fallback) is None:
         return None

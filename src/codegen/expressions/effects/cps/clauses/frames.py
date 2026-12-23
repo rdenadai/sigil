@@ -23,67 +23,25 @@ class ClauseFrameCPSCodegenMixin:
         )
         return clone, release, allocate
 
-    def _cps_clause_frame(
-        self, fields, owned_indices, name, held_indices=(), managed_indices=None, *, deep_copy_complex=False
-    ):
+    def _cps_clause_frame(self, fields, owned_indices, name):
+        """Allocate a frame that owns the frames at `owned_indices`."""
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)
         zero = ir.Constant(integer, 0)
         frame_type = self._effect_frame_type(value.type for value in fields)
         action_type = ir.FunctionType(ir.VoidType(), (pointer,))
-        retain = ir.Function(self.module, action_type, name=f"{name}.retain")
-        drop = ir.Function(self.module, action_type, name=f"{name}.release")
-        retain.linkage = drop.linkage = "private"
-        clone, release, allocate = self._cps_clause_runtime()
-        hold = self.module.globals.get("sigil_effect_frame_hold") or ir.Function(
-            self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_effect_frame_hold"
-        )
+        callbacks = []
         saved_builder = self._builder
         try:
-            self._builder = ir.IRBuilder(retain.append_basic_block("entry"))
-            frame = self._builder.bitcast(retain.args[0], frame_type.as_pointer())
-            actions = []
-            held = []
-            for index in owned_indices:
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                value = self._builder.load(slot)
-                if index in held_indices:
-                    held.append((value, slot))
-                else:
-                    actions.append((value, slot, CLONE))
-
-            def retain_immediate():
-                for value, slot in held:
-                    self._builder.store(self._builder.call(hold, (value,)), slot)
-                for index, semantic_type in (managed_indices or {}).items():
-                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                    value = self._builder.load(slot)
-                    if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
-                        self._builder.store(self._acquire_value(value, semantic_type), slot)
-                    else:
-                        self._retain_managed(value, semantic_type)
-
-            self._emit_cps_frame_actions(actions, retain_immediate)
-            self._builder.ret_void()
-
-            self._builder = ir.IRBuilder(drop.append_basic_block("entry"))
-            frame = self._builder.bitcast(drop.args[0], frame_type.as_pointer())
-            actions = [
-                (self._builder.load(self._builder.gep(frame, (zero, ir.Constant(integer, index)))), None, RELEASE)
-                for index in owned_indices
-            ]
-
-            def release_immediate():
-                for index, semantic_type in (managed_indices or {}).items():
-                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                    value = self._builder.load(slot)
-                    if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
-                        self._release_typeops_value(value, semantic_type)
-                    else:
-                        self._release_managed(value, semantic_type)
-
-            self._emit_cps_frame_actions(actions, release_immediate)
-            self._builder.ret_void()
+            for suffix, action in (("retain", CLONE), ("release", RELEASE)):
+                callback = ir.Function(self.module, action_type, name=f"{name}.{suffix}")
+                callback.linkage = "private"
+                self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
+                frame = self._builder.bitcast(callback.args[0], frame_type.as_pointer())
+                slots = [self._builder.gep(frame, (zero, ir.Constant(integer, index))) for index in owned_indices]
+                self._emit_cps_frame_actions([(self._builder.load(slot), slot, action) for slot in slots])
+                self._builder.ret_void()
+                callbacks.append(callback)
         finally:
             self._builder = saved_builder
         source = self._entry_alloca(frame_type, name)
@@ -94,7 +52,9 @@ class ClauseFrameCPSCodegenMixin:
         size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(frame_type.as_pointer(), None), (ir.Constant(integer, 1),)), ir.IntType(64)
         )
-        return self._builder.call(allocate, (self._builder.bitcast(source, pointer), size, retain, drop)), frame_type
+        return self._builder.call(
+            self._cps_clause_runtime()[2], (self._builder.bitcast(source, pointer), size, *callbacks)
+        ), frame_type
 
     def _emit_cps_clause_bind(
         self, step, environment, continuation, argument_types, operation_type, selector=None, abort_continuation=None
@@ -153,7 +113,6 @@ class ClauseFrameCPSCodegenMixin:
             self._builder.position_at_end(dispatch)
             self._builder.store(ir.Constant(pointer, None), env_slot)
             routed = self._builder.call(selector or binder, (invoked, captured_env))
-            self._cps_transfer_cleanup_context(resume.args[0], routed)
             self._builder.ret(routed)
 
             self._builder = ir.IRBuilder(binder.append_basic_block("entry"))
