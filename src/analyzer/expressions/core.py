@@ -617,7 +617,7 @@ class ExpressionAnalyzerMixin(
                             "Cannot initialize an initialized member with '='",
                             node,
                             code="E0367",
-                            help="use ':=' to replace the value that the field has from its declaration",
+                            help="Use ':=' to replace the value that the field has from its declaration",
                         )
                     if (
                         assignment_operator == ":="

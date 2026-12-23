@@ -497,7 +497,7 @@ fn main() -> None:
     pub value: tuple[complex, string] = (complex(1.0, 0.0), 'old')
 
     fn new(value: tuple[complex, string]) -> Box:
-        self.value = value
+        self.value := value
         return self
 
 fn main() -> None:

@@ -191,23 +191,30 @@ class AssignabilityMixin:
             return all(self._is_assignable(target, member, node) for member in value.members)
         return can_assign(target, value)
 
-    def _validate_hashable_key(self: Any, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
+    def _validate_hashable_key(
+        self: Any, semantic_type: SemanticType, node: ASTNode | None = None, *, use: str = "Map key"
+    ) -> None:
         if isinstance(semantic_type, (JunctionType, UnionType)):
             for member in semantic_type.members:
-                self._validate_hashable_key(member, node)
+                self._validate_hashable_key(member, node, use=use)
             return
         if isinstance(semantic_type, (CollectionType, MapType, IteratorType, HandleType)):
-            self._raise_error(f"Map key type '{semantic_type}' is not hashable", node, code="E0305")
+            self._raise_error(
+                f"{use} type '{semantic_type}' is not hashable",
+                node,
+                code="E0305",
+                help="Use a tuple, which cannot change" if isinstance(semantic_type, CollectionType) else None,
+            )
         if isinstance(semantic_type, ArrayType):
-            self._validate_hashable_key(semantic_type.element, node)
+            self._validate_hashable_key(semantic_type.element, node, use=use)
         elif isinstance(semantic_type, OptionType):
-            self._validate_hashable_key(semantic_type.inner, node)
+            self._validate_hashable_key(semantic_type.inner, node, use=use)
         elif isinstance(semantic_type, ResultType):
-            self._validate_hashable_key(semantic_type.success, node)
-            self._validate_hashable_key(semantic_type.error, node)
+            self._validate_hashable_key(semantic_type.success, node, use=use)
+            self._validate_hashable_key(semantic_type.error, node, use=use)
         elif isinstance(semantic_type, TupleType):
             for element in semantic_type.elements:
-                self._validate_hashable_key(element, node)
+                self._validate_hashable_key(element, node, use=use)
         elif isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -221,4 +228,4 @@ class AssignabilityMixin:
                 else {}
             )
             for field in getattr(symbol, "fields", {}).values():
-                self._validate_hashable_key(self._substitute_type(field.type, bindings), node)
+                self._validate_hashable_key(self._substitute_type(field.type, bindings), node, use=use)

@@ -24,13 +24,6 @@ static inline void sigil_abort_oom(void) {
 
 uint64_t sigil_hash_string(const char *value);
 
-/* The hash of a number is its bits, and many numbers share their low bits (1.0, 2.0, 3.0). Every bit of the
-   hash takes part in the choice of the slot, so that such keys do not form one long run of full slots. */
-static inline uint64_t sigil_hash_slot(uint64_t hash, uint64_t capacity) {
-    hash ^= hash >> 32;
-    return ((hash * 0x9e3779b97f4a7c15ULL) >> 32) & (capacity - 1);
-}
-
 static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t alignment) {
     if (count == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0 || !sigil_allocation_fits(count, size)) {
         return NULL;
