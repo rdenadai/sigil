@@ -25,19 +25,9 @@ it in a program.
 
 ## Linear and Affine Values
 
-A value of a `linear` class must be finished exactly once, and one of an `affine`
-class at most once. The compiler can then reject a transaction that is never
-committed, or committed twice:
-
-```sigil
-linear class Transaction:
-    pub fn commit(consume self) -> Result[None, DbError]:
-        ...
-    pub fn rollback(consume self) -> None:
-        ...
-```
-
-The words also go on a variable, for a value of an ordinary type:
+`affine` and `linear` before `let` or `const` make the compiler follow a variable:
+an `affine` one is finished at most once and never used after that, and a `linear`
+one must be finished on every path:
 
 ```sigil
 affine let file = try fs.create('out.txt')
