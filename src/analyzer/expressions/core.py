@@ -853,9 +853,9 @@ class ExpressionAnalyzerMixin(
             self._effect_clauses = previous_clauses
             self._effect_handlers = previous_handlers
             inferred_effects = self._inferred_effects.pop()
-        self._function_return_types.pop()
-        self._loop_depth = previous_loop_depth
-        self._leave_scope(previous_scope)
+            self._function_return_types.pop()
+            self._loop_depth = previous_loop_depth
+            self._leave_scope(previous_scope)
         if len(node.children) == 1:
             self._convert_storage(node.children[0], return_type, element=True)
         self._record_type(
