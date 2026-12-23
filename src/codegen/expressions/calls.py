@@ -273,7 +273,7 @@ class CallsCodegenMixin:
             method = class_symbol.methods.get(str(member.value))
             owner_symbol = class_symbol if method is not None else None
             for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-                base = self._analysis["symbols"].get(base_name) or class_symbol.base_symbols.get(base_name)
+                base = self._class_mro_symbol(class_symbol, base_name)  # type: ignore[attr-defined]
                 if method is None and isinstance(base, ClassSymbol) and str(member.value) in base.methods:
                     method = base.methods[str(member.value)]
                     owner_symbol = base
@@ -591,9 +591,9 @@ class CallsCodegenMixin:
                     if isinstance(receiver_type, GenericType)
                     else self._type_substitutions
                 )
-                owner_substitutions = self._mro_substitutions(dispatch_class_symbol.name, class_substitutions).get(
-                    owner, {}
-                )
+                owner_substitutions = self._mro_substitutions(  # type: ignore[attr-defined]
+                    dispatch_class_symbol.unique_name, class_substitutions
+                ).get(owner, {})
                 owner_type_arguments = tuple(
                     owner_substitutions[name] for name in owner_symbol.type_parameters if name in owner_substitutions
                 )

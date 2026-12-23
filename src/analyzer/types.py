@@ -187,6 +187,7 @@ class UnionType(SemanticType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ClassType(SemanticType):
+    # The type names of every base, direct or not.
     bases: tuple[str, ...] = ()
 
 

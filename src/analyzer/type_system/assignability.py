@@ -74,8 +74,12 @@ class AssignabilityMixin:
                 target_symbol = self.current_scope.lookup(target.base.name) or self._lookup_symbol_by_codegen_name(
                     target.base.name
                 )
-                target_name = target_symbol.name if isinstance(target_symbol, ClassSymbol) else target.base.name
-                if isinstance(class_symbol, ClassSymbol) and target_name in class_symbol.mro:
+                target_name = (
+                    class_symbol.name_of_base(target_symbol)
+                    if isinstance(class_symbol, ClassSymbol) and isinstance(target_symbol, ClassSymbol)
+                    else None
+                )
+                if target_name is not None:
                     bindings = self._base_type_bindings(
                         class_symbol, target_name, value if isinstance(value, GenericType) else actual
                     )

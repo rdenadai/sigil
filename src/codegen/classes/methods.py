@@ -112,7 +112,9 @@ class ClassMethodMixin:
                 ),
                 None,
             )
-            if owner_node is None or not specialized_inheritance:
+            if not specialized_inheritance or self._local_owner(symbol, owner_name) is None:  # type: ignore[attr-defined]
+                continue
+            if owner_node is None:
                 continue
             member = next(
                 (
@@ -145,7 +147,7 @@ class ClassMethodMixin:
             if candidate.type == ASTType.CLASS_DECLARATION
         }
         for owner_name in getattr(symbol, "mro", ()) or (source_name,):
-            owner_symbol = self._analysis["symbols"].get(owner_name)
+            owner_symbol = self._local_owner(symbol, owner_name)  # type: ignore[attr-defined]
             owner_node = declarations.get(owner_name)
             if owner_symbol is None or owner_node is None:
                 continue
@@ -487,7 +489,7 @@ class ClassMethodMixin:
             previous_substitutions = self._type_substitutions
             previous_owner_index = self._method_owner_index
             layout_source = self._class_source_name(layout_name)
-            self._method_owner_index = self._analysis["symbols"][layout_source].mro.index(class_name.split(".", 1)[0])
+            self._method_owner_index = self._analysis["symbols"][layout_source].mro.index(class_name)  # type: ignore[attr-defined]
             self._type_substitutions = substitutions
             try:
                 references = list(self._nodes(node.children))
@@ -545,7 +547,7 @@ class ClassMethodMixin:
         self.__dict__["_current_return_type"] = GENERATOR_BODY_RESULT if element is not None else semantic_return
         layout_source = self._class_source_name(layout_name)
         layout_mro = self._analysis["symbols"][layout_source].mro
-        self._method_owner_index = layout_mro.index(class_name.split(".", 1)[0])
+        self._method_owner_index = layout_mro.index(class_name)
         self._constructor_executed = {0} if is_constructor else set()
         self._constructor_initialized_fields = {
             name

@@ -281,14 +281,15 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             target_symbol = self._class_symbol_by_name(target_type.base.name)
             if not isinstance(source_symbol, ClassSymbol) or not isinstance(target_symbol, ClassSymbol):
                 return False
-            if target_symbol.name not in source_symbol.mro:
+            base_name = source_symbol.name_of_base(target_symbol)
+            if base_name is None:
                 return False
             substitutions = (
                 dict(zip(source_symbol.type_parameters, source_type.arguments, strict=True))
                 if isinstance(source_type, GenericType)
                 else {}
             )
-            target_bindings = self._mro_substitutions(source_symbol.name, substitutions).get(target_symbol.name, {})
+            target_bindings = self._mro_substitutions(source_symbol.unique_name, substitutions).get(base_name, {})  # type: ignore[attr-defined]
             actual = tuple(target_bindings.get(name) for name in target_symbol.type_parameters)
             if isinstance(source_type, ClassType):
                 return actual == target_type.arguments
@@ -297,6 +298,10 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
                 for expected, member in zip(target_type.arguments, actual, strict=True)
             )
         if isinstance(source_type, ClassType) and isinstance(target_type, ClassType):
+            source_symbol = self._class_symbol_by_name(source_type.name)  # type: ignore[attr-defined]
+            target_symbol = self._class_symbol_by_name(target_type.name)  # type: ignore[attr-defined]
+            if isinstance(source_symbol, ClassSymbol) and isinstance(target_symbol, ClassSymbol):
+                return source_symbol.name_of_base(target_symbol) is not None
             return can_assign(target_type, source_type)
         if not (
             isinstance(source_type, ClassType)

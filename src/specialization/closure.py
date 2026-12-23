@@ -249,8 +249,8 @@ class SpecializationClosure:
         owner = next(
             (
                 candidate
-                for candidate in (receiver, *receiver.base_symbols.values())
-                if method_owner in {candidate.name, candidate.codegen_name}
+                for name, candidate in ((receiver.name, receiver), *receiver.base_symbols.items())
+                if method_owner in {name, candidate.codegen_name}
             ),
             None,
         )
