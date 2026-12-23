@@ -46,7 +46,7 @@ fn main() -> None:
 # The managed kind resumes with a string built from a clause local; neither grows with the iteration count.
 KINDS = {
     "int32": ("int32", "picked", "k"),
-    "string": ("string", "len(picked)", "`{tag}{k}`"),
+    "string": ("string", "int32(len(picked))", "`{tag}{k}`"),
 }
 
 # Each clause run resumes exactly once, with 2 or a two-character string, so the computation returns twice

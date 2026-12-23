@@ -468,14 +468,17 @@ class LambdasCodegenMixin:
             if not self._emit_lambda_cps_entry(node, function, signature):
                 raise self._error("Continuation lowering does not support this effectful lambda")
         else:
-            literal = body.type in {
+            # As for the value of a return statement. The value of `try` is wrapped below.
+            converts = body.type in {
                 ASTType.LIST_LITERAL,
                 ASTType.SET_LITERAL,
                 ASTType.ARRAY_LITERAL,
                 ASTType.MAP_LITERAL,
                 ASTType.TUPLE_LITERAL,
-            }
-            value = self._emit_expression(body, signature.returns if literal else None)
+            } or (
+                body.type != ASTType.TRY_EXPRESSION and self._converts_returned_value(body, signature.returns)  # type: ignore[attr-defined]
+            )
+            value = self._emit_expression(body, signature.returns if converts else None)
             self._forget_expression_temporary(value)
             discarded = isinstance(function.function_type.return_type, ir.VoidType)
             if discarded and not isinstance(value.type, ir.VoidType):
@@ -484,6 +487,7 @@ class LambdasCodegenMixin:
                 owned = self._own_expression_result(body, value, body_type)  # type: ignore[attr-defined]
                 self._release_expression_temporary(owned, body_type)  # type: ignore[attr-defined]
             value = self._widen_scalar(body, value, signature.returns)
+            value = self._upcast_class(value, signature.returns)  # type: ignore[attr-defined]
             if body.type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
                 source_type = self._analysis["node_types"].get(id(body))
                 value = self._coerce_option_payload(value, signature.returns.success, source_type=source_type)

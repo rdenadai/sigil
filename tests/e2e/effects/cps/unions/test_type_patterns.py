@@ -32,7 +32,7 @@ fn make(seed: int32) -> Union[int32, string, Point, list[string]]:
 HANDLER = """            effect Ask.value(seed) => resume make(seed)
             effect Ask.note(text):
                 print(`note {text}`)
-                return resume len(text)
+                return resume int32(len(text))
 """
 
 
@@ -78,9 +78,9 @@ def test_narrowing_and_type_tests_across_operations(tmp_path: Path) -> None:
         perform Ask.note('point')
     if value is not Point:
         perform Ask.note('text')
-        return value is string ? len(value) : len(value) + 10
+        return value is string ? int32(len(value)) : int32(len(value)) + 10
     perform Ask.note(value.name)
-    return len(value.name)
+    return int32(len(value.name))
 
 fn main() -> None:
     for seed in 0..4:

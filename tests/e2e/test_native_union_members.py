@@ -462,7 +462,7 @@ def test_union_collections_find_member_values(tmp_path: Path) -> None:
     print(`two` in items)
     print('three' not in items)
     print(`k` in keys)
-    print(1 in named)
+    print(named.contains(1, by='value'))
     print(narrow in wide)
 """,
         "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
