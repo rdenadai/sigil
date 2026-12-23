@@ -284,6 +284,11 @@ used for single inheritance, while a multiple-inheritance pool must use names.
 The call must be the first effective statement in `new` and may appear only
 once.
 
+`super` needs an instance method with a body. A call that finds an abstract
+method is an error (`E0377`), also when only the order of a later class with
+several bases leads there; that class is then rejected. A static method and the
+constructor are called on their class, and not through `super` (`E0368`).
+
 ### Constructors And `super`
 
 `super(...)` initializes the parent portion of the same instance. It does not

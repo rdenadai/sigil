@@ -46,6 +46,17 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if not inherited or member.type != ASTType.CALL_EXPRESSION:
                 self._raise_error(f"Unknown super member '{member.value}'", member, code="E0362")
             owner, method = inherited[0]
+            if method.name == "new":
+                self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")  # type: ignore[attr-defined]
+            if method.is_static:
+                self._raise_error(f"Static method '{member.value}' must be called on its class", member, code="E0368")
+            if method.is_abstract:
+                self._raise_error(
+                    f"super method '{member.value}' is abstract in '{owner}'",
+                    member,
+                    code="E0377",
+                    help="Call a method that has a body",
+                )
             bindings = self._base_type_bindings(current, owner)  # type: ignore[attr-defined]
             signature = self._substitute_type(method.type, bindings)
             if bindings and any(signature.defaults):
@@ -57,7 +68,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if method.type_parameters:
                 self._visit_generic_arguments(member, signature, method, bindings)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)  # type: ignore[attr-defined]
-            self._check_call(member, signature, bound=not method.is_static)  # type: ignore[attr-defined]
+            self._check_call(member, signature, bound=True)  # type: ignore[attr-defined]
             self._check_effects(signature.effects, member)  # type: ignore[attr-defined]
             self._record_type(member, signature.returns)  # type: ignore[attr-defined]
             self._record_type(node, signature.returns)  # type: ignore[attr-defined]

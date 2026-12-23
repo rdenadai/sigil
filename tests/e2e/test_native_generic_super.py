@@ -506,3 +506,30 @@ fn main() -> None:
 """,
         "5\n511\n12\n",
     )
+
+
+def test_unreached_super_of_an_abstract_method(tmp_path):
+    # docs/examples/02-intermediate/11d-c3-next-method-resolution.sl: an override without `super` ends the chain.
+    run_with_asan(
+        tmp_path,
+        """abstract class R:
+    pub fn f(self) -> string:
+        return 'r'
+class A(R):
+    pub override fn f(self) -> string:
+        return `a {super.f()}`
+abstract class X(R):
+    pub override fn f(self) -> string:
+        pass
+class D(A, X):
+    pub override fn f(self) -> string:
+        return 'd'
+class E(X, A):
+    pub override fn f(self) -> string:
+        return 'e'
+fn main() -> None:
+    print(D().f())
+    print(E().f())
+""",
+        "d\ne\n",
+    )

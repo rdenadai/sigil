@@ -694,6 +694,10 @@ class CallsCodegenMixin:
             callee = self._builder.inttoptr(method_address, vtable_type.as_pointer(), name="virtual_method")
             result = self._builder.call(callee, arguments, name="virtual_call")
         else:
+            if static_method is not None and static_method.is_abstract and function.is_declaration:
+                # Several bases need a copy of each method that calls `super`, also of one that no call reaches.
+                function.linkage = "linkonce_odr"
+                ir.IRBuilder(function.append_basic_block("entry")).unreachable()
             result = self._builder.call(function, arguments, name="method_call")
         self._release_call_temporaries(temporaries)
         if retain_receiver:

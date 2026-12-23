@@ -56,7 +56,8 @@ object has one field for both, and its type must be the same (`E0377`).
 
 A method that redeclares an inherited name must say `override`; without it,
 analysis rejects the class. `super.describe()` runs the next implementation in
-the method resolution order. In a constructor, `super(...)` runs the parent
+the method resolution order, which must have a body: an abstract method there is
+an error (`E0377`). In a constructor, `super(...)` runs the parent
 constructor and must come first. With one parent, its arguments may be
 positional; with several parents, name them, as in `super(a=a, b=b)`.
 
