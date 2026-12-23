@@ -394,7 +394,7 @@ compare values.
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
 6. `Cloneable`, `clone(x)`, and `@derive`.
 7. Arithmetic, `Default`, `Parsable`, and `Bounded`.
-8. `Closeable`, `Error`, the types of `std`, and enums when they exist.
+8. `Closeable`, `Error`, the types of `std`, and enums.
 
 ## Alternatives considered
 
