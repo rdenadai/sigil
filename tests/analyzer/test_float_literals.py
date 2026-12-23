@@ -113,3 +113,23 @@ def test_an_integer_literal_keeps_its_union_member(parse):
     ast = parse("fn main() -> None:\n    let x: Union[float64, int64] = 3000000000 * 1\n")
     node_types = SemanticAnalyzer(ast).analyze()["node_types"]
     assert {node_types[id(node)] for node in find_all(ast, ASTType.INTEGER_LITERAL)} == {INT64}
+
+
+@pytest.mark.parametrize("comparison", ["0.5 < 1.5 < x", "x > 2.5 > 1.5", "0.5 < 1.5 < x < 2.5 < 3.5", "1 < 2 < x"])
+def test_literals_side_by_side_take_the_type_of_the_chain(parse, comparison):
+    ast = parse(f"fn main() -> None:\n    let x: float64 = 1.5\n    print({comparison})\n")
+    node_types = SemanticAnalyzer(ast).analyze()["node_types"]
+    [chain] = find_all(ast, ASTType.CHAINED_COMPARISON_EXPRESSION)
+    assert {node_types[id(operand)] for operand in chain.children} == {FLOAT64}
+
+
+def test_integers_in_a_chain_of_literals_take_the_type_of_a_float(parse):
+    ast = parse("fn main() -> None:\n    print(-3 < 1 < 2.5)\n")
+    node_types = SemanticAnalyzer(ast).analyze()["node_types"]
+    [chain] = find_all(ast, ASTType.CHAINED_COMPARISON_EXPRESSION)
+    assert {node_types[id(operand)] for operand in chain.children} == {FLOAT32}
+
+
+def test_a_literal_does_not_take_two_types_in_a_chain(parse):
+    body = "let x: float64 = 1.5\n    let y: int32 = 1\n    print(x < 7 < y)"
+    assert _errors(parse, body) == ["Cannot compare float64 with int32"]

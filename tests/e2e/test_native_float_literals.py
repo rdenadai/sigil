@@ -80,3 +80,16 @@ def test_a_literal_equals_a_union_that_holds_it(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["true", "false", "false"]
+
+
+def test_a_chained_comparison_compiles_with_literals_side_by_side(tmp_path):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: float64 = 3.0
+    print(0.1 <= 0.1 < value)
+    print(value > 2.7 > 2.7)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["true", "false"]

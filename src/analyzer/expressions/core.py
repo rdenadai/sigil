@@ -14,7 +14,7 @@ from src.analyzer.expressions.comparisons import (
     protocol_membership_element,
     supports_identity,
 )
-from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin
+from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin, literal_chain
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.lexer.scanners import decode_char_literal, decode_integer_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
@@ -333,6 +333,15 @@ class ExpressionAnalyzerMixin(
                 previous = current
         finally:
             self._expected_expression_type = previous_expected
+        operands = list(zip(node.children, operand_types, strict=True))
+        chain_type = next(
+            (kind for operand, kind in operands if literal_chain(operand) is None),
+            FLOAT32 if FLOAT32 in operand_types else UNKNOWN,
+        )
+        for index, (operand, _) in enumerate(operands):
+            # Two literals side by side do not meet the operand that gives them a type.
+            if self._adopt_operand_type(operand, chain_type):
+                operand_types[index] = chain_type
         operator_tokens = node.metadata["operator_tokens"]
         for index, operator in enumerate(node.value):
             left_type = operand_types[index]
@@ -345,6 +354,11 @@ class ExpressionAnalyzerMixin(
                 children=node.children[index : index + 2],
                 token=operator_tokens[index],
             )
+            if left_type != right_type and not isinstance(chain_type, UnknownType):
+                # A literal between two operands has one type, so it cannot take the type of each.
+                self._raise_error(
+                    f"Cannot compare {left_type} with {right_type}", comparison, TypeMismatchError, code="E0300"
+                )
             self._binary_result(operator.value, left_type, right_type, comparison)
         self._record_type(node, BOOL)
         return node
