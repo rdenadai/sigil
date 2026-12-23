@@ -245,6 +245,10 @@ wherever it appears in the hierarchy; anything else is an error (`E0377`).
 An inherited method that calls `super` is compiled again for each class with
 several bases, because its next method depends on the class of the object.
 
+`super` may call a generic method, with any type arguments. It names one
+implementation and not a slot, so only the methods that such a call can reach are
+compiled for them, and not the overrides of every subclass.
+
 ### Cooperative `super`
 
 `super.method(...)` continues lookup at the next class in the active MRO. It is

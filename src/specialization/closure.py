@@ -242,12 +242,19 @@ class SpecializationClosure:
             concrete = tuple(substitute_type(argument, bindings) for argument in arguments)
             self._request_method(module, receiver, method, concrete, owner, slot_root, call)
         owner = call.metadata.get("resolved_method_owner")
-        receiver = call.metadata.get("receiver_class")
+        receiver = call.metadata.get("receiver_class") or call.metadata.get("super_class")
         arguments = call.metadata.get("resolved_type_arguments")
         if call.type == ASTType.CALL_EXPRESSION and owner and arguments and isinstance(receiver, str):
             concrete = tuple(substitute_type(argument, bindings) for argument in arguments)
             self._request_method(
-                module, receiver, str(call.value), concrete, owner, call.metadata.get("virtual_slot_root"), call
+                module,
+                receiver,
+                str(call.value),
+                concrete,
+                owner,
+                call.metadata.get("virtual_slot_root"),
+                call,
+                through_super="super_class" in call.metadata,
             )
 
     def _class_target(self, name: str):
@@ -264,6 +271,8 @@ class SpecializationClosure:
         owner_name: str | None,
         slot_root: str | None,
         origin: ASTNode,
+        *,
+        through_super: bool = False,
     ) -> None:
         """Request a generic method for its class and every subclass, which all have a slot for it."""
         self._reject_growth(module, method_name, arguments, origin)
@@ -284,7 +293,29 @@ class SpecializationClosure:
         )
         if owner is None or method_name not in owner.methods:
             return
+        if through_super:
+            self._request_super(receiver, owner, method_name, arguments)
+            return
         self._request_slot(slot_root or owner.method_roots(method_name)[0].unique_name, method_name, arguments)
+
+    def _request_super(self, caller: ClassSymbol, owner: ClassSymbol, method_name: str, arguments: Arguments) -> None:
+        """Request the method that `super` finds, which takes no slot.
+
+        That is the next one after the class of the call, in its own order and in that of each subclass.
+        """
+        targets = {owner.unique_name: owner}
+        for _, _, candidate in self.owners.values():
+            if not isinstance(candidate, ClassSymbol) or candidate.name_of_base(caller) is None:
+                continue
+            order = [candidate, *candidate.base_symbols.values()]
+            position = [base.unique_name for base in order].index(caller.unique_name)
+            following = next((base for base in order[position + 1 :] if method_name in base.methods), owner)
+            targets[following.unique_name] = following
+        for key, target in targets.items():
+            requested = self._method_arguments.setdefault(method_slot(f"super {key}", method_name), {})
+            if arguments not in requested:
+                requested[arguments] = None
+                self._request_body(key, target, method_name, arguments)
 
     def _request_slot(self, root: str, method_name: str, arguments: Arguments) -> None:
         """Request the method of a slot, and its override in every subclass, since the object may be of any."""
@@ -303,10 +334,17 @@ class SpecializationClosure:
                 self._request_slot(other, method_name, arguments)
             if method_name not in candidate.methods:
                 continue
-            self._methods.setdefault(key, {})[method_name, arguments] = None
-            for concrete in tuple(self._classes.get(key, ())) if candidate.type_parameters else ((),):
-                bindings = dict(zip(candidate.type_parameters, concrete, strict=True))
-                self._push_method(key, candidate, method_name, arguments, bindings)
+            self._request_body(key, candidate, method_name, arguments)
+
+    def _request_body(self, key: str, symbol: ClassSymbol, method_name: str, arguments: Arguments) -> None:
+        """Request a generic method for every specialization of its class, now and later."""
+        methods = self._methods.setdefault(key, {})
+        if (method_name, arguments) in methods:
+            return
+        methods[method_name, arguments] = None
+        for concrete in tuple(self._classes.get(key, ())) if symbol.type_parameters else ((),):
+            bindings = dict(zip(symbol.type_parameters, concrete, strict=True))
+            self._push_method(key, symbol, method_name, arguments, bindings)
 
     def _push_method(self, key: str, symbol: ClassSymbol, name: str, arguments: Arguments, bindings: Bindings) -> None:
         names = symbol.methods[name].type_parameters
