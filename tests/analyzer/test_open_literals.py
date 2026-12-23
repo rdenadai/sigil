@@ -123,6 +123,10 @@ def test_order_does_not_decide_the_type(parts: tuple[str, ...], forms: tuple[str
         "let a: tuple[list[int32], int32] = (n == 2 ? [] : [], 1)",
         "let a: list[Option[list[int32]]] = [n == 2 ? None : []]",
         "let a: array[list[int32], 1] = ![n == 2 ? [] : []]",
+        "let a: list[tuple[list[int32], int32]] = [(n == 1 ? [] : [5], 6)]",
+        "let a: map[string, tuple[list[string], int32]] = {'a': (some ?? [], 6)}",
+        "let a: list[tuple[int32, tuple[list[int32], int32]]] = [(1, (n == 1 ? [] : [], 6))]",
+        "let a: list[tuple[list[int32], ...]] = [(n == 1 ? [] : [], [6])]",
     ],
 )
 def test_declared_type_reaches_an_arm(statement: str) -> None:
