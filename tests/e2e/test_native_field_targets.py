@@ -413,3 +413,24 @@ async fn main() -> None:
 """,
         "5\ns4\n11\ngo2\n",
     )
+
+
+def test_a_captured_object_of_a_tuple_cannot_change(tmp_path: Path) -> None:
+    source = """
+class K:
+    pub n: int32 = 1
+
+fn main() -> None:
+    let k = K()
+    let (kept, _) = (k, 1)
+    fn free(w: int32) -> None:
+        k.n := w
+    fn frozen(w: int32) -> None:
+        kept.n := w
+    free(2)
+    print(k.n)
+    frozen(3)
+    print('changed')
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert (result.returncode, result.stdout, result.stderr) == (1, "2\n", "cannot change a frozen object\n")

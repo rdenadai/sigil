@@ -325,3 +325,19 @@ def test_native_omitted_default_of_an_async_local_function(tmp_path: Path) -> No
 """,
         "209\n",
     )
+
+
+def test_a_lambda_in_a_local_function_captures_what_the_function_captured(tmp_path: Path) -> None:
+    source = """
+fn main() -> None:
+    let s = [`l{1}`]
+    fn f(x: list[string] = s) -> int64:
+        return x.len()
+    fn g(k: int32) -> int64:
+        let call = lambda n: int32 -> int64 => f()
+        let read = lambda n: int32 -> int64 => s.len()
+        s.append('b')
+        return call(1) + read(1) * 10
+    print(g(3))
+"""
+    run_with_asan(tmp_path, source, "22\n")
