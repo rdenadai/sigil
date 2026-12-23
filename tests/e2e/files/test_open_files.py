@@ -475,6 +475,42 @@ def test_a_failure_inside_a_line_is_not_a_line(tmp_path: Path) -> None:
         assert out == "ok\nio_failure: read_line '<stdin>': Input/output error\n"
 
 
+@pytest.mark.parametrize("closed", [True, False])
+def test_a_failed_input_leaves_the_error_to_the_next_reader(tmp_path: Path, closed: bool) -> None:
+    source = (
+        f"{HEADER}{FUNCTIONS}fn main() -> Result[None, PipelineError]:\n    let source = io.stdin()\n"
+        "    print(`[{input()}]`)\n    say(source.read_line())\n"
+        "    print(`[{input()}]`)\n    say(source.read_text())\n"
+        "    print(`[{input()}]`)\n    return print_lines(source.lines())\n"
+    )
+    code, reason = ("io_failure", "Bad file descriptor") if closed else ("is_directory", "Is a directory")
+    for binary in binaries(tmp_path, source):
+        command = ["sh", "-c", 'exec "$0" <&-' if closed else 'exec "$0" <.', str(binary)]
+        result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
+        assert result.returncode == 1, result.stderr
+        assert result.stdout == (
+            f"[]\n{code}: read_line '<stdin>': {reason}\n[]\n{code}: read_text '<stdin>': {reason}\n[]\n"
+        )
+        assert result.stderr.startswith("pipeline error [io_failure]"), result.stderr
+
+
+def test_the_end_of_terminal_input_stays_the_end(tmp_path: Path) -> None:
+    source = (
+        f"{HEADER}fn main() -> None:\n    print(`[{{input()}}]`)\n    print(`[{{input()}}]`)\n"
+        "    match io.stdin().read_line():\n        Ok(line) => print(line ?? 'none')\n"
+        "        Err(error) => print(error.message)\n        _ => print('never')\n"
+    )
+    for binary in binaries(tmp_path, source):
+        master, slave = pty.openpty()
+        with subprocess.Popen([str(binary)], stdin=slave, stdout=subprocess.PIPE, text=True) as process:
+            os.close(slave)
+            # Ctrl-D ends the input, and what is typed after it is not read.
+            os.write(master, b"first\n\x04more\n")
+            out, _ = process.communicate(timeout=30)
+        os.close(master)
+        assert out == "[first]\n[]\nnone\n"
+
+
 def test_a_pipe_without_a_reader_is_an_error(tmp_path: Path) -> None:
     def setup(box: Path) -> None:
         os.mkfifo(box / "pipe")

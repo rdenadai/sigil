@@ -24,6 +24,8 @@ static uint8_t *read_line_dynamic(uint64_t *out_length) {
         }
             line[length++] = (uint8_t)character;
     }
+    /* A reader of std.io on the same stream would take the old failure for its own. The end of input stays set. */
+    if (character == EOF && ferror(stdin)) clearerr(stdin);
     if (character == EOF && length == 0) {
         free(line);
         return NULL;
