@@ -22,35 +22,15 @@ claiming that a program can use it today. SEP statuses also cover accepted,
 rejected, and superseded designs. The matching SEP in
 [`docs/proposals/`](../proposals/README.md) is the authoritative design.
 
-## Run Your First Program
+## Start Here
 
-Install the prerequisites described in the root
-[`README.md`](../../README.md), then compile one of the passing examples:
-
-```sh
-uv run sigil run docs/examples/01-basics/01-comments-and-layout.sl
-```
-
-The compiler produces native artifacts under `build/` and runs the resulting
-program. Use `sigil check` when you only need lexing, parsing, and semantic
-analysis; use `sigil run` when the example is marked `passing` and has complete
-code generation. The canonical status is the
-[example index](../examples/README.md).
-
-`sigil build` compiles without running, and `sigil test` runs tests. Every
-argument after the file in `sigil run` goes to the program. A file that starts
-with `#!/usr/bin/env sigil` runs as a script, with or without the `.sl`
-extension. `sigilc <file.sl> --run` and
-`python -m src.main` still work; see the root README for every flag, link
-flags, and `sigil.toml` projects.
+[Getting started](getting-started.md) installs Sigil, runs a program, and makes a
+small project with a test. It also has a table for Python programmers.
 
 `sigil fmt` rewrites files in the one canonical style; see
-[Formatting Source Code](formatting.md).
-
-`sigil lint` reports unused names, unreachable code, shadowed variables, and
-duplicate `match` arms; see [Linting Source Code](linting.md).
-
-When the compiler rejects a program, it prints a code such as `E0300`; see
+[Formatting Source Code](formatting.md). `sigil lint` reports unused names and
+dead code; see [Linting Source Code](linting.md). When the compiler rejects a
+program, it prints a code such as `E0300`; see
 [Reading Compiler Errors](errors.md).
 
 ## Build a Small Project
