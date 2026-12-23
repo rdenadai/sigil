@@ -6,6 +6,7 @@ import os
 import stat
 from dataclasses import dataclass
 from collections.abc import Callable
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -86,6 +87,7 @@ class ModuleUnit:
     ast: dict[str, Any]
     dependencies: tuple[str, ...]
     filename: str
+    digest: str = ""  # of the bytes that were parsed; empty for an entry whose caller does not give one
 
 
 @dataclass(slots=True)
@@ -237,6 +239,7 @@ def load_module_graph(
     max_modules: int = MAX_MODULE_COUNT,
     *,
     entry_size: int | None = None,
+    entry_digest: str = "",
     root: Path | None = None,
     entry_filename: str | None = None,
     display: Callable[[Path], str] | None = None,
@@ -291,7 +294,7 @@ def load_module_graph(
     def relative_name(name: str, path: Path) -> str:
         relative = path.relative_to(source_root(name)).as_posix()
         prefix = "std" if name.startswith("std.") else package_of(name)
-        if prefix is not None:
+        if prefix is not None and not (packages is not None and prefix == packages.program):
             return f"<{prefix}>/{relative}"
         return display(path) if display is not None else relative
 
@@ -321,9 +324,11 @@ def load_module_graph(
                         code=LOCAL_SHADOW,
                         help="rename the local module or the dependency key",
                     )
-        elif first in packages.packages and not any(
+        elif first not in packages.packages or any(
             os.path.lexists(local) for local in (root / first, root / f"{first}.sl")
         ):
+            return None
+        elif first != packages.program:
             # A dependency of a dependency is not importable here, but a local module of that name still is.
             raise ModuleGraphError(
                 f"'{first}' is not a dependency of this program",
@@ -332,8 +337,6 @@ def load_module_graph(
                 code=UNDECLARED,
                 help=f"add '{first}' to [dependencies]",
             )
-        else:
-            return None
         package = packages.packages[first]
         if package.root is None:
             raise ModuleGraphError(
@@ -490,7 +493,7 @@ def load_module_graph(
 
     def parse_module(
         name: str, path: Path, size_limit: int, *, graph_limited: bool = False
-    ) -> tuple[dict[str, Any], int]:
+    ) -> tuple[dict[str, Any], int, str]:
         filename = relative_name(name, path)
         try:
             contents = read_module_bytes(source_root(name), path, size_limit)
@@ -512,12 +515,12 @@ def load_module_graph(
             attach_filename(error, filename)
             raise
         try:
-            return Parser(tokens, lines).parse(), len(contents)
+            return Parser(tokens, lines).parse(), len(contents), sha256(contents).hexdigest()
         except ExceptionGroup as error:
             attach_filename(error, filename)
             raise
 
-    def load(name: str, path: Path, ast: dict[str, Any]) -> None:
+    def load(name: str, path: Path, ast: dict[str, Any], digest: str) -> None:
         nonlocal total_source_bytes
         if name in modules:
             return
@@ -528,6 +531,11 @@ def load_module_graph(
             main_node = next(node for node in ast["body"] if node.type == ASTType.MAIN_DECLARATION)
             raise ModuleGraphError("only the entry module can declare main", filename, main_node)
         expected_name = entry_name if path == entry else name
+        if path == entry and packages is not None and packages.program is not None:
+            # A module of a package may be compiled on its own, and declares the name that its users import.
+            public_name = f"{packages.program}.{entry_name}"
+            if any(node.type == ASTType.MODULE_DECLARATION and node.value == public_name for node in ast["body"]):
+                expected_name = public_name
         validate_module_declaration(ast, filename, expected_name, standard=name.startswith("std."))
         for statement in ast.get("body", []):
             if statement.type not in MODULE_INITIALIZER_STATEMENTS:
@@ -535,9 +543,10 @@ def load_module_graph(
                     f"Top-level {statement.type.value} is not supported during module initialization",
                     filename,
                     statement,
+                    help="Put it in a function; the program starts at `fn main()`",
                 )
         dependencies = imports_in(ast, filename)
-        unit = ModuleUnit(name, path, ast, dependencies, filename)
+        unit = ModuleUnit(name, path, ast, dependencies, filename, digest)
         modules[name] = unit
         for dependency in dependencies:
             dependency_path = resolve_path(dependency, unit, find_import(ast, dependency))
@@ -568,16 +577,16 @@ def load_module_graph(
                     unit.filename,
                     find_import(ast, dependency),
                 )
-            dependency_ast, dependency_size = parse_module(
+            dependency_ast, dependency_size, dependency_digest = parse_module(
                 dependency_name,
                 dependency_path,
                 min(max_bytes, remaining_bytes),
                 graph_limited=remaining_bytes < max_bytes,
             )
             total_source_bytes += dependency_size
-            load(dependency_name, dependency_path, dependency_ast)
+            load(dependency_name, dependency_path, dependency_ast, dependency_digest)
 
-    load(root_name, entry, entry_ast)
+    load(root_name, entry, entry_ast, entry_digest)
 
     order: list[str] = []
     active: list[str] = []

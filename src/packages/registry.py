@@ -28,13 +28,14 @@ _FIELDS = ("version", "git", "tag", "commit", "checksum")
 
 @dataclass(frozen=True, slots=True)
 class IndexEntry:
-    """One published version of a package."""
+    """One published version of a package; new resolutions skip a yanked one."""
 
     version: str
     git: str
     tag: str
     commit: str
     checksum: str
+    yanked: bool = False
 
     @property
     def parsed_version(self) -> Version:
@@ -85,6 +86,8 @@ def render_index(name: str, entries: list[IndexEntry]) -> str:
     for entry in sorted(entries, key=lambda item: item.parsed_version):
         text.append("\n[[version]]\n")
         text.extend(f"{key} = {toml_string(getattr(entry, key))}\n" for key in _FIELDS)
+        if entry.yanked:
+            text.append("yanked = true\n")
     return "".join(text)
 
 
@@ -108,10 +111,12 @@ def parse_index(text: str, name: str, display: str) -> list[IndexEntry]:
     for item in versions:
         if (
             not isinstance(item, dict)
-            or set(item) != set(_FIELDS)
-            or any(not isinstance(v, str) for v in item.values())
+            or set(item) - {"yanked"} != set(_FIELDS)
+            or any(not isinstance(item[key], str) for key in _FIELDS)
+            or not isinstance(item.get("yanked", False), bool)
         ):
-            raise fail(f"every version has exactly the string keys {', '.join(_FIELDS)}")
+            keys = ", ".join(_FIELDS)
+            raise fail(f"every version has exactly the string keys {keys}, and may have the boolean 'yanked'")
         entry = IndexEntry(**item)
         version = parse_version(entry.version)
         if version is None or version in seen:

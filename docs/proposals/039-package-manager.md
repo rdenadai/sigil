@@ -1,14 +1,14 @@
 ---
 sep: 039
-status: partial
+status: implemented
 proposed: 2026-09-22
 approved: 2026-12-18
-implemented:
+implemented: 2026-12-23
 superseded-by:
 ---
 # Package Manager and Single-File Scripts
 
-> **Status:** partial
+> **Status:** implemented
 
 **Guide:** [Packages](../lang/02-intermediate/10-packages.md), [`sigil` commands](../lang/tools/README.md). **Example:** [`main.sl`](../examples/02-intermediate/21-packages/main.sl).
 
@@ -23,7 +23,7 @@ syntax.
 
 Project metadata lives in one `sigil.toml`, found by walking up from the
 target path. Its sections are `[package]`, `[dependencies]`, `[registries]`,
-and `[lint]` (SEP-036); there is no `[fmt]` section.
+`[workspace]`, and `[lint]` (SEP-036); there is no `[fmt]` section.
 
 ```toml
 [package]
@@ -73,6 +73,7 @@ sigil lint [path]                 SEP-036 (implemented)
 sigil new <folder>
 sigil add <name> [--path DIR | --git URL [--tag T | --rev R] | --registry NAME] [--version RANGE]
 sigil publish [project] [--index PATH-OR-NAME] [--git URL] [--test]
+sigil publish [project] [--index PATH-OR-NAME] --yank VERSION | --unyank VERSION
 sigil remove <name>
 sigil fetch [project-or-script]
 sigil update [package...] [--target project-or-script]
@@ -100,7 +101,7 @@ shebang script needs no `.sl` extension; a file named like a subcommand
 script into its own folder, where the executable would replace the source.
 `sigilc` still requires the `.sl` extension.
 
-Scripts may use a shebang and receive arguments after `--`:
+Scripts may leave out `main` ([SEP-007](007-functions.md)), use a shebang, and receive arguments after `--`:
 
 ```sigil
 #!/usr/bin/env sigil
@@ -153,15 +154,53 @@ file, skipping hidden folders and symlinks.
 shebang, and preserves the normal compiler diagnostic format. Compiler options
 go before the file; every argument after the file goes to the program, and a
 single `--` right after the file is dropped. Unlike `sigilc --run`, it does not
-stop the program after 10 seconds. Caching artifacts by source hash, compiler
-version, and dependency hash is still to come.
+stop the program after 10 seconds.
 
-Workspaces and remote `sigil exec` are later layers.
+Remote `sigil exec` is a later layer, with a proposal of its own.
 
 Credentials are never stored in `sigil.toml`, `sigil.lock`, or index files.
 Every fetch, of a package or of an index, goes through the system `git`, so
 git's credential helpers and ssh keys authenticate; sigil has no credential
 file of its own.
+
+### Build cache
+
+`build`, `run`, and `test` keep the object file of each program in
+`.sigil-cache` in the build folder, and a build whose inputs did not change
+skips analysis, code generation, `opt`, and `llc`. The key of an entry is a
+SHA-256 of everything that decides the object file:
+
+- each module of the program, in initialization order: its name, the file name
+  that diagnostics and assertions print, and the hash of the bytes that were
+  parsed; this covers the modules of packages and of `std`;
+- the state (path, size, inode, and times) of every source file of the compiler
+  and of llvmlite, and of its LLVM library, with the Python version and the
+  machine;
+- the state of `llc` (and `opt` with `--optimize`), of the LLVM libraries beside
+  it and in the folders of `LD_LIBRARY_PATH`, of the libraries that `LD_PRELOAD`
+  names, and of the dynamic linker's cache, with the two variables;
+- the options that change the code: `--optimize`, a test build, and a `main` in
+  a C object.
+
+Sources are always read and parsed, since an added file or an edited manifest
+can change what an import means; errors are never cached. The link always runs
+too: its result depends on C libraries, linker scripts, and variables that no
+key covers. It takes about 0.1 seconds. The objects of the C runtime have a
+cache of their own, keyed by the C compiler and the preprocessed sources.
+
+Every build writes its files in a private folder inside the build folder, saves
+the entry from there, and then moves the files to their public names. The
+compiler never reads the public files back, so builds that run at the same time
+cannot mix, even when two programs of one name share a build folder; the public
+files then hold what the last one wrote. `--run` and `test` start the program
+from the private folder. An entry is one file with its own checksum, replaced
+atomically, and a damaged one is built again. A build folder keeps at most
+64 MiB, dropping the entries used least recently, and an object larger than
+that is not kept; deleting the build
+folder clears it. Builds with `--verbose` or another `--emit` than `exe` do not
+use the cache, and nothing is saved when a file of the compiler changed since
+it started. A wrapper script named `llc` is identified by its own file, not by
+the tool it calls.
 
 ### Import mapping
 
@@ -175,6 +214,12 @@ alone is an error, as `import std` is.
   declares. Only declared packages are package roots for the program: a local
   module named like a dependency of a dependency is still found. Importing a
   package it does not declare, when no local module has its name, is E0341.
+- A module of a package can be compiled on its own, by `check`, `test`, `lint`,
+  or `run`: the package's own name then resolves in its folder, and the
+  `module` declaration may say `json.parse` for `parse.sl`. A local folder or
+  file with that name comes first. A dependency, direct or not, with the name of
+  the program's package is a version conflict (E0340), unless it is that same
+  folder.
 - A package's modules may import only `<own name>.*`, `std.*`, and the
   packages that package declares; anything else is E0341.
 - A local module or folder with the name of a dependency (`json.sl` or `json/`
@@ -204,6 +249,41 @@ Online resolution (`fetch`, `add`, `remove`, `update`, and `build`, `run`, and
 matches its requirement, and fetches only what the cache lacks. Offline
 resolution (`check` and the compile step itself, including `sigilc`) reads the
 manifests, the lock file, and the cache, and never writes.
+
+### Workspaces
+
+A workspace is several packages in one repository with one lock file. The
+`sigil.toml` of its root lists them:
+
+```toml
+[workspace]
+members = ["app", "libs/text"]
+```
+
+- A member is a plain relative path of a folder with its own `[package]`.
+  Patterns, control characters, `..`, absolute paths, symlinks, repeated folders or package names,
+  and a member that is itself a workspace are errors (E0343). `members` is the
+  only key.
+- A member stays a project: its folder is the module root of its files, and its
+  own `[dependencies]`, `[registries]`, and `[lint]` apply, never the root's. A
+  member uses another member with an ordinary path dependency.
+- `sigil.lock` is in the root folder, and its paths start there. Resolution
+  takes the dependencies of the root and of every member together, so a
+  workspace has one version of each package; members that need different ones
+  are a version conflict (E0340). A lock file in a member's folder is not used,
+  and online resolution warns about it.
+- The nearest `[workspace]` above a project decides. A project that it does not
+  list is not a member and keeps its own lock file. Other manifests above a
+  project are not read further, so a mistake in them is not reported.
+- The root may have a `[package]` too, and is then the first member. Without
+  one it cannot have `[dependencies]`, be published, or be a dependency.
+- `fetch`, `update`, and the fetch before `build`, `run`, and `test` work on the
+  whole workspace from any folder in it. `tree` prints the package of its target,
+  or every member at the root. `add` and `remove` edit the manifest of the
+  member that holds the working folder.
+- `sigil publish` needs a package at the top of its git repository, because an
+  index entry names a repository and not a folder in it. A member in a
+  subfolder cannot be published.
 
 ### Registry
 
@@ -247,6 +327,14 @@ a git package; the index only says which commit, and with which files.
   not name a local repository; a bad entry fails the whole file.
 - A fetched tree whose checksum differs from the index entry fails the command.
 - A version is immutable: `sigil publish` refuses a version already listed.
+- A version can be yanked: its entry gets `yanked = true`, and nothing else
+  changes. A new resolution skips it, also for an exact requirement, and when
+  only yanked versions match, the error (E0340) names them. A lock file that
+  names it keeps working, since its commit and checksum stay in the index.
+  `sigil fetch`, and any command that has to fetch the package, reads the
+  current index and warns; without the network, or when everything is cached,
+  `build`, `run`, and `check` say nothing. `sigil update` moves to another
+  version.
 - `sigil tree` names the index of each registry package, as
   `json 1.2.0 (index <url>)`.
 
@@ -265,6 +353,14 @@ publish clones into the cache folder `index/` (or fast-forwards) first. The
 package's git URL is its `origin` remote unless `--git URL` names another; it
 follows the git URL rules and may not be local, for any index, since other
 machines cannot fetch it.
+
+`sigil publish --yank VERSION` marks a listed version as yanked in the same way:
+it commits to the clone and prints the push to run. It needs only the project's
+name and index, not a clean or tagged repository. `--unyank VERSION` takes the
+mark away. A version that is not listed, or already has the wanted state, is an
+error. The key is written only when it is `true`, so index files without yanked
+versions keep their bytes; a compiler older than this key refuses a file that
+has it.
 
 ### Lock file
 
@@ -387,14 +483,14 @@ is a runnable project with a path dependency. `sigil add json --version
   static-file index with `.tar.gz` archives. A git index needs no server, keeps
   history and review in git, and reuses the git fetching and checksum of git
   dependencies, so no archive format is needed.
-- Open: yanking a published version; today a version is removed by editing the
-  index by hand.
+- Resolved: a published version is yanked with a mark in the index (see
+  Registry), never removed, so lock files that name it keep working.
 - Resolved: lock files are TOML written by a compiler-owned emitter.
 - Resolved: the first part of an import names a package (see Import mapping).
 
 ## Status
 
-Partial. Implemented:
+Implemented:
 
 - The `sigil` command with `run`, `build`, `check`, and `test`; `sigil.toml`
   discovery and the project module root.
@@ -404,20 +500,17 @@ Partial. Implemented:
 - Registry dependencies through git indexes: the default index from the user
   configuration, `[registries]`, and `registry = "name"`, locked with the index
   commit, package commit, and checksum.
-- `sigil publish` into a local clone of an index.
+- `sigil publish` into a local clone of an index, with `--yank` and `--unyank`.
 - `sigil.lock`, the content-addressed cache, verified when online resolution
   uses it, and offline `--check`.
 - `sigil new`, `lint` (SEP-036), `fetch`, `add`, `remove`, `update`, and
   `tree`; `build`, `run`, and `test` fetch before they compile.
-- Script dependency blocks.
-
-Not implemented yet:
-
+- The build cache.
 - Workspaces.
-- An entry file without `main` that runs its top-level statements; today it
-  passes `--check` and fails at link time.
-- Caching build artifacts by source hash, compiler version, and dependency
-  hash.
+- Script dependency blocks, and entry files without `main`.
+
+Left for proposals of their own: remote `sigil exec`, and publishing a package
+that is not at the top of its repository.
 
 ## See also
 

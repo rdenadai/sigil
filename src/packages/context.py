@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.packages.git import GitFetcher
 from src.packages.lock import LOCK_FILE, read_lock, render_lock, write_lock
 from src.packages.manifest import SCRIPT_START, parse_manifest, script_block
-from src.packages.model import Manifest, PackageError, Resolution
+from src.packages.model import Manifest, Package, PackageError, Resolution
 from src.packages.resolve import lock_entries, resolve
+from src.packages.workspace import Member, workspace_members
 
 if TYPE_CHECKING:
     from src.cli.project import Project
@@ -20,11 +21,22 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class DependencyContext:
-    """A manifest, the folder its relative paths start from, and its lock file."""
+    """A manifest, the folder its relative paths start from, and its lock file.
+
+    In a workspace, `workspace` is the root project: its folder holds the lock file, which covers every member.
+    """
 
     base: Path
     manifest: Manifest
     lock_path: Path
+    workspace: Project | None = None
+
+    def members(self) -> list[Member]:
+        """The packages whose dependencies the lock file holds."""
+        if self.workspace is None:
+            return [Member(self.base, self.manifest)]
+        assert self.workspace.manifest is not None
+        return workspace_members(self.workspace.root, self.workspace.manifest)
 
     @property
     def lock_display(self) -> str:
@@ -42,7 +54,9 @@ def context_for(entry: Path, project: Project | None, source: str | None) -> Dep
                 line=block[1] - 1,
             )
         assert project.manifest is not None
-        return DependencyContext(project.root, project.manifest, project.root / LOCK_FILE)
+        workspace = project if project.manifest.members is not None else project.workspace
+        lock_folder = workspace.root if workspace is not None else project.root
+        return DependencyContext(project.root, project.manifest, lock_folder / LOCK_FILE, workspace)
     if block is None:
         return None
     text, first_line = block
@@ -54,10 +68,16 @@ def context_for(entry: Path, project: Project | None, source: str | None) -> Dep
 def load_packages(entry: Path, project: Project | None, source: str) -> Resolution | None:
     """Resolve the packages of `entry` from the lock file and the cache only: no network, no writes."""
     context = context_for(entry, project, source)
-    if context is None or not context.manifest.dependencies:
+    if context is None:
         return None
-    lock = read_lock(context.lock_path, context.lock_display)
-    return resolve(context.base, context.manifest, lock)
+    manifest = context.manifest
+    lock = read_lock(context.lock_path, context.lock_display) if manifest.dependencies else {}
+    resolution = resolve(context.base, manifest, lock)
+    if manifest.name is None:
+        return resolution
+    # The modules of a package import each other by its name, also when one of them is the program.
+    own = Package(manifest.name, manifest.version, "", None, context.base, resolution.dependencies)
+    return replace(resolution, packages={**resolution.packages, manifest.name: own}, program=manifest.name)
 
 
 def sync(context: DependencyContext, *, refresh: Collection[str] | None = (), verify_lock: bool = False) -> Resolution:
@@ -68,7 +88,15 @@ def sync(context: DependencyContext, *, refresh: Collection[str] | None = (), ve
     """
     lock = read_lock(context.lock_path, context.lock_display)
     kept = {} if refresh is None else {name: entry for name, entry in lock.items() if name not in refresh}
-    resolution = resolve(context.base, context.manifest, kept, GitFetcher(), warn=_warn, verify_lock=verify_lock)
+    members = context.members()
+    roots = [(member.manifest, member.folder) for member in members]
+    folder = context.lock_path.parent
+    resolution = resolve(
+        folder, context.manifest, kept, GitFetcher(), warn=_warn, verify_lock=verify_lock, members=roots
+    )
+    for member in members:
+        if member.folder != folder and (member.folder / LOCK_FILE).exists():
+            _warn(f"'{member.folder / LOCK_FILE}' is not used; the workspace has one lock file")
     entries = lock_entries(resolution)
     if (entries or context.lock_path.exists()) and write_lock(context.lock_path, render_lock(entries)):
         print(f"Updated {context.lock_display}", file=sys.stderr)

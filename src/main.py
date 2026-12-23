@@ -25,14 +25,18 @@ import sys
 import traceback
 from argparse import ArgumentParser, Namespace
 from dataclasses import fields, is_dataclass
+from hashlib import sha256
 from pathlib import Path
 from pprint import pformat, pprint
 from reprlib import Repr
 
 from src import diagnostics
+from src.build_cache import BuildCache, cache_key
+from src.build_files import BuildFiles, link_or_copy
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
+from src.cli.entry import complete_entry, has_c_exports
 from src.cli.toolchain import (
     LinkOptions,
     add_emit_argument,
@@ -393,7 +397,7 @@ def shared_library(
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return False
-    exports_file = build_dir / f"{library_path.name}.exports"
+    exports_file = library_path.parent / f"{library_path.name}.exports"
     exports_file.write_text(export_list(exports))
     run_command(
         shared_library_command(compiler, [str(obj_path), *runtime_objects], str(library_path), link, str(exports_file))
@@ -558,7 +562,7 @@ def run_pipeline(args: Namespace) -> int:
     source_path = source_dir / input_file.name
     try:
         source_bytes = read_module_bytes(source_dir, source_path, MAX_INPUT_BYTES)
-        source_code = source_bytes.decode("utf-8")
+        source_bytes.decode("utf-8")
     except OverflowError:
         print(f"Error: input file exceeds the {MAX_INPUT_BYTES}-byte size limit.", file=sys.stderr)
         return 1
@@ -566,52 +570,87 @@ def run_pipeline(args: Namespace) -> int:
         print(f"Error reading file '{input_file}': {exc}", file=sys.stderr)
         return 1
 
-    size = len(source_bytes)
     build_dir_path = build_dir_for(input_file, args.build_dir)
-    name = input_file.stem
-    token_path = build_dir_path / f"{name}_tokens.txt"
-    ast_path = build_dir_path / f"{name}_ast.txt"
-    ll_path = build_dir_path / f"{name}.ll"
-    opt_ll_path = build_dir_path / f"{name}_opt.ll"
-    obj_path = build_dir_path / f"{name}.o"
-    exec_path = build_dir_path / name
-    header_path = build_dir_path / f"{name}.h"
-    library_path = build_dir_path / (f"{name}.lib" if is_msvc(c_compiler()) else f"lib{name}.a")
-    shared_path = build_dir_path / f"lib{name}{shared_library_suffix()}"
-    emit = set(getattr(args, "emit", None) or ["exe"])
-
-    # --check mode does not touch the filesystem: no symlink probe, no
-    # build-dir creation, no artifact cleanup, no artifact writes. The VS
-    # Code extension calls --check on every keystroke and must not create
-    # directories in the user's workspace.
+    # --check does not touch the filesystem: the VS Code extension calls it on every keystroke, and it must not
+    # create folders in the user's workspace.
     if args.check:
-        build_dir = build_dir_path
-    else:
-        if build_dir_path.is_symlink():
-            print(f"Error: refusing to operate on symlinked build dir '{build_dir_path}'.", file=sys.stderr)
-            return 1
-        # A script named `build`, or a file of that name beside it, takes the default build folder's place.
-        if build_dir_path.exists() and not build_dir_path.is_dir():
-            print(f"Error: build dir '{build_dir_path}' is not a directory; pass --build-dir", file=sys.stderr)
-            return 1
+        return _compile(args, source_path, source_bytes, build_dir_path, build_dir_path)
+    names = [name.format(input_file.stem) for name in _ARTIFACTS]
+    try:
+        files = _prepare_build_dir(build_dir_path, names, source_path)
+    except OSError as error:
+        print(f"Error: cannot write to build dir '{build_dir_path}': {error.strerror}", file=sys.stderr)
+        return 1
+    if files is None:
+        return 1
+    program = input_file.stem
+    try:
+        try:
+            status = _compile(args, source_path, source_bytes, files.folder, files.private)
+        finally:
+            files.publish(names, keep=program)  # Also what a failed build wrote, to look into.
+        if status == 0 and getattr(args, "program_copy", None) is not None:
+            link_or_copy(files.private / program, args.program_copy)
+        if status != 0 or not args.run:
+            return status
+        command = [str(files.private / program), *getattr(args, "program_args", [])]
+        return run_command(command, timeout=10, check=False, capture_output=False).returncode
+    finally:
+        files.remove()
 
-        build_dir = build_dir_path.resolve(strict=False)
-        build_dir.mkdir(parents=True, exist_ok=True)
-        if build_dir.is_symlink():
-            print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
-            return 1
 
-        artifacts = (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path, header_path, library_path)
-        for artifact in (*artifacts, shared_path):
-            # A script without `.sl` shares its name with its executable when built in its own folder.
-            if artifact.parent.resolve() / artifact.name == source_path:
-                print(f"Error: build artifact '{artifact}' would overwrite the source file.", file=sys.stderr)
-                return 1
-            if artifact.is_symlink():
-                print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
-                return 1
-            if artifact.exists():
-                artifact.unlink()
+# The files of a build folder for one program, by the stem of its source.
+_ARTIFACTS = (
+    "{}_tokens.txt",
+    "{}_ast.txt",
+    "{}.ll",
+    "{}_opt.ll",
+    "{}.o",
+    "{}",
+    "{}.h",
+    "{}.lib" if is_msvc(c_compiler()) else "lib{}.a",
+    f"lib{{}}{shared_library_suffix()}",
+    f"lib{{}}{shared_library_suffix()}.exports",
+)
+
+
+def _prepare_build_dir(build_dir_path: Path, names: list[str], source_path: Path) -> BuildFiles | None:
+    """Create the build folder and drop the files of an earlier build; print the problem when it cannot be used."""
+    if build_dir_path.is_symlink():
+        print(f"Error: refusing to operate on symlinked build dir '{build_dir_path}'.", file=sys.stderr)
+        return None
+    # A script named `build`, or a file of that name beside it, takes the default build folder's place.
+    if build_dir_path.exists() and not build_dir_path.is_dir():
+        print(f"Error: build dir '{build_dir_path}' is not a directory; pass --build-dir", file=sys.stderr)
+        return None
+
+    build_dir = build_dir_path.resolve(strict=False)
+    build_dir.mkdir(parents=True, exist_ok=True)
+    if build_dir.is_symlink():
+        print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
+        return None
+    for name in names:
+        artifact = build_dir_path / name
+        # A script without `.sl` shares its name with its executable when built in its own folder.
+        if build_dir / name == source_path:
+            print(f"Error: build artifact '{artifact}' would overwrite the source file.", file=sys.stderr)
+            return None
+        if artifact.is_symlink():
+            print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
+            return None
+        artifact.unlink(missing_ok=True)
+    return BuildFiles(build_dir)
+
+
+def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir: Path, folder: Path) -> int:
+    """Run the pipeline and write the artifacts into `folder`; the caches are in `build_dir`."""
+    input_file: Path = args.file
+    source_code = source_bytes.decode("utf-8")
+    size = len(source_bytes)
+    name = input_file.stem
+    paths = [folder / artifact.format(name) for artifact in _ARTIFACTS]
+    token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path, header_path, library_path, shared_path, _ = paths
+    emit = set(getattr(args, "emit", None) or ["exe"])
 
     # Each pipeline stage collects errors into a shared list rather than
     # bailing at the first failure. --check emits all of them in one
@@ -668,6 +707,7 @@ def run_pipeline(args: Namespace) -> int:
                 ast,
                 MAX_INPUT_BYTES,
                 entry_size=size,
+                entry_digest=sha256(source_bytes).hexdigest(),
                 root=project.root if project is not None else None,
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
@@ -675,6 +715,24 @@ def run_pipeline(args: Namespace) -> int:
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
+
+    nothing_to_run = None
+    # With C exports, the main can be in a C object that `--link-arg` names.
+    has_c_main = bool(getattr(args, "link_arg", [])) and module_graph is not None and has_c_exports(module_graph)
+    if not args.check and not errors and ast is not None and "exe" in emit and not has_c_main:
+        nothing_to_run = complete_entry(ast["body"], filename)
+
+    build_cache = BuildCache(build_dir)
+    key = None
+    if not args.check and not errors and nothing_to_run is None and emit == {"exe"} and not args.verbose:
+        assert module_graph is not None
+        key = cache_key(module_graph, optimize=args.optimize, has_c_main=has_c_main)
+    cached = build_cache.load(key)
+    if cached is not None:
+        cached.write(ll_path, opt_ll_path, obj_path)
+        if not link_program(obj_path, exec_path, build_dir, link_options(args), **cached.runtime_options):
+            return 1
+        return 0
 
     analysis = None
     module_analyses = None
@@ -702,6 +760,10 @@ def run_pipeline(args: Namespace) -> int:
 
     if errors:
         sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
+        return 1
+
+    if nothing_to_run is not None:
+        print(f"Error: {nothing_to_run}", file=sys.stderr)
         return 1
 
     if module_graph is None or module_analyses is None:
@@ -749,6 +811,7 @@ def run_pipeline(args: Namespace) -> int:
     relocation = ["-relocation-model=pic"] if library else []
     run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
     runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir)
+    build_cache.save(key, ll_path, opt_ll_path, obj_path, runtime_options)
     if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
         return 1
     if "shared" in emit:
@@ -757,12 +820,6 @@ def run_pipeline(args: Namespace) -> int:
             return 1
     if "exe" in emit and not link_program(obj_path, exec_path, build_dir, link_options(args), **runtime_options):
         return 1
-
-    if args.run:
-        command = [str(exec_path), *getattr(args, "program_args", [])]
-        result = run_command(command, timeout=10, check=False, capture_output=False)
-        return result.returncode
-
     return 0
 
 

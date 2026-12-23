@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 from argparse import Namespace
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -28,6 +29,10 @@ def publish(args: Namespace) -> int:
     project = find_project(args.target)
     if project is None or project.root != args.target.resolve():
         raise PackageError(f"no {PROJECT_FILE} in '{args.target}'", str(args.target), code=None)
+    if project.name is None:
+        raise PackageError("a workspace has no package to publish", PROJECT_FILE, code=None)
+    if args.yank is not None or args.unyank is not None:
+        return _yank(args, project, project.name)
     version = project.version or ""
     if parse_version(version) is None:
         raise PackageError("[package] version must be a release version X.Y.Z to publish", PROJECT_FILE, code=None)
@@ -49,6 +54,27 @@ def publish(args: Namespace) -> int:
     entry = IndexEntry(version, url, tag, commit, checksum)
     _write_entry(index, project.name, entry)
     print(f"Published {project.name} {version} to the index at {index}")
+    print(f"Push it with: git -C {index} push")
+    return 0
+
+
+def _yank(args: Namespace, project: Project, name: str) -> int:
+    """Mark a published version as withdrawn, or offer it again; the rest of its entry never changes."""
+    if args.git is not None or args.test:
+        raise PackageError("--git and --test do not apply to --yank and --unyank", PROJECT_FILE, code=None)
+    yanked = args.yank is not None
+    version = args.yank if yanked else args.unyank
+    verb = "yank" if yanked else "unyank"
+    index = _index_clone(args.index, project)
+    path, entries = _read_entries(index, name)
+    found = next((entry for entry in entries if entry.version == version), None)
+    if found is None:
+        raise PackageError(f"{name} {version} is not in the index", str(path), code=None)
+    if found.yanked == yanked:
+        raise PackageError(f"{name} {version} is {'already' if yanked else 'not'} yanked", str(path), code=None)
+    changed = [replace(entry, yanked=yanked) if entry is found else entry for entry in entries]
+    _commit_entries(index, path, name, changed, f"{verb} {name} {version}")
+    print(f"{verb.capitalize()}ed {name} {version} in the index at {index}")
     print(f"Push it with: git -C {index} push")
     return 0
 
@@ -143,20 +169,29 @@ def _index_clone(value: str, project: Project) -> Path:
     return folder
 
 
-def _write_entry(index: Path, name: str, entry: IndexEntry) -> None:
+def _read_entries(index: Path, name: str) -> tuple[Path, list[IndexEntry]]:
+    """Return the index file of a package and its entries; none when it is not published yet."""
     path = index / index_file_name(name)
-    entries: list[IndexEntry] = []
     if path.is_file() and not path.is_symlink():
-        entries = parse_index(path.read_text(encoding="utf-8"), name, str(path))
-    elif path.exists() or path.is_symlink():
+        return path, parse_index(path.read_text(encoding="utf-8"), name, str(path))
+    if path.exists() or path.is_symlink():
         raise PackageError(f"'{path}' is not a regular file", str(path), code=None)
+    return path, []
+
+
+def _write_entry(index: Path, name: str, entry: IndexEntry) -> None:
+    path, entries = _read_entries(index, name)
     if any(existing.version == entry.version for existing in entries):
         raise PackageError(
             f"{name} {entry.version} is already in the index; versions are immutable", str(path), code=None
         )
-    replace_text(path, render_index(name, [*entries, entry]))
+    _commit_entries(index, path, name, [*entries, entry], f"publish {name} {entry.version}")
+
+
+def _commit_entries(index: Path, path: Path, name: str, entries: list[IndexEntry], message: str) -> None:
+    replace_text(path, render_index(name, entries))
     _git(index, "add", "--", path.name)
-    _git(index, "commit", "--quiet", "-m", f"publish {name} {entry.version}", "--", path.name)
+    _git(index, "commit", "--quiet", "-m", message, "--", path.name)
 
 
 def _git(folder: Path, *arguments: str) -> str:

@@ -131,24 +131,23 @@ def main(argv: list[str] | None = None) -> int:
     build_dir = compiler.build_dir_for(args.file, args.build_dir)
     if not args.file.is_file() or build_dir.is_symlink() or build_dir.exists() and not build_dir.is_dir():
         return compiler.run_pipeline(pipeline)  # It reports the problem.
-    build_dir.mkdir(parents=True, exist_ok=True)
-    lock = build_dir / f".{args.file.stem}.lock"
-    if args.command == "build":
+    try:
+        build_dir.mkdir(parents=True, exist_ok=True)
+        lock = _open_lock(build_dir / f".{args.file.stem}.lock")
+        private = Path(mkdtemp(dir=build_dir, prefix=".run-")) if args.command == "run" else None
+    except OSError as error:
+        print(f"Error: cannot write to build dir '{build_dir}': {error.strerror}", file=sys.stderr)
+        return 1
+    if private is None:
         with _locked(lock):
             return compiler.run_pipeline(pipeline)
-    # Runs of one script can overlap: each compiles under the lock, then runs its own link to the binary, which
-    # the next compile replaces but never changes.
-    private = Path(mkdtemp(dir=build_dir, prefix=".run-"))
-    program = private / args.file.stem
+    # Runs of one script can overlap: each compiles under the lock and runs its own copy of the program.
+    program = pipeline.program_copy = private / args.file.stem
     try:
         with _locked(lock):
             status = compiler.run_pipeline(pipeline)
-            if status != 0:
-                return status
-            try:
-                os.link(build_dir / args.file.stem, program)
-            except OSError:
-                shutil.copy2(build_dir / args.file.stem, program)
+        if status != 0:
+            return status
         # A script runs as long as it needs; only `sigilc --run` keeps its time limit.
         result = compiler.run_command(
             [str(program), *args.program_args], timeout=None, check=False, capture_output=False
@@ -159,15 +158,19 @@ def main(argv: list[str] | None = None) -> int:
     return 128 - result.returncode if result.returncode < 0 else result.returncode
 
 
+def _open_lock(path: Path) -> int | None:
+    """Open a lock file; without POSIX locks there is none, and runs are not serialized."""
+    return os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600) if os.name == "posix" else None
+
+
 @contextmanager
-def _locked(path: Path) -> Iterator[None]:
-    """Hold an exclusive lock on `path`; without POSIX locks, runs are not serialized."""
-    if os.name != "posix":
+def _locked(descriptor: int | None) -> Iterator[None]:
+    """Hold an exclusive lock on an open lock file, and close it."""
+    if descriptor is None:
         yield
         return
     from fcntl import LOCK_EX, flock
 
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         flock(descriptor, LOCK_EX)
         yield

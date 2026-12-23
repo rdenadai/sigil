@@ -19,7 +19,8 @@ Sigil loads local `.sl` modules relative to the directory containing the entry
 file. A dotted path maps to directories and a `.sl` filename: `app.math`
 resolves to `app/math.sl`. Module declarations are optional for imported files;
 when present, the declared path must match its file path. The entry file is the
-program root and its `main` is the only executable entry point.
+program root and its `main` is the only executable entry point. An entry file
+without `main` runs its top-level statements ([SEP-007](007-functions.md)).
 
 ## Syntax
 
@@ -62,7 +63,10 @@ create or modify build artifacts. Imports that resolve outside their source
 root (the entry directory for local imports, the bundled root for `std.*`),
 use symlinks, name missing modules or exports, or form a dependency cycle are
 rejected with a source diagnostic. Only the entry file may define
-`main`. A module graph is limited to 256 files and 100 MiB total source; each
+`main`. Besides declarations, a module may have calls, assignments, and other
+expressions with a value at its top level. An `if`, a loop, `match`, `try`,
+`assert`, `return`, and an operator or a pipe on a line of its own are E0387
+there: they belong in a function. A module graph is limited to 256 files and 100 MiB total source; each
 individual file retains the CLI's 10 MiB limit.
 
 ## Semantics

@@ -174,3 +174,57 @@ def test_git_never_follows_http_redirects(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(subprocess, "run", record)
     run_git("ls-remote", "--", "https://example.invalid/x")
     assert "http.followRedirects=false" in calls[0]
+
+
+def test_a_version_is_yanked_and_offered_again(tmp_path: Path, mathx: Path, capsys) -> None:
+    index = make_index(tmp_path / "index")
+    command = ["publish", str(mathx), "--index", str(index)]
+    assert sigil([*command, "--git", "https://example.invalid/mathx"]) == 0
+    first = (index / "mathx.toml").read_text()
+    (mathx / "draft.sl").write_text("")  # A yank says nothing about the working tree.
+    assert sigil([*command, "--yank", "1.0.0"]) == 0
+    assert "Yanked mathx 1.0.0" in capsys.readouterr().out
+    assert (index / "mathx.toml").read_text() == first + "yanked = true\n"
+    assert git(index, "log", "-1", "--format=%s") == "yank mathx 1.0.0"
+    assert sigil([*command, "--unyank", "1.0.0"]) == 0
+    assert (index / "mathx.toml").read_text() == first
+    assert git(index, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--yank", "9.0.0"], "mathx 9.0.0 is not in the index"),
+        (["--unyank", "1.0.0"], "mathx 1.0.0 is not yanked"),
+        (["--yank", "1.0.0", "--test"], "--git and --test do not apply to --yank and --unyank"),
+    ],
+)
+def test_a_yank_that_changes_nothing_is_an_error(
+    tmp_path: Path, mathx: Path, options: list[str], message: str, capsys
+) -> None:
+    index = make_index(tmp_path / "index")
+    command = ["publish", str(mathx), "--index", str(index)]
+    assert sigil([*command, "--git", "https://example.invalid/mathx"]) == 0
+    assert sigil([*command, *options]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_a_yanked_version_cannot_be_published_again(tmp_path: Path, mathx: Path, capsys) -> None:
+    index = make_index(tmp_path / "index")
+    command = ["publish", str(mathx), "--index", str(index)]
+    assert sigil([*command, "--git", "https://example.invalid/mathx"]) == 0
+    assert sigil([*command, "--yank", "1.0.0"]) == 0
+    assert sigil([*command, "--git", "https://example.invalid/mathx"]) == 1
+    assert "versions are immutable" in capsys.readouterr().err
+
+
+def test_a_package_whose_modules_import_each_other_is_published(
+    tmp_path: Path, git_package: Callable[..., Path]
+) -> None:
+    modules = {
+        "inner.sl": "export let value = 1\n",
+        "ops.sl": "import mathx.inner\n\nexport let two = mathx.inner.value * 2\n",
+    }
+    repository = git_package("mathx", modules, tag="v1.0.0", version="1.0.0")
+    index = make_index(tmp_path / "index")
+    assert sigil(["publish", str(repository), "--index", str(index), "--git", "https://example.invalid/mathx"]) == 0

@@ -1,10 +1,6 @@
 # Packages
 
-**Status: partial.** Path, git, and registry dependencies, `sigil.lock`, the
-package cache, script blocks, and the `sigil new`, `fetch`, `add`, `remove`,
-`update`, `tree`, and `publish` commands work. Workspaces are not available
-yet.
-See [SEP-039](../../proposals/039-package-manager.md).
+**Status: implemented.** See [SEP-039](../../proposals/039-package-manager.md).
 
 A package is a folder with a `sigil.toml`. `sigil new hello_app` creates one,
 with a `main.sl` to start from. A project lists the packages it uses under
@@ -35,7 +31,8 @@ fn main() -> None:
 ```
 
 Inside a package, a module imports its siblings through the package name, such
-as `import text.frame`. A package may import only its own modules, `std`
+as `import text.frame`. That also works when you test, lint, or check a module of
+the package on its own. A package may import only its own modules, `std`
 modules, and the packages it declares. A program may import only the packages
 it declares itself, not the dependencies of its dependencies; a local module
 with the name of such a package is still found.
@@ -118,6 +115,17 @@ sigil then keeps its own clone and prints where it is. The package URL written
 to the index is your `origin` remote, or `--git URL`. A version cannot be
 published twice.
 
+A version with a serious mistake can be withdrawn:
+
+```sh
+sigil publish --index ../sigil-index --yank 0.3.0
+git -C ../sigil-index push
+```
+
+New projects, and `sigil update`, then skip it. A project whose `sigil.lock` already
+names it still builds, and `sigil fetch` prints a warning. `--unyank 0.3.0` offers it
+again.
+
 A program has one version of each package. Two requirements that no single
 version satisfies are an error.
 
@@ -149,6 +157,28 @@ that is not fetched yet is an error that tells you to run `sigil fetch`.
 of every package; for a registry package also the index commit and the
 package's repository and commit. Commit it. Fetched git packages live in
 `$XDG_CACHE_HOME/sigil` (by default `~/.cache/sigil`), named by checksum.
+
+## Workspaces
+
+A repository with several packages can lock them together. The `sigil.toml` at its
+top lists the folder of each one:
+
+```toml
+[workspace]
+members = ["app", "libs/text"]
+```
+
+Each member keeps its own `sigil.toml`, with its name and its dependencies, and
+imports still start from its own folder. A member uses another one by its path, as
+`text = { path = "../libs/text" }` in `app/sigil.toml`.
+
+There is one `sigil.lock`, next to the `[workspace]` table, and one version of each
+package for all members. From any member or from the top, `sigil fetch` and `update`
+work on the whole workspace; `sigil test .` at the top runs the tests of all
+members. `sigil add` changes the member whose folder you are in. The list has no
+patterns: a package that it does not name is a project of its own.
+
+See [`21b-workspace/`](../../examples/02-intermediate/21b-workspace/).
 
 ## Scripts
 
