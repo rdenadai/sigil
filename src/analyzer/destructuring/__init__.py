@@ -11,6 +11,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     NONE,
+    UNKNOWN,
     ClassType,
     CollectionType,
     FunctionType,
@@ -33,6 +34,7 @@ class DestructuringAnalyzerMixin:
         receiver, member = node.children
         receiver_type = self._node_type(self._safe_visit(receiver))
         if not isinstance(receiver_type, OptionType):
+            self._require_known(receiver_type)
             self._raise_error("Receiver of ?. must be Option", node, TypeMismatchError, code="E0300")
         access = ASTNode(
             type=ASTType.CLASS_MEMBER_ACCESS,
@@ -66,6 +68,7 @@ class DestructuringAnalyzerMixin:
                 left_type = self._node_type(self._safe_visit(left))
                 if not isinstance(left_type, OptionType):
                     try:
+                        self._require_known(left_type)
                         self._raise_error("Left operand of ?? must be Option", current, TypeMismatchError, code="E0300")
                     except SemanticError as error:
                         if current is node:
@@ -185,6 +188,16 @@ class DestructuringAnalyzerMixin:
         return {"<": left < right, "<=": left <= right, ">": left > right, ">=": left >= right}.get(op)
 
     def _visit_DestructuringDeclaration(self: SemanticAnalyzer, node: ASTNode) -> None:  # type: ignore[misc]
+        try:
+            self._declare_destructured(node)
+        finally:
+            for pattern in self._run_nodes([node.children[1]]):
+                if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:
+                    self._declare_failed(
+                        str(pattern.value), UNKNOWN, is_mutable=not node.metadata.get("is_const", False)
+                    )
+
+    def _declare_destructured(self: SemanticAnalyzer, node: ASTNode) -> None:  # type: ignore[misc]
         value, pattern = node.children
         errors_before = len(self.diagnostics)
         value = self._safe_visit(value)
@@ -192,6 +205,7 @@ class DestructuringAnalyzerMixin:
         if len(self.diagnostics) != errors_before:
             return
         if self._contains_unknown(self._node_type(value)):
+            self._require_known_parts(value)
             self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if self._node_type(value) == NONE:
             self._raise_error("Destructuring None requires a concrete type", node, code="E0373")
@@ -279,6 +293,7 @@ class DestructuringAnalyzerMixin:
         node.children[0] = value
         if len(self.diagnostics) != errors_before:
             return
+        self._require_known(self._node_type(value))
         self._contextualize_assignment_literals(pattern, value)
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
@@ -342,6 +357,10 @@ class DestructuringAnalyzerMixin:
                 self._record_type(value, INT64)
                 if value.type == ASTType.UNARY_EXPRESSION:
                     self._record_type(value.children[0], INT64)
+        elif pattern.type == ASTType.IDENTIFIER_PATTERN:
+            symbol = self.current_scope.lookup(str(pattern.value))
+            if isinstance(symbol, VariableSymbol):
+                self._widen_literals(value, symbol.type)
 
     def _destructuring_literal_values(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if pattern.type == ASTType.IDENTIFIER_PATTERN:

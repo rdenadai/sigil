@@ -94,6 +94,7 @@ class JunctionLiteralAnalyzerMixin:
             finally:
                 self._expected_expression_type = previous_expected
             member_type = self._node_type(visited)
+            self._require_known(member_type)
             if isinstance(member_type, UnknownType):
                 self._raise_error(
                     f"Cannot infer junction member type: {member_type.reason}", child, TypeMismatchError, code="E0373"

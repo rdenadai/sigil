@@ -232,7 +232,16 @@ class CallScanner:
         member = expression.children[0]
         name = str(expression.value)
         receiver = expression.metadata.get("junction_receiver_expression")
-        if isinstance(receiver, ASTNode):
+        if (
+            isinstance(receiver, ASTNode)
+            and receiver.type == ASTType.INDEX_EXPRESSION
+            and receiver.children[0].type == ASTType.IDENTIFIER
+            and (indexed := str(receiver.children[0].value)) not in scope
+            and isinstance(self.analyzer.current_scope.lookup(indexed), ClassSymbol)
+        ):
+            # `Box[Item].make()` still reads as an index here; a class cannot be indexed, so Item is its argument.
+            name = indexed
+        elif isinstance(receiver, ASTNode):
             # The receiver of `make().read()` is an expression; its access has no name to look up.
             yield from self.expression_calls(receiver, scope, handlers=handlers)
             scope = {**scope, name: self.callable_targets(receiver, scope)}

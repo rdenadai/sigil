@@ -83,7 +83,7 @@ def _is_macro_recovery_error(error: BaseException) -> bool:
     return (error.message, error.type, error.value) in (
         ("Only '$value' is supported in literal declarations", "IDENTIFIER", "condition"),
         ("Only '$value' is supported in literal declarations", "IDENTIFIER", "name"),
-        ("Unexpected token in expression", ":", ":"),
+        ("Expected a new line after the statement but got 'n'", "IDENTIFIER", "n"),
     )
 
 

@@ -51,6 +51,7 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
                 expansion_stack.append(id(literal))
                 try:
                     expanded = self._expand_numeric_literal(use, literal.conversion, payload)
+                    self._declare_wide_literal(expanded, literal.type)
                     analyzed = self._safe_visit(expanded)
                     result_type = self._node_type(analyzed)
                     if not isinstance(result_type, UnknownType) and not self._is_assignable(
@@ -129,6 +130,7 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
         expansion_stack.append(id(literal))
         try:
             expanded = self._expand_numeric_literal(node, literal.conversion, payload)
+            self._declare_wide_literal(expanded, literal.type)
             analyzed = self._safe_visit(expanded)
         finally:
             expansion_stack.pop()

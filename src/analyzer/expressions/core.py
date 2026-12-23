@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
-from src.analyzer.conversions import stores_elements, stores_key
+from src.analyzer.conversions import is_floating, stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
@@ -14,13 +14,14 @@ from src.analyzer.expressions.comparisons import (
     protocol_membership_element,
     supports_identity,
 )
-from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin
+from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin, literal_chain
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
-from src.lexer.scanners import decode_char_literal, decode_integer_literal, decode_string_value
+from src.analyzer.float_range import fits_float, float_value
+from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.type_system.rows import is_row_type
@@ -127,17 +128,10 @@ class ExpressionAnalyzerMixin(
             if not _is_unicode_scalar(ord(decoded)):
                 self._raise_error("char literal must decode to exactly one Unicode scalar", node, code="E0380")
         elif node.type == ASTType.COMPLEX_LITERAL:
-            component = str(node.value)[:-1].replace("_", "")
-            if component.lower().startswith(("0x", "0o", "0b")):
-                try:
-                    float(decode_integer_literal(component))
-                except OverflowError:
-                    self._raise_error(
-                        "Complex literal component is out of range for float64",
-                        node,
-                        TypeMismatchError,
-                        code="E0300",
-                    )
+            if not fits_float(str(node.value)[:-1], FLOAT64):
+                self._raise_error(
+                    "Complex literal component is out of range for float64", node, TypeMismatchError, code="E0300"
+                )
         elif node.type == ASTType.STRING_LITERAL:
             try:
                 decoded = decode_string_value(str(node.value))
@@ -149,9 +143,12 @@ class ExpressionAnalyzerMixin(
                     self._raise_error("string literal cannot contain Unicode surrogates", node, code="E0380")
         elif node.type == ASTType.INTEGER_LITERAL:
             return self._record_integer_constant(node)
-        elif node.type == ASTType.FLOAT_LITERAL and node.metadata.get("declared_literal_type") == FLOAT64:
-            self._record_type(node, FLOAT64)
-            return node
+        elif node.type == ASTType.FLOAT_LITERAL:
+            if not fits_float(str(node.value), FLOAT32):
+                self._large_literals.append(node)
+            if node.metadata.get("declared_literal_type") == FLOAT64:
+                self._record_type(node, FLOAT64)
+                return node
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
 
     def _record_integer_constant(self, node: ASTNode) -> ASTNode:
@@ -161,6 +158,8 @@ class ExpressionAnalyzerMixin(
             return self._record_type(node, INT32) and node
         declared = node.metadata.get("declared_literal_type")
         if declared is not None:
+            if node.type == ASTType.INTEGER_LITERAL:
+                self._large_literals.append(node)
             return self._record_type(node, declared) and node
         if not -(2**63) <= number < 2**63 and not node.metadata.get("signed_literal_operand"):
             try:
@@ -291,7 +290,7 @@ class ExpressionAnalyzerMixin(
         if operator not in {"/", "//", "%"}:
             return
         value = (
-            float(str(divisor.value).replace("_", ""))
+            float_value(str(divisor.value))
             if divisor.type == ASTType.FLOAT_LITERAL
             else signed_integer_literal(divisor)
         )
@@ -327,6 +326,15 @@ class ExpressionAnalyzerMixin(
                 previous = current
         finally:
             self._expected_expression_type = previous_expected
+        operands = list(zip(node.children, operand_types, strict=True))
+        chain_type = next(
+            (kind for operand, kind in operands if literal_chain(operand) is None),
+            FLOAT32 if FLOAT32 in operand_types else UNKNOWN,
+        )
+        for index, (operand, _) in enumerate(operands):
+            # Two literals side by side do not meet the operand that gives them a type.
+            if self._adopt_operand_type(operand, chain_type):
+                operand_types[index] = chain_type
         operator_tokens = node.metadata["operator_tokens"]
         for index, operator in enumerate(node.value):
             left_type = operand_types[index]
@@ -339,6 +347,11 @@ class ExpressionAnalyzerMixin(
                 children=node.children[index : index + 2],
                 token=operator_tokens[index],
             )
+            if left_type != right_type and not isinstance(chain_type, UnknownType):
+                # A literal between two operands has one type, so it cannot take the type of each.
+                self._raise_error(
+                    f"Cannot compare {left_type} with {right_type}", comparison, TypeMismatchError, code="E0300"
+                )
             self._binary_result(operator.value, left_type, right_type, comparison)
         self._record_type(node, BOOL)
         return node
@@ -361,13 +374,20 @@ class ExpressionAnalyzerMixin(
                 and comparison_union(left, right) is None
             ):
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
+            if (union := comparison_union(left, right)) is not None:
+                for operand in node.children:
+                    self._widen_literals(operand, union)
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:
             self._check_handle_comparison(operator, left, right, node)  # type: ignore[attr-defined]
-            if not membership_targets(left, right):
+            targets = membership_targets(left, right)
+            if targets and not isinstance(self._node_type(node.children[1]), JunctionType):
+                self._widen_literals(node.children[0], targets[0][1])
+            if not targets:
                 bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else None
                 needle = protocol_membership_element(left, right, bound)
                 if needle is None:
+                    self._require_known_parts(node.children[1])
                     self._raise_error(
                         f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
                     )
@@ -422,7 +442,8 @@ class ExpressionAnalyzerMixin(
             )
         if operator == "/":
             if left in {BYTE, INT8, INT32}:
-                return FLOAT32
+                # A quotient of integer literals takes the declared floating type, as its literals cannot.
+                return node.metadata.get("declared_literal_type", FLOAT32)
             if left == INT64:
                 return FLOAT64
         return left
@@ -678,6 +699,8 @@ class ExpressionAnalyzerMixin(
         if operator in {"=", ":="}:
             return value_type
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+        for operand_type in (payload_type, value_type):
+            self._require_known(operand_type)
         self._binary_result(operator[:-1], payload_type, value_type, node)
         return target_type
 
@@ -687,13 +710,17 @@ class ExpressionAnalyzerMixin(
         if node.metadata.get("implicit_conversion"):
             self._restore_converted_operand(node)
             return self._safe_visit(node)
+        target = self._annotation_type(node.value)
         for child in node.children:
+            # Integer arithmetic keeps its own width, and the cast converts its result.
+            if child.type != ASTType.BINARY_EXPRESSION or is_floating(child):
+                self._declare_wide_literal(child, target)
             self._safe_visit(child)
         operands = [self._node_type(child) for child in node.children]
-        target = self._annotation_type(node.value)
         for source in operands:
             if target == COMPLEX and source == COMPLEX:
                 self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError, code="E0300")
+            self._require_known(source)
             if not can_cast(source, target):
                 self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError, code="E0300")
         self._record_type(node, target)
@@ -737,7 +764,18 @@ class ExpressionAnalyzerMixin(
                 )
             self._convert_storage(node.children[0], ResultType(value_type.success, expected.error))
             return self._record_type(node, value_type.success) and node
+        self._require_known(value_type)
         self._raise_error("try expression requires Result value", node, TypeMismatchError, code="E0300")
+
+    def _visit_lambda_default(self, param, parameter_type: SemanticType) -> frozenset[str]:
+        if param.default is None:
+            return frozenset()
+        try:
+            return self._visit_parameter_default(param, parameter_type)  # type: ignore[attr-defined]
+        except SemanticError as error:
+            # Report it here, so that the lambda's scope is left and its body is checked.
+            self._record_semantic_error(param.default, error)
+            return frozenset()
 
     def _visit_LambdaExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a lambda expression in its parameter scope."""
@@ -781,7 +819,9 @@ class ExpressionAnalyzerMixin(
         previous_scope = self.current_scope
         previous_loop_depth = self._loop_depth
         self._enter_scope().is_function = True
+        default_effects = []
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
+            default_effects.append(self._visit_lambda_default(param, parameter_type))
             self.current_scope.define(
                 param.name, VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True)
             )
@@ -829,6 +869,7 @@ class ExpressionAnalyzerMixin(
                 tuple(param.name for param in declaration.params),
                 tuple(param.default for param in declaration.params),
                 self._canonical_effects(declaration.effects) | inferred_effects,
+                tuple(default_effects),
             ),
         )
         return node
@@ -927,8 +968,21 @@ class ExpressionAnalyzerMixin(
         return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
-        left = self._safe_visit(node.children[0])
-        rhs = node.children[1]
+        if id(node) in self._analyzed_pipes:
+            return node
+        # Visiting an expression can return a copy, but code generation emits the node in the tree.
+        left, rhs = node.children
+        self._safe_visit(left)
+        if left.type == ASTType.PIPE_EXPRESSION:
+            # The lowered stage visits its piped value again, which would double the work at every stage.
+            self._analyzed_pipes.add(id(left))
+        try:
+            return self._visit_pipe_stage(node, left, rhs)
+        finally:
+            self._analyzed_pipes.discard(id(left))
+
+    def _visit_pipe_stage(self, node: ASTNode, left: ASTNode, rhs: ASTNode) -> ASTNode:
+        """Analyze one stage of a pipe, whose piped value ``left`` is already analyzed."""
         from src.analyzer.types import CollectionType
 
         left_type = self._node_type(left)
@@ -943,8 +997,10 @@ class ExpressionAnalyzerMixin(
             self._raise_error(
                 "collection pipes must use to_list() instead of collect", rhs, TypeMismatchError, code="E0385"
             )
+        # `f[Item](a)` still reads as an indexed call; the call analysis turns it into `f` with a type argument.
+        indexed = rhs.metadata.get("junction_callable_receiver_expression")
         if isinstance(left_type, CollectionType) and rhs.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
-            function = self.current_scope.lookup(str(rhs.value))
+            function = self.current_scope.lookup(str(rhs.value if indexed is None else indexed.children[0].value))
             if (
                 isinstance(function, FunctionSymbol)
                 and not function.is_builtin
@@ -970,7 +1026,11 @@ class ExpressionAnalyzerMixin(
                 children=[left, *rhs.children],
                 token=node.token,
             )
+            for key in ("type_arguments", "junction_callable_receiver_expression"):
+                if key in rhs.metadata:
+                    lowered.metadata[key] = rhs.metadata[key]
             result = self._visit_CallExpression(lowered)
+            rhs.value = lowered.value
             node.metadata.update(lowered.metadata)
             self._record_type(rhs, self._node_type(result))
             self._record_type(node, self._node_type(result))
@@ -993,6 +1053,14 @@ class ExpressionAnalyzerMixin(
         result = self._safe_visit(lowered_rhs)
         if isinstance(result, ASTNode):
             self._copy_pipe_analysis(result, rhs)
+        placeholders = {
+            self._node_type(part)
+            for part in self._run_nodes([rhs])
+            if part.type == ASTType.IDENTIFIER and part.value == "_"
+        }
+        if placeholders == {FLOAT64}:
+            # The placeholders are copies of the piped value, so a literal takes the type they found.
+            self._widen_literals(left, FLOAT64)
         self._record_type(node, self._node_type(result))
         return result
 
@@ -1024,7 +1092,13 @@ class ExpressionAnalyzerMixin(
 
     def _replace_placeholder(self, node: ASTNode, value: ASTNode) -> ASTNode:
         if node.type == ASTType.IDENTIFIER and node.value == "_":
-            return deepcopy(value)
+            if id(value) not in self._analyzed_pipes:
+                return deepcopy(value)
+            # A conversion rewrites its operand in place, so each placeholder needs a node of its own.
+            piped = ASTNode(value.type, value.value, value.children, value.token, dict(value.metadata))
+            self._record_copied_type(piped, self._node_type(value))
+            self._analyzed_pipes.add(id(piped))
+            return piped
         clone = deepcopy(node)
         clone.children = [self._replace_placeholder(child, value) for child in node.children]
         return clone

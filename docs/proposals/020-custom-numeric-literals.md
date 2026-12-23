@@ -39,8 +39,10 @@ fn main() -> None:
 ```
 
 `$value` denotes numeric payload and must occur at least once in a conversion;
-repeated occurrences are allowed. Its type is `int32` for integer forms and
-`float32` for floating-point forms. Each use type-checks the conversion for its
+repeated occurrences are allowed. It is typed as the number written in its place
+would be: a floating-point form takes the floating type its use expects, such as
+the declared result type, and is a `float32` elsewhere; an integer form is an
+`int32`. Each use type-checks the conversion for its
 payload type, and the conversion result must be assignable to the declared type.
 
 ## Semantics
@@ -79,7 +81,8 @@ module system, and LLVM codegen. The executable coverage program is
 
 - `10m` is one custom numeric literal, not an integer followed by a variable.
 - The suffix must match the grammar's identifier rules.
-- `1.5scale` has a `float32` payload. A trailing decimal point remains a float,
+- `1.5scale` has a `float64` payload where the conversion expects a `float64`,
+  and a `float32` payload elsewhere. A trailing decimal point remains a float,
   matching the existing numeric grammar.
 - Numeric separators remain between digits in the number body; an underscore
   that cannot be a separator is not reinterpreted as a suffix, because grammar

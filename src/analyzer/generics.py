@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import overload
+from typing import Any, overload
 
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
@@ -251,6 +251,7 @@ class GenericAnalyzerMixin:
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
+                self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
         specialized = self._substitute_type(signature, bindings)
@@ -318,19 +319,17 @@ class GenericAnalyzerMixin:
         if not explicit_nodes:
             inferred.update(selected)
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
-        # A written type argument may name a type parameter of the enclosing top-level generic function,
-        # such as `Counter[T]()`. Methods and local functions are not specialized per call, so they cannot.
-        generic_body = bool(explicit_nodes) and not self._class_stack and len(self._type_parameters) == 1  # type: ignore[attr-defined]
-        for name in type_parameters:
-            bound = bindings.get(name)
+        resolved: tuple[Any, ...] = tuple(bindings.get(name) for name in type_parameters)
+        open_arguments = self._accepts_open_arguments(symbol, resolved, written=bool(explicit_nodes))
+        for name, bound in zip(type_parameters, resolved, strict=True):
             if (
                 bound is None
                 or isinstance(bound, UnknownType)
-                or (not generic_body and self._contains_type_parameter(bound))  # type: ignore[attr-defined]
+                or (not open_arguments and self._contains_type_parameter(bound))  # type: ignore[attr-defined]
             ):
+                self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
-        resolved = tuple(bindings[name] for name in type_parameters)
         class_bindings = dict(zip(type_parameters, resolved, strict=True))
         self._deferred_generic_class_checks.append((symbol, class_bindings, node))
         specialized = self._substitute_type(signature, bindings)
@@ -346,6 +345,53 @@ class GenericAnalyzerMixin:
         node.metadata["resolved_type_arguments"] = resolved
         node.metadata["specialized_signature"] = specialized
         return specialized
+
+    def _accepts_open_arguments(self: Any, symbol: ClassSymbol, arguments: tuple[Any, ...], *, written: bool) -> bool:
+        """Report whether class arguments may name type parameters of the enclosing body.
+
+        Each call specializes a top-level generic function, so its body may write `Counter[T]()`. A method body is
+        specialized with its class only, so it may name just the class it belongs to, as `Box[T](value)` in `Box[T]`.
+        """
+        if not self._class_stack:
+            return written and len(self._type_parameters) == 1
+        names = symbol.type_parameters
+        return (
+            symbol is self._class_stack[-1]
+            and arguments == tuple(self._lookup_type_parameter(name) for name in names)
+            and not any(name in body.value.type_parameters for body in self._function_body_stack for name in names)
+        )
+
+    def _static_receiver_type(self: Any, node: ASTNode, symbol: ClassSymbol) -> SemanticType:
+        """Return the class that `Box[int32].make(...)` names; a generic class needs its type arguments there."""
+        written = node.metadata.get("type_arguments", ())
+        if written and not symbol.type_parameters:
+            self._raise_error(f"Class '{node.value}' is not generic", node, code="E0372")
+        if len(written) != len(symbol.type_parameters):
+            names = ", ".join(symbol.type_parameters)
+            member = node.children[0]
+            self._raise_error(
+                f"Class '{node.value}' expects {len(symbol.type_parameters)} type argument(s), got {len(written)}",
+                node,
+                code="E0372",
+                help=f"Write `{node.value}[{names}].{member.value}`, with a type in place of {names}"
+                if member.type == ASTType.CALL_EXPRESSION
+                else None,
+            )
+        if not written:
+            return symbol.type
+        resolved = tuple(self._type_from_ast(argument) for argument in written)
+        open_arguments = self._accepts_open_arguments(symbol, resolved, written=True)
+        for argument, kind in zip(written, resolved, strict=True):
+            if isinstance(kind, UnknownType):
+                self._raise_error(f"Unknown type argument '{argument.value}'", argument, code="E0361")
+            if not open_arguments and self._contains_type_parameter(kind):
+                self._raise_error(
+                    f"Type argument '{kind}' of '{node.value}' is not a concrete type here", argument, code="E0372"
+                )
+        bindings = dict(zip(symbol.type_parameters, resolved, strict=True))
+        self._validate_type_parameter_bounds(symbol, bindings, node)
+        self._deferred_generic_class_checks.append((symbol, bindings, node))
+        return GenericType(symbol.type, resolved)
 
     def _selected_class_arguments(self, symbol: ClassSymbol, expected: GenericType) -> dict[str, SemanticType]:
         """Return the type arguments a class needs to build the expected class or one of its subclasses."""

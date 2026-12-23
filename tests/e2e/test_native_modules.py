@@ -286,6 +286,34 @@ def test_native_compiler_constructs_and_calls_an_exported_class(tmp_path: Path) 
     assert result.stdout == "12\n"
 
 
+def test_native_compiler_calls_static_methods_of_an_imported_generic_class(tmp_path: Path) -> None:
+    # Nothing but the call names `Box[bool]`, so the providing module must still define it.
+    (tmp_path / "boxes.sl").write_text(
+        "module boxes\nexport class Item:\n    pub n: int32 = 7\n\n"
+        "export class Box[T]:\n    pub value: T\n\n    fn new(value: T):\n        self.value = value\n\n"
+        "    pub static fn make(value: T) -> Box[T]:\n        return Box[T](value)\n\n"
+        "    pub static fn zero() -> int32:\n        return 4\n\n"
+        "    pub static fn second[U](value: T, other: U) -> U:\n        return other\n\n"
+        "export class Named[T](Box[T]):\n    fn new(value: T):\n        super(value)\n",
+        encoding="utf-8",
+    )
+    calls = (
+        "    print({m}Box[int32].make(3).value)\n    print({m}Box[bool].zero())\n    print({m}Named[string].zero())\n"
+        "    print({m}Box[int64].second(1, 'u'))\n    print(near(1.5))\n"
+    )
+    near = "fn near[T](value: T) -> int32:\n    return {m}Box[T].zero()\n\nfn main() -> None:\n"
+
+    for imports, prefix, extra in (
+        ("import boxes\n\n", "boxes.", ""),
+        ("from boxes import Box, Item, Named\n\n", "", "    print(Box[Item].make(Item()).value.n)\n"),
+    ):
+        source = imports + (near + calls).format(m=prefix) + extra
+        result = run_program(tmp_path, source, capture_native_output=True)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "3\n4\n4\nu\n4\n" + ("7\n" if extra else "")
+
+
 def test_native_compiler_constructs_a_class_through_its_module(tmp_path: Path) -> None:
     (tmp_path / "geometry.sl").write_text(
         "module geometry\nexport class Counter:\n"

@@ -190,3 +190,81 @@ def test_unexpected_tokens_are_named_as_written(source: str, message: str) -> No
     with pytest.raises(ExceptionGroup) as raised:
         parser.parse()
     assert raised.value.exceptions[0].message == message
+
+
+SPAWN_HELP = "To call 'spawn', put its arguments in parentheses: `spawn(...)`"
+ONE_PER_LINE = "Write each statement on its own line"
+
+
+@pytest.mark.parametrize(
+    ("line", "column", "help_text"),
+    [
+        ("let x = 1 print(2)", 15, ONE_PER_LINE),
+        ("let t = spawn double(4)", 19, SPAWN_HELP),
+        ("print(1); print(2)", 13, ONE_PER_LINE),
+        ("print(1))", 13, "This ')' has no opening bracket"),
+        ("return 1 2", 14, ONE_PER_LINE),
+        ("return 1, 2", 13, "A tuple needs parentheses: `(first, second)`"),
+        (
+            "let p = shapes.Point { x: 1 }",
+            26,
+            "A record literal takes a plain name: import 'Point' by name to build it",
+        ),
+        ("break continue", 11, ONE_PER_LINE),
+        ("while x < 3:", 11, "'while' does not start a block"),
+    ],
+)
+def test_text_after_a_statement_is_an_error(line: str, column: int, help_text: str) -> None:
+    _, group = _parse(f"fn main() -> None:\n    {line}\n    print(3)\n")
+
+    assert group is not None
+    [error] = group.exceptions
+    assert isinstance(error, ParserError)
+    assert (error.code, error.line, error.column, error.help) == ("E0388", 2, column, help_text)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "let x = 1 let y = 2\n",
+        "import std.io as io import std.fs\n",
+        "class Box:\n    x: int32 = 1 y: int32 = 2\n",
+        "fn main() -> None:\n    match 1:\n        _ => print(1) print(2)\n",
+        "let f = lambda x: int32 => x f(1)\n",
+        "while ready:\n    match 1:\n        1 => 2\n",
+    ],
+)
+def test_every_place_that_holds_a_line_rejects_a_second_statement(source: str) -> None:
+    _, group = _parse(source)
+
+    assert group is not None
+    assert [error.code for error in group.exceptions if isinstance(error, ParserError)] == ["E0388"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "let x = 1  # comment\nprint(x)",
+        "let f = lambda x: int32 =>\n    x + 1\nprint(f(1))\n",
+        "print(apply(lambda x: int32 =>\n    x + 1\n))\n",
+        "let xs = [\n    1,\n    2,\n]\nprint(xs)\n",
+        "let y = match 1:\n    1 => match 2:\n        _ => 3\n    _ => 4\nprint(y)\n",
+        "let z = true ?\n    1 :\n    2\nprint(z)\n",
+        "fn main() -> None:\n    if true:\n        print(1)",
+        "@log\nfn f() -> None:\n    print(1)\nprint(2)\n",
+    ],
+)
+def test_a_statement_may_end_with_a_block_or_the_file(source: str) -> None:
+    parser, group = _parse(source)
+
+    assert group is None
+    assert parser.ast["body"]
+
+
+def test_bare_assert_is_reported_at_its_position() -> None:
+    _, group = _parse("fn main() -> None:\n    assert\n")
+
+    assert group is not None
+    [error] = group.exceptions
+    assert isinstance(error, ParserError)
+    assert (error.line, error.column) == (2, 5)

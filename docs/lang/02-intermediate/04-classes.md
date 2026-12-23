@@ -33,9 +33,12 @@ An instance method may name its receiver as the first parameter, `fn
 current(self)`, or leave it out, `fn current()`; the compiler supplies `self`
 either way. Fields and other methods are still reached through it: write
 `self.value` and `self.reset()`, since a bare `reset()` is not a method call.
-A `static` method has no receiver and is called on the class. The order of the
-members does not matter: a method may call one that the class declares later.
-Functions and methods may also use a class that follows them in the file.
+A `static` method has no receiver and is called on the class. On a generic
+class, write the type arguments: `Box[int32].of(3)`.
+
+The order of the members does not matter: a method may call one that the class
+declares later. Functions and methods may also use a class that follows them in
+the file.
 
 Field initializers are the exception. They run from top to bottom, so an
 initializer reads only the fields above it and calls only the methods above it,

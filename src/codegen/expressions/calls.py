@@ -81,6 +81,30 @@ class CallsCodegenMixin:
                 else:
                     setattr(self, name, value)
 
+    def _static_method_function(self, class_symbol: ClassSymbol, owner: ClassSymbol, call: ASTNode):
+        """Find the function of a static call; a generic owner has one for each specialization."""
+        receiver_type = self._substitute_type(call.metadata["receiver_type"], self._type_substitutions)  # type: ignore[attr-defined]
+        bindings = (
+            dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
+            if isinstance(receiver_type, GenericType)
+            else {}
+        )
+        if owner is not class_symbol:
+            class_name = class_symbol.codegen_name or class_symbol.name
+            bindings = self._mro_substitutions(class_name, bindings).get(owner.name, {})  # type: ignore[attr-defined]
+        name = owner.codegen_name or owner.name
+        if owner.type_parameters:
+            arguments = tuple(bindings[parameter] for parameter in owner.type_parameters)
+            name = self._specialized_class_name(name, arguments)  # type: ignore[attr-defined]
+        name = f"{name}.{call.value}"
+        method_arguments = tuple(
+            self._substitute_type(argument, self._type_substitutions)  # type: ignore[attr-defined]
+            for argument in call.metadata.get("resolved_type_arguments", ())
+        )
+        if method_arguments:
+            name = f"{name}.{self._specialized_function_suffix(method_arguments)}"
+        return self.module.globals.get(name)
+
     def _emit_member_access(
         self,
         node: ASTNode,
@@ -116,11 +140,7 @@ class CallsCodegenMixin:
                 if class_symbol.name == owner_name
                 else class_symbol.base_symbols.get(owner_name) or self._class_symbol_by_name(owner_name)
             )
-            owner_name = getattr(owner_symbol, "codegen_name", None) or owner_name
-            type_arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-            suffix = self._specialized_function_suffix(type_arguments) if type_arguments else None
-            function_name = f"{owner_name}.{call.value}.{suffix}" if suffix else f"{owner_name}.{call.value}"
-            function = self.module.globals.get(function_name)
+            function = self._static_method_function(class_symbol, owner_symbol, call)
             if not isinstance(function, ir.Function):
                 raise self._error(f"Cannot lower unresolved static method '{call.value}'")
             arguments, temporaries = self._emit_call_arguments(
@@ -248,20 +268,14 @@ class CallsCodegenMixin:
         class_symbol = self._analysis["symbols"].get(receiver_name)
         if isinstance(class_symbol, ClassSymbol) and member.type == ASTType.CALL_EXPRESSION:
             method = class_symbol.methods.get(str(member.value))
-            owner_name = class_symbol.name
             owner_symbol = class_symbol if method is not None else None
             for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
                 base = self._analysis["symbols"].get(base_name) or class_symbol.base_symbols.get(base_name)
                 if method is None and isinstance(base, ClassSymbol) and str(member.value) in base.methods:
                     method = base.methods[str(member.value)]
-                    owner_name = base_name
                     owner_symbol = base
             if method is not None and method.is_static:
-                owner = getattr(owner_symbol, "codegen_name", None) or owner_name
-                method_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
-                suffix = self._specialized_function_suffix(method_arguments) if method_arguments else None
-                function_name = f"{owner}.{member.value}.{suffix}" if suffix else f"{owner}.{member.value}"
-                function = self.module.globals.get(function_name) if owner else None
+                function = self._static_method_function(class_symbol, owner_symbol, member)
                 if not isinstance(function, ir.Function):
                     raise self._error(f"Cannot lower unresolved static method '{member.value}'")
                 arguments, temporaries = self._emit_call_arguments(
@@ -361,7 +375,7 @@ class CallsCodegenMixin:
             return result
         if receiver_type is not None and self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)
-            protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
+            protocol = self._protocols.get(protocol_name)  # type: ignore[attr-defined]
             if protocol is None:
                 raise self._error(f"Unknown protocol '{protocol_name}' in codegen")
             data = self._builder.extract_value(receiver, 0, name="protocol_data")

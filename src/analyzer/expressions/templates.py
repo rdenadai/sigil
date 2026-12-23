@@ -35,6 +35,7 @@ class StringTemplateAnalyzerMixin(AnalyzerBase):
         for child in node.children:
             visited = self._safe_visit(child)
             value_type = self._node_type(visited)
+            self._require_known(value_type)
             if value_type in {STRING, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
                 continue
             class_type = value_type.base if isinstance(value_type, GenericType) else value_type

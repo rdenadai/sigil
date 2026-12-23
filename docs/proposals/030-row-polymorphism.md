@@ -53,6 +53,7 @@ Rules:
 - A row lists at least one field. `{}` and `{ ... }` are rejected.
 - Fields may end with a trailing comma, including after `...` or `...R`.
 - Labels must be unique. The `...` or `...R` tail must be the last item.
+- A row may be an explicit type argument: `first[{ name: string, ... }](user)`.
 - A `{` in a type position starts a row. An effect clause always starts with
   `& {`, so `-> { name: string, ... } & {IO}` is unambiguous: a row field is a
   `label: Type` pair, an effect clause lists effect names.

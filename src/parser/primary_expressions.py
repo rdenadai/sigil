@@ -241,6 +241,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
                     value=node.value,
                     children=[first],
                     token=node.token,
+                    metadata=node.metadata,
                 )
             return node
 

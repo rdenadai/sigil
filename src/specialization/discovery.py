@@ -79,6 +79,13 @@ class SpecializationDiscovery:
             specializations.update(self._extra_class_specializations.get(symbol.name, ()))
         specializations.update(self._extra_class_specializations.get(codegen_name, ()))
         for call in walk_nodes(self._ast):
+            if "static_receiver" in call.metadata:  # a membership test, not a call: this runs for every node
+                receiver = call.metadata["static_receiver"]
+                if receiver.base.name in {class_name, codegen_name}:
+                    if any(self._contains_unresolved_type(argument) for argument in receiver.arguments):
+                        self.generic_body_classes.add(class_name)
+                    else:
+                        specializations.add(tuple(receiver.arguments))
             if call.type == ASTType.CALL_EXPRESSION and (
                 call.value == class_name or call.metadata.get("codegen_name") == codegen_name
             ):
@@ -237,6 +244,9 @@ class SpecializationDiscovery:
                         if arguments not in specializations:
                             specializations[arguments] = signature
                             pending.append((str(nested.value), arguments, signature))
+                if "static_receiver" in call.metadata:
+                    receiver = substitute_type(call.metadata["static_receiver"], substitutions)
+                    self._extra_class_specializations.setdefault(receiver.base.name, set()).add(receiver.arguments)
                 nested_arguments = call.metadata.get("resolved_type_arguments")
                 nested_signature = call.metadata.get("specialized_signature")
                 if (
