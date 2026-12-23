@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.lexer.token import TokenAnnotationTypes
+from src.module_graph import ModuleGraph
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 # The top-level forms that do something. A file with only declarations is a library module or a test file, even
@@ -17,6 +18,16 @@ _RUNNABLE = {
     ASTType.TERNARY_EXPRESSION,
     ASTType.UNARY_EXPRESSION,
 }
+
+
+def has_c_exports(graph: ModuleGraph) -> bool:
+    """Tell whether a module of the program has a function that C code can call."""
+    return any(
+        node.metadata.get("c_export")
+        for module in graph.modules.values()
+        for item in module.ast["body"]
+        for node in (item.children if item.type == ASTType.EXPORT_DECLARATION else (item,))
+    )
 
 
 def complete_entry(body: list[ASTNode], name: str) -> str | None:

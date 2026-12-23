@@ -35,7 +35,7 @@ from src.build_cache import BuildCache, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
-from src.cli.entry import complete_entry
+from src.cli.entry import complete_entry, has_c_exports
 from src.cli.toolchain import (
     LinkOptions,
     add_emit_argument,
@@ -655,9 +655,7 @@ def run_pipeline(args: Namespace) -> int:
 
     nothing_to_run = None
     # With C exports, the main can be in a C object that `--link-arg` names.
-    has_c_main = bool(getattr(args, "link_arg", [])) and any(
-        node.metadata.get("c_export") for node in (ast or {}).get("body", [])
-    )
+    has_c_main = bool(getattr(args, "link_arg", [])) and module_graph is not None and has_c_exports(module_graph)
     if not args.check and not errors and ast is not None and "exe" in emit and not has_c_main:
         nothing_to_run = complete_entry(ast["body"], filename)
 

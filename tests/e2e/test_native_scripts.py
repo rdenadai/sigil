@@ -44,10 +44,13 @@ def test_a_script_imports_modules_and_reports_runtime_errors(tmp_path: Path) -> 
     assert "index 3 out of range" in result.stderr
 
 
-def test_a_c_object_can_hold_main(tmp_path: Path) -> None:
+@pytest.mark.parametrize("place", ["entry", "exported", "imported"])
+def test_a_c_object_can_hold_main(tmp_path: Path, place: str) -> None:
     c_object = tmp_path / "host.c"
     c_object.write_text('#include <stdio.h>\nint twice(int);\nint main(void) { printf("%d\\n", twice(4)); }\n')
     library = tmp_path / "library.sl"
-    library.write_text("extern 'C' fn twice(value: int32) -> int32:\n    return value * 2\n")
+    function = "extern 'C' fn twice(value: int32) -> int32:\n    return value * 2\n"
+    library.write_text({"entry": function, "exported": f"export {function}", "imported": "import inner\n"}[place])
+    (tmp_path / "inner.sl").write_text(function)
     result = compile_program(library, tmp_path / "build", "--run", f"--link-arg={c_object}")
     assert (result.returncode, result.stdout) == (0, "8\n"), result.stderr
