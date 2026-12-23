@@ -197,7 +197,8 @@ fn main() -> int32:
 
 A local function is a value of its declared type. Generics bind the
 same way as top-level generic functions; the specialization is keyed
-by the concrete type arguments at the call site.
+by the concrete type arguments at the call site. Bounds are checked at the
+declaration and at each call ([SEP-021](021-generics.md)).
 
 A local function declaration does not leak outside its block. A local
 function declared inside an `if` branch is unavailable after the branch

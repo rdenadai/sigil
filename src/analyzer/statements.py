@@ -432,10 +432,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ),
             declaration=node,
             type_parameters=type_parameters,
+            type_parameter_bounds=node.value.type_parameter_bounds,
         )
         node.metadata["local_function"] = True
         self.current_scope.define(name, symbol)
         self._record_type(node, symbol.type)
+        try:
+            self._validate_type_parameter_bound_names(symbol, node)  # type: ignore[attr-defined]
+        except SemanticError:
+            # The declaration has the error; its calls do not repeat it.
+            symbol.type_parameter_bounds = (None,) * len(type_parameters)
+            raise
 
     def _visit_parameter_default(self, param, parameter_type: SemanticType) -> frozenset[str]:
         """Analyze the default of a parameter and return the effects that evaluating it needs."""
