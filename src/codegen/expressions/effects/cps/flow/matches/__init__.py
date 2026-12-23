@@ -75,12 +75,12 @@ class MatchCPSCodegenMixin:
         return ASTNode(ASTType.MATCH_STATEMENT, expression.value, arms, expression.token)
 
     def _emit_cps_match_tail(self, tail, parent_frame):
-        function, names, aliases, *quiet = tail
+        function, names, quiet = tail
         pointer = ir.IntType(8).as_pointer()
         arguments = (parent_frame if parent_frame is not None else ir.Constant(pointer, None),) + tuple(
-            self._locals[aliases.get(name, name)] for name in names
+            self._locals[name] for name in names
         )
-        self._cps_return_join(function, arguments, parent_frame, quiet[0] if quiet else None)
+        self._cps_return_join(function, arguments, parent_frame, quiet)
 
     def _cps_match_suffix_liveness(self, suffix):
         """Prune captures only when every lookup in the suffix is explicit."""
@@ -343,13 +343,7 @@ class MatchCPSCodegenMixin:
         tracking = self._save_managed_tracking()
         if suffix and not (len(suffix) == 1 and "cps_match_tail" in suffix[0].metadata):
             live = tuple(name for name in saved_locals if not staged_identifier or name != node.value.value)
-            if (
-                on_fallthrough is None
-                and on_break is None
-                and on_continue is None
-                and cleanup is None
-                and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
-            ):
+            if on_fallthrough is None and on_break is None and on_continue is None and cleanup is None:
                 if suffix_liveness is None or id(suffix[0]) not in suffix_liveness[0]:
                     suffix_liveness = self._cps_match_suffix_liveness(suffix)
                 positions, last_reads, last_opaque = suffix_liveness
@@ -370,37 +364,18 @@ class MatchCPSCodegenMixin:
                 match_suffix_liveness=suffix_liveness,
                 quiet=quiet,
             )
-            shadowed = {
-                name
-                for arm in node.children
-                for name in self._pattern_binding_names(arm.children[0])
-                if name in saved_locals
-            }
-            aliases = {name: f"{post_match.name}.outer.{name}" for name in sorted(shadowed)}
-            for name, alias in aliases.items():
-                saved_locals[alias] = saved_locals[name]
-                saved_types[alias] = saved_types[name]
-            suffix = [
-                ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": (post_match, names, aliases, quiet)})
-            ]
+            suffix = [ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": (post_match, names, quiet)})]
         for index, arm in enumerate(node.children):
             pattern = arm.children[0]
             guarded = arm.metadata.get("cps_guarded") if arm.metadata.get("cps_arm") else len(arm.children) == 3
             effectful_guard = guarded and self._cps_effectful_match_guard(node, arm.children[1])
             tail = None
             if effectful_guard:
-                aliases = {}
-                for name in self._pattern_binding_names(pattern):
-                    if name in self._locals:
-                        alias = f".sigil.effect.match.capture.{len(self.module.globals)}.{name}"
-                        self._locals[alias] = self._locals[name]
-                        self._local_semantic_types[alias] = self._local_semantic_types[name]
-                        aliases[name] = alias
                 remaining = ASTNode(ASTType.MATCH_STATEMENT, node.value, node.children[index + 1 :], node.token)
                 function_tail, names = self._emit_cps_conditional_tail(
                     [remaining, *suffix], function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
                 )
-                tail = function_tail, names, aliases
+                tail = function_tail, names, None
             matched = self._builder.function.append_basic_block(f"effect_match_statement_{index}")
             next_arm = self._builder.function.append_basic_block(f"effect_match_statement_next_{index}")
             self._builder.cbranch(self._emit_match_pattern(pattern, subject, subject_type), matched, next_arm)
@@ -583,13 +558,6 @@ class MatchCPSCodegenMixin:
             effectful_guard = len(arm.children) == 3 and self._cps_effectful_match_guard(node, arm.children[1])
             tail = None
             if effectful_guard:
-                aliases = {}
-                for name in self._pattern_binding_names(pattern):
-                    if name in self._locals:
-                        alias = f".sigil.effect.match.capture.{len(self.module.globals)}.{name}"
-                        self._locals[alias] = self._locals[name]
-                        self._local_semantic_types[alias] = self._local_semantic_types[name]
-                        aliases[name] = alias
                 remaining = ASTNode(ASTType.MATCH_EXPRESSION, node.value, node.children[index + 1 :], node.token)
                 self._synthetic_node_types[self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
                 self._analysis["node_types"][self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
@@ -597,7 +565,7 @@ class MatchCPSCodegenMixin:
                 function_tail, names = self._emit_cps_conditional_tail(
                     [returned], function, None, cleanup, parent_frame, None, None
                 )
-                tail = function_tail, names, aliases
+                tail = function_tail, names, None
             matched = self._builder.function.append_basic_block(f"effect_match_arm_{index}")
             next_arm = self._builder.function.append_basic_block(f"effect_match_next_{index}")
             condition = self._emit_match_pattern(pattern, subject, subject_type)

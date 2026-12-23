@@ -571,6 +571,19 @@ class SemanticAnalyzer(
                 self._validate_complex_collection_types(semantic_type, node)
             except SemanticError as error:
                 self.diagnostics.append(error)
+        for node in self._open_results:
+            result_type = self._node_type(node)
+            if self._contains_unknown(result_type):
+                missing = "error" if node.value == "Ok" else "success"
+                try:
+                    self._raise_error(
+                        f"Cannot infer the {missing} type of '{node.value}'",
+                        node,
+                        code="E0373",
+                        help=f"Give the value a Result type, such as `let value: Result[int32, string] = {node.value}(...)`",
+                    )
+                except SemanticError as error:
+                    self.diagnostics.append(error)
         for node in self._ast.get("body", []):
             if node.metadata.get("is_exported"):
                 if node.type == ASTType.DESTRUCTURING_DECLARATION:

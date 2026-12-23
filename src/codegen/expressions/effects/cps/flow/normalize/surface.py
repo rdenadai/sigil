@@ -9,7 +9,7 @@ it, in their order, so the lowering sees a plain template of locals.
 
 from itertools import count
 
-from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING
+from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING, OptionType
 from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
@@ -34,6 +34,9 @@ _LITERALS = {
 # Expressions that evaluate every child, left to right, before their own work.
 _EAGER = {
     ASTType.BINARY_EXPRESSION,
+    ASTType.CAST_EXPRESSION,
+    ASTType.PERFORM_EXPRESSION,
+    ASTType.TRY_EXPRESSION,
     ASTType.UNARY_EXPRESSION,
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
@@ -217,8 +220,12 @@ class SurfaceCPSCodegenMixin:
                 if value.type not in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE}:
                     value = self._cps_surface_spill_handles(value, prefix) or value
                 statement.children[start] = value
-        elif statement.type == ASTType.CALL_EXPRESSION and any(
-            child.type != ASTType.STRING_TEMPLATE and self._cps_surface_spills(child) for child in statement.children
+        elif statement.type in {ASTType.PERFORM_EXPRESSION, ASTType.TRY_EXPRESSION} or (
+            statement.type == ASTType.CALL_EXPRESSION
+            and any(
+                child.type != ASTType.STRING_TEMPLATE and self._cps_surface_spills(child)
+                for child in statement.children
+            )
         ):
             statement = self._cps_surface_spill_handles(statement, prefix) or statement
         if statement.type in _TEMPLATE_STATEMENTS:
@@ -241,7 +248,10 @@ class SurfaceCPSCodegenMixin:
         prefix = []
         if statement.type == ASTType.RETURN_STATEMENT:
             bodies = [
-                ASTNode(ASTType.RETURN_STATEMENT, statement.value, [branch], statement.token)
+                # `return abort value` means `abort value`.
+                branch
+                if branch.type == ASTType.ABORT_EXPRESSION
+                else ASTNode(ASTType.RETURN_STATEMENT, statement.value, [branch], statement.token)
                 for branch in (taken, skipped)
             ]
         else:
@@ -286,9 +296,12 @@ class SurfaceCPSCodegenMixin:
             **{integer: (ASTType.INTEGER_LITERAL, "0") for integer in (BYTE, INT8, INT32, INT64)},
             **{real: (ASTType.FLOAT_LITERAL, "0.0") for real in (FLOAT32, FLOAT64)},
         }
-        if kind not in literals:
+        if isinstance(kind, OptionType):
+            literal_type, text = ASTType.NONE_LITERAL, None
+        elif kind in literals:
+            literal_type, text = literals[kind]
+        else:
             return None
-        literal_type, text = literals[kind]
         literal = ASTNode(literal_type, text, token=node.token)
         self._analysis["node_types"][self._keep_synthetic_node(literal)] = kind
         return literal
@@ -385,7 +398,12 @@ class SurfaceCPSCodegenMixin:
             if any(not self._handle_computation_is_pure(child) for child in statement.children[start:index]):
                 # An earlier operand performs too; moving this template ahead of it would reorder the effects.
                 return
-            impure = [i for i, part in enumerate(template.children) if not self._handle_computation_is_pure(part)]
+            rendered = {i: self._cps_surface_stringable(part) for i, part in enumerate(template.children)}
+            impure = [
+                i
+                for i, part in enumerate(template.children)
+                if rendered[i] is not None or not self._handle_computation_is_pure(part)
+            ]
             if not impure:
                 continue
             # A suspension from a handler clause cannot assign the clause's locals, unless a nested `handle` does.
@@ -393,12 +411,32 @@ class SurfaceCPSCodegenMixin:
                 {ASTType.IDENTIFIER} if self._cps_surface_clause_depth and not _contains_handle(template) else set()
             )
             parts = [
-                part if i > impure[-1] or part.type in stable else self._cps_surface_bind(part, prefix)
+                self._cps_surface_bind_stringable(part, rendered[i], prefix)
+                if rendered[i] is not None
+                else part
+                if i > impure[-1] or part.type in stable
+                else self._cps_surface_bind(part, prefix)
                 for i, part in enumerate(template.children)
             ]
             rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))
             self._cps_surface_type(rebuilt, STRING)
             statement.children[index] = rebuilt
+
+    def _cps_surface_stringable(self, part):
+        """Return the class whose `to_string` renders an interpolated value when that method performs, or None."""
+        owner, method = self._stringable_owner(self._node_semantic_type(part))
+        return owner if method is not None and method.type.effects - {"Blocking"} else None
+
+    def _cps_surface_bind_stringable(self, part, owner, prefix):
+        """Bind the text of a class value whose `to_string` performs, as an explicit call of it would."""
+        receiver = self._cps_surface_bind(part, prefix)
+        call = ASTNode(
+            ASTType.CALL_EXPRESSION, "to_string", token=part.token, metadata={"resolved_method_owner": owner.name}
+        )
+        member = ASTNode(ASTType.CLASS_MEMBER_ACCESS, receiver.value, [call], part.token)
+        for item in (call, member):
+            self._cps_surface_type(item, STRING)
+        return self._cps_surface_bind(member, prefix)
 
     def _cps_surface_bind(self, expression, prefix):
         kind = self._node_semantic_type(expression)

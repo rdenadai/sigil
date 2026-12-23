@@ -544,3 +544,53 @@ def test_effectful_optional_defaults_ir_growth() -> None:
         return len(CodeGenerator(analysis).generate())
 
     assert ir_size(16) < 4 * ir_size(8)
+
+
+@pytest.mark.performance
+@pytest.mark.parametrize(
+    "block",
+    [
+        pytest.param(
+            "    try:\n        t := t + (try check(perform Ask.next()))\n        t := t + (try check(t))\n"
+            "    catch e:\n        t := t + 1\n    finally:\n        t := t + 1\n",
+            id="catch-finally",
+        ),
+        pytest.param(
+            "    try:\n        t := perform Ask.next()\n        if t == 3:\n            t := perform Ask.next()\n"
+            "    finally:\n        t := t + 1\n",
+            id="finally-if",
+        ),
+        pytest.param(
+            "    try:\n        t := perform Ask.next()\n        match t:\n            1 => t := perform Ask.next()\n"
+            "            _ => t := 1\n    finally:\n        t := t + 1\n",
+            id="finally-match",
+        ),
+        *(
+            pytest.param(
+                f"    {head}:\n        n# += 1\n        t := perform Ask.next()\n        if t == 2:\n            break\n",
+                id=f"{name}-break",
+            )
+            for name, head in {
+                "loop": "loop n# < 3",
+                "range": "for i# in 0..3",
+                "list": "for i# in [1, 2]",
+                "string": "for i# in 'ab'",
+            }.items()
+        ),
+    ],
+)
+def test_sequential_exits_share_the_code_after_their_block(block: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: the code after a block is emitted once, not once per exit of the block.
+    def ir_size(count: int) -> int:
+        source = (
+            "effect Ask:\n    fn next() -> int32:\n        ...\n"
+            "fn check(x: int32) -> Result[int32, string]:\n    return Ok(x)\n"
+            "fn work() -> Result[int32, string] & {Ask}:\n    let t: int32 = 0\n"
+            + "".join(f"    let n{index}: int32 = 0\n" for index in range(count))
+            + "".join(block.replace("#", str(index)) for index in range(count))
+            + "    return Ok(t)\n"
+        )
+        analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
+        return len(CodeGenerator(analysis).generate())
+
+    assert ir_size(8) < 3 * ir_size(4)

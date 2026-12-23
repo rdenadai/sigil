@@ -455,7 +455,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         if not self._effect_clauses:
             self._raise_error("abort requires a handler clause", node, code="E0375")
         result_type = self._effect_clauses[-1][1]
-        self._safe_visit(node.children[0])
+        self._visit_expecting(node.children[0], result_type)  # type: ignore[attr-defined]
         if not self._is_assignable(result_type, self._node_type(node.children[0]), node.children[0]):
             self._raise_error("abort value does not match handle result type", node, code="E0375")
         self._convert_storage(node.children[0], result_type)

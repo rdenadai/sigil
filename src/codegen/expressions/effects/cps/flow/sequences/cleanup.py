@@ -11,31 +11,35 @@ from src.analyzer.types import (
     GenericType,
     RangeType,
 )
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTType
-
-
-def _cps_cleanup_capture_types(self, statements, outer_types):
-    available = outer_types.copy()
-    for statement in statements:
-        if statement.type not in {
-            ASTType.VARIABLE_DECLARATION,
-            ASTType.CONSTANT_DECLARATION,
-            ASTType.DESTRUCTURING_DECLARATION,
-        } or not (statement.children and self._handle_computation_is_pure(statement.children[0])):
-            break
-        if statement.type == ASTType.DESTRUCTURING_DECLARATION:
-            for leaf in self._nodes(statement.children[1]):
-                if leaf.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN} and leaf.value != "_":
-                    available[str(leaf.value)] = self._node_semantic_type(leaf)
-        else:
-            available[statement.value.name] = self._node_semantic_type(statement)
-    return available
 
 
 def _cps_cleanup_operand_supported(self, expression, types):
     return self._cps_sequence_pure_expression(expression, types) or self._cps_cleanup_expression_is_synchronous(
         expression
     )
+
+
+def _cleanup_names_available(self, nodes, available_types):
+    """Report whether cleanup reads only frame variables, module variables and its own lambda parameters."""
+    available = set(available_types)
+    read = set()
+    for child in self._nodes(nodes):
+        if child.type == ASTType.LAMBDA_EXPRESSION:
+            available.update(parameter.name for parameter in child.value.params)
+        elif child.type == ASTType.IDENTIFIER and "codegen_name" not in child.metadata:
+            read.add(child.value)
+    return read <= available
+
+
+def _cps_catches_all(self, statement):
+    """Report whether the last `catch` of a `try` takes any error."""
+    catches = [child for child in statement.children if child.type == ASTType.CATCH_CLAUSE]
+    last = self._catch_payload_pattern(catches[-1].value) if catches else None
+    while last is not None and last.type == ASTType.BINDING_PATTERN:
+        last = last.children[0]
+    return last is not None and last.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN}
 
 
 def _cps_cleanup_statements_supported(self, statements, available_types, *, in_loop=False):
@@ -47,11 +51,14 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             ASTType.LOOP_STATEMENT,
             ASTType.MATCH_STATEMENT,
             ASTType.TRY_STATEMENT,
-        } and any(
-            child.type == ASTType.IDENTIFIER and child.value not in available_types for child in self._nodes(statement)
-        ):
+        } and not _cleanup_names_available(self, statement, available_types):
             return False
         if statement.type == ASTType.CALL_EXPRESSION:
+            if not self._cps_cleanup_expression_is_synchronous(statement) or not self._cps_supported_operation_result(
+                self._node_semantic_type(statement)
+            ):
+                return False
+        elif statement.type in DISCARDED_EXPRESSIONS:
             if not self._cps_cleanup_expression_is_synchronous(statement) or not self._cps_supported_operation_result(
                 self._node_semantic_type(statement)
             ):
@@ -67,6 +74,16 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             ):
                 return False
             available_types[statement.value.name] = kind
+        elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+            source, pattern = statement.children
+            if not self._cps_cleanup_expression_is_synchronous(source):
+                return False
+            for leaf in self._nodes([pattern]):
+                if leaf.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN} and leaf.value != "_":
+                    if statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                        available_types[str(leaf.value)] = self._node_semantic_type(leaf)
+                    elif leaf.value not in available_types:
+                        return False
         elif statement.type == ASTType.FUNCTION_DECLARATION:
             if statement.value.type_parameters:
                 return False
@@ -100,10 +117,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             if (
                 arms is None
                 or not self._cps_cleanup_operand_supported(arms[0].value, available_types)
-                or any(
-                    child.type == ASTType.IDENTIFIER and child.value not in available_types
-                    for child in self._nodes(arms[0].value)
-                )
+                or not _cleanup_names_available(self, arms[0].value, available_types)
                 or any(
                     not self._cps_cleanup_statements_supported(arm.children, available_types.copy(), in_loop=in_loop)
                     for arm in arms
@@ -113,9 +127,8 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
         elif statement.type == ASTType.MATCH_STATEMENT:
             subject = statement.value
             subject_type = self._node_semantic_type(subject)
-            if not self._cps_cleanup_operand_supported(subject, available_types) or any(
-                child.type == ASTType.IDENTIFIER and child.value not in available_types
-                for child in self._nodes(subject)
+            if not self._cps_cleanup_operand_supported(subject, available_types) or not _cleanup_names_available(
+                self, subject, available_types
             ):
                 return False
             for arm in statement.children:
@@ -135,10 +148,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             kind = self._node_semantic_type(iterable)
             if (
                 not self._cps_cleanup_operand_supported(iterable, available_types)
-                or any(
-                    child.type == ASTType.IDENTIFIER and child.value not in available_types
-                    for child in self._nodes(iterable)
-                )
+                or not _cleanup_names_available(self, iterable, available_types)
                 or kind != STRING
                 and not isinstance(kind, (RangeType, ArrayType, CollectionType))
                 or not self._cps_cleanup_statements_supported(
@@ -155,10 +165,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 and (
                     self._node_semantic_type(condition) != BOOL
                     or not self._cps_cleanup_operand_supported(condition, available_types)
-                    or any(
-                        child.type == ASTType.IDENTIFIER and child.value not in available_types
-                        for child in self._nodes(condition)
-                    )
+                    or not _cleanup_names_available(self, condition, available_types)
                 )
                 or not self._cps_cleanup_statements_supported(statement.children, available_types.copy(), in_loop=True)
             ):
@@ -176,14 +183,10 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 ):
                     return False
                 continue
-            last = catches[-1].value if catches else None
-            while last is not None and last.type == ASTType.BINDING_PATTERN:
-                last = last.children[0]
             error_type = self._try_error_type(statement.value)
             if (
                 error_type is None
-                or last is None
-                or last.type != ASTType.WILDCARD_PATTERN
+                or not self._cps_catches_all(statement)
                 or not self._cps_cleanup_statements_supported(statement.value, available_types.copy(), in_loop=in_loop)
             ):
                 return False
@@ -268,89 +271,70 @@ def _emit_cps_frame_cleanup(self, statements, frame_type, captures, argument_cou
     return callback
 
 
+def _cps_clear_frame_cleanup(self, frame):
+    clear = self.module.globals.get("sigil_effect_frame_clear_cleanup") or ir.Function(
+        self.module,
+        ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
+        name="sigil_effect_frame_clear_cleanup",
+    )
+    self._builder.call(clear, (frame,))
+
+
 def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue):
-    pointer = ir.IntType(8).as_pointer()
-    if suffix or on_fallthrough is not None:
-        pending_cleanups = getattr(self, "_cps_unattached_cleanups", None)
-        if pending_cleanups is None:
-            pending_cleanups = self._cps_unattached_cleanups = {}
-        cleanup_key = id(parent_frame)
-        previous_cleanups = pending_cleanups.get(cleanup_key, ())
+    visible = tuple(self._locals)
+    enclosing_catch, quiet = self._cps_catch, self._cps_quiet_loop
+    # The code after the statement has its own function: each exit of the protected block calls it.
+    tail = (
+        self._emit_cps_conditional_tail(
+            suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue, quiet=quiet
+        )
+        if suffix
+        else None
+    )
 
-        def finish_try(frame):
+    def leave(action):
+        """Run the `finally` block, then what follows the statement in the scope around it."""
+
+        def finish(frame, *arguments):
             if frame is not None:
-                clear = self.module.globals.get("sigil_effect_frame_clear_cleanup") or ir.Function(
-                    self.module,
-                    ir.FunctionType(ir.VoidType(), (pointer,)),
-                    name="sigil_effect_frame_clear_cleanup",
-                )
-                self._builder.call(clear, (frame,))
-            self._emit_effect_cleanup(statement.children[0].children)
-
-        def after_try(frame):
-            finish_try(frame)
-            current = pending_cleanups.pop(cleanup_key, None)
-            if previous_cleanups:
-                pending_cleanups[cleanup_key] = previous_cleanups
+                self._cps_clear_frame_cleanup(frame)
+            protected, self._cps_catch = self._cps_catch, enclosing_catch
+            saved_locals, saved_types = self._locals, self._local_semantic_types
+            self._locals, self._local_semantic_types = self._cps_outer_scope(visible)
             try:
-                self._emit_cps_sequence(
-                    suffix,
-                    function,
-                    on_fallthrough,
-                    cleanup=cleanup,
-                    parent_frame=None if cleanup is not None else frame,
-                    on_break=on_break,
-                    on_continue=on_continue,
-                )
+                self._emit_effect_cleanup(statement.children[0].children)
+                # What follows runs the cleanups that remain, so the frame has none left to run.
+                action(None if cleanup is not None else frame, *arguments)
             finally:
-                if current is not None:
-                    pending_cleanups[cleanup_key] = current
+                self._cps_catch = protected
+                self._locals, self._local_semantic_types = saved_locals, saved_types
 
-        def break_try(frame):
-            finish_try(frame)
-            on_break(None if cleanup is not None else frame)
+        return finish
 
-        def continue_try(frame):
-            finish_try(frame)
-            (on_continue or on_fallthrough)(None if cleanup is not None else frame)
+    def fall_through(frame):
+        if tail is None:
+            self._emit_cps_sequence([], function, on_fallthrough, cleanup=cleanup, parent_frame=frame)
+            return
+        continuation, names = tail
+        arguments = (
+            frame if frame is not None else ir.Constant(ir.IntType(8).as_pointer(), None),
+            *(self._locals[name] for name in names),
+        )
+        self._cps_return_join(continuation, arguments, frame, quiet)
 
-        if parent_frame is not None:
-            pending_cleanups[cleanup_key] = (*statement.children[0].children, *previous_cleanups)
-        try:
-            self._emit_cps_sequence(
-                statement.value,
-                function,
-                after_try,
-                cleanup=[*statement.children[0].children, *(cleanup or ())],
-                parent_frame=parent_frame,
-                on_break=break_try if on_break is not None else None,
-                on_continue=continue_try if on_fallthrough is not None else None,
-            )
-        finally:
-            if previous_cleanups:
-                pending_cleanups[cleanup_key] = previous_cleanups
-            else:
-                pending_cleanups.pop(cleanup_key, None)
-        return
-    pending = getattr(self, "_cps_unattached_cleanups", None)
-    if pending is None:
-        pending = self._cps_unattached_cleanups = {}
-    key = id(parent_frame)
-    previous = pending.get(key, ())
-    if parent_frame is not None:
-        pending[key] = (*statement.children[0].children, *previous)
+    catch = leave(lambda frame, error: enclosing_catch(error, frame))
+    after = suffix or on_fallthrough is not None
+    repeat = on_continue or on_fallthrough
+    self._cps_catch = (lambda error, frame: catch(frame, error)) if enclosing_catch is not None else None
     try:
         self._emit_cps_sequence(
             statement.value,
             function,
-            on_fallthrough,
+            leave(fall_through) if after else None,
             cleanup=[*statement.children[0].children, *(cleanup or ())],
             parent_frame=parent_frame,
-            on_break=on_break,
-            on_continue=on_continue,
+            on_break=leave(on_break) if on_break is not None else None,
+            on_continue=leave(repeat) if repeat is not None else None,
         )
     finally:
-        if previous:
-            pending[key] = previous
-        else:
-            pending.pop(key, None)
+        self._cps_catch = enclosing_catch

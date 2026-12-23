@@ -78,7 +78,20 @@ class ClauseResumeCPSCodegenMixin:
             start = len(statement.value) + 1 if kind == ASTType.FOR_STATEMENT else 0
             iterators = {item.value for item in statement.value} if kind == ASTType.FOR_STATEMENT else set()
             body = self._cps_hoist_resume_block(statement.children[start:], local | iterators)
-            return [self._cps_rebuild(statement, children=[*statement.children[:start], *body])]
+            head, prefix = list(statement.children[:start]), []
+            if head:
+                iterable = self._cps_hoist_resume_expression(head[-1], prefix, local)
+                if iterable is None:
+                    return [statement]
+                head[-1] = iterable
+            return [*prefix, self._cps_rebuild(statement, children=[*head, *body])]
+        if kind == ASTType.MATCH_STATEMENT:
+            prefix = []
+            subject = self._cps_hoist_resume_expression(statement.value, prefix, local)
+            if subject is None:
+                return [statement]
+            arms = [self._cps_hoist_resume_arm(arm, local) for arm in statement.children]
+            return [*prefix, self._cps_rebuild(statement, value=subject, children=arms)]
         if not statement.children:
             return [statement]
         if (
@@ -107,6 +120,17 @@ class ClauseResumeCPSCodegenMixin:
             call = self._cps_hoist_resume_expression(statement.children[0], prefix, local)
             return [statement] if call is None else [*prefix, self._cps_rebuild(statement, children=[call])]
         return [statement]
+
+    def _cps_hoist_resume_arm(self, arm, local):
+        """Give an arm that uses the value of a resume a block of steps that binds it first."""
+        action = arm.children[-1]
+        if not _contains_resume(action):
+            return arm
+        steps = self._cps_hoist_resume_statement(action, local)
+        if len(steps) == 1:
+            return arm
+        block = self._cps_clause_arm_block(steps, arm.token)
+        return self._cps_rebuild(arm, children=[*arm.children[:-1], block])
 
     def _cps_hoist_resume_operands(self, statement, owner, start, local):
         """Bind the resumes among the children of `owner` from `start`; `owner` is `statement` or its first child."""
@@ -143,6 +167,11 @@ class ClauseResumeCPSCodegenMixin:
             if arguments is None:
                 return None
             return self._cps_hoist_bind(self._cps_rebuild(expression, children=arguments), "resumed", prefix)
+        if expression.type == ASTType.TERNARY_EXPRESSION and not any(map(_contains_resume, expression.children[1:])):
+            condition = self._cps_hoist_resume_expression(expression.children[0], prefix, local)
+            if condition is None:
+                return None
+            return self._cps_rebuild(expression, children=[condition, *expression.children[1:]])
         if (
             expression.type not in _EAGER
             and not (expression.type == ASTType.LOGICAL_EXPRESSION and expression.value not in _LAZY)

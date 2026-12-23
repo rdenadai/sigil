@@ -163,32 +163,12 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     changed = True
                     continue
             if statement.type == ASTType.TRY_STATEMENT:
-                protected, normalized = self._cps_normalize_block(statement.value, position)
-                if normalized:
-                    rewritten = ASTNode(
-                        statement.type, protected, statement.children, statement.token, dict(statement.metadata)
-                    )
-                    recovered = self._cps_normalize_result_catch(rewritten, position)
-                    body.extend(recovered if recovered is not None else [rewritten])
+                rewritten = self._cps_normalize_try(statement, position)
+                if rewritten is not None:
+                    body.append(rewritten)
                     changed = True
                     continue
             body.append(statement)
-        if (
-            len(body) > 1
-            and body[-1].type == ASTType.TRY_STATEMENT
-            and len(body[-1].children) == 1
-            and body[-1].children[0].type == ASTType.FINALLY_CLAUSE
-            and all(
-                item.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                and item.children
-                and self._handle_computation_is_pure(item.children[0])
-                and not any(child.type == ASTType.TRY_EXPRESSION for child in self._nodes(item))
-                for item in body[:-1]
-            )
-        ):
-            final = body[-1]
-            body = [ASTNode(ASTType.TRY_STATEMENT, [*body[:-1], *final.value], final.children, final.token)]
-            changed = True
         return body, changed
 
     def _emit_normalized_cps_entry(self, node, function, signature, argument_offset):

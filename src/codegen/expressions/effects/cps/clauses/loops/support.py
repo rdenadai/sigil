@@ -128,6 +128,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             and self._handle_computation_is_pure(arms[0].value)
             and all(
                 child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+                or self._cps_clause_native_match(child)
                 or child.type == ASTType.RETURN_STATEMENT
                 and bool(child.children)
                 and self._cps_supported_operation_result(self._node_semantic_type(child.children[0]))
@@ -152,7 +153,7 @@ class ClauseLoopSupportCPSCodegenMixin:
         Immediate steps run in the loop helper. Supported suspensions are
         staged with the locals and ownership needed by their continuation.
         """
-        if statement.type == ASTType.RESUME_EXPRESSION:
+        if statement.type == ASTType.RESUME_EXPRESSION or self._cps_clause_native_match(statement):
             return True
         if (
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
@@ -246,6 +247,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             child.type == ASTType.RESUME_EXPRESSION
             or child.type == ASTType.MATCH_STATEMENT
             and not self._cps_clause_arm_block_match(child)
+            and not self._cps_clause_native_match(child)
             for child in statement.children
         ) and any(self._cps_clause_staged_performs(child) for child in statement.children):
             if self._cps_clause_staged_steps_supported(statement.children, bound):
@@ -296,28 +298,19 @@ class ClauseLoopSupportCPSCodegenMixin:
                 for child in statement.children
             ):
                 return True
-        first_resume = next(
-            (
-                index
-                for index, child in enumerate(statement.children)
-                if self._cps_clause_loop_resume(child) is not None
-            ),
-            None,
-        )
-        return first_resume is not None and all(
+        return any(self._cps_clause_loop_resume(child) is not None for child in statement.children) and all(
             child.type == ASTType.CALL_EXPRESSION
             and self._cps_supported_operation_result(self._node_semantic_type(child))
             and self._handle_computation_is_pure(child)
+            or self._cps_clause_native_match(child)
             or (resumed := self._cps_clause_loop_resume(child)) is not None
             and self._cps_clause_value_supported(resumed.children[0], operation_type)
             or self._cps_clause_loop_assignment(child, bound)
             or self._cps_clause_perform_binding_supported(child)
             or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
-            and index > first_resume
             or child.type == ASTType.CONDITIONAL_STATEMENT
-            and index > first_resume
             and self._cps_clause_loop_control_supported(child, bound)
-            for index, child in enumerate(statement.children)
+            for child in statement.children
         )
 
     def _cps_clause_arm_block_match(self, statement):
@@ -343,6 +336,8 @@ class ClauseLoopSupportCPSCodegenMixin:
         """Report whether a staged loop body, or a branch in it, runs only steps the clause stage suspends in."""
         bound = set(bound)
         for child in statements:
+            if self._cps_clause_native_match(child):
+                continue
             if child.type == ASTType.CONDITIONAL_STATEMENT:
                 arms = self._cps_conditional_arms(child)
                 if (
@@ -402,7 +397,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             return self._cps_clause_value_supported(resumed.children[0], operation_type)
         if self._cps_clause_returned_resume(child):
             return self._cps_clause_value_supported(child.children[0].children[0], operation_type)
-        if child.type == ASTType.CONDITIONAL_STATEMENT:
+        if child.type == ASTType.CONDITIONAL_STATEMENT and not self._cps_clause_native_match(child):
             arms = self._cps_conditional_arms(child)
             return (
                 arms is not None
@@ -416,6 +411,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             )
         return (
             child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+            or self._cps_clause_native_match(child)
             or self._cps_clause_pure_binding(child)
             or self._cps_clause_perform_binding_supported(child)
             or self._cps_clause_perform_statement_supported(child)
@@ -495,6 +491,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             child.type == ASTType.RESUME_EXPRESSION
             or child.type == ASTType.MATCH_STATEMENT
             and not self._cps_clause_arm_block_match(child)
+            and not self._cps_clause_native_match(child)
             for child in body
         ) and any(self._cps_clause_staged_performs(child) for child in body):
             loop = ASTNode(ASTType.LOOP_STATEMENT, children=body)
@@ -525,6 +522,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             and first_resume is not None
             and all(
                 child.type in {ASTType.CALL_EXPRESSION, ASTType.RESUME_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}
+                or self._cps_clause_native_match(child)
                 or self._cps_clause_loop_resume(child) is not None
                 or self._cps_clause_perform_binding_supported(child)
                 or self._cps_clause_pure_binding(child)
@@ -579,6 +577,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 or body.type == ASTType.CONDITIONAL_STATEMENT
                 or allow_match
                 and body.type == ASTType.MATCH_STATEMENT
+                or self._cps_clause_native_match(body)
                 or allow_match
                 and self._cps_clause_perform_statement_supported(body)
                 or self._cps_clause_pure_binding(body)
