@@ -29,3 +29,20 @@ fn main() -> None:
 
     # Homogeneous ternaries evaluate only the selected branch.
     let selected: int32 = true ? x : 0
+
+    print(x)
+    print(total)
+    print(scaled)
+    print(shifted)
+    print(selected)
+
+    # `/` gives a float, `//` rounds down, and `%` takes the divisor's sign.
+    print(7 / 2)
+    print(-7 // 2)
+    print(-7 % 2)
+
+    # `in` tests membership and `is` compares references.
+    let names = ['Ana', 'Bia']
+    let alias = names
+    print('Bia' in names)
+    print(alias is names)
