@@ -3,6 +3,7 @@
 from llvmlite import ir
 
 from src.analyzer.types import INT64, ClassType, IteratorType, ResultType
+from src.analyzer.walk import assigns
 from src.parser.schema import ASTType
 
 from .quiet import QuietLoopCPSCodegenMixin
@@ -27,6 +28,7 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
             and isinstance(semantic_type, IteratorType)
             and (self._cps_scalar_type(semantic_type.element) or self._cps_managed_result_type(semantic_type.element))
             and iterable.value in names
+            and not assigns(loop.children[len(iterators) + 1 :], iterable.value)
             and len(set(bindings)) == len(bindings)
             and not set(bindings) & names
             and self._cps_sequence_supported(
