@@ -41,6 +41,10 @@ Every other numeric conversion needs an explicit cast, and so does a map key or 
 set element when the wider type cannot hold every value of the narrower one. Operators do not mix `int32` and `int64`
 operands, so cast one of them first.
 
+A float literal inside a cast is read in the target's precision: `float64(0.1)`
+and `complex(0.1, -1.0 / 3.0)` hold `float64` values, as `let x: float64 = 0.1`
+does.
+
 ## Text and Boolean Conversions
 
 ```sigil
@@ -56,6 +60,9 @@ fn main() -> None:
 Parsing invalid text is a runtime failure. Analyzer errors reject conversions
 that are impossible from the source type. Numeric and boolean targets parse
 text, for example `int32('7')`; `string(value)` formats a value to text.
+A number that the target cannot hold is invalid text too: `float64('1e999')`
+and `float64('1e-999')` stop the program, while `float64('5e-324')`, the
+smallest `float64` above zero, is read. The decimal point is always `.`.
 A float becomes the shortest text that reads back to the same value, as
 `print` writes it; see [Built-in functions](08-builtins.md).
 `bool(0)` and `bool` of NaN are false. Every other number is true.

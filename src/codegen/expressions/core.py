@@ -8,6 +8,7 @@ from llvmlite import ir
 
 from src.codegen.ffi import compiler_c_function
 from src.analyzer.types import (
+    BOOL,
     ArrayType,
     BYTE,
     COMPLEX,
@@ -78,6 +79,15 @@ class CoreCodegenMixin:
         ):
             return value
         return self._coerce_option_payload(value, target_type, source_type=source_type)
+
+    def _converts_returned_value(self, node: ASTNode, returns: object | None) -> bool:
+        """Whether the value of a return, or the body of a lambda, is built in the type it returns."""
+        return bool(
+            node.type == ASTType.MATCH_EXPRESSION
+            or returns == BOOL
+            or isinstance(returns, (ArrayType, OptionType, ResultType, UnionType))
+            or self._protocol_value_type(returns)  # type: ignore[attr-defined]
+        )
 
     def _upcast_class(self, value: ir.Value, expected_type: object | None) -> ir.Value:
         """Point a subclass instance at the base class layout that receives it."""
@@ -367,7 +377,7 @@ class CoreCodegenMixin:
                 left = self._promote_to_complex(left, node.children[0])
             if not self._is_complex_value(right):
                 right = self._promote_to_complex(right, node.children[1])
-        if isinstance(left.type, (ir.FloatType, ir.DoubleType)):
+        if union is None and isinstance(left.type, (ir.FloatType, ir.DoubleType)):
             # NaN differs from every number and from itself.
             compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
             return compare(predicate, left, right, name="comparison")

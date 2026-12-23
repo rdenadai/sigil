@@ -458,9 +458,9 @@ fn main() -> None:
     let result: Result[list[int32], PipelineError] = handle reduce(range(1, 4), seed, add):
         effect Choice.pick(value) => resume value
     match result:
-        Ok(value) => print(len(value))
+        Ok(value) => print(int32(len(value)))
         _ => print('unexpected')
-    print(len(seed))
+    print(int32(len(seed)))
 """,
         "4\n4\n",
     )
@@ -539,7 +539,7 @@ fn main() -> None:
     match result:
         Err(error) => print('invalidated')
         _ => print('unexpected')
-    print(len(values))
+    print(int32(len(values)))
 """,
         "invalidated\n3\n",
     )
@@ -660,9 +660,9 @@ fn main() -> None:
     let result: Result[list[int32], PipelineError] = handle reduce(range(1, 4), seed, add):
         effect Choice.pick(value) => abort Ok([9])
     match result:
-        Ok(values) => print(len(values))
+        Ok(values) => print(int32(len(values)))
         _ => print('unexpected')
-    print(len(seed))
+    print(int32(len(seed)))
 """,
         "1\n1\n",
     )
@@ -728,7 +728,7 @@ fn main() -> None:
     let result: int32 = handle route(choose, values):
         effect Choice.first() => resume 0
         effect Choice.second():
-            if len(values) == 2:
+            if int32(len(values)) == 2:
                 values.append(3)
                 return resume 0
             else:
@@ -873,7 +873,7 @@ fn main() -> Result[None, PipelineError]:
     let result: Result[int32, PipelineError] = handle route(choose, cursor):
         effect Choice.first() => resume 0
         effect Choice.second():
-            if len(values) == 2:
+            if int32(len(values)) == 2:
                 values.append(3)
                 return resume 0
             else:
@@ -1019,7 +1019,7 @@ fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
         effect Choice.first():
             let values: list[int32] = [1, 2]
             let picked: int32 = perform Choice.second()
-            return resume len(values) + picked
+            return resume int32(len(values)) + picked
 
 fn main() -> None:
     let result: int32 = handle route(choose):
@@ -1088,7 +1088,7 @@ fn main() -> Result[None, PipelineError]:
     match result:
         Ok(value) => print(value)
         _ => print('error')
-    print(len(values))
+    print(int32(len(values)))
     return Ok(None)
 """.replace("SUFFIX", "let after: int32 = 5" if suffix else "").replace(
             "TOTAL", "total + after" if suffix else "total"
@@ -1153,7 +1153,7 @@ fn main() -> Result[None, PipelineError]:
     match result:
         Ok(value) => print('unexpected')
         _ => print('source mutated')
-    print(len(values))
+    print(int32(len(values)))
     return Ok(None)
 """,
         "source mutated\n3\n",

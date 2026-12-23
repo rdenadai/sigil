@@ -116,6 +116,7 @@ class CallableAnalyzerMixin:
         if not isinstance(signature, FunctionType) and isinstance(symbol, FunctionSymbol):
             signature = symbol.signature
         if not isinstance(signature, FunctionType):
+            self._require_known(signature)  # type: ignore[attr-defined]
             self._raise_error(f"'{node.value}' is not callable", node, code="E0364")
         expected_result = self._nested_result_context(self._expected_expression_type)
         builtin_integer_snapshots = {}
@@ -268,6 +269,8 @@ class CallableAnalyzerMixin:
                     code="E0306",
                     help="Provide one, two, or three arguments",
                 )
+            for argument in arguments:
+                self._require_known(self._node_type(argument))  # type: ignore[attr-defined]
             if node.value == "range" and len(arguments) == 3:
                 step = arguments[2]
                 if builtin_integer_snapshots.get(id(step), self._constant_integer(step)) == 0:

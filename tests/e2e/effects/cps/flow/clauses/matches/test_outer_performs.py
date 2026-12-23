@@ -38,81 +38,81 @@ fn main() -> None:
 
 # The outer handler resumes every clause twice, with `w` and `xyz`, so each clause continuation runs twice.
 CLAUSES = {
-    "let-match": """let label: string = match len(text):
+    "let-match": """let label: string = match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
-return resume len(label)""",
+return resume int32(len(label))""",
     "assign-match": """let label: string = `none`
-label := match len(text):
+label := match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
-return resume len(label)""",
+return resume int32(len(label))""",
     "match-statement-assign": """let label: string = `none`
-match len(text):
+match int32(len(text)):
     3 => label := perform Outer.word()
     _ => print(`other`)
-return resume len(label)""",
-    "resume-match": """return resume match len(text):
-    3 => len(perform Outer.word())
+return resume int32(len(label))""",
+    "resume-match": """return resume match int32(len(text)):
+    3 => int32(len(perform Outer.word()))
     _ => 0""",
-    "resume-nested-match": """return resume 10 * match len(text):
-    3 => len(perform Outer.word())
+    "resume-nested-match": """return resume 10 * match int32(len(text)):
+    3 => int32(len(perform Outer.word()))
     _ => 0""",
-    "resume-ternary": "return resume len(len(text) == 3 ? perform Outer.word() : `other`)",
-    "if-resume-perform": """if len(text) == 3:
-    return resume len(perform Outer.word())
+    "resume-ternary": "return resume len(text) == 3 ? int32(len(perform Outer.word())) : 5",
+    "if-resume-perform": """if int32(len(text)) == 3:
+    return resume int32(len(perform Outer.word()))
 return resume 0""",
-    "else-resume-perform": """if len(text) == 2:
+    "else-resume-perform": """if int32(len(text)) == 2:
     return resume 0
 else:
-    return resume len(perform Outer.word())""",
+    return resume int32(len(perform Outer.word()))""",
     "loop-match": """let size: int32 = 0
 for i in 0..2:
     let label: string = match i:
         0 => perform Outer.word()
         _ => `ab`
-    size := size + len(label)
+    size := size + int32(len(label))
 return resume size""",
-    "template-arm": """let label: string = match len(text):
+    "template-arm": """let label: string = match int32(len(text)):
     3 => `<{perform Outer.word()}>`
     _ => `other`
-return resume len(label)""",
-    "nested-match": """let label: string = match len(text):
-    3 => match len(text):
+return resume int32(len(label))""",
+    "nested-match": """let label: string = match int32(len(text)):
+    3 => match int32(len(text)):
         3 => perform Outer.word()
         _ => `in`
     _ => `other`
-return resume len(label)""",
-    "range-pattern": """let label: string = match len(text):
+return resume int32(len(label))""",
+    "range-pattern": """let label: string = match int32(len(text)):
     1..5 => perform Outer.word()
     _ => `other`
-return resume len(label)""",
-    "guarded-binding": """let label: string = match len(text):
+return resume int32(len(label))""",
+    "guarded-binding": """let label: string = match int32(len(text)):
     n if n > 2 => perform Outer.word()
     _ => `other`
-return resume len(label)""",
+return resume int32(len(label))""",
     "range-statement-assign": """let label: string = `none`
-match len(text):
+match int32(len(text)):
     1..5 => label := perform Outer.word()
     _ => print(`other`)
-return resume len(label)""",
+return resume int32(len(label))""",
     "nested-if-assign": """let label: string = `none`
-if len(text) > 1:
-    if len(text) == 3:
+if int32(len(text)) > 1:
+    if int32(len(text)) == 3:
         label := perform Outer.word()
-return resume len(label)""",
+return resume int32(len(label))""",
     "loop-branch": """let size: int32 = 0
 let label: string = `ab`
 for i in 0..2:
     if i == 0:
         label := perform Outer.word()
-    size := size + len(label)
+    size := size + int32(len(label))
 return resume size""",
     "while-branch": """let size: int32 = 0
 loop size < 4:
     if size == 0:
         let label: string = perform Outer.word()
-        size := size + len(label)
+        size := size + int32(len(label))
     else:
         size := size + 10
 return resume size""",
@@ -120,14 +120,14 @@ return resume size""",
 for i in 0..2:
     if i == 0:
         let label: string = perform Outer.word()
-        let result: string = resume len(label)
-        size := size + len(result)
+        let result: string = resume int32(len(label))
+        size := size + int32(len(result))
 return `{size}`""",
-    "abort-after": """let label: string = match len(text):
+    "abort-after": """let label: string = match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
 return abort `{label}?`""",
-    "return-guarded-match": """return match len(text):
+    "return-guarded-match": """return match int32(len(text)):
     n if n > 2 => perform Outer.word()
     _ => `other`""",
     "loop-guarded-match": """let size: int32 = 0
@@ -135,28 +135,28 @@ for i in 0..2:
     let label: string = match i:
         n if n == 0 => perform Outer.word()
         _ => `ab`
-    size := size + len(label)
+    size := size + int32(len(label))
 return resume size""",
-    "two-matches": """let first: string = match len(text):
+    "two-matches": """let first: string = match int32(len(text)):
     3 => perform Outer.word()
     _ => `o`
-let second: string = match len(first):
+let second: string = match int32(len(first)):
     1 => perform Outer.word()
     _ => `long`
-return resume len(first) * 10 + len(second)""",
-    "call-statement-match": """print(match len(text):
+return resume int32(len(first)) * 10 + int32(len(second))""",
+    "call-statement-match": """print(match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
 )
 return resume 0""",
-    "no-resume": """let label: string = match len(text):
+    "no-resume": """let label: string = match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
 return `{label}!`""",
-    "two-resumes": """let label: string = match len(text):
+    "two-resumes": """let label: string = match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
-let first: string = resume len(label)
+let first: string = resume int32(len(label))
 let second: string = resume 10
 return `{first},{second}`""",
 }
@@ -222,12 +222,12 @@ fn describe() -> string & {Ask}:
 
 fn width(value: tuple[string, int32]) -> int32:
     let (name, size) = value
-    return len(name) + size
+    return int32(len(name)) + size
 
 fn total(items: list[string]) -> int32:
     let size: int32 = 0
     for item in items:
-        size += len(item)
+        size += int32(len(item))
     return size
 
 fn tag(text: string) -> string:
@@ -236,10 +236,10 @@ fn tag(text: string) -> string:
 
 fn count(text: string) -> int32:
     print(`count {text}`)
-    return len(text)
+    return int32(len(text))
 
 fn add(text: string, size: int32) -> int32:
-    return len(text) * 10 + size
+    return int32(len(text)) * 10 + size
 
 fn check(flag: bool) -> bool:
     print(`check {flag}`)
@@ -252,10 +252,10 @@ fn maybe(flag: bool) -> Option[string]:
     return None
 
 fn pick(first: string, second: int32 = 5) -> int32:
-    return len(first) * 10 + second
+    return int32(len(first)) * 10 + second
 
 fn pick3(first: string, second: int32, third: string) -> int32:
-    return len(first) * 100 + second * 10 + len(third)
+    return int32(len(first)) * 100 + second * 10 + int32(len(third))
 
 fn route() -> string & {Outer}:
     let total: string = handle describe():
@@ -275,30 +275,30 @@ fn main() -> None:
 # Match values of types without a literal zero, and operands evaluated before the match. The outer handler
 # resumes every clause twice, with `w` and `xyz`.
 TYPED_CLAUSES = {
-    "option-let": """let found: Option[string] = match len(text):
+    "option-let": """let found: Option[string] = match int32(len(text)):
     3 => perform Outer.word()
     _ => None
-return resume len(found ?? `none`)""",
-    "option-guarded-binding": """let found: Option[string] = match len(text):
+return resume int32(len(found ?? `none`))""",
+    "option-guarded-binding": """let found: Option[string] = match int32(len(text)):
     n if n > 2 => perform Outer.word()
     _ => None
-return resume len(found ?? `none`)""",
+return resume int32(len(found ?? `none`))""",
     "record-assign": """let pair: Pair = Pair { name: `p`, size: 0 }
-pair := match len(text):
+pair := match int32(len(text)):
     3 => Pair { name: perform Outer.word(), size: 1 }
     _ => Pair { name: `other`, size: 2 }
-return resume len(pair.name) + pair.size""",
-    "record-two-resumes": """let pair: Pair = match len(text):
+return resume int32(len(pair.name)) + pair.size""",
+    "record-two-resumes": """let pair: Pair = match int32(len(text)):
     3 => Pair { name: perform Outer.word(), size: 1 }
     _ => Pair { name: `other`, size: 2 }
-let first: string = resume len(pair.name)
+let first: string = resume int32(len(pair.name))
 let second: string = resume pair.size
 return `{first},{second}`""",
-    "tuple-resume": """return resume width(match len(text):
+    "tuple-resume": """return resume width(match int32(len(text)):
     3 => (perform Outer.word(), 1)
     _ => (`other`, 2)
 )""",
-    "list-let": """let items: list[string] = match len(text):
+    "list-let": """let items: list[string] = match int32(len(text)):
     3 => [perform Outer.word(), `a`]
     _ => [`other`]
 return resume total(items)""",
@@ -307,56 +307,56 @@ for i in 0..2:
     let pair: Pair = match i:
         0 => Pair { name: perform Outer.word(), size: 1 }
         _ => Pair { name: `ab`, size: 2 }
-    size := size + len(pair.name) + pair.size
+    size := size + int32(len(pair.name)) + pair.size
 return resume size""",
-    "class-let": """let box: Box = match len(text):
+    "class-let": """let box: Box = match int32(len(text)):
     3 => Box(perform Outer.word())
     _ => Box(`other`)
-return resume len(box.label)""",
-    "printing-operand": """return resume add(tag(`x`), match len(text):
-    3 => len(perform Outer.word())
+return resume int32(len(box.label))""",
+    "printing-operand": """return resume add(tag(`x`), match int32(len(text)):
+    3 => int32(len(perform Outer.word()))
     _ => 0
 )""",
-    "printing-product": """return resume 1 + count(`h`) * match len(text):
-    3 => len(perform Outer.word())
+    "printing-product": """return resume 1 + count(`h`) * match int32(len(text)):
+    3 => int32(len(perform Outer.word()))
     _ => 0""",
-    "performing-operand": """return resume add(perform Outer.word(), match len(text):
+    "performing-operand": """return resume add(perform Outer.word(), match int32(len(text)):
     3 => count(perform Outer.word())
     _ => 0
 )""",
-    "and-left-false": """let ok: bool = check(false) and match len(text):
-    3 => len(perform Outer.word()) > 1
+    "and-left-false": """let ok: bool = check(false) and match int32(len(text)):
+    3 => int32(len(perform Outer.word())) > 1
     _ => true
 return resume ok ? 1 : 0""",
-    "and-left-true": """let ok: bool = check(true) and match len(text):
-    3 => len(perform Outer.word()) > 1
+    "and-left-true": """let ok: bool = check(true) and match int32(len(text)):
+    3 => int32(len(perform Outer.word())) > 1
     _ => true
 return resume ok ? 1 : 0""",
-    "or-left-true": """let ok: bool = check(true) or match len(text):
-    3 => len(perform Outer.word()) > 1
+    "or-left-true": """let ok: bool = check(true) or match int32(len(text)):
+    3 => int32(len(perform Outer.word())) > 1
     _ => true
 return resume ok ? 1 : 0""",
-    "or-left-false": """let ok: bool = check(false) or match len(text):
-    3 => len(perform Outer.word()) > 1
+    "or-left-false": """let ok: bool = check(false) or match int32(len(text)):
+    3 => int32(len(perform Outer.word())) > 1
     _ => true
 return resume ok ? 1 : 0""",
-    "coalesce-present": """let label: string = maybe(true) ?? match len(text):
+    "coalesce-present": """let label: string = maybe(true) ?? match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
-return resume len(label)""",
-    "coalesce-missing": """let label: string = maybe(false) ?? match len(text):
+return resume int32(len(label))""",
+    "coalesce-missing": """let label: string = maybe(false) ?? match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
-return resume len(label)""",
-    "named-arguments": """return resume pick(second = count(`n`), first = match len(text):
-    3 => perform Outer.word()
-    _ => `other`
-)""",
-    "default-argument": """return resume pick(match len(text):
+return resume int32(len(label))""",
+    "named-arguments": """return resume pick(second = count(`n`), first = match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
 )""",
-    "spread-argument": """return resume pick3(...(tag(`s`), 1), match len(text):
+    "default-argument": """return resume pick(match int32(len(text)):
+    3 => perform Outer.word()
+    _ => `other`
+)""",
+    "spread-argument": """return resume pick3(...(tag(`s`), 1), match int32(len(text)):
     3 => perform Outer.word()
     _ => `other`
 )""",

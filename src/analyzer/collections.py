@@ -70,6 +70,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             if child.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._visit_declared(child.children[0], declared))
                 if not isinstance(source, CollectionType) or not source.name.startswith("list["):
+                    self._require_known(source)
                     self._raise_error("List spread requires a list source", child, TypeMismatchError, code="E0300")
                     source = CollectionType("list", UnknownType())
                 self._record_type(child, source)
@@ -217,6 +218,8 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         right = self._safe_visit(node.children[1])
         left_type = self._node_type(left)
         right_type = self._node_type(right)
+        self._require_known(left_type)
+        self._require_known(right_type)
         if left_type not in INTEGER_TYPES or right_type not in INTEGER_TYPES:
             self._raise_error("Range bounds must be integer types", node, TypeMismatchError, code="E0300")
         element_type = common_type(left_type, right_type)

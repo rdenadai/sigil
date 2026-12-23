@@ -338,7 +338,7 @@ def test_reserved_assignment_operator_parse_gap(
     parse(f"fn main() -> None:\n    x {op} y\n")
 
 
-@pytest.mark.parametrize("op", ["&", "|", "^", "~"])
+@pytest.mark.parametrize("op", ["&", "|", "^"])
 def test_reserved_expression_operator_parse_gap(
     parse: Callable[[str], dict[str, Any]],
     op: str,

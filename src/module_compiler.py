@@ -8,7 +8,7 @@ from src.analyzer import SemanticAnalyzer
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions, standard_types
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -68,6 +68,12 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         for symbol in analysis["symbols"].values()
         if isinstance(symbol, RecordSymbol) and symbol.codegen_name is not None
     }
+    protocol_symbols = {
+        symbol.type.name: symbol
+        for analysis in analyses.values()
+        for symbol in analysis["symbols"].values()
+        if isinstance(symbol, ProtocolSymbol)
+    }
     class_symbols = {
         symbol.codegen_name or symbol.name: symbol
         for analysis in analyses.values()
@@ -97,6 +103,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
                 break
             referenced_class_names.update(descendants)
         analysis["module_record_symbols"] = record_symbols
+        analysis["module_protocol_symbols"] = protocol_symbols
         analysis["module_class_symbols"] = {
             name: symbol
             for name, symbol in class_symbols.items()

@@ -2,6 +2,8 @@ from collections.abc import Callable
 from typing import Any
 from pathlib import Path
 
+import pytest
+
 from conftest import find_all, find_first
 from src.parser import ASTType
 
@@ -144,3 +146,24 @@ def test_explicit_generic_application_supports_member_calls(
     assert call is not None
     assert call.value == "convert"
     assert call.metadata["type_arguments"][0].value == "STRING"
+
+
+@pytest.mark.parametrize(
+    ("annotation", "name"),
+    [
+        ("fs.File", "fs.File"),
+        ("app.nums.Item", "app.nums.Item"),
+        ("boxes.Box[int32]", "boxes.Box"),
+        ("boxes.Box[boxes.Item]", "boxes.Box"),
+    ],
+)
+def test_annotation_accepts_a_type_of_an_imported_module(
+    parse: Callable[[str], dict[str, Any]], annotation: str, name: str
+) -> None:
+    source = f"fn use(value: {annotation}) -> {annotation}:\n    let copy: {annotation} = value\n    return copy\n"
+
+    [function] = parse(source)["body"]
+
+    assert function.value.params[0].type_name == name
+    assert function.value.return_type_name == name
+    assert function.children[0].value.type_name == name

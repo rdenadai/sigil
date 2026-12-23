@@ -345,10 +345,10 @@ def test_generic_class_specializations_are_invariant(statement: str, message: st
 
 
 GENERIC_CALLBACKS = """
-    fn apply[T](x: T, f: Callable[T, int32]) -> int32:
+    fn apply[T](x: T, f: Callable[T, int64]) -> int64:
         return f(x)
 
-    fn apply_first[T](f: Callable[T, int32], x: T) -> int32:
+    fn apply_first[T](f: Callable[T, int64], x: T) -> int64:
         return f(x)
 
     fn twice[T](x: T, f: Callable[T, T]) -> T:
@@ -359,7 +359,7 @@ GENERIC_CALLBACKS = """
 @pytest.mark.parametrize(
     ("call", "bound"),
     [
-        ("apply('ab', lambda s: string -> int32 => len(s))", STRING),
+        ("apply('ab', lambda s: string -> int64 => len(s))", STRING),
         ("twice(2, lambda v: int32 -> int32 => v + 1)", INT32),
         ("apply('ab', lambda s => len(s))", STRING),
         ("apply_first(lambda s => len(s), 'ab')", STRING),
@@ -378,7 +378,7 @@ def test_generic_call_infers_type_parameter_with_inline_lambda(call: str, bound)
 def test_generic_call_rejects_lambda_annotation_that_conflicts_with_argument() -> None:
     # docs/examples/03-advanced/20-generics.sl
     rejects(
-        f"{GENERIC_CALLBACKS}\n    fn main() -> None:\n        print(apply(1, lambda s: string -> int32 => len(s)))\n",
+        f"{GENERIC_CALLBACKS}\n    fn main() -> None:\n        print(apply(1, lambda s: string -> int64 => len(s)))\n",
         "Conflicting inference for type parameter 'T': int32 and string",
     )
 
@@ -463,3 +463,84 @@ def test_a_value_with_an_error_does_not_report_its_protocol_too() -> None:
             """
         )
     assert [error.message for error in raised.value.exceptions] == ["Undefined variable 'missing'"]
+
+
+_STATIC_BOX = """
+class Item:
+    pub n: int32 = 7
+
+class Box[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+    pub static fn make(value: T) -> Box[T]:
+        return Box[T](value)
+
+    pub static fn read() -> string:
+        return input()
+
+"""
+
+
+@pytest.mark.parametrize(
+    ("expression", "code", "message"),
+    [
+        ("Box.make(3)", "E0372", "Class 'Box' expects 1 type argument(s), got 0"),
+        ("Box[int32, string].make(3)", "E0372", "Class 'Box' expects 1 type argument(s), got 2"),
+        ("Box[Nope].make(3)", "E0361", "Unknown type argument 'Nope'"),
+        ("Box[count].make(3)", "E0372", "Generic type argument must name a type, not a value"),
+        ("Item[int32].make()", "E0372", "Class 'Item' is not generic"),
+        ("count[int32].make()", "E0372", "Type arguments require a class, but 'count' is not one"),
+        ("Box[int32].make('x')", "E0307", "Argument 1 expects int32, got string"),
+        ("Box[Item].nope(1)", "E0362", "Unknown member 'nope' on 'Box'"),
+        ("ptr[int32].null()", "E0362", "ptr[T] has no static members"),
+        ("ptr[Item].null()", "E0362", "ptr[T] has no static members"),
+    ],
+)
+def test_static_call_checks_the_type_arguments_of_its_class(expression: str, code: str, message: str) -> None:
+    # docs/examples/03-advanced/20-generics.sl: `Box[int32].of(2)` calls a static method of one specialization.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"{_STATIC_BOX}fn main() -> None:\n    let count = 3\n    let made = {expression}\n")
+
+    first = error.value.exceptions[0]
+    assert (first.code, first.message) == (code, message)
+
+
+@pytest.mark.parametrize("argument", ["int32", "Item", "Box[Item]"])
+def test_static_call_returns_its_specialization(argument: str) -> None:
+    result = analyze(f"{_STATIC_BOX}fn build(value: {argument}) -> None:\n    let made = Box[{argument}].make(value)\n")
+
+    declaration = result["body"][-1].children[0]
+    assert str(result["node_types"][id(declaration.children[0])]) == f"Box[{argument}]"
+
+
+def test_static_method_of_another_generic_class_needs_a_concrete_type() -> None:
+    rejects(
+        f"{_STATIC_BOX}class Other[T]:\n    fn use(value: T) -> None:\n        let made = Box[T].make(value)\n",
+        "Type argument 'T' of 'Box' is not a concrete type here",
+    )
+
+
+@pytest.mark.parametrize("argument", ["int32", "Item"])
+def test_blocking_static_method_is_found_before_its_caller_is_checked(argument: str) -> None:
+    rejects(
+        f"{_STATIC_BOX}async fn first() -> None:\n    print(second())\n\n"
+        f"fn second() -> string:\n    return Box[{argument}].read()\n",
+        "Blocking call in async fn would stop every Task",
+    )
+
+
+@pytest.mark.parametrize(
+    ("expression", "help_text"),
+    [("Box.make(3)", "Write `Box[T].make`, with a type in place of T"), ("Box.LIMIT", None)],
+)
+def test_missing_type_arguments_suggest_only_a_static_call(expression: str, help_text: str | None) -> None:
+    # docs/examples/03-advanced/20-generics.sl: only a static method can be reached through a specialization.
+    source = _STATIC_BOX.replace("    pub value: T\n", "    pub value: T\n    pub static LIMIT: int32 = 5\n", 1)
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"{source}fn main() -> None:\n    print({expression})\n")
+
+    first = error.value.exceptions[0]
+    assert (first.code, first.help) == ("E0372", help_text)

@@ -193,7 +193,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
                 let a: float64 = 1.8e309
             """
             ),
-            "SemanticError: Value 1.8e309 out of range for float64 at line 2, column 9",
+            "SemanticError: Value 1.8e309 out of range for float64 at line 2, column 22",
         ),
         (
             dedent(
@@ -202,7 +202,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
                 let a: float32 = 3.5e39
             """
             ),
-            "SemanticError: Value 3.5e39 out of range for float32 at line 2, column 9",
+            "SemanticError: Value 3.5e39 out of range for float32 at line 2, column 22",
         ),
     ],
 )

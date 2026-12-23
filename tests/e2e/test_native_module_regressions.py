@@ -1819,3 +1819,160 @@ def test_native_compiler_links_generated_helpers_of_two_modules(tmp_path: Path) 
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(11, 21, 12, 22)\nany(11, 21, 12, 22)\n14\n"
+
+
+def test_native_compiler_uses_the_types_of_a_module_by_qualified_name(tmp_path: Path) -> None:
+    (tmp_path / "boxes.sl").write_text(
+        "module boxes\nexport class Item:\n    pub n: int32 = 7\n\n"
+        "export class Box[T]:\n    pub value: T\n\n    fn new(value: T):\n        self.value = value\n\n"
+        "    pub static fn of(value: T) -> Box[T]:\n        return Box[T](value)\n",
+        encoding="utf-8",
+    )
+
+    result = run_program(
+        tmp_path,
+        """import boxes
+
+class Keep:
+    pub items: list[boxes.Item]
+
+    fn new(items: list[boxes.Item]):
+        self.items = items
+
+fn show(item: boxes.Item, box: boxes.Box[string]) -> boxes.Item:
+    print(box.value)
+    return item
+
+fn main() -> None:
+    let item: boxes.Item = boxes.Item()
+    let box: boxes.Box[int64] = boxes.Box(4)
+    print(show(item, boxes.Box('q')).n)
+    print(box.value)
+    print(Keep([item]).items.len())
+    print(boxes.Box[boxes.Item].of(item).value.n)
+    let either: Union[boxes.Item, boxes.Box[int32], int32] = item
+    print(either is boxes.Item)
+    print(either is boxes.Box[int32])
+    print(match either:
+        x: boxes.Item => x.n
+        _ => 0
+    )
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "q\n7\n4\n1\n7\ntrue\nfalse\n7\n"
+
+
+def test_protocols_of_a_module_imported_whole_reach_codegen(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/16-protocols.sl: a value may have a protocol type its module never imports by name.
+    (tmp_path / "base.sl").write_text(
+        "module base\nexport protocol Shown:\n    name: string\n\n    fn show(self) -> string:\n        ...\n\n"
+        "export class Deep:\n    pub name: string = 'deep'\n\n"
+        "    pub fn show(self) -> string:\n        return 'deep!'\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pr.sl").write_text(
+        "module pr\nimport base\n\nexport protocol Shown:\n    fn show(self) -> string:\n        ...\n\n"
+        "export protocol Producer[T]:\n    fn get(self) -> T:\n        ...\n\n"
+        "class D:\n    pub fn show(self) -> string:\n        return 'd'\n\n"
+        "export fn show_it(x: Shown) -> string:\n    return x.show()\n\n"
+        "export fn make() -> Shown:\n    return D()\n\nexport fn deep() -> base.Shown:\n    return base.Deep()\n",
+        encoding="utf-8",
+    )
+
+    run_with_asan(
+        tmp_path,
+        """import base
+import pr
+
+class S:
+    pub name: string = 'both'
+
+    pub fn show(self) -> string:
+        return 's'
+
+    pub fn get(self) -> int32:
+        return 5
+
+class Keep:
+    pub item: pr.Shown
+
+    fn new(item: pr.Shown):
+        self.item = item
+
+fn short(x: pr.Shown) -> string:
+    return x.show()
+
+fn named(x: base.Shown) -> string:
+    return x.name
+
+fn produce(x: pr.Producer[int32]) -> int32:
+    return x.get()
+
+fn bound[T: pr.Shown](x: T) -> string:
+    return x.show()
+
+fn main() -> None:
+    let s = S()
+    print(pr.show_it(s))
+    print(short(s))
+    print(named(s))
+    print(produce(s))
+    print(bound(s))
+    print(Keep(s).item.show())
+    let made = pr.make()
+    print(made.show())
+    let deep = pr.deep()
+    print(deep.name)
+    let both: list[pr.Shown] = [s, made]
+    for item in both:
+        print(item.show())
+""",
+        "s\ns\nboth\n5\ns\ns\nd\ndeep\ns\nd\n",
+    )
+
+
+def test_qualified_class_applications_are_types_in_every_position(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/20-generics.sl: `boxes.Box[boxes.Item]` parses as an index of a module member.
+    (tmp_path / "boxes.sl").write_text(
+        "module boxes\nexport class Item:\n    pub n: int32 = 7\n\n"
+        "export class Box[T]:\n    pub value: T\n\n    fn new(value: T):\n        self.value = value\n\n"
+        "    pub static fn make(value: T) -> Box[T]:\n        return Box[T](value)\n\n"
+        "export fn unwrap[T](box: Box[T]) -> T:\n    return box.value\n",
+        encoding="utf-8",
+    )
+
+    run_with_asan(
+        tmp_path,
+        """import boxes
+
+class Pr[A]:
+    pub static fn id(a: A) -> A:
+        return a
+
+fn id[T](x: T) -> T:
+    return x
+
+fn pair[T, U](x: T, y: U) -> tuple[T, U]:
+    return (x, y)
+
+fn main() -> None:
+    let item = boxes.Item()
+    print(Pr[boxes.Box[boxes.Item]].id(boxes.Box(item)).value.n)
+    print(boxes.Box[boxes.Box[boxes.Item]].make(boxes.Box(item)).value.value.n)
+    let either: Union[boxes.Box[boxes.Item], int32] = boxes.Box(item)
+    print(either is boxes.Box[boxes.Item])
+    print(either is not boxes.Box[boxes.Item])
+    let made = item |> boxes.Box[boxes.Item].make
+    print(made.value.n)
+    3 |> id[int32]() |> print
+    3 |> pair[int32, string]('a') |> print
+    let same = item |> id[boxes.Item]()
+    print(same.n)
+    let inner = made |> boxes.unwrap[boxes.Item]()
+    print(inner.n)
+""",
+        "7\n7\ntrue\nfalse\n7\n3\n(3, a)\n7\n7\n",
+    )

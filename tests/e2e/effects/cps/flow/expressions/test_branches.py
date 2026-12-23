@@ -143,7 +143,7 @@ def test_template_interpolation_performs(tmp_path: Path, body: str, expected: st
             id="match-guard",
         ),
         pytest.param(
-            "let size: int32 = len(`ab {perform Choice.pick() * 10}`)\nreturn `{size}`",
+            "let size: int64 = len(`ab {perform Choice.pick() * 10}`)\nreturn `{size}`",
             "5|5\n",
             id="call-argument",
         ),
@@ -153,7 +153,7 @@ def test_template_interpolation_performs(tmp_path: Path, body: str, expected: st
             id="if-condition",
         ),
         pytest.param(
-            "let k: int32 = 0\nloop k < len(`{perform Choice.name()}`):\n    k := k + 1\nreturn `{k}`",
+            "let k: int64 = 0\nloop k < len(`{perform Choice.name()}`):\n    k := k + 1\nreturn `{k}`",
             "1\n",
             id="loop-condition",
         ),

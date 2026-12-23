@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.lexer.scanners import decode_integer_literal
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -16,20 +16,19 @@ from src.analyzer.symbols import (
     VariableSymbol,
     linkable_codegen_name,
 )
-from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
     BOOL,
+    CALLABLE,
     ArrayType,
     CHAR,
-    FLOAT32,
-    FLOAT64,
     INT8,
     INT32,
     INT64,
     NONE,
     JunctionType,
     STRING,
+    UNKNOWN,
     ClassType,
     CollectionType,
     FunctionType,
@@ -56,24 +55,45 @@ INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
     INT64: (-9223372036854775808, 9223372036854775807),
 }
 
-FLOAT_LIMITS = {
-    FLOAT32: (-3.4e38, 3.4e38),
-    FLOAT64: (-1.7e308, 1.7e308),
-}
-
 
 class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     """Statement visitors mixed into ``SemanticAnalyzer``."""
 
     def _visit_VariableDeclaration(self, node: ASTNode) -> None:
-        self._visit_declaration(node, is_mutable=True)
+        self._visit_binding(node, is_mutable=True)
 
     def _visit_ConstantDeclaration(self, node: ASTNode) -> None:
-        self._visit_declaration(node, is_mutable=False)
+        self._visit_binding(node, is_mutable=False)
 
     def _visit_LiteralDeclaration(self, node: ASTNode) -> None:
         if id(node) not in getattr(self, "_predeclared_numeric_literal_nodes", set()):
             self._raise_error("Numeric literal declarations must be at module scope", node, code="E0371")
+
+    def _visit_binding(self, node: ASTNode, *, is_mutable: bool) -> None:
+        """Analyze a variable or constant declaration, which declares its name even when it fails."""
+        try:
+            self._visit_declaration(node, is_mutable=is_mutable)
+        except SemanticError:
+            self._declare_failed(node.value.name, self._failed_declaration_type(node), is_mutable=is_mutable)
+            raise
+
+    def _failed_declaration_type(self, node: ASTNode) -> SemanticType:
+        """Return the type a declaration names, or an unknown type when it names none that can be used."""
+        declaration = node.value
+        if (declaration.declared_type, declaration.type_name, declaration.var_type) == (
+            None,
+            None,
+            TokenAnnotationTypes.NONE,
+        ):
+            return UNKNOWN
+        try:
+            if declaration.type_name and declaration.declared_type is None:
+                declared = self._validate_named_type(declaration.type_name, node)
+            else:
+                declared = self._declared_type(declaration)
+        except SemanticError:
+            return UNKNOWN
+        return UNKNOWN if declared == CALLABLE or self._contains_unknown(declared) else declared
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
@@ -159,6 +179,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and value.type != ASTType.NONE_LITERAL
             and id(value) not in self._error_nodes
         ):
+            self._require_known_parts(value)
             self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if isinstance(declared, ArrayType) and value.type == ASTType.ARRAY_LITERAL:
             if len(value.children) != declared.length:
@@ -268,19 +289,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error(
                     f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
                 )
-        if declared in FLOAT_LIMITS and value_type in {INT8, INT32, INT64, FLOAT32, FLOAT64}:
-            number = self._constant_float(value)
-            if number is None:
-                return
-            lower, upper = FLOAT_LIMITS[declared]
-            if not lower <= number <= upper:
-                self._raise_error(
-                    f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
-                )
 
-    def _display_value(self, node: ASTNode, value: float) -> str:
+    def _display_value(self, node: ASTNode, value: int) -> str:
         """Format a constant value for diagnostic output."""
-        if node.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
+        if node.type == ASTType.INTEGER_LITERAL:
             return str(node.value)
         return str(value)
 
@@ -364,17 +376,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             return None
         return result
 
-    def _constant_float(self, node: ASTNode) -> float | None:
-        if node.type == ASTType.FLOAT_LITERAL:
-            return float(str(node.value).replace("_", ""))
-        integer = signed_integer_literal(node)
-        if integer is None:
-            return None
-        try:
-            return float(integer)
-        except OverflowError:
-            return float("-inf" if integer < 0 else "inf")
-
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
         self._validate_async_declaration(node.value, node)  # type: ignore[attr-defined]
         if self._function_return_types:
@@ -435,6 +436,27 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         node.metadata["local_function"] = True
         self.current_scope.define(name, symbol)
         self._record_type(node, symbol.type)
+
+    def _visit_parameter_default(self, param, parameter_type: SemanticType) -> frozenset[str]:
+        """Analyze the default of a parameter and return the effects that evaluating it needs."""
+        previous_collecting = self._collecting_default_effects
+        self._inferred_effects.append(set())
+        self._collecting_default_effects = True
+        try:
+            default = self._visit_declared(param.default, parameter_type)
+        finally:
+            self._collecting_default_effects = previous_collecting
+            effects = frozenset(self._inferred_effects.pop())
+        self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
+        if not self._is_assignable(parameter_type, self._node_type(default), param.default):
+            self._raise_error(
+                f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
+                param.default,
+                TypeMismatchError,
+                code="E0300",
+            )
+        self._convert_storage(default, parameter_type)
+        return effects
 
     def _visit_function_body(self, node: ASTNode) -> None:
         previous_snapshot = self._function_integer_snapshot
@@ -595,22 +617,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if self.current_scope.contains_local(param.name):
                 self._raise_error(f"Parameter '{param.name}' already declared", node, code="E0360")
             if param.default is not None:
-                self._inferred_effects.append(set())
-                self._collecting_default_effects = True
-                try:
-                    default = self._visit_declared(param.default, parameter_type)
-                finally:
-                    self._collecting_default_effects = False
-                    default_effects.append(frozenset(self._inferred_effects.pop()))
-                self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
-                if not self._is_assignable(parameter_type, self._node_type(default), param.default):
-                    self._raise_error(
-                        f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
-                        param.default,
-                        TypeMismatchError,
-                        code="E0300",
-                    )
-                self._convert_storage(default, parameter_type)
+                default_effects.append(self._visit_parameter_default(param, parameter_type))
             else:
                 default_effects.append(frozenset())
             self.current_scope.define(
@@ -1189,6 +1196,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 bindings = (INT64, CHAR)
             else:
                 bindings = (CHAR,)
+        elif isinstance(iterable_type, UnknownType) and self.diagnostics:
+            # The iterable has an error of its own; the body is still checked.
+            bindings = (iterable_type, iterable_type)
         else:
             self._raise_error("Value is not iterable", iterable, TypeMismatchError, code="E0300")
         if len(iterators) not in {1, 2}:
@@ -1221,6 +1231,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_AssertStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.children[0])
         condition_type = self._node_type(condition)
+        self._require_known(condition_type)
         if condition_type != BOOL:
             self._raise_error(
                 f"assert requires bool condition, got {condition_type}", node, TypeMismatchError, code="E0300"

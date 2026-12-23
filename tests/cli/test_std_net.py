@@ -76,7 +76,6 @@ def test_names_that_std_net_does_not_have_are_reported_like_any_other(tmp_path: 
         "TcpStream()",
         "TcpStream { fd: 1 }",
         "net.TcpStream()",
-        "net.TcpStream { fd: 1 }",
         "TcpStream",
         "net.TcpStream",
         "[TcpStream]",

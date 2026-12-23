@@ -381,5 +381,5 @@ if flag:
     print(label)
     return first + second
 else:
-    return len(label)"""
+    return int32(len(label))"""
     run_with_asan(tmp_path, _suspended_arm(body, "true"), "inner:abc\n2\n", input_data="abc\n")

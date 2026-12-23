@@ -18,7 +18,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
         ("Result[int32, string]", "Err(text)"),
         ("array[string, 1]", "![text]"),
         ("Box[string]", "Box[string] { item: text }"),
-        ("Callable[int32]", "lambda -> int32 => len(text)"),
+        ("Callable[int32]", "lambda -> int32 => int32(len(text))"),
         ("Iterator[int32]", "iter(range(1, 3))"),
         ("Reader", "Worker()"),
     ],

@@ -79,7 +79,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
-    "02-intermediate/11-classes.sl": "15\ndefault\n3.140000104904175\n",
+    "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
