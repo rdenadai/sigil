@@ -24,7 +24,8 @@ with an `int64` is a `list[Union[int64, string]]`
 `None`, so `[1, None]` needs a declared type such as `list[Option[int32]]`.
 
 Map keys and set elements must be hashable; records can be keys when their
-fields are hashable.
+fields are hashable. A list, a set or a map can change, so it is not accepted. Use
+a tuple, such as `set[tuple[int32, int32]]`.
 
 ## Empty Literals
 

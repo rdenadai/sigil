@@ -100,7 +100,7 @@ This prints `5` and `tea: 4`.
 ## `PersistentSet`
 
 `PersistentSet[T](items)` takes the values of a set. The values follow the rules of
-map keys, so a list is not accepted, although a built-in `set` takes one:
+map keys, so a list is not accepted:
 
 ```text
 fn len() -> int64
