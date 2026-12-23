@@ -3,7 +3,7 @@
 import pytest
 
 from conftest import find_all
-from src.analyzer import SemanticAnalyzer
+from src.analyzer import SemanticAnalyzer, conversions
 from src.analyzer.types import FLOAT32, FLOAT64, INT64
 from src.parser import ASTType
 
@@ -232,3 +232,24 @@ def test_other_numbers_too_large_for_a_floating_type_are_reported(parse, body, m
 )
 def test_a_large_literal_is_accepted_where_float64_is_expected(parse, body):
     _analyze(parse, body)
+
+
+@pytest.mark.parametrize("kind", ["float64", "Option[float64]", "complex"])
+def test_literals_of_a_long_expression_are_declared_in_linear_time(parse, monkeypatch, kind):
+    calls = 0
+    literal_only = conversions._literal_only
+
+    def counted(node):
+        nonlocal calls
+        calls += 1
+        return literal_only(node)
+
+    monkeypatch.setattr(conversions, "_literal_only", counted)
+
+    def count(terms: int) -> int:
+        nonlocal calls
+        calls = 0
+        _analyze(parse, f"let x: {kind} = {' + '.join(['0.1'] * terms)}")
+        return calls
+
+    assert count(80) < 2.5 * count(40)

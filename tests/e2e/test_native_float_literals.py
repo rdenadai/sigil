@@ -129,3 +129,28 @@ fn main() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["2.3333333333333335", "2.3333333333333335", "3.5"]
+
+
+def test_integer_arithmetic_beyond_int32_is_exact_in_a_floating_type(tmp_path):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    print(float32(5000000007 % 10))
+    print(float64(9007199254740993 % 10))
+    print(float64(-(9007199254740993 % 10)))
+    print(float64((true ? 9007199254740993 : 1) % 10))
+    print(complex(9007199254740993 - 9007199254740992))
+    let narrow: float32 = 5000000007 % 10
+    print(narrow)
+    let wide: float64 = 9007199254740992 - 9007199254740993
+    print(wide)
+    let half: float64 = 9007199254740993 % 10 * 0.5
+    print(half)
+    let values: list[float64] = [9007199254740993 // 10 % 7]
+    print(values)
+    let beyond: float64 = 3000000000 * 3000000000 * 3
+    print(beyond)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["7", "3", "-3", "3", "1+0i", "7", "-1", "1.5", "[3]", "2.7e+19"]

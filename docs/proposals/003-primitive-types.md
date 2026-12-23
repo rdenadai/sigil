@@ -59,7 +59,9 @@ precision behind a sign, in arithmetic made only of literals, in the branches of
 a ternary, and next to an operand of the wider type (`x * 2.5`, `[x, 2.5]`,
 `2.5 in xs`). In a union it takes the member type that would store it. A
 quotient of integer literals is a floating value, so `float64(1 / 3)` is the
-`float64` nearest to one third. Everywhere else the literal is a `float32`.
+`float64` nearest to one third. Integer arithmetic of literals beyond `int32` is
+computed exactly while its values fit `int64` and converted after, so
+`float64(9007199254740993 % 10)` is `3`. Everywhere else the literal is a `float32`.
 A literal that its type rounds to infinity is an error (`E0380`) at the literal,
 so `print(1e300)` needs `float64(1e300)`; every finite value of the type is
 accepted. Constant arithmetic follows IEEE 754 instead: `3e38 * 10.0` is `inf`.

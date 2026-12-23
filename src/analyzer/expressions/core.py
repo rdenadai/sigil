@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
-from src.analyzer.conversions import stores_elements, stores_key
+from src.analyzer.conversions import is_floating, stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
@@ -718,7 +718,9 @@ class ExpressionAnalyzerMixin(
             return self._safe_visit(node)
         target = self._annotation_type(node.value)
         for child in node.children:
-            self._declare_wide_literal(child, target)
+            # Integer arithmetic keeps its own width, and the cast converts its result.
+            if child.type != ASTType.BINARY_EXPRESSION or is_floating(child):
+                self._declare_wide_literal(child, target)
             self._safe_visit(child)
         operands = [self._node_type(child) for child in node.children]
         for source in operands:

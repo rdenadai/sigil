@@ -210,13 +210,13 @@ def _operator(node: ASTNode) -> object:
     return node.value[1] if isinstance(node.value, list) else node.value
 
 
-def _is_floating(node: ASTNode) -> bool:
+def is_floating(node: ASTNode) -> bool:
     """Tell whether a value made only of numeric literals is a floating value."""
     return (
         node.type == ASTType.FLOAT_LITERAL
         or node.type == ASTType.BINARY_EXPRESSION
         and _operator(node) == TokenOperator.DIVIDE
-        or any(_is_floating(operand) for operand in _operands(node))
+        or any(is_floating(operand) for operand in _operands(node))
     )
 
 
@@ -228,6 +228,49 @@ def _literal_only(node: ASTNode) -> bool:
     elif node.type not in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION}:
         return node.type in _NUMBER_LITERALS
     return all(_literal_only(operand) for operand in _operands(node))
+
+
+def _wide_integer(node: ASTNode, operands: list[int | None]) -> int | None:
+    """Compute integer arithmetic whose operands are known, when every value of it fits ``int64``."""
+    left, right = operands
+    if left is None or right is None:
+        return None
+    match _operator(node):
+        case TokenOperator.PLUS:
+            result = left + right
+        case TokenOperator.MINUS:
+            result = left - right
+        case TokenOperator.MULTIPLY:
+            result = left * right
+        case TokenOperator.FLOOR_DIV if right:
+            result = left // right
+        case TokenOperator.MOD if right:
+            result = left % right
+        case TokenOperator.POWER if 0 <= right < 64:
+            result = left**right
+        case _:
+            return None
+    return result if -(2**63) <= result < 2**63 else None
+
+
+def _declare_literals(node: ASTNode, kind: SemanticType) -> int | None:
+    """Declare the literals of a value made only of them, and return the value of an integer.
+
+    Integer arithmetic beyond ``int32`` becomes its value: a floating type cannot hold each of
+    its operands exactly, so ``5000000007 % 10`` is computed first and converted after.
+    """
+    node.metadata["declared_literal_type"] = kind
+    operands = [_declare_literals(operand, kind) for operand in _operands(node)]
+    if node.type == ASTType.INTEGER_LITERAL:
+        return signed_integer_literal(node)
+    if node.type == ASTType.UNARY_EXPRESSION and operands[0] is not None:
+        return -operands[0] if node.value == TokenOperator.MINUS else None
+    if node.type != ASTType.BINARY_EXPRESSION:
+        return None
+    result = _wide_integer(node, operands)
+    if result is not None and any(not -(2**31) <= value < 2**31 for value in operands if value is not None):
+        node.type, node.value, node.children = ASTType.INTEGER_LITERAL, str(result), []
+    return result
 
 
 def _literal_target(target: SemanticType, source: SemanticType) -> SemanticType:
@@ -251,12 +294,13 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         """
         while isinstance(kind, OptionType):
             kind = kind.inner
-        if isinstance(kind, UnionType) and _literal_only(node) and _is_floating(node):
-            kind = _literal_target(kind, FLOAT32)
-        if kind == COMPLEX:
-            # A complex value stores its components as float64.
-            kind = FLOAT64
-        if node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+        if _literal_only(node):
+            if isinstance(kind, UnionType) and is_floating(node):
+                kind = _literal_target(kind, FLOAT32)
+            if kind in {FLOAT32, FLOAT64, COMPLEX}:
+                # A complex value stores its components as float64.
+                _declare_literals(node, FLOAT64 if kind == COMPLEX else kind)
+        elif node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
             self._declare_wide_literal(node.children[0], kind)
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
@@ -267,10 +311,6 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)
-        elif kind in {FLOAT32, FLOAT64} and _literal_only(node):
-            node.metadata["declared_literal_type"] = kind
-            for operand in node.children:
-                self._declare_wide_literal(operand, kind)
 
     def _widen_literals(self, node: ASTNode, target: SemanticType) -> bool:
         """Give the literals of a float32 value the float64 precision that its use turns out to need."""
