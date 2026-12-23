@@ -21,6 +21,7 @@ class HandlerSignatureCPSCodegenMixin:
                     yield name
             if isinstance(child.value, (ASTNode, list, tuple)):
                 pending.extend(self._nodes(child.value))
+            pending.extend(self._nodes(self._omitted_defaults(child)))
 
     def _cps_outer_handler_captures(self, node):
         referenced = set()
@@ -39,10 +40,9 @@ class HandlerSignatureCPSCodegenMixin:
             if name in referenced and name in self._local_semantic_types
         ]
         # A variable that a closure captured lives in the environment of the closure, which only the closure can read.
-        zero = ir.Constant(ir.IntType(32), 0)
         captures.extend(
-            (name, self._builder.gep(environment, (zero, ir.Constant(ir.IntType(32), index)), inbounds=True), kind)
-            for name, (environment, kind, index) in self._active_captures.items()
+            (name, *self._field_receiver(name))
+            for name in self._active_captures
             if name in referenced and name not in self._locals
         )
         for name, (function, environment, signature) in getattr(self, "_recursive_functions", {}).items():

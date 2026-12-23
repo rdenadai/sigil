@@ -762,32 +762,8 @@ class CoreCodegenMixin:
                 instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
             ),
         )
-        previous_substitutions = self._type_substitutions
-        try:
-            for field_name, field_type in self._class_field_types[class_name].items():
-                default = self._class_defaults.get(class_name, {}).get(field_name)
-                if default is None and not isinstance(field_type, OptionType):
-                    raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
-                field_pointer = self._builder.gep(
-                    instance,
-                    [
-                        ir.Constant(ir.IntType(32), 0),
-                        ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 3),
-                    ],
-                    inbounds=True,
-                )
-                default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
-                self._type_substitutions = self._default_bindings(class_name, field_name)  # type: ignore[attr-defined]
-                value = self._emit_expression(default_node, field_type)
-                value, _ = self._retype_junction_value(default_node, value, field_type)
-                if self._type_ops_contains_complex(field_type):
-                    source = value
-                    value = self._acquire_value(value, field_type)  # type: ignore[attr-defined]
-                    if self._is_raw_typeops_literal(default_node):
-                        self._release_raw_typeops_argument(default_node, source, field_type)
-                else:
-                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
-                self._builder.store(value, field_pointer)
-        finally:
-            self._type_substitutions = previous_substitutions
+        for field_name, field_type in self._class_field_types[class_name].items():
+            if field_name not in self._class_defaults.get(class_name, {}) and not isinstance(field_type, OptionType):
+                raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
+            self._store_field_default(instance, class_name, field_name, field_type)  # type: ignore[attr-defined]
         return instance

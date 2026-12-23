@@ -68,6 +68,14 @@ class AssignmentsCodegenMixin:
             return self._emit_member_access(target)
         raise self._error("Only identifiers and fields are assignable")
 
+    def _field_receiver(self, name):
+        """Return where the object of a field target is stored, in a local or in a closure, and its type."""
+        if name in self._locals or name not in self._active_captures:
+            return self._locals.get(name), self._local_semantic_types.get(name)
+        environment, semantic_type, index = self._active_captures[name]
+        indices = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
+        return self._builder.gep(environment, indices, inbounds=True), semantic_type
+
     def _write_assignable(self, target, value, semantic_type) -> None:
         if target.type == ASTType.IDENTIFIER or target.metadata.get("module_member"):
             slot = self._locals.get(str(target.value))
@@ -105,17 +113,7 @@ class AssignmentsCodegenMixin:
         if target.children and target.children[0].children:
             raise self._error("Nested member assignment is not supported")
         receiver_name = str(target.value)
-        receiver_slot = self._locals.get(receiver_name)
-        receiver_type = self._local_semantic_types.get(receiver_name)
-        if receiver_slot is None:
-            capture = self._active_captures.get(receiver_name)
-            if capture is not None:
-                environment, receiver_type, index = capture
-                receiver_slot = self._builder.gep(
-                    environment,
-                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)],
-                    inbounds=True,
-                )
+        receiver_slot, receiver_type = self._field_receiver(receiver_name)
         member_name = str(target.children[0].value)
         if receiver_slot is None:
             raise self._error("Cannot lower unresolved class field assignment")
@@ -328,8 +326,7 @@ class AssignmentsCodegenMixin:
         if target.type == ASTType.CLASS_MEMBER_ACCESS and target.metadata.get("module_member"):
             return self._emit_module_global_assignment(node, target, discard=discard)
         if target.type == ASTType.CLASS_MEMBER_ACCESS:
-            receiver_slot = self._locals.get(str(target.value))
-            receiver_type = self._local_semantic_types.get(str(target.value))
+            receiver_slot, receiver_type = self._field_receiver(str(target.value))
             member = target.children[0]
             if receiver_slot is None:
                 raise self._error("Cannot lower unresolved class field assignment")

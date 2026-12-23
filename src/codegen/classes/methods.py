@@ -230,23 +230,34 @@ class ClassMethodMixin:
             default = self._class_defaults.get(layout_name, {}).get(field_name)
             if default is None and not isinstance(field_type, OptionType):
                 continue
-            field_pointer = self._builder.gep(
-                self._builder.load(self._locals["self"], name="self"),
-                [
-                    ir.Constant(ir.IntType(32), 0),
-                    ir.Constant(ir.IntType(32), self._class_fields[layout_name][field_name] + 3),
-                ],
-                inbounds=True,
-            )
-            previous_substitutions = self._type_substitutions
-            self._type_substitutions = self._default_bindings(layout_name, field_name)  # type: ignore[attr-defined]
-            self._builder.store(
-                self._emit_expression(
-                    default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None), field_type
-                ),
-                field_pointer,
-            )
+            receiver = self._builder.load(self._locals["self"], name="self")
+            self._store_field_default(receiver, layout_name, field_name, field_type)
+
+    def _store_field_default(
+        self: Any, receiver: ir.Value, layout_name: str, field_name: str, field_type: SemanticType
+    ) -> None:
+        """Evaluate the default of a field for one object, which owns the value; a field without one gets None."""
+        field_pointer = self._builder.gep(
+            receiver,
+            [
+                ir.Constant(ir.IntType(32), 0),
+                ir.Constant(ir.IntType(32), self._class_fields[layout_name][field_name] + 3),
+            ],
+            inbounds=True,
+        )
+        default = self._class_defaults.get(layout_name, {}).get(field_name) or ASTNode(ASTType.NONE_LITERAL, None)
+        previous_substitutions = self._type_substitutions
+        self._type_substitutions = self._default_bindings(layout_name, field_name)
+        try:
+            value = self._emit_expression(default, field_type)
+            value, retyped = self._retype_junction_value(default, value, field_type)
+            if retyped:
+                self._forget_expression_temporary(value)
+            else:
+                value = self._own_expression_result(default, value, field_type)
+        finally:
             self._type_substitutions = previous_substitutions
+        self._builder.store(value, field_pointer)
 
     def _emit_constructor_owner(
         self,
@@ -544,26 +555,7 @@ class ClassMethodMixin:
                 default = self._class_defaults.get(layout_name, {}).get(field_name)
                 if default is None and not isinstance(field_type, OptionType):
                     continue
-                field_index = self._class_fields[layout_name][field_name] + 3
-                field_pointer = self._builder.gep(
-                    function.args[0],
-                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
-                    inbounds=True,
-                )
-                default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
-                previous_substitutions = self._type_substitutions
-                self._type_substitutions = self._default_bindings(layout_name, field_name)  # type: ignore[attr-defined]
-                value = self._emit_expression(default_node, field_type)
-                self._type_substitutions = previous_substitutions
-                value, _ = self._retype_junction_value(default_node, value, field_type)
-                if self._type_ops_contains_complex(field_type):
-                    source = value
-                    value = self._acquire_value(value, field_type)  # type: ignore[attr-defined]
-                    if self._is_raw_typeops_literal(default_node):
-                        self._release_raw_typeops_argument(default_node, source, field_type)
-                else:
-                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
-                self._builder.store(value, field_pointer)
+                self._store_field_default(function.args[0], layout_name, field_name, field_type)
             effective = [child for child in node.children if child.type != ASTType.NEWLINE]
             has_explicit_super = bool(
                 effective and effective[0].type == ASTType.CALL_EXPRESSION and effective[0].value == "super"

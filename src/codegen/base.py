@@ -241,7 +241,9 @@ class CodegenBase:
                 self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
             body.append(declaration)
         self._ast["body"] = body
-        name_locals_apart(body, self._analysis["symbols"])
+        name_locals_apart(
+            body, self._analysis["symbols"], has_local_defaults=getattr(self._analysis, "has_local_defaults", False)
+        )
         self._generic_specialization_index = None
         self._effect_function_sources = {
             node.value.name: node for node in body if node.type == ASTType.FUNCTION_DECLARATION
