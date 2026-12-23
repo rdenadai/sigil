@@ -1,6 +1,6 @@
-"""Measure `std.process` separately from the cost of compiling.
+"""Measure `std.process` and `std.shared` separately from the cost of compiling.
 
-Coverage program: docs/examples/04-expert/21d-child-processes.sl.
+Coverage programs: docs/examples/04-expert/21d-child-processes.sl and 21e-shared-memory.sl.
 """
 
 import subprocess
@@ -11,6 +11,10 @@ import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, compile_program
 from tests.e2e.process.programs import program
+from tests.e2e.shared.programs import name
+from tests.e2e.shared.programs import program as shared_program
+
+__all__ = ["name"]
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
@@ -65,3 +69,47 @@ def test_cancelling_runs_kills_their_children_at_once(tmp_path: Path) -> None:
     elapsed = timed(tmp_path, source, "50\n")
     assert elapsed < 2.0, f"cancelling 50 runs took {elapsed:.2f}s"
     print(f"cancel 50 runs: {elapsed:.2f}s")
+
+
+def test_two_processes_add_to_one_counter(tmp_path: Path, name: str) -> None:
+    folder = tmp_path / "adder"
+    folder.mkdir()
+    adder = folder / "adder.sl"
+    adder.write_text(
+        shared_program(
+            f"let counter = try shared.open('{name}')",
+            "for i in 0..1000000:",
+            "    let before = shared.atomic_add_i64(counter, 0, 1)",
+        )
+    )
+    compilation = compile_program(adder, folder / "build")
+    assert compilation.returncode == 0, compilation.stderr
+    source = shared_program(
+        f"let counter = try shared.create('{name}', 8)",
+        f"let first = spawn(process.run('{folder / 'build/adder'}'))",
+        f"let second = spawn(process.run('{folder / 'build/adder'}'))",
+        "for ended in [await first, await second]:",
+        "    print(match ended:",
+        "        Ok(ran) => process.success(ran.status)",
+        "        _ => false)",
+        "print(shared.atomic_load_i64(counter, 0))",
+        prelude="import std.process as process\n\n",
+        is_async=True,
+    )
+    elapsed = timed(tmp_path, source, "true\ntrue\n2000000\n")
+    assert elapsed < 3.0, f"2 processes with 1000000 atomics each took {elapsed:.2f}s"
+    print(f"atomics across processes: {elapsed:.2f}s")
+
+
+def test_views_are_cheap_calls(tmp_path: Path) -> None:
+    source = shared_program(
+        "let buffer = try shared.allocate(8)",
+        "let sum: int64 = 0",
+        "for i in 0..10000000:",
+        "    shared.set_i64(buffer, 0, i)",
+        "    sum += shared.get_i64(buffer, 0)",
+        "print(sum)",
+    )
+    elapsed = timed(tmp_path, source, "49999995000000\n")
+    assert elapsed < 1.0, f"10000000 writes and reads took {elapsed:.2f}s"
+    print(f"view throughput: {elapsed:.2f}s")

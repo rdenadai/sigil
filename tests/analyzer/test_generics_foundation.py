@@ -300,7 +300,7 @@ def test_generic_method_substitution_composes_transitive_inheritance() -> None:
             marker2: int32 = 0
 
         fn main() -> None:
-            let child: Child[int32] = Child[int32]()
+            let child: Child[int32] = Child[int32](7)
             let value: int32 = child.get()
     """)
 

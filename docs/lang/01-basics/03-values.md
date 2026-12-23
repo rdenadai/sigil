@@ -104,3 +104,5 @@ rejected. `print` and string interpolation reject an `Option`; unwrap it first
 with `??` or `match`.
 
 [Previous: Bindings](02-bindings.md) | [Basics](README.md) | Next: [Strings](04-strings.md)
+
+Designed in: [SEP-003: Primitive Types](../../proposals/003-primitive-types.md), [SEP-031: Numeric Literal Separators](../../proposals/031-numeric-literal-separators.md).

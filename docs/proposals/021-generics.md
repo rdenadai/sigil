@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Generics](../lang/03-advanced/06-generics.md). **Example:** [`20-generics.sl`](../examples/03-advanced/20-generics.sl).
+
 Generic functions and classes are specialized at compile time. Type arguments
 can be written explicitly or inferred from arguments and expected result types.
 

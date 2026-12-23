@@ -247,7 +247,8 @@ first call into the library sets the module's globals, such as `offset`. A
 library cannot define `main`. A C program can link several Sigil libraries
 built by the same compiler version; only their exports are visible to it. If a
 library waits with `std.io` or `std.net`, the C program must link libuv itself:
-add `-luv`.
+add `-luv`. If it uses `std.shared`, a C program on Linux with glibc before 2.34
+must also add `-lrt`.
 
 To use a C name that differs from the Sigil name, write it after `as`. This
 works for imports too, for example a C function whose name is a Sigil
@@ -297,3 +298,5 @@ true
 ```
 
 [Previous: Generators](08-generators.md) | [Expert](README.md) | Next: [Child processes](10-processes.md)
+
+Designed in: [SEP-038: Foreign Function Interface](../../proposals/038-ffi.md).

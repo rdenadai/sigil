@@ -1,6 +1,6 @@
 # Linting Source Code
 
-> **Status:** implemented. See [SEP-036](../proposals/036-linter.md).
+**Status: implemented.** See [SEP-036](../../proposals/036-linter.md).
 
 `sigil lint` reports code that compiles but is probably a mistake: a variable
 nothing reads, an import nothing uses, a statement that can never run, a name
@@ -26,7 +26,7 @@ compiler errors instead and exits 1.
 | `L0003` | `unreachable-code` | the first statement after `return`, `break`, or `continue` |
 | `L0004` | `shadowed-variable` | a local that hides a local or parameter of an enclosing scope |
 | `L0005` | `duplicate-match-arm` | an arm an earlier unguarded arm already matches |
-| `L0201` | `pure-candidate` | a function or method that could be declared [`pure`](04-expert/11-pure-functions.md); off by default |
+| `L0201` | `pure-candidate` | a function or method that could be declared [`pure`](../04-expert/12-pure-functions.md); off by default |
 
 ```sigil
 fn total(values: list[int32]) -> int32:
@@ -89,3 +89,7 @@ becomes `from util import double`.
 `sigil lint --format=json <file>`, which prints the same `sigilc.diagnostics/1`
 envelope with `"stage": "lint"`, the `L` code in `code`, and the rule name in
 `rule`.
+
+[Tools](README.md)
+
+Designed in: [SEP-036: Built-in Linter](../../proposals/036-linter.md).

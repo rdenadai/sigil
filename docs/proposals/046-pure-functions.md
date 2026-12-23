@@ -9,9 +9,9 @@ superseded-by:
 
 # Pure Functions
 
-> **Status:** implemented. Extends the effect system of [SEP-022](022-effects.md). Guide:
-> [Pure functions](../lang/04-expert/11-pure-functions.md). Example:
-> [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl).
+> **Status:** implemented. Extends the effect system of [SEP-022](022-effects.md).
+
+**Guide:** [Pure Functions](../lang/04-expert/12-pure-functions.md). **Example:** [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl).
 
 ## Motivation
 
@@ -368,7 +368,7 @@ change generated code.
 - [Design by Contract](047-design-by-contract.md)
 - [Static Verification](055-static-verification.md)
 - [Compile-Time Execution](051-compile-time-execution.md)
-- [Pure functions guide](../lang/04-expert/11-pure-functions.md)
+- [Pure functions guide](../lang/04-expert/12-pure-functions.md)
 - [Effects guide](../lang/04-expert/01-effects.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)

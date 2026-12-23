@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Iterator values, tuples, maps, and Unicode strings
 > use the runtime contracts defined by their linked proposals.
 
+**Guide:** [Control Flow](../lang/01-basics/06-control-flow.md). **Example:** [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl).
+
 ## Overview
 
 Sigil lowers `if`, `else if`, `else`, `loop`, `for`, `break`, and `continue`
@@ -135,7 +137,9 @@ for index, value in values:
 
 The loop variable is a mutable binding inside the body. `break` exits the
 loop; `continue` skips the remainder of the current iteration. The loop
-collection is evaluated once at loop entry.
+collection is evaluated once at loop entry. Assigning the variable that named
+it does not change the running loop, also in functions with effects and in
+handler clauses.
 
 ## Edge cases
 

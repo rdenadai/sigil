@@ -85,10 +85,7 @@ class CallableAnalyzerMixin:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
                 self._bind_call_arguments(node, signature, bound=True)
                 self._check_effects(signature.effects, node)
-            elif any(
-                not field.is_initialized and not isinstance(field.type, OptionType)
-                for field in symbol.attributes.values()
-            ):
+            elif self._unset_field(symbol) is not None:  # type: ignore[attr-defined]
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node, code="E0378")
             elif symbol.type_parameters:
                 signature = self._specialize_class_call(node, FunctionType("new"), symbol)
@@ -96,8 +93,6 @@ class CallableAnalyzerMixin:
             else:
                 self._bind_call_arguments(node, FunctionType("new"), bound=True)
             self._check_effects(self._class_initializer_effects(symbol), node)
-            if constructor is None:
-                self._check_effects(self._implicit_super_effects(symbol), node)
             type_arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
             self._record_type(node, GenericType(symbol.type, type_arguments) if type_arguments else symbol.type)
             return node
@@ -585,6 +580,9 @@ class CallableAnalyzerMixin:
             if constructor is None:
                 continue
             self._check_effects(constructor.type.effects, node)
+            if constructor.declaration.metadata.get("implicit_constructor"):
+                # It passes on the values of the constructors after it, under their own names.
+                continue
             declaration = constructor.declaration.value.fn
             parameters = (
                 declaration.params[1:]

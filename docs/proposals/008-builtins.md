@@ -16,6 +16,8 @@ superseded-by:
 > formats as `real+imagi`. `print` and `len` work inside generic functions
 > after specialization; `abs`, `min`, and `max` need a concrete numeric type.
 
+**Guide:** [Built-in Functions](../lang/01-basics/08-builtins.md), [Cast Expressions](../lang/01-basics/09-casts.md). **Example:** [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl).
+
 A small set of functions live in every Sigil program's prelude. They have no
 declaration site and no import; they resolve through the analyzer's builtin
 table and lower to runtime calls or LLVM intrinsics during code generation.

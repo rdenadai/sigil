@@ -1,7 +1,6 @@
 # Pure Functions
 
-**Status: implemented.** Designed in
-[SEP-046](../../proposals/046-pure-functions.md).
+**Status: implemented.**
 
 A pure function depends only on its arguments and leaves no trace: calling it
 twice gives equal results, and not calling it changes nothing else. Write
@@ -115,9 +114,11 @@ at the call that gives a type whose method has an effect.
 ## Finding candidates
 
 `sigil lint` can list the functions that could be pure. The rule is off by default;
-see [`pure-candidate`](../linting.md#rules).
+see [`pure-candidate`](../tools/linting.md#rules).
 
 Run [`29-pure-functions.sl`](../../examples/04-expert/29-pure-functions.sl) for a
 complete program.
 
-[Previous: Child processes](10-processes.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: Shared memory](11-shared-memory.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+
+Designed in: [SEP-046: Pure Functions](../../proposals/046-pure-functions.md).

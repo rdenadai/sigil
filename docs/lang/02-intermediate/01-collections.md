@@ -186,10 +186,13 @@ classes, options or results does not compile in a `print`.
 A tuple can hold `complex` values. A list, set, array, or map cannot: it is a
 compile-time error (`E0381`).
 
-Arrays, lists, sets, and variadic tuples can be consumed by `for`. Ranges and strings have their own iteration rules; maps support
-`iter(map)` and yield immutable entries with `key` and `value`. Changing a collection while an iterator
+Arrays, lists, sets, and variadic tuples can be consumed by `for`. Ranges and
+strings have their own iteration rules; maps support `iter(map)` and yield
+immutable entries with `key` and `value`. Changing a collection while an iterator
 reads it is an error of that iterator; see
 [Iterators](../04-expert/07-iterators.md#reuse-a-source-or-continue-a-cursor).
+[`08b-collection-iteration-and-control-flow.sl`](../../examples/02-intermediate/08b-collection-iteration-and-control-flow.sl)
+loops over each kind of collection.
 
 See [`08c-collection-lifetimes.sl`](../../examples/02-intermediate/08c-collection-lifetimes.sl)
 for aliases and returned collections, and
@@ -212,3 +215,5 @@ A collection is freed when nothing refers to it any more. There is nothing to
 release by hand.
 
 [Intermediate](README.md) | Next: [Ranges](02-ranges.md)
+
+Designed in: [SEP-009: Collections and Generic Types](../../proposals/009-collections.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

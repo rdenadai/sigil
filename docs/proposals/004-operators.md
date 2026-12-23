@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. This covers every operator below, unary expressions,
 > and ternaries whose branches have one type.
 
+**Guide:** [Operators](../lang/01-basics/05-operators.md). **Example:** [`04-operators.sl`](../examples/01-basics/04-operators.sl).
+
 ## Overview
 
 Sigil parses arithmetic, comparison, logical, membership, identity, bitwise,

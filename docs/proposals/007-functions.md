@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Functions and Lambdas](../lang/01-basics/07-functions.md). **Example:** [`07-functions.sl`](../examples/01-basics/07-functions.sl), [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl).
+
 ## Overview
 
 Function declarations and lambda expressions are parsed into callable AST
@@ -65,7 +67,8 @@ Use `fn main() -> int32` with an integer expression for an explicit status.
 `fn main() -> Result[None, PipelineError]` is implemented by SEP-018:
 `Ok(None)` exits with status `0`, while `Err(error)` is rendered to stderr and
 exits nonzero. `Result[None, IoError]` works the same way with the record of
-`std.io` (SEP-056). `async main` also accepts `Result[None, NetError]`
+`std.io` (SEP-056), and `Result[None, SharedError]` with the one of `std.shared`
+(SEP-044). `async main` also accepts `Result[None, NetError]`
 (SEP-040) and `Result[None, ProcessError]` (SEP-044).
 
 Top-level functions may appear before or after `main`. A named function inside
@@ -214,11 +217,3 @@ ends.
 - [Variables](002-variables.md) for bindings that store lambdas.
 - [Primitive types](003-primitive-types.md) for parameter and return annotations.
 - [Operators](004-operators.md) for expression precedence.
-Lambdas defined in class methods cannot capture `self`, directly or through a
-local alias. This prevents an escaping closure from retaining its receiver
-forever through a reference cycle. A local taken from `self`, such as
-`let start = self.base` or the result of one of its methods, can be captured
-when its type shows that the value does not hold the receiver. The capture is
-rejected (`E0381`) when the type leads back to the class of `self`, through its
-fields or those of a derived class, or hides what the value holds: a protocol,
-a `Callable`, an iterator, a `Task` or a type parameter.

@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Formatting Source Code](../lang/tools/formatting.md).
+
 ## Motivation
 
 Sigil should have one deterministic source format. A built-in formatter removes
@@ -171,5 +173,5 @@ aligned with extra spaces; they are left for a separate change.
 - [Comments and Layout](001-comments-and-layout.md)
 - [Modules and Imports](013-modules.md)
 - [Package Manager and Single-File Scripts](039-package-manager.md)
-- [Formatting guide](../lang/formatting.md)
+- [Formatting guide](../lang/tools/formatting.md)
 - [SEP index](README.md#sep-index)

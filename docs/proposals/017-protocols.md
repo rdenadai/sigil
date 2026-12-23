@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md). **Example:** [`16-protocols.sl`](../examples/03-advanced/16-protocols.sl).
+
 ## Overview
 
 Protocols define structural behavior requirements. `Self` names the concrete

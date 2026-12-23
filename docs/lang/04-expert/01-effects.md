@@ -45,7 +45,7 @@ to `'Ada'`. The greeting resumes on the next line and prints its message.
 `Names` is a user-declared effect. The built-in `input()` instead carries the
 compiler-owned `Blocking` effect, which cannot be performed directly. A function
 without an effect clause can still print or change a variable of the module; to
-rule that out too, declare it as a [pure function](11-pure-functions.md).
+rule that out too, declare it as a [pure function](12-pure-functions.md).
 
 ## Abort, Resume Again, and Clean Up
 
@@ -114,3 +114,5 @@ the `std.io` module is specified by
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 [Expert](README.md) | Next: [Async](02-async.md)
+
+Designed in: [SEP-022: Algebraic Effects](../../proposals/022-effects.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

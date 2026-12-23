@@ -1,0 +1,153 @@
+# Getting Started
+
+This page takes you from nothing to a small project with a test. It assumes
+that you know Python. Sigil is tested on Linux; macOS is best effort, and files
+and async code do not work on Windows yet.
+
+## Install
+
+You need:
+
+- **Python 3.13 or later** and [uv](https://docs.astral.sh/uv/), which run the
+  compiler;
+- **[LLVM](https://releases.llvm.org/)**, with `llc` and `opt` on your `PATH`;
+- **a C compiler**: `cc` on Linux, `clang` on macOS;
+- **libuv** and `pkg-config`, only for programs with `async` code.
+
+On Debian and Ubuntu:
+
+```sh
+sudo apt install git build-essential llvm libuv1-dev pkg-config
+```
+
+Then get the compiler, and put its `sigil` command on your `PATH`:
+
+```sh
+git clone https://git.rdenadai.dev/rdenadai/sigil.git
+export PATH="$PWD/sigil/bin:$PATH"
+sigil --help
+```
+
+The first command takes longer, because uv prepares the Python environment.
+
+## Your first program
+
+Save this as `hello.sl`:
+
+```sigil
+fn main() -> None:
+    let name = 'Ana'
+    print(`Hello, {name}!`)
+```
+
+```console
+$ sigil run hello.sl
+Hello, Ana!
+```
+
+`main` is where a program starts. `let` declares a variable, and a string in
+backticks is what Python calls an f-string.
+
+`sigil run` compiles the file to a native program in `build/` and starts it. To
+get only the program, use `sigil build hello.sl` and run `./build/hello`.
+
+## Let the compiler find mistakes
+
+Types are checked before anything runs. `sigil check` does only that, so it is
+fast and writes no files. With `{nome}` instead of `{name}`:
+
+```console
+$ sigil check hello.sl
+error[E0361]: Undefined variable 'nome'
+  --> hello.sl:3:20
+   |
+ 3 |     print(`Hello, {nome}!`)
+   |                    ^^^^
+```
+
+[Reading Compiler Errors](tools/errors.md) explains the parts of this message.
+
+## Start a project
+
+A project is a folder with a `sigil.toml`. `sigil new` creates one:
+
+```console
+$ sigil new greeter
+Created package 'greeter' in greeter
+$ cd greeter
+```
+
+It holds `sigil.toml`, a `main.sl`, and a `.gitignore` for `build/`. Add a module
+next to them, `greeting.sl`:
+
+```sigil
+export fn greet(name: string) -> string:
+    if name.trim().len() == 0:
+        return 'Hello!'
+    return `Hello, {name.trim()}!`
+
+test 'greet names the person':
+    assert_eq(greet(' Ana '), 'Hello, Ana!')
+
+test 'greet accepts an empty name':
+    assert_eq(greet(''), 'Hello!')
+```
+
+Other modules see only what a module marks with `export`. Now use it in
+`main.sl`:
+
+```sigil
+import std.env as env
+from greeting import greet
+
+fn main() -> None:
+    for name in env.args():
+        print(greet(name))
+```
+
+What follows the file name goes to the program:
+
+```console
+$ sigil run main.sl Ana Bia
+Hello, Ana!
+Hello, Bia!
+```
+
+## Run the tests
+
+`test` blocks live next to the code they check. `sigil test .` runs all the
+tests of the folder:
+
+```console
+$ sigil test .
+running 2 tests from greeting.sl
+test greet names the person ... ok
+test greet accepts an empty name ... ok
+
+2 passed, 0 failed
+```
+
+Before you commit, `sigil fmt` formats the files and `sigil lint` looks for
+unused names and code that never runs.
+
+## If you come from Python
+
+| Python | Sigil | Read more |
+|---|---|---|
+| `x = 1`, then `x = 2` | `let x = 1`, then `x := 2` | [Bindings](01-basics/02-bindings.md) |
+| `f'{name}'`, `'a' + 'b'` | `` `{name}` ``; `+` does not join strings | [Strings](01-basics/04-strings.md) |
+| `while x > 0:`, `elif` | `loop x > 0:`, `else if` | [Control flow](01-basics/06-control-flow.md) |
+| `if items:` | `if len(items) > 0:`; a condition is a `bool` | [Control flow](01-basics/06-control-flow.md) |
+| `a if test else b` | `test ? a : b` | [Operators](01-basics/05-operators.md) |
+| `lambda x: x + 1` | `lambda x => x + 1` | [Functions](01-basics/07-functions.md) |
+| `items[0]`, `ages['Ana']` | `items.get(0)`, `ages.get('Ana', 0)` | [Collections](02-intermediate/01-collections.md) |
+| `[f(x) for x in items]` | `items \|> transform(f) \|> to_list()` | [Lazy pipelines](04-expert/07-iterators.md) |
+| `Optional[int]` | `Option[int32]` | [Optional values](01-basics/03-values.md#optional-values) |
+| `@dataclass(frozen=True)` | `record` | [Records](03-advanced/01-records.md) |
+| `raise`, `try`/`except` | return a `Result`, `try` | [Result](03-advanced/03-result.md) |
+
+## Next
+
+- Learn the language in order, from [Basics](01-basics/README.md).
+- Build something larger: the [temperature monitor](temperature-monitor.md).
+- Look something up: the [language guide](README.md) lists every page.

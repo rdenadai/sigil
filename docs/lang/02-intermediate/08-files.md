@@ -24,13 +24,9 @@ for complete programs.
 
 ## Whole files
 
-| Call | Success |
-|---|---|
-| `fs.read_text(path)` | `string` |
-| `fs.read_bytes(path)` | `list[byte]` |
-| `fs.read_lines(path)` | `list[string]`, without line endings |
-| `fs.write_text(path, text)`, `fs.write_bytes(path, data)` | `None`; replaces the content |
-| `fs.append_text(path, text)` | `None`; adds at the end |
+`fs.read_text` gives the whole file as one string, and `fs.read_bytes` as a
+`list[byte]`. `fs.write_text` and `fs.write_bytes` replace the content, and
+`fs.append_text` adds at the end.
 
 Writing creates a missing file, but not a missing directory. Text is UTF-8 and
 newlines are kept as they are. Reading text that is not UTF-8 is an error. To
@@ -44,16 +40,14 @@ the file and then takes its name in one step, so nobody sees half of it.
 ## Open files
 
 Open a file to read or write it in pieces. Each purpose has its own call:
-
-| Call | Use |
-|---|---|
-| `fs.open(path)` | read an existing file |
-| `fs.create(path)` | write a new file, or empty an existing one |
-| `fs.create_new(path)` | write a new file; `already_exists` if there is one |
-| `fs.append(path)` | write at the end |
-| `fs.edit(path)` | read and write an existing file |
+`fs.open` reads, `fs.create` writes a new file or empties an existing one,
+`fs.create_new` refuses an existing one, `fs.append` writes at the end, and
+`fs.edit` reads and writes. All return a [`File`](../std/io.md#file).
 
 ```sigil
+import std.fs as fs
+from std.io import IoError
+
 fn save(path: string, rows: list[string]) -> Result[None, IoError]:
     let file = try fs.create(path)
     for row in rows:
@@ -65,22 +59,12 @@ A file closes itself when nothing refers to it any more. Call `close()` to know
 that the last bytes were written: writes are buffered, so a full disk can show
 up only then.
 
-| Method | Success |
-|---|---|
-| `read(count)` | `Option[list[byte]]`; `None` at the end |
-| `read_line()` | `Option[string]`; `None` at the end |
-| `read_text()`, `read_bytes()` | everything that is left |
-| `lines()` | an `Iterator[string]`, not a `Result` |
-| `write(text)`, `write_line(text)`, `write_bytes(data)` | `None` |
-| `flush()`, `sync()` | `None`; hands the bytes to the system, or to the disk |
-| `position()`, `seek(position)` | the offset in bytes, from the beginning |
-| `size()`, `truncate(size)` | the size in bytes |
-| `close()` | `None` |
-| `is_terminal()` | a plain `bool`: true for a terminal, false for files, pipes, and closed files |
-
-This loop reads a file of any size:
+This loop reads a file of any size. `read_line` gives `None` at the end:
 
 ```sigil
+import std.fs as fs
+from std.io import IoError
+
 fn count(path: string) -> Result[int32, IoError]:
     let file = try fs.open(path)
     let total = 0
@@ -94,10 +78,11 @@ fn count(path: string) -> Result[int32, IoError]:
 
 `file.lines()` feeds lazy pipelines. A failure inside one is a `PipelineError`,
 so a `for` loop over it belongs in a function that returns
-`Result[_, PipelineError]`. Open the file
-outside it, with `from std.fs import File` for the type:
+`Result[_, PipelineError]`. Open the file outside it:
 
 ```sigil
+from std.fs import File
+
 fn longest(file: File) -> Result[int64, PipelineError]:
     let size: int64 = 0
     for line in file.lines():
@@ -181,46 +166,28 @@ runs before `async main`. Keeping to one family is up to the program.
 
 ## Directories and information
 
-| Call | Success |
-|---|---|
-| `fs.exists(path)`, `fs.is_file(path)`, `fs.is_dir(path)` | a plain `bool`, not a `Result` |
-| `fs.info(path, follow=true)` | `FileInfo` with `kind`, `size`, `modified_ms`, and `mode` |
-| `fs.list_dir(path)` | the names, sorted |
-| `fs.walk(path)` | the path of everything below, sorted |
-| `fs.glob(pattern)` | the paths that match, sorted |
-| `fs.make_dir(path, parents=false)` | `None` |
-| `fs.copy(source, target)` | `None`; content and permissions of one file; a target of another owner keeps its permissions |
-| `fs.rename(source, target)` | `None`; replaces an existing file |
-| `fs.remove(path)` | `None`; a file or a link |
-| `fs.remove_dir(path, recursive=false)` | `None` |
-| `fs.make_link(target, path)` | `None`; makes a symbolic link at `path` |
-| `fs.read_link(path)` | the target of a symbolic link |
-| `fs.set_mode(path, mode)` | `None`; permission bits such as `0o644` |
-| `fs.current_dir()` | the directory where the program runs |
-| `fs.temp_dir()` | a new private directory, which you remove |
-| `fs.temp_file()` | a `File` to write and read, which disappears when closed |
+This program makes a tree of folders, finds a file in it, and removes the tree:
 
-`kind` is `'file'`, `'directory'`, `'link'`, or `'other'`. `fs.info` describes
-the target of a link, unless you pass `follow=false`.
+```sigil
+import std.fs as fs
+from std.io import IoError
 
-`fs.make_dir(path, parents=true)` creates the missing parents and accepts a
-directory that exists. `fs.remove_dir(path, recursive=true)` deletes everything
-below the path. It removes links without following them, and refuses the root
-directory and paths that end in `.` or `..`.
+fn main() -> Result[None, IoError]:
+    let root = try fs.temp_dir()
+    try fs.make_dir(`{root}/notes/2026`, parents=true)
+    try fs.write_text(`{root}/notes/2026/today.md`, 'milk\n')
+    for path in try fs.glob(`{root}/**/*.md`):
+        let info = try fs.info(path)
+        print(`{info.kind} of {info.size} bytes`)
+    try fs.remove_dir(root, recursive=true)
+    print(fs.exists(root))
+    return Ok(None)
+```
 
-`fs.glob` matches each part of a pattern with the names in one directory:
-
-| Pattern | Matches |
-|---|---|
-| `*` | any text in a name, also none |
-| `?` | one character |
-| `[abc]`, `[a-z]`, `[!abc]` | one of the characters, or none of them |
-| `**` as a whole part | any number of directories |
-
-`src/**/*.sl` finds the `.sl` files of `src` and below. Names that start with
-`.` match only a part that starts with `.` too. A pattern that ends in `/`
-finds directories. Put a special character in brackets to match it: `[*]`.
-Neither `**` nor `fs.walk` enters directories through links.
+This prints `file of 5 bytes` and `false`. `fs.list_dir` gives the names in one
+directory, and `fs.walk` the path of everything below it. `fs.copy`, `fs.rename`,
+and `fs.remove` work on files. [`std.fs`](../std/fs.md) has the full list, and the
+[patterns](../std/fs.md#patterns-of-glob) that `glob` takes.
 
 ## Paths
 
@@ -238,49 +205,39 @@ fn main() -> None:
 
 This prints `report.tar.gz`, `data/report.tar.zip`, and `../in/a.csv`.
 
-| Call | Value |
-|---|---|
-| `path.join(first, second)`, `path.join_all(parts)` | one path; an absolute part drops what comes before it |
-| `path.parts(path)` | the names, with `/` first in an absolute path |
-| `path.parent('a/b.txt')` | `'a'`; `'.'` when there is none |
-| `path.name('a/b.txt')` | `'b.txt'` |
-| `path.stem('a/b.txt')`, `path.extension('a/b.txt')` | `'b'` and `'.txt'` |
-| `path.with_extension('a/b.txt', '.md')` | `'a/b.md'`; `'md'` gets its dot too |
-| `path.normalize('a/./b/../c')` | `'a/c'` |
-| `path.relative(path, base)` | an `Option`, the way from `base` to `path` |
-| `path.matches(name, pattern)` | whether one name fits one part of a `glob` pattern |
-| `path.is_absolute(path)` | `bool` |
-| `path.absolute(path)` | a `Result`, because it reads the current directory |
+[`std.path`](../std/path.md) lists the other functions, with an example of each.
 
 ## Errors
 
-Every call but the three checks returns a `Result` with an `IoError`. Use `try`
-to pass the error on, or look at its `code`:
+Every call but `exists`, `is_file`, and `is_dir` returns a `Result` with an
+`IoError`. Use `try` to pass the error on, or look at its `code`:
 
 ```sigil
+import std.fs as fs
+from std.io import IoError
+
 fn load(path: string) -> Result[string, IoError]:
     let text = fs.read_text(path)
-    match text:
-        Err(error) => print(error.message)
-        _ => print('loaded')
-    return text
+    return match text:
+        Err(error) if error.code == 'not_found' => Ok('')
+        _ => text
+
+fn main() -> Result[None, IoError]:
+    print((try load('missing.txt')).len())
+    print((try load('/')).len())
+    return Ok(None)
 ```
 
-| Code | Meaning |
-|---|---|
-| `not_found` | no such file or directory |
-| `already_exists` | the name is taken |
-| `permission_denied` | the system refused |
-| `is_directory`, `not_directory` | the wrong kind of path |
-| `not_empty` | the directory has entries |
-| `no_space` | the disk or the quota is full |
-| `invalid_data` | text or a name that is not UTF-8 |
-| `invalid_argument` | an empty path, or one with a NUL character |
-| `closed` | the file was closed before |
-| `io_failure` | any other failure |
+A missing file counts as an empty one, so this prints `0`. The second call fails
+with another code, and `main` passes it on:
 
-When `main` returns the error, the program prints
-`io error [code]: message` and exits with status 1.
+```text
+io error [is_directory]: read_text '/': Is a directory
+```
+
+When `main` returns the error, the program exits with status 1. `not_found`,
+`already_exists`, and `permission_denied` are the codes you will meet most;
+[`std.fs`](../std/fs.md#errors) lists them all.
 
 Do not test with `fs.exists` first to avoid an error: another program can
 change the file in between. Make the call and check the code.
@@ -294,4 +251,6 @@ while other Tasks run; see [Async](../04-expert/02-async.md). A `Buffer` works
 everywhere, but not through a `Reader` or `Writer` in async code. `std.path` and
 `fs.current_dir` work everywhere too.
 
-[Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Program arguments](12-program-arguments.md)
+[Previous: Match](07-match.md) | [Intermediate](README.md) | Next: [Testing](09-testing.md)
+
+Designed in: [SEP-056: Files, Paths, and I/O Buffers](../../proposals/056-files-and-io-buffers.md).

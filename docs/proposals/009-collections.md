@@ -15,6 +15,8 @@ superseded-by:
 > collections of primitive values, nested to any depth. Tuples print in
 > parentheses, as `(1, 2)`, `(1,)` and `()`.
 
+**Guide:** [Collections](../lang/02-intermediate/01-collections.md). **Example:** [`08-collections.sl`](../examples/02-intermediate/08-collections.sl), [`08a-collection-operations.sl`](../examples/02-intermediate/08a-collection-operations.sl).
+
 ## Overview
 
 Sigil has five collection forms: arrays, lists, tuples, sets, and maps. The

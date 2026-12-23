@@ -1,97 +1,110 @@
 # Sigil Language Guide
 
-Sigil is a statically typed, compiled language with indentation-based blocks,
-first-class functions, algebraic-style values, object-oriented features, and
-LLVM native code generation.
+Sigil is a statically typed language with blocks by indentation, as in Python,
+that compiles to native code.
 
-This guide is organized as a progressive course. Read chapters in order if you
-are learning Sigil; use each feature page as a compact reference when you
-already know what you need. The guide covers the language design, including
-features still being implemented. Feature pages state their status.
+- **New here?** [Getting started](getting-started.md) installs Sigil, runs a
+  program, and makes a small project with a test.
+- **Want to build something?** The [temperature monitor](temperature-monitor.md)
+  grows from one `if` to a sensor report in three runnable stages.
+- **Looking for a feature?** The [feature index](features.md) lists each one with
+  its page, SEP, example, and status.
+
+## Learn the Language
+
+Read the chapters in order, or open a page when you need it. Each page links the
+programs that show its feature, and ends with the SEPs that specify it.
+
+### [Basics](01-basics/README.md)
+
+Enough for a small command-line program.
+
+- [Source layout and comments](01-basics/01-layout.md)
+- [Bindings and assignment](01-basics/02-bindings.md)
+- [Values and primitive types](01-basics/03-values.md)
+- [Strings and interpolation](01-basics/04-strings.md)
+- [Operators](01-basics/05-operators.md)
+- [Control flow](01-basics/06-control-flow.md)
+- [Functions and lambdas](01-basics/07-functions.md)
+- [Built-in functions](01-basics/08-builtins.md)
+- [Cast expressions](01-basics/09-casts.md)
+
+### [Intermediate](02-intermediate/README.md)
+
+Larger programs: collections, classes, modules, files, and tests.
+
+- [Collections](02-intermediate/01-collections.md)
+- [Ranges and iteration](02-intermediate/02-ranges.md)
+- [Pipe expressions](02-intermediate/03-pipes.md)
+- [Classes and inheritance](02-intermediate/04-classes.md)
+- [Modules and imports](02-intermediate/05-modules.md)
+- [Decorators](02-intermediate/06-decorators.md)
+- [Pattern matching](02-intermediate/07-match.md)
+- [Files](02-intermediate/08-files.md)
+- [Testing](02-intermediate/09-testing.md)
+- [Packages](02-intermediate/10-packages.md)
+
+### [Advanced](03-advanced/README.md)
+
+Models of data and behavior, and errors as values.
+
+- [Records](03-advanced/01-records.md)
+- [Protocols](03-advanced/02-protocols.md)
+- [Result and `try`](03-advanced/03-result.md)
+- [Junctions](03-advanced/04-junctions.md)
+- [Custom numeric literals](03-advanced/05-custom-literals.md)
+- [Generics](03-advanced/06-generics.md)
+- [Row types](03-advanced/07-row-types.md)
+
+### [Expert](04-expert/README.md)
+
+Control over when and how a program runs.
+
+- [Algebraic effects](04-expert/01-effects.md)
+- [Async and await](04-expert/02-async.md)
+- [Iterators and lazy pipelines](04-expert/07-iterators.md)
+- [Generators and yield](04-expert/08-generators.md)
+- [C foreign functions](04-expert/09-c-ffi.md)
+- [Child processes](04-expert/10-processes.md)
+- [Shared memory](04-expert/11-shared-memory.md)
+- [Pure functions](04-expert/12-pure-functions.md)
+- [Planned features](04-expert/planned.md)
+
+## Look Things Up
+
+### [Standard library](std/README.md)
+
+- [`std.math`](std/math.md): roots, powers, logarithms, and angles
+- [`std.fs`](std/fs.md): files and directories
+- [`std.path`](std/path.md): paths as text
+- [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
+- [`std.env`](std/env.md): program arguments and environment variables
+- [`std.process`](std/process.md): other programs
+- [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
+- [`std.net`](std/net.md): names and TCP clients
+
+### [Tools](tools/README.md)
+
+- [Every `sigil` command](tools/README.md)
+- [Reading compiler errors](tools/errors.md)
+- [Formatting](tools/formatting.md)
+- [Linting](tools/linting.md)
+
+### More
+
+- [Feature index](features.md)
+- [Examples](../examples/README.md)
+- [Language proposals](../proposals/README.md), the design of each feature
+- [Grammar](../../src/parser/sigil.ebnf)
 
 ## Status
 
-- **Implemented**: supported by the complete compiler pipeline. Start with the
-  linked runnable example.
-- **Partial**: some syntax or semantics work, but the feature is not complete.
-- **Reserved**: design exists, but the compiler intentionally rejects it.
-- **Proposed**: design is under discussion and may change.
+Each page says how far its feature is:
 
-Incomplete pages are intentionally useful: they explain the direction without
-claiming that a program can use it today. SEP statuses also cover accepted,
-rejected, and superseded designs. The matching SEP in
-[`docs/proposals/`](../proposals/README.md) is the authoritative design.
+- **Implemented**: it works. A page names the platforms when it does not work on
+  all of them.
+- **Partial**: some of it works; the page says what is missing.
+- **Reserved**: it is designed, but the compiler refuses it.
+- **Proposed**: the design is under discussion.
 
-## Run Your First Program
-
-Install the prerequisites described in the root
-[`README.md`](../../README.md), then compile one of the passing examples:
-
-```sh
-uv run sigil run docs/examples/01-basics/01-comments-and-layout.sl
-```
-
-The compiler produces native artifacts under `build/` and runs the resulting
-program. Use `sigil check` when you only need lexing, parsing, and semantic
-analysis; use `sigil run` when the example is marked `passing` and has complete
-code generation. The canonical status is the
-[example index](../examples/README.md).
-
-`sigil build` compiles without running, and `sigil test` runs tests. Every
-argument after the file in `sigil run` goes to the program. A file that starts
-with `#!/usr/bin/env sigil` runs as a script, with or without the `.sl`
-extension. `sigilc <file.sl> --run` and
-`python -m src.main` still work; see the root README for every flag, link
-flags, and `sigil.toml` projects.
-
-`sigil fmt` rewrites files in the one canonical style; see
-[Formatting Source Code](formatting.md).
-
-`sigil lint` reports unused names, unreachable code, shadowed variables, and
-duplicate `match` arms; see [Linting Source Code](linting.md).
-
-When the compiler rejects a program, it prints a code such as `E0300`; see
-[Reading Compiler Errors](errors.md).
-
-## Build a Small Project
-
-Follow the [temperature monitor tutorial](temperature-monitor.md) to turn one
-conditional into a pipeline and then a sensor report that handles invalid data.
-Each stage has its own source file, run command, and expected output.
-
-## Learning Path
-
-Use the chapters below to learn one feature at a time. Short examples show what
-the code does; links to full programs let you run it without following the
-project first.
-
-1. [Basics](01-basics/README.md): write files, bind values, calculate, branch,
-   loop, and define functions. These pages are the recommended starting path.
-2. [Intermediate](02-intermediate/README.md): work with collections, ranges,
-   pipelines, classes, modules, and patterns, and test your code. Read status
-   blocks before using partial or reserved features.
-3. [Advanced](03-advanced/README.md): model data with records, protocols,
-   generics, and explicit success or failure values.
-4. [Expert](04-expert/README.md): run lazy pipelines, async Tasks, effect
-   handlers, and other programs, call C functions, or read design previews for
-   ownership and macros.
-
-The modules that come with the compiler, for files, paths, processes, the
-network, and math, are listed under
-[Standard library](02-intermediate/05-modules.md#standard-library).
-
-## Runnable Programs
-
-The complete program corpus is [`docs/examples/`](../examples/README.md).
-Examples are grouped by the same progression as this guide. Passing examples
-are compiled and executed in the native test suite. Incomplete examples remain
-strict xfails at their known parser, semantic, or code-generation stage.
-
-## Related Material
-
-- [Example index](../examples/README.md)
-- [Language proposals](../proposals/README.md)
-- [Normative grammar](../../src/parser/sigil.ebnf)
-
-The compiler is a work in progress. Syntax and semantics can change between
-releases.
+Sigil is a work in progress. Syntax and behavior can change between releases.

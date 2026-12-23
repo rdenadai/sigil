@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Ranges and Iteration](../lang/02-intermediate/02-ranges.md). **Example:** [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl).
+
 ## Overview
 
 Range expressions create AST nodes with a start bound, an end bound, and an

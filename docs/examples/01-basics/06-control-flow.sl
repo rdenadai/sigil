@@ -31,3 +31,9 @@ fn main() -> None:
     # `for` iterates over ranges, arrays, lists, sets, and strings.
     for i in 0..3:
         print(i)
+
+    # A loop keeps the collection it started with.
+    let names = ['Ana', 'Bia']
+    for name in names:
+        names := []
+        print(name)

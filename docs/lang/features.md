@@ -1,0 +1,108 @@
+# Feature Index
+
+Every feature of the language, with its guide page, the SEP that specifies it,
+and a program that shows it. The [status](README.md#status) is that of the SEP. A
+`reserved` or `proposed` feature cannot be used yet.
+
+Designs without a guide page are in the
+[proposal index](../proposals/README.md#sep-index).
+
+## Basics
+
+| Feature | SEP | Example | Status |
+|---|---|---|---|
+| [Comments, indentation, line breaks](01-basics/01-layout.md) | [001](../proposals/001-comments-and-layout.md) | [`01-comments-and-layout.sl`](../examples/01-basics/01-comments-and-layout.sl) | implemented |
+| [`let`, `const`, `:=`](01-basics/02-bindings.md) | [002](../proposals/002-variables.md) | [`02-variables.sl`](../examples/01-basics/02-variables.sl) | implemented |
+| [Destructuring and `...rest`](01-basics/02-bindings.md#destructuring) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
+| [Numbers, `bool`, `byte`, `char`, `complex`](01-basics/03-values.md) | [003](../proposals/003-primitive-types.md) | [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl) | implemented |
+| [`_` inside numbers](01-basics/03-values.md) | [031](../proposals/031-numeric-literal-separators.md) | [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl) | implemented |
+| [`Option` and `None`](01-basics/03-values.md#optional-values) | [003](../proposals/003-primitive-types.md) | [`17-managed-fields-and-main-status.sl`](../examples/02-intermediate/17-managed-fields-and-main-status.sl) | implemented |
+| [`?.` and `??`](01-basics/05-operators.md#optional-access-and-fallback) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
+| [Strings and `` `{templates}` ``](01-basics/04-strings.md) | [005](../proposals/005-strings.md) | [`05-strings-and-interpolation.sl`](../examples/01-basics/05-strings-and-interpolation.sl) | implemented |
+| [String methods](01-basics/04-strings.md#methods) | [005](../proposals/005-strings.md) | [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl) | implemented |
+| [Operators](01-basics/05-operators.md) | [004](../proposals/004-operators.md) | [`04-operators.sl`](../examples/01-basics/04-operators.sl) | implemented |
+| [Chained comparisons, `a < b < c`](01-basics/05-operators.md) | [032](../proposals/032-chained-comparisons.md) | [`09-chained-comparisons.sl`](../examples/01-basics/09-chained-comparisons.sl) | implemented |
+| [`if`, `loop`, `for`](01-basics/06-control-flow.md) | [006](../proposals/006-control-flow.md) | [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl) | implemented |
+| [Functions, lambdas, `Callable`](01-basics/07-functions.md) | [007](../proposals/007-functions.md) | [`07-functions.sl`](../examples/01-basics/07-functions.sl) | implemented |
+| [Default and named arguments](01-basics/07-functions.md#defaults-and-named-arguments) | [007](../proposals/007-functions.md) | [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl) | implemented |
+| [Local functions and captures](01-basics/07-functions.md#pass-a-function-as-a-value) | [007](../proposals/007-functions.md) | [`07c-local-functions-captures-and-generics.sl`](../examples/01-basics/07c-local-functions-captures-and-generics.sl) | implemented |
+| [Spread arguments, `f(...pair)`](01-basics/07-functions.md#fixed-tuple-spread) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
+| [`print`, `len`, `range`, and other built-ins](01-basics/08-builtins.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |
+| [Casts, `int32(x)`](01-basics/09-casts.md) | [008](../proposals/008-builtins.md) | [`08-builtins-and-casts.sl`](../examples/01-basics/08-builtins-and-casts.sl) | implemented |
+
+## Data
+
+| Feature | SEP | Example | Status |
+|---|---|---|---|
+| [Lists, arrays, tuples, sets, maps](02-intermediate/01-collections.md) | [009](../proposals/009-collections.md) | [`08-collections.sl`](../examples/02-intermediate/08-collections.sl) | implemented |
+| [List methods](02-intermediate/01-collections.md#list-methods) | [009](../proposals/009-collections.md) | [`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl) | implemented |
+| [Set methods](02-intermediate/01-collections.md#set-methods) | [009](../proposals/009-collections.md) | [`08f-set-methods.sl`](../examples/02-intermediate/08f-set-methods.sl) | implemented |
+| [Map methods](02-intermediate/01-collections.md#map-methods) | [009](../proposals/009-collections.md) | [`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl) | implemented |
+| [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
+| [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
+| [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
+| [Classes and inheritance](02-intermediate/04-classes.md) | [012](../proposals/012-classes.md) | [`11-classes.sl`](../examples/02-intermediate/11-classes.sl) | implemented |
+| [Unions, `is`, type patterns](02-intermediate/07-match.md#match-a-union-member) | [043](../proposals/043-union-type-patterns.md) | [`15f-union-patterns.sl`](../examples/03-advanced/15f-union-patterns.sl) | implemented |
+| [Pattern matching](02-intermediate/07-match.md) | [015](../proposals/015-match.md) | [`14-match.sl`](../examples/02-intermediate/14-match.sl) | implemented |
+
+## Abstraction
+
+| Feature | SEP | Example | Status |
+|---|---|---|---|
+| [Protocols](03-advanced/02-protocols.md) | [017](../proposals/017-protocols.md) | [`16-protocols.sl`](../examples/03-advanced/16-protocols.sl) | implemented |
+| [Generics](03-advanced/06-generics.md) | [021](../proposals/021-generics.md) | [`20-generics.sl`](../examples/03-advanced/20-generics.sl) | implemented |
+| [Row types, `{ name: string, ... }`](03-advanced/07-row-types.md) | [030](../proposals/030-row-polymorphism.md) | [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl) | implemented |
+| [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |
+| [Junctions, `any` and `all`](03-advanced/04-junctions.md) | [019](../proposals/019-junctions.md) | [`18-junctions.sl`](../examples/03-advanced/18-junctions.sl) | implemented |
+| [Numeric suffixes, `5m`](03-advanced/05-custom-literals.md) | [020](../proposals/020-custom-numeric-literals.md) | [`19-custom-numeric-literals.sl`](../examples/03-advanced/19-custom-numeric-literals.sl) | implemented |
+| [Hygienic macros](04-expert/planned.md#hygienic-macros) | [027](../proposals/027-macros.md) | [`25-macros.sl`](../examples/04-expert/25-macros.sl) | proposed |
+
+## Errors and effects
+
+| Feature | SEP | Example | Status |
+|---|---|---|---|
+| [`Result`, `try`, `catch`, `finally`](03-advanced/03-result.md) | [018](../proposals/018-result-and-try.md) | [`17-result-and-try.sl`](../examples/03-advanced/17-result-and-try.sl) | implemented |
+| [Effects and handlers](04-expert/01-effects.md) | [022](../proposals/022-effects.md) | [`20-effects.sl`](../examples/04-expert/20-effects.sl) | implemented |
+| [`pure fn` and `& {}`](04-expert/12-pure-functions.md) | [046](../proposals/046-pure-functions.md) | [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl) | implemented |
+| [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
+| [Linear and affine values](04-expert/planned.md#linear-and-affine-values) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | reserved |
+
+## Sequences and concurrency
+
+| Feature | SEP | Example | Status |
+|---|---|---|---|
+| [Pipes, `x \|> f`](02-intermediate/03-pipes.md) | [011](../proposals/011-pipe.md) | [`10-pipe-operator.sl`](../examples/02-intermediate/10-pipe-operator.sl) | implemented |
+| [Iterators](04-expert/07-iterators.md) | [028](../proposals/028-iterator-values-and-consumption.md) | [`26-iterators.sl`](../examples/04-expert/26-iterators.sl) | implemented |
+| [Lazy pipelines](04-expert/07-iterators.md#stages) | [029](../proposals/029-lazy-pipeline-operations.md) | [`27b-pipeline-stages.sl`](../examples/04-expert/27b-pipeline-stages.sl) | implemented |
+| [Generators, `yield`](04-expert/08-generators.md) | [041](../proposals/041-generators-and-yield.md) | [`21b-generators.sl`](../examples/04-expert/21b-generators.sl) | implemented |
+| [`async`, `await`, `spawn`](04-expert/02-async.md) | [023](../proposals/023-async-await.md) | [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) | implemented |
+| [Files in async code](04-expert/02-async.md#waiting-with-stdio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl) | implemented |
+| [TCP clients](04-expert/02-async.md#talking-to-a-server-with-stdnet) | [040](../proposals/040-concurrent-executor-and-async-io.md) |  | implemented |
+| [Timers and line input in async code](04-expert/02-async.md#waiting-with-stdio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) | implemented |
+
+## Modules, system, and C
+
+| Feature | SEP | Example | Status |
+|---|---|---|---|
+| [Modules and imports](02-intermediate/05-modules.md) | [013](../proposals/013-modules.md) | [`12-modules-and-imports.sl`](../examples/02-intermediate/12-modules-and-imports.sl) | implemented |
+| [Packages and `sigil.toml`](02-intermediate/10-packages.md) | [039](../proposals/039-package-manager.md) | [`21-packages/`](../examples/02-intermediate/21-packages/main.sl) | partial |
+| [Standard library modules](std/README.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
+| [Math functions](std/math.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
+| [Files and directories](02-intermediate/08-files.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22-files.sl`](../examples/02-intermediate/22-files.sl) | implemented |
+| [Open files, buffers, standard streams](02-intermediate/08-files.md#open-files) | [056](../proposals/056-files-and-io-buffers.md) | [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl) | implemented |
+| [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
+| [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
+| [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
+| [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
+| [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
+| [Hot reload](04-expert/planned.md#hot-reload) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |
+
+## Tools
+
+| Feature | SEP | Example | Status |
+|---|---|---|---|
+| [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | partial |
+| [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
+| [Error messages and JSON diagnostics](tools/errors.md) | [034](../proposals/034-structured-diagnostics.md) |  | implemented |
+| [Formatter, `sigil fmt`](tools/formatting.md) | [035](../proposals/035-formatter.md) |  | implemented |
+| [Linter, `sigil lint`](tools/linting.md) | [036](../proposals/036-linter.md) |  | implemented |

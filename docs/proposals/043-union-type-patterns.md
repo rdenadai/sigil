@@ -12,6 +12,8 @@ superseded-by:
 > and narrowing work end to end; see [Status](#status) for known gaps in
 > related features.
 
+**Guide:** [Match a union member](../lang/02-intermediate/07-match.md#match-a-union-member). **Example:** [`15f-union-patterns.sl`](../examples/03-advanced/15f-union-patterns.sl).
+
 ## Motivation
 
 `Union[A, B]` holds a value of one of its member types. The compiler stores the
@@ -372,6 +374,8 @@ member it could also fit. So:
   option.
 - **Base and derived classes.** In `Union[Base, string]`, a `Derived` object
   is stored under `Base`, and `b: Base` matches it with static type `Base`.
+  This holds at any distance and for a generic base: with
+  `class Names(Box[string])`, a `Names` is stored under `Box[string]`.
   A union with two class members related by inheritance, such as
   `Union[Base, Derived]`, is error `E0325` wherever the type is written or
   inferred: annotations, parameters, return types, fields, type arguments,

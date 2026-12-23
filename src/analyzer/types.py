@@ -166,6 +166,14 @@ class PipeType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class SharedBufferType(HandleType):
+    """Bytes that several processes map, from std.shared."""
+
+    kind: ClassVar[str] = "SharedBuffer"
+    runtime: ClassVar[str] = "sigil_shared_buffer"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class FileHandleType(HandleType):
     """The open file or memory buffer behind the classes File and Buffer of std.io."""
 
@@ -508,6 +516,15 @@ def same_type_argument(target: SemanticType, value: SemanticType) -> bool:
     return target == value or (can_assign(target, value) and can_assign(value, target))
 
 
+def takes_junction(parameter: SemanticType) -> bool:
+    """Report whether a parameter receives a whole junction; any other parameter gets one member for each call."""
+    while isinstance(parameter, OptionType):
+        parameter = parameter.inner
+        if parameter == BOOL:
+            return False
+    return parameter == BOOL or isinstance(parameter, JunctionType)
+
+
 def can_assign(target: SemanticType, value: SemanticType) -> bool:
     """Return whether ``value`` can be assigned to ``target``."""
     if isinstance(target, UnknownType) or isinstance(value, UnknownType):
@@ -750,6 +767,7 @@ __all__ = [
     "HandleType",
     "TaskType",
     "PipeType",
+    "SharedBufferType",
     "TcpStreamType",
     "RangeType",
     "STRING",
@@ -767,4 +785,5 @@ __all__ = [
     "common_type",
     "promote_numeric",
     "substitute_type",
+    "takes_junction",
 ]
