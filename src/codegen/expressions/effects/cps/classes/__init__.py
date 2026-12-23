@@ -258,6 +258,22 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         call = access.children[0] if access.children else None
         return call if call is not None and call.type == ASTType.CALL_EXPRESSION else None
 
+    def _receiver_layout_name(self, receiver_type):
+        """Return the name of the class layout, which prefixes the methods a class inherits, or None."""
+        if not isinstance(receiver_type, GenericType):
+            return receiver_type.name if isinstance(receiver_type, ClassType) else None
+        symbol = self._class_symbol_by_name(receiver_type.base.name)
+        name = getattr(symbol, "codegen_name", None) or receiver_type.base.name
+        return self._specialized_class_name(name, receiver_type.arguments)
+
+    def _inherited_type_arguments(self, receiver_type, owner):
+        """Return what the type parameters of a generic base stand for in the class of the receiver."""
+        layout_name = self._receiver_layout_name(receiver_type)
+        if layout_name is None:
+            return {}
+        own = self._class_type_substitutions.get(layout_name, {})
+        return self._mro_substitutions(self._class_source_name(layout_name), own).get(owner.name, {})
+
     def _runtime_cps_method_signature(self, node):
         if node.type == ASTType.CALL_EXPRESSION:
             return self._runtime_cps_constructor_signature(node)
@@ -315,6 +331,8 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         }:
             substitutions = dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
             signature = self._substitute_type(signature, substitutions)
+        elif class_symbol.type_parameters:
+            signature = self._substitute_type(signature, self._inherited_type_arguments(receiver_type, class_symbol))
         if not isinstance(signature, FunctionType) or not signature.effects - {"Blocking"}:
             return None
         if any(not self._handle_computation_is_pure(argument) for argument in member.children):
@@ -338,14 +356,14 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         if type_arguments:
             function_name += f".{self._specialized_function_suffix(type_arguments)}"
         function = self.module.globals.get(function_name)
-        if not isinstance(function, ir.Function) and isinstance(receiver_type, ClassType):
-            layout_name = receiver_type.name
+        layout_name = self._receiver_layout_name(receiver_type)
+        if not isinstance(function, ir.Function) and layout_name is not None:
             fallback = f"{layout_name}.{member.value}"
             if type_arguments:
                 fallback += f".{self._specialized_function_suffix(type_arguments)}"
             function = self.module.globals.get(fallback)
-        if not isinstance(function, ir.Function):
-            return None
-        if function.function_type.return_type != self._effect_outcome_type(signature.returns):
+        if isinstance(function, ir.Function) and function.function_type.return_type != self._effect_outcome_type(
+            signature.returns
+        ):
             return None
         return signature
