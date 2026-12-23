@@ -29,7 +29,9 @@ name           = identifier | 'main'
 
 The parser also accepts the special lambda keyword `lambda` and its lexer
 symbol form. Lambda parameters may be untyped or annotated. A function body
-is an indented block; a lambda body is one expression after `=>`.
+is an indented block; a lambda body is one expression after `=>`, on the same
+line. An indented block after `=>` is an error (`E0389`), also when it holds a
+single expression: declare a local function instead.
 
 The body of a lambda must fit its return type, as the value of a `return` must.
 Without a written return type, the lambda takes the one expected where it is

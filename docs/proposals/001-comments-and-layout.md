@@ -45,14 +45,12 @@ the same count.
 
 A line holds one statement. Any text after the end of a statement on its line
 is an error (`E0388`), `;` included. A statement that ends with an indented
-block, such as a `match` or a lambda with a block body, ends where the block
-does.
+block, such as a `match`, ends where the block does.
 
 Every line of a block starts at the block's own indentation. A deeper line is
 an error (`E0389`) unless the line above opens a block with `:`. Lines inside
-brackets and the operands of a ternary may start anywhere to the right of the
-statement they belong to. The parser reports a group of deeper lines once, at
-its first line, and skips it.
+brackets and the operands of a ternary may start deeper. The parser reports a
+group of deeper lines once, at its first line, and skips it.
 
 The declarations of a file start at column 1, so a file whose lines are all
 indented is an error too.

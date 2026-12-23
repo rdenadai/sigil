@@ -408,6 +408,8 @@ self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                      [ arrow, function_return_type ], [ effect_clause ],
                      double_arrow, expression;
+(* The body starts on the line of `=>`. A lambda takes no block, not even one
+   that holds a single expression. *)
 try_expression = "try", expression;
 quote_expression = "quote", colon, block | "unquote", expression;
 macro_splice = dollar, identifier;

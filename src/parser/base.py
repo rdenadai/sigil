@@ -33,6 +33,8 @@ _TOKEN_NAMES: dict[str, str] = {
 
 
 _LAYOUT_TOKENS = frozenset(TokenIndentation)
+_OPENING_BRACKETS = {TokenDelimiter.LPAREN, TokenDelimiter.LBRACKET, TokenDelimiter.LBRACE}
+_CLOSING_BRACKETS = {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}
 
 
 def _describe_expected(expected: set[Any]) -> str:
@@ -257,6 +259,36 @@ class ParserBase:
         )
         self._advance()
         while self._indentation_depth() > depth and self._current_token() is not None:
+            self._advance()
+        return True
+
+    def _skip_lambda_block(self) -> bool:
+        """Report an indented body after `=>`, and skip it up to its end or to the comma or bracket after the lambda."""
+        depth, start = self._indentation_depth(), self.pos
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        if self.pos == start or not self._accept({TokenIndentation.INDENT}):
+            self.pos = start
+            return False
+        first = self.tokens[self.pos]
+        self._errors.append(
+            ParserError(
+                "A lambda body is one expression on the line of its '=>', not a block",
+                first.type,
+                first.value,
+                first.line,
+                first.column,
+                code="E0389",
+                help="Declare a local function with 'fn' for a body with statements, and use its name here",
+            )
+        )
+        brackets = 0
+        while self._indentation_depth() > depth:
+            token = self.tokens[self.pos]
+            brackets += (token.type in _OPENING_BRACKETS) - (token.type in _CLOSING_BRACKETS)
+            line_ends = self.tokens[self.pos + 1].type == TokenIndentation.NEWLINE
+            if brackets < 0 or brackets == 0 and token.type == TokenDelimiter.COMMA and line_ends:
+                break
             self._advance()
         return True
 
