@@ -72,6 +72,10 @@ exports, rejects cycles, and returns dependency order. The analyzer gives each
 module its own lexical scope, then codegen links its LLVM module with the
 others and invokes each module initializer once before `main`.
 
+A type exported by a module may be written with the module name wherever a type
+is expected: `fs.File`, `boxes.Box[int32]`, `list[boxes.Item]`. A base class is
+the exception: import it by name to extend it.
+
 ## Examples
 
 ```sigil

@@ -33,7 +33,8 @@ An instance method may name its receiver as the first parameter, `fn
 current(self)`, or leave it out, `fn current()`; the compiler supplies `self`
 either way. Fields and other methods are still reached through it: write
 `self.value` and `self.reset()`, since a bare `reset()` is not a method call.
-A `static` method has no receiver and is called on the class.
+A `static` method has no receiver and is called on the class. On a generic
+class, write the type arguments: `Box[int32].of(3)`.
 
 `Self` is a type name for the class that declares the method. A constructor
 returns `Self` when no return type is written.

@@ -152,7 +152,7 @@ class MatchParserMixin(ParserBase):
                 result = self._expression()
                 children = [pattern, result] if guard is None else [pattern, guard, result]
                 arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
-                self._accept({TokenIndentation.NEWLINE})
+                self._expect_line_end(result)
 
             self._match({TokenIndentation.DEDENT})
             if not arms:

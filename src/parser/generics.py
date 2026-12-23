@@ -74,6 +74,7 @@ class GenericParserMixin:
         else:
             return False
         if start >= len(self.tokens) or self.tokens[start].type not in TYPE_ANNOTATIONS | {
+            TokenDelimiter.LBRACE,
             TokenIdentifier.IDENTIFIER,
             TokenKeyword.UNION,
             TokenKeyword.ANY,
@@ -122,6 +123,7 @@ class GenericParserMixin:
         """Return whether current tokens begin a non-empty type argument list."""
         token = self._next_token()
         return token is not None and token.type in TYPE_ANNOTATIONS | {
+            TokenDelimiter.LBRACE,
             TokenIdentifier.IDENTIFIER,
             TokenKeyword.UNION,
             TokenKeyword.ANY,
@@ -146,6 +148,13 @@ class GenericParserMixin:
             elif token.type == TokenDelimiter.COMMA and depth == 1 and parentheses == 0:
                 return True
         return False
+
+    def _qualified_type_name(self: Any, token: Token) -> str:
+        """Read the rest of a type name such as ``fs.File``, whose first part names an imported module."""
+        parts = [token.value]
+        while token.type == TokenIdentifier.IDENTIFIER and self._accept({TokenDelimiter.DOT}):
+            parts.append(self._match({TokenIdentifier.IDENTIFIER}).value)
+        return ".".join(parts)
 
     def _parse_type(self, *, allow_effects: bool = True) -> ASTNode:
         """Parse a type annotation, including generic form ``list[int32]``.
@@ -175,7 +184,7 @@ class GenericParserMixin:
         type_name = (
             token.type
             if token.type in TYPE_ANNOTATIONS
-            else ("Self" if token.type == TokenKeyword.SELF_TYPE else token.value)
+            else ("Self" if token.type == TokenKeyword.SELF_TYPE else self._qualified_type_name(token))
         )
         if not self._accept({TokenDelimiter.LBRACKET}):
             if token.type in {TokenKeyword.ANY, TokenKeyword.ALL}:
@@ -251,6 +260,10 @@ class GenericParserMixin:
         next_token = self._next_token()
         if token is not None and token.type == TokenDelimiter.LBRACE:
             return True
+        end = self.pos + 1
+        while next_token is not None and next_token.type == TokenDelimiter.DOT:
+            end += 2
+            next_token = self.tokens[end] if end < len(self.tokens) else None
         return (
             token is not None
             and token.type

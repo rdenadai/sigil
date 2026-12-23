@@ -155,7 +155,7 @@ class ProtocolConformanceMixin:
             if protocol_arguments or implementation_bindings
             else protocol_symbol.type
         )
-        existing = class_symbol.protocol_implementations.get(protocol_symbol.name)
+        existing = class_symbol.protocol_implementations.get(protocol_symbol.type.name)
         if existing is not None and not isinstance(value_type, GenericType) and existing != implementation:
             self._raise_error(
                 f"Class '{class_symbol.name}' has conflicting associated type bindings for protocol "
@@ -170,9 +170,9 @@ class ProtocolConformanceMixin:
             protocol_type, protocol_symbol, class_symbol, value_type, bindings, concrete_bindings, node, error_code
         )
         if not isinstance(value_type, GenericType) or existing is None:
-            class_symbol.protocol_implementations[protocol_symbol.name] = implementation
+            class_symbol.protocol_implementations[protocol_symbol.type.name] = implementation
         if isinstance(value_type, GenericType):
-            class_symbol.protocol_specializations.setdefault(protocol_symbol.name, {})[value_type.arguments] = (
+            class_symbol.protocol_specializations.setdefault(protocol_symbol.type.name, {})[value_type.arguments] = (
                 GenericType(
                     protocol_symbol.type,
                     protocol_arguments,
@@ -402,9 +402,9 @@ class ProtocolConformanceMixin:
             if protocol_arguments or implementation_bindings
             else protocol_symbol.type
         )
-        record_symbol.protocol_implementations[protocol_symbol.name] = implementation
+        record_symbol.protocol_implementations[protocol_symbol.type.name] = implementation
         if isinstance(value_type, GenericType):
-            record_symbol.protocol_specializations.setdefault(protocol_symbol.name, {})[value_type.arguments] = (
+            record_symbol.protocol_specializations.setdefault(protocol_symbol.type.name, {})[value_type.arguments] = (
                 implementation
             )
 

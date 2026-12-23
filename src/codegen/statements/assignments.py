@@ -362,7 +362,7 @@ class AssignmentsCodegenMixin:
             if self._protocol_value_type(receiver_type):
                 protocol_name = self._protocol_global_name(receiver_type)
                 field_name = str(member.value)
-                protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
+                protocol = self._protocols.get(protocol_name)
                 if protocol is None:
                     raise self._error(f"Unknown protocol '{protocol_name}' in codegen")
                 field = protocol.attributes.get(field_name)

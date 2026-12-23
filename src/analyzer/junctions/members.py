@@ -23,6 +23,7 @@ from src.parser.schema import ASTNode, ASTType
 
 class JunctionMemberAnalyzerMixin:
     def _visit_ClassMemberAccess(self: Any, node: ASTNode) -> ASTNode:
+        self._apply_class_argument(node)
         receiver_expression = node.metadata.get("junction_receiver_expression")
         if receiver_expression is not None:
             receiver_expression = self._safe_visit(receiver_expression)

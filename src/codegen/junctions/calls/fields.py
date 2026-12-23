@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ProtocolSymbol
 from src.analyzer.types import ClassType, EntryType, GenericType, JunctionType, ProtocolType, RecordType, SemanticType
 from src.codegen.junctions.calls.shared import JunctionCallSupportCodegenMixin
 from src.parser.schema import ASTNode, ASTType
@@ -168,7 +167,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             )
             field_type = self._class_field_types[layout][field_name]
         elif isinstance(class_type, ProtocolType):
-            protocol = self._junction_protocol_symbol(class_type)
+            protocol = self._protocols.get(class_type.name)  # type: ignore[attr-defined]
             if protocol is None or field_name not in protocol.attributes:
                 raise self._error(f"Cannot project unknown protocol field '{field_name}'")
             bindings = (
@@ -182,20 +181,6 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         else:
             raise self._error(f"Cannot project nested junction field from '{semantic_type}'")
         return field_type if len(path) == 1 else self._junction_projected_type(field_type, path[1:])
-
-    def _junction_protocol_symbol(self, protocol_type: ProtocolType) -> ProtocolSymbol | None:
-        protocol = self._analysis["symbols"].get(protocol_type.name)
-        if isinstance(protocol, ProtocolSymbol):
-            return protocol
-        return next(
-            (
-                candidate
-                for candidate in self._analysis["symbols"].values()
-                if isinstance(candidate, ProtocolSymbol)
-                and (candidate.name == protocol_type.name or candidate.codegen_name == protocol_type.name)
-            ),
-            None,
-        )
 
     def _emit_junction_projection_callback(self, semantic_type: SemanticType, path: list[str], result_type):
         pointer = ir.IntType(8).as_pointer()
@@ -254,7 +239,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             field_value = builder.load(field_pointer)
             field_type = self._class_field_types[layout][field_name]
         elif isinstance(class_type, ProtocolType):
-            protocol = self._junction_protocol_symbol(class_type)
+            protocol = self._protocols.get(class_type.name)  # type: ignore[attr-defined]
             if protocol is None or field_name not in protocol.attributes:
                 raise self._error(f"Cannot project unknown protocol field '{field_name}'")
             bindings = (

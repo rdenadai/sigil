@@ -24,5 +24,7 @@ See [`01-comments-and-layout.sl`](../../examples/01-basics/01-comments-and-layou
 - Put the colon on the declaration that owns the block.
 - Do not use braces to replace indentation.
 - A `#` inside a quoted string is data, not a comment.
+- Write one statement per line. There is no `;`, and `let x = 1 print(x)` is an
+  error (`E0388`).
 
 [Basics](README.md) | Next: [Bindings](02-bindings.md)

@@ -186,3 +186,116 @@ fn main() -> None:
 )
 def test_declared_type_selects_the_constructed_class(tmp_path, source, expected):
     run_with_asan(tmp_path, source, expected)
+
+
+_BOX = """class Item:
+    pub n: int32 = 7
+
+class Box[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+    pub static fn make(value: T) -> Box[T]:
+        return Box[T](value)
+
+    pub static fn zero(n: int32 = 4) -> int32:
+        return n
+
+    pub static fn pair[U](value: T, other: U) -> tuple[T, U]:
+        return (value, other)
+
+    pub fn again(self) -> Box[T]:
+        return Box[T].make(self.value)
+
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            """fn main() -> None:
+    let b = Box[int32].make(3)
+    print(b.value)
+    print(b.again().value)
+    print(Box[Item].make(Item()).value.n)
+    print(Box[Box[string]].make(Box('in')).value.value)
+    print(Box[list[int32]].make([1, 2]).value)
+    print(Box[float64].zero())
+    print(Box[Item].zero(9))
+    print(Box[string].pair('a', 1))
+    print(Box[int32].pair[string](1, 'b'))
+    let piped = Item() |> Box[Item].make
+    print(piped.value.n)
+    8 |> Box[int32].pair('c') |> print
+""",
+            "3\n3\n7\nin\n[1, 2]\n4\n9\n(a, 1)\n(1, b)\n7\n(8, c)\n",
+            id="type_arguments",
+        ),
+        pytest.param(
+            """class Pair[A, B]:
+    pub a: A
+    pub b: B
+
+    fn new(a: A, b: B):
+        self.a = a
+        self.b = b
+
+    pub static fn of(a: A, b: B) -> Pair[A, B]:
+        return Pair[A, B](a, b)
+
+class IntBox(Box[int32]):
+    fn new(value: int32):
+        super(value)
+
+class Second[A, B](Box[B]):
+    pub a: A
+
+    fn new(a: A, value: B):
+        super(value)
+        self.a = a
+
+fn wrap[T](value: T) -> Box[T]:
+    return Box[T].make(value)
+
+fn main() -> None:
+    print(Pair[Item, Box[string]].of(Item(), Box('deep')).b.value)
+    print(IntBox.make(5).value)
+    print(Second[int32, string].make('base').value)
+    print(wrap('w').value)
+    print(wrap(6).again().value)
+""",
+            "deep\n5\nbase\nw\n6\n",
+            id="several_parameters_inheritance_and_generic_functions",
+        ),
+        pytest.param(
+            """effect Ask:
+    fn ask() -> int32:
+        ...
+
+class Later[T]:
+    pub static async fn load(value: T) -> T:
+        return value
+
+    pub static fn asked(value: T) -> T & {Ask}:
+        let n = perform Ask.ask()
+        print(n)
+        return value
+
+async fn main() -> None:
+    let text = await Later[string].load('late')
+    print(text)
+    let item = handle Later[Item].asked(Item()):
+        effect Ask.ask() => resume 1
+    print(item.n)
+""",
+            "late\n1\n7\n",
+            id="async_and_effects",
+        ),
+    ],
+)
+def test_static_methods_of_a_specialized_class(tmp_path, source, expected):
+    # docs/examples/03-advanced/20-generics.sl: `Box[int32].of(2)` calls the method of that specialization.
+    run_with_asan(tmp_path, _BOX + source, expected)

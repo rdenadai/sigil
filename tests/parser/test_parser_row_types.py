@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from conftest import find_all
+from conftest import find_all, find_first
 from src.parser import ASTType
 
 
@@ -58,3 +58,11 @@ def test_invalid_rows_are_parse_errors(parse: Callable[[str], dict[str, Any]], a
         parse(f"fn f(x: {annotation}) -> None:\n    pass\n")
 
     assert message in str(error.value.exceptions[0])
+
+
+@pytest.mark.parametrize("target", ["id[{ name: string, ... }](user)", "pick[int32, { name: string }](1, user)"])
+def test_row_is_an_explicit_type_argument(parse: Callable[[str], dict[str, Any]], target: str) -> None:
+    call = find_first(parse(f"let found = {target}\n"), ASTType.CALL_EXPRESSION)
+
+    assert call is not None
+    assert call.metadata["type_arguments"][-1].type == ASTType.ROW_TYPE

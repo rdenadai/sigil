@@ -16,7 +16,7 @@
 (* Program structure and declarations                                        *)
 (* ------------------------------------------------------------------------- *)
 
-program = { source_item }, eof;
+program = { source_item, statement_end }, eof;
 source_item = statement | effect_declaration | module_declaration | export_declaration
             | test_declaration | extern_declaration | c_record_declaration;
 
@@ -71,6 +71,9 @@ statement = declaration
 (* The lexer produces a token for `;`, but no rule uses it, so a `;` is
    always a syntax error. *)
 expression_statement = expression;
+(* A statement ends at its line break. One that ends with an indented block
+   needs no other: the end of the block is also the end of its line. *)
+statement_end = newline | ? the previous token is dedent, or the next one is dedent or eof ?;
 
 declaration = variable_declaration
             | function_declaration
@@ -146,7 +149,7 @@ class_member = { member_modifier }, ( class_attribute | method_declaration );
    attributes and methods are private by default. `pub` explicitly opts a
    member into the public interface; there is no `private` modifier. *)
 member_modifier = "override" | "static" | "pub" | "const";
-class_attribute = identifier, [ colon, type ], [ equal, expression ], newline;
+class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
 method_declaration = [ "async" ], [ "reloadable" ], function_keyword,
                       identifier, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
@@ -233,7 +236,7 @@ binding = identifier | placeholder;
 match_statement = "match", expression, colon, match_block;
 match_expression = "match", expression, colon, match_block;
 match_block = newline, indent, match_arm, { match_arm }, dedent;
-match_arm = pattern, [ "if", expression ], double_arrow, expression, newline;
+match_arm = pattern, [ "if", expression ], double_arrow, expression, statement_end;
 pattern = or_pattern;
 or_pattern = pattern_atom, { "or", pattern_atom };
 pattern_atom = wildcard_pattern
@@ -396,7 +399,10 @@ call_argument = expression | ellipsis, expression | identifier, equal, expressio
    to it always means the builtin. A pattern has no guard here, and its
    bindings do not escape the call. *)
 assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rparen;
- member_access = ( identifier | "self" | "super" ),
+(* `Box[int32].make(3)` calls a static method of one specialization. The parser
+   reads a single type name, as in `Box[Item].make(3)`, as an index; the
+   analyzer takes it as a type argument when the name before it is a class. *)
+ member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
                  { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
@@ -438,7 +444,7 @@ junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type
   generic_type = "array", lbracket, type, comma, expression, rbracket
                  | ( "list" | "set" | "map" | "Union" ), lbracket,
                    type, { comma, type }, rbracket
-                | identifier, lbracket, type_argument,
+                | qualified_name, lbracket, type_argument,
                   { comma, type_argument }, rbracket
                 | tuple_type;
 tuple_type = "tuple", lbracket, [
@@ -450,7 +456,10 @@ function_type = "Callable", lbracket, type, { comma, type }, rbracket;
 primitive_type = "byte" | "char" | "int8" | "int32" | "int64"
                | "float32" | "float64" | "complex" | "bool" | "string"
                | "None" | "Ellipsis" | "Object" | "Callable";
-custom_type = "Self" | identifier;
+custom_type = "Self" | qualified_name;
+(* `fs.File` names a type that the imported module `fs` exports. A base class
+   is always a single name. *)
+qualified_name = identifier, { dot, identifier };
 effect_type = identifier;
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;
@@ -536,7 +545,7 @@ migration_declaration = "migrate", identifier, colon, block;
 (* Layout and lexical terminals                                                *)
 (* ------------------------------------------------------------------------- *)
 
-block = newline, indent, { statement }, dedent;
+block = newline, indent, { statement, statement_end }, dedent;
 indented_names = newline, indent, identifier, { newline, identifier }, dedent;
 
 newline = "<NEWLINE>";

@@ -20,7 +20,7 @@ introduced by `:` and delimited by indentation; braces are not needed.
 
 ```text
 comment       = '#', { character }, newline
-block         = header, ':', newline, indent, { statement }, dedent
+block         = header, ':', newline, indent, { statement, newline }, dedent
 ```
 
 Indentation uses spaces. A block must have greater indentation than its
@@ -42,6 +42,11 @@ they do not appear as normal AST nodes.
 Indentation is counted by spaces, not visual columns. Layout is independent of
 the number of spaces chosen for an outer block, provided all sibling lines use
 the same count.
+
+A line holds one statement. Any text after the end of a statement on its line
+is an error (`E0388`), `;` included. A statement that ends with an indented
+block, such as a `match` or a lambda with a block body, ends where the block
+does.
 
 ## Examples
 

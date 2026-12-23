@@ -435,6 +435,24 @@ def test_check_locates_recursive_method_specialization_in_imported_module(
     assert not build_dir.exists()
 
 
+def test_check_reports_a_static_call_that_grows_its_class_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/03-advanced/20-generics.sl: each static call requests one specialization of its class.
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "class Box[T]:\n    pub static fn go(n: int32) -> int32:\n        if n == 0:\n            return 0\n"
+        "        return helper[T](n)\n\n"
+        "fn helper[T](n: int32) -> int32:\n    return Box[Box[T]].go(n - 1)\n\n"
+        "fn main() -> None:\n    print(Box[int32].go(3))\n",
+        encoding="utf-8",
+    )
+
+    [diagnostic] = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
+
+    assert (diagnostic["code"], diagnostic["line"], diagnostic["column"]) == ("E0379", 8, 24)
+
+
 @pytest.mark.parametrize(
     ("statement", "message"),
     [
