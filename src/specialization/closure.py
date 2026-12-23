@@ -107,14 +107,12 @@ class SpecializationClosure:
             self._request_record(module, name, arguments, origin)
             return
         target = self.owners.get(name)
-        if target is None or arguments in self._classes.get(name, ()):
+        if target is None or not isinstance(target[2], ClassSymbol):
             return
         owner, source_name, symbol = target
-        if not isinstance(symbol, ClassSymbol):
-            return
-        if any(_contains_type_parameter(argument) for argument in arguments):
-            return
         self._reject_growth(module, symbol.name, arguments, origin)
+        if arguments in self._classes.get(name, ()) or any(map(_contains_type_parameter, arguments)):
+            return
         self._classes.setdefault(name, {})[arguments] = None
         self._show_classes(owner, arguments)
         specializations = self.analyses[owner].setdefault("module_class_specializations", {})
@@ -126,12 +124,12 @@ class SpecializationClosure:
 
     def _request_record(self, module: str, name: str, arguments: Arguments, origin: ASTNode | None) -> None:
         target = self.record_owners.get(name)
-        if target is None or (name, arguments) in self._records:
-            return
-        if any(_contains_type_parameter(argument) for argument in arguments):
+        if target is None:
             return
         owner, symbol = target
         self._reject_growth(module, symbol.name, arguments, origin)
+        if (name, arguments) in self._records or any(map(_contains_type_parameter, arguments)):
+            return
         self._records.add((name, arguments))
         self.analyses[owner].setdefault("module_record_specializations", {}).setdefault(symbol.name, set()).add(
             arguments
@@ -152,10 +150,10 @@ class SpecializationClosure:
         target = self.owners.get(codegen_name)
         if target is None or not isinstance(target[2], FunctionSymbol) or not target[2].type_parameters:
             return
-        if (codegen_name, arguments) in self._functions or any(_contains_type_parameter(item) for item in arguments):
-            return
         owner, source_name, symbol = target
         self._reject_growth(module, symbol.name, arguments, origin)
+        if (codegen_name, arguments) in self._functions or any(map(_contains_type_parameter, arguments)):
+            return
         self._functions.add((codegen_name, arguments))
         self._show_classes(owner, arguments)
         specializations = self.analyses[owner].setdefault("module_generic_specializations", {})
