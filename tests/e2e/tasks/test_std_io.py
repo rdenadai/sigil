@@ -257,6 +257,26 @@ def test_a_failed_read_is_an_error_for_one_reader(tmp_path: Path) -> None:
         assert result.stderr == "io error [io_failure]: read_line: Is a directory\n"
 
 
+def test_reading_after_input_failed(tmp_path: Path) -> None:
+    source = IMPORTS + (
+        "let first = input()\n\n"
+        "async fn main() -> Result[None, IoError]:\n"
+        "    print(`[{first}]`)\n"
+        "    print((try await io.read_line()) ?? 'none')\n"
+        "    return Ok(None)\n"
+    )
+    # The event loop replaces a closed standard input by /dev/null, which only ends.
+    cases = [
+        ("<.", 1, "[]\n", "io error [io_failure]: read_line: Is a directory\n"),
+        ("<&-", 0, "[]\nnone\n", ""),
+    ]
+    for binary in binaries(tmp_path, source):
+        for redirection, status, stdout, stderr in cases:
+            command = ["sh", "-c", f'exec "$0" {redirection}', str(binary)]
+            result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
+            assert (result.returncode, result.stdout, result.stderr) == (status, stdout, stderr)
+
+
 def test_async_main_prints_the_io_error_and_exits_with_one(tmp_path: Path) -> None:
     source = IMPORTS + (
         "async fn check(ms: int64) -> Result[None, IoError]:\n"
