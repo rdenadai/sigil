@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
+from src.analyzer.expressions.literal_operands import is_finite_in
 from src.lexer.scanners import decode_integer_literal
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -20,6 +21,7 @@ from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
     BOOL,
+    CALLABLE,
     ArrayType,
     CHAR,
     FLOAT32,
@@ -30,6 +32,7 @@ from src.analyzer.types import (
     NONE,
     JunctionType,
     STRING,
+    UNKNOWN,
     ClassType,
     CollectionType,
     FunctionType,
@@ -56,24 +59,45 @@ INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
     INT64: (-9223372036854775808, 9223372036854775807),
 }
 
-FLOAT_LIMITS = {
-    FLOAT32: (-3.4e38, 3.4e38),
-    FLOAT64: (-1.7e308, 1.7e308),
-}
-
 
 class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     """Statement visitors mixed into ``SemanticAnalyzer``."""
 
     def _visit_VariableDeclaration(self, node: ASTNode) -> None:
-        self._visit_declaration(node, is_mutable=True)
+        self._visit_binding(node, is_mutable=True)
 
     def _visit_ConstantDeclaration(self, node: ASTNode) -> None:
-        self._visit_declaration(node, is_mutable=False)
+        self._visit_binding(node, is_mutable=False)
 
     def _visit_LiteralDeclaration(self, node: ASTNode) -> None:
         if id(node) not in getattr(self, "_predeclared_numeric_literal_nodes", set()):
             self._raise_error("Numeric literal declarations must be at module scope", node, code="E0371")
+
+    def _visit_binding(self, node: ASTNode, *, is_mutable: bool) -> None:
+        """Analyze a variable or constant declaration, which declares its name even when it fails."""
+        try:
+            self._visit_declaration(node, is_mutable=is_mutable)
+        except SemanticError:
+            self._declare_failed(node.value.name, self._failed_declaration_type(node), is_mutable=is_mutable)
+            raise
+
+    def _failed_declaration_type(self, node: ASTNode) -> SemanticType:
+        """Return the type a declaration names, or an unknown type when it names none that can be used."""
+        declaration = node.value
+        if (declaration.declared_type, declaration.type_name, declaration.var_type) == (
+            None,
+            None,
+            TokenAnnotationTypes.NONE,
+        ):
+            return UNKNOWN
+        try:
+            if declaration.type_name and declaration.declared_type is None:
+                declared = self._validate_named_type(declaration.type_name, node)
+            else:
+                declared = self._declared_type(declaration)
+        except SemanticError:
+            return UNKNOWN
+        return UNKNOWN if declared == CALLABLE or self._contains_unknown(declared) else declared
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
@@ -159,6 +183,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and value.type != ASTType.NONE_LITERAL
             and id(value) not in self._error_nodes
         ):
+            self._require_known_parts(value)
             self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if isinstance(declared, ArrayType) and value.type == ASTType.ARRAY_LITERAL:
             if len(value.children) != declared.length:
@@ -268,12 +293,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error(
                     f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
                 )
-        if declared in FLOAT_LIMITS and value_type in {INT8, INT32, INT64, FLOAT32, FLOAT64}:
+        if declared in {FLOAT32, FLOAT64} and value_type in {INT8, INT32, INT64, FLOAT32, FLOAT64}:
             number = self._constant_float(value)
             if number is None:
                 return
-            lower, upper = FLOAT_LIMITS[declared]
-            if not lower <= number <= upper:
+            if not is_finite_in(declared, number):
                 self._raise_error(
                     f"Value {self._display_value(value, number)} out of range for {declared}", node, code="E0380"
                 )
@@ -1189,6 +1213,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 bindings = (INT64, CHAR)
             else:
                 bindings = (CHAR,)
+        elif isinstance(iterable_type, UnknownType) and self.diagnostics:
+            # The iterable has an error of its own; the body is still checked.
+            bindings = (iterable_type, iterable_type)
         else:
             self._raise_error("Value is not iterable", iterable, TypeMismatchError, code="E0300")
         if len(iterators) not in {1, 2}:
@@ -1221,6 +1248,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_AssertStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.children[0])
         condition_type = self._node_type(condition)
+        self._require_known(condition_type)
         if condition_type != BOOL:
             self._raise_error(
                 f"assert requires bool condition, got {condition_type}", node, TypeMismatchError, code="E0300"

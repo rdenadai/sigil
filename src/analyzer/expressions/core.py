@@ -374,6 +374,7 @@ class ExpressionAnalyzerMixin(
                 bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else None
                 needle = protocol_membership_element(left, right, bound)
                 if needle is None:
+                    self._require_known_parts(node.children[1])
                     self._raise_error(
                         f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
                     )
@@ -684,6 +685,8 @@ class ExpressionAnalyzerMixin(
         if operator in {"=", ":="}:
             return value_type
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+        for operand_type in (payload_type, value_type):
+            self._require_known(operand_type)
         self._binary_result(operator[:-1], payload_type, value_type, node)
         return target_type
 
@@ -700,6 +703,7 @@ class ExpressionAnalyzerMixin(
         for source in operands:
             if target == COMPLEX and source == COMPLEX:
                 self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError, code="E0300")
+            self._require_known(source)
             if not can_cast(source, target):
                 self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError, code="E0300")
         self._record_type(node, target)
@@ -743,12 +747,14 @@ class ExpressionAnalyzerMixin(
                 )
             self._convert_storage(node.children[0], ResultType(value_type.success, expected.error))
             return self._record_type(node, value_type.success) and node
+        self._require_known(value_type)
         self._raise_error("try expression requires Result value", node, TypeMismatchError, code="E0300")
 
     def _visit_StringTemplate(self, node: ASTNode) -> ASTNode:
         for child in node.children:
             visited = self._safe_visit(child)
             value_type = self._node_type(visited)
+            self._require_known(value_type)
             if value_type in {STRING, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
                 continue
             if isinstance(value_type, ClassType):

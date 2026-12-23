@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import struct
+from math import isfinite
+
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.types import FLOAT32, FLOAT64, INT8, INT32, INT64, JunctionType, SemanticType
 from src.analyzer.unary_ternary import signed_integer_literal
@@ -10,6 +13,15 @@ from src.parser.schema import ASTNode, ASTType
 
 _INTEGERS = {INT8, INT32, INT64}
 _FLOATS = {FLOAT32, FLOAT64}
+
+
+def is_finite_in(kind: SemanticType, value: float) -> bool:
+    """Tell whether ``value`` stays finite when it is rounded to a floating type."""
+    try:
+        struct.pack("f" if kind == FLOAT32 else "d", value)
+    except OverflowError:
+        return False
+    return isfinite(value)
 
 
 def literal_chain(node: ASTNode) -> list[ASTNode] | None:

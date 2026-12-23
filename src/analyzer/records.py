@@ -274,6 +274,7 @@ class RecordAnalyzerMixin:
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._safe_visit(field_node.children[0]))  # type: ignore[attr-defined]
                 base = source.base if isinstance(source, GenericType) else source
+                self._require_known(source)  # type: ignore[attr-defined]
                 if base != record.type:
                     self._raise_error(  # type: ignore[attr-defined]
                         "Record spread requires the same nominal record type",

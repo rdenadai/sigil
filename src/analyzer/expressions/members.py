@@ -374,6 +374,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             else None
         )
         if not isinstance(class_symbol, ClassSymbol):
+            self._require_known(receiver_type)  # type: ignore[attr-defined]
             self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
         assert isinstance(class_symbol, ClassSymbol)
         if not node.children:

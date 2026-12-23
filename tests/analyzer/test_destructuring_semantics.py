@@ -4,6 +4,12 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
+from src.analyzer.types import UnknownType
+
+
+def _bindings_without_type(analyzer, *names: str) -> bool:
+    symbols = [scope.lookup(name) for name in names for scope in analyzer.scopes if scope.contains_local(name)]
+    return all(isinstance(symbol.type, UnknownType) for symbol in symbols)
 
 
 def test_destructuring_assignment_validates_existing_mutable_names(parse):
@@ -570,7 +576,7 @@ def test_unresolved_initializer_is_rejected(parse):
         SemanticAnalyzer(ast).analyze()
 
 
-def test_invalid_initializer_does_not_publish_bindings(parse):
+def test_invalid_initializer_publishes_bindings_without_a_type(parse):
     ast = parse("""fn main() -> None:
     let (good, bad) = (1, missing)
     print(good)
@@ -578,13 +584,13 @@ def test_invalid_initializer_does_not_publish_bindings(parse):
     analyzer = SemanticAnalyzer(ast)
     with pytest.raises(ExceptionGroup) as exc:
         analyzer.analyze()
-    messages = [str(error) for error in exc.value.exceptions]
-    assert any("Undefined variable 'missing'" in message for message in messages)
-    assert any("Undefined variable 'good'" in message for message in messages)
-    assert all(not scope.contains_local("good") and not scope.contains_local("bad") for scope in analyzer.scopes)
+    # The later use of `good` is not an error of its own.
+    [message] = [str(error) for error in exc.value.exceptions]
+    assert "Undefined variable 'missing'" in message
+    assert _bindings_without_type(analyzer, "good", "bad")
 
 
-def test_duplicate_nested_binding_does_not_publish_any_name(parse):
+def test_duplicate_nested_binding_publishes_no_type(parse):
     ast = parse("""fn main() -> None:
     let (first, (other, first)) = (1, (2, 3))
 """)
@@ -592,7 +598,7 @@ def test_duplicate_nested_binding_does_not_publish_any_name(parse):
     with pytest.raises(ExceptionGroup) as exc:
         analyzer.analyze()
     assert any("bound more than once" in str(error) for error in exc.value.exceptions)
-    assert all(not scope.contains_local("first") and not scope.contains_local("other") for scope in analyzer.scopes)
+    assert _bindings_without_type(analyzer, "first", "other")
 
 
 def test_grouped_binding_supports_compile_time_array_length(parse):
@@ -734,7 +740,7 @@ def test_none_tuple_element_binds_none(parse, binding):
         ("Point { x: first, y: existing }", "already declared in this scope"),
     ],
 )
-def test_invalid_record_pattern_does_not_publish_bindings(parse, pattern, message):
+def test_invalid_record_pattern_publishes_no_type(parse, pattern, message):
     ast = parse(f"""record Point:
     x: int32
     y: int32
@@ -748,7 +754,7 @@ fn main() -> None:
     with pytest.raises(ExceptionGroup) as exc:
         analyzer.analyze()
     assert any(message in str(error) for error in exc.value.exceptions)
-    assert all(not scope.contains_local("first") and not scope.contains_local("second") for scope in analyzer.scopes)
+    assert _bindings_without_type(analyzer, "first", "second")
 
 
 @pytest.mark.parametrize(

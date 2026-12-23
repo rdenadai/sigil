@@ -49,7 +49,7 @@ from src.analyzer.type_system import (
     RowTypeMixin,
     TypeResolutionMixin,
 )
-from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
+from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -179,6 +179,32 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             end_line=token.line if token and token.end_column is not None else None,
             end_column=token.end_column if token else None,
         )
+
+    def _require_known(self, semantic_type: SemanticType) -> None:
+        """Stop when a value has no type because of an error that is already reported."""
+        if isinstance(semantic_type, UnknownType) and self.diagnostics:
+            raise FollowOnError("The value has an error of its own")
+
+    def _require_known_parts(self, node: ASTNode) -> None:
+        """Stop when an error already reported leaves the value, or a value written inside it, without a type."""
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            if id(part) in self.node_types:
+                self._require_known(self.node_types[id(part)])
+            pending.extend(part.children)
+
+    def _declare_failed(self, name: str, semantic_type: SemanticType, *, is_mutable: bool) -> None:
+        """Declare a name whose declaration failed, so that its uses do not report the name as undefined."""
+        if self.current_scope.contains_local(name):
+            existing = self.current_scope.lookup(name)
+            if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
+                return
+        if name != "_":
+            symbol = VariableSymbol(
+                name, semantic_type, is_mutable=is_mutable, is_const=not is_mutable, is_initialized=True
+            )
+            self.current_scope.define(name, symbol)
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
         return self._record_copied_type(node, semantic_type)
@@ -542,6 +568,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         symbol.compile_time_integer = value
 
     def _finish(self) -> AnalysisResult:
+        self.diagnostics = [error for error in self.diagnostics if not isinstance(error, FollowOnError)]
         if self.diagnostics:
             raise SemanticExceptionGroup("Semantic analysis errors occurred", self.diagnostics)
         result = AnalysisResult(
