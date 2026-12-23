@@ -64,6 +64,7 @@ from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
+from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
 from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
 from src.analyzer.unions import UnionAnalyzerMixin
@@ -90,6 +91,7 @@ class SemanticAnalyzer(
     TestingAnalyzerMixin,
     TaskAnalyzerMixin,
     UnionAnalyzerMixin,
+    LiteralContextAnalyzerMixin,
     OpenLiteralAnalyzerMixin,
     DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
