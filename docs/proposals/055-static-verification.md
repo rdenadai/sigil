@@ -1,16 +1,16 @@
 ---
 sep: 055
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Static Verification
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. An optional layer over
+> **Status:** accepted. The design is approved; nothing is implemented yet.
+> An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
 
@@ -169,22 +169,37 @@ These follow Dafny's design and are not in v1.
 |---|---|---|
 | default | no flag | runtime check, no message; no solver runs |
 | verify | `--verify` | runtime check, reported as a warning |
-| strict | `@verify(strict)` on a function, or `verify = "strict"` in `sigil.toml` ([SEP-039](039-package-manager.md)) | compile error |
+| strict | `@verify(strict)` on a function, or `mode = "strict"` under `[verify]` in `sigil.toml` ([SEP-039](039-package-manager.md)) | compile error |
 
-In every mode, a proven obligation removes its runtime check. In the default
+`@verify(strict)` is an attribute that the compiler owns, like `@repr(C)`
+([SEP-038](038-ffi.md)). It is not a decorator call, and nothing runs for it.
+
+In every mode, a proven obligation removes its runtime check. An unproven one
+keeps it, also with `--optimize`: only a proof removes a check. In the default
 mode nothing is proven, so the program behaves exactly as SEP-047 and SEP-048
 define.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
-then only from the cache plus a short per-obligation timeout.
+then only from the cache plus a small resource limit per obligation.
 
 ## Solver
 
 The solver is an external program speaking SMT-LIB2 over stdin and stdout:
 `z3` or `cvc5`, found on `PATH`, like `cc`, `opt`, and `llc` today. There is
 no Python binding and no new Python dependency, so AGENTS.md rule 3 holds.
-If no solver is found, `--verify` and strict mode fail with a message that
-names the missing tool; the default mode never needs one.
+`z3` is the reference: tests and documented results use it. `cvc5` works
+through the same protocol. If no solver is found, `--verify` and strict mode
+fail with a message that names the missing tool; the default mode never needs
+one.
+
+Each obligation runs under a resource limit that the solver counts (`rlimit` in
+z3), not under a clock, so a slow machine proves the same facts as a fast one. A
+wall-clock limit exists only as a safety net, and reaching it is reported as
+such.
+
+`sigil.toml` may pin the solver version (`[verify] solver = "z3 4.13"`). Strict
+mode then refuses another version, since a different one can fail to prove the
+same fact.
 
 Each obligation is hashed (its SMT-LIB2 text plus the solver name and
 version). Results are cached in the build directory, so an unchanged
@@ -261,25 +276,25 @@ No SEP depends on this one; every link to it is optional.
 - **Make verification mandatory.** Rejected: it would turn every unproven
   fact into an error and make contracts unusable for most code.
 
+## Decisions
+
+Settled when the SEP was accepted (2026-12-23):
+
+- **z3 is the reference solver**, and cvc5 is supported.
+- **Resource limits instead of wall-clock limits.**
+- **The solver version** is part of the cache key and can be pinned in
+  `sigil.toml`.
+- **Unproven checks stay**, also with `--optimize`.
+- **Strict mode is `@verify(strict)`**, an attribute owned by the compiler.
+
 ## Open questions
 
-- Solver choice: support both z3 and cvc5, or pin one as the reference?
-- Timeouts: a per-obligation limit makes results depend on machine speed.
-  Use solver resource limits (`rlimit`) instead of wall-clock time for
-  reproducible builds?
-- Which solver versions are pinned for reproducible builds, and is the
-  version part of the cache key and of `sigil.toml`?
-- Counterexample reporting: how to map solver models of bit-vectors and
-  sequences back to source values readably?
-- How does `--optimize` interact with SEP-047's open question on removing
-  unproven runtime checks? Strict code has none, but default and verify
-  modes do.
-- Spelling of strict mode: `@verify(strict)` decorator ([SEP-014](014-decorators.md))
-  or a contextual modifier?
+- How should counterexamples map bit-vectors and sequences back to source values
+  readably? The solver MVP decides it with real examples.
 
 ## Status
 
-Proposed. No compiler stage implements verification. Runtime checking, the
+Accepted. No compiler stage implements verification. Runtime checking, the
 default mode, is defined by SEP-047 and SEP-048.
 
 ## See also

@@ -170,7 +170,8 @@ another branch.
 ### Cost
 
 Each clause is one evaluation of a pure expression at a call boundary. Checks
-are on in every build mode in v1, including `--optimize`; see open questions.
+are on in every build mode, including `--optimize`. Only a proof
+([SEP-055](055-static-verification.md)) removes a check.
 
 ## Static discharge
 
@@ -232,9 +233,6 @@ trap, and message machinery.
 
 ## Open questions
 
-- Under `--optimize` (today experimental `-O3`), are unproven runtime checks
-  kept, removed, or controlled by a flag (`--contracts=on|off|requires`)?
-  Keeping them is safe; removing them makes contract violations undefined.
 - Add `old(expr)` in `ensures` to read a value at entry, for impure
   functions that mutate parameters?
 - Should a clause be allowed to call an impure function under a "trusted"
