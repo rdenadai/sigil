@@ -1,11 +1,21 @@
 """Floats read from text and written as text, as in docs/examples/01-basics/08-builtins-and-casts.sl."""
 
+import ctypes
 import locale
+import math
+import random
+import re
 import signal
+import struct
+import subprocess
+from collections.abc import Callable
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
+from src.main import runtime_inputs
 from tests.e2e.native_harness import E2E_SKIP, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -94,3 +104,100 @@ fn main() -> None:
     result = run_program(tmp_path, start + "    print(float64('1,5'))\n", capture_native_output=True)
     assert result.returncode == -signal.SIGABRT, result.stdout
     assert result.stderr == "cannot parse '1,5' as float64\n"
+
+
+@pytest.fixture(scope="module")
+def float_text(tmp_path_factory: pytest.TempPathFactory) -> Callable[[float, bool], str]:
+    """`sigil_float_text` of the C runtime, called directly."""
+    library = tmp_path_factory.mktemp("runtime") / "runtime.so"
+    subprocess.run(["cc", "-shared", "-fPIC", *runtime_inputs(), "-lm", "-o", str(library)], check=True, timeout=120)
+    function = ctypes.CDLL(str(library)).sigil_float_text
+    function.argtypes = [ctypes.c_char_p, ctypes.c_double, ctypes.c_int]
+
+    def call(value: float, is_float32: bool) -> str:
+        buffer = ctypes.create_string_buffer(32)
+        assert function(buffer, value, is_float32) == len(buffer.value)
+        return buffer.value.decode()
+
+    return call
+
+
+def _float64(bits: int) -> float:
+    return struct.unpack("<d", struct.pack("<Q", bits))[0]
+
+
+def _float32(bits: int) -> float:
+    return struct.unpack("<f", struct.pack("<I", bits))[0]
+
+
+def _layout(shortest: Decimal) -> str:
+    """The text of `%g` with every digit of `shortest`, and a precision of at least 6."""
+    precision = max(6, len(shortest.normalize().as_tuple().digits))
+    text = f"{shortest:.{precision - 1}e}"
+    digits, exponent = text.split("e")
+    if -4 <= int(exponent) < precision:
+        text = f"{shortest:.{precision - 1 - int(exponent)}f}"
+        return text.rstrip("0").rstrip(".") if "." in text else text
+    return f"{digits.rstrip('0').rstrip('.')}e{int(exponent):+03d}"
+
+
+def _shortest_float32(bits: int) -> Decimal:
+    """The shortest decimal between the middles to the two neighbors of a float32, from exact fractions."""
+    value = Fraction(_float32(bits))
+    low = (Fraction(_float32(bits - 1)) + value) / 2
+    high = (
+        value
+        + (value - Fraction(_float32(bits - 1)) if bits == 0x7F7FFFFF else Fraction(_float32(bits + 1)) - value) / 2
+    )
+    for power in range(39, -60, -1):
+        unit = Fraction(10) ** power
+        below = value // unit
+        inside = [
+            count
+            for count in (below, below + 1)
+            if low < count * unit < high or (bits % 2 == 0 and count * unit in (low, high))
+        ]
+        if inside:
+            count = min(inside, key=lambda count: (abs(count * unit - value), count % 2))
+            return Decimal(count).scaleb(power)
+    raise AssertionError(bits)
+
+
+# At a power of two the interval that reads back is uneven, and 1e23 lies exactly on the end of its interval.
+def test_float64_text_on_hard_values(float_text: Callable[[float, bool], str]) -> None:
+    generator = random.Random(235)
+    values = [math.ldexp(1.0, exponent) for exponent in range(-1074, 1024)]
+    values += [float(f"{digits}e{exponent}") for exponent in range(-324, 309) for digits in (1, 5, 9)]
+    values += [9007199254740993.0, 1e23, 5e-324, 1.7976931348623157e308, 2.2250738585072014e-308, 1.5]
+    values += [near for value in values for near in (math.nextafter(value, 0.0), math.nextafter(value, 1e308))]
+    values += [_float64(generator.getrandbits(52)) for _ in range(5000)]
+    values += [_float64(generator.getrandbits(64)) for _ in range(50000)]
+    values = [value for value in values if value != 0.0 and math.isfinite(value)]
+    wrong = [value for value in values if float_text(value, False) != _layout(Decimal(repr(value)))]
+    assert wrong == []
+    assert [float_text(value, False) for value in (0.0, -0.0, math.inf, -math.inf)] == ["0", "-0", "inf", "-inf"]
+
+
+def test_float32_text_on_hard_values(float_text: Callable[[float, bool], str]) -> None:
+    generator = random.Random(235)
+    patterns = [exponent << 23 for exponent in range(1, 255)] + [1 << bit for bit in range(23)]
+    patterns += [bits + step for bits in patterns for step in (-1, 1) if bits + step > 0]
+    patterns += [0x7F7FFFFF, *(generator.randrange(1, 0x7F800000) for _ in range(3000))]
+    wrong = [bits for bits in patterns if float_text(_float32(bits), True) != _layout(_shortest_float32(bits))]
+    assert wrong == []
+
+
+def test_powers_of_ten_in_the_float_digits_table() -> None:
+    def leading_bits(power: int, size: int) -> int:
+        value = Fraction(10) ** power
+        exponent = value.numerator.bit_length() - value.denominator.bit_length()
+        if value < Fraction(2) ** exponent:
+            exponent -= 1
+        return math.floor(value * Fraction(2) ** (size - 1 - exponent))
+
+    [source] = [Path(path) for path in runtime_inputs() if path.endswith("float_digits.c")]
+    tables = re.findall(r"POWERS\[\d+\](?:\[3\])? = \{\n(.*?)\n\};", source.read_text(), re.DOTALL)
+    large, small = ([int(word, 16) for word in re.findall(r"0x[0-9a-f]{16}", table)] for table in tables)
+    assert small == [leading_bits(power, 64) for power in range(27)]
+    joined = [high << 128 | middle << 64 | low for high, middle, low in zip(*[iter(large)] * 3, strict=True)]
+    assert joined == [leading_bits(power, 192) for power in range(-297, 325, 27)]
