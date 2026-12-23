@@ -18,6 +18,7 @@ from src.parser.schema import ASTNode, ASTType
 
 class LambdasCodegenMixin:
     _in_task_body: bool
+    _constructor_inline: bool
 
     def _emit_local_function(
         self,
@@ -186,6 +187,7 @@ class LambdasCodegenMixin:
             declaration.name: (task_factory or public, function.args[0], signature),
         }
         self._in_task_body = task_factory is not None
+        saved_inline, self._constructor_inline = self._constructor_inline, False
         offset = 1
         for parameter, argument, parameter_type in zip(
             declaration.params, function.args[offset:], signature.parameters, strict=True
@@ -238,6 +240,7 @@ class LambdasCodegenMixin:
                     self._builder.ret_void()
             else:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
+        self._constructor_inline = saved_inline
         (
             self._builder,
             self._locals,
