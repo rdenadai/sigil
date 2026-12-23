@@ -136,6 +136,12 @@ class ClauseFlowCPSCodegenMixin(
             self._emit_for(statement, self._builder.function.name)
         elif statement.type == ASTType.LOOP_STATEMENT:
             self._emit_loop(statement, self._builder.function.name)
+        elif statement.type == ASTType.MATCH_STATEMENT:
+            # Clause lowering may have made the subject, and a plain match reads its type from the analysis.
+            self._cps_clause_value_type(statement.value, self._node_semantic_type(statement.value))
+            self._emit_match_statement(statement, self._builder.function.name)
+        elif statement.type == ASTType.CONDITIONAL_STATEMENT:
+            self._emit_conditional(statement, self._builder.function.name)
         else:
             self._emit_effect_discarded(statement)
 

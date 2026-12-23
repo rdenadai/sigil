@@ -156,6 +156,7 @@ class ClauseConditionCPSCodegenMixin:
                 break
             statements = statements[1:]
         if statements and statements[0].type == ASTType.MATCH_STATEMENT:
+            # Not a native one: the loop above runs those.
             return self._emit_cps_clause_stage(
                 statements, runner, request, layouts, owns_request=owns_request, **options
             )

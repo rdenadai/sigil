@@ -1,13 +1,23 @@
 """Clause operations that suspend to an enclosing handler."""
 
 from src.analyzer.types import BOOL, INT32, RangeType
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTType
 
 from .conditions import ClauseConditionCPSCodegenMixin
 from .cleanup import ClauseTryCPSCodegenMixin
 from .flow import ClauseFlowCPSCodegenMixin
-from .matches import ClauseMatchCPSCodegenMixin
+from .matches import CLAUSE_SUBJECT, ClauseMatchCPSCodegenMixin
 from .resumes import ClauseResumeCPSCodegenMixin
+
+# Statements that leave the block they are in; a pure block with one of them still needs its own stages.
+CLAUSE_EXITS = {
+    ASTType.RETURN_STATEMENT,
+    ASTType.BREAK_STATEMENT,
+    ASTType.CONTINUE_STATEMENT,
+    ASTType.TRY_EXPRESSION,
+    ASTType.TRY_STATEMENT,
+}
 
 
 class ClauseCPSCodegenMixin(
@@ -36,12 +46,27 @@ class ClauseCPSCodegenMixin(
 
     def _cps_clause_pure_step(self, statement):
         return (
-            statement.type == ASTType.CALL_EXPRESSION
+            (statement.type == ASTType.CALL_EXPRESSION or statement.type in DISCARDED_EXPRESSIONS)
             and self._handle_computation_is_pure(statement)
             or self._effect_builtin_statement_is_pure(statement)
             or self._cps_clause_scalar_assignment(statement)
             or self._cps_clause_pure_assert(statement)
             or self._cps_clause_native_loop(statement)
+            or self._cps_clause_native_match(statement)
+        )
+
+    def _cps_clause_native_match(self, statement):
+        """Report whether a `match`, or an `if` around one, only runs its arms in place and then falls through."""
+        if statement.type not in {ASTType.MATCH_STATEMENT, ASTType.CONDITIONAL_STATEMENT}:
+            return False
+        if statement.type == ASTType.MATCH_STATEMENT and str(statement.value.value).startswith(CLAUSE_SUBJECT):
+            # The arms left after a guard that performed: the frame does not own this copy of the subject.
+            return False
+        nodes = list(self._nodes(statement))
+        return (
+            any(node.type == ASTType.MATCH_STATEMENT for node in nodes)
+            and not any(node.type in CLAUSE_EXITS or "cps_clause_arm" in node.metadata for node in nodes)
+            and self._handle_computation_is_pure(statement)
         )
 
     def _cps_clause_native_loop(self, statement):

@@ -26,7 +26,9 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
         for block, arm in ((taken, first), (alternate, second)):
             self._builder.position_at_end(block)
             for child in arm.children:
-                if child.type == ASTType.ASSIGNMENT_EXPRESSION:
+                if self._cps_clause_native_match(child):
+                    self._cps_clause_step(child, None)
+                elif child.type == ASTType.ASSIGNMENT_EXPRESSION:
                     self._emit_assignment(child)
                 elif child.type == ASTType.CALL_EXPRESSION:
                     self._emit_expression(child)
@@ -51,6 +53,10 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                 self._builder.branch(target)
                 return
             child, remaining = steps[0], steps[1:]
+            if self._cps_clause_native_match(child):
+                self._cps_clause_step(child, None)
+                emit_steps(remaining, target, suffix, owned, scope_start)
+                return
             if child.type == ASTType.CONDITIONAL_STATEMENT:
                 arms = self._cps_conditional_arms(child)
                 taken = function.append_basic_block("loop_branch_taken")

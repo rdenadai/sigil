@@ -247,6 +247,9 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             self._locals[child.value.name] = result_slot
                             self._local_semantic_types[child.value.name] = destination
                             continue
+                        if self._cps_clause_native_match(child):
+                            self._cps_clause_step(child, None)
+                            continue
                         if child.type == ASTType.ASSIGNMENT_EXPRESSION:
                             self._emit_assignment(child)
                             continue

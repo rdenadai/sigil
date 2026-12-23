@@ -81,6 +81,7 @@ def emit_handle(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object 
                                 ASTType.CONDITIONAL_STATEMENT,
                                 ASTType.FOR_STATEMENT,
                                 ASTType.LOOP_STATEMENT,
+                                ASTType.MATCH_STATEMENT,
                                 ASTType.TRY_STATEMENT,
                             }
                             for clause in node.children[1:]
