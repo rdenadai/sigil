@@ -172,3 +172,24 @@ fn main() -> None:
         "sigil__pair.string.int32",
         "sigil__pair.string.bool",
     } <= defined
+
+
+def test_generic_call_in_a_protected_block_is_specialized() -> None:
+    # Coverage program: docs/examples/01-basics/07c-local-functions-captures-and-generics.sl.
+    ir_text = generate(
+        """
+        fn wrap[T](value: T) -> Result[T, string]:
+            return Ok(value)
+
+        fn load[T](value: T) -> Result[T, string]:
+            try:
+                return Ok(try wrap(value))
+            catch error:
+                return Err(error)
+
+        fn main() -> None:
+            print(load(3) == Ok(3))
+        """
+    )
+
+    assert 'define {i8, i32, i8*} @"sigil__wrap.int32"(' in ir_text
