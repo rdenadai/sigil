@@ -1,3 +1,4 @@
+#include "hash_index.h"
 #include "lists_internal.h"
 
 #include <stdbool.h>
@@ -151,9 +152,9 @@ uint8_t sigil_set_remove(sigil_set *set, const void *value, void *destination) {
     uint64_t slot = sigil_set_slot(set, value, &found);
     if (!found) return 0;
     uint64_t index = set->index[slot] - 1;
-    if (!sigil_list_pop(set->list, index, destination)) return 0;
-    if (!sigil_set_rebuild_index(set, set->index_capacity)) sigil_abort_oom();
-    return 1;
+    const sigil_list *list = set->list;
+    sigil_hash_index_remove(set->index, set->index_capacity, slot, sigil_list_at(list, 0), list->length, &list->ops);
+    return sigil_list_pop(set->list, index, destination);
 }
 
 uint8_t sigil_set_insert(sigil_set *set, const void *value) {
