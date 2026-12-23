@@ -72,7 +72,8 @@ needs no `_` when it has the arms `Ok(name)` and `Err(name)`, or `Ok(_)` and
 every member; see below.
 
 A `_` that is the whole pattern matches everything, so that arm comes last,
-unless it has a guard: `_ if ready => ...`. Inside another pattern, as in
+unless it has a guard: `_ if ready => ...`. `_ as other` matches everything too
+and gives the value a name. Inside another pattern, as in
 `Ok(_)` or `(1, _)`, it ignores one part of the value and may appear in any
 arm. See
 [the monitor's error handling](../temperature-monitor.md#3-validate-each-sensor-reading)
