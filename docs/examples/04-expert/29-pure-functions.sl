@@ -8,6 +8,9 @@ class Cart:
     pub fn count(self) -> int64:
         return self.prices.len()
 
+    pub fn to_string(self) -> string:
+        return `{self.prices.len()} prices`
+
 protocol Discount:
     pure fn apply(self, price: int64) -> int64
 
@@ -51,6 +54,10 @@ pure fn change_all(values: list[int64], change: Callable[int64, int64] & {}) -> 
 pure fn discounted(price: int64, discount: Discount) -> int64:
     return discount.apply(price)
 
+# The text of a value runs its `to_string`, so that method must have no effect either.
+pure fn label(carts: list[Cart]) -> string:
+    return `Carts: {carts}`
+
 fn main() -> None:
     let cart = Cart()
     cart.prices.append(300)
@@ -62,4 +69,5 @@ fn main() -> None:
     print(change_all(cart.prices, with_tax))
     print(change_all(cart.prices, lambda price => price + 1))
     print(discounted(300, HalfPrice()))
+    print(label([cart]))
     print(cart.prices)

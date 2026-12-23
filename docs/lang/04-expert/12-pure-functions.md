@@ -135,7 +135,36 @@ pure fn discounted(price: int64, discount: Discount) -> int64:
 
 In a pure generic function, a bound such as `T: Discount` works in the same way.
 When the protocol does not say `pure`, the type argument decides, and the error is
-at the call that gives a type whose method has an effect.
+at the call that gives a type whose method has an effect. When a protocol extends
+another one, or a bound joins two (`T: Discount & Named`), it is enough that one of
+them says `pure`.
+
+## Showing an object
+
+The text of a value runs the `to_string` of each object in it. So a pure function
+can show an object only when that method has no effects, in its class and in every
+subclass:
+
+```sigil
+class Item:
+    pub name: string = 'tea'
+    pub shown: int64 = 0
+    pub fn to_string(self) -> string:
+        self.shown := self.shown + 1
+        return self.name
+
+pure fn label(items: list[Item]) -> string:
+    return `Items: {items}`
+```
+
+This is an error, because the text of the list calls `Item.to_string`, which
+changes the item. Without the line that counts, `label` is pure.
+
+## Finishing a value
+
+A pure function can finish a [`linear` variable](13-linear-and-affine.md) that it
+created. It cannot finish a value that it received: its caller could not use the
+value any more, which is a change.
 
 ## Finding candidates
 

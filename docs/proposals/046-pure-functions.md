@@ -353,13 +353,31 @@ holds a mutable collection or object, and for static fields.
   differ. A type argument whose method has an effect is an error (`E0393`) at
   the call that gives it, also when that call reaches the pure function through
   other generic functions, when an object of a generic class converts to its base
-or to a protocol, and when the generic function is used as a value. A bound whose protocol declares the method pure
+  or to a protocol, and when the generic function is used as a value. A bound whose protocol declares the method pure
   settles the question in the bound. The check of a function value inside a
   generic body needs such a bound.
 - **Protocols.** A protocol method can be `pure`. Every class that converts to
   that protocol must have a method without effects; it does not have to say
   `pure`. A pure function cannot call a method through a protocol that does not
-  declare it pure.
+  declare it pure, except `to_string` (see the next point). A requirement can come
+  from several places ([SEP-058](058-core-protocols.md)): a parent protocol, the
+  protocol itself, or the parts of a bound `A & B`. One `pure` among them is
+  enough, since a type that fits all of them has a pure method. A child can
+  add `pure` to what it inherits, and cannot remove it. A static requirement and a
+  static method of a class take `pure` as well: `static pure fn make() -> Self`.
+- **Text of a value.** `string(x)`, a template, `x.to_string()` and the message of
+  `assert_eq`, `assert_ne` or `assert_matches` run the `to_string` of the real
+  class of each object in the value, also of an object in a collection, an
+  `Option`, a `Result` or a union. Every class that such an object can have needs
+  a `to_string` without effects: the class and its subclasses for a class
+  type, and the classes of the program that have the methods of the protocol for a
+  protocol type. A protocol that declares `pure fn to_string` settles it, and a
+  type parameter is decided by the call that gives the type. A class without
+  `to_string` shows its name, which is pure. A record cannot hold an object, so its
+  text is pure.
+- **`@finishes`.** To finish a value ([SEP-025](025-linear-types.md)) is to change
+  it, so a pure function can finish a value that it created, and cannot finish one
+  that it received; a function with `@finishes` is never pure itself.
 - **Decorators.** The name of a decorated function means what the decorator
   returns. A decorated `pure fn` needs a decorator whose result is
   `(Callable[...] & {})`, and a decorator parameter of that type accepts only
