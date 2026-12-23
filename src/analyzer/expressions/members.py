@@ -39,21 +39,22 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         """Analyze member access, calls, and super dispatch."""
         if node.value == "super" and self._class_stack:
             current = self._class_stack[-1]
-            base_name = current.mro[1] if len(current.mro) > 1 else (current.bases[0] if current.bases else None)
-            base = current.base_symbols.get(base_name) or self.current_scope.lookup(base_name) if base_name else None
             member = node.children[0] if node.children else None
-            if not isinstance(base, ClassSymbol) or member is None:
+            if not current.bases or member is None:
                 self._raise_error("super is only valid inside a derived class", node, code="E0371")
-            method = self._find_method(base, str(member.value))
-            if method is None or member.type != ASTType.CALL_EXPRESSION:
+            assert member is not None
+            inherited = self._inherited_methods(current, str(member.value))  # type: ignore[attr-defined]
+            if not inherited or member.type != ASTType.CALL_EXPRESSION:
                 self._raise_error(f"Unknown super member '{member.value}'", member, code="E0362")
-            self._validate_class_member_visibility(base, str(member.value), method, member, "method")
-            member.metadata["resolved_method_owner"] = self._method_owner(base, str(member.value))
+            owner, method = inherited[0]
+            signature = self._substitute_type(method.type, self._base_type_bindings(current, owner))  # type: ignore[attr-defined]
+            self._validate_class_member_visibility(current, str(member.value), method, member, "method")  # type: ignore[arg-type]
+            member.metadata["resolved_method_owner"] = owner
             self._called_methods[id(member)] = method
-            self._check_call(member, method.type, bound=not method.is_static)
-            self._check_effects(method.type.effects, member)
-            self._record_type(member, method.type.returns)
-            self._record_type(node, method.type.returns)
+            self._check_call(member, signature, bound=not method.is_static)  # type: ignore[attr-defined]
+            self._check_effects(signature.effects, member)  # type: ignore[attr-defined]
+            self._record_type(member, signature.returns)  # type: ignore[attr-defined]
+            self._record_type(node, signature.returns)  # type: ignore[attr-defined]
             return node
         receiver = None if "receiver_type" in node.metadata else self.current_scope.lookup(str(node.value))
         if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
