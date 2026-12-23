@@ -182,6 +182,31 @@ fn main() -> None:
     )
 
 
+def test_a_specialization_named_only_in_a_method_signature(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: no value of the type exists.
+    (tmp_path / "m.sl").write_text(
+        """export class Box[T]:
+    pub v: list[T] = []
+    pub fn n(self) -> int32:
+        return int32(len(self.v))
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m import Box
+class C:
+    pub n: int32 = 1
+    pub fn m(self, x: Box[string]) -> int32:
+        return x.n()
+    pub fn o(self, x: Option[Box[int32]]) -> int32:
+        return 1
+fn main() -> None:
+    print(C().o(None))
+""",
+        "1\n",
+    )
+
+
 def test_a_subclass_converts_to_a_base_imported_with_as(tmp_path):
     # docs/examples/03-advanced/20-generics.sl: the base is `Box` in its module and `B` here.
     (tmp_path / "m.sl").write_text(

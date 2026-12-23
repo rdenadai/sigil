@@ -68,8 +68,9 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
             closure.request_type(caller_name, semantic_type)
         for symbol in caller_analysis["symbols"].values():
             if isinstance(symbol, ClassSymbol):
-                for base_type in symbol.base_types:
-                    closure.request_type(caller_name, base_type)
+                members = (*symbol.attributes.values(), *symbol.methods.values())
+                for kind in (*symbol.base_types, *(member.type for member in members)):
+                    closure.request_type(caller_name, kind)
             elif isinstance(signature := getattr(symbol, "type", None), FunctionType):
                 closure.request_type(caller_name, signature)
         pending = list(caller_analysis["symbols"].values())
