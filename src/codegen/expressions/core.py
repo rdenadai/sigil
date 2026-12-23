@@ -34,8 +34,7 @@ from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
-from src.analyzer.expressions.comparisons import comparison_union
-from src.codegen.expressions.comparisons import compare_strings, emit_union_equality
+from src.codegen.expressions.comparisons import compare_strings
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
 from src.codegen.expressions.lowering.effects import emit_handle
 from src.codegen.expressions.lowering.operators import emit_binary, emit_logical
@@ -381,20 +380,16 @@ class CoreCodegenMixin:
             right = ir.Constant(ir.IntType(8), 0)
         left_semantic_type = self._node_semantic_type(node.children[0])
         right_semantic_type = self._node_semantic_type(node.children[1])
-        union = comparison_union(left_semantic_type, right_semantic_type) if operator in {"==", "!="} else None
-        if union is None and operator in {"==", "!="} and COMPLEX in {left_semantic_type, right_semantic_type}:
+        if operator in {"==", "!="} and COMPLEX in {left_semantic_type, right_semantic_type}:
             if not self._is_complex_value(left):
                 left = self._promote_to_complex(left, node.children[0])
             if not self._is_complex_value(right):
                 right = self._promote_to_complex(right, node.children[1])
-        if union is None and isinstance(left.type, (ir.FloatType, ir.DoubleType)):
+        if isinstance(left.type, (ir.FloatType, ir.DoubleType)):
             # NaN differs from every number and from itself.
             compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
             return compare(predicate, left, right, name="comparison")
         if operator in {"==", "!="}:
-            if union is not None:
-                result = emit_union_equality(self, node, left, right, union)  # type: ignore[arg-type]
-                return self._builder.xor(result, ir.Constant(ir.IntType(1), 1)) if operator == "!=" else result  # type: ignore[attr-defined]
             record_type = left_semantic_type
             if (
                 isinstance(record_type, RecordType)

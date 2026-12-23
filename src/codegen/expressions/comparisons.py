@@ -44,6 +44,22 @@ def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) ->
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
 
 
+def emit_union_equality(codegen: CodeGenerator, node: ASTNode, operator: str, union: UnionType) -> ir.Value:
+    """Compare a union with a member value or a narrower union by widening it to ``union``."""
+    values, types, temporaries = _emit_owned_operands(codegen, node)
+    # The conversion returns a reference of its own.
+    widened = [
+        value if kind == union else codegen._prepare_destructuring_assignment_value(value, kind, union)
+        for value, kind in zip(values, types, strict=True)
+    ]
+    result = codegen._emit_typeops_equality(widened[0], widened[1], union)
+    for value, original in zip(widened, values, strict=True):
+        if value is not original:
+            codegen._release_expression_temporary(value, union)
+    codegen._release_expression_temporaries(temporaries)
+    return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
+
+
 def emit_string_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
     """Order two strings by their Unicode scalar values, as `list.sort` does."""
     values, _, temporaries = _emit_owned_operands(codegen, node)
@@ -197,26 +213,3 @@ def _emit_identity(
     if isinstance(left.type, ir.PointerType):
         left, right = codegen._void_pointer(left), codegen._void_pointer(right)
     return builder.icmp_unsigned("==", left, right, name="identity")
-
-
-def emit_union_equality(
-    codegen: CodeGenerator, node: ASTNode, left: ir.Value, right: ir.Value, union: UnionType
-) -> ir.Value:
-    """Compare a union with a member value or a narrower union by widening it to ``union``."""
-    operands = []
-    for child, value in zip(node.children, (left, right), strict=True):
-        kind = cast(
-            SemanticType, codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions)
-        )
-        # The conversion returns a reference of its own.
-        widened = value if kind == union else codegen._prepare_destructuring_assignment_value(value, kind, union)
-        operands.append((child, value, kind, widened))
-    result = codegen._emit_typeops_equality(operands[0][3], operands[1][3], union)
-    for child, value, kind, widened in operands:
-        # Like plain equality, release only strings and unions here; other values release as temporaries.
-        owned = child.metadata.get("owned_typeops_result") or not codegen._effect_value_is_borrowed(child)
-        if owned and (kind == STRING or isinstance(kind, UnionType)):
-            codegen._release_expression_temporary(value, kind)
-        if widened is not value:
-            codegen._release_expression_temporary(widened, union)
-    return result

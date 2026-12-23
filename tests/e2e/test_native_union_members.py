@@ -787,3 +787,68 @@ fn main() -> None:
         capture_native_output=True,
     )
     assert (result.stdout, result.stderr) == ("1\n0\ntrue\n", "")
+
+
+def test_union_equality_releases_a_member_literal(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn mk(n: int32) -> list[string]:
+    return [`y{n}`]
+record P:
+    n: list[string]
+class C:
+    v: list[string]
+    fn new(v: list[string]):
+        self.v = v
+fn main() -> None:
+    let a: Union[int32, list[string]] = [`x{1}`]
+    print(a == [`x{1}`])
+    print([`x{2}`] == a)
+    print(a != mk(1))
+    let l = mk(2)
+    print(a == l)
+    let e: Union[int32, list[string]] = []
+    print(e == [])
+    let m: Union[int32, map[string, list[string]]] = {`k{1}`: [`x{1}`]}
+    print(m == {`k{1}`: [`x{1}`]})
+    let s: Union[int32, set[string]] = {`k{1}`}
+    print(s == {`k{1}`})
+    let t: Union[int32, tuple[string, list[string]]] = (`k{1}`, [`x{1}`])
+    print(t == (`k{1}`, [`x{1}`]))
+    let p: Union[int32, P] = P { n: [`x{1}`] }
+    print(p == P { n: [`x{1}`] })
+    let c: Union[int32, C] = C([`x{1}`])
+    print(c == C([`x{1}`]))
+    print(a == (1 == 1 ? [`x{1}`] : []))
+""",
+        "true\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\n",
+    )
+
+
+def test_union_equality_with_strings_numbers_and_generics(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn eq[T](a: Union[T, string], b: T) -> bool:
+    return a == b
+fn main() -> None:
+    let u: Union[string, int32] = `a{1}`
+    let v: Union[string, int32] = `a{1}`
+    print(u == `a{1}`)
+    print(`a{1}` != u)
+    print(u == v)
+    print(u == 5)
+    let l: list[Union[string, int32]] = [`q{1}`, 2]
+    print(l.get(0) == `q{1}`)
+    print(l.get(1) == 2)
+    let w: Union[string, int32, bool] = `a{1}`
+    print(w == u)
+    print(eq([`x{1}`], [`x{1}`]))
+    print(eq(5, 5))
+    let f: Union[int32, float64] = 2.0
+    print(f == 2.0)
+    print(f == 2)
+    let n: Union[string, Option[list[string]]] = [`x{1}`]
+    print(n == `x{1}`)
+""",
+        "true\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n",
+    )
