@@ -32,6 +32,15 @@ static uint8_t sigil_list_compare(const sigil_list *left, const sigil_list *righ
     return 1;
 }
 
+/* The hash and the equality that sets and maps use, for the collections written in Sigil, in std.collections. */
+int64_t sigil_value_hash(const sigil_type_ops *ops, const void *value) {
+    return (int64_t)ops->hash(value);
+}
+
+uint8_t sigil_values_equal(const sigil_type_ops *ops, const void *left, const void *right) {
+    return sigil_value_equals(ops, left, right);
+}
+
 uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right) {
     return sigil_list_compare(left, right, 0);
 }
@@ -45,6 +54,7 @@ uint8_t sigil_list_contains(const sigil_list *list, const void *value) {
 }
 
 uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right) {
+    if (left == right) return 1;
     return sigil_list_compare(left, right, 1);
 }
 

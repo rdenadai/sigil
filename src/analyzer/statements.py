@@ -436,6 +436,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             type_parameter_bounds=node.value.type_parameter_bounds,
         )
         node.metadata["local_function"] = True
+        self._has_local_defaults |= any(param.default is not None for param in node.value.params)
         self.current_scope.define(name, symbol)
         self._record_type(node, symbol.type)
         try:
@@ -594,7 +595,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if field.is_initialized or isinstance(field.type, OptionType)
             }
             self._constructor_assigned_fields = {
-                name for name, field in self._class_stack[-1].attributes.items() if field.value is not None
+                name for name, field in self._class_stack[-1].attributes.items() if field.is_initialized
             }
             self._constructor_explicit_fields = set()
         default_effects = []

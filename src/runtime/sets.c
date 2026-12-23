@@ -14,7 +14,7 @@ static uint64_t sigil_set_slot(const sigil_set *set, const void *value, uint8_t 
         *found = 0;
         return 0;
     }
-    uint64_t slot = set->list->ops.hash(value) & (set->index_capacity - 1);
+    uint64_t slot = sigil_hash_slot(set->list->ops.hash(value), set->index_capacity);
     for (uint64_t probes = 0; probes < set->index_capacity; ++probes) {
         uint64_t entry = set->index[slot];
         if (entry == 0) {
@@ -74,8 +74,13 @@ sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t
 
 sigil_set *sigil_set_copy_frozen(const sigil_set *source) {
     if (source == NULL || source->list == NULL) return NULL;
-    sigil_set *copy = sigil_set_new(&source->list->ops, source->list->data, source->list->length);
-    if (copy == NULL || sigil_set_freeze(copy)) return copy;
+    /* Elements get frozen copies, as in sigil_list_new_frozen. */
+    sigil_type_ops ops = source->list->ops;
+    ops.shared = 0;
+    sigil_set *copy = sigil_set_new(&ops, source->list->data, source->list->length);
+    if (copy == NULL) return NULL;
+    copy->list->ops.shared = source->list->ops.shared;
+    if (sigil_set_freeze(copy)) return copy;
     sigil_set_release(copy);
     return NULL;
 }

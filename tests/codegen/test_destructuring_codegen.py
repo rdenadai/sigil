@@ -209,7 +209,7 @@ fn main() -> None:
     assert not any("tuple[int32, complex, complex].copy" in name for name in direct_call_names(module.get_function("sigil__read")))
 
 
-def test_module_constructor_releases_owned_record_default(parse):
+def test_module_constructor_moves_owned_record_default(parse):
     ast = parse("""record Box:
     text: string
     unused: Option[complex] = None
@@ -223,7 +223,8 @@ export class Holder:
         module = binding.parse_assembly(CodeGenerator(analysis, module_name="state").generate())
         module.verify()
         constructor = str(module.get_function("sigil_module_5_state___Holder.new"))
-        assert "sigil.typeops.sigil_module_5_state___Box.release" in constructor
+        # The field takes the value that the call returns, so no copy is made and none is released.
+        assert "sigil.typeops.sigil_module_5_state___Box" not in constructor
 
 
 def test_empty_tuple_literal_and_annotation_compile(parse):

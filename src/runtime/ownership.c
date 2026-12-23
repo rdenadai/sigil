@@ -73,31 +73,56 @@ void sigil_class_retain(void *object) {
     }
 }
 
+/* Objects that lost their last owner while another one was being destroyed. Each
+ * waits here, linked through its count, so that a long chain does not recurse. */
+static _Thread_local void *pending_objects;
+static _Thread_local uint8_t destroying_object;
+
+static void sigil_class_destroy(void *object) {
+    void **vtable = ((void **)object)[1];
+    if (vtable != NULL && vtable[0] != NULL) {
+        ((void (*)(void *))vtable[0])(object);
+    }
+    free(object);
+}
+
 void sigil_class_release(void *object) {
     if (object != NULL) {
         uint64_t header = ((uint64_t *)object)[0];
         uint64_t count = (header & ~SIGIL_CLASS_FROZEN) - 1;
         ((uint64_t *)object)[0] = (header & SIGIL_CLASS_FROZEN) | count;
         if (count != 0) return;
-        void **vtable = ((void **)object)[1];
-        if (vtable != NULL && vtable[0] != NULL) {
-            ((void (*)(void *))vtable[0])(object);
+        if (destroying_object) {
+            *(void **)object = pending_objects;
+            pending_objects = object;
+            return;
         }
-        free(object);
+        destroying_object = 1;
+        sigil_class_destroy(object);
+        while (pending_objects != NULL) {
+            void *next = pending_objects;
+            pending_objects = *(void **)next;
+            sigil_class_destroy(next);
+        }
+        destroying_object = 0;
     }
 }
 
-void sigil_class_freeze(void *object) {
-    if (object != NULL) ((uint64_t *)object)[0] |= SIGIL_CLASS_FROZEN;
+sigil_release_state sigil_class_release_suspend(void) {
+    sigil_release_state state = {pending_objects, destroying_object};
+    pending_objects = NULL;
+    destroying_object = 0;
+    return state;
 }
 
-void sigil_class_thaw_owned_snapshot(void *object) {
-    if (object == NULL || ((uint64_t *)object)[0] != (SIGIL_CLASS_FROZEN | UINT64_C(1))) abort();
-    ((uint64_t *)object)[0] = 1;
+void sigil_class_release_restore(sigil_release_state state) {
+    pending_objects = state.pending;
+    destroying_object = state.destroying;
 }
 
-uint8_t sigil_class_is_frozen(const void *object) {
-    return object != NULL && (((const uint64_t *)object)[0] & SIGIL_CLASS_FROZEN) != 0;
+void sigil_class_refuse_frozen(void) {
+    sigil_refuse_frozen(1, "object");
+    exit(1);
 }
 
 void sigil_protocol_retain(void *object, void *witness) {
@@ -156,4 +181,9 @@ void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, 
     if (indexed) fprintf(stderr, "Runtime error: %s: index %lld out of range for length %llu\n", operation, (long long)index, (unsigned long long)length);
     else fprintf(stderr, "Runtime error: %s: separator must not be empty\n", operation);
     exit(1);
+}
+
+/* The same stop for the collections written in Sigil, in std.collections. */
+void sigil_index_error(const sigil_string *operation, int64_t index, int64_t length) {
+    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, 1);
 }

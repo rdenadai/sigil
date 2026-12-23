@@ -90,6 +90,29 @@ for local and recursive functions. A local function can be generic, with the sam
 [bounds](../03-advanced/06-generics.md) as any other. It can call itself, and it
 can be declared in another generic function.
 
+A local function captures each value when it is created, so it cannot assign a
+captured variable. It can assign a field of a captured object, and code outside
+sees the change. A default can read the locals around the function, and keeps
+its meaning when the caller has another variable with that name:
+
+```sigil
+class Counter:
+    pub value: int32 = 0
+
+fn main() -> None:
+    let counter = Counter()
+    let step = 5
+    fn advance(by: int32 = step) -> None:
+        counter.value += by
+    fn twice(step: int32) -> None:
+        advance()
+        advance(step)
+    twice(1)
+    print(counter.value)
+```
+
+This prints `6`: `advance()` adds the `5` of `main`, not the `1` of `twice`.
+
 The [temperature monitor](../temperature-monitor.md#1-check-one-reading)
 uses a named function to keep a comparison separate from the message it
 triggers.
