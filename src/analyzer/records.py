@@ -100,15 +100,22 @@ class RecordAnalyzerMixin:
             for member in semantic_type.members
         )
 
-    def _validate_record_application_type(self, semantic_type: SemanticType, node: ASTNode) -> None:
+    def _validate_record_application_type(
+        self, semantic_type: SemanticType, node: ASTNode, checked: frozenset[SemanticType] = frozenset()
+    ) -> None:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+            if semantic_type in checked:  # `_validate_record_cycles` reports the cycle.
+                return
+            checked |= {semantic_type}
             symbol = self.current_scope.lookup(semantic_type.base.name)
             if isinstance(symbol, RecordSymbol):
                 substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 for field in symbol.fields.values():
-                    self._validate_record_application_type(self._substitute_type(field.type, substitutions), node)
+                    self._validate_record_application_type(
+                        self._substitute_type(field.type, substitutions), node, checked
+                    )
             return
         nested: tuple[SemanticType, ...] = ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
@@ -120,7 +127,7 @@ class RecordAnalyzerMixin:
         elif isinstance(semantic_type, TupleType):
             nested = semantic_type.elements
         for child in nested:
-            self._validate_record_application_type(child, node)
+            self._validate_record_application_type(child, node, checked)
 
     def _visit_RecordDeclaration(self, node: ASTNode) -> None:
         record = self.current_scope.lookup(node.value)
