@@ -622,3 +622,38 @@ fn main() -> None:
 """,
         "2\nk\nx\n",
     )
+
+
+def test_a_generic_function_builds_classes_inside_try(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: the body of a `try` is not a child of its node.
+    run_with_asan(
+        tmp_path,
+        """class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+fn f[T](v: T) -> Result[list[T], string]:
+    try:
+        let b = Box[list[T]]([v])
+        return Ok(b.v)
+    finally:
+        print('end')
+class U[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn go(self) -> Result[T, string]:
+        try:
+            return Ok(Box[T](self.v).v)
+        finally:
+            print('end')
+fn main() -> None:
+    match f('a'):
+        Ok(l) => print(l)
+        Err(e) => print(e)
+    match U[int32](3).go():
+        Ok(l) => print(l)
+        Err(e) => print(e)
+""",
+        "end\n[a]\nend\n3\n",
+    )

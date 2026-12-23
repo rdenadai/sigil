@@ -43,6 +43,8 @@ def _walk_ast_nodes(ast: dict[str, Any]):
         yield node
         if isinstance(node.value, ASTNode):
             pending.append(node.value)
+        elif node.type == ASTType.TRY_STATEMENT:  # its children are only the clauses
+            pending.extend(node.value)
         pending.extend(child for child in node.children if isinstance(child, ASTNode))
         for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
             receiver = node.metadata.get(key)
