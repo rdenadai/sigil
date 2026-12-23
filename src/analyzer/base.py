@@ -471,7 +471,7 @@ class AnalyzerBase(
                 self._reject_complex_collection_element(self._substitute_type(element, bindings), call_node)  # type: ignore[attr-defined]
             print_type = body_node.metadata.get("deferred_print_argument_type")
             if print_type is not None:
-                self._validate_print_argument_type(self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]
+                self._check_specialized_text(body_node, self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]
             if body_node.type == ASTType.CALL_EXPRESSION or (
                 body_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                 and isinstance(body_node.metadata.get("resolved_symbol"), FunctionSymbol)

@@ -38,10 +38,10 @@ def test_print_spread_rejects_wrong_argument_count(parse, arguments):
 @pytest.mark.parametrize(
     ("value", "expected_type"),
     [
-        (": Option[int32] = None", "Option[int32]"),
-        (": list[Option[int32]] = [1]", "list[Option[int32]]"),
+        (": Option[Callable[int32, int32]] = None", "Option[callable]"),
+        (": list[Iterator[int32]] = []", "list[Iterator[int32]]"),
         (" = iter(range(1, 3))", "Iterator[int32]"),
-        (": map[string, Option[int32]] = {'a': 1}", "map[string, Option[int32]]"),
+        (": map[string, Iterator[int32]] = {}", "map[string, Iterator[int32]]"),
         (" = range(1, 3)", "range[int32]"),
         (" = (1, range(1, 3))", "tuple[int32, range[int32]]"),
     ],

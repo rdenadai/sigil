@@ -272,7 +272,12 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     )
                     global_value.global_constant = True
                     global_value.linkage = "internal"
-                    values = []
+                    record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
+                    # The analyzer lets a record conform to a method only when that is the `to_string` it has.
+                    values = [
+                        self._emit_text_adapter(protocol, layout_name, record_type)  # type: ignore[attr-defined]
+                        for _ in protocol.methods
+                    ]
                     for field_name, field in protocol.attributes.items():
                         values.append(
                             self._emit_record_protocol_field_adapter(
@@ -284,7 +289,6 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                                 layout_name, protocol, field_name, field.type, True, implementation
                             )
                         )
-                    record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
                     tag, equal, hash_function = self._emit_record_protocol_equality(layout_name, record_type)  # type: ignore[attr-defined]
                     values.extend((tag, equal))
                     values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
@@ -452,6 +456,8 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
         implementation = (
             implementation_owner_symbol.methods[method_name] if implementation_owner_symbol is not None else None
         )
+        if implementation is None and method_name == "to_string":
+            return self._emit_text_adapter(protocol, class_name, class_symbol.type)  # type: ignore[attr-defined]
         if implementation is None:
             raise self._error(f"Missing protocol method '{class_name}.{method_name}'")
         implementation_owner = (

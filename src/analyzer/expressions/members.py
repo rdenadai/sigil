@@ -127,6 +127,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._record_type(member, field_type)
             self._record_type(node, field_type)
             return node
+        visited = self._visit_provided_method(node, receiver, receiver_type)  # type: ignore[attr-defined]
+        if visited is not None:
+            return visited
         visited = self._visit_builtin_member(node, receiver, receiver_type)
         if visited is not None:
             return visited

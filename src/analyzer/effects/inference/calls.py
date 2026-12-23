@@ -115,7 +115,13 @@ class CallScanner:
             self.record_spread_arities(expression, scope)
         if expression.type == ASTType.RECORD_LITERAL and id(expression) not in self.expanding_records:
             yield from self.record_default_calls(expression, handlers)
-        if expression.type == ASTType.STRING_TEMPLATE:
+        if (
+            expression.type == ASTType.STRING_TEMPLATE
+            or expression.type == ASTType.CALL_EXPRESSION
+            and expression.value == "print"
+            or expression.type == ASTType.CAST_EXPRESSION
+            and expression.value == TokenAnnotationTypes.STRING
+        ):
             yield from self.template_calls(expression, scope, handlers)
         if expression.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT}:
             yield from self.match_calls(expression, scope, handlers)

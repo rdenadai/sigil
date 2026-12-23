@@ -198,6 +198,7 @@ class TaskAnalyzerMixin:
         if _mentions_type_parameter(value) and node is not None:
             # One node can convert several values, such as the elements of a list literal.
             node.metadata.setdefault(DEFERRED_HANDLE_PROTOCOL_VALUE, []).append((target, value))
+        self._reject_unboxed_value(target, value, node)
         if isinstance(record, RecordType) and (handle := self._held_handle(value)):
             kind = "row type" if is_row_type(target) else "protocol"
             self._raise_error(

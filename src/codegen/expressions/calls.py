@@ -388,6 +388,10 @@ class CallsCodegenMixin:
             self._release_call_temporaries(temporaries)
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return result
+        if member.type == ASTType.CALL_EXPRESSION and member.value in {"to_string", "len"}:
+            provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
+            if provided is not None:
+                return provided
         if receiver_type is not None and self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)
             protocol = self._protocols.get(protocol_name)  # type: ignore[attr-defined]

@@ -316,6 +316,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         for protocol in scope.symbols.values():
             if not isinstance(protocol, ProtocolSymbol) or protocol.type_parameters or protocol.is_bound_only:
                 continue
+            if "to_string" in protocol.methods and self._uses_default_text(protocol, "to_string", class_symbol):  # type: ignore[attr-defined]
+                continue  # A conversion to the protocol asks for the witness.
             bindings: dict[str, SemanticType] = {}
             if protocol.associated_types:
                 try:

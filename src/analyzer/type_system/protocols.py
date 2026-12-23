@@ -120,6 +120,11 @@ class ProtocolConformanceMixin:
             )
             return
         if not isinstance(actual_type, ClassType):
+            protocol = self._protocol_symbol(protocol_type.name)
+            if protocol is not None and self._provides_protocol(protocol, value_type):
+                if error_code == "E0304":
+                    return  # A bound: the specialized code calls the operation of the type.
+                self._reject_unboxed_value(protocol_type, value_type, node)
             self._raise_error(
                 f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
                 node,
@@ -321,6 +326,8 @@ class ProtocolConformanceMixin:
         error_code: str,
     ) -> None:
         for name, method in protocol_symbol.methods.items():
+            if self._uses_default_text(protocol_symbol, name, class_symbol):
+                continue
             owner_name, owner = self._protocol_member_owner(
                 protocol_type, class_symbol, "method", name, node, error_code
             )
@@ -396,7 +403,9 @@ class ProtocolConformanceMixin:
                 code=error_code,
                 help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
-        if protocol_symbol.methods:
+        if not all(
+            self._provides_requirement(value_type, name, method) for name, method in protocol_symbol.methods.items()
+        ):
             self._raise_error(
                 f"Record '{record_type.name}' cannot conform to protocol '{protocol_type.name}' with methods",
                 node,

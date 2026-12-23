@@ -43,7 +43,6 @@ from src.analyzer.types import (
     INT32,
     INT64,
     NONE,
-    STRING,
     ClassType,
     FunctionType,
     GenericType,
@@ -56,12 +55,12 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
-    TypeParameterType,
     UnknownType,
     UnionType,
 )
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
@@ -85,6 +84,7 @@ CALLS = {
 
 
 class SemanticAnalyzer(
+    CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
     TaskAnalyzerMixin,
@@ -140,14 +140,7 @@ class SemanticAnalyzer(
         return node
 
     def _register_builtins(self) -> None:
-        stringable = ProtocolSymbol("Stringable", ProtocolType("Stringable"))
-        stringable.methods["to_string"] = FunctionSymbol(
-            "to_string",
-            FunctionType(
-                "to_string", parameters=(TypeParameterType("Self"),), returns=STRING, parameter_names=("self",)
-            ),
-        )
-        self.current_scope.define("Stringable", stringable)
+        self._declare_core_protocols()
         self.current_scope.define(
             "print",
             FunctionSymbol("print", FunctionType("print", parameters=(CALLABLE,), returns=NONE), is_builtin=True),

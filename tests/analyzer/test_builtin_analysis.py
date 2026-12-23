@@ -138,7 +138,7 @@ def test_range_accepts_prefixed_nonzero_step(step: str) -> None:
     analyze(f"let numbers = range(0, 10, {step})")
 
 
-@pytest.mark.parametrize("expression", ("string(complex(1.0, 2.0))", "bool(complex(1.0, 2.0))"))
+@pytest.mark.parametrize("expression", ("int32(complex(1.0, 2.0))", "bool(complex(1.0, 2.0))"))
 def test_complex_rejects_unsupported_casts(expression: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(

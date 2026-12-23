@@ -199,6 +199,9 @@ class ModuleSymbol(Symbol):
 class SymbolTable:
     """Lexical scope with local declaration checks and parent lookup."""
 
+    # Symbols of the outermost scope that are defined when something looks them up.
+    fallback: dict[str, Symbol] = {}
+
     def __init__(self, enclosing_scope: SymbolTable | None = None) -> None:
         self._symbols: dict[str, Symbol] = {}
         self._variable_bindings: Counter[int] = Counter()
@@ -239,6 +242,10 @@ class SymbolTable:
             return symbol
         if self.enclosing_scope is not None:
             return self.enclosing_scope.lookup(name)
+        if name in self.fallback:
+            symbol = self.fallback.pop(name)
+            self.define(name, symbol)
+            return symbol
         if name is None or "." not in name:  # a header outside a function has no current name to look up
             return None
         # A qualified type such as `fs.File` names a member of an imported module.

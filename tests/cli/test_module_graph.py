@@ -41,6 +41,7 @@ def test_standard_and_local_math_have_separate_roots(tmp_path: Path) -> None:
     [
         ("import std\n", "'std' is not a module"),
         ("from std import math\n", "'std' is not a module"),
+        ("import std.core\n", "every module sees the protocols of 'std.core'"),
         ("import std.tools\n", "local 'std/tools.sl' is not searched"),
         (
             "import std.maths\n",

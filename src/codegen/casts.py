@@ -110,6 +110,8 @@ class CastCodegenMixin:
         if target_type == COMPLEX:
             return self._cast_to_complex(node)
         operand = node.children[0]
+        if target_type == STRING and self._needs_text(operand):
+            return self._emit_text_cast(node)
         source_value = self._emit_expression(operand)
         result = self._lower_cast(target_type, source_value, node)
         node.metadata.pop("owned_typeops_result", None)

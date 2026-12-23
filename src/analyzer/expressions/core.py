@@ -21,6 +21,7 @@ from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
+from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
@@ -81,6 +82,7 @@ class ExpressionAnalyzerMixin(
     MemberExpressionAnalyzerMixin,
     FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
+    TextAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
     AnalyzerBase,
@@ -720,6 +722,8 @@ class ExpressionAnalyzerMixin(
                 self._declare_wide_literal(child, target)
             self._safe_visit(child)
         operands = [self._node_type(child) for child in node.children]
+        if target == STRING and self._visit_text_cast(node):  # type: ignore[attr-defined]
+            return node
         for source in operands:
             if target == COMPLEX and source == COMPLEX:
                 self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError, code="E0300")
@@ -893,6 +897,8 @@ class ExpressionAnalyzerMixin(
 
         if name == "print":
             argument_type = types[0]
+            if self._render_effectful_text(arguments[0], argument_type):  # type: ignore[attr-defined]
+                return
             if not isinstance(argument_type, JunctionType) and self._validate_print_argument_type(
                 argument_type, arguments[0]
             ):
@@ -945,9 +951,8 @@ class ExpressionAnalyzerMixin(
                 TypeMismatchError,
                 code="E0382",
             )
-        self._raise_error(
-            f"print does not support argument type '{argument_type}'", node, TypeMismatchError, code="E0307"
-        )
+        self._require_text(argument_type, node, f"print does not support argument type '{argument_type}'")  # type: ignore[attr-defined]
+        return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
         if id(node) in self._analyzed_pipes:
