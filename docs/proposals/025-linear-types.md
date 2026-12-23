@@ -206,9 +206,10 @@ So this finds mistakes inside a function. It is not a proof about the program.
 ## Implementation
 
 - **Parser:** `linear` or `affine` before `let` and `const`. The reserved form inside
-  a type (`x: linear File`) is removed from the grammar. `@finishes` needs no new
-  syntax: it is an attribute of the compiler, like `@repr(C)`
-  ([SEP-038](038-ffi.md)).
+  a type (`x: linear File`) is removed from the grammar. `@finishes` is an
+  attribute of the compiler, like `@repr(C)` ([SEP-038](038-ffi.md)). A method
+  takes no `@` today ([SEP-014](014-decorators.md)), so the grammar has to accept
+  this one there.
 - **Analyzer:** one pass per function follows the state of each such variable
   (alive, finished, or different per path) through branches, loops, `match`, `try`,
   and `finally`. The declarations of the called functions are enough.
