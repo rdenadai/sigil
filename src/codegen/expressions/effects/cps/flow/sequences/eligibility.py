@@ -87,7 +87,7 @@ def _cps_sequence_supported(
                 if (
                     isinstance(option_type, OptionType)
                     and option_type.inner == result_type
-                    and self._cps_coalesce_payload_supported(result_type)
+                    and self._cps_supported_operation_result(result_type)
                     and (self._handle_computation_is_pure(left) or self._cps_safe_perform(left) is not None)
                     and (
                         self._cps_coalesce_fallback_supported(fallback)
@@ -372,7 +372,7 @@ def _cps_sequence_supported(
                 if (
                     isinstance(option_type, OptionType)
                     and option_type.inner == kind
-                    and self._cps_coalesce_payload_supported(kind)
+                    and self._cps_supported_operation_result(kind)
                     and self._handle_computation_is_pure(left)
                     and self._cps_coalesce_fallback_supported(fallback)
                 ):

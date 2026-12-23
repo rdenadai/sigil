@@ -11,10 +11,6 @@ from src.analyzer.types import (
     STRING,
     ArrayType,
     CollectionType,
-    GenericType,
-    RecordType,
-    TupleType,
-    UnionType,
 )
 from src.parser.schema import ASTType
 
@@ -222,21 +218,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 and collection.name.startswith(("list[", "set["))
             )
             and collection.element != NONE
-            and (
-                self._cps_scalar_type(collection.element)
-                or self._supported_managed_effect_type(collection.element)
-                or self._cps_loop_aggregate_element(collection.element)
-            )
-        )
-
-    def _cps_loop_aggregate_element(self, element):
-        """Report a tuple, record or union element that a loop binding can copy out of its collection."""
-        base = element.base if isinstance(element, GenericType) else element
-        return (
-            isinstance(base, (TupleType, RecordType))
-            and self._cps_supported_operation_result(element)
-            or isinstance(element, UnionType)
-            and self._cps_union_supported(element)
+            and self._cps_supported_operation_result(collection.element)
         )
 
     def _cps_collection_loop_supported(self, loop, names, result_type, types=None):
@@ -373,11 +355,8 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._builder.store(value, slot)
                 self._locals[iterator.value] = slot
                 self._local_semantic_types[iterator.value] = semantic_type
-                if self._supported_managed_effect_type(semantic_type) or self._cps_loop_aggregate_element(
-                    semantic_type
-                ):
-                    # The runtime copies the element out of the collection, so the binding owns it.
-                    self._track_managed_local(slot, semantic_type)
+                # The runtime copies the element out of the collection, so the binding owns it.
+                self._track_managed_local(slot, semantic_type)
 
             def repeat(active_parent):
                 following = self._checked_integer_operation(

@@ -21,7 +21,6 @@ from ..results import ResultCPSCodegenMixin
 class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPSCodegenMixin, ResultCPSCodegenMixin):
     # Bind shared lowering methods here to preserve the existing mixin hierarchy.
     _cps_safe_perform = options._cps_safe_perform
-    _cps_coalesce_payload_supported = options._cps_coalesce_payload_supported
     _cps_coalesce_option = options._cps_coalesce_option
     _cps_coalesce_fallback_supported = options._cps_coalesce_fallback_supported
     _cps_coalesce_fallback_plan = options._cps_coalesce_fallback_plan
