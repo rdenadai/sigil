@@ -134,6 +134,11 @@ def emit_handle(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object 
         return codegen._emit_expression(computation, expected_type)
     except EffectAbort as aborted:
         return aborted.value
+    except Exception as error:
+        located = codegen._locate_effect_error(error, node)  # type: ignore[attr-defined]
+        if located is error:
+            raise
+        raise located from error
 
 
 def handled_functions_first(nodes: list[ASTNode]) -> list[ASTNode]:

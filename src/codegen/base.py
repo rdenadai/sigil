@@ -129,6 +129,8 @@ class CodegenBase:
         # frame, and the enclosing `catch`, called with the error and the frame.
         self._cps_error_exit: tuple[ir.Function, list[ASTNode] | None, ir.Value | None] | None = None
         self._cps_catch: Callable[[ir.Value, ir.Value | None], None] | None = None
+        # The last statement that an eligibility check looked at: the one it rejects, for the error message.
+        self._cps_checked_statement: ASTNode | None = None
         self._type_substitutions: dict[str, SemanticType] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 

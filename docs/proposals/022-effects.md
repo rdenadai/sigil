@@ -327,6 +327,17 @@ and returns support `complex` and unions, including nested `Option`,
 A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
 
+The check accepts these forms, but the compiler does not lower them yet. The
+error names the line; moving part of the code into its own function avoids it:
+
+- a `??` whose right side is a string template that performs, or a `perform`
+  with an argument that performs;
+- a local `fn` declared in a function with effects;
+- in a handler clause, a `try/catch` that resumes or performs in its `try` block
+  and does not end each path with a `return`;
+- in a loop of a handler clause, `break` or `continue` inside a `catch`, a
+  `match` arm that resumes, and an assignment that follows a discarded `perform`.
+
 ## Edge Cases
 
 - Effects can be named in function/method signatures and callable

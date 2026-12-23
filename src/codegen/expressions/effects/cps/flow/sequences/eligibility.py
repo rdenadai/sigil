@@ -73,6 +73,7 @@ def _cps_sequence_supported(
 ):
     types = {} if types is None else types
     for index, statement in enumerate(statements):
+        self._cps_checked_statement = statement
         if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             return allow_break
         if statement.type == ASTType.RETURN_STATEMENT:

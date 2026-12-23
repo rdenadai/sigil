@@ -127,6 +127,7 @@ class EffectsCodegenMixin(
             function = ir.Function(self.module, self._callable_function_type(signature), name=name)
         if function.blocks:
             return
+        self._cps_checked_statement: ASTNode | None = node
         body = [self._rewrite_omitted_default_calls(statement) for statement in node.children]
         if any(rewritten is not original for rewritten, original in zip(body, node.children, strict=True)):
             source = ASTNode(ASTType.FUNCTION_DECLARATION, node.value, body, node.token)
@@ -143,14 +144,24 @@ class EffectsCodegenMixin(
             return
         if self._emit_simple_effect_entry(node, function, signature):
             return
+        # The check stops at the statement that it rejects. A statement that the lowering made may have no line.
+        rejected = self._cps_checked_statement
         raise self._unsupported_effect_code(
-            f"Continuation lowering is required for effectful function '{node.value.name}'", node
+            f"Continuation lowering is required for effectful function '{node.value.name}'",
+            rejected if rejected is not None and rejected.token is not None else node,
         )
 
     def _unsupported_effect_code(self, message: str, node: ASTNode):
         """Return the error for code that the check accepts and the lowering does not, with its line and a way out."""
         line = f" at line {node.token.line}" if node.token is not None else ""
         return self._error(f"{message}{line}; moving part of the code into a function of its own can avoid it")  # type: ignore[attr-defined]
+
+    def _locate_effect_error(self, error: Exception, node: ASTNode) -> Exception:
+        """Add the line of `node` to an error for code that the lowering does not support, unless it has one."""
+        message = str(error)
+        if not message.startswith("Continuation lowering") or " at line " in message:
+            return error
+        return self._unsupported_effect_code(message, node)
 
     def _effect_source(self, call: ASTNode) -> ASTNode | None:
         if call.type != ASTType.CALL_EXPRESSION:
