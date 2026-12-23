@@ -21,6 +21,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     MapType,
     OptionType,
     ProtocolType,
@@ -60,6 +61,8 @@ class TextCodegenMixin:
             symbol = self._text_class(kind)
             return not self._has_text_method(kind) or STRINGABLE.name in symbol.protocol_implementations
         parts = text_parts(kind)
+        if isinstance(kind, EnumType):
+            parts = tuple(part for name in kind.symbol.variants for part in kind.fields(name).values())
         if isinstance(base, RecordType):
             parts = tuple(self._record_field_types[self._record_layout_name(kind)].values())
         if parts is None:
@@ -193,6 +196,7 @@ class TextCodegenMixin:
                 MapType: self._write_sequence_text,
                 ArrayType: self._write_sequence_text,
                 CollectionType: self._write_sequence_text,
+                EnumType: self._write_enum_text,
             }.get(type(kind))
         )
         if write is None:
@@ -371,8 +375,8 @@ class TextCodegenMixin:
 
     @staticmethod
     def _source_type_name(kind: SemanticType) -> str:
-        """Return the name that the source gives a type, without its module and type arguments."""
-        return source_names(base_type(kind).name.split(".", 1)[0])
+        """Return the name that the source gives a type, without its module, enum, and type arguments."""
+        return source_names(base_type(kind).name.split(".", 1)[0]).rpartition("::")[2]
 
     def _put_text(self: Any, builder: ir.IRBuilder, text: str) -> None:
         data = bytearray(text.encode() + b"\0")

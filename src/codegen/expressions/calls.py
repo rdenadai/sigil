@@ -765,7 +765,9 @@ class CallsCodegenMixin:
         if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
             expanded = node.metadata.get("expanded_expression")
             return isinstance(expanded, ASTNode) and self._is_raw_typeops_literal(expanded)
-        return node.type in {ASTType.TUPLE_LITERAL, ASTType.RECORD_LITERAL} or (
+        if node.type == ASTType.RECORD_LITERAL:
+            return "." not in str(node.value)  # A variant of an enum is a counted value.
+        return node.type == ASTType.TUPLE_LITERAL or (
             node.type == ASTType.CALL_EXPRESSION
             and node.value in {"Ok", "Err"}
             and self._is_builtin_call(node.value, node)

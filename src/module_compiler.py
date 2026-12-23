@@ -13,6 +13,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     JunctionType,
@@ -146,7 +147,9 @@ def _class_type_names(semantic_type: SemanticType) -> set[str]:
         return _class_type_names(semantic_type.base) | set().union(
             *(_class_type_names(argument) for argument in semantic_type.arguments)
         )
-    if isinstance(semantic_type, JunctionType):
+    if isinstance(semantic_type, EnumType):
+        members = semantic_type.arguments
+    elif isinstance(semantic_type, JunctionType):
         members = semantic_type.members
     elif isinstance(semantic_type, OptionType):
         members = (semantic_type.inner,)
