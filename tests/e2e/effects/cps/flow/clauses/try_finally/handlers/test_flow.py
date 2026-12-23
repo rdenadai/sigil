@@ -272,8 +272,8 @@ fn choose() -> int32 & {Choice}:
 fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
     return handle callback():
         effect Choice.first():
+            let label = 'prefix'
             try:
-                let label = 'prefix'
                 let value = perform Choice.next()
                 print(value)
             finally:

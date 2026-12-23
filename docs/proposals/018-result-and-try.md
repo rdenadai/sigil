@@ -100,13 +100,14 @@ fn compute(input: string) -> Result[int32, string]:
 A grammar-shaped `try` statement has handlers and an optional `finally` block:
 
 ```sigil
+let started = now()
 try:
   let value = parse('42')
   return value
 catch error:
   raise error
 finally:
-  log('finished')
+  log(started)
 ```
 
 ## Semantics
@@ -127,6 +128,12 @@ With algebraic effects, `finally` must not suspend: direct `perform` and calls
 that may perform a user effect are rejected (SEP-022). Pure cleanup remains
 valid. Synchronous `Blocking` calls are allowed because they do not suspend
 an effect continuation.
+
+Each `try`, `catch` and `finally` block has its own scope, like any other
+block. A name declared in the `try` block is not visible in its `catch` and
+`finally` clauses or after the statement: the block may have stopped before
+the declaration, so the name could hold no value. Declare the name before the
+`try` to use it there. A block may hide a name of the enclosing scope.
 
 ## Type naming
 
