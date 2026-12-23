@@ -403,11 +403,14 @@ def test_opened_descriptors_are_not_inherited(tmp_path: Path) -> None:
     # The program opens the file as its first descriptor after the standard three.
     out, _ = run(
         tmp_path,
-        "let file = try fs.open(`{box}/file`)\nprint(try fs.read_text('/proc/self/fdinfo/3'))",
+        # Only the flags: the inode number also shown there differs between the two builds.
+        "let file = try fs.open(`{box}/file`)\n"
+        "for line in (try fs.read_text('/proc/self/fdinfo/3')).split('\\n'):\n"
+        "    if line.starts_with('flags:'):\n"
+        "        print(line)",
         setup=two_lines,
     )
-    [flags] = [line.split()[1] for line in out.splitlines() if line.startswith("flags:")]
-    assert int(flags, 8) & os.O_CLOEXEC
+    assert int(out.split()[1], 8) & os.O_CLOEXEC
 
 
 @pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
@@ -473,6 +476,55 @@ def test_a_failure_inside_a_line_is_not_a_line(tmp_path: Path) -> None:
             threading.Timer(0.5, os.close, [master]).start()
             out, _ = process.communicate(timeout=30)
         assert out == "ok\nio_failure: read_line '<stdin>': Input/output error\n"
+
+
+def test_a_failure_inside_a_line_gives_input_nothing(tmp_path: Path) -> None:
+    source = "fn main() -> None:\n    print(`[{input()}]`)\n    print(`[{input()}]`)\n"
+    for binary in binaries(tmp_path, source):
+        master, slave = pty.openpty()
+        tty.setraw(slave)
+        with subprocess.Popen([str(binary)], stdin=slave, stdout=subprocess.PIPE, text=True) as process:
+            os.close(slave)
+            os.write(master, b"full\nabc")
+            threading.Timer(0.5, os.close, [master]).start()
+            out, _ = process.communicate(timeout=30)
+        assert out == "[full]\n[]\n"
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_a_failed_input_leaves_the_error_to_the_next_reader(tmp_path: Path, closed: bool) -> None:
+    source = (
+        f"{HEADER}{FUNCTIONS}fn main() -> Result[None, PipelineError]:\n    let source = io.stdin()\n"
+        "    print(`[{input()}]`)\n    say(source.read_line())\n"
+        "    print(`[{input()}]`)\n    say(source.read_text())\n"
+        "    print(`[{input()}]`)\n    return print_lines(source.lines())\n"
+    )
+    code, reason = ("io_failure", "Bad file descriptor") if closed else ("is_directory", "Is a directory")
+    for binary in binaries(tmp_path, source):
+        command = ["sh", "-c", 'exec "$0" <&-' if closed else 'exec "$0" <.', str(binary)]
+        result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=30)
+        assert result.returncode == 1, result.stderr
+        assert result.stdout == (
+            f"[]\n{code}: read_line '<stdin>': {reason}\n[]\n{code}: read_text '<stdin>': {reason}\n[]\n"
+        )
+        assert result.stderr.startswith("pipeline error [io_failure]"), result.stderr
+
+
+def test_the_end_of_terminal_input_stays_the_end(tmp_path: Path) -> None:
+    source = (
+        f"{HEADER}fn main() -> None:\n    print(`[{{input()}}]`)\n    print(`[{{input()}}]`)\n"
+        "    match io.stdin().read_line():\n        Ok(line) => print(line ?? 'none')\n"
+        "        Err(error) => print(error.message)\n        _ => print('never')\n"
+    )
+    for binary in binaries(tmp_path, source):
+        master, slave = pty.openpty()
+        with subprocess.Popen([str(binary)], stdin=slave, stdout=subprocess.PIPE, text=True) as process:
+            os.close(slave)
+            # Ctrl-D ends the input, and what is typed after it is not read.
+            os.write(master, b"first\n\x04more\n")
+            out, _ = process.communicate(timeout=30)
+        os.close(master)
+        assert out == "[first]\n[]\nnone\n"
 
 
 def test_a_pipe_without_a_reader_is_an_error(tmp_path: Path) -> None:

@@ -70,6 +70,7 @@ RUNTIME_SOURCES = (
     "print.c",
     "input.c",
     "cast.c",
+    "float_digits.c",
     "strings.c",
     "ffi.c",
 )
