@@ -75,8 +75,12 @@ def test_run_captures_large_output_on_both_streams_and_feeds_input(tmp_path: Pat
 def test_children_and_their_pipes_leave_no_descriptor_open(tmp_path: Path) -> None:
     count = (
         "async fn descriptors() -> Result[int64, ProcessError]:\n"
-        "    let listed = try await process.run('ls', [`/proc/{process.id()}/fd`])\n"
-        "    return Ok(len(text(listed.stdout).split('\\n')))\n\n"
+        "    let fewest: int64 = 1000\n"
+        "    for i in 0..5:\n"
+        # `ls` can run before the parent has closed the ends of the pipes that belong to `ls`.
+        "        let listed = try await process.run('ls', [`/proc/{process.id()}/fd`])\n"
+        "        fewest := min(fewest, len(text(listed.stdout).split('\\n')))\n"
+        "    return Ok(fewest)\n\n"
     )
     source = program(
         "let before = try await descriptors()",

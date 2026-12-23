@@ -117,4 +117,5 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0386", "Invalid protocol member declaration", "017-protocols.md"),
     ("E0387", "Module cannot be loaded or imported", "013-modules.md"),
     ("E0388", "Text after the end of a statement on the same line", "001-comments-and-layout.md"),
+    ("E0389", "Indented lines where no block can start", "001-comments-and-layout.md"),
 )

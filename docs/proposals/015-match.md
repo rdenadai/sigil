@@ -37,9 +37,15 @@ block.
 
 ## Edge cases
 
-- The wildcard `_` must be the final arm; non-final `_` is rejected.
+- An arm whose whole pattern is `_` must be the final arm. This includes
+  `_ as name` and an OR-pattern with `_` as an alternative. A guarded
+  `_ if condition` can fail, so it may appear before the final arm.
+- `_` inside another pattern, as in `Ok(_)`, `(1, _)` or `Point { x: _ }`, may
+  appear in any arm. It matches like a name and binds nothing.
 - The final arm must be an unguarded `_`, an irrefutable tuple pattern,
   or a rest-only list pattern. See [SEP-033](033-surface-ergonomics.md).
+  A match on a `Result` needs none of these when `Ok` and `Err` each have an
+  unguarded arm whose payload is a name or `_`.
 - Identifier patterns bind the matched value into the arm body and
   any guard on the same arm.
 - OR-pattern alternatives must define the same bindings with the same types.

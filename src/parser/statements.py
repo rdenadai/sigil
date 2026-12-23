@@ -121,6 +121,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             self.pos = header_end
             raise
         block_depth = self._indentation_depth()
+        malformed = False
         while self._indentation_depth() >= block_depth:
             token = self._current_token()
             if token is None or token.type == TokenIndentation.EOF:
@@ -134,11 +135,17 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             if token.type in {TokenIndentation.DEDENT, TokenIndentation.NEWLINE}:
                 self._advance()
                 continue
+            if malformed:
+                # The lines of a statement that failed to parse are not reported as unexpected indentation.
+                malformed = token.type == TokenIndentation.INDENT or self._indentation_depth() > block_depth
+            elif self._skip_unexpected_indentation(block_depth):
+                continue
             try:
                 stmt = self._statement()
             except ParserError as error:
                 self._errors.append(error)
                 self._synchronize_to_depth(block_depth)
+                malformed = True
                 continue
             if stmt and stmt.type == ASTType.UNSAFE_BLOCK:
                 body.extend(stmt.children)

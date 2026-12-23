@@ -87,7 +87,9 @@ def test_class_typeops_copy_declares_owned_snapshot() -> None:
     fn main() -> None:
         let values: list[Item] = []
     """
-    analysis = SemanticAnalyzer(Parser(Lexer("typeops-class.sl", source.splitlines()).tokenize()).parse()).analyze()
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("typeops-class.sl", dedent(source).splitlines()).tokenize()).parse()
+    ).analyze()
     generator = CodeGenerator(analysis)
     ir_text = generator.generate()
 
@@ -143,7 +145,7 @@ def test_codegen_uses_handle_typeops_for_variadic_tuple_elements() -> None:
     fn main() -> None:
         let values: list[tuple[int32, ...]] = [(1, 2)]
     """
-    ast = Parser(Lexer("typeops-variadic-tuple.sl", source.splitlines()).tokenize()).parse()
+    ast = Parser(Lexer("typeops-variadic-tuple.sl", dedent(source).splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
     ir_text = str(CodeGenerator(analysis).generate())
 
@@ -156,7 +158,7 @@ def test_codegen_emits_typeops_for_unit_result_elements() -> None:
         let item: Result[None, string] = Ok(None)
         let values: list[Result[None, string]] = [item]
     """
-    ast = Parser(Lexer("typeops-unit-result.sl", source.splitlines()).tokenize()).parse()
+    ast = Parser(Lexer("typeops-unit-result.sl", dedent(source).splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
     ir_text = str(CodeGenerator(analysis).generate())
 

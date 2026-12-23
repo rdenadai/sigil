@@ -10,7 +10,6 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser.base import ParserBase
-from src.parser.constants import TOKEN_INDENTATION_TYPES
 from src.parser.schema import (
     ASTClassAttribute,
     ASTClassMethod,
@@ -84,12 +83,9 @@ class DeclarationStatementParserMixin(ParserBase):
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
+        depth = self._indentation_depth()
         members: list[ASTNode] = []
-        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type in TOKEN_INDENTATION_TYPES:
-                self._advance()
-                continue
-
+        while self._next_block_line(depth):
             modifiers = self._member_modifiers()
             is_override = TokenKeyword.OVERRIDE in modifiers
             is_static = TokenKeyword.STATIC in modifiers
@@ -241,12 +237,10 @@ class DeclarationStatementParserMixin(ParserBase):
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
+        depth = self._indentation_depth()
 
         members: list[ASTNode] = []
-        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
+        while token := self._next_block_line(depth):
             if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}:
                 members.append(self._protocol_method_signature())
             elif token.type == TokenKeyword.TYPE:
@@ -282,12 +276,10 @@ class DeclarationStatementParserMixin(ParserBase):
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
+        depth = self._indentation_depth()
 
         fields: list[ASTNode] = []
-        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
+        while self._next_block_line(depth):
             field_token = self._match({TokenIdentifier.IDENTIFIER})
             attr_type = TokenAnnotationTypes.NONE
             type_name = None
