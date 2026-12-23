@@ -18,7 +18,7 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         the receiver class.
         """
         owner_name = call.metadata.get("resolved_method_owner")
-        receiver_name = call.metadata.get("receiver_class")
+        receiver_name = call.metadata.get("receiver_class") or call.metadata.get("super_class")
         receiver = self._class_symbol_by_name(receiver_name) if receiver_name else None
         if receiver is not None and owner_name is not None:
             return self._class_mro_symbol(receiver, owner_name)

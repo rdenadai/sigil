@@ -137,8 +137,7 @@ class AssignmentsCodegenMixin:
             if isinstance(receiver_type, GenericType)
             else receiver_type.name
         )
-        field_index = self._class_fields.get(layout_name, {}).get(member_name)
-        if field_index is None:
+        if member_name not in self._class_fields.get(layout_name, {}):  # type: ignore[attr-defined]
             raise self._error(f"Unknown lowered field '{member_name}'")
         frozen_check = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
             self.module,
@@ -152,9 +151,7 @@ class AssignmentsCodegenMixin:
             ),
             "class_field_write",
         )
-        field_pointer = self._builder.gep(
-            receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
-        )
+        field_pointer = self._object_field_pointer(receiver, layout_name, member_name)  # type: ignore[attr-defined]
         if self._type_ops_contains_complex(semantic_type):
             value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
             self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
@@ -398,13 +395,10 @@ class AssignmentsCodegenMixin:
                 if isinstance(receiver_type, GenericType)
                 else receiver_type.name
             )
-            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
-            if field_index is None:
+            if str(member.value) not in self._class_fields.get(layout_name, {}):
                 raise self._error(f"Unknown lowered field '{member.value}'")
             receiver = self._builder.load(receiver_slot, name=str(target.value))
-            field_pointer = self._builder.gep(
-                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
-            )
+            field_pointer = self._object_field_pointer(receiver, layout_name, str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]
             initializes = self._is_constructor and target.value == "self"
             operator = node.token.value if node.token is not None else "="

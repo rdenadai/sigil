@@ -49,6 +49,11 @@ function, that reads a value declared further down finds it empty.
 `Self` is a type name for the class that declares the method. A constructor
 returns `Self` when no return type is written.
 
+An object can be used as any of its bases, direct or not: as an argument, a
+result, a field, or an `Option`. A base may be written through its module, as in
+`class Sub(shapes.Box)`. When two bases declare a field with the same name, the
+object has one field for both, and its type must be the same (`E0377`).
+
 A method that redeclares an inherited name must say `override`; without it,
 analysis rejects the class. `super.describe()` runs the next implementation in
 the method resolution order. In a constructor, `super(...)` runs the parent

@@ -3,6 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import FunctionSymbol, ModuleSymbol, VariableSymbol, qualified_codegen_name
 from src.analyzer.types import ClassType, FunctionType, INT32, OptionType
 from src.lexer import Lexer
@@ -205,3 +206,23 @@ def test_source_names_rewrites_only_complete_qualified_names(text: str) -> None:
     from src.analyzer.symbols import source_names
 
     assert source_names(text) == text
+
+
+@pytest.mark.parametrize("base", ["shapes.Hidden", "shapes.area", "shapes.nested.Box", "missing.Box"])
+def test_unknown_base_class_of_a_module_is_rejected(tmp_path, base: str) -> None:
+    # docs/examples/02-intermediate/12-modules-and-imports.sl: a base class may name the module that exports it.
+    from src.module_compiler import analyze_module_graph
+    from src.module_graph import load_module_graph
+
+    (tmp_path / "shapes.sl").write_text(
+        "class Hidden:\n    pub n: int32 = 1\n\nexport fn area() -> int32:\n    return 1\n"
+    )
+    entry = tmp_path / "main.sl"
+    entry.write_text(f"import shapes\n\nclass Sub({base}):\n    pub m: int32 = 2\n")
+    ast = Parser(Lexer("main.sl", entry.read_text().splitlines()).tokenize()).parse()
+
+    with pytest.raises((SemanticError, ExceptionGroup)) as raised:
+        analyze_module_graph(load_module_graph(entry, ast))
+
+    [error] = getattr(raised.value, "exceptions", [raised.value])
+    assert (error.code, error.message) == ("E0361", f"Unknown base class '{base}'")

@@ -127,7 +127,7 @@ class SpecializationClosure:
         if arguments in self._classes.get(name, ()) or any(map(_contains_type_parameter, arguments)):
             return
         self._classes.setdefault(name, {})[arguments] = None
-        self._show_classes(owner, arguments)
+        self.show_classes(owner, arguments)
         specializations = self.analyses[owner].setdefault("module_class_specializations", {})
         specializations.setdefault(source_name, set()).add(arguments)
         bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
@@ -168,13 +168,13 @@ class SpecializationClosure:
         if (codegen_name, arguments) in self._functions or any(map(_contains_type_parameter, arguments)):
             return
         self._functions.add((codegen_name, arguments))
-        self._show_classes(owner, arguments)
+        self.show_classes(owner, arguments)
         specializations = self.analyses[owner].setdefault("module_generic_specializations", {})
         specializations.setdefault(source_name, {})[arguments] = signature
         bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
         self._pending.append((owner, self._body(codegen_name, None), bindings))
 
-    def _show_classes(self, module: str, arguments: Arguments) -> None:
+    def show_classes(self, module: str, arguments: Arguments) -> None:
         """Let a module use the classes it gets as type arguments: a bounded `T` calls their methods."""
         visible = self.analyses[module].setdefault("module_class_symbols", {})
         for argument in arguments:
@@ -317,16 +317,24 @@ class SpecializationClosure:
         )
         if owner is None or method_name not in owner.methods:
             return
-        root = slot_root or owner.method_roots(method_name)[0].unique_name
+        self._request_slot(slot_root or owner.method_roots(method_name)[0].unique_name, method_name, arguments)
+
+    def _request_slot(self, root: str, method_name: str, arguments: Arguments) -> None:
+        """Request the method of a slot, and its override in every subclass, since the object may be of any."""
         requested = self._method_arguments.setdefault(method_slot(root, method_name), {})
         if arguments in requested:
             return
         requested[arguments] = None
-        # The object may be of any subclass, so every override is compiled for these arguments.
         for key, (_, _, candidate) in self.owners.items():
-            if not isinstance(candidate, ClassSymbol) or method_name not in candidate.methods:
+            if not isinstance(candidate, ClassSymbol):
                 continue
-            if all(introduced.unique_name != root for introduced in candidate.method_roots(method_name)):
+            roots = [introduced.unique_name for introduced in candidate.method_roots(method_name)]
+            if root not in roots:
+                continue
+            for other in roots:
+                # A class with several bases fills the slots of all of them with one method.
+                self._request_slot(other, method_name, arguments)
+            if method_name not in candidate.methods:
                 continue
             self._methods.setdefault(key, {})[method_name, arguments] = None
             for concrete in tuple(self._classes.get(key, ())) if candidate.type_parameters else ((),):

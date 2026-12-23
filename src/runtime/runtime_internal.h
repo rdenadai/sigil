@@ -43,6 +43,8 @@ char *sigil_string_alloc(size_t size);
 char *sigil_string_realloc(char *value, size_t size);
 extern const uint8_t sigil_vtable_marker;
 void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index);
+/* Where the class of `object` keeps a field that its static base class has at `base_offset`. */
+uint64_t sigil_class_field_offset(const void *object, uint64_t entry, uint64_t base_offset);
 
 typedef struct sigil_string sigil_string;
 typedef struct {
