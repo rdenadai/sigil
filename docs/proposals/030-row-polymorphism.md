@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Row Types](../lang/03-advanced/07-row-types.md). **Example:** [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl).
+
 ## Motivation
 
 Records are nominal immutable values ([SEP-016](016-records.md)). Many

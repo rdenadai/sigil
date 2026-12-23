@@ -124,15 +124,6 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         # the effects performed by the nested initializer.
         return frozenset(effects | set(symbol.initializer_effects))
 
-    def _implicit_super_effects(self, symbol: ClassSymbol) -> frozenset[str]:
-        effects = set()
-        for owner_name in symbol.mro[1:]:
-            owner = symbol.owner(owner_name)
-            if isinstance(owner, ClassSymbol) and (constructor := owner.methods.get("new")) is not None:
-                effects.update(constructor.type.effects)
-                effects.update(frozenset().union(*constructor.type.default_effects))
-        return frozenset(effects)
-
     def _validate_effect_mro_contracts(self) -> None:
         for class_symbol in self.current_scope.symbols.values():
             if not isinstance(class_symbol, ClassSymbol) or len(class_symbol.mro) < 3:
@@ -163,9 +154,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                     selected_type = self._substitute_type(
                         selected.type, self._base_type_bindings(class_symbol, selected_owner)
                     )
-                    expected_type = self._inherited_signature(  # type: ignore[attr-defined]
-                        method, self._base_type_bindings(class_symbol, owner_name), selected.type_parameters
-                    )
+                    expected_type = self._inherited_signature(class_symbol, owner_name, method, selected)  # type: ignore[attr-defined]
                     selected_offset = 0 if selected.is_static else 1
                     expected_offset = 0 if method.is_static else 1
                     if (
@@ -341,6 +330,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 target.metadata["predecorated_signature"] = symbol.type
                 symbol.type = replace(symbol.type, effects=effects)
                 symbol.signature = symbol.type
+        self._add_implicit_constructors()  # type: ignore[attr-defined]
         self._infer_blocking_effects()
 
     @staticmethod
@@ -352,6 +342,9 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         )
 
     def _validate_effect_names(self, node: ASTNode, names: tuple[str, ...] | None = None) -> None:
+        if node.metadata.get("implicit_constructor"):
+            # Copied from the bases, whose module can use an effect that this one does not import.
+            return
         for effect in node.value.effects if names is None else names:
             if effect not in self._effect_operations and effect != "Blocking":
                 self._raise_error(f"Unknown effect '{effect}'", node, code="E0361")

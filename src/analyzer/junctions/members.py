@@ -9,7 +9,6 @@ from src.analyzer.expressions.builtin_members import MUTATING_METHODS, has_built
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
-    BOOL,
     ClassType,
     EntryType,
     GenericType,
@@ -17,6 +16,7 @@ from src.analyzer.types import (
     ProtocolType,
     RecordType,
     SemanticType,
+    takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -26,7 +26,8 @@ class JunctionMemberAnalyzerMixin:
         self._apply_class_argument(node)
         receiver_expression = node.metadata.get("junction_receiver_expression")
         if receiver_expression is not None:
-            receiver_expression = self._safe_visit(receiver_expression)
+            # The type that the member must have says nothing about its receiver.
+            receiver_expression = self._visit_expecting(receiver_expression, None)
             receiver_type = self._node_type(receiver_expression)
             node.metadata["junction_receiver_type"] = receiver_type
             receiver = None
@@ -189,11 +190,7 @@ class JunctionMemberAnalyzerMixin:
             argument_type = self._node_type(argument)
             parameter_index = source_indices[source_index]
             parameter_type = parameter_types[parameter_index]
-            if (
-                isinstance(argument_type, JunctionType)
-                and not isinstance(parameter_type, JunctionType)
-                and parameter_type != BOOL
-            ):
+            if isinstance(argument_type, JunctionType) and not takes_junction(parameter_type):
                 distributed.append((parameter_index, argument_type))
         return distributed
 
@@ -396,11 +393,7 @@ class JunctionMemberAnalyzerMixin:
                 )
             ):
                 argument_type = self._node_type(argument)
-                if (
-                    isinstance(argument_type, JunctionType)
-                    and not isinstance(parameter_type, JunctionType)
-                    and parameter_type != BOOL
-                ):
+                if isinstance(argument_type, JunctionType) and not takes_junction(parameter_type):
                     members = argument_type.members if argument_type.mode == receiver_type.mode else (argument_type,)
                     combinations = [(*combo, member) for combo in combinations for member in members]  # type: ignore[misc]
                     distributed_indices.add(index)

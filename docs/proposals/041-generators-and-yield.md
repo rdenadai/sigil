@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. `yield` and `yield from` parse, type check, and run
 > natively on stackful fibers; see [Status](#status).
 
+**Guide:** [Generators and Yield](../lang/04-expert/08-generators.md). **Example:** [`21b-generators.sl`](../examples/04-expert/21b-generators.sl).
+
 ## Motivation
 
 `yield` describes a lazy single-pass sequence, not an async Task. SEP-023

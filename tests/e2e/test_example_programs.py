@@ -65,10 +65,10 @@ EXPECTED_OUTPUTS = {
     ),
     "01-basics/07-functions.sl": "42\n82\n1.5\n",
     "01-basics/06-control-flow.sl": (
-        "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\n"
+        "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\nAna\nBia\n"
     ),
     "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\n-128\n-1\n127\nHello\n",
-    "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\n",
+    "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\nleft 2\nextra\nleft 1\nextra\n[5]\n",
     "01-basics/08-builtins-and-casts.sl": (
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n3\n2\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
         "0.3333333333333333\n0.1\n0.3333333333333333 0.1\n"
@@ -92,7 +92,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
-    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
         "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\n"
@@ -104,7 +104,7 @@ EXPECTED_OUTPUTS = {
     ),
     "03-advanced/18-junctions.sl": (
         "true\nfalse\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
-        "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\n"
+        "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\nany(1, 2)\n"
         "any(2, 3)\nany(4, 9)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
         "any(1, 2)\nany(2, 3)\nany(9, 9)\nany(all(2, 3), 4)\n"
         "any(all(1, 3))\nany((1, 'x'), (2, 'y'))\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
@@ -139,6 +139,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",
     "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nnot_found\n",
+    "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nnot_found\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",

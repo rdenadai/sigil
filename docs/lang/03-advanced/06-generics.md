@@ -51,9 +51,17 @@ fn twin[T](value: T) -> Pair[T, T]:
 ```
 
 Write the type arguments there: `Pair(value, value)` gets "Could not infer type
-parameter". Only `Box(value)` inside `Box[T]` may leave them out. A generic
-function declared inside another function cannot build a class of its own type
-parameters.
+parameter". Only `Box(value)` inside `Box[T]` may leave them out.
+
+A generic function declared inside another function follows the same rules. It can
+also use the type parameters of the function or method around it:
+
+```sigil
+fn labeled[T](value: T) -> Pair[T, string]:
+    fn join[U](extra: U) -> Pair[T, U]:
+        return Pair[T, U](value, extra)
+    return join('label')
+```
 
 A specialized class compiles all its methods, also the ones that nothing calls.
 So a class whose method builds a larger version of the class never ends, and is
@@ -81,6 +89,10 @@ An override may give the type parameters of a generic method other names. They
 match by position: `override fn pair[X, Y](self, a: X, b: Y)` replaces
 `fn pair[V, W](self, a: V, b: W)`. Their bounds must be the same.
 
+An object of a subclass is accepted where its base is, also as a member of a
+union: with `class Names(Box[string])`, a `Names` converts to
+`Union[Box[string], int32]`.
+
 A static method of a generic class is called on one specialization, so the type
 arguments are always written: `Box[int32].of(3)`. `Box.of(3)` is an error
 (`E0372`), even when the argument would tell the type.
@@ -89,3 +101,5 @@ Generic support is partial: the examples cover functions, classes, bounds, and
 protocol specialization, while some future combinations remain proposal work.
 
 [Previous: Custom literals](05-custom-literals.md) | [Advanced](README.md) | Next: [Row types](07-row-types.md)
+
+Designed in: [SEP-021: Generics](../../proposals/021-generics.md).

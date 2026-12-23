@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Ordered comparison chains evaluate each operand
 > once and short-circuit from left to right.
 
+**Guide:** [Operators](../lang/01-basics/05-operators.md). **Example:** [`09-chained-comparisons.sl`](../examples/01-basics/09-chained-comparisons.sl).
+
 ## Motivation
 
 Range checks and ordered predicates are clearer when written as one expression:

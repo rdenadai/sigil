@@ -37,3 +37,5 @@ registration. Imported-module decorators are covered by native integration
 tests.
 
 [Previous: Modules](05-modules.md) | [Intermediate](README.md) | Next: [Match](07-match.md)
+
+Designed in: [SEP-014: Decorators](../../proposals/014-decorators.md).

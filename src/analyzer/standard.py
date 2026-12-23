@@ -20,6 +20,7 @@ from src.analyzer.types import (
     RecordType,
     ResultType,
     SemanticType,
+    SharedBufferType,
     TaskType,
     TcpStreamType,
 )
@@ -29,13 +30,20 @@ IO_ERROR = RecordType(qualified_codegen_name("std.io", "IoError"))
 NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
 FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
+SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
-STD_ERRORS: dict[SemanticType, str] = {IO_ERROR: "io", NET_ERROR: "net", PROCESS_ERROR: "process"}
+STD_ERRORS: dict[SemanticType, str] = {
+    IO_ERROR: "io",
+    NET_ERROR: "net",
+    PROCESS_ERROR: "process",
+    SHARED_ERROR: "shared",
+}
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
 CHILD = ChildType(qualified_codegen_name("std.process", "Child"))
 PIPE = PipeType(qualified_codegen_name("std.process", "Pipe"))
+SHARED_BUFFER = SharedBufferType(qualified_codegen_name("std.shared", "SharedBuffer"))
 # Parameters whose argument must be one of these string literals, because no enum type can name the choice.
 # The runtime checks the value again for a call through a Callable value.
 LITERAL_CHOICES: dict[str, dict[str, frozenset[str]]] = {
@@ -74,6 +82,31 @@ _STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] 
     "write_line": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write_line"),
     "write_bytes": ({**_FILE, "data": _BYTES}, _io_result(NONE), "sigil_file_write_bytes"),
 }
+
+_AT: dict[str, SemanticType] = {"buffer": SHARED_BUFFER, "offset": INT64}
+
+
+def _shared_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
+    """The natives of std.shared: each view and atomic exists once per number type."""
+    created = ResultType(SHARED_BUFFER, SHARED_ERROR)
+    functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
+        "create": ({"name": STRING, "size": INT64}, created),
+        "open": ({"name": STRING}, created),
+        "unlink": ({"name": STRING}, ResultType(NONE, SHARED_ERROR)),
+        "allocate": ({"size": INT64}, created),
+        "size": ({"buffer": SHARED_BUFFER}, INT64),
+        "read_bytes": ({**_AT, "count": INT64}, _BYTES),
+        "write_bytes": ({**_AT, "data": _BYTES}, NONE),
+    }
+    for suffix, kind in (("u8", BYTE), ("i32", INT32), ("i64", INT64), ("f64", FLOAT64)):
+        functions[f"get_{suffix}"] = (_AT, kind)
+        functions[f"set_{suffix}"] = ({**_AT, "value": kind}, NONE)
+    for suffix, kind in (("i32", INT32), ("i64", INT64)):
+        functions[f"atomic_load_{suffix}"] = (_AT, kind)
+        functions[f"atomic_store_{suffix}"] = ({**_AT, "value": kind}, NONE)
+        functions[f"atomic_add_{suffix}"] = ({**_AT, "delta": kind}, kind)
+        functions[f"compare_exchange_{suffix}"] = ({**_AT, "expected": kind, "desired": kind}, kind)
+    return {name: (*signature, f"sigil_shared_{name}") for name, signature in functions.items()}
 
 
 # Each entry maps a name to its parameters, its return type, and its lowering: an LLVM intrinsic, or a C symbol.
@@ -139,6 +172,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "id": ({}, INT32, "sigil_process_id"),
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
     },
+    "std.shared": _shared_functions(),
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
         "read_bytes": ({"path": STRING}, _io_result(_BYTES), "sigil_fs_read_bytes"),
@@ -255,4 +289,6 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
         return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
     if module_name == "std.process":
         return tuple(HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (CHILD, PIPE))
+    if module_name == "std.shared":
+        return (HandleSymbol(SHARED_BUFFER.kind, SHARED_BUFFER, codegen_name=SHARED_BUFFER.name),)
     return ()

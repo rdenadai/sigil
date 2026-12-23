@@ -22,6 +22,7 @@ from src.analyzer.types import (
     SemanticType,
     STRING,
     TupleType,
+    takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -115,8 +116,7 @@ class JunctionCallAnalyzerMixin:
                 (index, self._node_type(argument))
                 for index, argument in enumerate(node.metadata["bound_arguments"])
                 if isinstance(self._node_type(argument), JunctionType)
-                and not isinstance(signature.parameters[index], JunctionType)
-                and signature.parameters[index] != BOOL
+                and not takes_junction(signature.parameters[index])
             ]
             source_indices = tuple(node.metadata.get("bound_argument_source_indices", ()))
             distributed.sort(
@@ -257,11 +257,7 @@ class JunctionCallAnalyzerMixin:
                 continue
             argument_type = self._node_type(argument)
             parameter_type = bound_types[parameter_index]
-            if (
-                isinstance(argument_type, JunctionType)
-                and not isinstance(parameter_type, JunctionType)
-                and parameter_type != BOOL
-            ):
+            if isinstance(argument_type, JunctionType) and not takes_junction(parameter_type):
                 distributed.append((parameter_index, argument_type))
         if distributed:
             defaults = node.metadata.get("bound_argument_defaults", ())

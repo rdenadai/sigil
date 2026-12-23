@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Generics](../lang/03-advanced/06-generics.md). **Example:** [`20-generics.sl`](../examples/03-advanced/20-generics.sl).
+
 Generic functions and classes are specialized at compile time. Type arguments
 can be written explicitly or inferred from arguments and expected result types.
 
@@ -66,14 +68,27 @@ classes, and generic methods until no new one appears, so a body may apply any
 generic class or function, of any module, to its own type parameters. A class
 request includes its bases, its fields, and all its methods, called or not. The
 arguments are written, as in `Other[T](value)`; only a class building itself
-with its own parameters may leave them out. A local generic function is not
-specialized this way and cannot build a class of its own parameters.
+with its own parameters may leave them out. A generic local function is
+specialized the same way, once for its own arguments and those of the bodies
+around it.
 
 Requests whose type arguments grow at each step never end. The compiler stops
 when a type argument is nested more than 32 levels, or has more than 2000 parts,
-and reports `E0379` at the code that made the request. Generic
+and reports `E0379` at the code that made the request. A generic local function that
+calls itself with a larger type grows as well. Generic
 methods exist for every specialization of their class, so a method of `Box[T]`
 that builds `Box[Pair[T, U]]` grows too; a top-level function does not.
+
+Every call infers type parameters of its own. They are never the ones of the
+caller, not even in a recursive call: in `fn two[T](v: T) -> list[T]`, the call
+`id(v)` of `fn id[T](v: T) -> T` returns the `T` of `two`, also where a `list[T]`
+is expected. An argument that leaves a parameter open, as `[]` does, takes it
+from the other arguments, then from the expected type. A written type argument
+that names no type is `E0361`.
+
+A type parameter of a method hides one of its class with the same name; they stay
+different types. An override may name the type parameters of the method
+differently.
 
 `self` and `Self` in a method of `Box[T]` are `Box[T]`. The static type stays the
 class that declares the method when a subclass inherits it.

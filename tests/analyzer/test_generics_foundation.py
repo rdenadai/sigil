@@ -300,7 +300,7 @@ def test_generic_method_substitution_composes_transitive_inheritance() -> None:
             marker2: int32 = 0
 
         fn main() -> None:
-            let child: Child[int32] = Child[int32]()
+            let child: Child[int32] = Child[int32](7)
             let value: int32 = child.get()
     """)
 
@@ -418,13 +418,24 @@ def test_a_specialized_body_builds_classes_of_its_type_parameters(body: str) -> 
     analyze(_COUNTER + body)
 
 
-def test_a_local_generic_function_does_not_build_classes_of_its_type_parameters() -> None:
-    # docs/examples/03-advanced/20-generics.sl: only top-level functions and classes are specialized.
-    rejects(
+def test_a_local_generic_function_builds_classes_of_its_type_parameters() -> None:
+    # docs/examples/03-advanced/20-generics.sl: a local function is specialized like a top-level one.
+    analyze(
         _COUNTER
         + "fn main() -> None:\n    fn loc[T](x: T) -> int32:\n        return Counter[T]().count\n"
-        + "    print(loc[int32](1))\n",
-        "Could not infer type parameter",
+        + "    print(loc[int32](1))\n"
+    )
+
+
+def test_a_hidden_type_parameter_is_another_type() -> None:
+    # docs/examples/01-basics/07c-local-functions-captures-and-generics.sl
+    rejects(
+        """fn outer[T](value: T) -> None:
+    fn inner[T](v: T) -> T:
+        return value
+    print(inner(1))
+""",
+        "Cannot return T from function returning T'",
     )
 
 

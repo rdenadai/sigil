@@ -33,6 +33,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     can_assign,
+    takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -48,6 +49,8 @@ class JunctionLiteralAnalyzerMixin:
         mode = self._junction_mode(node.value)
         contextual = getattr(self, "_junction_expression_contexts", {}).get(id(node))
         expected = contextual or self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
         expected_junction = expected if isinstance(expected, JunctionType) else None
         expected_has_type_parameters = (
             self._contains_type_parameter(expected_junction) if expected_junction is not None else False
@@ -203,6 +206,8 @@ class JunctionLiteralAnalyzerMixin:
             and (isinstance(target.inner, JunctionType) or isinstance(value.inner, JunctionType))
         ):
             return target.inner == value.inner
+        if isinstance(target, OptionType) and isinstance(value, JunctionType) and takes_junction(target):
+            return self._is_assignable(target.inner, value, node)
         if isinstance(target, JunctionType):
             return (
                 isinstance(value, JunctionType)
@@ -216,7 +221,11 @@ class JunctionLiteralAnalyzerMixin:
                     for member in value.members
                 )
             )
-        if getattr(self, "_junction_call_binding", False) and isinstance(value, JunctionType) and target != BOOL:
+        if (
+            getattr(self, "_junction_call_binding", False)
+            and isinstance(value, JunctionType)
+            and not takes_junction(target)
+        ):
             if (
                 isinstance(target, ProtocolType)
                 or isinstance(target, GenericType)

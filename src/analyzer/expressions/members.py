@@ -58,7 +58,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     help="Call a method that has a body",
                 )
             bindings = self._base_type_bindings(current, owner)  # type: ignore[attr-defined]
-            signature = self._substitute_type(method.type, bindings)
+            signature, own = self._call_instance(method.type, method)  # type: ignore[attr-defined]
+            signature = self._substitute_type(signature, bindings)
             if bindings and any(signature.defaults):
                 member.metadata["default_type_substitutions"] = bindings
             self._validate_class_member_visibility(current, str(member.value), method, member, "method")  # type: ignore[arg-type]
@@ -66,8 +67,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member.metadata["super_class"] = current.unique_name  # the class whose order has this owner
             self._called_methods[id(member)] = method
             if method.type_parameters:
-                self._visit_generic_arguments(member, signature, method, bindings)  # type: ignore[attr-defined]
-                signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)  # type: ignore[attr-defined]
+                self._visit_call_arguments(member, self._explicit_signature(member, signature, own))  # type: ignore[attr-defined]
+                signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)  # type: ignore[attr-defined]
             elif bindings:
                 member.metadata["specialized_signature"] = signature
             self._check_call(member, signature, bound=True)  # type: ignore[attr-defined]
@@ -457,7 +458,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0368",
                 )
             bindings = self._class_type_bindings(receiver_type, class_symbol)
-            signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
+            # Before the types of the receiver, which may have parameters of the caller with these names.
+            signature, own = self._call_instance(method.type, method)  # type: ignore[attr-defined]
+            signature = self._method_signature(class_symbol, receiver_type, member_name, signature, bindings)
             method_owner = self._method_owner(class_symbol, member_name)
             member.metadata["resolved_method_owner"] = method_owner
             member.metadata["receiver_class"] = class_name
@@ -470,8 +473,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if bindings and any(signature.defaults):
                 member.metadata["default_type_substitutions"] = bindings
             if method.type_parameters:
-                self._visit_generic_arguments(member, signature, method, bindings)  # type: ignore[attr-defined]
-                signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)
+                self._visit_call_arguments(member, self._explicit_signature(member, signature, own))  # type: ignore[attr-defined]
+                signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)
             self._check_effects(signature.effects, member)

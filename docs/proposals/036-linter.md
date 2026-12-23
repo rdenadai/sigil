@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Linting Source Code](../lang/tools/linting.md).
+
 ## Motivation
 
 The compiler catches invalid programs, but many maintainability issues are
@@ -243,7 +245,7 @@ comments, text and JSON output, and the `unused-import` fix. Tests live in
 
 ## See also
 
-- [Linting Source Code](../lang/linting.md)
+- [Linting Source Code](../lang/tools/linting.md)
 - [Structured Type Diagnostics](034-structured-diagnostics.md)
 - [Modules and Imports](013-modules.md)
 - [Language reference](../lang/README.md)

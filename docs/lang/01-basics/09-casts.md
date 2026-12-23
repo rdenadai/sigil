@@ -110,3 +110,5 @@ printed. Complex-to-real conversion is not implicit.
   targets.
 
 [Previous: Built-ins](08-builtins.md) | [Basics](README.md) | Next: [Intermediate](../02-intermediate/README.md)
+
+Designed in: [SEP-008: Built-in Functions](../../proposals/008-builtins.md).

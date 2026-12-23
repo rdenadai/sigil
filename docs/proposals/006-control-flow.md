@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Iterator values, tuples, maps, and Unicode strings
 > use the runtime contracts defined by their linked proposals.
 
+**Guide:** [Control Flow](../lang/01-basics/06-control-flow.md). **Example:** [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl).
+
 ## Overview
 
 Sigil lowers `if`, `else if`, `else`, `loop`, `for`, `break`, and `continue`
@@ -81,7 +83,8 @@ for index, value in iterable:
 
 The index is an `int32` for arrays, lists, sets, and tuples, and an `int64` for
 strings and iterators. A map needs `iter(...)`. A fixed tuple is not iterable
-(`E0300`), and neither is a variadic tuple that holds `complex` values (`E0381`).
+(`E0300`), and neither is a variadic tuple that holds `complex` values (`E0381`),
+in a loop, in `iter`, in a pipeline stage, or in `yield from`.
 String loops decode complete Unicode scalar values and never expose UTF-8
 continuation bytes. `Iterator[T]` binding behavior is
 specified by SEP 028; its two-binding form supplies a generated `int64` pull
@@ -135,7 +138,9 @@ for index, value in values:
 
 The loop variable is a mutable binding inside the body. `break` exits the
 loop; `continue` skips the remainder of the current iteration. The loop
-collection is evaluated once at loop entry.
+collection is evaluated once at loop entry. Assigning the variable that named
+it does not change the running loop, also in functions with effects and in
+handler clauses.
 
 ## Edge cases
 

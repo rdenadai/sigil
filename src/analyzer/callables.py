@@ -86,10 +86,7 @@ class CallableAnalyzerMixin:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
                 self._bind_call_arguments(node, signature, bound=True)
                 self._check_effects(signature.effects, node)
-            elif any(
-                not field.is_initialized and not isinstance(field.type, OptionType)
-                for field in symbol.attributes.values()
-            ):
+            elif self._unset_field(symbol) is not None:  # type: ignore[attr-defined]
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node, code="E0378")
             elif symbol.type_parameters:
                 signature = self._specialize_class_call(node, FunctionType("new"), symbol)
@@ -97,8 +94,6 @@ class CallableAnalyzerMixin:
             else:
                 self._bind_call_arguments(node, FunctionType("new"), bound=True)
             self._check_effects(self._class_initializer_effects(symbol), node)
-            if constructor is None:
-                self._check_effects(self._implicit_super_effects(symbol), node)
             type_arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
             self._record_type(node, GenericType(symbol.type, type_arguments) if type_arguments else symbol.type)
             return node
@@ -218,8 +213,9 @@ class CallableAnalyzerMixin:
             if c_function is not None and c_function.variadic:
                 signature = self._variadic_call_signature(node, signature)  # type: ignore[attr-defined]
             callbacks = c_function is not None and c_function.callback
+            signature, own = self._call_instance(signature, symbol)  # type: ignore[attr-defined]
             visited = self._c_callback_view(signature) if callbacks else signature  # type: ignore[attr-defined]
-            arguments = self._visit_generic_arguments(node, visited, symbol)  # type: ignore[attr-defined]
+            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, own))
             if callbacks:
                 self._check_c_callbacks(node, signature)  # type: ignore[attr-defined]
             choices = LITERAL_CHOICES.get(getattr(symbol, "codegen_name", None) or "")
@@ -276,6 +272,8 @@ class CallableAnalyzerMixin:
                 )
             for argument in arguments:
                 self._require_known(self._node_type(argument))  # type: ignore[attr-defined]
+            if node.value not in {"print", "min", "max", "abs", "len", "range", "next"}:  # The others iterate.
+                self._reject_complex_iteration(node, self._node_type(arguments[0]))  # type: ignore[attr-defined]
             if node.value == "range" and len(arguments) == 3:
                 step = arguments[2]
                 if builtin_integer_snapshots.get(id(step), self._constant_integer(step)) == 0:
@@ -396,7 +394,7 @@ class CallableAnalyzerMixin:
                     return self._visit_len_method(node, len_receiver)
                 self._raise_error("len cannot spread a value with a len method", node, code="E0307")  # type: ignore[attr-defined]
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
-            signature = self._specialize_call(node, signature, symbol)
+            signature = self._specialize_call(node, signature, symbol, own)
             self._bind_call_arguments(node, signature)
         self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
@@ -586,6 +584,9 @@ class CallableAnalyzerMixin:
             if constructor is None:
                 continue
             self._check_effects(constructor.type.effects, node)
+            if constructor.declaration.metadata.get("implicit_constructor"):
+                # It passes on the values of the constructors after it, under their own names.
+                continue
             declaration = constructor.declaration.value.fn
             parameters = (
                 declaration.params[1:]

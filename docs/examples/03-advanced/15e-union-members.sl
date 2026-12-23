@@ -18,6 +18,14 @@ class Sensor:
         self.id = id
 
 
+class Box[T]:
+    pub items: list[T] = []
+
+
+class Names(Box[string]):
+    pub owner: string = 'Ana'
+
+
 fn label(x: int32) -> Union[int32, string]:
     if x > 0:
         return `n{x}`
@@ -59,6 +67,16 @@ fn main() -> None:
     sensor.last := small
     print(sensor.last == small)
 
+    # A tuple of any length is a member too.
+    let names: tuple[string, ...] = ('a', 'b')
+    let found: Union[int32, tuple[string, ...]] = names
+    if found is tuple[string, ...]:
+        print(found)
+
     # A mixed literal infers one flat union.
     let mixed = [small, true, 4]
     print(4 in mixed)
+
+    # An object of a subclass is stored as its base.
+    let boxed: Union[Box[string], int32] = Names()
+    print(boxed is Box[string])

@@ -116,10 +116,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self_type = (
                 GenericType(
                     class_symbol.type,
-                    tuple(
-                        self._lookup_type_parameter(name) or TypeParameterType(name)
-                        for name in class_symbol.type_parameters
-                    ),
+                    tuple(TypeParameterType(name) for name in class_symbol.type_parameters),
                 )
                 if class_symbol.type_parameters
                 else class_symbol.type
@@ -334,10 +331,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         receiver_type = (
             GenericType(
                 class_symbol.type,
-                tuple(
-                    self._lookup_type_parameter(name) or TypeParameterType(name)
-                    for name in class_symbol.type_parameters
-                ),
+                tuple(TypeParameterType(name) for name in class_symbol.type_parameters),
             )
             if class_symbol.type_parameters
             else class_symbol.type
@@ -465,15 +459,15 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         self._validate_effect_names(node, function.effects)
         if function.name == "new" and node.value.is_static:
             self._raise_error("Constructor 'new' cannot be static", node, code="E0378")
-        method_parameters = self._type_parameter_names(function.type_parameters, node)
+        method_parameters = self._distinct_type_parameters(
+            self._type_parameter_names(function.type_parameters, node), class_symbol.type_parameters
+        )
+        function.type_parameters = method_parameters
         self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
         class_self_type = (
             GenericType(
                 class_symbol.type,
-                tuple(
-                    self._lookup_type_parameter(name) or TypeParameterType(name)
-                    for name in class_symbol.type_parameters
-                ),
+                tuple(TypeParameterType(name) for name in class_symbol.type_parameters),
             )
             if class_symbol.type_parameters
             else class_symbol.type
@@ -552,9 +546,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         for base_name, inherited in inherited_methods:
             if inherited.is_static != symbol.is_static:
                 self._raise_error(f"Override '{function.name}' changes static dispatch", node, code="E0377")
-            inherited_signature = self._inherited_signature(
-                inherited, self._base_type_bindings(class_symbol, base_name), symbol.type_parameters
-            )
+            inherited_signature = self._inherited_signature(class_symbol, base_name, inherited, symbol)
             if function.name != "new" and not symbol.type.effects <= inherited_signature.effects:
                 self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
             inherited_parameters = (
@@ -584,14 +576,13 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         self._pop_type_parameters()
 
     def _inherited_signature(
-        self, method: FunctionSymbol, bindings: dict[str, SemanticType], names: tuple[str, ...]
+        self, class_symbol: ClassSymbol, base_name: str, inherited: FunctionSymbol, method: FunctionSymbol
     ) -> FunctionType:
-        """Return the type of an inherited method, with the type parameters of its override in their positions."""
-        # A type argument of the base may have the name of a type parameter of the method, so rename in two steps.
-        own = {name: TypeParameterType(f"${index}") for index, name in enumerate(method.type_parameters)}
-        new = {f"${index}": TypeParameterType(name) for index, name in enumerate(names)}
-        signature = self._substitute_type(self._substitute_type(method.type, own), bindings)  # type: ignore[attr-defined]
-        return self._substitute_type(signature, new)  # type: ignore[attr-defined]
+        """Return the type of an inherited method as the class sees it, with the type parameters of its own method."""
+        names = zip(inherited.type_parameters, map(TypeParameterType, method.type_parameters), strict=False)
+        return self._substitute_type(
+            inherited.type, {**self._base_type_bindings(class_symbol, base_name), **dict(names)}
+        )
 
     def _inherited_methods(self, class_symbol: ClassSymbol, name: str) -> list[tuple[str, FunctionSymbol]]:
         """Return each base class, nearest first, that declares the method ``name``."""

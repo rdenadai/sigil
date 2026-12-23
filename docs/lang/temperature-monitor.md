@@ -8,9 +8,9 @@ Start with one reading, then build a monitor that reports hot sensors and
 keeps going when a sensor sends bad data. Each stage uses fixed inputs, so you
 can run them independently in any order.
 
-Install the [compiler prerequisites](../../README.md#requirements), including
-LLVM and a C compiler, and run the commands from the repository root. The
-examples do not read files, prompt for input, or need access to real sensors.
+[Install Sigil](getting-started.md#install) first, and run the commands from the
+root of its repository. The examples do not read files, prompt for input, or need
+access to real sensors.
 
 ## 1. Check One Reading
 
@@ -37,7 +37,7 @@ both numbers into the message.
 Run [the complete program](../examples/01-basics/10-temperature-alert.sl):
 
 ```sh
-uv run python -m src.main docs/examples/01-basics/10-temperature-alert.sl --run
+sigil run docs/examples/01-basics/10-temperature-alert.sl
 ```
 
 ```text
@@ -78,7 +78,7 @@ extracts the finished list on success or returns the `PipelineError` from
 Run [the complete program](../examples/02-intermediate/19-temperature-series.sl):
 
 ```sh
-uv run python -m src.main docs/examples/02-intermediate/19-temperature-series.sl --run
+sigil run docs/examples/02-intermediate/19-temperature-series.sl
 ```
 
 ```text
@@ -132,7 +132,7 @@ threshold, so it prints an alert.
 Run [the complete program](../examples/03-advanced/21-temperature-monitor.sl):
 
 ```sh
-uv run python -m src.main docs/examples/03-advanced/21-temperature-monitor.sl --run
+sigil run docs/examples/03-advanced/21-temperature-monitor.sl
 ```
 
 ```text
@@ -149,3 +149,5 @@ See [records](03-advanced/01-records.md),
 [pattern matching](02-intermediate/07-match.md).
 
 [Back to the language guide](README.md)
+
+Designed in: [SEP-011: Pipe Operator](../proposals/011-pipe.md), [SEP-016: Records](../proposals/016-records.md), [SEP-018: Result and Try](../proposals/018-result-and-try.md), [SEP-029: Lazy Pipeline Operations](../proposals/029-lazy-pipeline-operations.md).
