@@ -59,10 +59,10 @@ class FunctionsCodegenMixin:
         return self._builder.zext(self._builder.xor(is_ok, ir.Constant(ir.IntType(1), 1)), ir.IntType(32))
 
     def _save_local_scope(self):
-        return dict(self._locals), dict(self._local_semantic_types), dict(self._generic_local_slots)
+        return dict(self._locals), dict(self._local_semantic_types), dict(self._generic_local_names)
 
     def _restore_local_scope(self, saved_scope) -> None:
-        self._locals, self._local_semantic_types, self._generic_local_slots = saved_scope
+        self._locals, self._local_semantic_types, self._generic_local_names = saved_scope
 
     def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None, *, task_body=False):
         """Emit LLVM for a top-level function; `task_body` emits the body that an async function's Task runs."""

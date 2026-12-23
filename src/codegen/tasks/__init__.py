@@ -72,7 +72,9 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         name = function_name or self._module_symbol_name(f"local.{self._lambda_counter}")
         self._lambda_counter += 1
         result_type = self._task_result_type(signature)
-        factory = ir.Function(self.module, self._callable_function_type(signature), name=name)
+        factory = self.module.globals.get(name) or ir.Function(
+            self.module, self._callable_function_type(signature), name=name
+        )
         body_closure = self._emit_local_function(
             node, replace(signature, returns=result_type), f"{name}.async", task_factory=factory
         )

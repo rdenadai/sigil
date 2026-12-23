@@ -525,7 +525,7 @@ class EffectsCodegenMixin(
             self._current_return_type = None
         self._locals = dict(previous_locals)
         self._local_semantic_types = dict(previous_types)
-        owned = []
+        owned: list[tuple] = []
         tracked = self._cleanup_snapshot()  # type: ignore[attr-defined]
         try:
             for statement in statements:
