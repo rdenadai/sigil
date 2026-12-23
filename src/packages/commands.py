@@ -15,7 +15,8 @@ from src.packages.context import DependencyContext, context_for, sync
 from src.packages.git import GitError
 from src.packages.lock import replace_text
 from src.packages.manifest import PROJECT_FILE, edit_dependency, parse_manifest, toml_string
-from src.packages.model import Resolution
+from src.packages.model import Manifest, Resolution
+from src.packages.workspace import Member
 
 PACKAGE_COMMANDS = ("new", "fetch", "add", "remove", "update", "tree", "publish")
 NEW_MAIN = "fn main() -> None:\n    print('hello, world')\n"
@@ -59,6 +60,9 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     )
     publish.add_argument("--git", help="Package URL written in the index (default: the origin remote)")
     publish.add_argument("--test", action="store_true", help="Run the package's tests first")
+    withdraw = publish.add_mutually_exclusive_group()
+    withdraw.add_argument("--yank", metavar="VERSION", help="Withdraw a published version instead")
+    withdraw.add_argument("--unyank", metavar="VERSION", help="Offer a withdrawn version again")
 
 
 def run_package_command(args: Namespace) -> int:
@@ -84,7 +88,10 @@ def run_package_command(args: Namespace) -> int:
             print(f"Error: '{unknown[0]}' is not a dependency", file=sys.stderr)
             return 1
         if args.command == "tree":
-            print(_tree(context, resolution), end="")
+            shown = (
+                context.members() if context.manifest.members is not None else [Member(context.base, context.manifest)]
+            )
+            print("".join(_tree(member.manifest, resolution) for member in shown), end="")
     except (ModuleGraphError, GitError, OSError, KeyboardInterrupt) as error:
         return _report(error)
     return 0
@@ -94,7 +101,9 @@ def prepare(target: Path) -> int:
     """Before `build`, `run`, or `test`: fetch what the lock names and lock what is new. Return 1 on errors."""
     try:
         context = _context(target)
-        if context is not None and (context.manifest.dependencies or context.lock_path.exists()):
+        if context is not None and (
+            context.workspace is not None or context.manifest.dependencies or context.lock_path.exists()
+        ):
             sync(context)
     except (ModuleGraphError, OSError, KeyboardInterrupt) as error:
         return _report(error)
@@ -177,8 +186,7 @@ def _inline_table(args: Namespace, root: Path) -> str:
     return "{ " + ", ".join(fields) + " }"
 
 
-def _tree(context: DependencyContext, resolution: Resolution) -> str:
-    manifest = context.manifest
+def _tree(manifest: Manifest, resolution: Resolution) -> str:
     lines = [" ".join(part for part in (manifest.name or manifest.display, manifest.version) if part)]
     shown: set[str] = set()
 
@@ -192,7 +200,7 @@ def _tree(context: DependencyContext, resolution: Resolution) -> str:
                 shown.add(name)
                 walk(package.dependencies, depth + 1)
 
-    walk(resolution.dependencies, 1)
+    walk([dependency.name for dependency in manifest.dependencies], 1)
     return "\n".join(lines) + "\n"
 
 
