@@ -613,7 +613,16 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             )
         if isinstance(type_token.type, TokenAnnotationTypes):
             return type_token.type, None
-        return TokenAnnotationTypes[type_token.value.upper()], None
+        if type_token.type == TokenKeyword.UNION:
+            raise ParserError(
+                "'Union' needs its member types",
+                type_token.type,
+                type_token.value,
+                type_token.line,
+                type_token.column,
+                help="Write the members in brackets: `Union[int32, string]`",
+            )
+        return TokenAnnotationTypes[type_token.value.upper()], None  # `None` is a literal token.
 
 
 __all__ = ["CallableParserMixin", "ExpressionParserMixin"]

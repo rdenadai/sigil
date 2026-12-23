@@ -90,6 +90,8 @@ class Service:
 
 ## Edge cases
 
+- Blank and comment-only lines may stand between a decorator and the next
+  decorator or its declaration.
 - A decorator must be followed by a supported declaration; decorating an
   expression is a parse error.
 - Function decorators that change parameter or return types are rejected.

@@ -17,6 +17,7 @@ from src.lexer import (
     TokenKeyword,
     TokenLiteral,
 )
+from src.lexer.layout import CLOSING_BRACKETS, OPENING_BRACKETS
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
@@ -33,8 +34,6 @@ _TOKEN_NAMES: dict[str, str] = {
 
 
 _LAYOUT_TOKENS = frozenset(TokenIndentation)
-_OPENING_BRACKETS = {TokenDelimiter.LPAREN, TokenDelimiter.LBRACKET, TokenDelimiter.LBRACE}
-_CLOSING_BRACKETS = {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}
 
 
 def _describe_expected(expected: set[Any]) -> str:
@@ -212,15 +211,6 @@ class ParserBase:
 
     def _match(self, expected_types: set[str]) -> Token:
         """Consume token if it matches expected_type, else raise SyntaxError."""
-        if expected_types & {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}:
-            end = self.pos
-            while end < len(self.tokens) and self.tokens[end].type in {
-                TokenIndentation.NEWLINE,
-                TokenIndentation.DEDENT,
-            }:
-                end += 1
-            if end < len(self.tokens) and self.tokens[end].type in expected_types:
-                self.pos = end
         token = self._current_token()
         if token and token.type in expected_types:
             self._advance()
@@ -263,7 +253,7 @@ class ParserBase:
         return True
 
     def _skip_lambda_block(self) -> bool:
-        """Report an indented body after `=>`, and skip it up to its end or to the comma or bracket after the lambda."""
+        """Report an indented body after `=>`, and skip it up to its end or to a bracket opened before the lambda."""
         depth, start = self._indentation_depth(), self.pos
         while self._accept({TokenIndentation.NEWLINE}):
             pass
@@ -285,19 +275,63 @@ class ParserBase:
         brackets = 0
         while self._indentation_depth() > depth:
             token = self.tokens[self.pos]
-            brackets += (token.type in _OPENING_BRACKETS) - (token.type in _CLOSING_BRACKETS)
-            line_ends = self.tokens[self.pos + 1].type == TokenIndentation.NEWLINE
-            if brackets < 0 or brackets == 0 and token.type == TokenDelimiter.COMMA and line_ends:
+            brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
+            if brackets < 0:
                 break
             self._advance()
         return True
 
-    def _next_block_line(self, depth: int) -> Token | None:
-        """Move to the next line of the block at ``depth`` and return its first token, or None at the block's end."""
+    def _open_block(self) -> int | None:
+        """Enter the indented block after a header, past blank and comment lines, and return its depth.
+
+        None: the body was there but not indented; it is reported and skipped.
+        """
+        # Leave the header's newline available for recovery if no body follows.
+        header_end = self.pos
+        self._match({TokenIndentation.NEWLINE})
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        try:
+            self._match({TokenIndentation.INDENT})
+        except ParserError as error:
+            if not self._skip_misplaced_block_line():
+                self.pos = header_end
+                raise
+            self._errors.append(error)
+            return None
+        return self._indentation_depth()
+
+    def _skip_misplaced_block_line(self) -> bool:
+        """Skip a first body line that is not indented, together with the deeper lines after it.
+
+        They are the body when the line does not open a block of its own. A line that closes a bracket of the header
+        belongs to it too.
+        """
+        depth, start = self._indentation_depth(), self.pos
+        brackets = 0
+        while (token := self.tokens[self.pos]).type not in _LAYOUT_TOKENS:
+            brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
+            if brackets < 0:
+                return True
+            self._advance()
+        opens_block = self.pos == start or self.tokens[self.pos - 1].type == TokenDelimiter.COLON
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        if opens_block or not self._accept({TokenIndentation.INDENT}):
+            return False
+        while self._indentation_depth() > depth:
+            self._advance()
+        return True
+
+    def _next_block_line(self, depth: int | None) -> Token | None:
+        """Move to the next line of the block at ``depth`` and return its first token, or leave the block: None."""
+        if depth is None:
+            return None
         while (token := self._current_token()) and token.type != TokenIndentation.EOF:
             if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < depth:
+                self._advance()
                 return None
-            # An inner DEDENT ends the lines of a literal that spans several lines.
+            # An inner DEDENT ends the lines of a ternary that spans several lines.
             if token.type in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
                 self._advance()
             elif not self._skip_unexpected_indentation(depth):
@@ -314,11 +348,9 @@ class ParserBase:
 
     def _match_signature_stub(self) -> None:
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        while self._accept({TokenIndentation.NEWLINE}):
-            pass
-        self._match({TokenIndentation.INDENT})
-        depth = self._indentation_depth()
+        depth = self._open_block()
+        if depth is None:
+            return
         marker = self._current_token()
         if marker is None or not (
             marker.type == TokenLiteral.ELLIPSIS or marker.type == TokenIdentifier.IDENTIFIER and marker.value == "pass"
