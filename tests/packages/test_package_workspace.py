@@ -92,6 +92,8 @@ def test_the_root_can_be_a_package_too(workspace: Path, capsys) -> None:
         ('[workspace]\nmembers = ["../app"]\n', "'../app' must be a plain relative path"),
         ('[workspace]\nmembers = ["/app"]\n', "'/app' must be a plain relative path"),
         ('[workspace]\nmembers = ["libs/*"]\n', "'libs/*' cannot have a pattern"),
+        ('[workspace]\nmembers = ["a\\u0000b"]\n', "member 'a\\x00b' has a control character"),
+        ('[workspace]\nmembers = ["a\\u001bb"]\n', "member 'a\\x1bb' has a control character"),
         ('[workspace]\nmembers = ["app", "app"]\n', "a member is listed twice"),
         ('[workspace]\nmembers = ["gone"]\n', "workspace member 'gone': not a folder"),
         ('[workspace]\nmembers = ["copy"]\n', "the package 'app' is already in"),
@@ -111,10 +113,22 @@ def test_a_bad_workspace_is_an_error(workspace: Path, manifest: str, message: st
     assert "E0343" in error and message in error
 
 
-def test_a_mistake_in_an_unrelated_manifest_above_is_not_reported(workspace: Path, capsys) -> None:
-    write_files(workspace.parent, {"sigil.toml": "this is not TOML\n"})
-    assert sigil(["fetch", str(workspace)]) == 0
-    assert errors(workspace / "app/main.sl", capsys) == []
+@pytest.mark.parametrize(
+    "above",
+    [
+        "this is not TOML, nor a workspace\n",
+        '# my workspace\n[package]\nname = "not a name"\n',
+        '[package]\nname = "up"\n[tool]\nworkspace = 1\n[dependencies]\nx = 1\n',
+    ],
+)
+def test_a_mistake_in_an_unrelated_manifest_above_is_not_reported(tmp_path: Path, above: str, capsys) -> None:
+    write_files(tmp_path, {"sigil.toml": above, "app/sigil.toml": package("app"), "app/main.sl": "print(1)\n"})
+    assert errors(tmp_path / "app/main.sl", capsys) == []
+
+
+def test_a_workspace_that_cannot_be_read_is_reported(workspace: Path, capsys) -> None:
+    write_files(workspace, {"sigil.toml": "[workspace]\nmembers = [\n"})
+    assert "cannot read project file" in errors(workspace / "app/main.sl", capsys)[0]
 
 
 def test_a_lock_file_in_a_member_is_reported(workspace: Path, capsys) -> None:

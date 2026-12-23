@@ -100,6 +100,8 @@ def member_path_problem(path: object) -> str | None:
     """Explain why an entry of `members` is not the relative path of a folder in the workspace."""
     if not isinstance(path, str) or not path:
         return "every member is the path of a folder"
+    if not path.isprintable():
+        return f"member {path!r} has a control character"
     if any(char in path for char in "*?["):
         return f"member '{path}' cannot have a pattern; list each folder"
     pure = PurePosixPath(path)

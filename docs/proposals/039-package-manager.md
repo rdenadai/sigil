@@ -254,7 +254,7 @@ members = ["app", "libs/text"]
 ```
 
 - A member is a plain relative path of a folder with its own `[package]`.
-  Patterns, `..`, absolute paths, symlinks, repeated folders or package names,
+  Patterns, control characters, `..`, absolute paths, symlinks, repeated folders or package names,
   and a member that is itself a workspace are errors (E0343). `members` is the
   only key.
 - A member stays a project: its folder is the module root of its files, and its
