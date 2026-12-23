@@ -86,6 +86,14 @@ def _applied_parent(
     return GenericType(symbol.type, arguments, associated)
 
 
+def _is_pure(member: object) -> bool:
+    return isinstance(member, FunctionSymbol) and getattr(member.type, "pure", False)
+
+
+def _without_purity(member: Any) -> SemanticType:
+    return replace(member.type, pure=False) if isinstance(member.type, FunctionType) else member.type
+
+
 def _member_kind(member: object) -> str:
     if not isinstance(member, FunctionSymbol):
         return "field"
@@ -173,7 +181,10 @@ class ProtocolBoundMixin:
                     inherited = replace(member, type=substitute_type(member.type, bindings)) if bindings else member
                     self._check_same_requirement(protocol, name, inherited, node, f"'{parent}'", origins)
                     origins.setdefault(name, parent)
-                    getattr(protocol, table).setdefault(name, inherited)
+                    known = getattr(protocol, table).setdefault(name, inherited)
+                    if _is_pure(inherited) and not _is_pure(known):
+                        # A type that fits both parents has a pure method.
+                        getattr(protocol, table)[name] = inherited
 
     @staticmethod
     def _own_associated_types(protocol: ProtocolSymbol) -> tuple[str, ...]:
@@ -192,12 +203,12 @@ class ProtocolBoundMixin:
         source: str,
         origins: dict[str, SemanticType] | None = None,
     ) -> None:
-        """A protocol can name an inherited member again, but not with another meaning."""
+        """A protocol can name an inherited member again, but not with another meaning. It can also ask for `pure`."""
         previous = protocol.methods.get(name) or protocol.attributes.get(name)
         if previous is None:
             return
-        same = _member_kind(previous) == _member_kind(member) and previous.type == member.type  # type: ignore[attr-defined]
-        if same:
+        same_kind = _member_kind(previous) == _member_kind(member)
+        if same_kind and _without_purity(previous) == _without_purity(member):
             return
         first = f"'{origins[name]}'" if origins and name in origins else "a parent"
         self._raise_error(

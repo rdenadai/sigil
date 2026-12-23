@@ -259,6 +259,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             )
         if not member.value.is_static:
             self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
+        inherited = protocol.methods.get(function.name)
+        if inherited is not None and getattr(inherited.type, "pure", False):
+            # The parent asks for a pure method, whatever its child writes.
+            signature = replace(signature, pure=True)
         method = FunctionSymbol(function.name, signature, declaration=member, is_static=member.value.is_static)
         self._check_same_requirement(protocol, function.name, method, member, "its own body")  # type: ignore[attr-defined]
         protocol.methods[function.name] = method
