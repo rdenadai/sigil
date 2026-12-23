@@ -478,6 +478,19 @@ def test_a_failure_inside_a_line_is_not_a_line(tmp_path: Path) -> None:
         assert out == "ok\nio_failure: read_line '<stdin>': Input/output error\n"
 
 
+def test_a_failure_inside_a_line_gives_input_nothing(tmp_path: Path) -> None:
+    source = "fn main() -> None:\n    print(`[{input()}]`)\n    print(`[{input()}]`)\n"
+    for binary in binaries(tmp_path, source):
+        master, slave = pty.openpty()
+        tty.setraw(slave)
+        with subprocess.Popen([str(binary)], stdin=slave, stdout=subprocess.PIPE, text=True) as process:
+            os.close(slave)
+            os.write(master, b"full\nabc")
+            threading.Timer(0.5, os.close, [master]).start()
+            out, _ = process.communicate(timeout=30)
+        assert out == "[full]\n[]\n"
+
+
 @pytest.mark.parametrize("closed", [True, False])
 def test_a_failed_input_leaves_the_error_to_the_next_reader(tmp_path: Path, closed: bool) -> None:
     source = (
