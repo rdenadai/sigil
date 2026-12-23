@@ -41,8 +41,27 @@ class DeclaredMethod:
 class ClassMethodMixin:
     _in_task_body: bool
 
-    def _emit_class(self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()) -> None:
-        """Emit class methods and construction support for a declared class."""
+    def _emit_classes(self: Any) -> None:
+        """Emit every class of the module. A body may use any of them, so every declaration comes first."""
+        methods: list[DeclaredMethod] = []
+        classes = []
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.CLASS_DECLARATION:
+                continue
+            symbol = self._analysis["symbols"].get(node.value)
+            generic = bool(getattr(symbol, "type_parameters", ()))
+            for type_arguments in self._class_specializations(node.value) if generic else [()]:
+                methods.extend(self._declare_class_methods(node, type_arguments))
+                classes.append((node, type_arguments))
+        for node, type_arguments in classes:
+            self._emit_default_constructor(node, type_arguments)
+        for method in methods:
+            self._emit_class_method(method)
+
+    def _declare_class_methods(
+        self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()
+    ) -> list[DeclaredMethod]:
+        """Declare the methods and the constructor of a class, or of one specialization of it."""
         source_name = str(node.value)
         symbol = self._analysis["symbols"].get(node.value)
         class_base_name = getattr(symbol, "codegen_name", None) or source_name
@@ -202,9 +221,13 @@ class ClassMethodMixin:
                             function_name=f"{class_name}.{method.name}.{self._specialized_function_suffix(arguments)}",
                         )
                     )
-        # A body may call any method or the constructor of its class, so every declaration comes first.
-        for declared in methods:
-            self._emit_class_method(declared)
+        return methods
+
+    def _emit_default_constructor(self: Any, node: ASTNode, type_arguments: tuple[SemanticType, ...]) -> None:
+        symbol = self._analysis["symbols"][node.value]
+        class_name = symbol.codegen_name or symbol.name
+        if type_arguments:
+            class_name = self._specialized_class_name(class_name, type_arguments)
         has_required_fields = any(
             self._class_defaults.get(class_name, {}).get(name) is None and not isinstance(field_type, OptionType)
             for name, field_type in self._class_field_types[class_name].items()
@@ -214,6 +237,7 @@ class ClassMethodMixin:
             if self._constructor_effects(symbol) - {"Blocking"}:
                 self._emit_cps_implicit_constructor(class_name, self._class_types[class_name], symbol)
             elif self._module_name is not None:
+                substitutions = dict(zip(symbol.type_parameters, type_arguments, strict=True))
                 self._emit_implicit_class_constructor(class_name, symbol, substitutions)
 
     def _emit_other_base_defaults(

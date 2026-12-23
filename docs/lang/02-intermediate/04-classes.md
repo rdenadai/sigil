@@ -35,6 +35,7 @@ either way. Fields and other methods are still reached through it: write
 `self.value` and `self.reset()`, since a bare `reset()` is not a method call.
 A `static` method has no receiver and is called on the class. The order of the
 members does not matter: a method may call one that the class declares later.
+Functions and methods may also use a class that follows them in the file.
 
 `Self` is a type name for the class that declares the method. A constructor
 returns `Self` when no return type is written.

@@ -1,4 +1,4 @@
-"""Methods that call, and construct through, members declared later in their class."""
+"""Functions and methods that use classes and members declared after them."""
 
 from __future__ import annotations
 
@@ -254,3 +254,162 @@ fn main() -> None:
 """,
         "new\nnew\na!!\n",
     )
+
+
+def test_code_builds_and_calls_a_later_class(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn size_of_later() -> int64:
+    let later = Later('a', 2)
+    return later.size() + later.n
+
+class First:
+    held: Later = Later('field', 1)
+
+    fn text(self) -> string:
+        let later = Later('m', 5)
+        return `{later} {self.held} {later.name} {Later.label()}`
+
+class Mid(Later):
+    fn new():
+        super('mid', 9)
+
+    override fn describe(self) -> string:
+        return `mid {super.describe()} {self.name}`
+
+class Many[T](One[T]):
+    fn new(value: T):
+        super(value)
+
+    fn twice(self) -> list[T]:
+        return [self.get(), self.value]
+
+class Later:
+    pub name: string
+    pub n: int64
+
+    fn new(name: string, n: int64):
+        self.name = name
+        self.n = n
+
+    fn size(self) -> int64:
+        return self.n * 2
+
+    fn back(self) -> string:
+        return First().text()
+
+    fn describe(self) -> string:
+        return 'later'
+
+    static fn label() -> string:
+        return 'label'
+
+    fn to_string(self) -> string:
+        return `later {self.n}`
+
+class One[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn get(self) -> T:
+        return self.value
+
+fn main() -> None:
+    print(size_of_later())
+    print(Later('q', 1).back())
+    print(Mid().describe())
+    print(Many[string]('z').twice())
+    print(Many[int32](4).twice())
+""",
+        "6\nlater 5 later 1 m label\nmid later mid\n[z, z]\n[4, 4]\n",
+    )
+
+
+def test_effects_pass_through_a_later_class(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl
+    result = run_program(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+
+class First:
+    fn call(self) -> int32 & {Ask}:
+        return Asker().ask() + 1
+
+    fn construct(self) -> int32 & {Ask}:
+        let built = Built(2)
+        return built.n
+
+    fn default(self) -> int32 & {Ask}:
+        let built = Default()
+        return built.n
+
+class Asker:
+    fn ask(self) -> int32 & {Ask}:
+        return perform Ask.ask()
+
+class Built:
+    pub n: int32
+
+    fn new(n: int32) -> Built & {Ask}:
+        let more = perform Ask.ask()
+        self.n = n + more
+        return self
+
+class Default:
+    pub n: int32 = perform Ask.ask()
+
+fn main() -> None:
+    let first = First()
+    let called = handle first.call():
+        effect Ask.ask() => resume 40
+    let constructed = handle first.construct():
+        effect Ask.ask() => resume 40
+    let defaulted = handle first.default():
+        effect Ask.ask() => resume 40
+    print(`{called} {constructed} {defaulted}`)
+""",
+    )
+
+    assert result.stderr == ""
+    assert result.stdout == "41 42 40\n"
+
+
+def test_async_and_generator_methods_use_a_later_class(tmp_path: Path) -> None:
+    # docs/examples/04-expert/21b-generators.sl
+    require_libuv()
+    result = run_program(
+        tmp_path,
+        """class Runner:
+    async fn go(self) -> int32:
+        let work = Work(2)
+        return await work.part()
+
+    fn items(self) -> Iterator[int32]:
+        yield from Work(4).items()
+
+class Work:
+    n: int32
+
+    fn new(n: int32):
+        self.n = n
+
+    async fn part(self) -> int32:
+        return self.n
+
+    fn items(self) -> Iterator[int32]:
+        yield self.n
+
+async fn main() -> None:
+    print(await Runner().go())
+    match to_list(Runner().items()):
+        Ok(values) => print(values)
+        Err(_) => print('error')
+""",
+    )
+
+    assert result.stderr == ""
+    assert result.stdout.splitlines() == ["2", "[4]"]

@@ -88,6 +88,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
 
     if TYPE_CHECKING:
 
+        def _declare_classes(self, body: list[ASTNode]) -> None: ...
+
         def _convert_storage(self, node: ASTNode, target: SemanticType, *, element: bool = False) -> None: ...
 
         def _restore_converted_operand(self, node: ASTNode) -> None: ...
@@ -144,6 +146,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._inferred_effects: list[set[str]] = []
         # Per method declaration: the effects of its body and of its defaults, inferred before any body is analyzed.
         self._method_effects: dict[int, tuple[frozenset[str], tuple[frozenset[str], ...]]] = {}
+        # Methods whose signature is settled before their class is visited, by id().
+        self._declared_methods: set[int] = set()
         self._collecting_default_effects = False
         self._collecting_initializer_effects = False
         self._in_finally = False
@@ -559,7 +563,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         return result
 
     def analyze(self) -> AnalysisResult:
-        for node in record_dependency_order(self._ast.get("body", [])):
+        body = self._ast.get("body", [])
+        self._declare_classes(body)
+        for node in record_dependency_order(body):
             self._safe_visit(node)
         constructed = {
             (id(symbol), tuple(bindings.values())) for symbol, bindings, _ in self._deferred_generic_class_checks

@@ -1,5 +1,8 @@
 """Semantic visitors for class declarations and members."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
@@ -26,15 +29,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             class_type = ClassType(node.value)
             class_symbol = ClassSymbol(node.value, class_type)
             self.current_scope.define(node.value, class_symbol)
-        previous_scope = self.current_scope
         class_symbol.bases = tuple(node.metadata.get("bases", ()))
         class_symbol.is_abstract = bool(node.metadata.get("is_abstract", False))
-        saved_type_parameters = self._type_parameters.copy()
-        self._class_stack.append(class_symbol)
-        self._enter_scope()
-        self._push_type_parameters(class_symbol.type_parameters)
-        # A method error leaves the class: later declarations must not run inside its scope.
-        try:
+        with self._class_scope(class_symbol):
             for base_type in class_symbol.base_types:
                 if not isinstance(base_type, GenericType) or any(
                     isinstance(argument, TypeParameterType) for argument in base_type.arguments
@@ -47,6 +44,29 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True)),
                         node,
                     )
+            methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
+            # A field initializer sees only the fields above it.
+            class_symbol.attributes = {}
+            for member in node.children:
+                if member.type == ASTType.CLASS_ATTRIBUTE:
+                    self._visit_ClassAttribute(member, class_symbol)
+            # A method body may call any method of the class, so every signature comes before the first body.
+            for member in methods:
+                if id(member) not in self._declared_methods:
+                    self._declare_method(member, class_symbol)
+            for member in methods:
+                self._visit_ClassMethod(member, class_symbol)
+        self._record_type(node, class_symbol.type)
+
+    @contextmanager
+    def _class_scope(self, class_symbol: ClassSymbol) -> Iterator[None]:
+        """Analyze the members of a class. An error leaves its scope, or later declarations would run inside it."""
+        previous_scope = self.current_scope
+        saved_type_parameters = self._type_parameters.copy()
+        self._class_stack.append(class_symbol)
+        self._enter_scope()
+        self._push_type_parameters(class_symbol.type_parameters)
+        try:
             for name in class_symbol.type_parameters:
                 self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
             self_type = (
@@ -61,20 +81,36 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 else class_symbol.type
             )
             self.current_scope.define("self", VariableSymbol("self", self_type, is_mutable=True, is_initialized=True))
-            methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
-            for member in node.children:
-                if member.type == ASTType.CLASS_ATTRIBUTE:
-                    self._visit_ClassAttribute(member, class_symbol)
-            # A method body may call any method of the class, so every signature comes before the first body.
-            for member in methods:
-                self._declare_method(member, class_symbol)
-            for member in methods:
-                self._visit_ClassMethod(member, class_symbol)
+            yield
         finally:
             self._leave_scope(previous_scope)
             self._type_parameters = saved_type_parameters
             self._class_stack.pop()
-        self._record_type(node, class_symbol.type)
+
+    def _declare_classes(self, body: list[ASTNode]) -> None:
+        """Declare the members of every class, so that code can use a class that follows it.
+
+        A class with an error stays incomplete here: its own visit declares it again and reports the error.
+        """
+        classes = []
+        for node in map(self._decorated_declaration, body):  # type: ignore[attr-defined]
+            symbol = self.current_scope.lookup(node.value) if node.type == ASTType.CLASS_DECLARATION else None
+            if isinstance(symbol, ClassSymbol):
+                classes.append((symbol, node))
+        self._signature_constants = self._top_level_compile_time_values
+        # A method is checked against the methods it overrides: a base has a shorter resolution order.
+        for symbol, node in sorted(classes, key=lambda item: len(item[0].mro)):
+            try:
+                with self._class_scope(symbol):
+                    for member in node.children:
+                        if member.type == ASTType.CLASS_ATTRIBUTE:
+                            self._declare_attribute(member, symbol)
+                    for member in node.children:
+                        if member.type == ASTType.CLASS_METHOD:
+                            self._declare_method(member, symbol)
+            except SemanticError:
+                continue
+        self._signature_constants = None
 
     def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
         protocol = self.current_scope.lookup(node.value.name)
@@ -280,16 +316,34 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 return owner_name
         return class_symbol.name
 
+    def _attribute_type(self, node: ASTNode) -> SemanticType:
+        declaration = node.value
+        if declaration.declared_type is not None:
+            return self._type_from_ast(declaration.declared_type)
+        if declaration.type_name:
+            return self._validate_named_type(declaration.type_name, node)
+        return self._annotation_type(declaration.attr_type, declaration.type_name)
+
+    def _declare_attribute(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Register a class attribute without analyzing its initializer."""
+        declaration = node.value
+        value = node.children[0] if node.children else None
+        class_symbol.attributes[declaration.name] = VariableSymbol(
+            declaration.name,
+            self._attribute_type(node),
+            is_mutable=not declaration.is_const,
+            is_const=declaration.is_const,
+            is_initialized=value is not None and not (value.type == ASTType.NONE_LITERAL and value.token is None),
+            is_pub=declaration.is_pub,
+            initializer_effects=(
+                self._pending_initializer_effects(value) if value is not None else frozenset()  # type: ignore[attr-defined]
+            ),
+        )
+
     def _visit_ClassAttribute(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """Analyze and register a class attribute."""
         declaration = node.value
-        attr_type = (
-            self._type_from_ast(declaration.declared_type)
-            if declaration.declared_type is not None
-            else self._annotation_type(declaration.attr_type, declaration.type_name)
-        )
-        if declaration.type_name and declaration.declared_type is None:
-            attr_type = self._validate_named_type(declaration.type_name, node)
+        attr_type = self._attribute_type(node)
         value, initializer_effects = (
             self._capture_initializer_effects(node.children[0], attr_type) if node.children else (None, frozenset())
         )
@@ -465,6 +519,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             )
             self._raise_error(message, node, code="E0377")
         class_symbol.methods[function.name] = symbol
+        # An abstract method has no body whose visit would check its types again.
+        if not symbol.is_abstract:
+            self._declared_methods.add(id(node))
         self._pop_type_parameters()
 
     def _inherited_methods(self, class_symbol: ClassSymbol, name: str) -> list[tuple[str, FunctionSymbol]]:
