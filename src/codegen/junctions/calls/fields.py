@@ -60,12 +60,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                     if isinstance(current_type, GenericType)
                     else class_type.name
                 )
-                field_index = self._class_fields[layout_name][field_name]
-                field_pointer = builder.gep(
-                    current_value,
-                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)],
-                    inbounds=True,
-                )
+                field_pointer = self._object_field_pointer(current_value, layout_name, field_name, builder)  # type: ignore[attr-defined]
                 current_value = builder.load(field_pointer)
                 field_type = self._class_field_types[layout_name][field_name]
             elif isinstance(class_type, ProtocolType):
@@ -230,12 +225,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                 if isinstance(semantic_type, GenericType)
                 else class_type.name
             )
-            index = self._class_fields[layout][field_name]
-            field_pointer = builder.gep(
-                value,
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index + 3)],
-                inbounds=True,
-            )
+            field_pointer = self._object_field_pointer(value, layout, field_name, builder)  # type: ignore[attr-defined]
             field_value = builder.load(field_pointer)
             field_type = self._class_field_types[layout][field_name]
         elif isinstance(class_type, ProtocolType):

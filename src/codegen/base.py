@@ -48,6 +48,7 @@ from src.analyzer.types import (
 from src.codegen.expressions.lowering.effects import handled_functions_first
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.union_typeops import union_member_inline
+from src.specialization.base_fields import DisplacedFields, displaced_fields
 from src.specialization.discovery import SpecializationDiscovery, class_symbol_by_name, iter_class_symbols
 from src.specialization.nodes import walk_nodes
 
@@ -153,6 +154,9 @@ class CodegenBase:
         self._record_box_types: dict[str, ir.IdentifiedStructType] = {}
         self._record_box_vtables: dict[str, ir.GlobalVariable] = {}
         self._vtable_types: dict[str, ir.IdentifiedStructType] = {}
+        self._displaced_fields: DisplacedFields = analysis.get("displaced_fields") or displaced_fields(
+            symbol for _, symbol in iter_class_symbols(analysis)
+        )
         self._vtable_slots: dict[str, dict[str, int]] = {}
         self._vtable_globals: dict[str, ir.GlobalVariable] = {}
         self._class_locals: list[ir.AllocaInstr] = []
