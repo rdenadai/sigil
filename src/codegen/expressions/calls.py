@@ -595,7 +595,7 @@ class CallsCodegenMixin:
                 class_substitutions = (
                     dict(zip(dispatch_class_symbol.type_parameters, receiver_type.arguments, strict=True))
                     if isinstance(receiver_type, GenericType)
-                    else self._class_type_substitutions.get(receiver_type.name, {})
+                    else self._class_type_substitutions.get(receiver_type.name, {})  # type: ignore[attr-defined]
                 )
                 owner_substitutions = self._mro_substitutions(  # type: ignore[attr-defined]
                     dispatch_class_symbol.unique_name, class_substitutions

@@ -15,7 +15,7 @@ from src.specialization.nodes import method_slot
 
 
 class ClassVtableMixin:
-    def _class_method_order(self, symbol: object) -> list[str]:
+    def _class_method_order(self, symbol: ClassSymbol) -> list[str]:
         """Return unique method names in concrete MRO order."""
         methods: list[str] = []
         for owner in reversed(getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)):
@@ -81,13 +81,8 @@ class ClassVtableMixin:
         candidates = self._generic_method_arguments(self._class_symbol_by_name(class_name), method_name)
         return next((item for item in candidates if self._specialized_function_suffix(item) == suffix), ())
 
-    def _class_mro_symbol(self, class_symbol: object, owner_name: str):
-        if getattr(class_symbol, "name", None) == owner_name:
-            return class_symbol
-        base_symbols = getattr(class_symbol, "base_symbols", {})
-        if owner_name in base_symbols:
-            return base_symbols[owner_name]
-        return self._analysis["symbols"].get(owner_name)
+    def _class_mro_symbol(self, class_symbol: ClassSymbol, owner_name: str) -> Any:
+        return class_symbol.owner(owner_name)
 
     def _vtable_method_key(self, name: str):
         data = bytearray(name.encode("utf-8")) + b"\0"

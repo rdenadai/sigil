@@ -122,6 +122,10 @@ class ClassSymbol(Symbol):
     def unique_name(self) -> str:
         return self.codegen_name or self.name
 
+    def owner(self, name: str) -> ClassSymbol | None:
+        """Return the class that a name of the resolution order means; it says nothing outside of this class."""
+        return self if name == self.name else self.base_symbols.get(name)
+
     def name_of_base(self, target: ClassSymbol) -> str | None:
         """Return the name of a class in the resolution order of this one, or None if it is not a base."""
         if target.unique_name == self.unique_name:

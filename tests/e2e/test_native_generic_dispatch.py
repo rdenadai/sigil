@@ -372,3 +372,33 @@ fn main() -> None:
 """,
         "2\n3\n",
     )
+
+
+def test_two_imported_classes_with_one_name(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: `Deep` is the `Box` of `m1`, and has the `Box` of `m0` as a base.
+    (tmp_path / "m0.sl").write_text(
+        """export class Box[U]:
+    pub l: list[U] = []
+    pub fn add(self, v: U) -> int32:
+        self.l.append(v)
+        return int32(len(self.l))
+"""
+    )
+    (tmp_path / "m1.sl").write_text(
+        """from m0 import Box as Base
+export class Item[U](Base[list[U]]):
+    pub n: int32 = 1
+export class Box[U](Item[list[U]]):
+    pub m: int32 = 2
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m0 import Box
+from m1 import Box as Deep
+fn main() -> None:
+    print(Deep[int32]().add([[1]]))
+    print(Box[int32]().add(1))
+""",
+        "1\n1\n",
+    )

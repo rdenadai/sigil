@@ -77,7 +77,7 @@ class EffectDispatchCodegenMixin:
                 if (
                     child.type == ASTType.CALL_EXPRESSION
                     and isinstance(symbol, ClassSymbol)
-                    and self._constructor_effects(symbol) - {"Blocking"}
+                    and self._constructor_effects(symbol) - {"Blocking"}  # type: ignore[attr-defined]
                 ):
                     # This may run for an open body, where the class has no constructor to look at yet.
                     return True

@@ -31,7 +31,11 @@ class _Body:
 def constructor_defaults(symbol: ClassSymbol) -> list[ASTNode]:
     """Return the defaults of the constructor, which subclasses evaluate for the arguments that `super` leaves out."""
     constructor = symbol.methods.get("new")
-    return [default for default in constructor.type.defaults if isinstance(default, ASTNode)] if constructor else []
+    return (
+        [default for default in getattr(constructor.type, "defaults", ()) if isinstance(default, ASTNode)]
+        if constructor
+        else []
+    )
 
 
 def requests_specialization(node: ASTNode) -> bool:
@@ -107,9 +111,11 @@ class SpecializationClosure:
             self._request_record(module, name, arguments, origin)
             return
         target = self.owners.get(name)
-        if target is None or not isinstance(target[2], ClassSymbol):
+        if target is None:
             return
         owner, source_name, symbol = target
+        if not isinstance(symbol, ClassSymbol):
+            return
         self._reject_growth(module, symbol.name, arguments, origin)
         if arguments in self._classes.get(name, ()) or any(map(_contains_type_parameter, arguments)):
             return
