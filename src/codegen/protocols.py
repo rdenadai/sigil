@@ -17,9 +17,10 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
+from src.codegen.protocol_parents import ProtocolParentCodegenMixin, uses_self_argument
 
 
-class ProtocolCodegenMixin:
+class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
     def _declare_protocol_types(self) -> None:
         self._protocol_types: dict[str, ir.IdentifiedStructType] = {}
         self._protocol_witness_types: dict[str, ir.IdentifiedStructType] = {}
@@ -37,12 +38,15 @@ class ProtocolCodegenMixin:
             },
         }
         for protocol_name, symbol in self._protocols.items():
+            if symbol.is_bound_only:
+                continue
             witness_type = self.module.context.get_identified_type(f"sigil.witness.{protocol_name}")
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
             if witness_type.is_opaque:
-                # Members, then type tag, equal, snapshot and hash; see _emit_protocol_type_ops.
-                witness_type.set_body(*([byte_pointer] * (len(members) + 4)))
+                # Members, then the parents, then type tag, equal, snapshot and hash; see _emit_protocol_type_ops.
+                parents = len(self._protocol_ancestors(symbol.type)) if symbol.parents else 0
+                witness_type.set_body(*([byte_pointer] * (len(members) + parents + 4)))
             if protocol_type.is_opaque:
                 protocol_type.set_body(byte_pointer, witness_type.as_pointer())
             self._protocol_types[protocol_name] = protocol_type
@@ -192,9 +196,10 @@ class ProtocolCodegenMixin:
                 )
                 for protocol_name, template in class_symbol.protocol_implementations.items():
                     protocol = self._protocols[protocol_name]
-                    implementation_type = class_symbol.protocol_specializations.get(protocol_name, {}).get(
-                        type_arguments
-                    ) or self._substitute_type(template, class_bindings)
+                    known = class_symbol.protocol_specializations.get(protocol_name, {}).get(type_arguments)
+                    if known is None and type_arguments and self._is_one_application(template):
+                        continue
+                    implementation_type = known or self._substitute_type(template, class_bindings)
                     instance_key = self._protocol_instance_key(implementation_type)
                     witness_type = self._protocol_witness_types[protocol_name]
                     global_name = f"sigil.witness.{protocol_name}.{specialized_class_name}.{instance_key}"
@@ -202,7 +207,8 @@ class ProtocolCodegenMixin:
                     if not isinstance(global_value, ir.GlobalVariable):
                         global_value = ir.GlobalVariable(self.module, witness_type, name=global_name)
                     global_value.global_constant = True
-                    global_value.linkage = "internal"
+                    # The address tells whether two values have one class, so every module must see the same one.
+                    global_value.linkage = "linkonce_odr" if uses_self_argument(protocol) else "internal"
                     global_value.initializer = ir.Constant(witness_type, None)
                     self._protocol_witness_globals[(protocol_name, specialized_class_name, instance_key)] = global_value
                     self._class_witnesses.append(
@@ -225,6 +231,7 @@ class ProtocolCodegenMixin:
                             class_name, class_symbol, protocol, field_name, field.type, write, implementation_type
                         )
                     )
+            values.extend(self._parent_witnesses(protocol, implementation_type, class_name))
             values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
             values.append(
                 self._emit_class_protocol_equal(class_name).bitcast(ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
@@ -234,6 +241,7 @@ class ProtocolCodegenMixin:
             global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_witnesses(self) -> None:
+        extended = []
         for record_name, symbol in self._analysis["symbols"].items():
             if not isinstance(symbol, RecordSymbol):
                 continue
@@ -252,6 +260,8 @@ class ProtocolCodegenMixin:
                 for protocol_name, template in symbol.protocol_implementations.items():
                     protocol = self._protocols[protocol_name]
                     implementation = symbol.protocol_specializations.get(protocol_name, {}).get(arguments)
+                    if implementation is None and arguments and self._is_one_application(template):
+                        continue
                     implementation = implementation or self._substitute_type(template, bindings)
                     instance_key = self._protocol_instance_key(implementation)
                     witness_type = self._protocol_witness_types[protocol_name]
@@ -279,8 +289,11 @@ class ProtocolCodegenMixin:
                     values.extend((tag, equal))
                     values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
                     values.append(hash_function)
-                    global_value.initializer = ir.Constant(witness_type, values)
+                    extended.append((protocol, implementation, layout_name, global_value, values))
                     self._protocol_witness_globals[(protocol_name, layout_name, instance_key)] = global_value
+        for protocol, implementation, layout_name, global_value, values in extended:
+            values[-4:-4] = self._parent_witnesses(protocol, implementation, layout_name)
+            global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_field_adapter(
         self, layout_name, protocol, field_name, field_type, write, implementation_type

@@ -47,6 +47,7 @@ from src.analyzer.types import (
 from src.analyzer.type_system import (
     ANNOTATION_TYPES,
     AssignabilityMixin,
+    ProtocolBoundMixin,
     ProtocolConformanceMixin,
     RowTypeMixin,
     TypeResolutionMixin,
@@ -89,7 +90,14 @@ class NodeVisitor:
         self._raise_error(f"No semantic visitor for {node.type}", node, code="E0381")
 
 
-class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceMixin, RowTypeMixin, NodeVisitor):
+class AnalyzerBase(
+    TypeResolutionMixin,
+    AssignabilityMixin,
+    ProtocolBoundMixin,
+    ProtocolConformanceMixin,
+    RowTypeMixin,
+    NodeVisitor,
+):
     """State shared by the analyzer's expression and statement mixins."""
 
     if TYPE_CHECKING:
@@ -172,6 +180,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._declared_protocols: set[int] = set()
         # Bounds that the declarations name, and the type parameters in scope there.
         self._deferred_bound_checks: list[tuple[Callable[[], None], list[dict[str, TypeParameterType]]]] = []
+        self._protocols_declared = False
         self._members_declared = False
         # The effects of the signatures before the first body, and those that an earlier analysis found in the bodies.
         self._assumed_effects: dict[tuple, frozenset[str]] | None = None
@@ -658,6 +667,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _analyze_bodies(self) -> AnalysisResult:
         body = self._ast.get("body", [])
         self._declare_protocols(body)
+        self._declare_bound_lists()
         self._declare_classes(body)
         self._members_declared = True
         self._assumed_effects = self._effect_facts()

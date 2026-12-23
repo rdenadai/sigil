@@ -171,6 +171,13 @@ class ProtocolSymbol(Symbol):
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     declaration: Any = None
+    # The protocols it extends, whose members the tables above repeat. None: not resolved yet.
+    parents: tuple[SemanticType, ...] | None = None
+
+    @property
+    def is_bound_only(self) -> bool:
+        """Report whether no value can have this type: it needs a static method, or it is a bound `A & B`."""
+        return any(method.is_static for method in self.methods.values()) or " & " in self.name
 
 
 @dataclass(slots=True)

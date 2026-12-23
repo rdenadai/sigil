@@ -379,8 +379,8 @@ class ExpressionAnalyzerMixin(
             if targets and not isinstance(self._node_type(node.children[1]), JunctionType):
                 self._widen_literals(node.children[0], targets[0][1])
             if not targets:
-                bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else None
-                needle = protocol_membership_element(left, right, bound)
+                bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else left
+                needle = protocol_membership_element(left, right, self._protocol_closure(bound))  # type: ignore[arg-type]
                 if needle is None:
                     self._require_known_parts(node.children[1])
                     self._raise_error(
@@ -797,6 +797,7 @@ class ExpressionAnalyzerMixin(
             )
             for index, param in enumerate(declaration.params)
         )
+        self._reject_static_protocol_types(parameters, node)
         unannotated = (
             declaration.return_type_node is None
             and declaration.return_type_name is None

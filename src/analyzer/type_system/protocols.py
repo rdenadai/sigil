@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.schema import SemanticError
+from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
@@ -105,6 +105,10 @@ class ProtocolConformanceMixin:
             self._validate_row_conformance(protocol_type, value_type, node)
             return
         actual_type = value_type.base if isinstance(value_type, GenericType) else value_type
+        if isinstance(actual_type, (ClassType, RecordType)):
+            self._validate_parent_conformance(
+                protocol_type, value_type, node, protocol_arguments, associated_bindings, error_code=error_code
+            )
         if isinstance(actual_type, RecordType):
             self._validate_record_protocol_conformance(
                 protocol_type,
@@ -169,6 +173,8 @@ class ProtocolConformanceMixin:
         self._validate_protocol_methods(
             protocol_type, protocol_symbol, class_symbol, value_type, bindings, concrete_bindings, node, error_code
         )
+        if protocol_symbol.is_bound_only:
+            return  # No value has this type, so nothing needs a witness.
         if not isinstance(value_type, GenericType) or existing is None:
             class_symbol.protocol_implementations[protocol_symbol.type.name] = implementation
         if isinstance(value_type, GenericType):
@@ -178,6 +184,33 @@ class ProtocolConformanceMixin:
                     protocol_arguments,
                     tuple((name, concrete_bindings[name]) for name in protocol_symbol.associated_types),
                 )
+            )
+
+    def _validate_parent_conformance(
+        self: Any,
+        protocol_type: ProtocolType,
+        value_type: SemanticType,
+        node: ASTNode | None,
+        arguments: tuple[SemanticType, ...],
+        associated_bindings: dict[str, SemanticType] | None,
+        *,
+        error_code: str,
+    ) -> None:
+        """Check the protocols that a protocol extends too, so that the type has a witness for each of them."""
+        protocol = self._protocol_symbol(protocol_type.name)
+        if protocol is None or not self._protocol_parents(protocol):
+            return
+        associated = tuple((associated_bindings or {}).items())
+        applied = GenericType(protocol_type, arguments, associated) if arguments or associated else protocol_type
+        for parent in self._protocol_closure(applied)[1:]:
+            generic = isinstance(parent, GenericType)
+            self._validate_protocol_conformance(
+                protocol_base(parent),
+                value_type,
+                node,
+                parent.arguments if generic else (),
+                dict(parent.associated_bindings) if generic else {},
+                error_code=error_code,
             )
 
     def _class_protocol_bindings(
@@ -292,6 +325,15 @@ class ProtocolConformanceMixin:
                 protocol_type, class_symbol, "method", name, node, error_code
             )
             actual = owner.methods[name]
+            if actual.is_static != method.is_static:
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' requires a {'static' if method.is_static else 'non-static'} "
+                    f"method '{name}'",
+                    node,
+                    code=error_code,
+                    note=f"'{class_symbol.name}' has {'a static' if actual.is_static else 'an instance'} method "
+                    f"with this name",
+                )
             expected = self._substitute_protocol_type(method.type, concrete_bindings)
             actual_signature = self._substitute_type(
                 actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
@@ -438,10 +480,6 @@ class ProtocolConformanceMixin:
             isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)
         ):
             # A witness hands the member over as it is, so a class cannot stand for the protocol value here.
-            if not isinstance(actual.base if isinstance(actual, GenericType) else actual, ProtocolType):
-                return False
-            try:
-                return self._is_assignable(expected, actual)
-            except SemanticError:
-                return False
+            # The witness of another protocol does not fit either, even of one that extends the expected protocol.
+            return False
         return can_assign(expected, actual) and can_assign(actual, expected)

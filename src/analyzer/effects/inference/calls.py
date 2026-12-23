@@ -95,9 +95,7 @@ class CallScanner:
             if isinstance(owner, ModuleSymbol):
                 yield owner.members.get(member_name), False
             elif isinstance(owner, ProtocolSymbol) and bound:
-                requirement = self.inference.protocol_requirements.get(owner.name, {}).get(
-                    member_name
-                ) or owner.methods.get(member_name)
+                requirement = self.inference.protocol_requirement(owner, member_name)
                 if requirement is not None:
                     yield requirement, True
             elif isinstance(owner, ClassSymbol):

@@ -22,7 +22,7 @@ def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator:
     needle = None
     if operator in MEMBERSHIP_OPERATORS:
         item_type, container_type = (_operand_type(codegen, child) for child in node.children)
-        needle = protocol_membership_element(item_type, container_type)
+        needle = protocol_membership_element(item_type, container_type, codegen._protocol_ancestors(item_type))
     values, types, temporaries = _emit_owned_operands(codegen, node, needle)
     left, right = values
     left_type, right_type = types
