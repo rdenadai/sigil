@@ -572,20 +572,20 @@ sigil_junction *sigil_junction_map_call(uint64_t argument_count, const sigil_jun
 }
 
 void sigil_junction_print_value(const sigil_junction *junction, uint8_t newline) {
-    fputs(junction != NULL && junction->mode == 1 ? "all(" : "any(", stdout);
+    sigil_put(junction != NULL && junction->mode == 1 ? "all(" : "any(");
     if (junction != NULL) {
         for (uint64_t index = 0; index < junction->length; ++index) {
-            if (index != 0) fputs(", ", stdout);
+            if (index != 0) sigil_put(", ");
             const sigil_junction_member *member = &junction->members[index];
             if (member->print == NULL) {
-                fputs("<unprintable>", stdout);
+                sigil_put("<unprintable>");
             } else {
                 member->print(member->value);
             }
         }
     }
-    fputc(')', stdout);
-    if (newline) fputc('\n', stdout);
+    sigil_put_char(')');
+    if (newline) sigil_put_char('\n');
 }
 
 void sigil_junction_print_nested(const void *value) {
@@ -595,43 +595,43 @@ void sigil_junction_print_nested(const void *value) {
 
 void sigil_junction_print_none(const void *value) {
     (void)value;
-    fputs("none", stdout);
+    sigil_put("none");
 }
 
 void sigil_junction_print_bool(const void *value) {
-    fputs(*(const uint8_t *)value ? "true" : "false", stdout);
+    sigil_put(*(const uint8_t *)value ? "true" : "false");
 }
 
 void sigil_junction_print_byte(const void *value) {
-    printf("%" PRIu8, *(const uint8_t *)value);
+    sigil_put_format("%" PRIu8, *(const uint8_t *)value);
 }
 
 void sigil_junction_print_i8(const void *value) {
-    printf("%" PRId8, *(const int8_t *)value);
+    sigil_put_format("%" PRId8, *(const int8_t *)value);
 }
 
 void sigil_junction_print_i32(const void *value) {
-    printf("%" PRId32, *(const int32_t *)value);
+    sigil_put_format("%" PRId32, *(const int32_t *)value);
 }
 
 void sigil_junction_print_i64(const void *value) {
-    printf("%" PRId64, *(const int64_t *)value);
+    sigil_put_format("%" PRId64, *(const int64_t *)value);
 }
 
 void sigil_junction_print_char(const void *value) {
-    printf("U+%04" PRIX32, *(const uint32_t *)value);
+    sigil_put_format("U+%04" PRIX32, *(const uint32_t *)value);
 }
 
 void sigil_junction_print_f32(const void *value) {
     char text[SIGIL_FLOAT_TEXT_SIZE];
     sigil_float_text(text, *(const float *)value, 1);
-    fputs(text, stdout);
+    sigil_put(text);
 }
 
 void sigil_junction_print_f64(const void *value) {
     char text[SIGIL_FLOAT_TEXT_SIZE];
     sigil_float_text(text, *(const double *)value, 0);
-    fputs(text, stdout);
+    sigil_put(text);
 }
 
 void sigil_junction_print_complex(const void *value) {
@@ -642,36 +642,36 @@ void sigil_junction_print_complex(const void *value) {
     if (complex == NULL) abort();
     char text[SIGIL_COMPLEX_TEXT_SIZE];
     sigil_complex_text(text, complex->real, complex->imag);
-    fputs(text, stdout);
+    sigil_put(text);
 }
 
 void sigil_junction_print_string(const void *value) {
     const sigil_string *string = *(sigil_string *const *)value;
     if (string == NULL) {
-        fputs("null", stdout);
+        sigil_put("null");
         return;
     }
     const uint8_t *bytes = sigil_string_bytes(string);
     uint64_t length = sigil_string_byte_length(string);
-    fputc('\'', stdout);
+    sigil_put_char('\'');
     for (uint64_t index = 0; index < length; ++index) {
         uint8_t byte = bytes[index];
         if (byte == '\\' || byte == '\'') {
-            fputc('\\', stdout);
-            fputc((int)byte, stdout);
+            sigil_put_char('\\');
+            sigil_put_char((char)byte);
         } else if (byte == '\n') {
-            fputs("\\n", stdout);
+            sigil_put("\\n");
         } else if (byte == '\r') {
-            fputs("\\r", stdout);
+            sigil_put("\\r");
         } else if (byte == '\t') {
-            fputs("\\t", stdout);
+            sigil_put("\\t");
         } else if (byte < 0x20) {
-            printf("\\x%02" PRIX8, byte);
+            sigil_put_format("\\x%02" PRIX8, byte);
         } else {
-            fputc((int)byte, stdout);
+            sigil_put_char((char)byte);
         }
     }
-    fputc('\'', stdout);
+    sigil_put_char('\'');
 }
 
 uint8_t sigil_junction_equals(const sigil_junction *left, const sigil_junction *right) {
