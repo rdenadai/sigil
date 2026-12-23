@@ -63,7 +63,7 @@ from src.analyzer.types import (
     is_printable,
     promote_numeric,
 )
-from src.lexer.token import TokenAnnotationTypes, TokenOperator
+from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
@@ -801,7 +801,7 @@ class ExpressionAnalyzerMixin(
         unannotated = (
             declaration.return_type_node is None
             and declaration.return_type_name is None
-            and declaration.return_type in {None, TokenAnnotationTypes.NONE}
+            and declaration.return_type is None
         )
         infers_return = unannotated and not isinstance(expected, FunctionType)
         if declaration.return_type_node is not None:

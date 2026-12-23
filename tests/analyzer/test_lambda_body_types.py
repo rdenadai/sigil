@@ -28,6 +28,7 @@ def messages(body: str) -> list[str]:
         ("let f = lambda s: string -> int32 => len(s)", "Cannot return int64 from lambda returning int32"),
         ("let f: Callable[string, int32] = lambda s => s", "Cannot return string from lambda returning int32"),
         ("let f = lambda x: int32 => x\nlet y: string = f(1)", "int32"),
+        ("let f = lambda x: int32 -> None => double(x)\nlet y: int32 = f(1)", "none"),
     ],
 )
 def test_a_lambda_body_must_fit_the_return_type(body: str, expected: str) -> None:
@@ -44,6 +45,8 @@ def test_a_lambda_body_must_fit_the_return_type(body: str, expected: str) -> Non
         "let f = lambda x: int32 -> None => double(x)",
         "let f: Callable[int32, None] = lambda x => double(x)",
         "let f = lambda x: int32 => x + 1\nlet y: int32 = f(1)",
+        "let f = lambda x: int32 -> None => double(x)\nlet g: Callable[int32, None] = f",
+        "let f = lambda x: int32 -> None => double(x)\nf := lambda x: int32 -> None => print(x)",
         "let f = lambda x: int32 => print(x)\nf(1)",
     ],
 )

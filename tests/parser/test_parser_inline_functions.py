@@ -537,7 +537,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                                 ASTTypeValue(name="x", value=TokenAnnotationTypes.NONE),
                                 ASTTypeValue(name="y", value=TokenAnnotationTypes.NONE),
                             ],
-                            return_type=TokenAnnotationTypes.NONE,
+                            return_type=None,
                         ),
                         token=Token("simple_lambda_function.sigil", 2, 13, lambda_token_type, lambda_symbol),
                         children=[

@@ -120,7 +120,8 @@ class CallableParserMixin:
     def _lambda_expression(self, token: Any) -> ASTNode:
         self._match({TokenKeyword.LAMBDA, TokenKeywordSpecial.LAMBDA_SPECIAL})
         params: list[Any]
-        return_type_token: TokenAnnotationTypes = TokenAnnotationTypes.NONE
+        # None when the lambda has no return type: an unwritten one is inferred, a written `None` is not.
+        return_type_token: TokenAnnotationTypes | None = None
         return_type_name = None
         return_type_node = None
         cur = self._current_token()
