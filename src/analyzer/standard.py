@@ -268,6 +268,10 @@ _PRIVATE_NATIVES = frozenset(
 )
 
 
+# Natives that end the value of a `linear` or `affine` variable, which is their first argument.
+FINISHING_NATIVES = frozenset({"sigil_stream_close"})
+
+
 def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""
     if module_name == "std.fs":

@@ -271,6 +271,9 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
     def _check_effects(self, effects: frozenset[str], node: ASTNode) -> None:
         for effect in effects:
             effect = self._effect_name(effect)
+            if effect != "Blocking":
+                # For the check of `linear` variables, which must know every call that can suspend.
+                node.metadata["performed_effects"] = node.metadata.get("performed_effects", frozenset()) | {effect}
             if self._in_finally and effect != "Blocking":
                 self._raise_error("finally cannot suspend", node, code="E0375")
             covered = {operation for handler in self._effect_handlers for operation in handler.get(effect, ())}

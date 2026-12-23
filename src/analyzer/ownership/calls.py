@@ -1,0 +1,224 @@
+"""What each kind of call does with the variables that it gets."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from src.analyzer.ownership.facts import STORE, USE, Position, Variable
+from src.analyzer.ownership.marks import finished_parameter, finishes_object, type_symbol
+from src.analyzer.ownership.paths import MISUSED, PathMixin
+from src.analyzer.symbols import FunctionSymbol, ProtocolSymbol
+from src.analyzer.types import TaskType
+from src.parser.schema import ASTNode, ASTType
+
+# Builtins whose result is one of their arguments, and those that put the argument in a new value.
+_SAME_VALUE = frozenset({"min", "max", "abs", "spawn"})
+_WRAPPERS = frozenset({"Ok", "Err"})
+_STORING_METHODS = frozenset({"list.append", "list.insert", "list.set", "set.add", "map.set", "array.set"})
+_EXIT = "sigil_process_exit"
+
+
+class CallMixin(PathMixin):
+    # The call under an `await` or `spawn`, whose Task runs.
+    running: ASTNode | None = None
+
+    def call(self: Any, node: ASTNode, position: Position, children: Sequence[ASTNode] | None = None) -> None:
+        """A call by name. A stage of a pipe gives its arguments apart."""
+        children = node.children if children is None else children
+        data = node.metadata
+        receiver = data.get("junction_callable_receiver_expression")
+        if isinstance(receiver, ASTNode):
+            self.expression(receiver)
+        elif (called := self.lookup(str(node.value))) is not None:
+            self.use(called, node)
+        symbol = data.get("resolved_symbol") or self.home.current_scope.lookup(str(node.value))
+        if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+            given = STORE if symbol.name in _WRAPPERS else position if symbol.name in _SAME_VALUE else USE
+            if symbol.name == "spawn":
+                self.running = children[0] if children else None
+            for child in children:
+                self.expression(child, given)
+            return
+        for child in children:
+            self.expression(child)
+        if (parameter := finished_parameter(symbol)) is not None:
+            for argument in self.arguments_of(node, children, symbol, parameter):
+                self.end_value(argument, node, str(symbol.name))
+        if isinstance(symbol, FunctionSymbol) and symbol.native_intrinsic == _EXIT:
+            self.state = None  # The program stops here.
+
+    def arguments_of(
+        self: Any, node: ASTNode, children: Sequence[ASTNode], symbol: FunctionSymbol, parameter: str
+    ) -> list[ASTNode]:
+        names = node.metadata.get("bound_argument_names", ())
+        bound = node.metadata.get("bound_arguments", ())
+        found = [value for name, value in zip(names, bound, strict=False) if name == parameter]
+        return [value for value in found if isinstance(value, ASTNode)]
+
+    def end_value(self: Any, value: ASTNode, node: ASTNode, name: str) -> None:
+        """A call to `name` ends a value, which is a variable or has to be another expression."""
+        while value.type == ASTType.NAMED_ARGUMENT or value.metadata.get("implicit_conversion"):
+            value = value.children[0]
+        variable = self.lookup(str(value.value)) if value.type == ASTType.IDENTIFIER else None
+        if variable is None:
+            for candidate in self.passed(value):
+                self.report(
+                    candidate, value, MISUSED, f"may be finished by `{name}` here: call `{name}` on the variable itself"
+                )
+            return
+        self.end_variable(variable, node, name)
+
+    def end_variable(self: Any, variable: Variable, node: ASTNode, name: str) -> None:
+        if isinstance(self.home.node_types.get(id(node)), TaskType) and self.running is not node:
+            if self.use(variable, node):
+                problem = f"is finished by `{name}` only when the call runs: write `await` or `spawn` before the call"
+                self.report(variable, node, MISUSED, problem)
+            return
+        self.finish(variable, node, f"finished by `{name}`")
+
+    def passed(self: Any, node: ASTNode) -> list[Variable]:
+        """The variables whose value an expression can give."""
+        found, pending = [], [node]
+        while pending:
+            part = pending.pop()
+            if part.type == ASTType.IDENTIFIER:
+                if (variable := self.lookup(str(part.value))) is not None:
+                    found.append(variable)
+            elif part.type == ASTType.TERNARY_EXPRESSION:
+                pending.extend(part.children[1:])
+            elif part.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT}:
+                pending.extend(arm.children[-1] for arm in part.children)
+            elif part.type in {ASTType.COALESCE_EXPRESSION, ASTType.CAST_EXPRESSION, ASTType.TRY_EXPRESSION}:
+                pending.extend(part.children)
+            elif part.type == ASTType.CALL_EXPRESSION and part.value in _SAME_VALUE:
+                pending.extend(part.children)
+        return found
+
+    # Members.
+
+    def _class_member_access(self: Any, node: ASTNode, position: Position = USE) -> None:
+        data = node.metadata
+        if not node.children:
+            self.receiver(node)
+            return
+        member, running = node.children[0], self.running is node
+        if "module_member_call" in data or "module_class_static_call" in data:
+            while member.type != ASTType.CALL_EXPRESSION:
+                member = member.children[0]
+            if running:
+                self.running = member
+            if "module_member_call" in data:
+                self.call(member, position)
+            else:
+                self.method_arguments(member)
+            self.performed(member)
+            return
+        variable = self.receiver(node)
+        direct = True
+        while member.type != ASTType.CALL_EXPRESSION:
+            if not member.children:
+                return
+            member, direct = member.children[0], False
+        self.method_arguments(member)
+        if direct and "builtin_member" not in member.metadata and self.ends_object(member):
+            if running:
+                self.running = member
+            expression = data.get("junction_receiver_expression")
+            if variable is not None:
+                self.end_variable(variable, member, str(member.value))
+            elif isinstance(expression, ASTNode):
+                self.end_value(expression, member, str(member.value))
+        self.performed(member)
+
+    def receiver(self: Any, node: ASTNode) -> Variable | None:
+        """Use the value before the first dot, and return its variable."""
+        expression = node.metadata.get("junction_receiver_expression")
+        if isinstance(expression, ASTNode):
+            self.expression(expression)
+            return None
+        if (variable := self.lookup(str(node.value))) is not None:
+            self.use(variable, node)
+        return variable
+
+    def method_arguments(self: Any, member: ASTNode) -> None:
+        storing = member.metadata.get("builtin_member") in _STORING_METHODS
+        for child in member.children:
+            self.expression(child, STORE if storing else USE)
+
+    def ends_object(self: Any, member: ASTNode) -> bool:
+        name, data = str(member.value), member.metadata
+        method = self.home._called_methods.get(id(member))
+        if finished_parameter(method) is not None:
+            return True
+        owner = type_symbol(self.home, data.get("receiver_type"))
+        if finishes_object(owner, name):
+            return True
+        required = data.get("resolved_method_owner")
+        if method is not None or required is None:
+            return False
+        protocol = self.home.current_scope.lookup(str(required))
+        if not isinstance(protocol, ProtocolSymbol):
+            protocol = self.home._lookup_symbol_by_codegen_name(str(required))
+        return finishes_object(protocol, name)
+
+    def _safe_member_expression(self: Any, node: ASTNode, position: Position = USE) -> None:
+        """`value?.member`: the arguments run only when there is a value, and without one there is nothing to end."""
+        receiver = node.children[0]
+        access = node.metadata.get("safe_member_access")
+        if not isinstance(access, ASTNode):
+            for child in node.children:
+                self.expression(child)
+            return
+        variable = self.lookup(str(receiver.value)) if receiver.type == ASTType.IDENTIFIER else None
+        self.expression(receiver)
+        self.scopes.append({str(access.value): variable})
+        before = self.snapshot()
+        self.expression(access)
+        self.scopes.pop()
+        if self.state is not None and before is not None and variable is not None and variable in self.state:
+            before[variable] = self.state[variable]
+        self.meet((before, node, "when the value before `?.` is None"), (self.state, node, "when it is not None"))
+
+    # Pipes.
+
+    def _pipe_expression(self: Any, node: ASTNode, position: Position = USE) -> None:
+        left, right = node.children
+        if (lowered := node.metadata.get("pipe_member_call")) is not None:
+            if self.running is node:
+                self.running = lowered
+            self.expression(lowered, position)
+        elif "resolved_symbol" in node.metadata or "junction_callable_receiver_expression" in node.metadata:
+            children = [left, *(right.children if right.type == ASTType.CALL_EXPRESSION else ())]
+            stage = ASTNode(ASTType.CALL_EXPRESSION, right.value, children, node.token, node.metadata)
+            if self.running is node:
+                self.running = stage
+            if (kind := self.home.node_types.get(id(node))) is not None:
+                self.home._record_type(stage, kind)
+            self.call(stage, position)
+        else:
+            self.expression(left)
+            variable = self.lookup(str(left.value)) if left.type == ASTType.IDENTIFIER else None
+            self.scopes.append({"_": variable})
+            self.expression(right, position)
+            self.scopes.pop()
+
+    # Effects.
+
+    def performed(self: Any, node: ASTNode) -> None:
+        """A handler of an effect that this call performs can resume twice, and runs the code after the call again."""
+        for effect in sorted(node.metadata.get("performed_effects", ())):
+            self.hold_for(node, effect, None)
+
+    def hold_for(self: Any, node: ASTNode, effect: str, operation: str | None) -> None:
+        operations = {operation} if operation else set(self.home._effect_operations.get(effect, ()))
+        text = f"a call that performs `{effect}`" if operation is None else f"`perform {effect}.{operation}`"
+        for handler in reversed(self.handlers):
+            operations -= handler.get(effect, set())
+            if not operations:
+                self.hold(node, text, handler)
+                return
+        self.hold(node, text)
+
+
+__all__ = ["CallMixin"]
