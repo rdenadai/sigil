@@ -227,7 +227,8 @@ class CodegenBase:
             if node.type == ASTType.TEST_DECLARATION:
                 if self._test_mode:
                     tests.append(node.children[0])
-                    body.append(node.children[0])
+                    # The functions behind its explicit generators follow the test.
+                    body.extend(node.children)
                 continue
             decorators = []
             declaration = node

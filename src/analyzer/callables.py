@@ -64,9 +64,10 @@ class CallableAnalyzerMixin:
             if len(self._class_stack[-1].bases) > 1:
                 self._check_super_pool(node)
             elif constructor is not None:
-                signature = self._substitute_type(
-                    constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
-                )
+                bindings = self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
+                signature = self._substitute_type(constructor.type, bindings)
+                if bindings and any(signature.defaults):
+                    node.metadata["default_type_substitutions"] = bindings
                 self._check_call(node, signature, bound=True)
                 self._check_effects(signature.effects, node)
             self._record_type(node, NONE)
@@ -135,10 +136,15 @@ class CallableAnalyzerMixin:
                 )
             ):
                 self._raise_error("Call spread on builtins is not yet supported", node, code="E0381")
-            argument_nodes = [
-                argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
-                for argument in node.children
-            ]
+            for argument in node.children:
+                if argument.type == ASTType.NAMED_ARGUMENT and node.value != "input":
+                    self._raise_error(  # type: ignore[attr-defined]
+                        f"'{node.value}' takes no named arguments",
+                        argument,
+                        code="E0306",
+                        help="Pass the values by position",
+                    )
+            argument_nodes = list(node.children)
             if is_builtin_call and node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
                 expected_payload = expected_result.success if node.value == "Ok" else expected_result.error
                 for spread in spreads:

@@ -570,7 +570,9 @@ class CallsCodegenMixin:
             f"{layout_name}.{member.value}.{method_suffix}" if method_suffix else f"{layout_name}.{member.value}"
         )
         specialized = (
-            self._cooperative_method_name(self._local_semantic_types["self"].name, owner, str(member.value))  # type: ignore[attr-defined]
+            self._cooperative_method_name(  # type: ignore[attr-defined]
+                self._local_semantic_types["self"].name, owner, str(member.value), method_suffix or ""
+            )
             if node.value == "super" and owner and current_symbol is not None
             else (layout_function.name if node.value != "super" and isinstance(layout_function, ir.Function) else None)
         )
@@ -614,13 +616,20 @@ class CallsCodegenMixin:
             return_type = self._analysis["node_types"].get(id(member))
             if return_type is not None:
                 return_type = self._substitute_type(return_type, self._type_substitutions)
+                declared = member.metadata.get("specialized_signature")
+                returned = (
+                    self._effect_outcome_type(return_type)  # type: ignore[attr-defined]
+                    if isinstance(declared, FunctionType) and declared.effects - {"Blocking"}
+                    else self._llvm_type(return_type)
+                )
+                # The body is in the module of the owner. A name of the receiver would look like its own method.
+                name = owner_codegen_name if owner else layout_name
+                self_type = self._llvm_type(ClassType(name))  # type: ignore[attr-defined]
+                parameters = [self._result_payload_llvm_type(parameter) for parameter in parameter_types]
                 function = ir.Function(
                     self.module,
-                    ir.FunctionType(
-                        self._llvm_type(return_type),
-                        [receiver.type, *[self._result_payload_llvm_type(parameter) for parameter in parameter_types]],
-                    ),
-                    name=f"{layout_name}.{member.value}.{method_suffix}",
+                    ir.FunctionType(returned, [self_type, *parameters]),
+                    name=f"{name}.{member.value}.{method_suffix}",
                 )
         if not isinstance(function, ir.Function):
             raise self._error(f"Cannot lower unresolved method '{member.value}'")
@@ -685,6 +694,10 @@ class CallsCodegenMixin:
             callee = self._builder.inttoptr(method_address, vtable_type.as_pointer(), name="virtual_method")
             result = self._builder.call(callee, arguments, name="virtual_call")
         else:
+            if static_method is not None and static_method.is_abstract and function.is_declaration:
+                # Several bases need a copy of each method that calls `super`, also of one that no call reaches.
+                function.linkage = "linkonce_odr"
+                ir.IRBuilder(function.append_basic_block("entry")).unreachable()
             result = self._builder.call(function, arguments, name="method_call")
         self._release_call_temporaries(temporaries)
         if retain_receiver:

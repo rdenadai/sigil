@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from llvmlite import ir
 
@@ -31,6 +31,9 @@ class HandleTypeOpsCodegenMixin:
         _emit_type_ops_callbacks: Callable[[SemanticType], tuple[ir.Function, ...]]
         _new_type_ops_function: Callable[[str, ir.Type, tuple[ir.Type, ...]], ir.Function]
         _type_ops_llvm_type: Callable[[SemanticType], ir.Type]
+        _class_field_types: dict[str, dict[str, Any]]
+        _class_fields: dict[str, dict[str, int]]
+        _class_types: dict[str, ir.IdentifiedStructType]
         _emit_protocol_identity: Callable[[str], ir.Function]
         _record_box_types: dict[str, ir.IdentifiedStructType]
         module: ir.Module
@@ -41,12 +44,8 @@ class HandleTypeOpsCodegenMixin:
             isinstance(symbol, ClassSymbol) and isinstance(base, ClassSymbol) and symbol.name_of_base(base) is not None
         )
 
-    def _emit_class_content_equal(self, semantic_type: SemanticType) -> ir.Function:
-        pointer = ir.IntType(8).as_pointer()
-        function = self._new_type_ops_function(
-            f".sigil.typeops.{semantic_type}.content_equal", ir.IntType(1), (pointer, pointer)
-        )
-        builder = ir.IRBuilder(function.append_basic_block("entry"))
+    def _class_layout_candidates(self, semantic_type: SemanticType) -> tuple[str, list[str]]:
+        """Return the layout of a class type and those that an object of that type can have."""
         static_name = semantic_type.name if isinstance(semantic_type, ClassType) else semantic_type.base.name
         static_layout = (
             semantic_type.name
@@ -54,6 +53,55 @@ class HandleTypeOpsCodegenMixin:
             else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
         )
         base_symbol = self._class_symbol_by_name(static_name.split(".", 1)[0])
+        candidates = []
+        for candidate_name in self._vtable_globals:
+            symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
+            if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
+                continue
+            if candidate_name == static_layout or self._extends_class(symbol, base_symbol):
+                candidates.append(candidate_name)
+        return static_layout, candidates
+
+    def _emit_class_freeze(self, builder: ir.IRBuilder, semantic_type: SemanticType, slot: ir.Value) -> None:
+        """Freeze an object that only a snapshot owns, and the objects in its fields."""
+        pointer = ir.IntType(8).as_pointer()
+        static_layout, candidates = self._class_layout_candidates(semantic_type)
+        value = builder.load(builder.bitcast(slot, pointer.as_pointer()))
+        header_pointer = builder.bitcast(value, ir.IntType(64).as_pointer())
+        header = builder.load(header_pointer)
+        done = builder.function.append_basic_block("frozen")
+        change = builder.function.append_basic_block("freeze_object")
+        builder.cbranch(builder.icmp_signed("<", header, ir.Constant(header.type, 0)), done, change)
+        builder.position_at_end(change)
+        builder.store(builder.or_(header, ir.Constant(header.type, 1 << 63)), header_pointer)
+        static_object = builder.bitcast(value, self._class_types[static_layout].as_pointer())
+        vtable = builder.bitcast(
+            builder.load(builder.gep(static_object, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)])),
+            pointer,
+        )
+        for candidate_name in candidates:
+            fields = builder.function.append_basic_block("freeze_fields")
+            other = builder.function.append_basic_block("freeze_next")
+            candidate_vtable = self._vtable_globals[candidate_name].bitcast(pointer)
+            builder.cbranch(builder.icmp_unsigned("==", vtable, candidate_vtable), fields, other)
+            builder.position_at_end(fields)
+            candidate = builder.bitcast(value, self._class_types[candidate_name].as_pointer())
+            for field_name, field_type in self._class_field_types[candidate_name].items():
+                index = self._class_fields[candidate_name][field_name] + 3
+                field = builder.gep(candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)])
+                builder.call(self._emit_type_ops_callbacks(field_type)[3], (builder.bitcast(field, pointer),))
+            builder.branch(done)
+            builder.position_at_end(other)
+        builder.branch(done)
+        builder.position_at_end(done)
+
+    def _emit_class_content_equal(self, semantic_type: SemanticType) -> ir.Function:
+        pointer = ir.IntType(8).as_pointer()
+        function = self._new_type_ops_function(
+            f".sigil.typeops.{semantic_type}.content_equal", ir.IntType(1), (pointer, pointer)
+        )
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        static_layout, candidates = self._class_layout_candidates(semantic_type)
         static_type = self._class_types[static_layout]
         left = builder.load(builder.bitcast(function.args[0], pointer.as_pointer()))
         right = builder.load(builder.bitcast(function.args[1], pointer.as_pointer()))
@@ -68,15 +116,14 @@ class HandleTypeOpsCodegenMixin:
         identities_match = builder.icmp_unsigned("==", left_identity, right_identity)
         left_vtable_pointer = builder.gep(left_static, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)])
         left_vtable = builder.bitcast(builder.load(left_vtable_pointer), pointer)
+        # An object has its own content. A live object can reach itself, so its fields are not compared.
+        same_object = builder.icmp_unsigned("==", left, right)
+        entry_block = builder.block
         false_block = function.append_basic_block("different_identity")
         merge_block = function.append_basic_block("content_equal_merge")
-        candidates = []
-        for candidate_name in self._vtable_globals:
-            symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
-            if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
-                continue
-            if candidate_name == static_layout or self._extends_class(symbol, base_symbol):
-                candidates.append(candidate_name)
+        identity_block = function.append_basic_block("content_equal_identity")
+        builder.cbranch(same_object, merge_block, identity_block)
+        builder.position_at_end(identity_block)
         check_blocks = [function.append_basic_block(f"content_equal_check_{index}") for index in range(len(candidates))]
         compare_blocks = [function.append_basic_block(f"content_equal_compare_{index}") for index in candidates]
         builder.cbranch(identities_match, check_blocks[0] if check_blocks else false_block, false_block)
@@ -114,6 +161,7 @@ class HandleTypeOpsCodegenMixin:
         builder.position_at_end(merge_block)
         result = builder.phi(ir.IntType(1), name="class_content_equal")
         result.add_incoming(ir.Constant(ir.IntType(1), 0), false_block)
+        result.add_incoming(ir.Constant(ir.IntType(1), 1), entry_block)
         for equal, block in equal_values:
             result.add_incoming(equal, block)
         builder.ret(result)
@@ -136,24 +184,7 @@ class HandleTypeOpsCodegenMixin:
 
         copy = self._new_type_ops_function(f".sigil.typeops.{suffix}.copy", ir.VoidType(), (pointer, pointer))
         builder = ir.IRBuilder(copy.append_basic_block("entry"))
-        source = builder.load(builder.bitcast(copy.args[1], value_type.as_pointer()))
-        data = builder.extract_value(source, 0)
-        is_frozen = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(8), (pointer,)), name="sigil_class_is_frozen"
-        )
-        frozen = builder.call(is_frozen, (data,))
         builder.call(self._emit_protocol_snapshot_copy(semantic_type), copy.args)
-        clone = builder.load(builder.bitcast(copy.args[0], value_type.as_pointer()))
-        freeze_block = copy.append_basic_block("preserve_frozen")
-        ready_block = copy.append_basic_block("snapshot_ready")
-        builder.cbranch(builder.icmp_unsigned("!=", frozen, ir.Constant(frozen.type, 0)), freeze_block, ready_block)
-        builder.position_at_end(freeze_block)
-        class_freeze = self.module.globals.get("sigil_class_freeze") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_freeze"
-        )
-        builder.call(class_freeze, (builder.extract_value(clone, 0),))
-        builder.branch(ready_block)
-        builder.position_at_end(ready_block)
         builder.ret_void()
 
         retain = self._new_type_ops_function(f".sigil.typeops.{suffix}.retain", ir.VoidType(), (pointer,))
@@ -176,14 +207,15 @@ class HandleTypeOpsCodegenMixin:
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
         builder = ir.IRBuilder(freeze.append_basic_block("entry"))
-        class_freeze = self.module.globals.get("sigil_class_freeze") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_freeze"
-        )
         value = builder.load(builder.bitcast(freeze.args[0], value_type.as_pointer()))
-        builder.call(class_freeze, (builder.extract_value(value, 0),))
-        builder.ret(ir.Constant(ir.IntType(1), 1))
+        freeze_object = builder.bitcast(
+            self._protocol_witness_slot(builder, value, 5), ir.FunctionType(ir.IntType(1), (pointer,)).as_pointer()
+        )
+        data_slot = builder.alloca(pointer)
+        builder.store(builder.extract_value(value, 0), data_slot)
+        builder.ret(builder.call(freeze_object, (builder.bitcast(data_slot, pointer),)))
 
-        # Witness tail slots: type tag, equal, snapshot, hash. Values are equal when both hold
+        # Witness tail slots: freeze, type tag, equal, snapshot, hash. Values are equal when both hold
         # the same record layout and that record's `==` holds, or the same class object.
         equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
         builder = ir.IRBuilder(equal.append_basic_block("entry"))
@@ -375,24 +407,7 @@ class HandleTypeOpsCodegenMixin:
             isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
         ):
             malloc = compiler_c_function(self.module, "malloc")
-            freeze = self.module.globals.get("sigil_class_freeze") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_freeze"
-            )
-            static_name = semantic_type.name if isinstance(semantic_type, ClassType) else semantic_type.base.name
-            static_layout = (
-                semantic_type.name
-                if isinstance(semantic_type, ClassType)
-                else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
-            )
-            base_symbol = self._class_symbol_by_name(static_name.split(".", 1)[0])
-            candidates = []
-            for candidate_name in self._vtable_globals:
-                symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
-                if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
-                    continue
-                if candidate_name == static_layout or self._extends_class(symbol, base_symbol):
-                    candidates.append(candidate_name)
-
+            static_layout, candidates = self._class_layout_candidates(semantic_type)
             source_object = builder.bitcast(builder.load(source), self._class_types[static_layout].as_pointer())
             enter = self.module.globals.get("sigil_snapshot_enter") or ir.Function(
                 self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_snapshot_enter"
@@ -435,8 +450,13 @@ class HandleTypeOpsCodegenMixin:
                 failure_builder.unreachable()
                 builder.position_at_end(ready)
                 clone = builder.bitcast(allocation, candidate_type.as_pointer())
+                source_header = builder.load(
+                    builder.gep(source_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)])
+                )
+                # One owner, and frozen when the source is.
+                frozen_bit = builder.and_(source_header, ir.Constant(ir.IntType(64), 1 << 63))
                 builder.store(
-                    ir.Constant(ir.IntType(64), 1),
+                    builder.or_(frozen_bit, ir.Constant(ir.IntType(64), 1)),
                     builder.gep(clone, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)]),
                 )
                 builder.store(
@@ -456,16 +476,10 @@ class HandleTypeOpsCodegenMixin:
                     source_field = builder.gep(
                         source_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)]
                     )
-                    copy_field = (
-                        self._emit_protocol_snapshot_copy(field_type)
-                        if self._protocol_value_type(field_type)
-                        else self._emit_type_ops_callbacks(field_type)[0]
-                    )
                     builder.call(
-                        copy_field,
+                        self._emit_type_ops_callbacks(field_type)[0],
                         (builder.bitcast(destination_field, pointer), builder.bitcast(source_field, pointer)),
                     )
-                builder.call(freeze, (builder.bitcast(clone, pointer),))
                 clone_value = builder.bitcast(clone, pointer)
                 builder.branch(merge_block)
                 cloned_values.append((clone_value, builder.block))
@@ -539,6 +553,10 @@ class HandleTypeOpsCodegenMixin:
             result = builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0))
         else:
             result = ir.Constant(ir.IntType(1), 1)
+            if (isinstance(semantic_type, ClassType) and semantic_type.name != "PipelineError") or (
+                isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
+            ):
+                self._emit_class_freeze(builder, semantic_type, freeze.args[0])
         builder.ret(result)
 
         equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))

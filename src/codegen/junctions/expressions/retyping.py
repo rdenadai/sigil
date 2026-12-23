@@ -380,9 +380,12 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
         )
         self._junction_retype_callbacks[key] = callback
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
+        # An ordinary conversion shares the objects; the members of a junction are snapshots.
+        own = self._acquire_value if preserve_frozen else self._snapshot_typeops_value  # type: ignore[attr-defined]
         if source_type == target_type:
-            copy = self._emit_type_ops_callbacks(target_type)[0]
-            builder.call(copy, (callback.args[1], callback.args[0]))
+            value_type = self._llvm_type(target_type).as_pointer()
+            value = own(builder.load(builder.bitcast(callback.args[0], value_type)), target_type, builder)
+            builder.store(value, builder.bitcast(callback.args[1], value_type))
             builder.ret_void()
             return callback
         source = builder.load(builder.bitcast(callback.args[0], self._llvm_type(source_type).as_pointer()))
@@ -401,7 +404,9 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
         owns_protocol_snapshot = False
         owns_tuple_conversion = False
         if isinstance(source_type, IteratorType) and isinstance(target_type, IteratorType):
-            element_convert = self._emit_junction_member_retype_callback(source_type.element, target_type.element)
+            element_convert = self._emit_junction_member_retype_callback(
+                source_type.element, target_type.element, preserve_frozen=preserve_frozen
+            )
             trampoline = ir.Function(
                 self.module,
                 ir.FunctionType(ir.IntType(8), (pointer, pointer, pointer, pointer)),
@@ -647,12 +652,11 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
                 payload = builder.extract_value(payload, 1)
                 option_type = option_type.inner
                 class_type = class_type.inner
-            if not option_layers and isinstance(class_type, (ClassType, GenericType)):
+            while isinstance(option_type, OptionType):
+                option_layers.append((option_type, ir.Constant(ir.IntType(1), 1)))
+                option_type = option_type.inner
+            if not preserve_frozen and not option_layers and isinstance(class_type, (ClassType, GenericType)):
                 payload = self._snapshot_typeops_value(payload, class_type, builder)  # type: ignore[attr-defined]
-                thaw = self.module.globals.get("sigil_class_thaw_owned_snapshot") or ir.Function(
-                    self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_thaw_owned_snapshot"
-                )
-                builder.call(thaw, (builder.bitcast(payload, pointer),))
                 owns_protocol_snapshot = True
             witness = self._junction_protocol_witness(class_type, protocol_type)
             converted = ir.Constant(self._llvm_type(protocol_type), None)
@@ -707,17 +711,17 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
         else:
             converted = self._coerce_junction_argument(builder, source, source_type, target_type)
         if target_type == STRING:
-            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
+            converted = own(converted, target_type, builder)
         if isinstance(target_type, OptionType) and self._type_ops_copy_owns(target_type) and not owns_tuple_conversion:
-            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
+            converted = own(converted, target_type, builder)
         if (
             isinstance(target_type, ResultType)
             and not owns_tuple_conversion
             and (self._type_ops_copy_owns(target_type) or STRING in {target_type.success, target_type.error})
         ):
-            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
+            converted = own(converted, target_type, builder)
         if isinstance(target_type, TupleType) and not owns_tuple_conversion:
-            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
+            converted = own(converted, target_type, builder)
         if (
             (
                 isinstance(source_type, ClassType)

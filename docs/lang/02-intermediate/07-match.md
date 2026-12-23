@@ -41,6 +41,23 @@ The first four lines of output from
 above. The same program also matches a tuple: `(1, b)` requires its first item
 to be `1` and binds its second item to `b`.
 
+## Arms Without a Value
+
+An arm can be an empty literal or `None`. An empty `[]` or `{}` takes the type of
+the other arms. `None` makes the result an `Option` of them:
+
+```sigil
+fn report(code: int32) -> string:
+    let problem = match code:
+        0 => None
+        404 => 'not found'
+        _ => 'failed'
+    return problem ?? 'fine'
+```
+
+`problem` is an `Option[string]`. Ternaries follow the same rule. See
+[Empty Literals](01-collections.md#empty-literals).
+
 ## Match a Collection
 
 List patterns can match an exact length or bind a final rest:
@@ -110,6 +127,10 @@ tuple members, is error `E0324`. Annotate it: `(a, b): tuple[int32, string]`.
 
 `n: Union[int32, int64]` binds a narrower union of those members. A binding is
 a copy for values and the same handle for lists, sets, maps, and objects.
+
+In a literal of a declared union type, each element keeps its own type:
+`let items: list[Union[int32, float64]] = [int32(1), 2.5]` holds an `int32` and a
+`float64`. Without the declaration, both numbers would be `float64`.
 
 An `Option` of a union adds `None` as a member:
 

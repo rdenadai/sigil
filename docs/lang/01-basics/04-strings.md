@@ -102,6 +102,24 @@ to `split` and `replace` with an empty separator or an empty `old` print a
 runtime error to stderr and exit with status 1. See
 [`05b-string-methods.sl`](../../examples/01-basics/05b-string-methods.sl).
 
+## Order
+
+`<`, `<=`, `>`, and `>=` compare two strings, or two characters, by their Unicode
+code points from the first character on. `min`, `max`, and `list.sort` use the same
+order.
+
+```sigil
+fn main() -> None:
+    print('ana' < 'anabela')
+    print('10' < '9')
+    print('Zoe' < 'ana')
+```
+
+This prints `true` three times. It is not the order of a dictionary: capital letters
+come before small ones, accented letters after `z`, and `'10'` before `'9'`. A string
+and a character do not compare with each other; write `string(c)`. See
+[`05c-string-order.sl`](../../examples/01-basics/05c-string-order.sl).
+
 [Previous: Values](03-values.md) | [Basics](README.md) | Next: [Operators](05-operators.md)
 
 Designed in: [SEP-005: Strings and Bytes](../../proposals/005-strings.md).

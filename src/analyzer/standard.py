@@ -213,6 +213,16 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "remove_empty_dir": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove_empty_dir"),
         "remove_tree": ({"path": STRING}, _io_result(NONE), "sigil_fs_remove_tree"),
     },
+    # The answers to the operations of the effect std.testing.Draw. Only the handler that the compiler puts around an
+    # explicit generator of a test calls them.
+    "std.testing": {
+        "draw_int32": ({"low": INT32, "high": INT32}, INT32, "sigil_draw_int32"),
+        "draw_int64": ({"low": INT64, "high": INT64}, INT64, "sigil_draw_int64"),
+        "draw_float64": ({"low": FLOAT64, "high": FLOAT64}, FLOAT64, "sigil_draw_float64"),
+        "draw_bool": ({}, BOOL, "sigil_draw_bool"),
+        "draw_size": ({}, INT32, "sigil_draw_size"),
+        "draw_choice": ({"count": INT32}, INT32, "sigil_draw_choice"),
+    },
     # std.fs imports std.path, so std.path has an entry of its own for what both need.
     "std.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
     "std.env": {
@@ -267,6 +277,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
+    | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
 

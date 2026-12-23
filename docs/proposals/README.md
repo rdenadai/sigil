@@ -85,7 +85,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [022](022-effects.md) | Algebraic Effects | implemented | 2026-09-11 | 2026-10-08 | 2026-12-17 | |
 | [023](023-async-await.md) | Async and Await | implemented | 2026-09-11 | 2026-10-08 | 2026-12-22 | |
 | [024](024-regions.md) | Regions and Cleanup | reserved | 2026-09-11 |  |  | |
-| [025](025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
+| [025](025-linear-types.md) | Linear and Affine Values | accepted | 2026-09-11 | 2026-12-23 |  | |
 | [026](026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
 | [027](027-macros.md) | Hygienic Macros | proposed | 2026-09-11 |  |  | |
 | [028](028-iterator-values-and-consumption.md) | Iterator Values and Consumption | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
@@ -114,10 +114,11 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [051](051-compile-time-execution.md) | Compile-Time Execution | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
 | [053](053-persistent-collections.md) | Persistent Collections | partial | 2026-12-19 | 2026-12-23 |  | |
-| [054](054-property-based-testing.md) | Property-Based Testing | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [054](054-property-based-testing.md) | Property-Based Testing | partial | 2026-12-19 | 2026-12-23 |  | |
 | [055](055-static-verification.md) | Static Verification | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
+| [058](058-core-protocols.md) | Core Protocols | accepted | 2026-12-23 | 2026-12-23 |  | |
 
 ## Platforms
 
@@ -147,7 +148,8 @@ Recommended order:
 3. [049](049-sum-types.md) sum types.
 4. [048](048-refinement-types.md) refinement types.
 5. [054](054-property-based-testing.md) property-based testing; it needs no
-   type-system change and may start early, in parallel.
+   type-system change. Only its refinement generators are left, which wait for
+   SEP-048.
 6. [051](051-compile-time-execution.md) compile-time execution.
 7. [050](050-gadts.md) GADTs, the most expensive analyzer work.
 8. [053](053-persistent-collections.md) persistent collections and

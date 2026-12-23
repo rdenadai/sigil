@@ -59,6 +59,7 @@ Empty modules are not added to reserve a name.
 | `std.fs`, `std.path` | [SEP-056](056-files-and-io-buffers.md) |
 | `std.process`, `std.shared` | [SEP-044](044-process.md) |
 | `std.collections` | [SEP-053](053-persistent-collections.md) |
+| `std.testing` | [SEP-054](054-property-based-testing.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 
 ## Using a module
@@ -143,6 +144,7 @@ src/std/
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   collections.sl std.collections  (SEP-053)
+  testing.sl     std.testing  (SEP-054)
   worker.sl      std.worker   (SEP-045)
 ```
 

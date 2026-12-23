@@ -37,6 +37,13 @@ equivalent sequences may compare unequal until an explicit normalization API is
 defined. Normalization, locale-sensitive comparison, collation, and grapheme
 cluster segmentation are outside this SEP.
 
+Strings also have an order. `<`, `<=`, `>`, `>=`, `min`, `max`, and `list.sort`
+compare the first scalar values that differ, by number, and a string comes after
+each of its proper prefixes. It is the byte order of UTF-8, so a comparison is
+one `memcmp`. The order is the same on every machine and in every locale, and it
+agrees with equality: exactly one of `a < b`, `a == b`, and `a > b` is true. A
+`char` and a `string` do not compare with each other.
+
 The compiler and runtime must preserve both the UTF-8 byte length and the
 Unicode scalar-value length. Byte length is used for storage, copying, and
 interoperability; scalar-value length is used by `len` and code-point indexing.

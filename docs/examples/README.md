@@ -27,6 +27,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/04-operators.sl`](01-basics/04-operators.sl) | Arithmetic, membership, identity, compound assignment, `:=` as an expression, bitwise, postfix | passing |
 | [`01-basics/05-strings-and-interpolation.sl`](01-basics/05-strings-and-interpolation.sl) | Strings, backtick templates, and classes with `to_string` | passing |
 | [`01-basics/05b-string-methods.sl`](01-basics/05b-string-methods.sl) | String methods that search, split, replace, trim, and join | passing |
+| [`01-basics/05c-string-order.sl`](01-basics/05c-string-order.sl) | Comparing, sorting, and picking the first of strings and characters | passing |
 | [`01-basics/06-control-flow.sl`](01-basics/06-control-flow.sl) | `if`, `loop`, `break`, `continue`, ternary | passing |
 | [`01-basics/07-functions.sl`](01-basics/07-functions.sl) | `fn`, `function`, lambdas and the types they take from their context | passing |
 | [`01-basics/07b-named-and-default-arguments.sl`](01-basics/07b-named-and-default-arguments.sl) | Named and default parameters | passing |
@@ -43,6 +44,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/08e-list-methods.sl`](02-intermediate/08e-list-methods.sl) | List methods that replace, remove, search, and sort elements | passing |
 | [`02-intermediate/08f-set-methods.sl`](02-intermediate/08f-set-methods.sl) | Set methods that report whether they changed the set | passing |
 | [`02-intermediate/08g-map-methods.sl`](02-intermediate/08g-map-methods.sl) | Map methods that query and remove entries | passing |
+| [`02-intermediate/08h-empty-literals.sl`](02-intermediate/08h-empty-literals.sl) | Empty lists and maps, and `None` arms, typed by the values beside them | passing |
+| [`02-intermediate/08i-shared-objects.sl`](02-intermediate/08i-shared-objects.sl) | One object in several collections, and a class with a list of itself | passing |
 | [`02-intermediate/09-ranges.sl`](02-intermediate/09-ranges.sl) | `..`, `..=`, indexed `for` | passing |
 | [`02-intermediate/10-pipe-operator.sl`](02-intermediate/10-pipe-operator.sl) | `\|>`, `f`, `f(a)`, `_` | passing |
 | [`02-intermediate/11-classes.sl`](02-intermediate/11-classes.sl) | Classes, methods, `self`, inheritance | passing |
@@ -59,6 +62,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/18-destructuring.sl`](02-intermediate/18-destructuring.sl) | Tuple, record, and class bindings; assignment and rest | passing |
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
 | [`02-intermediate/20-tests.sl`](02-intermediate/20-tests.sl) | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
+| [`02-intermediate/20b-property-tests.sl`](02-intermediate/20b-property-tests.sl) | Tests with parameters, and generators with `std.testing`; run with `--test` | passing |
 | [`02-intermediate/21-packages/main.sl`](02-intermediate/21-packages/main.sl) | A project with a path dependency in `sigil.toml` and its `sigil.lock` | passing |
 | [`02-intermediate/21b-workspace/app/main.sl`](02-intermediate/21b-workspace/app/main.sl) | Two packages in one workspace that share a `sigil.lock` | passing |
 | [`02-intermediate/22-files.sl`](02-intermediate/22-files.sl) | Whole files, directories, and `main() -> Result[None, IoError]` | passing |

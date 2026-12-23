@@ -181,7 +181,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and value.type != ASTType.NONE_LITERAL
             and id(value) not in self._error_nodes
         ):
-            self._require_known_parts(value)
+            self._require_known_parts(value, node.value.name)
             self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if isinstance(declared, ArrayType) and value.type == ASTType.ARRAY_LITERAL:
             if len(value.children) != declared.length:

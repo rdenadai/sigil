@@ -17,11 +17,7 @@ from src.analyzer.types import (
     ClassValueType,
     CollectionType,
     FunctionType,
-    FLOAT32,
-    FLOAT64,
     GenericType,
-    INT8,
-    INT64,
     IteratorType,
     TaskType,
     JunctionType,
@@ -34,22 +30,12 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnknownType,
-    can_assign,
     substitute_type,
 )
 from src.analyzer.base import INSTANCE_MARK
+from src.analyzer.open_types import close_type
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.rows import ROW_KIND
-
-
-def _holds_int8(kind: object) -> bool:
-    """Tell whether ``kind`` stores an ``int8``, the one integer type narrower than a literal."""
-    if kind == INT8:
-        return True
-    nested = [getattr(kind, name, None) for name in ("inner", "element", "key", "value")]
-    return any(
-        _holds_int8(item) for item in (*nested, *getattr(kind, "elements", ())) if isinstance(item, SemanticType)
-    )
 
 
 class GenericAnalyzerMixin:
@@ -323,8 +309,11 @@ class GenericAnalyzerMixin:
         selected: dict[str, SemanticType] = dict(bindings)
         if not explicit_nodes and isinstance(expected, GenericType) and isinstance(expected.base, ClassType):
             selected = self._selected_class_arguments(symbol, expected)
+        # In its own body, the class may keep its type parameters: see _accepts_open_arguments.
+        own_body = bool(self._class_stack) and symbol is self._class_stack[-1]  # type: ignore[attr-defined]
+        unbound = [name for name in type_parameters if name not in selected and not own_body]
         declared = {
-            id(value): self._substitute_type(parameter, selected)
+            id(value): self._expected_literal(value, self._substitute_type(parameter, selected), unbound)  # type: ignore[attr-defined]
             for parameter, value in zip(
                 parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
             )
@@ -515,7 +504,7 @@ class GenericAnalyzerMixin:
                     result.append(self._safe_visit(argument))
                 finally:
                     self._expected_expression_type = previous
-                self._contextualize_spread_literals(argument, parameters, position)
+                self._contextualize_spread_literals(argument, parameters, position)  # type: ignore[attr-defined]
                 position += len(self._call_spread_items(argument))  # type: ignore[attr-defined]
                 continue
             index = indices.get(str(argument.value)) if argument.type == ASTType.NAMED_ARGUMENT else position
@@ -538,142 +527,6 @@ class GenericAnalyzerMixin:
             result[slot] = self._visit_expecting(value, self._substitute_type(generic, hints))  # type: ignore[attr-defined]
         return result
 
-    def _contextualize_spread_literals(self, argument, parameters, position):
-        source = argument.children[0]
-        if source.type != ASTType.TUPLE_LITERAL:
-            return
-        for offset, item in enumerate(source.children):
-            index = position + offset
-            if index >= len(parameters):
-                continue
-            expected = parameters[index]
-            while isinstance(expected, OptionType):
-                expected = expected.inner
-            if not item.children and (
-                item.type == ASTType.LIST_LITERAL
-                and isinstance(expected, CollectionType)
-                and expected.name.startswith("list[")
-                or item.type == ASTType.ARRAY_LITERAL
-                and isinstance(expected, ArrayType)
-                and expected.length == 0
-                or item.type == ASTType.MAP_LITERAL
-                and isinstance(expected, MapType)
-            ):
-                self._record_type(item, expected)
-                continue
-            if item.type == ASTType.TUPLE_LITERAL and isinstance(expected, TupleType):
-                nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[item], token=item.token)
-                element_types = expected.elements * len(item.children) if expected.variadic else expected.elements
-                self._contextualize_spread_literals(nested, element_types, 0)
-                continue
-            if (
-                item.type in {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.ARRAY_LITERAL}
-                and isinstance(expected, (CollectionType, ArrayType))
-                and item.children
-            ):
-                for child in item.children:
-                    if child.type == ASTType.SPREAD_EXPRESSION and child.children[0].type == ASTType.LIST_LITERAL:
-                        wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[child.children[0]], token=child.token)
-                        nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=child.token)
-                        self._contextualize_spread_literals(nested, (expected,), 0)
-                        self._record_type(child, self._node_type(child.children[0]))
-                direct = [child for child in item.children if child.type != ASTType.SPREAD_EXPRESSION]
-                children = ASTNode(type=ASTType.TUPLE_LITERAL, children=direct, token=item.token)
-                nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[children], token=item.token)
-                self._contextualize_spread_literals(nested, (expected.element,) * len(direct), 0)
-                if any(
-                    child.type == ASTType.SPREAD_EXPRESSION and not isinstance(self._node_type(child), CollectionType)
-                    for child in item.children
-                ):
-                    continue
-                element_type = self._common_elements(
-                    tuple(
-                        self._node_type(child).element
-                        if child.type == ASTType.SPREAD_EXPRESSION
-                        else self._node_type(child)
-                        for child in item.children
-                    ),
-                    declared=True,
-                )
-                element_type = self._declared_protocol_element(element_type, expected.element, item)  # type: ignore[attr-defined]
-                kind = (
-                    ArrayType(element_type, len(item.children))
-                    if item.type == ASTType.ARRAY_LITERAL
-                    else CollectionType("set" if item.type == ASTType.SET_LITERAL else "list", element_type)
-                )
-                self._record_type(item, kind)
-                continue
-            if item.type == ASTType.MAP_LITERAL and isinstance(expected, MapType) and item.children:
-                keys = [child.children[0] for child in item.children]
-                entries = [child.children[1] for child in item.children]
-                key_tuple = ASTNode(type=ASTType.TUPLE_LITERAL, children=keys, token=item.token)
-                key_spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[key_tuple], token=item.token)
-                self._contextualize_spread_literals(key_spread, (expected.key,) * len(keys), 0)
-                children = ASTNode(type=ASTType.TUPLE_LITERAL, children=entries, token=item.token)
-                nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[children], token=item.token)
-                self._contextualize_spread_literals(nested, (expected.value,) * len(entries), 0)
-                self._record_type(
-                    item,
-                    MapType(
-                        self._common_elements(tuple(self._node_type(key) for key in keys), declared=True),
-                        self._declared_protocol_element(  # type: ignore[attr-defined]
-                            self._common_elements(tuple(self._node_type(value) for value in entries), declared=True),
-                            expected.value,
-                            item,
-                        ),
-                    ),
-                )
-                continue
-            self._contextualize_integer_literal(item, expected)
-        tuple_type = TupleType(tuple(self._node_type(item) for item in source.children))
-        self._record_type(source, tuple_type)
-        self._record_type(argument, tuple_type)
-        for item, kind in zip(argument.metadata.get("spread_items", ()), tuple_type.elements):
-            self._record_type(item, kind)
-
-    def _contextualize_literal(self, value, expected):
-        """Give the integer literals in ``value`` the ``int8`` type ``expected`` declares for them.
-
-        Wider types already accept a literal. A value that fits as it is keeps its type, so
-        its other diagnostics are not reported twice.
-        """
-        if not _holds_int8(expected) or can_assign(expected, self._node_type(value)):
-            return
-        if value.type not in {
-            ASTType.TUPLE_LITERAL,
-            ASTType.LIST_LITERAL,
-            ASTType.SET_LITERAL,
-            ASTType.ARRAY_LITERAL,
-            ASTType.MAP_LITERAL,
-        }:
-            self._contextualize_integer_literal(value, expected)
-            return
-        wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
-        spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
-        self._contextualize_spread_literals(spread, (expected,), 0)
-
-    def _contextualize_integer_literal(self, item, expected):
-        while isinstance(expected, OptionType):
-            expected = expected.inner
-        literal = item.type == ASTType.INTEGER_LITERAL or (
-            item.type == ASTType.UNARY_EXPRESSION
-            and len(item.children) == 1
-            and item.children[0].type == ASTType.INTEGER_LITERAL
-        )
-        if not literal:
-            return
-        self._validate_literal_range(expected, item, item)
-        if expected == INT8:
-            self._adopt_operand_type(item, expected)  # type: ignore[attr-defined]
-            return
-        if expected not in {INT64, FLOAT32, FLOAT64}:
-            return
-        number = self._constant_integer(item)
-        if expected == INT64 or number is not None and not -(1 << 31) <= number < (1 << 31):
-            self._record_type(item, expected)
-            if item.type == ASTType.UNARY_EXPRESSION:
-                self._record_type(item.children[0], expected)
-
     def _infer_type_arguments(
         self,
         expected: SemanticType,
@@ -686,7 +539,7 @@ class GenericAnalyzerMixin:
         if isinstance(expected, TypeParameterType) and isinstance(actual, JunctionType):
             if not actual.members or any(member != actual.members[0] for member in actual.members[1:]):
                 self._raise_error(
-                    f"Cannot infer type parameter '{expected.name}' from heterogeneous junction",
+                    f"Cannot infer type parameter '{expected.name.removeprefix('$')}' from heterogeneous junction",
                     node,
                     TypeMismatchError,
                     code=error_code,
@@ -700,6 +553,8 @@ class GenericAnalyzerMixin:
                 return
             if previous is not None and actual == expected and self._is_open(expected):
                 return
+            if previous is not None:
+                previous, actual = close_type(previous, actual), close_type(actual, previous)
             if previous is not None and previous != actual:
                 if isinstance(expected, AssociatedType):
                     self._raise_error(
@@ -708,7 +563,7 @@ class GenericAnalyzerMixin:
                         code=error_code,
                     )
                 self._raise_error(
-                    f"Conflicting inference for type parameter '{expected.name}': {previous} and {actual}",
+                    f"Conflicting inference for type parameter '{expected.name.removeprefix('$')}': {previous} and {actual}",
                     node,
                     code=error_code,
                 )
@@ -733,7 +588,7 @@ class GenericAnalyzerMixin:
                     member != actual.members[0] for member in actual.members[1:]
                 ):
                     self._raise_error(
-                        f"Cannot infer type parameter '{expected_member.name}' from heterogeneous junction",
+                        f"Cannot infer type parameter '{expected_member.name.removeprefix('$')}' from heterogeneous junction",
                         node,
                         TypeMismatchError,
                         code=error_code,

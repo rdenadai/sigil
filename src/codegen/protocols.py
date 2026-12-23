@@ -6,6 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
+    INT32,
     NONE,
     ClassType,
     GenericType,
@@ -41,8 +42,8 @@ class ProtocolCodegenMixin:
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
             if witness_type.is_opaque:
-                # Members, then type tag, equal, snapshot and hash; see _emit_protocol_type_ops.
-                witness_type.set_body(*([byte_pointer] * (len(members) + 4)))
+                # Members, then freeze, type tag, equal, snapshot and hash; see _emit_protocol_type_ops.
+                witness_type.set_body(*([byte_pointer] * (len(members) + 5)))
             if protocol_type.is_opaque:
                 protocol_type.set_body(byte_pointer, witness_type.as_pointer())
             self._protocol_types[protocol_name] = protocol_type
@@ -111,12 +112,7 @@ class ProtocolCodegenMixin:
         builder.store(builder.bitcast(function.args[0], class_type), source)
         callbacks = self._emit_type_ops_callbacks(ClassType(class_name))
         builder.call(callbacks[0], (builder.bitcast(destination, pointer), builder.bitcast(source, pointer)))
-        clone = builder.bitcast(builder.load(destination), pointer)
-        thaw = self.module.globals.get("sigil_class_thaw_owned_snapshot") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_thaw_owned_snapshot"
-        )
-        builder.call(thaw, (clone,))
-        builder.ret(clone)
+        builder.ret(builder.bitcast(builder.load(destination), pointer))
         return function
 
     def _emit_protocol_identity(self, layout_name: str) -> ir.Function:
@@ -225,6 +221,8 @@ class ProtocolCodegenMixin:
                             class_name, class_symbol, protocol, field_name, field.type, write, implementation_type
                         )
                     )
+            class_freeze = self._emit_type_ops_callbacks(ClassType(class_name))[3]  # type: ignore[attr-defined]
+            values.append(class_freeze.bitcast(ir.IntType(8).as_pointer()))
             values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
             values.append(
                 self._emit_class_protocol_equal(class_name).bitcast(ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
@@ -276,7 +274,9 @@ class ProtocolCodegenMixin:
                         )
                     record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
                     tag, equal, hash_function = self._emit_record_protocol_equality(layout_name, record_type)  # type: ignore[attr-defined]
-                    values.extend((tag, equal))
+                    # A boxed record never changes, and other owners can share it.
+                    unchanged = self._emit_type_ops_callbacks(INT32)[3]  # type: ignore[attr-defined]
+                    values.extend((unchanged.bitcast(ir.IntType(8).as_pointer()), tag, equal))
                     values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
                     values.append(hash_function)
                     global_value.initializer = ir.Constant(witness_type, values)
@@ -552,7 +552,10 @@ class ProtocolCodegenMixin:
             if signature.returns == NONE:
                 result = ir.Constant(ir.IntType(8), 0)
             result = builder.insert_value(outcome, result, 1)
-        builder.ret(result)
+        if isinstance(result.type, ir.VoidType):
+            builder.ret_void()
+        else:
+            builder.ret(result)
         return adapter.bitcast(ir.IntType(8).as_pointer())
 
     def _protocol_return_llvm_type(self, semantic_type, protocol_type):
@@ -619,15 +622,7 @@ class ProtocolCodegenMixin:
             previous_builder = getattr(self, "_builder", missing_builder)
             self._builder = builder
             try:
-                frozen_check = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
-                    self.module,
-                    ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(),)),
-                    name="sigil_class_is_frozen",
-                )
-                frozen = builder.call(frozen_check, (adapter.args[0],))
-                self._trap_on_runtime_failure(
-                    builder.xor(frozen, ir.Constant(ir.IntType(8), 1)), "protocol_field_write"
-                )
+                self._refuse_frozen_object(adapter.args[0], builder)
                 if self._type_ops_contains_complex(field_type):
                     value = self._acquire_value(adapter.args[1], field_type)
                     self._release_typeops_value(

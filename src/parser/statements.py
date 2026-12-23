@@ -25,6 +25,7 @@ from src.parser.constants import (
 )
 from src.parser.declarations import DeclarationStatementParserMixin, ExternParserMixin
 from src.parser.matching import MatchParserMixin
+from src.parser.properties import generator_function
 from src.parser.schema import (
     ASTDeclaration,
     ASTFunctionDeclaration,
@@ -159,8 +160,14 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         """
         return self._parse_params(allow_self=allow_self, allow_variadic=False)[0]
 
-    def _parse_params(self, *, allow_self: bool, allow_variadic: bool) -> tuple[list[ASTTypeValue], bool]:
-        """Parse a parameter list; with ``allow_variadic`` a trailing ``...`` ends it and the flag is True."""
+    def _parse_params(
+        self, *, allow_self: bool, allow_variadic: bool, generators: dict[str, ASTNode] | None = None
+    ) -> tuple[list[ASTTypeValue], bool]:
+        """Parse a parameter list; with ``allow_variadic`` a trailing ``...`` ends it and the flag is True.
+
+        With ``generators`` it is the list of a test: each parameter has a type and no default, and the expression
+        after its ``from`` goes to ``generators``.
+        """
         params: list[ASTTypeValue] = []
         while True:
             if allow_variadic and params and self._accept({TokenLiteral.ELLIPSIS}):
@@ -184,7 +191,19 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
                         type_name = str(declared_type.value)
                 else:
                     attr_type, type_name = self._define_attribute_type()
-            default = self._expression() if self._accept({TokenOperator.EQUAL}) else None
+            default = None
+            if generators is None:
+                default = self._expression() if self._accept({TokenOperator.EQUAL}) else None
+            elif not has_annotation:
+                raise ParserError(
+                    f"Test parameter '{param_name.value}' needs a type",
+                    param_name.type,
+                    param_name.value,
+                    param_name.line,
+                    param_name.column,
+                )
+            elif self._accept({TokenKeyword.FROM}):
+                generators[param_name.value] = self._expression()
 
             params.append(
                 ASTTypeValue(
@@ -501,10 +520,20 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         )
 
     def _unit_test(self) -> ASTNode:
-        """Parse `test 'name':` and its block; the body is a `fn () -> None` with no name a program can call."""
+        """Parse `test 'name':` or `test 'name'(parameters):` and its block.
+
+        The body is a function that returns None and has no name a program can call. Each explicit generator is one
+        more such function, which draws the value of its parameter.
+        """
         top_level = self._indentation_depth() == 0
         token = self._match({TokenIdentifier.IDENTIFIER})
         name = self._match({TokenLiteral.STRING})
+        params: list[ASTTypeValue] = []
+        generators: dict[str, ASTNode] = {}
+        if self._accept({TokenDelimiter.LPAREN}):
+            if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:
+                params, _ = self._parse_params(allow_self=False, allow_variadic=False, generators=generators)
+            self._match({TokenDelimiter.RPAREN})
         self._match({TokenDelimiter.COLON})
         body = self._get_wrapped_block()
         if not top_level:
@@ -517,11 +546,18 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             )
         function = ASTNode(
             type=ASTType.FUNCTION_DECLARATION,
-            value=ASTFunctionDeclaration(name=f"test '{name.value}'", params=[], return_type=TokenAnnotationTypes.NONE),
+            value=ASTFunctionDeclaration(
+                name=f"test '{name.value}'", params=params, return_type=TokenAnnotationTypes.NONE
+            ),
             children=body,
             token=token,
         )
-        return ASTNode(type=ASTType.TEST_DECLARATION, value=name.value, children=[function], token=token)
+        drawn = [
+            generator_function(function.value.name, param, generators[param.name], token)
+            for param in params
+            if param.name in generators
+        ]
+        return ASTNode(type=ASTType.TEST_DECLARATION, value=name.value, children=[function, *drawn], token=token)
 
     def _import_statement(self) -> ASTNode:
         """Parse `import module` and `from module import name as alias`.

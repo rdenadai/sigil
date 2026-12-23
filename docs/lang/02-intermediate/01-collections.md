@@ -20,12 +20,33 @@ type `list[Union[bool, int32, string]]`. Union values in the literal add their
 members to that one union instead of nesting it. A union cannot hold `None`, so
 `[1, None]` needs a declared type such as `list[Option[int32]]`.
 
-Empty collection literals usually need annotations. For example, `{}` has no
-elements to tell the compiler whether you want a set or a map. An empty literal
-takes the type its position declares, such as a parameter, a return type, an
-element of an outer literal, or the fallback of `map.get`. Map keys and
-set elements must be hashable; records can be keys when their fields are
-hashable.
+Map keys and set elements must be hashable; records can be keys when their
+fields are hashable.
+
+## Empty Literals
+
+An empty `[]` or `{}` has no elements to tell the compiler its type. It takes the
+type its position declares, such as a parameter, a return type, or the fallback
+of `map.get`. Without a declaration, it takes the type of the values beside it:
+
+```sigil
+fn main() -> None:
+    let text = 'red,green'
+    let found = text == '' ? [] : text.split(',')
+    let rows = [[], [1, 2], []]
+    let scores = [{}, {'ana': 9}]
+    print(found)
+    print(rows)
+    print(scores)
+```
+
+`found` is a `list[string]`, `rows` is a `list[list[int32]]`, and the `{}` in
+`scores` is a map. The same works for the arms of a `match`, both sides of `??`
+and `==`, and the arguments of a generic function.
+
+When nothing decides, the compiler reports error `E0373`, and you declare the
+type: `let names: list[string] = []`. See
+[`08h-empty-literals.sl`](../../examples/02-intermediate/08h-empty-literals.sl).
 
 ## Look Up a Position or a Key
 
@@ -129,10 +150,31 @@ Here `31 in ages` does not compile, because `int32` is not the key type. See
 [`08g-map-methods.sl`](../../examples/02-intermediate/08g-map-methods.sl) and
 [SEP-009](../../proposals/009-collections.md#map-operations).
 
-### Collections Inside Collections
+### Objects and Collections Inside Collections
 
-A list, set, or map stored in another collection is the same object, not a
-copy. Changing the list that `get` returns changes the list in the map, which
+A collection holds the value itself, not a copy. An object in a list is the same
+object that your variable refers to:
+
+```sigil
+class Task:
+    pub done: bool = false
+
+    pub fn finish(self) -> None:
+        self.done := true
+
+fn main() -> None:
+    let task = Task()
+    let today = [task]
+    today.get(0).finish()
+    print(task.done)               # true
+    print(today.get(0) is task)    # true
+```
+
+This also makes trees possible: a class can have a field such as
+`steps: list[Task]`. See
+[`08i-shared-objects.sl`](../../examples/02-intermediate/08i-shared-objects.sl).
+
+The same holds for a list, set, or map inside another collection. Changing the list that `get` returns changes the list in the map, which
 makes grouping by key short:
 
 ```sigil
@@ -146,10 +188,12 @@ fn main() -> None:
 ```
 
 This prints `{3: [ant, bee], 4: [wasp]}`. The same holds for `set`: after
-`groups.set(key, inner)`, a change to `inner` is visible through `groups`. A
-collection inside a tuple is different: the tuple keeps a frozen copy, and a
-change to that copy stops the program with `cannot change a frozen list`. See
-[SEP-009](../../proposals/009-collections.md#nested-collections).
+`groups.set(key, inner)`, a change to `inner` is visible through `groups`.
+
+Tuples and records are different, because they never change: they keep a frozen
+copy. A change to a frozen list stops the program with `cannot change a frozen
+list`, and a write to a field of a frozen object with `cannot change a frozen
+object`. See [SEP-009](../../proposals/009-collections.md#shared-elements).
 
 A program that needs the old version after a change, such as an undo history, can
 use the [persistent collections](../std/collections.md) instead of copying lists,
