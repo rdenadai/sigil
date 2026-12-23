@@ -259,7 +259,9 @@ let tags: set[string] = {'sigil', 'language', 'parser'}
 let empty: set[string] = {}
 ```
 
-Element types must be hashable. A set keeps one copy of each value, in the order
+Element types must be hashable, as the keys of a map: a value that can change
+after it is added, such as a list, a set or a map, would no longer be found, also
+inside a tuple or a record. `set[list[int32]]` is an error. A set keeps one copy of each value, in the order
 in which the values were first added; a repeated value in a literal has no
 effect. Direct and lazy iteration use this order, so refactoring a loop does not
 silently change observable output.

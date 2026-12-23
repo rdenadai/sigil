@@ -700,7 +700,7 @@ class A[T]:
     fn new(z: int32 = 1, l: list[T] = [], m: list[list[T]] = [[...l]]) -> Self & {Ask}:
         let q = perform Ask.ask()
         self.a := z + q + int32(len(l) + len(m))
-        self.t = [...l, ...l]
+        self.t := [...l, ...l]
 class B[T](A[list[T]]):
     pub b: int32 = 0
     fn new(v: T, z: int32 = 10) -> Self & {Ask}:
