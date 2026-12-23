@@ -24,6 +24,9 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 
 ## Reference
 
+Builtins take their arguments by position. A named argument, as in
+`min(a=1, b=2)`, is error `E0306`.
+
 | Builtin | Signature | Notes |
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. Floats use the float text rule below. |
