@@ -85,7 +85,7 @@ class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
                 for held in (symbol, *(derived for derived in classes if _extends(derived, symbol))):
                     if held is receiver or _extends(receiver, held) or _extends(held, receiver):
                         return True
-                    owners = [self._mro_symbol(held, name) for name in held.mro or (held.name,)]  # type: ignore[attr-defined]
+                    owners = [held.owner(name) for name in held.mro or (held.name,)]
                     fields = {name for owner in owners if isinstance(owner, ClassSymbol) for name in owner.attributes}
                     held_type = item if held is symbol else held.type
                     pending.extend(self._member_type(held, held_type, name) for name in sorted(fields))  # type: ignore[attr-defined]
