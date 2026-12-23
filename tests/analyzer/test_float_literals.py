@@ -253,3 +253,19 @@ def test_literals_of_a_long_expression_are_declared_in_linear_time(parse, monkey
         return calls
 
     assert count(80) < 2.5 * count(40)
+
+
+@pytest.mark.parametrize(
+    ("default", "message"),
+    [
+        ("x: float32 = 1e300", "Value 1e300 out of range for float32"),
+        ("x: int32 = 'a'", "Default for parameter 'x' expects int32, got string"),
+        ("x: int32 = missing", "Undefined variable 'missing'"),
+    ],
+)
+def test_the_default_of_a_lambda_parameter_is_checked(parse, default, message):
+    """The body is still checked, and the parameter does not leak out of the lambda."""
+    body = f"let f = lambda {default} -> int32 => 'b' + 1\n    print(x)"
+    assert sorted(_errors(parse, body)) == sorted(
+        [message, "Cannot perform operation '+' between string and int32", "Undefined variable 'x'"]
+    )

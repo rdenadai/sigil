@@ -20,7 +20,7 @@ from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.type_system.rows import is_row_type
@@ -799,6 +799,16 @@ class ExpressionAnalyzerMixin(
         self._record_type(node, STRING)
         return node
 
+    def _visit_lambda_default(self, param, parameter_type: SemanticType) -> frozenset[str]:
+        if param.default is None:
+            return frozenset()
+        try:
+            return self._visit_parameter_default(param, parameter_type)  # type: ignore[attr-defined]
+        except SemanticError as error:
+            # Report it here, so that the lambda's scope is left and its body is checked.
+            self._record_semantic_error(param.default, error)
+            return frozenset()
+
     def _visit_LambdaExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
@@ -839,7 +849,9 @@ class ExpressionAnalyzerMixin(
         previous_scope = self.current_scope
         previous_loop_depth = self._loop_depth
         self._enter_scope().is_function = True
+        default_effects = []
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
+            default_effects.append(self._visit_lambda_default(param, parameter_type))
             self.current_scope.define(
                 param.name, VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True)
             )
@@ -882,6 +894,7 @@ class ExpressionAnalyzerMixin(
                 tuple(param.name for param in declaration.params),
                 tuple(param.default for param in declaration.params),
                 self._canonical_effects(declaration.effects) | inferred_effects,
+                tuple(default_effects),
             ),
         )
         return node

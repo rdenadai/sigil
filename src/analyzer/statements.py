@@ -437,6 +437,27 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self.current_scope.define(name, symbol)
         self._record_type(node, symbol.type)
 
+    def _visit_parameter_default(self, param, parameter_type: SemanticType) -> frozenset[str]:
+        """Analyze the default of a parameter and return the effects that evaluating it needs."""
+        previous_collecting = self._collecting_default_effects
+        self._inferred_effects.append(set())
+        self._collecting_default_effects = True
+        try:
+            default = self._visit_declared(param.default, parameter_type)
+        finally:
+            self._collecting_default_effects = previous_collecting
+            effects = frozenset(self._inferred_effects.pop())
+        self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
+        if not self._is_assignable(parameter_type, self._node_type(default), param.default):
+            self._raise_error(
+                f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
+                param.default,
+                TypeMismatchError,
+                code="E0300",
+            )
+        self._convert_storage(default, parameter_type)
+        return effects
+
     def _visit_function_body(self, node: ASTNode) -> None:
         previous_snapshot = self._function_integer_snapshot
         writes: dict[int, tuple[VariableSymbol, int | None]] = {}
@@ -596,22 +617,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if self.current_scope.contains_local(param.name):
                 self._raise_error(f"Parameter '{param.name}' already declared", node, code="E0360")
             if param.default is not None:
-                self._inferred_effects.append(set())
-                self._collecting_default_effects = True
-                try:
-                    default = self._visit_declared(param.default, parameter_type)
-                finally:
-                    self._collecting_default_effects = False
-                    default_effects.append(frozenset(self._inferred_effects.pop()))
-                self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
-                if not self._is_assignable(parameter_type, self._node_type(default), param.default):
-                    self._raise_error(
-                        f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
-                        param.default,
-                        TypeMismatchError,
-                        code="E0300",
-                    )
-                self._convert_storage(default, parameter_type)
+                default_effects.append(self._visit_parameter_default(param, parameter_type))
             else:
                 default_effects.append(frozenset())
             self.current_scope.define(

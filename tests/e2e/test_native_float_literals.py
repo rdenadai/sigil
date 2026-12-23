@@ -154,3 +154,23 @@ def test_integer_arithmetic_beyond_int32_is_exact_in_a_floating_type(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["7", "3", "-3", "3", "1+0i", "7", "-1", "1.5", "[3]", "2.7e+19"]
+
+
+def test_a_lambda_uses_its_parameter_defaults(tmp_path):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let base: int32 = 4
+    let third = lambda x: float64 = 1 / 3, y: int64 = base -> float64 => x
+    print(third())
+    print(third(1.5))
+    let size = lambda items: list[int64] = [1, 2], extra: int32 = base + 1 -> int64 => items.len()
+    print(size())
+    let part = lambda x: Option[float64] = 3.14 -> float64 => x ?? 1.0
+    print(part())
+    let text = lambda x: string = `a{1}` -> string => `{x}!`
+    print(text())
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["0.3333333333333333", "1.5", "2", "3.14", "a1!"]
