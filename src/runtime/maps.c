@@ -1,4 +1,4 @@
-#include "runtime_internal.h"
+#include "hash_index.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
@@ -298,6 +298,7 @@ uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination,
             uint8_t *stored_value = sigil_map_at(map->values, i, &map->value_ops);
             memcpy(key_destination, stored_key, (size_t)map->key_ops.size);
             memcpy(value_destination, stored_value, (size_t)map->value_ops.size);
+            sigil_hash_index_remove(map->index, map->index_capacity, slot, map->keys, map->length, &map->key_ops);
             if (i + 1 < map->length) {
                 memmove(stored_key, sigil_map_at(map->keys, i + 1, &map->key_ops),
                         (size_t)((map->length - i - 1) * map->key_ops.size));
@@ -306,7 +307,6 @@ uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination,
             }
             --map->length;
             ++map->mutation_version;
-            if (!sigil_map_rebuild_index(map, map->index_capacity)) sigil_abort_oom();
             return 1;
     }
     return 0;

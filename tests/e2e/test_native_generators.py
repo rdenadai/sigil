@@ -163,7 +163,7 @@ def test_generator_that_pulls_itself_traps(tmp_path: Path) -> None:
     cursors: list[Iterator[int32]] = []
 
     fn new():
-        self.cursors = []
+        self.cursors := []
 
     fn values(self) -> Iterator[int32]:
         yield 1

@@ -50,3 +50,30 @@ fn main() -> None:
     # Long runs of full slots take 10 s or more for most of these keys.
     assert elapsed < 9.0, f"{count} keys took {elapsed:.2f}s"
     print(f"{key}: {elapsed:.2f}s")
+
+
+def test_a_removal_does_not_build_the_index_again(tmp_path: Path) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text("""
+fn main() -> None:
+    let items: map[int64, int64] = {}
+    let values: set[int64] = {}
+    for i in range(int64(40000)):
+        items.set(i, i)
+        values.add(i)
+    for i in range(int64(40000)):
+        items.remove(39999 - i)
+        values.remove(39999 - i)
+    print(items.len() + values.len())
+""")
+    compilation = compile_program(program, tmp_path / "build")
+    assert compilation.returncode == 0, compilation.stderr
+
+    started = time.perf_counter()
+    result = subprocess.run([str(tmp_path / "build/program")], capture_output=True, text=True, check=False, timeout=60)
+    elapsed = time.perf_counter() - started
+
+    assert (result.returncode, result.stdout) == (0, "0\n"), result.stderr
+    # 80,000 new indexes took 18 s.
+    assert elapsed < 5.0, f"80,000 removals took {elapsed:.2f}s"
+    print(f"removals: {elapsed:.2f}s")

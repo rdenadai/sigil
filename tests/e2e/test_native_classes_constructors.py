@@ -436,7 +436,7 @@ class Shelf:
     rest: list[int32] = []
 
     fn new(rest: list[int32] = [9]) -> Shelf:
-        self.rest = rest
+        self.rest := rest
         return self
 
     fn size() -> int64:
