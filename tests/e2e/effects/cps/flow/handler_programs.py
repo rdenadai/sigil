@@ -1,0 +1,381 @@
+"""Random programs of functions, handlers and clauses, and a direct interpreter of SEP-022 for them.
+
+A program is a tree of tuples. Expressions: ("text", s), ("name", n), ("join", parts), ("call", f, arguments),
+("perform", effect, arguments), ("resume", value) and ("handle", computation, {effect: (parameters, block)}).
+Statements: ("let", n, value), ("set", n, value), ("print", value), ("return", value), ("loop", count, block),
+("if", n, text, block, block) and ("match", call, n, statement, statement). Every value is a string.
+"""
+
+import copy
+import random
+
+
+EFFECTS = {"Ask": ("next", 1), "Out": ("put", 1), "Two": ("pick", 2)}
+PRELUDE = "".join(
+    f"effect {effect}:\n    fn {name}({', '.join(f'a{i}: string' for i in range(count))}) -> string:\n        ...\n"
+    for effect, (name, count) in EFFECTS.items()
+)
+PRELUDE += """fn good(x: string) -> Result[string, string]:
+    return Ok(x)
+fn bad(x: string) -> Result[string, string]:
+    return Err(x)
+fn join(a: string, b: string) -> string:
+    return `{a}{b}`
+"""
+LETTERS = "abcd"
+# A clause that resumes twice doubles the work left, so a program over these limits is not used.
+STEPS, LINES, DEPTH, TEXT = 20_000, 60, 400, 200
+
+
+class TooLong(Exception):
+    pass
+
+
+class _Scope(dict):
+    """The variables of a function or a clause. `suspended` holds the computation that a clause can resume."""
+
+    def __init__(self, parent=None, suspended=None):
+        super().__init__()
+        self.parent, self.suspended = parent, suspended
+
+    def owner(self, name):
+        return self if name in self else self.parent.owner(name)
+
+    def __deepcopy__(self, memo):
+        copied = memo[id(self)] = _Scope()
+        copied.update(self)
+        copied.parent = copy.deepcopy(self.parent, memo)
+        copied.suspended = copy.deepcopy(self.suspended, memo)
+        return copied
+
+
+class _Frame:
+    """One entry of the interpreter stack: what remains to do in `kind` when a value arrives."""
+
+    def __init__(self, kind, node=None, scope=None, count=0):
+        self.kind, self.node, self.scope, self.count = kind, node, scope, count
+        self.position, self.values = 0, []
+
+    def __deepcopy__(self, memo):
+        # The program itself is never changed, so the copy shares its nodes.
+        copied = _Frame(self.kind, self.node, copy.deepcopy(self.scope, memo), self.count)
+        copied.position, copied.values = self.position, list(self.values)
+        return copied
+
+
+class Interpreter:
+    def __init__(self, functions):
+        self.functions, self.stack, self.printed = functions, [], []
+
+    def run(self, block):
+        self._enter(block, _Scope())
+        value = None
+        for _ in range(STEPS):
+            if not self.stack:
+                return self.printed
+            if len(self.stack) > DEPTH or len(self.printed) > LINES or len(value or "") > TEXT:
+                break
+            value = self._statement() if value is None else self._receive(value)
+        raise TooLong
+
+    def _enter(self, block, scope):
+        self.stack += [_Frame("function"), _Frame("block", block, scope)]
+
+    def _statement(self):
+        """Start the next statement of the block on the stack. Return the value it starts with, or None."""
+        frame = self.stack[-1]
+        if frame.position == len(frame.node):
+            if frame.count > 1:
+                frame.count, frame.position = frame.count - 1, 0
+                return None
+            self.stack.pop()
+            if self.stack[-1].kind == "function":  # Only `main` ends without a `return`.
+                self.stack.pop()
+            return None
+        statement = frame.node[frame.position]
+        frame.position += 1
+        if statement[0] == "loop":
+            self.stack.append(_Frame("block", statement[2], frame.scope, statement[1]))
+        elif statement[0] == "if":
+            _, name, text, taken, skipped = statement
+            block = taken if frame.scope.owner(name)[name] == text else skipped
+            self.stack.append(_Frame("block", block, frame.scope))
+        else:
+            self.stack.append(_Frame("statement", statement, frame.scope))
+            return self._evaluate(statement[1] if statement[0] == "match" else statement[-1], frame.scope)
+        return None
+
+    def _evaluate(self, node, scope):
+        """Return the value of an expression, or None when a statement must run first."""
+        while node[0] in {"resume", "handle"}:
+            self.stack.append(_Frame(node[0], node, scope))
+            node = node[1]
+        if node[0] == "text":
+            return node[1]
+        if node[0] == "name":
+            return scope.owner(node[1])[node[1]]
+        self.stack.append(_Frame("operands", node, scope))
+        return self._evaluate(node[-1][0], scope)
+
+    def _receive(self, value):
+        """Give a value to the entry on top of the stack. Return the next value, or None when a statement is next."""
+        frame = self.stack[-1]
+        if frame.kind == "operands":
+            frame.values.append(value)
+            operands = frame.node[-1]
+            if len(frame.values) < len(operands):
+                return self._evaluate(operands[len(frame.values)], frame.scope)
+            self.stack.pop()
+            return self._apply(frame.node, frame.values)
+        self.stack.pop()
+        if frame.kind == "resume":
+            return self._resume(frame.scope, value)
+        if frame.kind == "statement":
+            return self._finish(frame.node, frame.scope, value)
+        return value
+
+    def _apply(self, node, values):
+        if node[0] == "join":
+            return "".join(values)
+        if node[0] == "call":
+            if node[1] in {"good", "bad"}:
+                return node[1], values[0]
+            parameters, block, _ = self.functions[node[1]]
+            scope = _Scope()
+        else:
+            handler = max(
+                index for index, frame in enumerate(self.stack) if frame.kind == "handle" and node[1] in frame.node[2]
+            )
+            suspended = self.stack[handler:]
+            del self.stack[handler:]
+            parameters, block = suspended[0].node[2][node[1]]
+            scope = _Scope(suspended[0].scope, suspended)
+        scope.update(zip(parameters, values, strict=True))
+        self._enter(block, scope)
+        return None
+
+    def _resume(self, scope, value):
+        """Run a copy of the computation. It shares the variables that belong to what is around the handler."""
+        while scope.suspended is None:
+            scope = scope.parent
+        shared = {}
+        for around in (*(frame.scope for frame in self.stack), scope.suspended[0].scope):
+            while around is not None:
+                shared[id(around)] = around
+                around = around.parent
+        self.stack += copy.deepcopy(scope.suspended, shared)
+        return value
+
+    def _finish(self, statement, scope, value):
+        if statement[0] == "match":
+            outcome, scope[statement[2]] = value
+            self.stack.append(_Frame("block", [statement[3 if outcome == "good" else 4]], scope))
+        elif statement[0] == "let":
+            scope[statement[1]] = value
+        elif statement[0] == "set":
+            scope.owner(statement[1])[statement[1]] = value
+        elif statement[0] == "print":
+            self.printed.append(value)
+        else:
+            while self.stack.pop().kind != "function":
+                pass
+            return value
+        return None
+
+
+def effects(node, signatures):
+    """Return the effects that an expression, a statement or a list of them may perform."""
+    if isinstance(node, list):
+        return set().union(*(effects(item, signatures) for item in node))
+    found = set()
+    if node[0] == "handle":
+        found = effects(node[1], signatures) - set(node[2])
+        return found.union(*(effects(block, signatures) for _, block in node[2].values()))
+    if node[0] == "perform":
+        found.add(node[1])
+    elif node[0] == "call":
+        found |= signatures.get(node[1], set())
+    return found.union(*(effects(child, signatures) for child in node[1:] if isinstance(child, (list, tuple))))
+
+
+class Generator:
+    def __init__(self, seed):
+        self.random = random.Random(seed)
+        self.names = 0
+        self.functions, self.signatures = {}, {}
+        for index in range(self.random.randint(2, 5)):
+            parameters = [self._name() for _ in range(self.random.randint(1, 2))]
+            fails = self.random.random() < 0.3
+            block = self._block(parameters, [], 2)
+            if fails:
+                value = self._expression(parameters, 2)
+                block[-1] = ("return", ("call", self.random.choice(["good", "bad"]), [value]))
+            self.functions[f"f{index}"] = parameters, block, fails
+            self.signatures[f"f{index}"] = effects(block, self.signatures)
+        self.main = self._main()
+
+    def _name(self):
+        self.names += 1
+        return f"v{self.names}"
+
+    def _atom(self, names):
+        if names and self.random.random() < 0.65:
+            return "name", self.random.choice(names)
+        return "text", self.random.choice(LETTERS)
+
+    def _operands(self, count, names, depth, clause):
+        return [self._expression(names, depth - 1, clause) for _ in range(count)]
+
+    def _expression(self, names, depth, clause=False):
+        choice = self.random.random()
+        if depth <= 0 or choice < 0.2:
+            return self._atom(names)
+        if choice < 0.4:
+            return "join", self._operands(self.random.randint(2, 3), names, depth, clause)
+        if clause and choice < 0.6:
+            return "resume", self._expression(names, depth - 1, clause)
+        if choice < 0.78:
+            effect = self.random.choice(sorted(EFFECTS))
+            return "perform", effect, self._operands(EFFECTS[effect][1], names, depth, clause)
+        plain = [name for name, (_, _, fails) in self.functions.items() if not fails]
+        if not plain:
+            return self._atom(names)
+        name = self.random.choice(plain)
+        return "call", name, self._operands(len(self.functions[name][0]), names, depth, clause)
+
+    def _handle(self, names, assigned, depth):
+        """Return a `handle` of a computation that performs, or None."""
+        computation = self._expression(names, 2)
+        performed = sorted(effects(computation, self.signatures))
+        if not performed:
+            return None
+        clauses = {}
+        for effect in self.random.sample(performed, self.random.randint(1, len(performed))):
+            parameters = [self._name() for _ in range(EFFECTS[effect][1])]
+            clauses[effect] = parameters, self._block(names + parameters, assigned, depth - 1, clause=True)
+        return "handle", computation, clauses
+
+    def _value(self, names, assigned, depth, clause):
+        handled = self._handle(names, assigned, depth) if depth > 0 and self.random.random() < 0.4 else None
+        return handled or self._expression(names, 2, clause)
+
+    def _match(self, names, assigned, clause):
+        """Match on the result of a call, which may have effects."""
+        name = self.random.choice([*(name for name, (_, _, fails) in self.functions.items() if fails), "good", "bad"])
+        count = len(self.functions[name][0]) if name in self.functions else 1
+        bound = self._name()
+        arms = [("set", self.random.choice(assigned), self._expression([*names, bound], 1, clause)) for _ in range(2)]
+        return "match", ("call", name, self._operands(count, names, 2, clause)), bound, *arms
+
+    def _block(self, names, assigned, depth, clause=False, nested=False):
+        names, assigned, block = list(names), list(assigned), []
+        for _ in range(self.random.randint(1, 3)):
+            choice = self.random.random()
+            if choice < 0.35 or not assigned:
+                name = self._name()
+                block.append(("let", name, self._value(names, assigned, depth, clause)))
+                names.append(name)
+                assigned.append(name)
+            elif choice < 0.55:
+                target = self.random.choice(assigned)
+                block.append(("set", target, self._value(names, assigned, depth, clause)))
+            elif choice < 0.65:
+                block.append(("print", self._expression(names, 2, clause)))
+            elif choice < 0.8:
+                block.append(self._match(names, assigned, clause))
+            elif depth > 0:
+                inner = [self._block(names, assigned, depth - 1, clause, nested=True) for _ in range(2)]
+                condition = self.random.choice(names), self.random.choice(LETTERS)
+                block.append(("loop", 2, inner[0]) if choice < 0.9 else ("if", *condition, *inner))
+        if not nested:
+            block.append(
+                ("return", self._expression(names, 2, clause) if clause else self._value(names, assigned, depth, False))
+            )
+        return block or [("print", self._atom(names))]
+
+    def _main(self):
+        """Handle a call of each function in a value that also reads a variable that the clauses change."""
+        block = [("let", "seen", ("text", "a"))]
+        for index, (name, (parameters, _, fails)) in enumerate(self.functions.items()):
+            if fails or not self.signatures[name]:
+                continue
+            performed = "perform", self.random.choice(sorted(self.signatures[name])), None
+            asked = (*performed[:2], [("text", "q")] * EFFECTS[performed[1]][1])
+            computation = "join", [("call", name, [asked] * len(parameters)), ("name", "seen")]
+            clauses = {}
+            for effect in sorted(self.signatures[name]):
+                clause = [self._name() for _ in range(EFFECTS[effect][1])]
+                body = self._block([*clause, "seen"], ["seen"], 1, clause=True)
+                if effects(body, self.signatures):
+                    body = [("set", "seen", ("join", [("name", clause[0]), ("text", "b")]))]
+                    body.append(("return", ("resume", ("name", clause[-1]))))
+                clauses[effect] = clause, body
+            block += [("let", f"r{index}", ("handle", computation, clauses)), ("print", ("name", f"r{index}"))]
+        return [*block, ("print", ("name", "seen"))]
+
+
+def _expression_source(node, indent, template=True):
+    kind = node[0]
+    if kind == "text":
+        return f"'{node[1]}'"
+    if kind == "name":
+        return node[1]
+    if kind == "resume":
+        return f"(resume {_expression_source(node[1], indent, template)})"
+    if kind == "handle":
+        lines = [f"handle {_expression_source(node[1], indent)}:"]
+        for effect, (parameters, block) in node[2].items():
+            lines.append(f"{indent}    effect {effect}.{EFFECTS[effect][0]}({', '.join(parameters)}):")
+            lines += _block_source(block, f"{indent}        ")
+        return "\n".join(lines)
+    if kind == "join" and template:
+        parts = (part[1] if part[0] == "text" else f"{{{_expression_source(part, indent, False)}}}" for part in node[1])
+        return f"`{''.join(parts)}`"
+    operands = [_expression_source(operand, indent, template) for operand in node[-1]]
+    if kind == "join":  # A template cannot hold another one.
+        text = operands.pop()
+        while operands:
+            text = f"join({operands.pop()}, {text})"
+        return text
+    if kind == "perform":
+        return f"(perform {node[1]}.{EFFECTS[node[1]][0]}({', '.join(operands)}))"
+    return f"{node[1]}({', '.join(operands)})"
+
+
+def _block_source(block, indent):
+    lines = []
+    for statement in block:
+        kind = statement[0]
+        if kind == "loop":
+            lines += [f"{indent}for i in 0..{statement[1]}:", *_block_source(statement[2], f"{indent}    ")]
+        elif kind == "if":
+            _, name, text, taken, skipped = statement
+            lines += [f"{indent}if {name} == '{text}':", *_block_source(taken, f"{indent}    ")]
+            lines += [f"{indent}else:", *_block_source(skipped, f"{indent}    ")]
+        elif kind == "match":
+            lines.append(f"{indent}match {_expression_source(statement[1], indent)}:")
+            for name, arm in zip(("Ok", "Err"), statement[3:], strict=True):
+                lines.append(f"{indent}    {name}({statement[2]}) => {_block_source([arm], '')[0]}")
+        else:
+            value = _expression_source(statement[-1], indent)
+            opening = {"let": "let {}: string = ", "set": "{} := ", "print": "print(", "return": "return "}[kind]
+            lines.append(f"{indent}{opening.format(statement[1])}{value}{')' if kind == 'print' else ''}")
+    return lines
+
+
+def random_program(seed):
+    """Return the source of a random program and the lines it prints, or None when it runs for too long."""
+    generator = Generator(seed)
+    try:
+        printed = Interpreter(generator.functions).run(generator.main)
+    except TooLong:
+        return None
+    lines = []
+    for name, (parameters, block, fails) in generator.functions.items():
+        result = "Result[string, string]" if fails else "string"
+        if generator.signatures[name]:
+            result += f" & {{{', '.join(sorted(generator.signatures[name]))}}}"
+        lines.append(f"fn {name}({', '.join(f'{parameter}: string' for parameter in parameters)}) -> {result}:")
+        lines += _block_source(block, "    ")
+    lines += ["fn main() -> None:", *_block_source(generator.main, "    "), ""]
+    return PRELUDE + "\n".join(lines), "\n".join([*printed, ""])
