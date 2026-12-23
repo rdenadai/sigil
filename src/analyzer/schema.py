@@ -50,6 +50,10 @@ class SemanticError(Exception):
         return f"SemanticError: {self.message}{location}"
 
 
+class FollowOnError(SemanticError):
+    """Stops the analysis of a value that has no type because of an error already reported; it is never shown."""
+
+
 class TypeMismatchError(SemanticError):
     """Raised when a value's type is incompatible with its declared context."""
 

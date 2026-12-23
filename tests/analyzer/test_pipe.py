@@ -95,3 +95,33 @@ def test_qualified_pipe_stage_checks_like_member_call() -> None:
         analyze(source.replace("VALUE_TYPE", "string"))
 
     assert error.value.exceptions
+
+
+@pytest.mark.parametrize("stage", [" |> same", " |> same()", " |> _ + 1"])
+def test_each_stage_of_a_pipe_chain_is_analyzed_a_bounded_number_of_times(monkeypatch, stage) -> None:
+    """Analyzer coverage for docs/examples/02-intermediate/10-pipe-operator.sl."""
+    visits = 0
+    visit = SemanticAnalyzer.visit
+
+    def counted(self, node):
+        nonlocal visits
+        visits += 1
+        return visit(self, node)
+
+    monkeypatch.setattr(SemanticAnalyzer, "visit", counted)
+
+    def count(stages: int) -> int:
+        nonlocal visits
+        visits = 0
+        analyze(f"fn same(x: int32) -> int32:\n    return x\n\nfn main() -> None:\n    print(1{stage * stages})\n")
+        return visits
+
+    assert count(12) < 2.5 * count(6)
+
+
+@pytest.mark.parametrize("stages", [" |> same |> same |> same", " |> _ + 1 |> _ * 2"])
+def test_an_error_in_a_piped_value_is_reported_once(stages) -> None:
+    source = f"fn same(x: int32) -> int32:\n    return x\n\nfn main() -> None:\n    print(missing{stages})\n"
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert [item.message for item in error.value.exceptions] == ["Undefined variable 'missing'"]

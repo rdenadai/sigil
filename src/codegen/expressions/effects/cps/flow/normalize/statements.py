@@ -412,7 +412,7 @@ class StatementCPSCodegenMixin:
             return expression
         left, right = expression.children
         if "pipe_member_call" in expression.metadata:
-            lowered = expression.metadata["pipe_member_call"]
+            lowered = self._cps_expand_piped_argument(expression.metadata["pipe_member_call"])
         elif right.type == ASTType.IDENTIFIER:
             lowered = ASTNode(ASTType.CALL_EXPRESSION, right.value, [left], right.token, dict(expression.metadata))
         elif right.type == ASTType.CALL_EXPRESSION:
@@ -425,6 +425,31 @@ class StatementCPSCodegenMixin:
         self._synthetic_node_types[self._keep_synthetic_node(lowered)] = result_type
         self._analysis["node_types"][self._keep_synthetic_node(lowered)] = result_type
         return lowered
+
+    def _cps_expand_piped_argument(self, node):
+        """Expand the piped value of a stage's call: the first argument of `f(piped, a)` or `m.f(piped, a)`."""
+        first = node.children[0] if node.children else None
+        if first is None or self._handle_computation_is_pure(first):
+            return node
+        if first.type == ASTType.PIPE_EXPRESSION:
+            expanded = self._cps_expand_pipe(first)
+        elif first.type == ASTType.CAST_EXPRESSION or node.type == ASTType.CLASS_MEMBER_ACCESS:
+            expanded = self._cps_expand_piped_argument(first)
+        else:
+            return node
+        if expanded is first:
+            return node
+        metadata = dict(node.metadata)
+        if "bound_arguments" in metadata:
+            metadata["bound_arguments"] = [
+                expanded if argument is first else argument for argument in metadata["bound_arguments"]
+            ]
+        copy = ASTNode(node.type, node.value, [expanded, *node.children[1:]], node.token, metadata)
+        semantic_type = self._node_semantic_type(node)
+        if semantic_type is not None:
+            self._synthetic_node_types[self._keep_synthetic_node(copy)] = semantic_type
+            self._analysis["node_types"][self._keep_synthetic_node(copy)] = semantic_type
+        return copy
 
     def _cps_coerce_argument_binding(self, identifier, expected):
         if self._node_semantic_type(identifier) == expected:

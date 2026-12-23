@@ -46,10 +46,17 @@ lose information. See
 - A numeric literal next to an operator takes the other operand's type when it
   fits, so `count + 1` stays `int64` for an `int64` count. See
   [operators](05-operators.md).
-- A floating literal takes the declared floating type, so `let x: float64 =
-  -0.1` and `let y: float64 = 0.1 * 3.0` keep `float64` precision. This holds
-  for a sign and for arithmetic made only of literals. Without a declared type,
-  a floating literal is `float32`.
+- A floating literal takes the floating type its use expects: the declared type
+  of a binding, a parameter, a returned value, a field, or a collection element,
+  or the target of a cast. `let x: float64 = -0.1`, `float64(0.1)`, and
+  `let y: float64 = 0.1 * 3.0` keep `float64` precision. This holds for a sign,
+  for arithmetic made only of literals (`float64(1 / 3)` too), and for the
+  components of a `complex`. Where nothing expects a type, a floating literal is
+  `float32`: after `let x = 0.1`, `float64(x)` widens the rounded value.
+- A floating literal must fit its type. `print(1e300)` is an error, because the
+  literal is a `float32`; write `float64(1e300)`. The largest values are accepted,
+  `1.7976931348623157e308` for `float64`. Only the literal is checked: arithmetic
+  that overflows gives infinity, so `3e38 * 10.0` prints `inf`.
 - An integer literal also takes a narrower declared type when it fits, so
   `tiny(-128)` works for an `int8` parameter. This holds for arguments,
   returned values, defaults, fields, and collection elements. `byte` takes only

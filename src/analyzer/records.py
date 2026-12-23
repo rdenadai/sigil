@@ -274,6 +274,7 @@ class RecordAnalyzerMixin:
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._safe_visit(field_node.children[0]))  # type: ignore[attr-defined]
                 base = source.base if isinstance(source, GenericType) else source
+                self._require_known(source)  # type: ignore[attr-defined]
                 if base != record.type:
                     self._raise_error(  # type: ignore[attr-defined]
                         "Record spread requires the same nominal record type",
@@ -328,6 +329,7 @@ class RecordAnalyzerMixin:
                 )
         for name in record.type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
+                self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(record, bindings, node)
         resolved = tuple(bindings[name] for name in record.type_parameters)

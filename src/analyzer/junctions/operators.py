@@ -214,6 +214,7 @@ class JunctionOperatorAnalyzerMixin:
         index = self._safe_visit(node.children[1])
         source_type = self._node_type(source)
         index_type = self._node_type(index)
+        self._require_known(source_type)
         if not isinstance(source_type, JunctionType):
             self._raise_error(
                 "Indexing is currently supported only for junctions", node, TypeMismatchError, code="E0381"

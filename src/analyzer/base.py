@@ -24,6 +24,7 @@ from src.analyzer.types import (
     COMPLEX,
     ELLIPSIS,
     FLOAT32,
+    FLOAT64,
     INT32,
     NONE,
     OBJECT,
@@ -49,7 +50,8 @@ from src.analyzer.type_system import (
     RowTypeMixin,
     TypeResolutionMixin,
 )
-from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
+from src.analyzer.float_range import fits_float
+from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -89,6 +91,10 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     if TYPE_CHECKING:
 
         def _convert_storage(self, node: ASTNode, target: SemanticType, *, element: bool = False) -> None: ...
+
+        def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None: ...
+
+        def _widen_literals(self, node: ASTNode, target: SemanticType) -> bool: ...
 
         def _restore_converted_operand(self, node: ASTNode) -> None: ...
 
@@ -154,6 +160,12 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         # Handle expressions around the current point of the innermost function body.
         self._handle_depth = 0
         self._uses_async = False
+        # Literals that do not fit in every floating type; an operand visited later can still give them a wider one.
+        self._large_literals: list[ASTNode] = []
+        # Names whose declaration failed, by symbol id.
+        self._failed_symbols: dict[int, VariableSymbol] = {}
+        # Pipe stages, by node id, that the stage after them already analyzed as its piped value.
+        self._analyzed_pipes: set[int] = set()
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()
         self._reported_callable_default_checks: set[int] = set()
@@ -179,6 +191,45 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             end_line=token.line if token and token.end_column is not None else None,
             end_column=token.end_column if token else None,
         )
+
+    def _require_known(self, semantic_type: SemanticType) -> None:
+        """Stop when a value has no type because of an error that is already reported."""
+        if isinstance(semantic_type, UnknownType) and self.diagnostics:
+            raise FollowOnError("The value has an error of its own")
+
+    def _require_known_parts(self, node: ASTNode) -> None:
+        """Stop when an error already reported leaves the value, or a value written inside it, without a type."""
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            if id(part) in self.node_types:
+                self._require_known(self.node_types[id(part)])
+            pending.extend(part.children)
+
+    def _require_declared(self, node: ASTNode) -> None:
+        """Stop when an expression reads a name whose declaration failed, so its value is not known."""
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            symbol = self.current_scope.lookup(part.value) if part.type == ASTType.IDENTIFIER else None
+            if isinstance(symbol, VariableSymbol):
+                self._require_known(symbol.type)
+                if id(symbol) in self._failed_symbols:
+                    raise FollowOnError("The declaration has an error of its own")
+            pending.extend(part.children)
+
+    def _declare_failed(self, name: str, semantic_type: SemanticType, *, is_mutable: bool) -> None:
+        """Declare a name whose declaration failed, so that its uses do not report the name as undefined."""
+        if self.current_scope.contains_local(name):
+            existing = self.current_scope.lookup(name)
+            if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
+                return
+        if name != "_":
+            symbol = VariableSymbol(
+                name, semantic_type, is_mutable=is_mutable, is_const=not is_mutable, is_initialized=True
+            )
+            self.current_scope.define(name, symbol)
+            self._failed_symbols[id(symbol)] = symbol
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
         return self._record_copied_type(node, semantic_type)
@@ -542,6 +593,12 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         symbol.compile_time_integer = value
 
     def _finish(self) -> AnalysisResult:
+        # An expression can be analyzed more than once, as a piped value is; its error is still one.
+        distinct: dict[tuple[str, int | None, int | None], SemanticError] = {}
+        for error in self.diagnostics:
+            if not isinstance(error, FollowOnError):
+                distinct.setdefault((error.message, error.line, error.column), error)
+        self.diagnostics = list(distinct.values())
         if self.diagnostics:
             raise SemanticExceptionGroup("Semantic analysis errors occurred", self.diagnostics)
         result = AnalysisResult(
@@ -556,9 +613,32 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         result["uses_async"] = self._uses_async
         return result
 
+    def _check_large_literals(self) -> None:
+        """Report each number that its final floating type rounds to infinity."""
+        reported = set()
+        for node in self._large_literals:
+            kind = self._node_type(node)
+            position = (node.token.line, node.token.column) if node.token else None
+            if kind not in {FLOAT32, FLOAT64} or position in reported or fits_float(str(node.value), kind):
+                continue
+            reported.add(position)
+            # float64 is an answer only for a number that fits it, where no type was declared.
+            widen = "declared_literal_type" not in node.metadata and fits_float(str(node.value), FLOAT64)
+            try:
+                self._raise_error(
+                    f"Value {node.value} out of range for {kind}",
+                    node,
+                    code="E0380",
+                    note="A float literal is a float32 where nothing expects a float64" if widen else None,
+                    help=f"Write `float64({node.value})`, or annotate the type as float64" if widen else None,
+                )
+            except SemanticError as error:
+                self.diagnostics.append(error)
+
     def analyze(self) -> AnalysisResult:
         for node in record_dependency_order(self._ast.get("body", [])):
             self._safe_visit(node)
+        self._check_large_literals()
         constructed = {
             (id(symbol), tuple(bindings.values())) for symbol, bindings, _ in self._deferred_generic_class_checks
         }
