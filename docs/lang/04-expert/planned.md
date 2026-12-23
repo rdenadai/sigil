@@ -32,13 +32,12 @@ one must be finished on every path:
 ```sigil
 affine let file = try fs.create('out.txt')
 try file.close()
-file.write('more')     # error: `file` was consumed by `close`
+file.write('more')     # error: `file` was finished by `close`
 ```
 
 The design is in [SEP-025](../../proposals/025-linear-types.md), and
-is waiting for approval. The example
-[`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl) shows the
-form on a variable.
+[`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl) shows it in a
+program.
 
 ## Hot Reload
 

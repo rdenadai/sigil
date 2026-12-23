@@ -26,14 +26,14 @@ fn save(path: string, text: string) -> Result[None, IoError]:
     try file.write(text)
     try file.close()
     return file.write('more')
-    # error: `file` was consumed by `close` above
+    # error: `file` was finished by `close` above
 ```
 
 ```sigil
 fn main() -> None:
     linear let tx = Transaction(connect())
     tx.execute('DELETE FROM old')
-    # error at the end of `main`: `tx` is not consumed;
+    # error at the end of `main`: `tx` is not finished;
     # call `commit` or `rollback`
 ```
 
@@ -70,9 +70,10 @@ time.
 
 ## Semantics
 
-### Consuming and borrowing
+### What finishes a value
 
-A function or method says that it finishes a value with `consume`:
+To the compiler, `file.write(...)` and `file.close()` are two method calls like any
+other. The author of the class marks the ones that end the value:
 
 ```sigil
 class Transaction:
@@ -84,35 +85,40 @@ class Transaction:
     pub fn execute(self, command: string) -> Result[None, DbError]:
         return self.connection.run(command)
 
-    pub fn commit(consume self) -> Result[None, DbError]:
+    @finishes
+    pub fn commit(self) -> Result[None, DbError]:
         return self.connection.run('COMMIT')
 
-    pub fn rollback(consume self) -> None:
+    @finishes
+    pub fn rollback(self) -> None:
         self.connection.run('ROLLBACK')
+```
 
-fn release(consume buffer: NativeBuffer) -> None:
+`@finishes` says: after this call, the value is done. It changes nothing in the
+method and nothing for ordinary variables: `let tx` can call `commit` twice, as
+today. Only a `linear` or `affine` variable pays attention to it. In `std`, the
+`close` methods have it, so most programs never write it.
+
+A function names the parameter that it finishes:
+
+```sigil
+@finishes(buffer)
+fn release(buffer: NativeBuffer) -> None:
     ...
 ```
 
-`consume` changes nothing for ordinary variables: `let tx` can call `commit` twice,
-as today. It only tells a `linear` or `affine` variable that its value ends there.
-In `std`, the `close` methods get it.
+A variable is **finished** by:
 
-These consume a variable:
+1. a method or function marked with `@finishes`;
+2. `return`, which gives it to the caller;
+3. storing it in a field, a collection, a tuple, or a record, which gives it to
+   that value.
 
-- calling a method with `consume self`, or passing it to a `consume` parameter;
-- returning it;
-- storing it: in a field, a list, a map, a tuple, or a record;
-- moving it to another variable, which needs a word too: `linear let b = a`. With a
-  plain `let b = a` the check would be lost, so it is an error. A `linear` variable
-  cannot move to an `affine` one;
-- `match` on it. The names in the patterns are ordinary variables.
+Everything else only **uses** it: other methods, ordinary functions, comparing,
+printing, `match`. The variable is still there afterwards.
 
-Everything else borrows: calling other methods, passing it to an ordinary
-parameter, comparing, printing. The variable can still be used.
-
-Inside a function, a `consume` parameter is an ordinary variable. To have it checked
-there too, move it: `linear let owned = buffer`.
+`let b = a` is an error for these variables. Two names for one value are what the
+check exists to avoid.
 
 ### Every path
 
@@ -122,30 +128,30 @@ The compiler follows each path from the declaration:
 linear let tx = Transaction(connection)
 if ready:
     tx.commit()
-# error: `tx` is consumed only when `ready` is true
+# error: `tx` is finished only when `ready` is true
 tx.rollback()
 ```
 
 - For `linear`, the branches of an `if` or `match` must agree. A branch that leaves
-  the function must have consumed it before.
-- For `affine`, a variable consumed in one branch cannot be used after the branches.
-- A loop cannot consume a variable declared outside of it, unless it then leaves
+  the function must have finished it before.
+- For `affine`, a variable finished in one branch cannot be used after the branches.
+- A loop cannot finish a variable declared outside of it, unless it then leaves
   the loop.
 - `assert` and a stopped program end every obligation.
 
 ### Errors
 
-`try` can leave the function, so with a `linear` variable not yet consumed it is an
+`try` can leave the function, so with a `linear` variable not yet finished it is an
 error:
 
 ```sigil
 linear let tx = Transaction(connection)
-try tx.execute('...')     # error: `tx` is not consumed when this fails
+try tx.execute('...')     # error: `tx` is not finished when this fails
 ```
 
 This is the case that matters most, since work is lost exactly when something
-fails. The usual shape is a function that borrows, where `try` is free, and one
-that finishes:
+fails. The usual shape is a function that does the work, where `try` is free, and
+one that finishes:
 
 ```sigil
 fn move_money(tx: Transaction) -> Result[None, DbError]:
@@ -160,9 +166,9 @@ fn transfer(connection: Connection) -> Result[None, DbError]:
         Err(error) => tx.cancel(error)
 ```
 
-`cancel` is a `consume self` method that rolls back and returns `Err(error)`. When
-`errdefer` exists ([SEP-024](024-regions.md)), `errdefer tx.rollback()` will satisfy
-the rule too.
+`cancel` is another method with `@finishes`: it rolls back and returns
+`Err(error)`. When `errdefer` exists ([SEP-024](024-regions.md)),
+`errdefer tx.rollback()` will satisfy the rule too.
 
 For an `affine` variable, `try` is allowed.
 
@@ -171,12 +177,12 @@ For an `affine` variable, `try` is allowed.
 - A closure cannot capture a `linear` or `affine` variable.
 - It cannot be a module variable, because a path through the program cannot be
   followed there.
-- It cannot be alive, with a use still to come, across a call that performs a user
-  effect. A handler can resume twice ([SEP-022](022-effects.md)), which would
-  consume it twice. `Blocking` is not affected.
+- It cannot be used after a call that performs a user effect, if it was declared
+  before it. A handler can resume twice ([SEP-022](022-effects.md)), and the code after
+  the call would then finish the value twice. `Blocking` is not affected.
 - `linear` and `affine` do not go on classes, records, parameters, fields, or types.
 
-A variable can be alive across `await`. A cancelled Task ends without consuming it,
+A variable can be alive across `await`. A cancelled Task ends without finishing it,
 like a stopped program.
 
 ### What the check does not promise
@@ -199,23 +205,23 @@ So this finds mistakes inside a function. It is not a proof about the program.
 
 ## Implementation
 
-- **Parser:** `linear` or `affine` before `let` and `const`, and `consume` before a
-  parameter or `self`. `consume` is a word only in that place, so it stays free as a
-  name. The reserved form inside a type (`x: linear File`) is removed from the
-  grammar.
+- **Parser:** `linear` or `affine` before `let` and `const`. The reserved form inside
+  a type (`x: linear File`) is removed from the grammar. `@finishes` needs no new
+  syntax: it is an attribute of the compiler, like `@repr(C)`
+  ([SEP-038](038-ffi.md)).
 - **Analyzer:** one pass per function follows the state of each such variable
-  (alive, consumed, or different per path) through branches, loops, `match`, `try`,
+  (alive, finished, or different per path) through branches, loops, `match`, `try`,
   and `finally`. The declarations of the called functions are enough.
 - **Code generation:** no change.
-- **Diagnostics:** each error shows the declaration, the place that consumed the
+- **Diagnostics:** each error shows the declaration, the place that finished the
   variable, and the methods that can finish it.
   [SEP-034](034-structured-diagnostics.md) reserves the place of the codes.
 
 ## Phasing
 
-1. `affine` and `linear` variables, `consume`, the check on every path, and
-   `consume self` in the `close` methods of `std`.
-2. `errdefer` and `defer` as a way to consume, with [SEP-024](024-regions.md).
+1. `affine` and `linear` variables, `@finishes`, the check on every path, and the
+   attribute on the `close` functions and methods of `std`.
+2. `errdefer` and `defer` as a way to finish, with [SEP-024](024-regions.md).
 
 ## Alternatives considered
 
@@ -223,8 +229,13 @@ So this finds mistakes inside a function. It is not a proof about the program.
   promise, and the author of a type can force it. Rejected by the maintainer: it is
   confusing, because a class then behaves unlike the others in assignments,
   collections, generics, and inheritance.
-- **Consume by default, borrow with a word** (the earlier version of this SEP). Most
-  calls borrow, so the common case would need the extra word.
+- **Every call with the variable as an argument consumes it** (the earlier version of
+  this SEP). It needs no mark, but `file.close()` would not count, since it is a
+  method, and a helper that only reads the value would end it.
+- **`consume self` in the parameter list**, as in Swift. It reads as if the method
+  did something to `self`, and adds a word to the grammar for a rare case.
+- **A word at the call** (`finish file.close()`). No mark in the class, but whoever
+  forgets the word gets no check, which is the mistake to be found.
 - **Only a warning for an ignored value**, like `#[must_use]`. Cheaper, but finds
   neither a second use nor a forgotten path.
 - **Affine by default for everything**, as in Rust. Rejected: it changes every
@@ -238,9 +249,7 @@ So this finds mistakes inside a function. It is not a proof about the program.
 
 ## Open questions
 
-- Is `consume` the right word? `take` is a pipeline function, and `move` is familiar
-  from C++ and Rust.
-- Should `try` with a `linear` variable alive be an error, as proposed?
+- Should `try` with a `linear` variable not yet finished be an error, as proposed?
 
 ## Dependencies
 
