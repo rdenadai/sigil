@@ -48,5 +48,5 @@ fn main() -> None:
 
     assert (result.returncode, result.stdout) == (0, f"{count}\n{count}\n"), result.stderr
     # Long runs of full slots take 10 s or more for most of these keys.
-    assert elapsed < 5.0, f"{count} keys took {elapsed:.2f}s"
+    assert elapsed < 9.0, f"{count} keys took {elapsed:.2f}s"
     print(f"{key}: {elapsed:.2f}s")

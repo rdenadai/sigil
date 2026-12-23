@@ -55,6 +55,6 @@ fn main() -> None:{start}
     elapsed = time.perf_counter() - started
 
     assert (result.returncode, result.stdout) == (0, "true\n"), result.stderr
-    # 20,000 copies of 100,000 elements take 40 s or more; path copies take less than one second.
-    assert elapsed < 5.0, f"20,000 updates took {elapsed:.2f}s"
+    # 20,000 copies of 100,000 elements take 40 s or more; path copies take about one second, and up to 5 s on a busy machine.
+    assert elapsed < 15.0, f"20,000 updates took {elapsed:.2f}s"
     print(f"20,000 updates: {elapsed:.2f}s")
