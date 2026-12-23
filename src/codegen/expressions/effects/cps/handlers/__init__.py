@@ -42,6 +42,7 @@ class HandlerSignatureCPSCodegenMixin:
                     yield name
             if isinstance(child.value, (ASTNode, list, tuple)):
                 pending.extend(self._nodes(child.value))
+            pending.extend(self._nodes(self._omitted_defaults(child)))
 
     def _cps_outer_handler_captures(self, node):
         referenced = set()

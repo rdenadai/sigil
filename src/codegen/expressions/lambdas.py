@@ -39,7 +39,7 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
         if declaration.is_async and task_factory is None:
             return self._emit_async_local_function(node, signature, function_name)  # type: ignore[attr-defined]
         parameter_names = {parameter.name for parameter in declaration.params}
-        body_nodes = list(self._nodes(node.children))
+        body_nodes = self._closure_body_nodes(node)
         captures = {
             identifier.value
             for identifier in body_nodes
@@ -280,7 +280,7 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
             raise self._error("Lambda is missing a callable signature")
         signature = self._substitute_type(signature, self._type_substitutions)
         parameter_names = {parameter.name for parameter in declaration.params}
-        body_nodes = list(self._nodes(node.children))
+        body_nodes = self._closure_body_nodes(node)
         captures = {identifier.value for identifier in body_nodes if identifier.type == ASTType.IDENTIFIER}
         captures.update(
             call.value
