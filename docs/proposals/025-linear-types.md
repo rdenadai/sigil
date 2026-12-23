@@ -1,14 +1,14 @@
 ---
 sep: 025
-status: proposed
+status: accepted
 proposed: 2026-09-11
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 # Linear and Affine Values
 
-> **Status:** proposed. Nothing on this page is implemented. The words `linear`
+> **Status:** accepted. Nothing on this page is implemented. The words `linear`
 > and `affine` are reserved.
 
 ## Overview
@@ -368,10 +368,8 @@ leave it early, because `transfer` is the function that has to end the transacti
 ## Decisions
 
 - `linear` and `affine` go only on `let` and `const`.
-
-## Open questions
-
-- Should `try` with a `linear` variable not yet finished be an error, as proposed?
+- `try` with a `linear` variable not yet finished is an error. Nothing runs in
+  secret: the program shows how each path ends.
 
 ## Dependencies
 
@@ -383,7 +381,7 @@ Optional: [SEP-024](024-regions.md) for `errdefer`.
 
 ## Status
 
-Proposed. The checker and the syntax are not implemented.
+Accepted. The checker and the syntax are not implemented.
 
 ## See also
 
