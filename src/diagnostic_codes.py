@@ -122,4 +122,8 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0387", "Module cannot be loaded or imported", "013-modules.md"),
     ("E0388", "Text after the end of a statement on the same line", "001-comments-and-layout.md"),
     ("E0389", "Indented lines where no block can start", "001-comments-and-layout.md"),
+    ("E0390", "A function declared `pure` has an effect", "046-pure-functions.md"),
+    ("E0391", "A function declared `pure` changes a value that its caller can see", "046-pure-functions.md"),
+    ("E0392", "A function declared `pure` reads a module variable that can change", "046-pure-functions.md"),
+    ("E0393", "A function, override or method is not pure where a pure one is required", "046-pure-functions.md"),
 )

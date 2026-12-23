@@ -638,6 +638,7 @@ class BlockingEffectInference:
                     else frozenset()
                     for index, param in enumerate(node.value.params)
                 ),
+                signature.pure,
             )
             if added := decorated.get(name, frozenset()) - effective.effects:
                 node.metadata.setdefault("predecorated_signature", effective)
@@ -700,6 +701,7 @@ class BlockingEffectInference:
                 analyzer._canonical_effects(node.value.effects)
                 | ({"Blocking"} if symbol.name in self.blocking else set()),
                 self.default_effects(symbol.name, node.value),
+                node.value.is_pure,
             )
             owner.methods["new"] = FunctionSymbol(
                 "new",

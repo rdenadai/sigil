@@ -331,7 +331,11 @@ class TypeResolutionMixin:
         if name == "callable" and len(args) >= 1:
             self._validate_effect_names(node, tuple(node.metadata.get("effects", ())))
             return FunctionType(
-                "callable", args[:-1], args[-1], effects=self._canonical_effects(node.metadata.get("effects", ()))
+                "callable",
+                args[:-1],
+                args[-1],
+                effects=self._canonical_effects(node.metadata.get("effects", ())),
+                pure="pure" in node.metadata,
             )
         symbol = self.current_scope.lookup(str(value))
         if isinstance(symbol, RecordSymbol):

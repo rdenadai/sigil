@@ -244,6 +244,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             tuple(parameter.default for parameter in function.params),
             self._canonical_effects(function.effects),
             self._method_effects.get(id(function), (frozenset(), ()))[1],
+            function.is_pure,
         )
         self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
         protocol.methods[function.name] = FunctionSymbol(function.name, signature, declaration=member)
@@ -532,6 +533,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 tuple(param.default for param in function.params),
                 self._canonical_effects(function.effects) | inferred,
                 default_effects,
+                function.is_pure,
             ),
             declaration=node,
             is_static=node.value.is_static,

@@ -239,6 +239,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             signature.defaults,
             signature.effects | inferred,
             defaults,
+            signature.pure,
         )
         symbol.type = effective
         symbol.signature = effective
