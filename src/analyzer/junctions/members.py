@@ -26,7 +26,8 @@ class JunctionMemberAnalyzerMixin:
         self._apply_class_argument(node)
         receiver_expression = node.metadata.get("junction_receiver_expression")
         if receiver_expression is not None:
-            receiver_expression = self._safe_visit(receiver_expression)
+            # The type that the member must have says nothing about its receiver.
+            receiver_expression = self._visit_expecting(receiver_expression, None)
             receiver_type = self._node_type(receiver_expression)
             node.metadata["junction_receiver_type"] = receiver_type
             receiver = None
