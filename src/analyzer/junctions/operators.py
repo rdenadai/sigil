@@ -256,13 +256,20 @@ class JunctionOperatorAnalyzerMixin:
 
     @classmethod
     def _ambiguous_type_argument(cls, node: ASTNode) -> ASTNode | None:
-        if node.type == ASTType.IDENTIFIER:
-            arguments = node.metadata.get("type_arguments")
-            return (
-                ASTNode(type=ASTType.GENERIC_TYPE, value=node.value, children=list(arguments), token=node.token)
-                if arguments
-                else node
-            )
+        if node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            # `boxes.Item` parses as a member access; as a type it is one qualified name.
+            names = [str(node.value)]
+            last = node
+            while last.children and last.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
+                last = last.children[0]
+                names.append(str(last.value))
+            if last.children or "junction_receiver_expression" in node.metadata:
+                return None
+            name = ".".join(names)
+            arguments = last.metadata.get("type_arguments")
+            if arguments:
+                return ASTNode(type=ASTType.GENERIC_TYPE, value=name, children=list(arguments), token=node.token)
+            return node if last is node else ASTNode(type=ASTType.IDENTIFIER, value=name, token=node.token)
         if node.type == ASTType.INDEX_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER:
             argument = cls._ambiguous_type_argument(node.children[1])
             if argument is not None:

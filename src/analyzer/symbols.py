@@ -206,7 +206,14 @@ class SymbolTable:
             return symbol
         if self.enclosing_scope is not None:
             return self.enclosing_scope.lookup(name)
-        return None
+        if name is None or "." not in name:  # a header outside a function has no current name to look up
+            return None
+        # A qualified type such as `fs.File` names a member of an imported module.
+        module, *path = name.split(".")
+        member = self._symbols.get(module)
+        for part in path:
+            member = member.members.get(part) if isinstance(member, ModuleSymbol) else None
+        return member
 
     def captures(self, name: str) -> bool:
         """Report whether ``name`` is a local of a function that encloses this one."""

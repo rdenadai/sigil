@@ -1819,3 +1819,47 @@ def test_native_compiler_links_generated_helpers_of_two_modules(tmp_path: Path) 
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(11, 21, 12, 22)\nany(11, 21, 12, 22)\n14\n"
+
+
+def test_native_compiler_uses_the_types_of_a_module_by_qualified_name(tmp_path: Path) -> None:
+    (tmp_path / "boxes.sl").write_text(
+        "module boxes\nexport class Item:\n    pub n: int32 = 7\n\n"
+        "export class Box[T]:\n    pub value: T\n\n    fn new(value: T):\n        self.value = value\n\n"
+        "    pub static fn of(value: T) -> Box[T]:\n        return Box[T](value)\n",
+        encoding="utf-8",
+    )
+
+    result = run_program(
+        tmp_path,
+        """import boxes
+
+class Keep:
+    pub items: list[boxes.Item]
+
+    fn new(items: list[boxes.Item]):
+        self.items = items
+
+fn show(item: boxes.Item, box: boxes.Box[string]) -> boxes.Item:
+    print(box.value)
+    return item
+
+fn main() -> None:
+    let item: boxes.Item = boxes.Item()
+    let box: boxes.Box[int64] = boxes.Box(4)
+    print(show(item, boxes.Box('q')).n)
+    print(box.value)
+    print(Keep([item]).items.len())
+    print(boxes.Box[boxes.Item].of(item).value.n)
+    let either: Union[boxes.Item, boxes.Box[int32], int32] = item
+    print(either is boxes.Item)
+    print(either is boxes.Box[int32])
+    print(match either:
+        x: boxes.Item => x.n
+        _ => 0
+    )
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "q\n7\n4\n1\n7\ntrue\nfalse\n7\n"

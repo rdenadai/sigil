@@ -444,7 +444,7 @@ junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type
   generic_type = "array", lbracket, type, comma, expression, rbracket
                  | ( "list" | "set" | "map" | "Union" ), lbracket,
                    type, { comma, type }, rbracket
-                | identifier, lbracket, type_argument,
+                | qualified_name, lbracket, type_argument,
                   { comma, type_argument }, rbracket
                 | tuple_type;
 tuple_type = "tuple", lbracket, [
@@ -456,7 +456,10 @@ function_type = "Callable", lbracket, type, { comma, type }, rbracket;
 primitive_type = "byte" | "char" | "int8" | "int32" | "int64"
                | "float32" | "float64" | "complex" | "bool" | "string"
                | "None" | "Ellipsis" | "Object" | "Callable";
-custom_type = "Self" | identifier;
+custom_type = "Self" | qualified_name;
+(* `fs.File` names a type that the imported module `fs` exports. A base class
+   is always a single name. *)
+qualified_name = identifier, { dot, identifier };
 effect_type = identifier;
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;

@@ -589,7 +589,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             # Custom type: OBJECT annotation, keep the declared name.
             return (
                 TokenAnnotationTypes.OBJECT,
-                "Self" if type_token.type == TokenKeyword.SELF_TYPE else type_token.value,
+                "Self" if type_token.type == TokenKeyword.SELF_TYPE else self._qualified_type_name(type_token),  # type: ignore[attr-defined]
             )
         if isinstance(type_token.type, TokenAnnotationTypes):
             return type_token.type, None
