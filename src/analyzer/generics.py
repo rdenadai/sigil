@@ -309,8 +309,11 @@ class GenericAnalyzerMixin:
         selected: dict[str, SemanticType] = dict(bindings)
         if not explicit_nodes and isinstance(expected, GenericType) and isinstance(expected.base, ClassType):
             selected = self._selected_class_arguments(symbol, expected)
+        # In its own body, the class may keep its type parameters: see _accepts_open_arguments.
+        own_body = bool(self._class_stack) and symbol is self._class_stack[-1]  # type: ignore[attr-defined]
+        unbound = [name for name in type_parameters if name not in selected and not own_body]
         declared = {
-            id(value): self._substitute_type(parameter, selected)
+            id(value): self._expected_literal(value, self._substitute_type(parameter, selected), unbound)  # type: ignore[attr-defined]
             for parameter, value in zip(
                 parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
             )

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
+from functools import reduce
+
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     UNKNOWN,
     ArrayType,
@@ -15,6 +19,7 @@ from src.analyzer.types import (
     UnknownType,
     can_assign,
     promote_numeric,
+    substitute_type,
 )
 
 
@@ -26,17 +31,7 @@ class OpenType(UnknownType):
 
 def is_open(kind: SemanticType) -> bool:
     """Tell whether an empty literal still has to get a type inside ``kind``."""
-    if isinstance(kind, (CollectionType, ArrayType)):
-        return is_open(kind.element)
-    if isinstance(kind, MapType):
-        return is_open(kind.key) or is_open(kind.value)
-    if isinstance(kind, OptionType):
-        return is_open(kind.inner)
-    if isinstance(kind, TupleType):
-        return any(map(is_open, kind.elements))
-    if isinstance(kind, UnionType):
-        return any(map(is_open, kind.members))
-    return isinstance(kind, OpenType)
+    return any(isinstance(part, OpenType) for part in component_types(kind))
 
 
 def close_type(kind: SemanticType, other: SemanticType) -> SemanticType:
@@ -63,6 +58,11 @@ def close_type(kind: SemanticType, other: SemanticType) -> SemanticType:
     return kind
 
 
+def open_parameters(kind: SemanticType, names: Iterable[str]) -> SemanticType:
+    """Return ``kind`` with the type parameters ``names`` left open."""
+    return substitute_type(kind, {name: OpenType("empty literal requires context") for name in names})
+
+
 def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
     """Return a common type for branches or ``Unknown`` when unavailable."""
     left, right = close_type(left, right), close_type(right, left)
@@ -84,4 +84,24 @@ def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
     return UnionType((left, right))
 
 
-__all__ = ["OpenType", "close_type", "common_type", "is_open"]
+def common_types(kinds: Sequence[SemanticType]) -> SemanticType:
+    """Return the common type of all ``kinds``, whatever their order.
+
+    An open type waits for the closed ones: a union that is still being built may lack the member it needs.
+    """
+    closed = [kind for kind in kinds if not is_open(kind)]
+    waiting: list[SemanticType] = []
+    for kind in kinds:
+        if not is_open(kind):
+            continue
+        for index, other in enumerate(waiting):
+            merged = close_type(other, kind)
+            if merged == close_type(kind, other):
+                waiting[index] = merged
+                break
+        else:
+            waiting.append(kind)
+    return reduce(common_type, (*closed, *waiting))
+
+
+__all__ = ["OpenType", "close_type", "common_type", "common_types", "is_open", "open_parameters"]

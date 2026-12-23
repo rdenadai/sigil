@@ -1249,6 +1249,9 @@ class ExpressionAnalyzerMixin(
                 argument_type = self._substitute_type(
                     argument_type, node.metadata.get("default_type_substitutions", {})
                 )
+            elif argument is not None:
+                self._close_literal(argument, expected)  # type: ignore[attr-defined]
+                argument_type = self._node_type(argument)
             if not self._is_assignable(expected, argument_type, argument):
                 self._raise_error(
                     f"Argument {index + 1} expects {expected}, got {argument_type}",

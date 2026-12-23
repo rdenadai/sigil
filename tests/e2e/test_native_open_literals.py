@@ -144,3 +144,96 @@ def test_empty_literals_beside_others(tmp_path: Path) -> None:
 """,
         "[[], [r1], []]\n[{}, {k1: 1}]\n{a: [], b: [m1]}\n[[s1], []]\n[t1]\nfalse\ntrue\n[[z], [r1, z], [z]]\n",
     )
+
+
+def test_empty_arguments_in_any_order(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn pick[A](a: A, b: A) -> A:
+    return b
+record R[A]:
+    a: A
+    b: A
+fn conv[K, V](a: map[K, V], b: map[K, V]) -> map[K, V]:
+    return a
+fn main() -> None:
+    let n = 2
+    print(pick({}, {1}))
+    print(pick({1}, {}))
+    print(pick((1, {}), (2, {3})))
+    print(pick((2, {3}), (1, {})))
+    print(pick([n == 1 ? [] : [], []], [[1]]))
+    print(pick([[1]], [n == 1 ? [] : []]))
+    print((n == 3 ? [({2}, [])] : None) ?? [({}, [1])])
+    print((n == 3 ? [({}, [1])] : None) ?? [({2}, [])])
+    print(pick({'a': 1}, {}))
+    print(pick({}, {'a': 1}))
+    let r = R { a: {}, b: {1: 2} }
+    print(r.a)
+    let q = R { a: {1: 2}, b: {} }
+    print(q.b)
+    print(conv({}, {'a': 1}))
+    print(conv({'a': 1}, {}))
+    print(pick(n == 1 ? {'a': 1} : {}, {}))
+    print(pick(n == 1 ? {} : {}, {'a': 1}))
+    let o: Option[map[string, int32]] = None
+    print(conv({'a': 1}, o ?? {}))
+    print(conv(o ?? {}, {}))
+    print(conv((n == 1 ? None : {}) ?? {}, {'b': 1}))
+""",
+        "{1}\n{}\n(2, {3})\n(1, {})\n[[1]]\n[[]]\n[({}, [1])]\n[({2}, [])]\n{}\n{a: 1}\n{}\n{}\n{}\n{a: 1}\n{}\n{a: 1}\n{a: 1}\n{}\n{}\n",
+    )
+
+
+def test_none_arm_beside_an_option(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    for n in [1, 2, 3]:
+        let x: Option[int32] = 4
+        let a = match n:
+            1 => 'a'
+            2 => x
+            _ => None
+        match a:
+            v: Option[int32] => print(v ?? 0)
+            v: string => print(v)
+        let b = match n:
+            1 => None
+            2 => 'a'
+            _ => x
+        match b:
+            v: Option[int32] => print(v ?? 0)
+            v: string => print(v)
+""",
+        "a\n0\n4\na\n0\n4\n",
+    )
+
+
+def test_declared_literals_with_arms(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record R:
+    a: list[list[int32]]
+fn f(a: list[list[int64]]) -> list[list[int64]]:
+    return a
+fn main() -> None:
+    let n = 2
+    let o: Option[list[int32]] = None
+    let p: list[list[int32]] = [n == 3 ? [6] : []]
+    let q: list[list[int32]] = [n == 3 ? [] : [6]]
+    let u: list[list[int32]] = [o ?? [], (n == 2 ? None : [1]) ?? []]
+    let w: map[string, list[int32]] = {'a': n == 2 ? [] : [1]}
+    let t: tuple[list[int32], int32] = (n == 2 ? [] : [], 1)
+    let m: list[Option[list[int32]]] = [n == 2 ? None : []]
+    let k: list[list[int64]] = [n == 2 ? [] : [1]]
+    print(p)
+    print(q)
+    print(u)
+    print(w)
+    print(t)
+    print(m.len())
+    print(k)
+""",
+        "[[]]\n[[6]]\n[[], []]\n{a: []}\n([], 1)\n1\n[[]]\n",
+    )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.open_types import is_open
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol
 from src.analyzer.types import (
     BOOL,
@@ -57,6 +58,8 @@ class StringTemplateAnalyzerMixin(AnalyzerBase):
                 self._called_methods[id(child)] = method
                 self._check_effects(signature.effects, child)  # type: ignore[attr-defined]
                 continue
+            if is_open(value_type):
+                continue  # The empty literal gets the error.
             self._raise_error(f"string interpolation does not support value type {value_type}", child, code="E0300")
         self._record_type(node, STRING)
         return node

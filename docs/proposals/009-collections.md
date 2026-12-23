@@ -468,14 +468,17 @@ The order does not matter, and the rule reaches into nested literals:
 | Elements of a literal | `[[1], []]`, `{'a': {}, 'b': {1}}` | `list[list[int32]]`, `map[string, set[int32]]` |
 | Fallback chain of `??` | `(n == 1 ? None : []) ?? [1]` | `list[int32]` |
 | Operands of `==` and `!=` | `values == []` | the type of `values` |
-| Arguments of one generic call | `pick([1], [])` for `fn pick[A](a: A, b: A)` | `list[int32]` |
+| Arguments of one generic call, fields of one generic record | `pick({}, {'a': 1})` for `fn pick[A](a: A, b: A)` | `map[string, int32]` |
 
 `{}` becomes a map or a set to match the other value. When the other arms have
 several list types, as in `['a']`, `[1]`, and `[]`, none is a better guess.
 
 An arm that is the literal `None` makes the result an `Option` of the other
 arms: `n == 1 ? None : 5` is an `Option[int32]`. This holds for arms only.
-`None` as an element of a list, set, or map still needs a declared type.
+When one of them is an `Option` already, `None` is an empty value of that one:
+`'a'`, a value of type `Option[int32]`, and `None` give
+`Union[Option[int32], string]`. `None` as an element of a list, set, or map
+still needs a declared type.
 
 A literal that gets no type this way is error `E0373`:
 

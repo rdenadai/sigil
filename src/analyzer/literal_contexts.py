@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     FLOAT32,
     FLOAT64,
@@ -40,6 +41,7 @@ class LiteralContextAnalyzerMixin:
             if index >= len(parameters):
                 continue
             expected = parameters[index]
+            self._close_literal(item, expected)
             while isinstance(expected, OptionType):
                 expected = expected.inner
             if not item.children and (
@@ -49,10 +51,10 @@ class LiteralContextAnalyzerMixin:
                 or item.type == ASTType.ARRAY_LITERAL
                 and isinstance(expected, ArrayType)
                 and expected.length == 0
-                or item.type == ASTType.MAP_LITERAL
-                and isinstance(expected, MapType)
+                or item.type == ASTType.SET_LITERAL
+                and (isinstance(expected, MapType) or expected.name.startswith("set["))
             ):
-                self._record_type(item, expected)
+                self._type_empty_literal(item, expected)
                 continue
             if item.type == ASTType.TUPLE_LITERAL and isinstance(expected, TupleType):
                 nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[item], token=item.token)
@@ -119,6 +121,8 @@ class LiteralContextAnalyzerMixin:
                 continue
             self._contextualize_integer_literal(item, expected)
         tuple_type = TupleType(tuple(self._node_type(item) for item in source.children))
+        if is_open(tuple_type):
+            return  # Another argument still has to close it.
         self._record_type(source, tuple_type)
         self._record_type(argument, tuple_type)
         for item, kind in zip(argument.metadata.get("spread_items", ()), tuple_type.elements):
