@@ -110,11 +110,7 @@ class UnaryTernaryAnalyzerMixin:
                     self._raise_error(
                         "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
                     )
-            if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children and target.children[0].children:
-                self._raise_error(
-                    "Postfix increment requires mutable assignable target", node, TypeMismatchError, code="E0365"
-                )
-            symbol = self.current_scope.lookup(str(target.value))
+            symbol = self._field_receiver(target)  # type: ignore[attr-defined]
             if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
                 self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError, code="E0366")
             if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children:

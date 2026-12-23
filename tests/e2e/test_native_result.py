@@ -363,7 +363,7 @@ def test_native_result_unhandled_error_runs_finally_before_propagating(tmp_path:
                 let value: int32 = try Err('bad')
                 return Ok(value)
             catch Ok(value):
-                print(value)
+                print('unreachable')
             finally:
                 print('finally')
             return Ok(0)
@@ -459,7 +459,7 @@ def test_native_result_nested_unhandled_error_reaches_outer_catch(tmp_path: Path
                     let unrelated: Result[int32, int32] = Ok(1)
                     return Ok(value)
                 catch Ok(value):
-                    print(value)
+                    print('unreachable')
                 return Err('fallback')
             catch Err(error):
                 return Ok(0)

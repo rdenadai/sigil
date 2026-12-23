@@ -112,6 +112,8 @@ class JunctionOperatorAnalyzerMixin:
 
     def _visit_UnaryExpression(self: Any, node: ASTNode) -> ASTNode:
         operand_node = node.children[0]
+        if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
+            self._hold_field_receiver(operand_node)
         if operand_node.type == ASTType.CLASS_MEMBER_ACCESS:
             operand = self._safe_visit(operand_node)
             if not isinstance(self._node_type(operand), JunctionType):

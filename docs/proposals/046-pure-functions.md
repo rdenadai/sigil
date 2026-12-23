@@ -1,16 +1,15 @@
 ---
 sep: 046
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Pure Functions
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. Extends the effect system of
+> **Status:** accepted. The design is approved; nothing is implemented yet. Extends the effect system of
 > [SEP-022](022-effects.md).
 
 ## Motivation
@@ -277,7 +276,7 @@ Depended on by SEP-047, SEP-048, SEP-051, and SEP-055.
 
 ## Status
 
-Proposed. No compiler stage implements `pure`, `& {}`, `Console`, or
+Accepted. No compiler stage implements `pure`, `& {}`, `Console`, or
 `GlobalWrite`.
 
 ## See also

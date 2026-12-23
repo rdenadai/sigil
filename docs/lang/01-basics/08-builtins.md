@@ -15,6 +15,10 @@ ordinary calls and are available from every source file.
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
 | `assert(condition)` | `(bool) -> None` | Aborts when the condition is false, after printing the assertion's source text and location to stderr. |
 | `assert_eq(actual, expected)` / `assert_ne(actual, expected)` | `(T, T) -> None` | Compares like `==` or `!=`; on failure prints the source text, location, and both values, then aborts. See [Testing](../02-intermediate/09-testing.md). |
+| `iter(source)` / `next(iterator)` | `(source) -> Iterator[T]`, `(Iterator[T]) -> Result[Option[T], PipelineError]` | Read a sequence one value at a time. See [Iterators](../04-expert/07-iterators.md). |
+| `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, `each` | | The stages of a lazy pipeline. See [Lazy pipelines](../04-expert/07-iterators.md#stages). |
+| `assert_matches(value, pattern)` | `(T, pattern) -> None` | Checks a value against a `match` pattern. See [Testing](../02-intermediate/09-testing.md#assertions). |
+| `spawn(task)` / `cancel(task)` | `(Task[T]) -> Task[T]`, `(Task[T]) -> None` | Start or stop a Task. See [Async](../04-expert/02-async.md). |
 
 Numeric and string conversions use type-call syntax such as `int(value)` or
 `string(value)`. They are documented in [Cast expressions](09-casts.md), not
@@ -58,10 +62,7 @@ and `0.0001` is followed by `1e-05`. Infinities print as `inf` and `-inf`,
 NaN as `nan`, and negative zero as `-0`. A `complex` prints both parts this way,
 as in `0.5-0.25i`. The text is the same for `print`, `string(value)`,
 interpolation, collections, and junctions, and it always uses `.` whatever the
-C locale is. Before this rule, floats printed with six significant digits, so
-`1.0 / 3.0` as a `float64` printed `0.333333`; it now prints
-`0.3333333333333333`.
-
+C locale is.
 
 ## `len`
 
@@ -90,16 +91,12 @@ A value with no length, such as an `int32` or a class without a `len` method,
 is rejected at compile time with `E0307`. So is a `len` method with another
 signature.
 
-**Breaking change.** Before issue #171, `len(value)` returned `int32`. Code
-that stored the result in an `int32`, returned it from an `int32` function, or
-mixed it with `int32` operands must now use `int64` or convert with
-`int32(len(value))`. `range` accepts `int64` arguments for this reason:
-`range(len(values))` gives a `range[int64]`, and `int32` arguments next to an
-`int64` one widen.
+An `int64` does not fit an `int32` variable by itself: write
+`let count: int32 = int32(len(values))` when you need one. A literal next to it
+needs nothing, as in `len(values) - 1`. `range` accepts `int64` too, so
+`for i in range(len(values))` works.
 
 Records cannot declare methods, so they have no length. String length counts
-Unicode scalar values, and embedded NUL values are preserved. The lazy iterator functions `transform`, `filter`, and `to_list` are
-also built in; see [Iterators and lazy pipelines](../04-expert/07-iterators.md)
-and [SEP-029](../../proposals/029-lazy-pipeline-operations.md).
+Unicode scalar values, and embedded NUL values are preserved.
 
 [Previous: Functions](07-functions.md) | [Basics](README.md) | Next: [Casts](09-casts.md)

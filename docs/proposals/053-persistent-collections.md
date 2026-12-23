@@ -1,16 +1,16 @@
 ---
 sep: 053
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Persistent Collections
 
-> **Status:** proposed. Design only; nothing is implemented. All APIs on
-> this page are proposed. Extends [SEP-042](042-standard-library-modules.md)
+> **Status:** accepted. The design is approved; nothing is implemented yet.
+> Extends [SEP-042](042-standard-library-modules.md)
 > with a new module, `std.collections`.
 
 ## Motivation
@@ -53,34 +53,39 @@ the forms of [SEP-013](013-modules.md) and SEP-042.
 | Type | Structure | Update cost |
 |---|---|---|
 | `PersistentVector[T]` | 32-way vector trie with a tail buffer | `get`, `set`, `append`, `pop`: O(log32 n) |
-| `PersistentMap[K, V]` | hash array mapped trie (HAMT) | `get`, `put`, `remove`: O(log32 n) expected |
+| `PersistentMap[K, V]` | hash array mapped trie (HAMT) | `get`, `set`, `remove`: O(log32 n) expected |
 | `PersistentSet[T]` | HAMT with unit values | `contains`, `add`, `remove`: O(log32 n) expected |
-| `PersistentList[T]` | singly linked cons list | `prepend`, `head`, `tail`: O(1) |
 
 Keys of `PersistentMap` and elements of `PersistentSet` must be hashable,
 with the rules of `map` and `set` (SEP-009).
 
 ### API sketch
 
-Each type offers the reading methods of its mutable counterpart and returns
-new versions from every update:
+Each type has the method names of its mutable counterpart (SEP-009). Reading
+methods work the same. Updating methods return a new version instead of
+changing the receiver:
 
 ```text
 PersistentVector[T]
   new(items: list[T])         len() -> int64        get(i) -> T
   set(i, x) -> PersistentVector[T]                  append(x) -> PersistentVector[T]
-  pop() -> PersistentVector[T]                      to_list() -> list[T]
-  iter() -> Iterator[T]
+  last() -> Option[T]         pop() -> PersistentVector[T]
+  to_list() -> list[T]        iter() -> Iterator[T]
 
 PersistentMap[K, V]
-  new(items: map[K, V])       len()                 get(k) -> Option[V]
-  put(k, v) -> PersistentMap[K, V]                  remove(k) -> PersistentMap[K, V]
+  new(items: map[K, V])       len() -> int64        get(k, fallback) -> V
+  set(k, v) -> PersistentMap[K, V]                  remove(k) -> PersistentMap[K, V]
   contains(k) -> bool         to_map() -> map[K, V] iter() -> Iterator[tuple[K, V]]
 
-PersistentSet[T]              PersistentList[T]
-  add, remove, contains,        prepend(x), head() -> Option[T],
-  union, to_set, iter           tail() -> Option[PersistentList[T]], iter
+PersistentSet[T]
+  new(items: set[T])          len() -> int64        contains(x) -> bool
+  add(x) -> PersistentSet[T]  remove(x) -> PersistentSet[T]
+  to_set() -> set[T]          iter() -> Iterator[T]
 ```
+
+`pop` drops the last element and returns the shorter version; read the element
+with `last` first. `pop` on an empty vector returns an empty vector. Since the
+types have `len(self)`, `len(v)` works too.
 
 An invalid index traps, as for lists. Every method is pure (SEP-046): it
 reads its receiver and returns a new value.
@@ -108,18 +113,20 @@ elements for full immutability.
 
 ### Equality and printing
 
-Classes compare by identity in Sigil ([SEP-017](017-protocols.md)), and
-Sigil has no operator overloading for user types. If these types are written
-as classes, `a == b` compares identity. The API therefore provides
-`equals(other) -> bool` (structural, element `==`), `hash() -> int64`, and
-`to_string()`. Whether the compiler should give them structural `==` and
-hashing, so they can be map keys and set elements, is an open question.
+Classes compare by identity in Sigil ([SEP-017](017-protocols.md)), and user
+types cannot define operators. In v1 the types are ordinary classes, so
+`a == b` compares identity. They provide `equals(other) -> bool` (structural,
+element `==`), `hash() -> int64`, and `to_string()`, which also makes them
+printable in string interpolation.
+
+Structural `==` and hashing by the compiler, so that they can be map keys and
+set elements, is a later step (see Phasing).
 
 ### What is Sigil and what is native
 
 Following SEP-042's rule "prefer Sigil code", the algorithms are written in
 `src/std/collections.sl` as generic classes ([SEP-021](021-generics.md)):
-trie descent, path copying, HAMT bitmap indexing, and the cons list. Each
+trie descent, path copying, and HAMT bitmap indexing. Each
 node holds its children in a frozen list.
 
 They need three natives:
@@ -167,12 +174,13 @@ Optional: [SEP-055](055-static-verification.md); see above.
 
 ## Phasing
 
-1. **MVP:** `PersistentVector` and `PersistentList` in Sigil, `popcount`,
-   `equals`, `to_list`, `iter`. Benchmarks against `list` copies.
-2. `PersistentMap` and `PersistentSet` with `hash_of` and `values_equal`.
+1. **MVP:** `PersistentVector` in Sigil, with `equals`, `to_list`, and `iter`.
+   Benchmarks against `list` copies.
+2. `PersistentMap` and `PersistentSet` with `popcount`, `hash_of`, and
+   `values_equal`.
 3. Transient batch building (`PersistentVector.build(...)` with in-place
    updates before publish), if benchmarks need it.
-4. Structural `==` and hashing, if accepted.
+4. Structural `==` and hashing by the compiler.
 
 This module can be built in parallel with the rest of the series: it needs
 no language change.
@@ -190,20 +198,26 @@ no language change.
 - **Deep immutability of elements.** Rejected: it would force a deep copy or
   freeze of every element on insertion, which is what records already do.
 
-## Open questions
+## Decisions
 
-- Compiler-owned structural `==`, hashing, and `print` for these types, or
-  methods only?
-- Literal support (`PersistentVector[int32]([1, 2])` is verbose); a
-  `persistent` conversion from `list`?
-- Are frozen lists the right child storage, or should nodes be a fixed-size
-  array type?
-- Should `PersistentList` exist, given that `PersistentVector` covers most
-  uses?
+Settled when the SEP was accepted (2026-12-23):
+
+- **Methods only in v1.** Structural `==`, hashing, and `print` by the compiler
+  come later, with the first phases as evidence that they are needed.
+- **No literal.** `PersistentVector[int32]([1, 2])` is long but clear, and rare
+  next to updates.
+- **Nodes keep their children in frozen lists.** A node has up to 32 children,
+  and a fixed `array` would reserve all of them.
+- **No `PersistentList`.** `PersistentVector` covers its uses, and a cons list
+  can be added later without a change to the others.
+- **`set` and `get(k, fallback)` on maps**, not `put` and an `Option`: the
+  names and signatures are those of `map`.
+- **No set algebra in v1.** The builtin `set` has none; both should gain it
+  together.
 
 ## Status
 
-Proposed. `std.collections` does not exist.
+Accepted. `std.collections` does not exist.
 
 ## See also
 

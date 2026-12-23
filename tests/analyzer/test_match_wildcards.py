@@ -38,6 +38,15 @@ def _errors(subject: str, arms: list[str]) -> list[str | None]:
         ("list[int32]", ["[_]", "[_, 2]", "[_, ..._]", "_"]),
         ("Union[int32, string]", ["_: int32", "_: string"]),
         ("int32", ["_ if value > 1", "1", "_"]),
+        # The final arm may name the value, or list values it already covers.
+        ("int32", ["1", "_ as other"]),
+        ("int32", ["1", "2 or _"]),
+        ("int32", ["1", "(_ or 2) as other"]),
+        ("string", ["_ as other"]),
+        ("Point", ["Point { x: 1 }", "_ as other"]),
+        ("list[int32]", ["[]", "[1] or _"]),
+        ("Result[int32, string]", ["Ok(_)", "Err('a') or _"]),
+        ("tuple[int32, string]", ["(1, _)", "(2, _) or _"]),
     ],
 )
 def test_nested_wildcards_are_accepted_in_any_arm(subject: str, arms: list[str]) -> None:
@@ -54,6 +63,10 @@ def test_nested_wildcards_are_accepted_in_any_arm(subject: str, arms: list[str])
         ("Result[int32, string]", ["Ok(_)", "Err('a')"], "E0376"),
         ("tuple[int32, string]", ["(1, _)", "(2, _)"], "E0376"),
         ("int32", ["1", "_ if value > 1"], "E0376"),
+        ("int32", ["1", "_ as other if value > 1"], "E0376"),
+        ("int32", ["1", "2 or _ if value > 1"], "E0376"),
+        ("int32", ["1", "2 or 3"], "E0376"),
+        ("int32", ["1", "other or _"], "E0376"),
         # An arm after a tuple that matches everything can never run.
         ("tuple[int32, string]", ["(_, _)", "_"], "E0321"),
         ("tuple[int32, string]", ["(n, _)", "(1, _)", "_"], "E0321"),

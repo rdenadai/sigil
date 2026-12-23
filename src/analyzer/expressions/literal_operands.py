@@ -80,7 +80,5 @@ class LiteralOperandAnalyzerMixin(AnalyzerBase):
         target = node.children[0]
         if target.type != ASTType.CLASS_MEMBER_ACCESS:
             return False
-        if "junction_receiver_expression" in target.metadata:
-            return True
-        receiver = self.current_scope.lookup(str(target.value))
+        receiver = self._field_receiver(target)  # type: ignore[attr-defined]
         return isinstance(getattr(receiver, "type", None), JunctionType)

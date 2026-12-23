@@ -39,6 +39,7 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
 
 ## Rules
 
+- A protocol can be used above its declaration, like a function or a class.
 - A protocol lists methods, fields, or both. A required field, such as
   `name: string`, is satisfied by a class or record that declares a field with
   that name and type. The protocol does not add the field to the value.

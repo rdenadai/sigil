@@ -51,17 +51,19 @@ let rows = to_list(
     take(
         transform(
             filter(records, is_active),
-            normalize,
+            normalize
         ),
-        100,
-    ),
+        100
+    )
 )
 
-let rows = records
+let rows = (
+    records
     |> filter(is_active)
     |> transform(normalize)
     |> take(100)
     |> to_list()
+)
 ```
 
 Every operation accepts either a supported concrete source or an
@@ -96,7 +98,14 @@ Each consumed item moves through the adapter chain in source order.
 - `take(0)` performs no source pull and invokes no callback.
 - No callback executes more than once for a consumed item.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** because
+A lambda written as the callback of `transform`, `filter`, `reduce`, or `each`
+takes the types of its unannotated parameters from the stage: the element type of
+the source and, for `reduce`, the type of the seed. `filter` expects a `bool`,
+`reduce` the seed type, and `each` drops the value of the body. `transform` takes
+its result type from the body. A parameter written with another type is an error
+(`E0307`): the stage does not widen it.
+
+**Effect typing ([SEP-022](022-effects.md)):** because
 `Iterator[T]` carries no effect set, `transform` and `filter` require
 effect-set-pure callbacks at adapter creation. A callback with a user-declared
 effect or inferred `Blocking` is rejected even when imported or passed through
@@ -120,8 +129,7 @@ boundary and returns an independent list.
   output exactly once on success, short circuit, or error.
 
 Under SEP-022, the analyzer propagates callback effects from `reduce` and `each`
-when the terminal runs; native lowering of user-effect callbacks remains partial.
-An async caller rejects a terminal callback
+when the terminal runs. An async caller rejects a terminal callback
 with `Blocking`; a user effect must be handled or declared at that call site.
 The returned `Result` does not carry pending callback effects.
 
@@ -129,7 +137,7 @@ A terminal may be followed by an ordinary scalar pipe after an explicit
 `try` boundary:
 
 ```sigil
-fn report(records: list[Record]) -> Result[None, PipelineError]:
+fn report(records: list[Reading]) -> Result[None, PipelineError]:
     let rows = try records |> filter(is_active) |> to_list()
     print(len(rows))
     let output = try records |> reduce(0, count)

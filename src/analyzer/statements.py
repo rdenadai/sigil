@@ -16,6 +16,7 @@ from src.analyzer.symbols import (
     VariableSymbol,
     linkable_codegen_name,
 )
+from src.analyzer.shadowing import rename_hidden_names
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
     BOOL,
@@ -432,10 +433,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ),
             declaration=node,
             type_parameters=type_parameters,
+            type_parameter_bounds=node.value.type_parameter_bounds,
         )
         node.metadata["local_function"] = True
         self.current_scope.define(name, symbol)
         self._record_type(node, symbol.type)
+        try:
+            self._validate_type_parameter_bound_names(symbol, node)  # type: ignore[attr-defined]
+        except SemanticError:
+            # The declaration has the error; its calls do not repeat it.
+            symbol.type_parameter_bounds = (None,) * len(type_parameters)
+            raise
 
     def _visit_parameter_default(self, param, parameter_type: SemanticType) -> frozenset[str]:
         """Analyze the default of a parameter and return the effects that evaluating it needs."""
@@ -824,36 +832,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         frames = getattr(self, "_try_failure_frames", [])
         self._try_failure_frames = frames
         frames.append((symbols, failures))
-        maybe_uninitialized = {}
-        suspended = False
-
-        def can_suspend(statement: ASTNode) -> bool:
-            pending = [statement]
-            while pending:
-                current = pending.pop()
-                if current.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
-                    continue
-                if self._pending_initializer_effects(current) - {"Blocking"}:  # type: ignore[attr-defined]
-                    return True
-                if current.type == ASTType.HANDLE_EXPRESSION:
-                    continue
-                pending.extend(child for child in current.children if isinstance(child, ASTNode))
-                if isinstance(current.value, ASTNode):
-                    pending.append(current.value)
-                elif isinstance(current.value, list):
-                    pending.extend(child for child in current.value if isinstance(child, ASTNode))
-            return False
-
         try:
-            for statement in node.value:
-                self._safe_visit(statement)
-                suspended = suspended or can_suspend(statement)
-                if suspended and statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
-                    name = statement.value.name
-                    maybe_uninitialized[name] = self.current_scope.lookup(name)
-                elif suspended and statement.type == ASTType.DESTRUCTURING_DECLARATION:
-                    for name in statement.metadata.get("destructuring_names", ()):
-                        maybe_uninitialized[name] = self.current_scope.lookup(name)
+            self._visit_try_block(node.value, {})
         finally:
             if catches_cleanup_error:
                 self._finally_catch_depth -= 1
@@ -887,21 +867,13 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         self._set_compile_time_integer(
                             symbol, values[0] if all(value == values[0] for value in values) else None
                         )
-                previous_scope = self.current_scope
-                self._enter_scope()
+                bindings = {}
                 if clause.value is not None:
                     if clause.value.type == ASTType.IDENTIFIER:
                         bindings = {clause.value.value: error_type}
                     else:
                         bindings = self._analyze_catch_pattern(clause.value, error_type)
-                    for name, binding_type in bindings.items():
-                        self.current_scope.define(
-                            name,
-                            VariableSymbol(name, binding_type, is_mutable=False, is_initialized=True),
-                        )
-                for statement in clause.children:
-                    self._safe_visit(statement)
-                self._leave_scope(previous_scope)
+                self._visit_try_block(clause.children, bindings)
                 caught_states.append([symbol.compile_time_integer for symbol in symbols])
             else:
                 if caught_states or failures:
@@ -916,29 +888,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if not previous_finally:
                     self._finally_catch_depth = 0
                 try:
-                    for statement in clause.children:
-                        self._safe_visit(statement)
-                    pending = list(clause.children)
-                    while pending:
-                        current = pending.pop()
-                        if current.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
-                            continue
-                        symbol = None
-                        if current.type == ASTType.IDENTIFIER:
-                            symbol = current.metadata.get("resolved_symbol")
-                        elif current.type == ASTType.CLASS_MEMBER_ACCESS:
-                            symbol = current.metadata.get("resolved_local_receiver")
-                        if symbol is not None and symbol is maybe_uninitialized.get(current.value):
-                            self._raise_error(
-                                f"'{current.value}' may be uninitialized in finally after an effect",
-                                current,
-                                code="E0367",
-                            )
-                        pending.extend(child for child in current.children if isinstance(child, ASTNode))
-                        if isinstance(current.value, ASTNode):
-                            pending.append(current.value)
-                        elif isinstance(current.value, list):
-                            pending.extend(child for child in current.value if isinstance(child, ASTNode))
+                    self._visit_try_block(clause.children, {})
                 finally:
                     self._in_finally = previous_finally
                     self._finally_catch_depth = previous_catch_depth
@@ -950,6 +900,21 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                     symbol, values[0] if all(value == values[0] for value in values) else None
                 )
         self._record_type(node, NONE)
+
+    def _visit_try_block(self, statements: list[ASTNode], bindings: dict[str, SemanticType]) -> None:
+        """Analyze a protected, catch or finally block in a scope of its own, which first gets the catch bindings."""
+        previous_scope = self.current_scope
+        scope = self._enter_scope()
+        for name, kind in bindings.items():
+            scope.define(name, VariableSymbol(name, kind, is_mutable=False, is_initialized=True))
+        self._renamed_locals.update(
+            rename_hidden_names(
+                statements, lambda name: scope.lookup(name) is not None and not scope.contains_local(name)
+            )
+        )
+        for statement in statements:
+            self._safe_visit(statement)
+        self._leave_scope(previous_scope)
 
     def _analyze_catch_pattern(self, pattern: ASTNode, error_type: SemanticType) -> dict[str, SemanticType]:
         if pattern.type == ASTType.RESULT_PATTERN:
@@ -1182,8 +1147,21 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             bindings = (JunctionType(iterable_type.mode, iterable_type.members),)
         elif isinstance(iterable_type, MapType):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError, code="E0381")
+        elif isinstance(iterable_type, TupleType) and not iterable_type.variadic:
+            self._raise_error(
+                f"A loop needs a tuple[T, ...], got {iterable_type}",
+                iterable,
+                TypeMismatchError,
+                code="E0300",
+                note="The elements of a fixed tuple are positions, which may have different types",
+                help="Take them apart with `let (first, second) = ...`, or use a list",
+            )
         elif isinstance(iterable_type, TupleType):
-            bindings = (iterable_type,)
+            # A variadic tuple is a frozen list at run time, so its loop is a list loop.
+            element = iterable_type.elements[0]
+            self._wrap_conversion(iterable, iterable_type)  # type: ignore[attr-defined]
+            self._record_copied_type(iterable, CollectionType("list", element))
+            bindings = (INT32, element) if len(iterators) == 2 else (element,)
         elif isinstance(iterable_type, (CollectionType, ArrayType)):
             if len(iterators) == 2:
                 bindings = (INT32, iterable_type.element)

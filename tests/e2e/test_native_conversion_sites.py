@@ -1,5 +1,7 @@
 """Where collections convert, for docs/examples/02-intermediate/08d-collection-conversions.sl."""
 
+from pathlib import Path
+
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, run_with_asan
@@ -366,4 +368,118 @@ fn main() -> None:
     print(classify(err))
 """,
         "42\n0\n",
+    )
+
+
+def test_payloads_convert_into_a_union_wherever_a_value_is_stored(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15f-union-patterns.sl
+    run_with_asan(
+        tmp_path,
+        """class C:
+    pub w: Union[int32, string, bool] = 1
+    pub o: Option[Union[int32, string, bool]]
+    pub r: Result[Union[int32, string], string]
+    fn new(r: Result[Union[int32, string], string]):
+        self.r = r
+fn src() -> Union[int32, string]:
+    return `s {1}`
+fn res() -> Result[string, string]:
+    return Ok(`r {1}`)
+fn show(o: Option[Union[int32, string, bool]]) -> string:
+    return match o:
+        None => 'none'
+        n: int32 => `int {n}`
+        s: string => `str {s}`
+        b: bool => `bool {b}`
+fn showr(o: Result[Union[int32, string], string]) -> string:
+    return match o:
+        Ok(v) => show(v)
+        Err(e) => e
+fn wide(u: Union[int32, string]) -> Option[Union[int32, string, bool]]:
+    return u
+fn num(o: Option[int32]) -> Option[Union[int64, string]]:
+    return o
+let top: Option[string] = `top {1}`
+let topu: Option[Union[int32, string, bool]] = top
+fn main() -> None:
+    let u = src()
+    let a: Option[Union[int32, string, bool]] = u
+    print(show(a))
+    print(show(u))
+    print(show(wide(u)))
+    print(show(topu))
+    topu := u
+    print(show(topu))
+    let r = res()
+    let c = C(r)
+    print(showr(c.r))
+    c.r := res()
+    print(showr(c.r))
+    print(showr(r))
+    c.w := u
+    print(show(c.w))
+    c.o := u
+    print(show(c.o))
+    let ou: Option[Union[int32, string]] = u
+    c.o := ou
+    print(show(c.o))
+    let l: list[Union[int32, string]] = [u, 1]
+    let l2: list[Union[int32, string, bool]] = l
+    for x in l2:
+        print(show(x))
+    let t: tuple[Union[int32, string], int32] = (u, 1)
+    let t2: tuple[Union[int32, string, bool], int64] = t
+    let (x1, x2) = t2
+    print(show(x1))
+    print(num(3) is None)
+""",
+        "str s 1\nstr s 1\nstr s 1\nstr top 1\nstr s 1\nstr r 1\nstr r 1\nstr r 1\n"
+        "str s 1\nstr s 1\nstr s 1\nstr s 1\nint 1\nstr s 1\nfalse\n",
+    )
+
+
+def test_wrapped_payloads_convert_into_a_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Named:
+    name: string
+
+fn generic[T](value: Option[T]) -> Option[Union[T, string]]:
+    return value
+
+fn show(value: Option[Union[int32, string]]) -> string:
+    return match value:
+        None => 'none'
+        n: int32 => `int {n}`
+        s: string => `str {s}`
+
+async fn load() -> Option[string]:
+    return `later {1}`
+
+async fn main() -> None:
+    let number: Option[int32] = 2
+    let text: Option[string] = `s {1}`
+    let empty: Option[string] = None
+    print(show(generic(number)))
+    print(show(empty))
+    let got: Option[Union[int32, string]] = await load()
+    print(show(got))
+    let values = [text, empty]
+    let wide: list[Option[Union[int32, string]]] = values
+    for value in wide:
+        print(show(value))
+    let nested: Option[Option[string]] = text
+    let nested_wide: Option[Option[Union[int32, string]]] = nested
+    print(nested_wide is None)
+    let real: Option[float64] = 1.5
+    let either: Option[Union[float64, string]] = real
+    print(either is None)
+    let named: Option[Named] = Named { name: `n {1}` }
+    let named_wide: Option[Union[Named, int32]] = named
+    print(named_wide is None)
+    let point: Option[complex] = 1i
+    let point_wide: Option[Union[complex, string]] = point
+    print(point_wide is None)
+""",
+        "int 2\nnone\nstr later 1\nstr s 1\nnone\nfalse\nfalse\nfalse\nfalse\n",
     )

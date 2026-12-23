@@ -660,7 +660,7 @@ fn main() -> None:
     )
 
 
-def test_catch_can_read_initialized_protected_binding(tmp_path):
+def test_catch_can_read_a_binding_of_the_enclosing_block(tmp_path):
     run_asan(
         tmp_path,
         """class Cell:
@@ -670,8 +670,8 @@ def test_catch_can_read_initialized_protected_binding(tmp_path):
 fn fail() -> Result[int32, string]:
     return Err(`failed {42}`)
 fn run() -> Result[int32, string]:
+    let cell = Cell(42)
     try:
-        let cell = Cell(42)
         let ignored = try fail()
     catch Err(error):
         print(cell.value)

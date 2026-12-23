@@ -17,7 +17,7 @@ from src.analyzer.types import (
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.specialization.nodes import walk_nodes
+from src.specialization.nodes import walk_protected_nodes
 from src.specialization.types import type_arguments_key
 
 
@@ -76,7 +76,7 @@ class SpecializationDiscovery:
         # Two modules may have a class of one name, so only the unique name tells which one a type or a call means.
         unique_name = symbol.unique_name if isinstance(symbol, ClassSymbol) else class_name
         specializations = self._requested_classes(symbol, class_name)
-        for call in walk_nodes(self._ast):
+        for call in walk_protected_nodes(self._ast):
             if "static_receiver" in call.metadata:  # a membership test, not a call: this runs for every node
                 receiver = call.metadata["static_receiver"]
                 if receiver.base.name == unique_name:
@@ -93,10 +93,10 @@ class SpecializationDiscovery:
                     self.generic_body_classes.add(class_name)
                 else:
                     specializations.add(tuple(arguments))
-        nodes = list(walk_nodes(self._ast))
+        nodes = list(walk_protected_nodes(self._ast))
         for decorators in self._decorator_chains.values():
             for expression in decorators:
-                nodes.extend(walk_nodes(expression))
+                nodes.extend(walk_protected_nodes(expression))
         for node in nodes:
             semantic_type = self._analysis["node_types"].get(id(node))
             if isinstance(semantic_type, ClassValueType):
@@ -138,10 +138,10 @@ class SpecializationDiscovery:
         pending: list[tuple[str, tuple[object, ...], FunctionType]] = []
         for name, specializations in all_specializations.items():
             pending.extend((name, arguments, signature) for arguments, signature in specializations.items())
-        nodes = list(walk_nodes(self._ast))
+        nodes = list(walk_protected_nodes(self._ast))
         for decorators in self._decorator_chains.values():
             for expression in decorators:
-                nodes.extend(walk_nodes(expression))
+                nodes.extend(walk_protected_nodes(expression))
         local_decorators = {}
         for candidate in nodes:
             if candidate.type != ASTType.DECORATOR:
@@ -167,7 +167,7 @@ class SpecializationDiscovery:
             ):
                 if not omitted:
                     continue
-                for nested in walk_nodes(default):
+                for nested in walk_protected_nodes(default):
                     arguments = nested.metadata.get("resolved_type_arguments")
                     signature = nested.metadata.get("specialized_signature")
                     if (
@@ -212,7 +212,7 @@ class SpecializationDiscovery:
             substitutions = dict(
                 zip(getattr(self._analysis["symbols"][owner_name], "type_parameters", ()), type_arguments, strict=True)
             )
-            for call in walk_nodes(declaration):
+            for call in walk_protected_nodes(declaration):
                 default_substitutions = {
                     name: substitute_type(kind, substitutions)
                     for name, kind in call.metadata.get("default_type_substitutions", {}).items()
@@ -224,7 +224,7 @@ class SpecializationDiscovery:
                 ):
                     if not omitted:
                         continue
-                    for nested in walk_nodes(default):
+                    for nested in walk_protected_nodes(default):
                         arguments = nested.metadata.get("resolved_type_arguments")
                         signature = nested.metadata.get("specialized_signature")
                         if (
@@ -287,7 +287,7 @@ class SpecializationDiscovery:
             substitutions = dict(
                 zip(getattr(self._analysis["symbols"][owner_name], "type_parameters", ()), type_arguments, strict=True)
             )
-            for call in walk_nodes(declaration):
+            for call in walk_protected_nodes(declaration):
                 nested_arguments = call.metadata.get("resolved_type_arguments")
                 nested_signature = call.metadata.get("specialized_signature")
                 if (

@@ -25,6 +25,8 @@ include every `.sl` file below them, except in hidden folders and symlinks.
   `let x: int32`, `{a: 1}`.
 - Calls and members lose inner spaces: `print (m . size( ))` becomes
   `print(m.size())`.
+- Lines inside brackets keep their relative depth, and none starts left of its
+  statement.
 - A trailing comment sits two spaces after the code.
 - Runs of blank lines shrink to two at the top level and one inside a block.
 - Trailing whitespace goes away, and the file ends with one newline.

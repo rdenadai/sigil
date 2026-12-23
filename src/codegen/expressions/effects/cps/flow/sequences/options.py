@@ -3,17 +3,7 @@
 from llvmlite import ir
 
 from src.analyzer.types import (
-    COMPLEX,
-    ArrayType,
-    ClassType,
-    CollectionType,
-    GenericType,
-    MapType,
     OptionType,
-    RecordType,
-    ResultType,
-    TupleType,
-    UnionType,
 )
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -103,31 +93,6 @@ def _cps_safe_perform(self, expression):
     ):
         return None
     return receiver, call, [*performed, *effectful_defaults, *([access] if effectful_method else [])]
-
-
-def _cps_coalesce_payload_supported(self, semantic_type):
-    """Report whether a coalescing payload survives suspension as an owned value."""
-    return (
-        self._cps_scalar_type(semantic_type)
-        or semantic_type == COMPLEX
-        or self._supported_managed_effect_type(semantic_type)
-        or isinstance(
-            semantic_type,
-            (
-                ArrayType,
-                ClassType,
-                CollectionType,
-                GenericType,
-                MapType,
-                OptionType,
-                RecordType,
-                ResultType,
-                TupleType,
-                UnionType,
-            ),
-        )
-        and self._cps_supported_operation_result(semantic_type)
-    )
 
 
 def _cps_coalesce_option(self, left):
@@ -248,13 +213,7 @@ def _emit_coalesce_binding(
     self._local_semantic_types[statement.value.name] = kind
     self._track_managed_local(slot, kind)
     names = None
-    if (
-        on_fallthrough is None
-        and on_break is None
-        and on_continue is None
-        and cleanup is None
-        and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
-    ):
+    if on_fallthrough is None and on_break is None and on_continue is None and cleanup is None:
         names = self._cps_straight_tail_names(suffix)
     pending_tails = None
     if names is not None:
@@ -332,13 +291,7 @@ def _emit_safe_member(
         self._local_semantic_types = {**previous_types, binding_name: kind}
         try:
             live = None
-            if (
-                on_fallthrough is None
-                and on_break is None
-                and on_continue is None
-                and cleanup is None
-                and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
-            ):
+            if on_fallthrough is None and on_break is None and on_continue is None and cleanup is None:
                 live = self._cps_straight_tail_names(suffix)
             if live is not None:
                 pending_tails = [] if pending_join_tails is None else pending_join_tails

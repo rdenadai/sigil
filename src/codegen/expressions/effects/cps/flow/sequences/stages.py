@@ -65,7 +65,7 @@ def _cps_performed_expression(self, expression):
 
 
 def _emit_cps_sequence_return(self, value, expression, cleanup, parent_frame, outcome_type):
-    pointer = ir.IntType(8).as_pointer()
+    source_value = value
     semantic_type = self._node_semantic_type(expression) if expression is not None else NONE
     if self._type_substitutions:
         semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
@@ -104,25 +104,15 @@ def _emit_cps_sequence_return(self, value, expression, cleanup, parent_frame, ou
         and self._effect_value_is_borrowed(expression)
     ):
         self._retain_managed(value, semantic_type)
+    if expression is not None:
+        # As in a plain return: release what the expression owned besides its value.
+        self._forget_expression_temporary(source_value)
+        self._drain_expression_temporaries()
     if cleanup is not None:
-        if parent_frame is None:
-            self._emit_effect_cleanup(cleanup)
-        else:
-            clean = self._builder.function.append_basic_block("effect_cleanup")
-            pending = self._builder.function.append_basic_block("effect_cleanup_pending")
-            done = self._builder.function.append_basic_block("effect_cleanup_done")
-            self._builder.cbranch(
-                self._builder.icmp_unsigned("==", parent_frame, ir.Constant(pointer, None)), clean, pending
-            )
-            self._builder.position_at_end(clean)
-            self._emit_effect_cleanup(cleanup)
-            self._builder.branch(done)
-            self._builder.position_at_end(pending)
-            unattached = getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame), ())
-            if unattached:
-                self._emit_effect_cleanup(unattached)
-            self._builder.branch(done)
-            self._builder.position_at_end(done)
+        # The frame holds the variables as they were when it was suspended; this function has their last values.
+        if parent_frame is not None:
+            self._cps_clear_frame_cleanup(parent_frame)
+        self._emit_effect_cleanup(cleanup)
     self._release_cps_managed_locals()
     self._builder.ret(self._builder.insert_value(ir.Constant(outcome_type, None), value, 1))
 
@@ -174,6 +164,9 @@ def emit_perform(
     self._option_locals = []
     self._list_locals = []
     self._class_locals = []
+    saved_exit, saved_temporaries = self._cps_error_exit, self._expression_temporaries
+    self._cps_error_exit = callback, cleanup, callback.args[0]
+    self._expression_temporaries = []
     try:
         frame_type = self._effect_frame_type(
             (pointer, pointer, *[value.type for value in arguments], *[value.type for _, value in captures])
@@ -218,6 +211,7 @@ def emit_perform(
                 self._locals[statement.value.name] = slot
                 self._local_semantic_types[statement.value.name] = destination_type
                 self._track_managed_local(slot, destination_type)
+            self._drain_expression_temporaries()
             self._emit_cps_sequence(
                 suffix,
                 function,
@@ -228,6 +222,7 @@ def emit_perform(
                 on_continue=on_continue,
             )
     finally:
+        self._cps_error_exit, self._expression_temporaries = saved_exit, saved_temporaries
         self._cps_leave_runtime_scope(saved_scope)
         self._builder = saved_builder
         self._locals = saved_locals
@@ -259,10 +254,7 @@ def emit_perform(
         )
         self._builder.call(setter, (request, release_callback))
         if parent_frame is not None:
-            clearer = self.module.globals.get("sigil_effect_frame_clear_cleanup") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_effect_frame_clear_cleanup"
-            )
-            self._builder.call(clearer, (parent_frame,))
+            self._cps_clear_frame_cleanup(parent_frame)
     self._release_cps_managed_locals()
     suspended = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 1), 0)
     self._builder.ret(self._builder.insert_value(suspended, request, 2))

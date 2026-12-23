@@ -69,10 +69,22 @@ This prints `0`, `1`, and `2` on separate lines; `..` excludes the upper bound.
 Run [`06-control-flow.sl`](../../examples/01-basics/06-control-flow.sl) for
 all three examples in one program.
 
-`for` consumes ranges, arrays, lists, sets, iterators, and Unicode strings whose
-loop value is `char`. Use `iter(map)` or `iter(tuple)` to loop over map entries
-or homogeneous variadic tuples. Iterator errors require a
-`Result[..., PipelineError]` return type and propagate through the enclosing
-function or `try` handler. Indexed binding does not apply to ranges.
+`for` consumes ranges, arrays, lists, sets, `tuple[T, ...]` values, iterators,
+and Unicode strings whose loop value is `char`. Use `iter(map)` to loop over map
+entries. A tuple with a fixed number of elements, such as `(1, 'a')`, is not a
+sequence: take it apart with `let (number, letter) = ...`. Iterator errors
+require a `Result[..., PipelineError]` return type and propagate through the enclosing
+function or `try` handler.
+
+A second name gives the position, counted from 0. It is an `int64` for a string
+or an iterator, and an `int32` for the other collections:
+
+```sigil
+fn main() -> None:
+    for index, name in ['Ana', 'Bia']:
+        print(`{index}: {name}`)
+```
+
+This prints `0: Ana` and `1: Bia`. Ranges take one name only.
 
 [Previous: Operators](05-operators.md) | [Basics](README.md) | Next: [Functions](07-functions.md)

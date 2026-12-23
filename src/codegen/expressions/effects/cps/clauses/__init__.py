@@ -1,13 +1,21 @@
 """Clause operations that suspend to an enclosing handler."""
 
 from src.analyzer.types import BOOL, INT32, RangeType
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTType
 
 from .conditions import ClauseConditionCPSCodegenMixin
 from .cleanup import ClauseTryCPSCodegenMixin
 from .flow import ClauseFlowCPSCodegenMixin
-from .matches import ClauseMatchCPSCodegenMixin
+from .matches import CLAUSE_SUBJECT, ClauseMatchCPSCodegenMixin
 from .resumes import ClauseResumeCPSCodegenMixin
+
+# Statements that leave the block they are in; a pure block with one of them still needs its own stages.
+CLAUSE_EXITS = {
+    ASTType.RETURN_STATEMENT,
+    ASTType.BREAK_STATEMENT,
+    ASTType.CONTINUE_STATEMENT,
+}
 
 
 class ClauseCPSCodegenMixin(
@@ -36,12 +44,38 @@ class ClauseCPSCodegenMixin(
 
     def _cps_clause_pure_step(self, statement):
         return (
-            statement.type == ASTType.CALL_EXPRESSION
+            (statement.type == ASTType.CALL_EXPRESSION or statement.type in DISCARDED_EXPRESSIONS)
             and self._handle_computation_is_pure(statement)
             or self._effect_builtin_statement_is_pure(statement)
             or self._cps_clause_scalar_assignment(statement)
             or self._cps_clause_pure_assert(statement)
             or self._cps_clause_native_loop(statement)
+            or self._cps_clause_native_match(statement)
+        )
+
+    def _cps_clause_native_match(self, statement):
+        """Report whether a `match`, a `try/catch`, or an `if` around one, runs in place and then falls through."""
+        if statement.type not in {ASTType.MATCH_STATEMENT, ASTType.CONDITIONAL_STATEMENT, ASTType.TRY_STATEMENT}:
+            return False
+        if statement.type == ASTType.MATCH_STATEMENT and str(statement.value.value).startswith(CLAUSE_SUBJECT):
+            # The arms left after a guard that performed: the frame does not own this copy of the subject.
+            return False
+        return (
+            any(node.type in {ASTType.MATCH_STATEMENT, ASTType.TRY_STATEMENT} for node in self._nodes(statement))
+            and self._cps_clause_stays_in_place([statement], protected=False)
+            and self._handle_computation_is_pure(statement)
+        )
+
+    def _cps_clause_stays_in_place(self, statements, *, protected):
+        """Report statements that never leave their block; a `catch` in them may take the errors of a `try`."""
+        return not any(
+            node.type in CLAUSE_EXITS
+            or node.type == ASTType.TRY_EXPRESSION
+            and not protected
+            or node.type == ASTType.TRY_STATEMENT
+            and not (self._cps_catches_all(node) and self._cps_clause_stays_in_place(node.value, protected=True))
+            or "cps_clause_arm" in node.metadata
+            for node in self._nodes(statements)
         )
 
     def _cps_clause_native_loop(self, statement):

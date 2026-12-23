@@ -10,6 +10,7 @@ from src.analyzer.types import (
     FunctionType,
     OptionType,
     PrimitiveType,
+    ResultType,
     TupleType,
     UnionType,
     can_assign,
@@ -136,8 +137,26 @@ class ClauseFlowCPSCodegenMixin(
             self._emit_for(statement, self._builder.function.name)
         elif statement.type == ASTType.LOOP_STATEMENT:
             self._emit_loop(statement, self._builder.function.name)
+        elif statement.type == ASTType.MATCH_STATEMENT:
+            # Clause lowering may have made the subject, and a plain match reads its type from the analysis.
+            self._cps_clause_value_type(statement.value, self._node_semantic_type(statement.value))
+            self._emit_match_statement(statement, self._builder.function.name)
+        elif statement.type == ASTType.CONDITIONAL_STATEMENT:
+            self._emit_conditional(statement, self._builder.function.name)
+        elif statement.type == ASTType.TRY_STATEMENT:
+            self._emit_cps_clause_native_try(statement)
         else:
             self._emit_effect_discarded(statement)
+
+    def _emit_cps_clause_native_try(self, statement):
+        """Run a `try` whose `catch` takes every error in place."""
+        snapshot, scope = self._cleanup_snapshot(), self._save_local_scope()
+        try:
+            self._emit_try_statement(statement, self._builder.function.name, cleanup=True)
+            self._release_tracked_since(snapshot)
+        finally:
+            self._discard_tracked_since(snapshot)
+            self._restore_local_scope(scope)
 
     def _cps_clause_operation_layouts(self, signature, clause):
         """Describe every operation that can be pending when a clause resumes.
@@ -252,6 +271,21 @@ class ClauseFlowCPSCodegenMixin(
         previous_operation_type = getattr(self, "_cps_clause_operation_type", None)
         previous_result_type = getattr(self, "_cps_clause_result_type", None)
         self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
+        # The clause is a function of its own: it owns nothing of the function around the `handle`.
+        enclosing = getattr(self, "_current_effect_signature", None)
+        effects = enclosing.effects if enclosing is not None else frozenset({"resume"})
+        state = {
+            "_active_try_handler": None,
+            "_pending_finally_values": [],
+            "_expression_temporaries": [],
+            "_option_locals": [],
+            "_list_locals": [],
+            "_current_return_type": signature.returns if isinstance(signature.returns, ResultType) else None,
+            "_current_effect_signature": FunctionType("clause", (), signature.returns, effects=effects),
+        }
+        outer = {name: self.__dict__[name] for name in state if name in self.__dict__}
+        self.__dict__.update(state)
+        saved_scope = self._cps_enter_runtime_scope()
         try:
             effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
             self._cps_clause_operation_type = effect.operations[clause.value[1]][1]
@@ -266,6 +300,10 @@ class ClauseFlowCPSCodegenMixin(
                 handler_environment=handler_environment,
             )
         finally:
+            self._cps_leave_runtime_scope(saved_scope)
+            for name in state.keys() - outer.keys():
+                del self.__dict__[name]
+            self.__dict__.update(outer)
             self._locals, self._local_semantic_types = saved_locals, saved_types
             self._cps_clause_operation_type = previous_operation_type
             self._cps_clause_result_type = previous_result_type
@@ -343,17 +381,6 @@ class ClauseFlowCPSCodegenMixin(
             ):
                 destructuring = statement.type == ASTType.DESTRUCTURING_DECLARATION
                 names = self._pattern_binding_names(statement.children[1]) if destructuring else [statement.value.name]
-                aliases = {}
-                for name in names:
-                    if name in self._locals:
-                        alias = f".sigil.effect.clause.destructure.shadow.{len(self.module.globals)}.{name}"
-                        aliases[name] = alias
-                        self._locals[alias] = self._locals[name]
-                        self._local_semantic_types[alias] = self._local_semantic_types[name]
-                        if name in managed_names:
-                            managed_names = (managed_names - {name}) | {alias}
-                        if name in owned_names:
-                            owned_names = (owned_names - {name}) | {alias}
                 tracking = (
                     self._option_locals,
                     self._list_locals,
@@ -389,7 +416,7 @@ class ClauseFlowCPSCodegenMixin(
                 owned = owned_names | {
                     name for name in names if self._cps_clause_owns(self._local_semantic_types[name])
                 }
-                scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": (names, aliases)})
+                scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": names})
                 remaining = list(statements[index + 1 :])
                 boundary = next(
                     (
@@ -406,10 +433,8 @@ class ClauseFlowCPSCodegenMixin(
                     scope_exit.metadata["cps_conditional_scope_exit"] = True
                     remaining.insert(boundary, scope_exit)
 
-                def exit_loop(callback, current_managed, current_owned):
+                def exit_loop(callback, current_managed, current_owned, owns):
                     for name in names:
-                        if name in aliases and aliases[name] not in self._locals:
-                            continue
                         if name in current_owned:
                             self._release_typeops_value(
                                 self._builder.load(self._locals[name]), self._local_semantic_types[name]
@@ -418,15 +443,7 @@ class ClauseFlowCPSCodegenMixin(
                         current_managed = current_managed - {name}
                         self._locals.pop(name, None)
                         self._local_semantic_types.pop(name, None)
-                        if name in aliases:
-                            alias = aliases[name]
-                            self._locals[name] = self._locals.pop(alias)
-                            self._local_semantic_types[name] = self._local_semantic_types.pop(alias)
-                            if alias in current_owned:
-                                current_owned = (current_owned - {alias}) | {name}
-                            if alias in current_managed:
-                                current_managed = (current_managed - {alias}) | {name}
-                    return callback(current_managed, current_owned)
+                    return callback(current_managed, current_owned, owns)
 
                 return self._emit_cps_clause_stage(
                     remaining,
@@ -437,17 +454,14 @@ class ClauseFlowCPSCodegenMixin(
                     managed_names=managed_names,
                     owned_names=owned,
                     handler_environment=handler_environment,
-                    on_fallthrough=(
-                        (lambda managed, owned: exit_loop(on_fallthrough, managed, owned)) if on_fallthrough else None
-                    ),
-                    on_continue=(
-                        (lambda managed, owned: exit_loop(on_continue, managed, owned)) if on_continue else None
-                    ),
-                    on_break=(lambda managed, owned: exit_loop(on_break, managed, owned)) if on_break else None,
+                    on_fallthrough=((lambda *state: exit_loop(on_fallthrough, *state)) if on_fallthrough else None),
+                    on_continue=((lambda *state: exit_loop(on_continue, *state)) if on_continue else None),
+                    on_break=(lambda *state: exit_loop(on_break, *state)) if on_break else None,
                     loop_keys=loop_keys,
                 )
             if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
-                return self._cps_clause_loop_exit(statement, on_break, on_continue, managed_names, owned_names)
+                callback = on_break if statement.type == ASTType.BREAK_STATEMENT else on_continue
+                return callback(managed_names, owned_names, owns_request)
             if self._cps_clause_pure_binding(statement):
                 kind = self._emit_cps_clause_pure_binding(statement)
                 if self._cps_clause_owns(kind):
@@ -506,19 +520,9 @@ class ClauseFlowCPSCodegenMixin(
                 )
                 if boundary is not None:
                     name = statement.value.name
-                    aliases = {}
-                    if name in self._locals:
-                        alias = f".sigil.effect.clause.binding.shadow.{len(self.module.globals)}.{name}"
-                        aliases[name] = alias
-                        self._locals[alias] = self._locals[name]
-                        self._local_semantic_types[alias] = self._local_semantic_types[name]
-                        if name in managed_names:
-                            managed_names = (managed_names - {name}) | {alias}
-                        if name in owned_names:
-                            owned_names = (owned_names - {name}) | {alias}
                     scope_exit = ASTNode(
                         ASTType.RETURN_STATEMENT,
-                        metadata={"cps_match_scope_exit": ([name], aliases), "cps_conditional_scope_exit": True},
+                        metadata={"cps_match_scope_exit": [name], "cps_conditional_scope_exit": True},
                     )
                     remaining.insert(boundary, scope_exit)
                 return self._emit_cps_clause_perform_stage(
@@ -759,5 +763,5 @@ class ClauseFlowCPSCodegenMixin(
                 return self._builder.insert_value(ir.Constant(outcome_type, None), value, 1)
             raise self._error("Continuation lowering requires a terminal handler clause")
         if on_fallthrough is not None:
-            return on_fallthrough(managed_names, owned_names)
+            return on_fallthrough(managed_names, owned_names, owns_request)
         raise self._error("Continuation lowering requires a terminal handler clause")

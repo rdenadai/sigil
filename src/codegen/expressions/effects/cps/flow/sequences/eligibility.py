@@ -17,7 +17,6 @@ from src.analyzer.types import (
     PrimitiveType,
     RangeType,
     RecordType,
-    ResultType,
     TupleType,
     can_assign,
 )
@@ -74,6 +73,7 @@ def _cps_sequence_supported(
 ):
     types = {} if types is None else types
     for index, statement in enumerate(statements):
+        self._cps_checked_statement = statement
         if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             return allow_break
         if statement.type == ASTType.RETURN_STATEMENT:
@@ -88,7 +88,7 @@ def _cps_sequence_supported(
                 if (
                     isinstance(option_type, OptionType)
                     and option_type.inner == result_type
-                    and self._cps_coalesce_payload_supported(result_type)
+                    and self._cps_supported_operation_result(result_type)
                     and (self._handle_computation_is_pure(left) or self._cps_safe_perform(left) is not None)
                     and (
                         self._cps_coalesce_fallback_supported(fallback)
@@ -127,12 +127,20 @@ def _cps_sequence_supported(
                 )
             )
         if statement.type == ASTType.TRY_STATEMENT:
+            if statement.children[0].type == ASTType.CATCH_CLAUSE:
+                return self._cps_catch_supported(
+                    statement,
+                    statements[index + 1 :],
+                    names,
+                    result_type=result_type,
+                    allow_fallthrough=allow_fallthrough,
+                    allow_break=allow_break,
+                    types=types,
+                )
             return (
                 len(statement.children) == 1
                 and statement.children[0].type == ASTType.FINALLY_CLAUSE
-                and self._cps_cleanup_statements_supported(
-                    statement.children[0].children, self._cps_cleanup_capture_types(statement.value, types)
-                )
+                and self._cps_cleanup_statements_supported(statement.children[0].children, types.copy())
                 and self._cps_sequence_supported(
                     statement.value,
                     names.copy(),
@@ -145,11 +153,11 @@ def _cps_sequence_supported(
                     index == len(statements) - 1
                     or self._cps_sequence_supported(
                         statements[index + 1 :],
-                        names.copy(),
+                        names,
                         result_type=result_type,
                         allow_fallthrough=allow_fallthrough,
                         allow_break=allow_break,
-                        types=types.copy(),
+                        types=types,
                     )
                 )
             )
@@ -259,9 +267,11 @@ def _cps_sequence_supported(
             continue
         if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             target = statement.children[0]
+            holder = target.metadata.get("junction_receiver_expression")
             if (
                 target.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-                or target.value not in names
+                or not target.metadata.get("module_member")
+                and (target.value not in names if holder is None else not self._handle_computation_is_pure(holder))
                 or target.type == ASTType.IDENTIFIER
                 and not self._cps_supported_operation_result(types.get(target.value))
                 and types.get(target.value) != COMPLEX
@@ -291,6 +301,8 @@ def _cps_sequence_supported(
                 and self._cps_effectful_call(statement) is None
             ):
                 return False
+            continue
+        if statement.type == ASTType.TRY_EXPRESSION and self._handle_computation_is_pure(statement):
             continue
         if statement.type == ASTType.PERFORM_EXPRESSION:
             if not self._cps_supported_operation_result(self._node_semantic_type(statement)) or any(
@@ -360,29 +372,13 @@ def _cps_sequence_supported(
                 if (
                     isinstance(option_type, OptionType)
                     and option_type.inner == kind
-                    and self._cps_coalesce_payload_supported(kind)
+                    and self._cps_supported_operation_result(kind)
                     and self._handle_computation_is_pure(left)
                     and self._cps_coalesce_fallback_supported(fallback)
                 ):
                     names.add(statement.value.name)
                     types[statement.value.name] = kind
                     continue
-            if initializer.type == ASTType.TRY_EXPRESSION and initializer.metadata.get("cps_try"):
-                source_type = self._node_semantic_type(initializer.children[0])
-                if (
-                    not isinstance(source_type, ResultType)
-                    or not isinstance(result_type, ResultType)
-                    or (
-                        not self._cps_try_payload_supported(source_type.error, result_type.error)
-                        or not self._cps_try_payload_supported(source_type.success, self._node_semantic_type(statement))
-                    )
-                ):
-                    return False
-                names.add(statement.value.name)
-                types[statement.value.name] = self._node_semantic_type(statement)
-                continue
-            if initializer.type == ASTType.TRY_EXPRESSION:
-                return False
         if statement.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
             return False
         semantic_type = self._node_semantic_type(statement)

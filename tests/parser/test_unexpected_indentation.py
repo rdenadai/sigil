@@ -95,3 +95,72 @@ def test_the_lines_below_a_malformed_header_are_not_reported(source: str, line: 
 )
 def test_continuation_lines_and_comments_may_start_anywhere(source: str) -> None:
     assert _errors(source) == []
+
+
+@pytest.mark.parametrize("gap", ["\n", "    # note\n", "# note\n\n        # note\n"])
+@pytest.mark.parametrize(
+    ("header", "line"),
+    [
+        ("fn f() -> None:", "print(1)"),
+        ("class A:", "x: int32 = 1"),
+        ("record R:", "x: int32"),
+        ("protocol P:", "fn a(self) -> int32"),
+        ("effect E:", "fn a() -> int32:\n        ..."),
+        ("handle f():", "effect E.a() => resume 1"),
+        ("match a:", "_ => 1"),
+        ("print(match a:", "_ => 1)"),
+        ("if a:", "print(1)"),
+        ("try:", "print(1)\nfinally:\n    print(2)"),
+    ],
+)
+def test_a_block_may_start_with_blank_and_comment_lines(header: str, line: str, gap: str) -> None:
+    assert _errors(f"{header}\n{gap}    {line}\nprint(3)\n") == []
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("fn main() -> None:\nprint(1)\n    print(2)\n    print(3)\nprint(4)\n", 2),
+        ("fn f() -> None:\n    if a:\n    print(1)\n        print(2)\n    else:\n        print(3)\n    print(4)\n", 3),
+        (
+            "class A:\n    fn a(self) -> None:\n    print(1)\n        print(2)\n    fn b(self) -> None:\n        return\n",
+            3,
+        ),
+        ("class A:\nx: int32 = 1\n    fn b(self) -> None:\n        return\nclass B:\n    y: int32 = 1\n", 2),
+        ("record R:\nx: int32\n    y: int32\nrecord S:\n    x: int32\n", 2),
+        ("protocol P:\nx: int32\n    fn b(self) -> int32\nprint(4)\n", 2),
+        ("effect E:\nfn a() -> int32\n    fn b() -> int32:\n        ...\nprint(4)\n", 2),
+        ("fn f() -> None:\n    match a:\n    1 => 2\n        _ => 3\n    print(4)\n", 3),
+        ("handle g():\neffect E.a() => resume 1\n    effect E.b() => resume 2\nprint(4)\n", 2),
+        # The next declaration has a body of its own.
+        ("fn a() -> None:\nfn b() -> None:\n    print(1)\nprint(2)\n", 2),
+        ("class A:\nclass B:\n    fn b(self) -> None:\n        print(1)\n", 2),
+        ("fn a() -> None:\n", 1),
+    ],
+)
+def test_a_missing_or_misplaced_block_is_one_error(source: str, line: int) -> None:
+    errors = _errors(source)
+
+    assert len(errors) == 1, errors
+    assert errors[0][1] == line
+
+
+@pytest.mark.parametrize("gap", ["\n", "# note\n", "\n        # note\n\n"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@log\n{gap}fn f() -> None:\n    print(1)\n",
+        "@log\n{gap}@trace\n{gap}async fn f() -> None:\n    print(1)\n",
+        "@repr(C)\n{gap}export record R:\n    x: int32\n",
+        "@log\n{gap}class A:\n    x: int32 = 1\n{gap}    fn f(self) -> None:\n        print(1)\n",
+        "fn g() -> None:\n    @log\n{gap}    fn f() -> None:\n        print(1)\n    f()\n",
+    ],
+)
+def test_comments_may_follow_a_decorator(source: str, gap: str) -> None:
+    # docs/examples/02-intermediate/13-decorators.sl
+    assert _errors(source.format(gap=gap)) == []
+
+
+def test_a_decorator_still_needs_a_declaration() -> None:
+    assert _errors("@log\n# note\n") == [(None, 1, 1)]
+    assert _errors("@log\n\n    fn f() -> None:\n        print(1)\n") == [("E0389", 3, 5)]

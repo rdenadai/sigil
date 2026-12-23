@@ -133,10 +133,11 @@ let bytes: byte = byte(255)
 ## Edge cases
 
 - `int` and `float` are aliases, not separate primitive types.
-- The current lexer recognizes complex literals with an `i` suffix; grammar
-  text mentioning other suffixes is not current lexer behavior.
+- The suffix `i` makes a complex literal. A program can declare other suffixes;
+  see [SEP-020](020-custom-numeric-literals.md).
 - `None` and `Ellipsis` are literal/type spellings, not string values.
-- A custom type name must resolve to a declared class during semantic analysis.
+- A custom type name must resolve to a declared class, record, or protocol
+  during semantic analysis.
 
 ## See also
 

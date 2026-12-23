@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.classes import ReceiverCaptureAnalyzerMixin, StaticFieldAnalyzerMixin, hoist_static_fields
 from src.analyzer.collections import CollectionAnalyzerMixin
 from src.analyzer.conversions import ConversionAnalyzerMixin
 from src.analyzer.decorators import DecoratorAnalyzerMixin
@@ -93,6 +94,8 @@ class SemanticAnalyzer(
     RecordAnalyzerMixin,
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
+    ReceiverCaptureAnalyzerMixin,
+    StaticFieldAnalyzerMixin,
     ExpressionAnalyzerMixin,
     StatementAnalyzerMixin,
     AnalyzerBase,
@@ -122,6 +125,7 @@ class SemanticAnalyzer(
                 declaration = node.children[0]
                 declaration.metadata["is_exported"] = True
                 ast["body"][index] = declaration
+        hoist_static_fields(ast.get("body", []))
 
     @staticmethod
     def _decorated_declaration(node: ASTNode) -> ASTNode:
@@ -544,6 +548,7 @@ class SemanticAnalyzer(
             return self._finish()
         self._analyze_bodies()
         self._validate_numeric_literal_templates()
+        self._check_static_field_order()
         if self.diagnostics:
             return self._finish()
         self._validate_record_cycles()
@@ -580,6 +585,19 @@ class SemanticAnalyzer(
                 self._validate_complex_collection_types(semantic_type, node)
             except SemanticError as error:
                 self.diagnostics.append(error)
+        for node in self._open_results:
+            result_type = self._node_type(node)
+            if self._contains_unknown(result_type):
+                missing = "error" if node.value == "Ok" else "success"
+                try:
+                    self._raise_error(
+                        f"Cannot infer the {missing} type of '{node.value}'",
+                        node,
+                        code="E0373",
+                        help=f"Give the value a Result type, such as `let value: Result[int32, string] = {node.value}(...)`",
+                    )
+                except SemanticError as error:
+                    self.diagnostics.append(error)
         for node in self._ast.get("body", []):
             if node.metadata.get("is_exported"):
                 if node.type == ASTType.DESTRUCTURING_DECLARATION:
