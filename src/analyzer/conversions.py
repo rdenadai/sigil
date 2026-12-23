@@ -158,19 +158,30 @@ def _union_member(target: UnionType, source: SemanticType) -> SemanticType | Non
     return next((member for member in target.members if can_assign(member, source)), None)
 
 
+def _requires_payload_conversion(target: SemanticType, source: SemanticType) -> bool:
+    """Report whether the payload of an optional or a result must be converted: a union stores a tag with its value."""
+    return (
+        isinstance(target, UnionType)
+        and not _same_storage(target, source)
+        or requires_storage_conversion(target, source)
+    )
+
+
 def requires_storage_conversion(target: SemanticType, source: SemanticType) -> bool:
     """Report whether an assignable source must be copied into the target's storage."""
     if _same_storage(target, source):
         return False
     if isinstance(target, OptionType):
-        return requires_storage_conversion(target.inner, source.inner if isinstance(source, OptionType) else source)
+        if isinstance(source, OptionType):
+            return _requires_payload_conversion(target.inner, source.inner)
+        return requires_storage_conversion(target.inner, source)
     if isinstance(source, UnionType):
         return any(requires_storage_conversion(target, member) for member in source.members)
     if isinstance(target, UnionType):
         member = _union_member(target, source)
         return member is not None and requires_storage_conversion(member, source)
     if isinstance(target, ResultType) and isinstance(source, ResultType):
-        return requires_storage_conversion(target.success, source.success) or requires_storage_conversion(
+        return _requires_payload_conversion(target.success, source.success) or _requires_payload_conversion(
             target.error, source.error
         )
     # Every other value stores its components inline, so any difference changes the layout.
@@ -368,6 +379,11 @@ class ConversionAnalyzerMixin(AnalyzerBase):
                 self._convert_storage(arm.children[-1], target, element=element, key=key)
             self._record_type(node, target)
             return
+        self._wrap_conversion(node, source)
+        self._record_type(node, target)
+
+    def _wrap_conversion(self, node: ASTNode, source: SemanticType) -> None:
+        """Make ``node`` the conversion of its former self, whose type is ``source``; the caller records the new type."""
         if not node.metadata.get("implicit_conversion"):
             operand = ASTNode(node.type, node.value, node.children, node.token, node.metadata)
             self._record_type(operand, source)
@@ -375,7 +391,6 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             node.value = None
             node.children = [operand]
             node.metadata = {"implicit_conversion": True}
-        self._record_type(node, target)
 
     @staticmethod
     def _literal_slots(node: ASTNode, target: SemanticType) -> list[tuple[ASTNode, SemanticType, bool]] | None:

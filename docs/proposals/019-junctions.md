@@ -158,8 +158,8 @@ flat junction identifier, the true branch gets a branch-local view of members
 whose comparison passed; the `else` branch gets members whose comparison
 failed. The predicate runs once per member and the scalar expression runs once.
 The original junction remains unchanged after the `if`. Narrowing does not
-apply to aliases, nested junctions, compound conditions, `while`, or arbitrary
-call expressions.
+apply to aliases, nested junctions, compound conditions, `loop` conditions, or
+arbitrary call expressions.
 
 ### Printing and failure behavior
 
@@ -174,45 +174,14 @@ existing allocation-failure behavior.
 
 ## Status
 
-Implementation proceeds in stages:
+Implemented across the parser, the analyzer, code generation, and the runtime:
+constructors, printing, operators, calls, class member access and writes,
+indexing, iteration, boolean collapse, narrowing in a direct condition, nested
+junctions, member conversions, stored ranges, and callable members. A member
+conversion without native lowering, such as widening the element type of a
+range, is rejected during analysis, also by `--check`.
 
-1. Parser forms and AST/type syntax are implemented.
-2. Runtime storage and ownership, constructors, printing, operators, calls,
-   class member access/writes, indexing, and iteration have focused coverage.
-3. Boolean collapse and direct-condition branch views have focused native
-   coverage.
-4. Nested method calls with scalar or junction arguments and independent
-    defaults preserve their levels and evaluate arguments once. Chained field
-    access followed by a method call and direct writes through temporary
-    junction receivers have native coverage. Free calls, local closures, and
-    constructors also preserve nested levels and Cartesian argument order.
-5. Numeric and managed member conversions, including `Option`, `Result`,
-    fixed tuples, list, set, array, map snapshots, and iterator adapters, have
-    focused native ownership coverage. Iterator adapters share their source's
-    consumption state.
-6. `range[byte]`, `range[int8]`, `range[int32]`, and `range[int64]` values
-    survive storage, returns, iteration, and junction ownership; callable
-    members support nested distributed calls, Cartesian arguments, and
-    captured environments.
-    Assignable member conversions without native lowering are rejected during
-    semantic analysis, including range-element widening and unsupported tuple
-    conversions. Typed effect checking belongs to SEP-022.
-
-Expected integration points are `src/parser/{sigil.ebnf,generics.py,parser.py,
-schema.py}`, `src/analyzer/{types.py,generics.py,analyzer.py}`,
-`src/codegen/{codegen.py,expressions/builtins.py}`, `src/runtime/`, and
-`src/main.py`. Junction visitors and lowering belong in new
-`src/parser/junctions/`, `src/analyzer/junctions/`, and `src/codegen/junctions/`
-mixins so oversized expression/typeops modules remain untouched. Add focused
-tests under `tests/{parser,analyzer,codegen}/`, native behavior under
-`tests/e2e/junctions/`, and keep the reserved program tracked by
-`tests/test_examples.py` until each pipeline stage works. No file-splitting
-refactor is planned unless implementation proves one of these integration
-points cannot remain isolated.
-
-`18-junctions.sl` passes native E2E verification. Unsupported member-type
-conversions fail during analysis, including on the filesystem-free `--check`
-path.
+The coverage program is [`18-junctions.sl`](../examples/03-advanced/18-junctions.sl).
 
 ## Edge cases
 

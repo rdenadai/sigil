@@ -725,15 +725,17 @@ class CoreCodegenMixin:
                     self._analysis["node_types"].pop(id(placeholder), None)  # type: ignore[attr-defined]
             self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
             return receiver
-        # An omitted argument is left to the constructor that declares its default.
+        # An omitted argument is left to the constructor that declares its default. This class may have
+        # a parameter of the same name, whose value must not take its place.
         omitted = node.metadata.get("bound_argument_defaults", [False] * len(names))
         values = {
             name: value
             for name, value, default in zip(names, node.metadata.get("bound_arguments", ()), omitted, strict=False)
             if not default
         }
-        values = {**self._constructor_values, **values}
-        self._emit_constructor_chain(self._current_class, next_index, values)
+        left_out = {name for name, default in zip(names, omitted, strict=False) if default}
+        inherited = {name: value for name, value in self._constructor_values.items() if name not in left_out}
+        self._emit_constructor_chain(self._current_class, next_index, {**inherited, **values})
         return receiver
 
     def _emit_empty_class_instance(self, class_name: str, llvm_type: ir.Type) -> ir.Value:

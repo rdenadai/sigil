@@ -35,12 +35,11 @@ key uniqueness, mutation, and runtime behavior belong to later compiler stages.
 Tuples are the exception to collection mutability: their immutability is a
 language rule, not an optimization detail.
 
-Homogeneous variadic tuples accept any non-empty number of values assignable to `T` and
-are valid sources for `iter(tuple_value)`. Fixed heterogeneous tuples remain
-positional values and are not iterator sources.
+Homogeneous variadic tuples accept any non-empty number of values assignable to
+`T` and are valid sources for `for` and `iter(tuple_value)`. Fixed tuples, also
+those whose elements share one type, remain positional values and are neither.
 
-SEP 028 proposes the lazy iterator view of these sources. The proposal covers
-`list`, `set`, `array`, `map`, integer ranges, strings, and homogeneous tuples.
+SEP 028 defines the lazy iterator view of these sources. It covers `list`, `set`, `array`, `map`, integer ranges, strings, and homogeneous tuples.
 An iterator is single-pass and returns owned element values. It is not a second
 collection representation. Mutable collection handles invalidate active
 iterators after observable mutations.
@@ -79,8 +78,10 @@ branch that does not run, or calls something while a function of the module
 writes to it. Use a `const` or a binding that is not reassigned.
 
 Parameters, input, function calls, and other runtime values cannot be used for
-`N`. Arrays with different lengths are different types. Converting an iterable
-such as `range(N)` to an array is planned separately.
+`N`. Arrays with different lengths are different types. There is no conversion
+from an iterable, such as `range(N)`, to an array.
+
+A list, set, array, or map cannot hold `complex` values (`E0381`). A tuple can.
 
 Static arrays support these operations:
 
@@ -135,7 +136,7 @@ positional tuples:
 ```sigil
 let values: tuple[int32, ...] = (1, 2, 3)
 let point: tuple[int32, int32] = (10, 20)
-let record: tuple[string, int32, bool] = ('Ana', 30, true)
+let entry: tuple[string, int32, bool] = ('Ana', 30, true)
 ```
 
 | Type form | Meaning |
@@ -166,6 +167,9 @@ object graph it contains:
 ```sigil
 class Person:
   pub name: string
+
+  fn new(name: string):
+    self.name = name
 
 let alice = Person('Alice')
 let bob = Person('Bob')
@@ -300,7 +304,8 @@ to mutate nested collections.
 | `clear()` | `None` | removes every element |
 
 `index` is an `int64`. Every element type that a list can store is supported,
-with two exceptions. `contains` accepts primitive and class elements. `sort`
+with two exceptions. `contains` accepts primitive, record, and class elements,
+but not `Option`. `sort`
 accepts `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`, and
 `string`; other element types are an analyzer error. `char` and `string` sort by
 code point. In a floating-point list, NaN values come after all numbers.

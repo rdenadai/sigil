@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -19,7 +20,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
 )
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 
 class ClassStatementAnalyzerMixin(AnalyzerBase):
@@ -32,18 +33,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         class_symbol.bases = tuple(node.metadata.get("bases", ()))
         class_symbol.is_abstract = bool(node.metadata.get("is_abstract", False))
         with self._class_scope(class_symbol):
-            for base_type in class_symbol.base_types:
-                if not isinstance(base_type, GenericType) or any(
-                    isinstance(argument, TypeParameterType) for argument in base_type.arguments
-                ):
-                    continue
-                base_symbol = self.current_scope.lookup(base_type.base.name)
-                if isinstance(base_symbol, ClassSymbol):
-                    self._validate_type_parameter_bounds(
-                        base_symbol,
-                        dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True)),
-                        node,
-                    )
+            self._declare_static_fields(node, class_symbol)  # type: ignore[attr-defined]
+            self._check_static_names(node, class_symbol)  # type: ignore[attr-defined]
             methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
             self._visit_attributes(node, class_symbol)
             names = set()
@@ -155,6 +146,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         for symbol, node in sorted(classes, key=lambda item: len(item[0].mro)):
             try:
                 with self._class_scope(symbol):
+                    self._declare_static_fields(node, symbol)  # type: ignore[attr-defined]
                     for member in node.children:
                         if member.type == ASTType.CLASS_ATTRIBUTE:
                             self._declare_attribute(member, symbol)
@@ -165,27 +157,47 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 continue
         self._signature_constants = None
 
-    def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
-        protocol = self.current_scope.lookup(node.value.name)
-        if not isinstance(protocol, ProtocolSymbol):
-            self._raise_error(f"Protocol '{node.value.name}' already declared", node, code="E0360")
+    @contextmanager
+    def _protocol_scope(self, node: ASTNode) -> Iterator[None]:
+        """Resolve types as the members of a protocol see them: `Self`, its parameters and its associated types."""
         self._protocol_self_type = TypeParameterType("Self")
         self._protocol_associated_types = tuple(
             member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
         )
-        duplicate_names = set(self._protocol_associated_types) & set(node.value.type_parameters)
-        if duplicate_names:
-            self._raise_error(
-                f"Protocol '{protocol.name}' associated type conflicts with type parameter "
-                f"'{next(iter(duplicate_names))}'",
-                node,
-                code="E0360",
-            )
         self._push_type_parameters(node.value.type_parameters)
         try:
-            protocol.type_parameters = node.value.type_parameters
-            protocol.type_parameter_bounds = node.value.type_parameter_bounds
-            protocol.associated_types = self._protocol_associated_types
+            yield
+        finally:
+            self._pop_type_parameters()
+            self._protocol_self_type = None
+            self._protocol_associated_types = ()
+
+    def _declare_protocols(self, body: list[ASTNode]) -> None:
+        """Declare the members of every protocol, so that code can use a protocol that follows it.
+
+        A protocol with an error stays incomplete here: its own visit declares it again and reports the error.
+        """
+        self._signature_constants = self._top_level_compile_time_values
+        for node in body:
+            protocol = self.current_scope.lookup(node.value.name) if node.type == ASTType.PROTOCOL_DECLARATION else None
+            if isinstance(protocol, ProtocolSymbol):
+                try:
+                    self._declare_protocol(node, protocol)
+                except SemanticError:
+                    continue
+        self._signature_constants = None
+
+    def _declare_protocol(self, node: ASTNode, protocol: ProtocolSymbol) -> None:
+        """Register the fields and the method signatures of a protocol, without analyzing the default arguments."""
+        with self._protocol_scope(node):
+            duplicate_names = set(self._protocol_associated_types) & set(node.value.type_parameters)
+            if duplicate_names:
+                self._raise_error(
+                    f"Protocol '{protocol.name}' associated type conflicts with type parameter "
+                    f"'{next(iter(duplicate_names))}'",
+                    node,
+                    code="E0360",
+                )
             for member in node.children:
                 if member.type == ASTType.PROTOCOL_FIELD:
                     declaration = member.value
@@ -201,78 +213,90 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         declaration.name, field_type, is_mutable=True
                     )
                 elif member.type == ASTType.PROTOCOL_METHOD:
-                    function = member.value.fn
-                    self._validate_effect_names(member, function.effects)
-                    self._validate_async_declaration(function, member)  # type: ignore[attr-defined]
-                    parameters = tuple(
-                        TypeParameterType("Self")
-                        if parameter.name == "self"
-                        else (
-                            self._type_from_ast(parameter.declared_type)
-                            if parameter.declared_type is not None
-                            else self._annotation_type(parameter.value, parameter.type_name)
-                        )
-                        for parameter in function.params
-                    )
-                    returns = self._task_returns(  # type: ignore[attr-defined]
-                        function,
-                        self._type_from_ast(function.return_type_node)
-                        if function.return_type_node is not None
-                        else self._annotation_type(function.return_type, function.return_type_name),
-                    )
-                    previous_scope = self.current_scope
-                    previous_collecting = self._collecting_default_effects
-                    previous_handlers = self._effect_handlers
-                    self._enter_scope()
-                    self._effect_handlers = []
-                    default_effects = []
+                    self._declare_protocol_method(member, protocol)
+        self._declared_protocols.add(id(node))
+
+    def _declare_protocol_method(self, member: ASTNode, protocol: ProtocolSymbol) -> None:
+        function = member.value.fn
+        self._validate_effect_names(member, function.effects)
+        self._validate_async_declaration(function, member)  # type: ignore[attr-defined]
+        parameters = tuple(
+            TypeParameterType("Self")
+            if parameter.name == "self"
+            else (
+                self._type_from_ast(parameter.declared_type)
+                if parameter.declared_type is not None
+                else self._annotation_type(parameter.value, parameter.type_name)
+            )
+            for parameter in function.params
+        )
+        returns = self._task_returns(  # type: ignore[attr-defined]
+            function,
+            self._type_from_ast(function.return_type_node)
+            if function.return_type_node is not None
+            else self._annotation_type(function.return_type, function.return_type_name),
+        )
+        signature = FunctionType(
+            function.name,
+            parameters,
+            returns,
+            tuple(parameter.name for parameter in function.params),
+            tuple(parameter.default for parameter in function.params),
+            self._canonical_effects(function.effects),
+            self._method_effects.get(id(function), (frozenset(), ()))[1],
+        )
+        self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
+        protocol.methods[function.name] = FunctionSymbol(function.name, signature, declaration=member)
+
+    def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
+        protocol = self.current_scope.lookup(node.value.name)
+        if not isinstance(protocol, ProtocolSymbol):
+            self._raise_error(f"Protocol '{node.value.name}' already declared", node, code="E0360")
+        if id(node) not in self._declared_protocols:
+            self._declare_protocol(node, protocol)
+        with self._protocol_scope(node):
+            for member in node.children:
+                if member.type == ASTType.PROTOCOL_METHOD:
+                    self._visit_protocol_defaults(member.value.fn, protocol.methods[member.value.fn.name])
+
+    def _visit_protocol_defaults(self, function: ASTFunctionDeclaration, method: FunctionSymbol) -> None:
+        """Analyze the default arguments of a protocol method."""
+        assert isinstance(method.type, FunctionType)
+        previous_scope = self.current_scope
+        previous_collecting = self._collecting_default_effects
+        previous_handlers = self._effect_handlers
+        self._enter_scope()
+        self._effect_handlers = []
+        default_effects = []
+        try:
+            for parameter, parameter_type in zip(function.params, method.type.parameters, strict=True):
+                if parameter.default is not None:
+                    self._inferred_effects.append(set())
+                    self._collecting_default_effects = True
                     try:
-                        for parameter, parameter_type in zip(function.params, parameters, strict=True):
-                            if parameter.default is not None:
-                                self._inferred_effects.append(set())
-                                self._collecting_default_effects = True
-                                try:
-                                    default = self._visit_declared(parameter.default, parameter_type)
-                                finally:
-                                    default_effects.append(frozenset(self._inferred_effects.pop()))
-                                self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
-                                if not self._is_assignable(parameter_type, self._node_type(default), parameter.default):
-                                    self._raise_error(
-                                        f"Default for parameter '{parameter.name}' expects {parameter_type}, "
-                                        f"got {self._node_type(default)}",
-                                        parameter.default,
-                                        TypeMismatchError,
-                                        code="E0300",
-                                    )
-                                self._convert_storage(default, parameter_type)
-                            else:
-                                default_effects.append(frozenset())
-                            self.current_scope.define(
-                                parameter.name, VariableSymbol(parameter.name, parameter_type, is_initialized=True)
-                            )
+                        default = self._visit_declared(parameter.default, parameter_type)
                     finally:
-                        self._collecting_default_effects = previous_collecting
-                        self._effect_handlers = previous_handlers
-                        self._leave_scope(previous_scope)
-                    signature = FunctionType(
-                        function.name,
-                        parameters,
-                        returns,
-                        tuple(parameter.name for parameter in function.params),
-                        tuple(parameter.default for parameter in function.params),
-                        self._canonical_effects(function.effects),
-                        tuple(default_effects),
-                    )
-                    self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
-                    protocol.methods[function.name] = FunctionSymbol(
-                        function.name,
-                        signature,
-                        declaration=member,
-                    )
+                        default_effects.append(frozenset(self._inferred_effects.pop()))
+                    self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
+                    if not self._is_assignable(parameter_type, self._node_type(default), parameter.default):
+                        self._raise_error(
+                            f"Default for parameter '{parameter.name}' expects {parameter_type}, "
+                            f"got {self._node_type(default)}",
+                            parameter.default,
+                            TypeMismatchError,
+                            code="E0300",
+                        )
+                    self._convert_storage(default, parameter_type)
+                else:
+                    default_effects.append(frozenset())
+                self.current_scope.define(
+                    parameter.name, VariableSymbol(parameter.name, parameter_type, is_initialized=True)
+                )
         finally:
-            self._pop_type_parameters()
-            self._protocol_self_type = None
-            self._protocol_associated_types = ()
+            self._collecting_default_effects = previous_collecting
+            self._effect_handlers = previous_handlers
+            self._leave_scope(previous_scope)
+        method.type = replace(method.type, default_effects=tuple(default_effects))
 
     def _record_implicit_protocol_implementations(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         scope = self.current_scope.enclosing_scope or self.current_scope

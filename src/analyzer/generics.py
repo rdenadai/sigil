@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, overload
 
 from src.analyzer.type_parts import component_types
@@ -101,8 +102,7 @@ class GenericAnalyzerMixin:
                 protocol = self._bound_protocol_symbol(str(bound), symbol)
                 if protocol is None or not isinstance(protocol.type, ProtocolType):
                     self._raise_error(f"Unknown protocol bound '{bound}'", node, code="E0361")
-            else:
-                self._bound_protocol(bound, node, symbol)
+            self._bound_protocol(bound, node, symbol)
 
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
         self._reject_c_pointer_type_arguments(symbol, bindings, node)  # type: ignore[attr-defined]
@@ -138,7 +138,8 @@ class GenericAnalyzerMixin:
                     bound_type = self._type_from_ast(bound)
                     if isinstance(bound_type, GenericType):
                         associated_bindings = dict(bound_type.associated_bindings)
-                self._validate_protocol_conformance(
+                check = partial(
+                    self._validate_protocol_conformance,
                     protocol.type,
                     value,
                     node,
@@ -146,6 +147,7 @@ class GenericAnalyzerMixin:
                     associated_bindings,
                     error_code="E0304",
                 )
+                self._check_when_declared(check)  # type: ignore[attr-defined]
 
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None

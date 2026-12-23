@@ -10,9 +10,11 @@ from src.analyzer.types import (
     BYTE,
     ClassType,
     CollectionType,
+    COMPLEX,
     FunctionType,
     GenericType,
     HandleType,
+    INT64,
     IteratorType,
     JunctionType,
     MapType,
@@ -69,7 +71,7 @@ class AssignmentsCodegenMixin:
         raise self._error("Only identifiers and fields are assignable")
 
     def _write_assignable(self, target, value, semantic_type) -> None:
-        if target.type == ASTType.IDENTIFIER:
+        if target.type == ASTType.IDENTIFIER or target.metadata.get("module_member"):
             slot = self._locals.get(str(target.value))
             if slot is None:
                 capture = self._active_captures.get(str(target.value))
@@ -388,7 +390,7 @@ class AssignmentsCodegenMixin:
                 read_callee = self._builder.bitcast(self._builder.load(read_pointer), read_type.as_pointer())
                 current = self._builder.call(read_callee, (data,), name="protocol_field_read")
                 if operator not in {"=", ":="}:
-                    value = self._emit_compound_assignment_value(operator, current, node.children[1], field_type)
+                    value = self._emit_compound_assignment_value(node, current, field_type)
                 else:
                     value = self._emit_expression(node.children[1], field_type)
                 retyped = False
@@ -401,7 +403,10 @@ class AssignmentsCodegenMixin:
                 write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(field_type)))
                 write_callee = self._builder.bitcast(self._builder.load(write_pointer), write_type.as_pointer())
                 self._builder.call(write_callee, (data, value), name="protocol_field_write")
-                if retyped or not self._junction_expression_is_borrowed(node.children[1]):
+                # A compound assignment computes its value in this frame, so there is no owner to release.
+                if self._written_value_node(node) is node.children[1] and (
+                    retyped or not self._junction_expression_is_borrowed(node.children[1])
+                ):
                     if node.children[1].metadata.get("owned_typeops_result"):
                         if discard:
                             self._release_expression_temporary(value, field_type)  # type: ignore[attr-defined]
@@ -422,10 +427,11 @@ class AssignmentsCodegenMixin:
             receiver = self._builder.load(receiver_slot, name=str(target.value))
             field_pointer = self._object_field_pointer(receiver, layout_name, str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]
+            initializes = self._is_constructor and target.value == "self"
             operator = node.token.value if node.token is not None else "="
             if operator not in {"=", ":="}:
                 current = self._builder.load(field_pointer, name="field_value")
-                value = self._emit_compound_assignment_value(operator, current, node.children[1], field_type)
+                value = self._emit_compound_assignment_value(node, current, field_type)
             else:
                 value = self._emit_expression(node.children[1], field_type)
             retyped = False
@@ -433,7 +439,8 @@ class AssignmentsCodegenMixin:
                 value, retyped = self._retype_junction_value(node.children[1], value, field_type)
             stored_value = value
             if self._type_ops_contains_complex(field_type):
-                source_type = self._analysis["node_types"].get(id(node.children[1]))
+                written = self._written_value_node(node)
+                source_type = self._analysis["node_types"].get(id(written))
                 source_value = value
                 if source_type is not None and source_type != field_type:
                     value = self._coerce_junction_argument(self._builder, value, source_type, field_type)
@@ -441,21 +448,21 @@ class AssignmentsCodegenMixin:
                 result_value = stored_value if discard else self._acquire_value(value, field_type, track=True)
                 if not discard:
                     node.metadata["owned_typeops_result"] = True
-                if node.children[1].metadata.get("owned_typeops_result"):
+                if written.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(source_value, source_type or field_type)
-                elif self._is_raw_typeops_literal(node.children[1]):
-                    self._release_raw_typeops_argument(node.children[1], source_value, field_type)
-                if not self._is_constructor or str(member.value) in self._constructor_initialized_fields:
+                elif self._is_raw_typeops_literal(written):
+                    self._release_raw_typeops_argument(written, source_value, field_type)
+                if not initializes or str(member.value) in self._constructor_initialized_fields:
                     old_value = self._builder.load(field_pointer, name="field_to_release")
                     self._release_typeops_value(old_value, field_type)
                 value = result_value
             else:
                 if not retyped:
                     self._retain_managed(value, field_type)
-                if not self._is_constructor or str(member.value) in self._constructor_initialized_fields:
+                if not initializes or str(member.value) in self._constructor_initialized_fields:
                     self._release_managed(self._builder.load(field_pointer, name="field_to_release"), field_type)
             self._builder.store(stored_value, field_pointer)
-            if self._is_constructor:
+            if initializes:
                 self._constructor_initialized_fields.add(str(member.value))
             if (
                 not self._type_ops_contains_complex(field_type)
@@ -484,7 +491,7 @@ class AssignmentsCodegenMixin:
         operator = node.token.value if node.token is not None else "="
         if operator not in {"=", ":="}:
             current = self._builder.load(slot, name="current_value")
-            value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
+            value = self._emit_compound_assignment_value(node, current, target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
         if target_type is not None and target_type.name == NONE.name:
@@ -506,7 +513,8 @@ class AssignmentsCodegenMixin:
                 value = converted
                 retyped = True
         if self._type_ops_contains_complex(target_type):
-            source_type = self._analysis["node_types"].get(id(node.children[1]))
+            written = self._written_value_node(node)
+            source_type = self._analysis["node_types"].get(id(written))
             source_value = value
             if source_type is not None and source_type != target_type:
                 value = self._coerce_junction_argument(self._builder, value, source_type, target_type)
@@ -514,10 +522,10 @@ class AssignmentsCodegenMixin:
             result_value = stored_value if discard else self._acquire_value(value, target_type, track=True)
             self._release_typeops_value(self._builder.load(slot, name="value_to_release"), target_type)
             self._builder.store(stored_value, slot)
-            if node.children[1].metadata.get("owned_typeops_result"):
+            if written.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, source_type or target_type)
-            elif self._is_raw_typeops_literal(node.children[1]):
-                self._release_raw_typeops_argument(node.children[1], source_value, target_type)
+            elif self._is_raw_typeops_literal(written):
+                self._release_raw_typeops_argument(written, source_value, target_type)
             if not discard:
                 node.metadata["owned_typeops_result"] = True
             return result_value
@@ -542,7 +550,7 @@ class AssignmentsCodegenMixin:
         operator = node.token.value if node.token is not None else "="
         if operator not in {"=", ":="}:
             current = self._builder.load(slot, name="current_value")
-            value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
+            value = self._emit_compound_assignment_value(node, current, target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
         if target_type.name == NONE.name:
@@ -552,7 +560,8 @@ class AssignmentsCodegenMixin:
         if operator in {"=", ":="}:
             value, retyped = self._retype_junction_value(node.children[1], value, target_type)
         if self._type_ops_contains_complex(target_type):
-            source_type = self._analysis["node_types"].get(id(node.children[1]))
+            written = self._written_value_node(node)
+            source_type = self._analysis["node_types"].get(id(written))
             source_value = value
             if source_type is not None and source_type != target_type:
                 value = self._coerce_junction_argument(self._builder, value, source_type, target_type)
@@ -560,7 +569,7 @@ class AssignmentsCodegenMixin:
             result_value = stored_value if discard else self._acquire_value(value, target_type, track=True)
             self._release_typeops_value(self._builder.load(slot, name="value_to_release"), target_type)
             self._builder.store(stored_value, slot)
-            if node.children[1].metadata.get("owned_typeops_result"):
+            if written.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, source_type or target_type)
             if not discard:
                 node.metadata["owned_typeops_result"] = True
@@ -589,16 +598,46 @@ class AssignmentsCodegenMixin:
             )
         )
 
-    def _emit_compound_assignment_value(self, operator, left, right_node, target_type):
+    @staticmethod
+    def _written_value_node(node):
+        """Return the expression whose value is stored; a compound assignment stores a value that it computes."""
+        operator = node.token.value if node.token is not None else "="
+        return node.children[1] if operator in {"=", ":="} else node
+
+    def _emit_compound_assignment_value(self, node, left, target_type):
+        operator, right_node = node.token.value, node.children[1]
+        if (operand := node.metadata.get("compound_operand")) is not None:
+            # A value that suspends: the target was read before it.
+            left = self._emit_expression(operand)
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
         right_type = self._node_semantic_type(right_node)
         if right_type is not None and self._type_substitutions:
             right_type = self._substitute_type(right_type, self._type_substitutions)
-        preserve_right_type = operator in {"/=", "//=", "%=", "<<=", ">>="} and isinstance(
-            self._llvm_type(payload_type), ir.IntType
+        preserve_right_type = isinstance(self._llvm_type(payload_type), ir.IntType) and (
+            operator in {"/=", "//=", "%=", "<<=", ">>="} or self._mixes_byte(payload_type, right_type)
         )
+        if payload_type == COMPLEX:
+            left = self._copy_complex_operand(left, target_type)
         right = self._emit_expression(right_node, None if preserve_right_type else payload_type)
-        return self._emit_compound_value(operator, left, right, target_type, right_type)
+        value = self._emit_compound_value(operator, left, right, target_type, right_type)
+        if payload_type == COMPLEX and right_node.metadata.get("owned_typeops_result"):
+            self._release_expression_temporary(right, COMPLEX)
+        return value
+
+    def _copy_complex_operand(self, value, semantic_type):
+        """Copy a complex operand into this frame: the right side can replace the target and free what it points to."""
+        slot = self._entry_alloca(self._complex_type, "compound_complex")
+        if not isinstance(semantic_type, OptionType):
+            self._builder.store(self._builder.load(value), slot)
+            return slot
+        present = self._builder.extract_value(value, 0)
+        with self._builder.if_then(present):
+            self._builder.store(self._builder.load(self._builder.extract_value(value, 1)), slot)
+        return self._builder.insert_value(value, slot, 1)
+
+    @staticmethod
+    def _mixes_byte(left_type, right_type) -> bool:
+        return left_type != right_type and BYTE in {left_type, right_type}
 
     def _emit_compound_value(self, operator, left, right, semantic_type, right_type):
         """Emit the result of a compound assignment."""
@@ -637,6 +676,10 @@ class AssignmentsCodegenMixin:
     def _emit_scalar_compound_value(self, operator, left, right, semantic_type, right_type):
         """Emit compound arithmetic for an initialized payload."""
         operator = operator[:-1]
+        if semantic_type == COMPLEX:
+            return self._emit_complex_binary(operator, left, right)
+        if self._mixes_byte(semantic_type, right_type) and operator in {"+", "-", "*", "&", "|", "^", "**"}:
+            return self._emit_mixed_byte_compound(operator, left, right, semantic_type, right_type)
         if isinstance(left.type, ir.IntType) and operator in {"+", "-", "*"}:
             return self._checked_integer_operation(operator, left, right, signed=semantic_type != BYTE)
         if isinstance(left.type, ir.IntType):
@@ -673,8 +716,22 @@ class AssignmentsCodegenMixin:
         if left_type == right_type or (left.type == right.type and BYTE not in {left_type, right_type}):
             return self._emit_integer_division(operator, left, right, signed=left_type != BYTE)
 
-        # Mixed byte and signed operands keep their own ranges in the calculation.
-        target = left.type
+        left_wide, right_wide = self._widen_mixed_operands(left, right, left_type, right_type)
+        return self._narrow_compound(
+            self._emit_integer_division(operator, left_wide, right_wide),
+            left.type,
+            left_type,
+            "compound_division_overflow",
+        )
+
+    def _emit_mixed_byte_compound(self, operator, left, right, left_type, right_type):
+        """Compute a byte with another integer in the wider type, then trap unless the target holds the result."""
+        left_wide, right_wide = self._widen_mixed_operands(left, right, left_type, right_type)
+        value = self._emit_scalar_compound_value(f"{operator}=", left_wide, right_wide, INT64, INT64)
+        return self._narrow_compound(value, left.type, left_type, "compound_overflow")
+
+    def _widen_mixed_operands(self, left, right, left_type, right_type):
+        """Mixed byte and signed operands keep their own ranges in the calculation."""
         calculation_type = ir.IntType(max(32, left.type.width, right.type.width))
         if left.type != calculation_type:
             extend = self._builder.zext if left_type == BYTE else self._builder.sext
@@ -682,11 +739,12 @@ class AssignmentsCodegenMixin:
         if right.type != calculation_type:
             extend = self._builder.zext if right_type == BYTE else self._builder.sext
             right = extend(right, calculation_type)
-        value = self._emit_integer_division(operator, left, right)
+        return left, right
+
+    def _narrow_compound(self, value, target, target_type, trap_name):
         if value.type == target:
             return value
         narrowed = self._builder.trunc(value, target, name="compound_narrowed")
-        extend = self._builder.zext if left_type == BYTE else self._builder.sext
-        overflow = self._builder.icmp_signed("!=", value, extend(narrowed, calculation_type))
-        self._trap_if(overflow, "compound_division_overflow")
+        extend = self._builder.zext if target_type == BYTE else self._builder.sext
+        self._trap_if(self._builder.icmp_signed("!=", value, extend(narrowed, value.type)), trap_name)
         return narrowed

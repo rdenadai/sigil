@@ -3,7 +3,7 @@
 from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, EffectSymbol, FunctionSymbol
-from src.analyzer.types import BOOL, NONE, FunctionType
+from src.analyzer.types import BOOL, FunctionType
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
@@ -15,6 +15,8 @@ LITERAL_PATTERNS = {
     ASTType.STRING_LITERAL,
     ASTType.WILDCARD_PATTERN,
 }
+# Name prefix of the local that keeps a match subject for the arms after a guard that performs.
+CLAUSE_SUBJECT = ".sigil.effect.clause.subject.value."
 
 
 class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
@@ -284,20 +286,14 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
     def _cps_clause_flow_supported(self, clause, signature):
         statements = self._cps_clause_statements(clause)
         position = next(
-            (i for i, statement in enumerate(statements) if statement.type == ASTType.MATCH_STATEMENT), None
+            (
+                index
+                for index, statement in enumerate(statements)
+                if statement.type == ASTType.MATCH_STATEMENT and not self._cps_clause_native_match(statement)
+            ),
+            None,
         )
-        if (
-            position is None
-            or not any(self._cps_clause_perform_binding_supported(statement) for statement in statements[:position])
-            and not any(
-                self._cps_clause_perform_statement_supported(arm.children[-1])
-                or not self._handle_computation_is_pure(arm.children[-1])
-                and self._cps_clause_arm_steps(arm.children[-1], "arm") is not None
-                or arm.children[-1].metadata.get("cps_clause_arm")
-                for arm in statements[position].children
-            )
-            and not any(self._cps_clause_guard_performs(arm) for arm in statements[position].children)
-        ):
+        if position is None:
             return super()._cps_clause_flow_supported(clause, signature)
         for name in signature.effects - {"Blocking"}:
             effect = self._effect_symbol(name)
@@ -309,11 +305,10 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 return False
         if not all(
             self._cps_clause_perform_binding_supported(statement)
+            or self._cps_clause_discarded_or_bound_resume(statement)
             or self._cps_clause_pure_binding(statement)
             or self._cps_clause_simple_destructuring(statement)
-            or statement.type == ASTType.CALL_EXPRESSION
-            and self._node_semantic_type(statement) == NONE
-            and self._handle_computation_is_pure(statement)
+            or self._cps_clause_pure_step(statement)
             for statement in statements[:position]
         ):
             return False
@@ -369,8 +364,10 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             and match_supported(statement)
             or self._cps_clause_perform_binding_supported(statement)
             or self._cps_clause_perform_statement_supported(statement)
+            or self._cps_clause_discarded_or_bound_resume(statement)
             or self._cps_clause_simple_destructuring(statement)
             or self._cps_clause_pure_binding(statement)
+            or self._cps_clause_pure_step(statement)
             or statement.type == ASTType.FOR_STATEMENT
             and (
                 self._handle_computation_is_pure(statement)
@@ -417,12 +414,19 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
         if self._handle_computation_is_pure(action.children[1]):
             return [action]
         steps = self._cps_clause_normalize_assignment(action, position)
-        if steps is None or not all(self._cps_clause_perform_binding_supported(step) for step in steps[:-1]):
+        if steps is None or not all(
+            self._cps_clause_perform_binding_supported(step) or self._cps_clause_discarded_or_bound_resume(step)
+            for step in steps[:-1]
+        ):
             return None
         return steps
 
     def _emit_cps_clause_stage(self, statements, runner, request, layouts, *, owns_request, **options):
-        if not statements or statements[0].type != ASTType.MATCH_STATEMENT:
+        if (
+            not statements
+            or statements[0].type != ASTType.MATCH_STATEMENT
+            or self._cps_clause_native_match(statements[0])
+        ):
             return super()._emit_cps_clause_stage(
                 statements, runner, request, layouts, owns_request=owns_request, **options
             )
@@ -442,12 +446,10 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             self._locals[name] = slot
             self._local_semantic_types[name] = subject_type
             options["owned_names"] = options.get("owned_names", frozenset()) | {name}
-        if matched.value.type == ASTType.IDENTIFIER and str(matched.value.value).startswith(
-            ".sigil.effect.clause.subject.value."
-        ):
+        if matched.value.type == ASTType.IDENTIFIER and str(matched.value.value).startswith(CLAUSE_SUBJECT):
             subject_node = matched.value
         else:
-            subject_name = f".sigil.effect.clause.subject.value.{len(self.module.globals)}"
+            subject_name = f"{CLAUSE_SUBJECT}{len(self.module.globals)}"
             subject_slot = self._entry_alloca(subject.type, subject_name)
             self._builder.store(subject, subject_slot)
             self._locals[subject_name] = subject_slot
@@ -468,19 +470,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 tail = self._cps_clause_match_tail([fallback, *statements[1:]], runner, request, layouts, options)
             self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
             names = self._pattern_binding_names(arm.children[0])
-            aliases = {}
             arm_options = dict(options)
-            for name in names:
-                if name not in self._locals:
-                    continue
-                alias = f".sigil.effect.clause.shadow.{len(self.module.globals)}.{name}"
-                aliases[name] = alias
-                self._locals[alias] = self._locals[name]
-                self._local_semantic_types[alias] = self._local_semantic_types[name]
-                for key in ("managed_names", "owned_names"):
-                    present = arm_options.get(key, frozenset())
-                    if name in present:
-                        arm_options[key] = (present - {name}) | {alias}
             saved_tracking = (
                 self._option_locals,
                 self._list_locals,
@@ -507,7 +497,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 self._closure_locals,
             ) = saved_tracking
             arm_options["owned_names"] = arm_options.get("owned_names", frozenset()) | set(names)
-            scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": (names, aliases)})
+            scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": names})
             action = arm.children[-1]
             if action.metadata.get("cps_clause_arm"):
                 steps = action.children[0].children

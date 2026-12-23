@@ -8,10 +8,9 @@ superseded-by:
 ---
 # Standard Library Modules
 
-> **Status:** implemented. The compiler resolves `std.math` and ships every
-> constant, helper, and native function in the tables below. `std.io`,
-> without its file functions, and `std.net` also ship. Their contract belongs
-> to SEP-040.
+> **Status:** implemented. The compiler resolves the `std` root and ships every
+> constant, helper, and native function of `std.math` below. Other SEPs define
+> the other modules; see [Shipped modules](#shipped-modules).
 
 ## Motivation
 
@@ -49,6 +48,16 @@ users can read it.
 A new module needs an accepted SEP, code, and tests, and lands with all three.
 Empty modules are not added to reserve a name.
 
+### Shipped modules
+
+| Module | Contract |
+|---|---|
+| `std.math` | this SEP |
+| `std.io`, `std.net` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
+| `std.fs`, `std.path` | [SEP-056](056-files-and-io-buffers.md) |
+| `std.process` | [SEP-044](044-process.md) |
+| `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
+
 ## Using a module
 
 The grammar does not change. `std` modules use the imports of
@@ -60,7 +69,7 @@ from std.math import sqrt, PI
 
 fn main() -> None:
     print(math.floor(2.7))          # 2
-    print(sqrt(16) * PI)            # 12.5664
+    print(sqrt(16) * PI)            # 12.566370614359172
     print(math.clamp(x=7, low=0, high=5))   # 5
 ```
 
@@ -95,7 +104,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.env, std.fs, std.io, std.math, std.net, std.path
+error[E0387]: unknown standard module 'std.maths'; available: std.env, std.fs, std.io, std.math, std.net, std.path, std.process
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,

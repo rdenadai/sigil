@@ -25,9 +25,7 @@ class EffectsParserMixin:
         token = self._match({TokenKeyword.EFFECT})
         name = self._match({TokenIdentifier.IDENTIFIER}).value
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
-        depth = self._indentation_depth()  # type: ignore[attr-defined]
+        depth = self._open_block()  # type: ignore[attr-defined]
         operations = []
         while self._next_block_line(depth):  # type: ignore[attr-defined]
             operation_token = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
@@ -54,7 +52,6 @@ class EffectsParserMixin:
                     token=operation_token,
                 )
             )
-        self._match({TokenIndentation.DEDENT})
         return ASTNode(type=ASTType.EFFECT_DECLARATION, value=name, children=operations, token=token)
 
     def _perform_expression(self) -> ASTNode:
@@ -75,9 +72,7 @@ class EffectsParserMixin:
         token = self._match({TokenKeyword.HANDLE})
         computation = self._expression()
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
-        depth = self._indentation_depth()  # type: ignore[attr-defined]
+        depth = self._open_block()  # type: ignore[attr-defined]
         clauses = []
         while self._next_block_line(depth):  # type: ignore[attr-defined]
             clause_token = self._match({TokenKeyword.EFFECT})
@@ -108,7 +103,6 @@ class EffectsParserMixin:
                     metadata={"short_form": short_form},
                 )
             )
-        self._match({TokenIndentation.DEDENT})
         return ASTNode(type=ASTType.HANDLE_EXPRESSION, children=[computation, *clauses], token=token)
 
     def _effect_action(self) -> ASTNode:

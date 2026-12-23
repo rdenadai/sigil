@@ -169,7 +169,12 @@ class ClauseMatchValueCPSCodegenMixin:
             ASTNode(
                 arm.type,
                 arm.value,
-                [*arm.children[:-1], self._cps_clause_arm_block(self._cps_clause_value_matches([item]), arm.token)],
+                [
+                    *arm.children[:-1],
+                    self._cps_clause_arm_block(
+                        self._cps_clause_value_matches(self._cps_hoist_resume_block([item], ())), arm.token
+                    ),
+                ],
                 arm.token,
                 arm.metadata,
             )

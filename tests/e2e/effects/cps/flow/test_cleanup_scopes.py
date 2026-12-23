@@ -916,8 +916,9 @@ fn choose() -> int32 & {Choice}:
     try:
         return perform Choice.pick()
     finally:
+        let label: string = 'owned'
         try:
-            let label: string = 'owned'
+            print(label)
         finally:
             print(label)
 
@@ -926,7 +927,7 @@ fn main() -> None:
         effect Choice.pick() => resume 2
     print(result)
 """,
-        "owned\nowned\n2\n",
+        "owned\nowned\nowned\nowned\n2\n",
     )
 
 

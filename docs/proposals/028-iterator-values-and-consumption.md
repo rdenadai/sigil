@@ -58,7 +58,7 @@ The first source set is:
 - strings, yielding `char` per the Unicode string contract in [SEP 005](005-strings.md);
 - homogeneous tuples, yielding their element type.
 
-Heterogeneous tuples are rejected until a Union/tuple representation exists.
+Fixed tuples, also those whose elements share one type, are rejected.
 
 Implementation supports homogeneous variadic tuples, lists, sets, arrays,
 integer ranges, UTF-8 string code points, and insertion-ordered map entries.
@@ -159,9 +159,11 @@ the version; a replacement with a different value does.
 Map iteration preserves insertion order and yields one immutable value:
 
 ```sigil
-let values = users
-    |> filter(|entry| entry.key > 10)
-    |> transform(|entry| entry.value)
+let values = (
+    users
+    |> filter(lambda entry => entry.key > 10)
+    |> transform(lambda entry => entry.value)
+)
 ```
 
 `Entry[K, V]` is not a tuple and does not freeze the source map. Its fields use

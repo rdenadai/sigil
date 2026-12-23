@@ -100,13 +100,14 @@ fn compute(input: string) -> Result[int32, string]:
 A grammar-shaped `try` statement has handlers and an optional `finally` block:
 
 ```sigil
+let started = now()
 try:
   let value = parse('42')
   return value
 catch error:
   raise error
 finally:
-  log('finished')
+  log(started)
 ```
 
 ## Semantics
@@ -114,7 +115,8 @@ finally:
 Successful computation carries an `Ok` value; failed computation carries an
 `Err` value. `try expression` evaluates its operand once, continues with the
 unwrapped `Ok` payload, or returns the first compatible `Err` from the current
-function. Managed payloads are retained or released according to ownership.
+function. An error that is a member of the function's error union is converted to
+that union. Managed payloads are retained or released according to ownership.
 Handler statements select matching `Err` payloads, and `finally` executes once
 on normal, handled, unhandled, and terminal exits.
 `return` and handler-clause `abort` inside `finally` are rejected: cleanup
@@ -127,6 +129,12 @@ With algebraic effects, `finally` must not suspend: direct `perform` and calls
 that may perform a user effect are rejected (SEP-022). Pure cleanup remains
 valid. Synchronous `Blocking` calls are allowed because they do not suspend
 an effect continuation.
+
+Each `try`, `catch` and `finally` block has its own scope, like any other
+block. A name declared in the `try` block is not visible in its `catch` and
+`finally` clauses or after the statement: the block may have stopped before
+the declaration, so the name could hold no value. Declare the name before the
+`try` to use it there. A block may hide a name of the enclosing scope.
 
 ## Type naming
 

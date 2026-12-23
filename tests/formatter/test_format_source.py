@@ -128,3 +128,50 @@ def test_a_result_with_other_tokens_is_refused(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(layout, "_code", lambda line, line_tokens: "let x = 2")
     with pytest.raises(FormatError):
         fmt("let x = 1\n")
+
+
+def test_bracket_lines_keep_their_relative_depth_and_never_start_left_of_the_statement() -> None:
+    # docs/examples/01-basics/01-comments-and-layout.sl
+    source = (
+        "fn f(\n  a: int32,\n     b: int32,\n  c: int32) -> None:\n  print([\n1,\n      2,\n        # note\n        3\n])\n"
+        "  print([\n   match a:\n         1 => g(\n              2)\n         _ => 3\n   ,4])\n  print(5)\n"
+    )
+    formatted = (
+        "fn f(\n    a: int32,\n        b: int32,\n    c: int32) -> None:\n    print([\n    1,\n        2,\n"
+        "            # note\n            3\n    ])\n"
+        "    print([\n        match a:\n            1 => g(\n                2)\n            _ => 3\n        , 4])\n"
+        "    print(5)\n"
+    )
+    assert format_source(source) == formatted
+    assert format_source(formatted) == formatted
+
+
+@pytest.mark.parametrize(
+    ("source", "formatted"),
+    [
+        (
+            "print(max(match 1:\n            1 => 2\n            _ => 3\n        , 4))\n",
+            "print(max(match 1:\n    1 => 2\n    _ => 3\n, 4))\n",
+        ),
+        (
+            "print(g(match a:\n    _ => 1), match b:\n        _ => 2)\n",
+            "print(g(match a:\n    _ => 1), match b:\n        _ => 2)\n",
+        ),
+        (
+            "print([\n   match a:\n      _ => match b:\n          _ => 1\n    , 2,\n         3])\n",
+            "print([\n    match a:\n        _ => match b:\n            _ => 1\n    , 2,\n        3])\n",
+        ),
+    ],
+)
+def test_lines_around_a_block_in_brackets_keep_its_limits(source: str, formatted: str) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    assert format_source(source) == formatted
+    assert format_source(formatted) == formatted
+
+
+@pytest.mark.parametrize("operator", ["+", "-", "*", "**"])
+@pytest.mark.parametrize("left", ["a", "f(1)", "`a`", "2"])
+def test_an_operator_that_starts_a_bracket_line_stays_binary(operator: str, left: str) -> None:
+    # docs/examples/01-basics/04-operators.sl
+    source = f"let x = (\n    {left}\n    {operator} b,\n    -b,\n    f(\n        g(-c,\n            d=1), e=2,\n        h=3))\n-x\n"
+    assert format_source(source) == source

@@ -1,16 +1,16 @@
 ---
 sep: 051
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Compile-Time Execution
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. Builds on [SEP-046](046-pure-functions.md).
+> **Status:** accepted. The design is approved; nothing is implemented yet.
+> Builds on [SEP-046](046-pure-functions.md).
 
 ## Motivation
 
@@ -55,7 +55,8 @@ constant folder then folds). Write `comptime (square(8) + 1)` to evaluate
 the whole expression.
 
 `const` alone does not request compile-time evaluation. `const x =
-square(8)` still runs at module initialization, as today.
+square(8)` still runs at module initialization, as today, unless the optimizer
+evaluates it early. See [Automatic evaluation](#automatic-evaluation).
 
 ## Semantics
 
@@ -108,6 +109,84 @@ Evaluation runs with fixed limits, each a compile error when exceeded:
 
 The limits are enforced by running the evaluation in a separate process
 (see below), not by counting instructions in the evaluator.
+
+### Automatic evaluation
+
+A call that could be marked `comptime` often is not. In an optimized build
+(`--optimize`), the compiler looks for such calls and evaluates them itself:
+
+```sigil
+fn square(x: int64) -> int64:          # not marked pure, but it is
+    return x * x
+
+fn main() -> None:
+    print(square(8))                   # an optimized build embeds 64
+```
+
+A call qualifies when all of this holds:
+
+- The effective effect set of the function is empty. The compiler infers it
+  (SEP-046), so the function needs no `pure`.
+- Every argument is a known scalar or `string`. Mutable arguments do not
+  qualify, because the call could change them.
+- The result is a scalar or a `string`.
+- The call meets the other rules of
+  [What can be evaluated](#what-can-be-evaluated).
+
+This is an optimization and nothing else. It never changes what a program
+means, which programs compile, or which errors they report:
+
+- **The value is not a compile-time constant.** `const SIZE = square(8)` is
+  still not an array length. A program must not start or stop compiling
+  because of an optimization; `comptime` states the requirement.
+- **A failed evaluation is not an error.** On a trap, a failed `assert`, or an
+  exhausted budget, the call stays in the program and runs as written. The trap
+  then happens at run time, and only if the call is reached.
+- **It has a small budget.** The generated code counts function entries and
+  loop iterations, and stops at a fixed number per call and per module. A count
+  gives the same result on every machine, so builds stay reproducible. The
+  limits of the child process still apply as a safety net.
+
+LLVM already folds simple arithmetic calls at `-O3`. This step adds what LLVM
+gives up on: long loops, recursion, and functions that build strings, lists, or
+maps on the way to a small result.
+
+A normal build and `--check` do not look for these calls, so they keep their
+speed. `--verbose` lists the calls that an optimized build evaluated.
+
+### Suggestions to the user
+
+The compiler and the linter tell the user where `comptime` would help. Neither
+runs any code for this: they look at effects and known arguments only.
+
+**Where a constant is required**, the error names the fix:
+
+```text
+error: array length 'SIZE' is not known at compile time
+  --> table.sl:4:24
+help: 'square' is pure and its argument is known; write 'comptime square(8)'
+```
+
+**Elsewhere**, a lint rule ([SEP-036](036-linter.md)) reports the candidates
+that are worth a change:
+
+| Code | Name | Default | Autofix |
+|---|---|---|---|
+| `L0401` | `comptime-candidate` | warning | yes |
+
+```text
+warning[L0401]: this call can run at compile time
+  --> table.sl:1:14
+help: write 'comptime square(8)'
+```
+
+It reports a call that qualifies for automatic evaluation in two places: the
+initializer of a module `const`, and the body of a loop. Other places give
+little and would only add noise. The autofix inserts `comptime`. As for every
+rule, `sigil.toml` or a comment can turn it off.
+
+The rule says "can", not "will": the evaluation may still trap or exceed a
+limit, which `comptime` then reports as an error.
 
 ### Implementation: JIT through llvmlite
 
@@ -178,16 +257,19 @@ types, and reflection over types is out of scope.
 - [SEP-042](042-standard-library-modules.md): natives marked compile-time
   safe.
 
-Optional: [SEP-055](055-static-verification.md), for proof by computation.
+Optional: [SEP-036](036-linter.md), for the lint rule, and
+[SEP-055](055-static-verification.md), for proof by computation.
 Termination is not required: the time limit stops a looping evaluation.
 
 ## Phasing
 
 1. **MVP:** `comptime` on calls with scalar and string results, JIT in a
-   child process, limits, diagnostics, array lengths from `comptime`.
-2. Array results; compile-time-safe `std.math` natives.
-3. Predicate evaluation for refinement literals (SEP-048).
-4. Records and tuples as results; caching of results across builds by
+   child process, limits, diagnostics, array lengths from `comptime`, and the
+   help text that suggests `comptime` where a constant is required.
+2. Array results; compile-time-safe `std.math` natives; the lint rule `L0401`.
+3. Automatic evaluation in optimized builds.
+4. Predicate evaluation for refinement literals (SEP-048).
+5. Records and tuples as results; caching of results across builds by
    function hash.
 
 ## Alternatives considered
@@ -205,6 +287,13 @@ Termination is not required: the time limit stops a looping evaluation.
   v1: it needs instrumentation in emitted code. Open question.
 - **Make every `const` compile-time.** Rejected: it changes when existing
   initializers run and which programs compile.
+- **Let an automatically evaluated value be a constant**, usable as an array
+  length. Rejected: whether a program compiles would depend on the optimizer
+  and its budget, and a change inside a function could break a distant
+  declaration.
+- **Automatic evaluation in every build.** Rejected: it adds a child process
+  and JIT time to each build during development, for speed that matters in the
+  final one.
 
 ## Open questions
 
@@ -221,13 +310,14 @@ Termination is not required: the time limit stops a looping evaluation.
 
 ## Status
 
-Proposed. `comptime` is a reserved lexer keyword; no compiler stage
+Accepted. `comptime` is a reserved lexer keyword; no compiler stage
 implements it.
 
 ## See also
 
 - [Pure Functions](046-pure-functions.md)
 - [Hygienic Macros](027-macros.md)
+- [Linter](036-linter.md)
 - [Custom Numeric Literals](020-custom-numeric-literals.md)
 - [Collections](009-collections.md)
 - [Static Verification](055-static-verification.md)

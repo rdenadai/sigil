@@ -27,6 +27,7 @@ from src.analyzer.types import (
     SemanticType,
     STRING,
     TupleType,
+    UnionType,
     can_assign,
 )
 from src.codegen.junctions.expressions.storage import JunctionStorageCodegenMixin
@@ -676,7 +677,8 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             finally:
                 self._builder = previous_builder
         elif source_type != target_type and (
-            isinstance(target_type, OptionType)
+            isinstance(target_type, (OptionType, UnionType))
+            or isinstance(source_type, UnionType)
             or isinstance(source_type, ResultType)
             and isinstance(target_type, ResultType)
             or isinstance(source_type, TupleType)

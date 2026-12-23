@@ -355,6 +355,45 @@ class Invalid(B, C, A):
 A class cannot list the same base twice, inherit from itself, or create a cycle.
 The analyzer reports these errors before method lookup or construction.
 
+### Static fields
+
+A `static` field belongs to the class, not to its instances. There is one
+value for the program, read and written as `Counter.total`, also inside the
+methods of the class and through a module as `stats.Counter.total`. A derived
+class names the same value: `Child.total` is `Counter.total`.
+
+```sigil
+class Counter:
+  pub static total: int32 = 0
+  pub static const limit: int32 = 10
+
+  fn new():
+    Counter.total += 1
+```
+
+- The field is mutable like any other, and `const` makes it immutable. It is
+  private to the module unless `pub`. It needs an initializer, except an
+  `Option`, which starts as `None`.
+- A field with a literal initializer is ready before the first statement of
+  the module. Any other initializer runs once, where the class is declared,
+  in order with the other statements of the module. A statement above the
+  class that can reach such a field is rejected (`E0367`).
+- A static field through an instance, and an instance field or method through
+  the class, are errors (`E0368`).
+- A class cannot declare a static field and another member with one name
+  (`E0360`), nor hide an inherited member with a static field or the reverse
+  (`E0377`).
+- A static field is not a member that a protocol can require.
+- A generic class cannot declare static fields (`E0381`). One value for each
+  specialization, named as `Box[int32].count`, was considered: it needs an
+  initialization order for specializations that other modules create.
+
+An assignment target can name a field at any depth, also through a call:
+`outer.inner.name := 'x'` and `outer.get().count += 1`. The value that holds
+the field is evaluated once, before the assigned value, and a compound
+assignment reads the field before it as well. The last name decides
+the type, the visibility and whether the field is mutable.
+
 When a class instance is stored in a tuple, the tuple's deep immutability takes
 precedence: its fields become read-only through the tuple and nested references
 are frozen recursively. See [Collections](009-collections.md).

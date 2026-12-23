@@ -57,13 +57,13 @@ new list from a filter.
 | `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs numbers, characters, or strings. `contains` takes scalars, strings, objects, and records, which compare by content. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
-| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, and `iter(value)`; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
+| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
 
 ### List Methods
 
 `pop` returns an `Option`, because the list can be empty. The methods that take
-an index stop the program when the index is out of range. Indexed collection methods report the
-index and collection length on stderr and exits with status 1.
+an index stop the program when the index is out of range: they print the index
+and the length to stderr and exit with status 1.
 
 ```sigil
 fn main() -> None:
@@ -125,9 +125,7 @@ fn main() -> None:
     print(ages.contains(27, by='value'))     # true
 ```
 
-Here `31 in ages` does not compile, because `int32` is not the key type.
-Before this rule, `in` on a map was true when the needle equalled a key or a
-value. See
+Here `31 in ages` does not compile, because `int32` is not the key type. See
 [`08g-map-methods.sl`](../../examples/02-intermediate/08g-map-methods.sl) and
 [SEP-009](../../proposals/009-collections.md#map-operations).
 
@@ -185,12 +183,13 @@ the innermost values are numbers, booleans, characters or strings. For example,
 parentheses: `(1, a)`, a one-element tuple as `(1,)`, and the empty tuple as
 `()`. A collection of records,
 classes, options or results does not compile in a `print`.
-Fixed and variadic tuples containing `complex` support native lowering.
+A tuple can hold `complex` values. A list, set, array, or map cannot: it is a
+compile-time error (`E0381`).
 
-Arrays, lists, and sets can be consumed by `for`; arrays also support
-`iter(array)`. Ranges and strings have their own iteration rules; maps support
-`iter(map)` and yield immutable entries. The runtime manages collection values across aliases and returns, but source-level
-`linear`, `affine`, regions, moves, and borrow syntax are not available.
+Arrays, lists, sets, and variadic tuples can be consumed by `for`. Ranges and strings have their own iteration rules; maps support
+`iter(map)` and yield immutable entries with `key` and `value`. Changing a collection while an iterator
+reads it is an error of that iterator; see
+[Iterators](../04-expert/07-iterators.md#reuse-a-source-or-continue-a-cursor).
 
 See [`08c-collection-lifetimes.sl`](../../examples/02-intermediate/08c-collection-lifetimes.sl)
 for aliases and returned collections, and
@@ -207,13 +206,9 @@ have compatible element types, such as `list[int32]` and `list[int64]` in a
 [SEP-033](../../proposals/033-surface-ergonomics.md) and
 [`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
 
-## Ownership Direction
+## Memory
 
-Current code generation retains and releases managed collection values when
-they are assigned, returned, nested, or stored in supported aggregate values.
-That is an implementation guarantee, not a user-visible ownership type system.
+A collection is freed when nothing refers to it any more. There is nothing to
+release by hand.
 
 [Intermediate](README.md) | Next: [Ranges](02-ranges.md)
-Iterator invalidation and lazy consumption are described in
-[SEP-028](../../proposals/028-iterator-values-and-consumption.md) and
-[SEP-029](../../proposals/029-lazy-pipeline-operations.md).

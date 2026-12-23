@@ -1,17 +1,17 @@
 ---
 sep: 050
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # GADTs
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. Extends [SEP-049](049-sum-types.md). Lowest
-> priority of the SEP-046 to SEP-055 series.
+> **Status:** accepted. The design is approved; nothing is implemented yet.
+> Extends [SEP-049](049-sum-types.md). Lowest priority of the SEP-046 to
+> SEP-055 series.
 
 ## Motivation
 
@@ -21,7 +21,7 @@ variant to fix the type argument differently. The classic case is a typed
 expression tree:
 
 ```sigil
-union Expr[T]:
+enum Expr[T]:
     IntLit { value: int64 } -> Expr[int64]
     BoolLit { value: bool } -> Expr[bool]
     Add { left: Expr[int64], right: Expr[int64] } -> Expr[int64]
@@ -50,19 +50,19 @@ fact about its shape.
 
 ## Syntax
 
-A variant of a generic union may end with `-> Name[Args]`, where `Name` is
-the declaring union. This is its result type:
+A variant of a generic enum may end with `-> Name[Args]`, where `Name` is
+the declaring enum. This is its result type:
 
 ```ebnf
-union_variant = identifier, [ lbrace, ... , rbrace ], [ arrow, type ], newline;
+enum_variant = identifier, [ lbrace, ... , rbrace ], [ arrow, type ], newline;
 ```
 
 Rules:
 
-- The result type must be the declaring union applied to arguments:
+- The result type must be the declaring enum applied to arguments:
   `-> Expr[int64]`, `-> Expr[T]`, `-> Pair[A, B]`.
-- A variant without `->` has the default result type, the union applied to
-  its own parameters (`Expr[T]`), so SEP-049 unions are unchanged.
+- A variant without `->` has the default result type, the enum applied to
+  its own parameters (`Expr[T]`), so SEP-049 enums are unchanged.
 - Every type variable used in a variant's fields must appear in its result
   type. A variable that appears only in fields would be existential; that is
   rejected in v1.
@@ -120,7 +120,7 @@ GADTs this means:
 
 ### Layout
 
-A GADT value has the layout of a SEP-049 union specialized at its concrete
+A GADT value has the layout of a SEP-049 enum specialized at its concrete
 arguments. A variant impossible for those arguments still has a tag value,
 but the specialization never stores it.
 
@@ -134,7 +134,7 @@ class of bug is ruled out before verification starts.
 
 ## Dependencies
 
-- [SEP-049](049-sum-types.md): declared unions, construction, patterns,
+- [SEP-049](049-sum-types.md): enums, construction, patterns,
   exhaustiveness. Required.
 - [SEP-021](021-generics.md): specialization; this SEP adds dead-arm
   elimination and a depth limit.
@@ -172,7 +172,7 @@ Existential variants are out of scope; see open questions.
 - **Runtime tags and casts** (an untyped `Expr` with `as_int()` methods that
   trap). Works today with classes. Rejected as the target: the invalid tree
   type-checks and fails at run time.
-- **One union per result type** (`IntExpr`, `BoolExpr`). Works with SEP-049
+- **One enum per result type** (`IntExpr`, `BoolExpr`). Works with SEP-049
   alone, but `If` needs a copy per type and `eval` splits into one function
   per type.
 - **Full type-level computation** (type families, dependent types as in
@@ -196,7 +196,7 @@ Existential variants are out of scope; see open questions.
 
 ## Status
 
-Proposed. No compiler stage implements per-variant result types.
+Accepted. No compiler stage implements per-variant result types.
 
 ## See also
 

@@ -135,7 +135,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0365` | Invalid assignment target |
 | `E0366` | Write to a constant, immutable, or captured binding ([SEP-002](002-variables.md)) |
 | `E0367` | Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, or a field not initialized ([SEP-002](002-variables.md)) |
-| `E0368` | Member not accessible here: private, or static or constructor through an instance ([SEP-012](012-classes.md)) |
+| `E0368` | Member not accessible here: private, static through an instance, or an instance member through its class ([SEP-012](012-classes.md)) |
 | `E0369` | Return rule broken: a path without a return, or a wrong `main` or iterator-loop return type |
 | `E0370` | `break`, `continue`, or `return` outside its construct or inside `finally` ([SEP-006](006-control-flow.md)) |
 | `E0371` | Declaration or construct in a place it is not allowed |
@@ -227,7 +227,6 @@ Coded errors include:
 - E0339-E0343 and E0345 for package dependencies (SEP 039).
 - E0344 for the `by` argument of `map.contains` (SEP 009).
 - E0346 for the stdio modes of `process.start` (SEP 044).
-
 - E0360-E0387 for every other analyzer error, grouped by kind of mistake,
   and E0387 for modules that cannot be loaded or imported.
 - E0388 for text after the end of a statement, the first parser error with a code.

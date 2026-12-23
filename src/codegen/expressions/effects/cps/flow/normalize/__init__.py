@@ -1,6 +1,6 @@
 """Normalize CPS blocks to preserve evaluated prefixes across a suspension."""
 
-from src.analyzer.types import BOOL
+from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 from .statement_values import StatementValueCPSCodegenMixin
@@ -9,17 +9,54 @@ from .surface import SurfaceCPSCodegenMixin
 from .wrappers import WrapperCPSCodegenMixin
 
 
+_COMPOUND_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
+
+
 class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenMixin, SurfaceCPSCodegenMixin):
+    def _cps_stage_assignment_target(self, statement, position):
+        """Read what an assignment needs from its target before a value that suspends, as other functions do."""
+        if statement.type != ASTType.ASSIGNMENT_EXPRESSION or self._handle_computation_is_pure(statement.children[1]):
+            return [statement]
+        staged = []
+        target, value = statement.children
+        metadata = dict(statement.metadata)
+
+        def stage(name, expression):
+            name = f".sigil.effect.target.{name}.{position}"
+            kind = self._node_semantic_type(expression)
+            identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
+            binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
+            for item in (identifier, binding):
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
+            staged.append(binding)
+            return identifier
+
+        holder = target.metadata.get("junction_receiver_expression")
+        if holder is not None and "junction_member_write_plan" not in metadata:
+            kind = self._node_semantic_type(target)
+            held = {**target.metadata, "junction_receiver_expression": stage("holder", holder)}
+            target = ASTNode(target.type, target.value, target.children, target.token, held)
+            self._synthetic_node_types[self._keep_synthetic_node(target)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(target)] = kind
+        operator = statement.token.value if statement.token is not None else "="
+        if operator not in {"=", ":="} and self._node_semantic_type(target) in _COMPOUND_SCALARS:
+            metadata["compound_operand"] = stage("operand", target)
+        if not staged:
+            return [statement]
+        rewritten = ASTNode(statement.type, statement.value, [target, value], statement.token, metadata)
+        self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
+        self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
+        return [*staged, rewritten]
+
     def _cps_normalize_block(self, statements, path=""):
         body = []
         changed = False
         for index, statement in enumerate(statements):
             position = f"{path}.{index}" if path else str(index)
-            replacement = self._cps_normalize_result_catch(statement, position)
-            if replacement is not None:
-                body.extend(replacement)
-                changed = True
-                continue
+            *staged, statement = self._cps_stage_assignment_target(statement, position)
+            body.extend(staged)
+            changed |= bool(staged)
             replacement = self._cps_normalize_statement(statement, position)
             if replacement is None and statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
                 replacement = self._cps_normalize_call_statement(statement, position)
@@ -121,32 +158,12 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     changed = True
                     continue
             if statement.type == ASTType.TRY_STATEMENT:
-                protected, normalized = self._cps_normalize_block(statement.value, position)
-                if normalized:
-                    rewritten = ASTNode(
-                        statement.type, protected, statement.children, statement.token, dict(statement.metadata)
-                    )
-                    recovered = self._cps_normalize_result_catch(rewritten, position)
-                    body.extend(recovered if recovered is not None else [rewritten])
+                rewritten = self._cps_normalize_try(statement, position)
+                if rewritten is not None:
+                    body.append(rewritten)
                     changed = True
                     continue
             body.append(statement)
-        if (
-            len(body) > 1
-            and body[-1].type == ASTType.TRY_STATEMENT
-            and len(body[-1].children) == 1
-            and body[-1].children[0].type == ASTType.FINALLY_CLAUSE
-            and all(
-                item.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                and item.children
-                and self._handle_computation_is_pure(item.children[0])
-                and not any(child.type == ASTType.TRY_EXPRESSION for child in self._nodes(item))
-                for item in body[:-1]
-            )
-        ):
-            final = body[-1]
-            body = [ASTNode(ASTType.TRY_STATEMENT, [*body[:-1], *final.value], final.children, final.token)]
-            changed = True
         return body, changed
 
     def _emit_normalized_cps_entry(self, node, function, signature, argument_offset):

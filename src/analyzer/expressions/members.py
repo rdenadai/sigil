@@ -76,6 +76,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             node.metadata[key] = receiver
         if isinstance(receiver, ModuleSymbol):
             return self._visit_module_member_access(node, receiver)
+        if isinstance(receiver, ClassSymbol) and node.value != "self" and node.children:
+            namespace = self._static_field_namespace(receiver, node.children[0])  # type: ignore[attr-defined]
+            if namespace is not None:
+                self._static_receiver_type(node, receiver)  # type: ignore[attr-defined]
+                return self._visit_module_member_access(node, namespace)
         if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:
             if node.children[0].metadata.get("type_arguments"):
                 self._raise_error("Type arguments require a function", node.children[0], code="E0372")  # type: ignore[attr-defined]
@@ -86,7 +91,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             elif "type_arguments" in node.metadata:
                 self._raise_error(f"Type arguments require a class, but '{node.value}' is not one", node, code="E0372")
             else:
-                receiver_type = receiver.type
+                receiver_type = receiver.type  # type: ignore[union-attr]
         if isinstance(receiver_type, EntryType) and node.children:
             member = node.children[0]
             member_name = str(member.value)
@@ -116,6 +121,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member, code="E0362")
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
         if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+            if isinstance(symbol, ClassSymbol):
+                namespace = self._static_field_namespace(symbol, member.children[0])  # type: ignore[attr-defined]
+                if namespace is not None:
+                    self._static_receiver_type(member, symbol)  # type: ignore[attr-defined]
+                    symbol = namespace
             if isinstance(symbol, ClassSymbol):
                 receiver_type = self._static_receiver_type(member, symbol)  # type: ignore[attr-defined]
                 self._record_type(member, receiver_type)
@@ -153,6 +163,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                         node.metadata[key] = member.metadata[key]
                 for key in (
                     "module_member",
+                    "module_value_access",
+                    "module_value_symbol",
                     "codegen_name",
                     "resolved_symbol",
                     "resolved_type_arguments",
@@ -402,6 +414,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return node
         member = node.children[0]
         member_name = str(member.value)
+        on_class = isinstance(receiver, ClassSymbol) and node.value != "self"
         if member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
                 self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")
@@ -421,6 +434,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member, code="E0368")
+            if on_class and not method.is_static and member_name != "new":  # type: ignore[union-attr]
+                self._raise_error(
+                    f"Method '{member_name}' must be called on an instance of '{class_symbol.name}'",
+                    member,
+                    code="E0368",
+                )
             bindings = self._class_type_bindings(receiver_type, class_symbol)
             signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
             method_owner = self._method_owner(class_symbol, member_name)
@@ -446,8 +465,19 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return node
         attribute = self._find_attribute(class_symbol, member_name)
         if attribute is None:
+            if self._static_field(class_symbol, member_name) is not None:  # type: ignore[attr-defined]
+                self._raise_error(
+                    f"Static field '{member_name}' must be used on its class",
+                    member,
+                    code="E0368",
+                    help=f"Write `{class_symbol.name}.{member_name}`",
+                )
             self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362")
         self._validate_class_member_visibility(class_symbol, member_name, attribute, member, "attribute")
+        if on_class:
+            self._raise_error(
+                f"Field '{member_name}' must be used on an instance of '{class_symbol.name}'", member, code="E0368"
+            )
         if not self._checking_assignment_target and node.value == "self":
             self._check_constructor_field_read(member)
         attribute_type = self._member_type(class_symbol, receiver_type, member_name)
@@ -552,6 +582,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return
         owner = class_symbol
         member_table = "methods" if isinstance(member_symbol, FunctionSymbol) else "attributes"
+        if member_name in class_symbol.static_fields:
+            member_table = "static_fields"
         if getattr(class_symbol, member_table).get(member_name) is not member_symbol:
             for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
                 base = class_symbol.owner(base_name)

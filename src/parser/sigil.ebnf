@@ -83,9 +83,8 @@ declaration = variable_declaration
             | protocol_declaration
             | import_statement
             | decorator_statement
-            | enum_declaration        (* reserved *)
+            | enum_declaration        (* reserved: SEP-049 *)
             | struct_declaration      (* reserved *)
-            | union_declaration       (* reserved; SEP-043 uses Union[...] types *)
             | macro_declaration       (* reserved: SEP-027 *)
             | migration_declaration;  (* reserved: SEP-026 *)
 
@@ -177,14 +176,13 @@ protocol_method_signature = [ "async" ], function_keyword, identifier, lparen,
 signature_stub = newline, indent, ( ellipsis | "pass" ), newline, dedent;
 associated_type = "type", identifier, newline;
 protocol_field = identifier, colon, type, newline;
-enum_declaration = "enum", identifier, colon, indented_names;
+enum_declaration = "enum", identifier, [ type_parameters ], colon, enum_block;
+enum_block = indent, enum_variant, { enum_variant }, dedent;
+enum_variant = identifier, [ lbrace, [ record_field_inline,
+               { comma, record_field_inline } ], rbrace ], newline;
+record_field_inline = identifier, colon, type, [ equal, expression ];
 struct_declaration = "struct", identifier, [ type_parameters ], colon,
                     record_block;
-union_declaration = "union", identifier, [ type_parameters ], colon,
-                   union_block;
-union_block = indent, { union_variant }, dedent;
-union_variant = identifier, [ tuple_type | inline_record_type ], newline;
-inline_record_type = lbrace, [ field_pattern, { comma, field_pattern } ], rbrace;
 
 import_statement = "import", module_path, [ "as", identifier ]
                  | "from", module_path, "import", import_name,
@@ -390,7 +388,6 @@ call_expression = ( explicit_generic_application | identifier | "super" | member
   explicit_generic_application = identifier, lbracket, type_argument,
                                  { comma, type_argument }, rbracket;
   explicit_generic_function_value = explicit_generic_application;
-  (* Line breaks and indentation are allowed between literal elements and fields. *)
   record_literal = identifier, [ lbracket, type_argument,
                                 { comma, type_argument }, rbracket ],
                    lbrace, [ record_contribution, { comma, record_contribution }, [ comma ] ], rbrace;
@@ -411,7 +408,8 @@ lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                      [ arrow, function_return_type ], [ effect_clause ],
                      double_arrow, expression;
 (* The body starts on the line of `=>`. A lambda takes no block, not even one
-   that holds a single expression. *)
+   that holds a single expression. Inside brackets a line break is no token,
+   so there the expression may start on the next line. *)
 try_expression = "try", expression;
 quote_expression = "quote", colon, block | "unquote", expression;
 macro_splice = dollar, identifier;
@@ -550,8 +548,14 @@ migration_declaration = "migrate", identifier, colon, block;
 (* ------------------------------------------------------------------------- *)
 
 block = newline, indent, { statement, statement_end }, dedent;
-indented_names = newline, indent, identifier, { newline, identifier }, dedent;
 
+(* Inside `(`, `[` and `{` the lexer emits none of these tokens: line breaks and
+   indentation have no meaning there. The exception is the `match_block` or
+   `handler_block` of an expression that starts inside the brackets: it opens
+   after the header's colon, deeper than the line of its keyword, and ends at a
+   line that starts left of it, or at the bracket that closes around it. *)
+(* A blank or comment-only line adds a NEWLINE, which the parser skips wherever
+   the next line of a block or a file may start, and after a decorator. *)
 newline = "<NEWLINE>";
 indent = "<INDENT>";
 dedent = "<DEDENT>";

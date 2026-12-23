@@ -97,14 +97,13 @@ fn main() -> None:
     print(twice(21))
 ```
 
-`std` is reserved as the first part of an import path
-([SEP-042](042-standard-library-modules.md)). Explicit imports such as
-`import std.math` load files shipped with the compiler; `std.math` is the
-first such module. Other paths resolve
-under the entry directory, so `import math` still looks for a local `math.sl`.
+`std` is reserved as the first part of an import path. Explicit imports such as
+`import std.math` load files shipped with the compiler;
+[SEP-042](042-standard-library-modules.md) lists them. The first part of a path
+can also name a package from `sigil.toml`
+([SEP-039](039-package-manager.md)). Other paths resolve under the entry
+directory, or under the folder of `sigil.toml` in a project, so `import math` still looks for a local `math.sl`.
 An existing local `std/` directory must be renamed if its modules are imported.
-`std.io` and `std.net` ship too, in
-[SEP-040](040-concurrent-executor-and-async-io.md).
 
 ## Edge cases
 
@@ -128,10 +127,9 @@ An existing local `std/` directory must be renamed if its modules are imported.
 Implemented across parser, module loading, semantic analysis, LLVM codegen, and
 native linking. Local modules support explicit exports and re-exports, aliases,
 cycle diagnostics, imported functions and types, shared exported values, and
-dependency-ordered initialization. No package registry or implicit standard
-library lookup is implemented. The `std` root requires explicit imports and
-ships `std.math` ([SEP-042](042-standard-library-modules.md)), `std.io`, and
-`std.net`.
+dependency-ordered initialization. Packages belong to
+[SEP-039](039-package-manager.md) and the standard modules to
+[SEP-042](042-standard-library-modules.md).
 
 ## See also
 
@@ -141,7 +139,6 @@ ships `std.math` ([SEP-042](042-standard-library-modules.md)), `std.io`, and
 - [Primitive types](003-primitive-types.md) for imported type
   names.
 - [Standard Library Modules](042-standard-library-modules.md) for the `std`
-  root and `std.math`.
-- [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
-  for proposed compiler-owned `std` modules.
-- [Intermediate index](README.md)
+  root and its modules.
+- [Package Manager](039-package-manager.md) for modules of other packages.
+- [SEP index](README.md)

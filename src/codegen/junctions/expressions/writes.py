@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import ProtocolSymbol
 from src.analyzer.types import BYTE, ClassType, GenericType, NONE, OptionType, JunctionType, SemanticType
 from src.codegen.junctions.expressions.storage import JunctionStorageCodegenMixin
+from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode
 
 
@@ -38,7 +43,36 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
                         self._local_semantic_types[name] = old_type
                     self._release_managed(source, source_type)
             return self._emit_junction_member_write(node)
-        return super()._emit_assignment(node, discard=discard)
+        with self._field_receiver_slot(node.children[0]):
+            return super()._emit_assignment(node, discard=discard)
+
+    def _emit_unary_expression(self: Any, node: ASTNode, semantic_type: object) -> ir.Value:
+        if node.value not in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
+            return super()._emit_unary_expression(node, semantic_type)  # type: ignore[misc]
+        with self._field_receiver_slot(node.children[0]):
+            return super()._emit_unary_expression(node, semantic_type)  # type: ignore[misc]
+
+    @contextmanager
+    def _field_receiver_slot(self: Any, target: ASTNode) -> Iterator[None]:
+        """Evaluate the expression that holds an assigned field once, and keep its value alive for the assignment."""
+        source_node = target.metadata.get("junction_receiver_expression")
+        if source_node is None:
+            yield
+            return
+        name = str(target.value)
+        source_type = self._substitute_type(self._node_semantic_type(source_node), self._type_substitutions)
+        source = self._own_expression_result(source_node, self._emit_expression(source_node, source_type), source_type)
+        # Tracked, so that a `try` in the assigned value releases it when it leaves the function.
+        self._track_expression_temporary(source, source_type)
+        slot = self._entry_alloca(self._llvm_type(source_type), "field_receiver")
+        self._builder.store(source, slot)
+        self._locals[name] = slot
+        self._local_semantic_types[name] = source_type
+        try:
+            yield
+        finally:
+            del self._locals[name], self._local_semantic_types[name]
+        self._release_expression_temporary(source, source_type)
 
     def _emit_junction_member_write(self, node: ASTNode) -> ir.Value:
         target, value_node = node.children

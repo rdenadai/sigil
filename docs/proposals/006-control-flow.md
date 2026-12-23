@@ -73,22 +73,24 @@ for index, value in iterable:
 |---|---|---|
 | `RangeType` (`a..b`, `a..=b`, `range(n)`, `range(a, b)`, `range(a, b, s)`); integer element type only | current value | rejected |
 | `array[T, N]` | element | `index, element` |
-| `list[T]` where `T` is `int32`, `int64`, `float32`, `float64`, or `bool` | element | `index, element` |
-| `set[T]` where `T` is `int32`, `float64`, or `bool` | element in insertion order | `index, element` in insertion order |
+| `list[T]` | element | `index, element` |
+| `set[T]` | element in insertion order | `index, element` in insertion order |
+| `tuple[T, ...]` | element | `index, element` |
 | `string` | `char` | `index, char` |
 | `Iterator[T]` | next element | `index, next element` |
 
-Other element types (for example `complex`) currently raise a codegen error at
-`for` lowering time. String loops decode complete Unicode scalar values and
-never expose UTF-8 continuation bytes. `Iterator[T]` binding behavior is
+The index is an `int32` for arrays, lists, sets, and tuples, and an `int64` for
+strings and iterators. A map needs `iter(...)`. A fixed tuple is not iterable
+(`E0300`), and neither is a variadic tuple that holds `complex` values (`E0381`).
+String loops decode complete Unicode scalar values and never expose UTF-8
+continuation bytes. `Iterator[T]` binding behavior is
 specified by SEP 028; its two-binding form supplies a generated `int64` pull
 index and the current element, not tuple destructuring.
 
 An Iterator loop is fallible. Its enclosing function must return a compatible
 `Result[..., PipelineError]`; exhaustion is normal, while iterator failure is
-propagated after releasing the current owned item and loop locals. This rule
-does not change existing direct concrete-source loops until their migration is
-implemented.
+propagated after releasing the current owned item and loop locals. A direct loop
+over a collection, a range, or a string is not fallible.
 
 `break` and `continue` target the nearest enclosing loop. The loop body
 runs in a fresh lexical scope; bindings do not overwrite outer variables
@@ -121,7 +123,7 @@ loop x > 0:
     x -= 1
 
 for item in items:
-    if item == None:
+    if item is None:
         continue
     print(item)
 

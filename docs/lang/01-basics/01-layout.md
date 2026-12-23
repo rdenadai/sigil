@@ -16,6 +16,26 @@ fn main() -> None:
     print('layout matters')
 ```
 
+A statement ends at the end of its line. To continue it on the next line, put it
+in brackets: inside `(`, `[` and `{` you can break a line anywhere, and its
+indentation does not matter:
+
+```sigil
+fn main() -> None:
+    let sizes = [
+        1, 2,
+        3,
+    ]
+    let total = (
+        sizes.get(0)
+        + sizes.get(1)
+        + sizes.get(2)
+    )
+    print(total)
+```
+
+This prints `6`.
+
 See [`01-comments-and-layout.sl`](../../examples/01-basics/01-comments-and-layout.sl).
 
 ## Common mistakes

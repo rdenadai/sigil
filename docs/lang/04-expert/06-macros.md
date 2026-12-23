@@ -1,19 +1,25 @@
 # Hygienic Macros
 
-**Status: reserved.** See [SEP-027](../../proposals/027-macros.md).
+**Status: proposed.** See [SEP-027](../../proposals/027-macros.md).
 
-Macros transform syntax before semantic analysis. Hygienic expansion prevents
-names introduced by a macro from accidentally capturing names in the call
-site.
+A macro is a template for code. The compiler replaces each use with the
+template, filled in with the code the caller wrote, before it checks types.
 
 ```sigil
-# Proposed shape:
+# Proposed form:
 macro fn unless(condition, body):
-    if not condition:
-        body
+    if not $condition:
+        $body
+
+unless n > 0:
+    print('not positive')
 ```
 
-Macro parsing and expansion are not implemented. See
-[`25-macros.sl`](../../examples/04-expert/25-macros.sl).
+Names in the template and names in the caller's code never mix. That is what
+"hygienic" means.
+
+Macros are not implemented. Use a function, a [decorator](../02-intermediate/06-decorators.md),
+or generics. See [`25-macros.sl`](../../examples/04-expert/25-macros.sl) for the
+reserved syntax.
 
 [Previous: Hot reload](05-hot-reload.md) | [Expert](README.md) | Next: [Iterators](07-iterators.md)

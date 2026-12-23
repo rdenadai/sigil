@@ -9,6 +9,8 @@ class DecoratorParserMixin:
         token = self._match({TokenOperator.AT})
         decorator = self._expression()
         self._match({TokenIndentation.NEWLINE})
+        while self._accept({TokenIndentation.NEWLINE}):  # type: ignore[attr-defined]
+            pass
         if getattr(self._current_token(), "type", None) == TokenIndentation.INDENT:  # type: ignore[attr-defined]
             raise self._indentation_error(self._next_token())  # type: ignore[attr-defined]
         declaration = self._statement()

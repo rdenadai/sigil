@@ -13,7 +13,7 @@ fn main() -> None:
     for i in 3..0:
         print(i)
 
-    # The built-in form accepts one, two, or three int32 arguments.
+    # The built-in form accepts one, two, or three integer arguments.
     for i in range(3):
         print(i)
     for i in range(2, 5):
@@ -25,3 +25,8 @@ fn main() -> None:
     for idx, value in [10, 20, 30]:
         print(idx)
         print(value)
+
+    # `len` gives an int64, and `range` accepts it.
+    let letters = ['a', 'b']
+    for i in range(len(letters)):
+        print(letters.get(i))

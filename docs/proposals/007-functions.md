@@ -20,22 +20,23 @@ at top level or inside any function block.
 ## Syntax
 
 ```text
-function       = [ 'fn' | 'function' ], name, '(', [ parameters ], ')',
+function       = ( 'fn' | 'function' ), name, '(', [ parameters ], ')',
                  [ '->', type ], ':', block
 parameter      = identifier, [ ':', type ], [ '=', expression ]
 lambda         = 'lambda', [ parameters ], [ '->', type ], '=>', expression
 name           = identifier | 'main'
 ```
 
-The parser also accepts the special lambda keyword `lambda` and its lexer
-symbol form. Lambda parameters may be untyped or annotated. A function body
+`λ` is another spelling of `lambda`. Lambda parameters may be untyped or annotated. A function body
 is an indented block; a lambda body is one expression after `=>`, on the same
 line. An indented block after `=>` is an error (`E0389`), also when it holds a
-single expression: declare a local function instead.
+single expression: declare a local function instead. Inside brackets a line
+break has no meaning, so there the expression may start on the next line.
 
 The body of a lambda must fit its return type, as the value of a `return` must.
 Without a written return type, the lambda takes the one expected where it is
-used (`Callable[int32, int32]`), or else the type of its body. A lambda that
+used (`Callable[int32, int32]`, or the callback of a pipeline stage,
+[SEP-029](029-lazy-pipeline-operations.md)), or else the type of its body. A lambda that
 returns `None` drops the value of its body.
 
 ## Semantics
@@ -56,11 +57,10 @@ add(left=40)
 Defaults are evaluated at each call, only when omitted, and may reference
 earlier parameters. Later parameters are not visible. Semantic analysis
 rejects unknown or duplicate names, positional arguments after named ones,
-and missing required arguments. For the special entry point, `fn main()` and
-`fn main() -> None` accept `return None` or no return and generate native status
-code `0`. In ordinary functions, a bare `return` is valid only for the implicit
-status form `fn main()`. SEP-041 proposes a separate, unavailable generator
-rule: bare `return` ends the iterator without a value.
+and missing required arguments. A bare `return` is valid in a function that
+returns `None`, and in a generator, where it ends the iterator
+([SEP-041](041-generators-and-yield.md)). For the special entry point,
+`fn main()` and `fn main() -> None` generate native status code `0`.
 Use `fn main() -> int32` with an integer expression for an explicit status.
 `fn main() -> Result[None, PipelineError]` is implemented by SEP-018:
 `Ok(None)` exits with status `0`, while `Err(error)` is rendered to stderr and
@@ -83,17 +83,16 @@ fn main() -> int32:
 
 Local functions may call themselves recursively. Their own closure is not
 captured, so recursion does not create a reference cycle. The compiler does not
-prove that recursive functions terminate; termination warnings belong to a
-future linter.
+prove that recursive functions terminate.
 
 ## Examples
 
 ```sigil
-function greet(name: string):
+function greet(name: string) -> string:
   return `hello, {name}`
 
 fn main() -> None:
-  greet('Ana')
+  print(greet('Ana'))
 ```
 
 ```sigil
@@ -105,13 +104,14 @@ fn main() -> None:
 fn main() -> int32:
   return 42
 
-let pair = lambda left, right => left + right
+let pair: Callable[int32, int32, int32] = lambda left, right => left + right
 let typed = lambda value: int32 -> int32 => value * 2
 ```
 
 Function calls accept comma-separated positional or named expressions. Member
-calls use the same syntax after member access. `**kwargs` and argument splats
-are not supported.
+calls use the same syntax after member access. `...arguments` passes the elements
+of a fixed tuple ([SEP-033](033-surface-ergonomics.md)). `**kwargs` and splats of
+lists are not supported.
 
 `Callable[T1, T2, R]` describes a callable with parameters `T1`, `T2` and
 return type `R`; `Callable[R]` describes a zero-argument callable. Typed
@@ -145,8 +145,7 @@ is parser-supported for compatibility but semantic analysis rejects it in
 variable declarations and parameters. Use a typed `Callable[...]` signature.
 
 SEP-022 specifies `Callable[P, R] & {E}` for a callable that may perform `E`
-when invoked. The parser and analyzer support this suffix and effectful lambda
-typing; synchronous native lowering remains partial. Tasks carry no effect
+when invoked. Tasks carry no effect
 set: `-> Task[T] & {E}` describes a factory that performs `E` when it runs, and
 `async fn ... & {E}` or `Task[T] & {E}` with a non-empty set is rejected. See
 [Async and Await](023-async-await.md).
@@ -164,9 +163,16 @@ or caller locals.
   use that name.
 - Local function names are not hoisted. A call before the declaration is invalid.
 - `lambda => expression` has no parameters.
+- A lambda in a class method cannot capture `self`, directly or through a local
+  alias, because the reference cycle would never be freed. A local taken from
+  `self`, such as `let start = self.base` or the result of one of its methods,
+  can be captured when its type shows that the value does not hold the receiver.
+  The capture is rejected (`E0381`) when the type leads back to the class of
+  `self`, through its fields or those of a derived class, or hides what the
+  value holds: a protocol, a `Callable`, an iterator, a `Task` or a type
+  parameter.
 - The parser accepts `return` without a value; semantic validity is separate.
-- Async, reloadable, effect, and other declaration modifiers in the EBNF are
-  not all dispatched by the current parser.
+- The `reloadable` modifier is reserved ([SEP-026](026-hot-reload.md)).
 
 ## Local functions
 
@@ -196,7 +202,8 @@ fn main() -> int32:
 
 A local function is a value of its declared type. Generics bind the
 same way as top-level generic functions; the specialization is keyed
-by the concrete type arguments at the call site.
+by the concrete type arguments at the call site. Bounds are checked at the
+declaration and at each call ([SEP-021](021-generics.md)).
 
 A local function declaration does not leak outside its block. A local
 function declared inside an `if` branch is unavailable after the branch
@@ -209,4 +216,9 @@ ends.
 - [Operators](004-operators.md) for expression precedence.
 Lambdas defined in class methods cannot capture `self`, directly or through a
 local alias. This prevents an escaping closure from retaining its receiver
-forever through a reference cycle.
+forever through a reference cycle. A local taken from `self`, such as
+`let start = self.base` or the result of one of its methods, can be captured
+when its type shows that the value does not hold the receiver. The capture is
+rejected (`E0381`) when the type leads back to the class of `self`, through its
+fields or those of a derived class, or hides what the value holds: a protocol,
+a `Callable`, an iterator, a `Task` or a type parameter.
