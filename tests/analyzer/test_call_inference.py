@@ -102,3 +102,32 @@ def test_an_override_names_its_type_parameters_freely(name: str) -> None:
     assert _errors(BOX.format("T", "other") + override) == []
     wrong = override.replace(f"other: {name}", "other: string").replace("return other", "return self.swap(other)")
     assert _errors(BOX.format("T", "other") + wrong)[0] == ("E0377", "Override 'swap' has incompatible signature")
+
+
+@pytest.mark.parametrize(
+    ("call", "errors"),
+    [
+        ("only(5)", []),
+        ("first(wide, 1)", []),
+        ("first(2.5, 1)", []),
+        ("both(None, 'a')", []),
+        ("both(5, 'a')", [("E0373", "Conflicting inference for type parameter 'T': int32 and string")]),
+        ("both(None, None)", [("E0373", "Could not infer type parameter 'T'")]),
+    ],
+)
+def test_a_plain_value_decides_an_option_last(call: str, errors: list[tuple[str, str]]) -> None:
+    source = """fn only[T](b: Option[T]) -> Option[T]:
+    return b
+fn first[T](a: T, b: Option[T]) -> T:
+    return a
+fn both[T](a: Option[T], b: Option[T]) -> int32:
+    return 1
+fn main() -> None:
+    let wide: int64 = 5
+"""
+    assert _errors(f"{source}    let value = {call}\n") == errors
+
+
+def test_the_expected_type_comes_before_a_plain_value() -> None:
+    source = "fn only[T](b: Option[T]) -> Option[T]:\n    return b\n"
+    assert _errors(source + "fn main() -> None:\n    let value: Option[int64] = only(5)\n") == []

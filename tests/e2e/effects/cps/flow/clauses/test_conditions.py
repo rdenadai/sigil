@@ -277,7 +277,8 @@ fn route(callback: Callable[int32] & {Choice}, items: list[int32]) -> int32 & {C
                 match value:
                     number if perform Choice.guard() => noop()
                     _ => noop()
-                let (copy, count) = (items, value)
+                let held = (items, value)
+                let (copy, count) = held
                 perform Choice.next()
                 print(int32(len(copy)))
             return resume 1

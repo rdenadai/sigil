@@ -70,3 +70,7 @@ fn main() -> None:
     else:
         print(`{reading}!`)
     print(reading is string and len(reading) == 4)
+
+    # Branches of different types make a union, as the arms of a match do.
+    let limit = size('four') > 3 ? 'long' : 0
+    print(limit is string)

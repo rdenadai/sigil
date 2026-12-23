@@ -5,6 +5,21 @@ from itertools import permutations
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.open_types import common_types
+from src.analyzer.schema import SemanticError
+from src.analyzer.types import (
+    FLOAT32,
+    FLOAT64,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    CollectionType,
+    OptionType,
+    SemanticType,
+    TupleType,
+    UnionType,
+)
 from src.lexer.lexer import Lexer
 from src.parser import Parser
 
@@ -13,6 +28,8 @@ def _analyze(body: str) -> tuple[dict, list[Exception]]:
     source = f"""record Pair[A]:
     first: A
     second: A
+record Bag[A]:
+    items: list[A]
 class Box[A]:
     item: A
     fn new(item: A):
@@ -75,7 +92,7 @@ def test_empty_arm_takes_the_type_of_the_others(arms: tuple[str, ...], expected:
     for value in values:
         result, errors = _analyze(f"    let found = {value}")
         assert not errors, value
-        declaration = result["body"][5].children[-1].children[0]
+        declaration = result["body"][6].children[-1].children[0]
         assert str(result["node_types"][id(declaration)]) == expected
         # Codegen reads the type of the literal itself.
         assert not [kind for kind in result["node_types"].values() if "Unknown" in str(kind)]
@@ -92,6 +109,7 @@ def test_empty_arm_takes_the_type_of_the_others(arms: tuple[str, ...], expected:
         (("n == 1 ? {} : {}", "{'a': 1}"), ("pick(*)", "joined(*)", "[*]")),
         (("some ?? []", "[]"), ("pick(*)", "[*]")),
         (("(n == 1 ? None : {}) ?? {}", "{'a': 1}"), ("pick(*)", "joined(*)", "[*]")),
+        (("Bag { items: [] }", "Bag { items: [1] }"), ("pick(*)", "[*]", "Pair { * }", "[(1, *)]")),
         (("[]", "5", "['a']"), ("[*]",)),
         (("[]", "true", "['a']", "[[]]"), ("[*]",)),
     ],
@@ -123,6 +141,10 @@ def test_order_does_not_decide_the_type(parts: tuple[str, ...], forms: tuple[str
         "let a: tuple[list[int32], int32] = (n == 2 ? [] : [], 1)",
         "let a: list[Option[list[int32]]] = [n == 2 ? None : []]",
         "let a: array[list[int32], 1] = ![n == 2 ? [] : []]",
+        "let a: list[tuple[list[int32], int32]] = [(n == 1 ? [] : [5], 6)]",
+        "let a: map[string, tuple[list[string], int32]] = {'a': (some ?? [], 6)}",
+        "let a: list[tuple[int32, tuple[list[int32], int32]]] = [(1, (n == 1 ? [] : [], 6))]",
+        "let a: list[tuple[list[int32], ...]] = [(n == 1 ? [] : [], [6])]",
     ],
 )
 def test_declared_type_reaches_an_arm(statement: str) -> None:
@@ -173,6 +195,7 @@ _NO_LIST = "Cannot infer the type of '[]'"
         ("let a = Box([])", "Cannot infer the type of 'a' from an empty literal"),
         ("let a = Pair { first: [], second: [] }", "Cannot infer the type of 'a' from an empty literal"),
         ("print(`{[]}`)", _NO_LIST),
+        ("let a = Bag { items: [] }", "Cannot infer the type of 'a' from an empty literal"),
         ("print([])", _NO_LIST),
         ("print({})", "Cannot infer the type of '{}'"),
         ("print(same([]))", _NO_LIST),
@@ -181,7 +204,7 @@ _NO_LIST = "Cannot infer the type of '[]'"
         # Two lists fit, and neither is a better guess.
         ("let a: Union[list[int32], list[string]] = []", _NO_LIST),
         # A call that returns None has no value, unlike the literal.
-        ("let a = n == 1 ? print(1) : 5", "Union-valued ternaries"),
+        ("let a = n == 1 ? print(1) : 5", "Union cannot include None"),
         # Only the real error is reported.
         ("let a = [[], [missing]]", "Undefined variable 'missing'"),
     ],
@@ -209,3 +232,68 @@ def test_a_value_without_a_type_never_reaches_code_generation() -> None:
     error = analyzer.unknown_type_error()
     assert error is not None
     assert (error.code, error.line) == ("E0373", 1)
+
+
+@pytest.mark.parametrize(
+    ("kinds", "common"),
+    [
+        ((STRING, INT32, INT64), "Union[int64, string]"),
+        ((STRING, INT32, FLOAT64, INT64), "Union[float64, int64, string]"),
+        ((STRING, INT32, FLOAT64), "Union[float64, string]"),
+        ((STRING, INT32, FLOAT32), "Union[float32, int32, string]"),
+        ((STRING, FLOAT32, INT64), "Union[float32, int64, string]"),
+        ((STRING, INT64, OptionType(FLOAT64)), "Union[Option[float64], int64, string]"),
+        ((STRING, INT32, OptionType(FLOAT64)), "Union[Option[float64], string]"),
+        (
+            (STRING, CollectionType("list", INT64), CollectionType("list", FLOAT64)),
+            "Union[list[float64], list[int64], string]",
+        ),
+        (
+            (STRING, TupleType((INT32, STRING)), TupleType((FLOAT32, STRING))),
+            "Union[string, tuple[float32, string], tuple[int32, string]]",
+        ),
+        ((INT32, FLOAT32, INT64), "float32"),
+        ((STRING, NONE, OptionType(INT32)), "Union[Option[int32], string]"),
+        ((STRING, INT64, UnionType((INT32, STRING))), "Union[int64, string]"),
+        ((FLOAT64, UnionType((INT32, STRING))), "Union[float64, int32, string]"),
+        ((INT64, UnionType((INT32, STRING)), UnionType((INT64, STRING))), "Union[int64, string]"),
+    ],
+)
+def test_common_type_has_no_order(kinds: tuple[SemanticType, ...], common: str) -> None:
+    assert {str(common_types(order)) for order in permutations(kinds)} == {common}
+
+
+@pytest.mark.parametrize(
+    ("declared", "value", "kind"),
+    [
+        ("list[string]", "{}", "set[Unknown]"),
+        ("set[int64]", "[]", "list[Unknown]"),
+        ("map[string, int32]", "[]", "list[Unknown]"),
+        ("list[int64]", "![]", "array[Unknown, 0]"),
+    ],
+)
+def test_empty_literal_of_another_kind_is_an_error(declared: str, value: str, kind: str) -> None:
+    _, errors = _analyze(f"    let a: {declared} = {value}")
+    assert [error.message for error in errors] == [f"Cannot assign {kind} to {declared}"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "n == 1 ? [words, items, []] : [[[7]]]",
+        "[[words, items, n == 1 ? None : []], [[[7]]]]",
+        "[...[words, items, []], [[7]]]",
+    ],
+)
+def test_an_empty_literal_beside_two_lists_keeps_what_is_known(value: str) -> None:
+    source = f"""class C:
+    pub n: int32 = 3
+
+fn main() -> None:
+    let n = 1
+    let words = ['a']
+    let items = [C()]
+    let z = {value}
+"""
+    with pytest.raises((ExceptionGroup, SemanticError)):
+        SemanticAnalyzer(Parser(Lexer("open.sl", source.splitlines()).tokenize()).parse()).analyze()

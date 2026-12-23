@@ -237,3 +237,177 @@ fn main() -> None:
 """,
         "[[]]\n[[6]]\n[[], []]\n{a: []}\n([], 1)\n1\n[[]]\n",
     )
+
+
+def test_empty_fields_of_generic_records(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record G[T]:
+    v: list[T]
+record Q[T]:
+    xs: list[G[T]]
+    v: T
+record Two[A, B]:
+    a: list[A]
+    b: map[string, B]
+fn pick[A](a: A, b: A) -> A:
+    return a
+fn main() -> None:
+    let n = 1
+    let q = Q { v: 1, xs: [] }
+    print(q.v)
+    let q2 = Q { xs: [G { v: [] }], v: `s{n}` }
+    print(q2.xs.get(0).v)
+    let w = [Two { a: [], b: {} }, Two { a: [1], b: {} }, Two { a: [], b: {'k': `w{n}`} }]
+    print(w.get(0).b)
+    print(w.get(2).b)
+    let g = n == 1 ? G { v: [] } : G { v: [`a{n}`] }
+    print(g.v)
+    let g2 = n == 1 ? G { v: [`a{n}`] } : G { v: [] }
+    print(g2.v)
+    let h = match n:
+        1 => Two { a: [], b: {'x': `b{n}`} }
+        _ => Two { a: [1], b: {} }
+    print(h.a)
+    print(h.b)
+    let l = [G { v: [] }, G { v: [2.5] }]
+    print(l.get(0).v)
+    let p = pick(G { v: [] }, G { v: [`p{n}`] })
+    print(p.v)
+    let r = (n == 2 ? None : G { v: [] }) ?? G { v: [`o{n}`] }
+    print(r.v)
+    print(G { v: [] } == G { v: [1] })
+    let m: map[string, G[int64]] = {'a': G { v: [] }}
+    print(m.get('a', G { v: [1] }).v)
+    let nn = n == 1 ? Q { xs: [], v: [] } : Q { xs: [], v: [`z{n}`] }
+    print(nn.v)
+""",
+        "1\n[]\n{}\n{k: w1}\n[]\n[a1]\n[]\n{x: b1}\n[]\n[]\n[]\nfalse\n[]\n[]\n",
+    )
+
+
+def test_the_order_of_arms_and_elements_does_not_matter(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Base:
+    x: int32 = 0
+    fn name(self) -> string:
+        return `base{1}`
+class Derived(Base):
+    y: int32 = 0
+    override fn name(self) -> string:
+        return `derived{1}`
+fn shapes() -> None:
+    for v in [`a{1}`, Derived(), Base()]:
+        match v:
+            b: Base => print(b.name())
+            s: string => print(s)
+fn some() -> Option[int32]:
+    return 4
+fn main() -> None:
+    let w: int64 = 7
+    let n = 2
+    let a = ['a', 5, w]
+    let b = [w, 'a', 5]
+    let c = [5, w, 'a']
+    print(a == b)
+    print(b == [w, 'a', 5])
+    print(c.len())
+    for v in a:
+        match v:
+            i: int64 => print(`i{i}`)
+            s: string => print(s)
+    let x = some()
+    let d = ['s', None, x]
+    let e = [None, 's', x]
+    let f = [x, None, 's']
+    print(d.len() + e.len() + f.len())
+    for v in d:
+        match v:
+            i: Option[int32] => print(i ?? 0)
+            s: string => print(s)
+    let g = match n:
+        1 => 'a'
+        2 => 5
+        _ => w
+    print(g is int64)
+    let h: list[Union[int32, int64, string]] = ['a', 5, w]
+    print(h.get(1) is int32)
+    let k = {'a': 5, 'b': 's', 'c': w}
+    print(k.get('a', 0) is int64)
+    let t = n == 1 ? 'a' : n == 2 ? 5 : w
+    print(t is int64)
+    let o = [some(), 's', 5]
+    print(o.len())
+    shapes()
+""",
+        "false\ntrue\n3\na\ni5\ni7\n9\ns\n0\n4\ntrue\ntrue\ntrue\ntrue\n3\na1\nderived1\nbase1\n",
+    )
+
+
+def test_a_spread_of_a_choice_builds_its_list_with_the_joined_type(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+fn show(values: list[Union[int32, string]]) -> None:
+    for each in values:
+        match each:
+            n: int32 => print(n)
+            s: string => print(s)
+
+fn build(n: int32) -> None:
+    let word = `w{n}`
+    show([...(n == 1 ? [1] : [word]), 'k'])
+    let declared: list[Union[int32, string]] = [...(n == 1 ? [1, 2] : n == 2 ? [word] : []), 'k']
+    show(declared)
+    show([...(n == 2 ? [word] : []), 4])
+    let parts = [...(n == 3 ? [word] : n == 1 ? [] : [2]), 5]
+    show(parts)
+    let some: list[Option[int64]] = [...(n == 2 ? [7] : [None]), 5]
+    print(some.get(0) ?? -1)
+
+fn main() -> None:
+    for n in range(1, 4):
+        build(n)
+    let big: int64 = 9007199254740993
+    let half: float64 = 0.5
+    for each in ['x', big, half]:
+        match each:
+            i: int64 => print(i)
+            f: float64 => print(f)
+            s: string => print(s)
+""",
+        "1\nk\n1\n2\nk\n4\n5\n-1\nw2\nk\nw2\nk\nw2\n4\n2\n5\n7\nw3\nk\nk\n4\nw3\n5\n-1\nx\n9007199254740993\n0.5\n",
+    )
+
+
+def test_arms_and_elements_take_the_declared_type_of_the_whole_value(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+fn pick(n: int32) -> list[Option[string]]:
+    return n == 1 ? [None] : [`s{n}`]
+
+fn main() -> None:
+    for n in range(1, 3):
+        let word = `w{n}`
+        let declared: list[Option[string]] = n == 1 ? [None] : [word]
+        print(declared.get(0) ?? 'none')
+        print(pick(n).get(0) ?? 'none')
+        let table: map[string, Option[string]] = n == 1 ? {'a': None} : {'a': word}
+        print(table.get('a', 'b') ?? 'none')
+        let spread: list[Option[string]] = [...(n == 1 ? (n == 1 ? [word] : [None]) : []), None]
+        print(spread.len())
+        let wide: int64 = 7
+        let mixed = [...[2.5, wide], 'k']
+        let choice = [...(n == 1 ? ['s'] : [2.5, wide])]
+        for each in [...mixed, ...choice]:
+            match each:
+                f: float32 => print(f)
+                s: string => print(s)
+        let f: float32 = 0.5
+        let c: list[Union[float32, string]] = n == 1 ? [word] : [f, wide]
+        print(c.len())
+""",
+        "none\nnone\nnone\n2\n2.5\n7\nk\ns\n1\nw2\ns2\nw2\n1\n2.5\n7\nk\n2.5\n7\n2\n",
+    )
