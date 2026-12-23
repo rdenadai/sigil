@@ -219,6 +219,19 @@ def _operands(node: ASTNode) -> list[ASTNode]:
     return node.children[1:] if node.type == ASTType.TERNARY_EXPRESSION else node.children
 
 
+def _without_options(kind: SemanticType) -> SemanticType:
+    while isinstance(kind, OptionType):
+        kind = kind.inner
+    return kind
+
+
+def _arms(node: ASTNode) -> list[ASTNode]:
+    """Return the values that a match or a ternary chooses from."""
+    if node.type == ASTType.MATCH_EXPRESSION:
+        return [arm.children[-1] for arm in node.children]
+    return node.children[1:] if node.type == ASTType.TERNARY_EXPRESSION else []
+
+
 def _operator(node: ASTNode) -> object:
     """Return a binary operator; an analyzed expression holds it between the values of its operands."""
     return node.value[1] if isinstance(node.value, list) else node.value
@@ -352,6 +365,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         element, whose conversion must keep different values different.
         """
         self._close_literal(node, target)  # type: ignore[attr-defined]
+        self._undo_conversion_before_union(node, target)
         literal_target = _literal_target(target, self._node_type(node))
         slots = self._literal_slots(node, literal_target)
         if slots is not None:
@@ -373,18 +387,36 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             key and signed_integer_literal(node) is None and _merges_values(target, source)
         ):
             self._reject_merged_keys(node, target, source)
-        if not requires_storage_conversion(target, source) and not (
-            element and _widens_scalar(target, source) and node.type not in _NUMBER_LITERALS
+        # A union keeps the type of each arm, which the common type of the arms may have widened.
+        by_arm = node.type == ASTType.TERNARY_EXPRESSION and isinstance(_without_options(target), UnionType)
+        if (
+            not by_arm
+            and not requires_storage_conversion(target, source)
+            and not (element and _widens_scalar(target, source) and node.type not in _NUMBER_LITERALS)
         ):
             return
-        if node.type == ASTType.MATCH_EXPRESSION:
+        arms = _arms(node)
+        if arms:
             # Arms may have different types, such as ``None`` and a list, so each one is converted.
-            for arm in node.children:
-                self._convert_storage(arm.children[-1], target, element=element, key=key)
+            for arm in arms:
+                self._convert_storage(arm, target, element=element, key=key)
+                if by_arm and self._node_type(arm) != target:
+                    self._wrap_conversion(arm, self._node_type(arm))
+                    self._record_type(arm, target)
             self._record_type(node, target)
             return
         self._wrap_conversion(node, source)
         self._record_type(node, target)
+
+    def _undo_conversion_before_union(self, node: ASTNode, target: SemanticType) -> None:
+        """Let a value beside others of a wider type keep its own type when a union can hold it."""
+        target = _without_options(target)
+        if not isinstance(target, UnionType) or not node.metadata.get("implicit_conversion"):
+            return
+        original = self._node_type(node.children[0])
+        if original in target.members:
+            self._restore_converted_operand(node)
+            self._record_type(node, original)
 
     def _wrap_conversion(self, node: ASTNode, source: SemanticType) -> None:
         """Make ``node`` the conversion of its former self, whose type is ``source``; the caller records the new type."""

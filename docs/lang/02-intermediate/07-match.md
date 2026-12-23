@@ -128,6 +128,10 @@ tuple members, is error `E0324`. Annotate it: `(a, b): tuple[int32, string]`.
 `n: Union[int32, int64]` binds a narrower union of those members. A binding is
 a copy for values and the same handle for lists, sets, maps, and objects.
 
+In a literal of a declared union type, each element keeps its own type:
+`let items: list[Union[int32, float64]] = [int32(1), 2.5]` holds an `int32` and a
+`float64`. Without the declaration, both numbers would be `float64`.
+
 An `Option` of a union adds `None` as a member:
 
 ```sigil
