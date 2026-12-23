@@ -210,3 +210,40 @@ def test_the_restorer_puts_back_what_the_analysis_changed() -> None:
     restore()
 
     assert repr(ast["body"]) == before
+
+
+GROWING = (
+    READER
+    + """fn first(readers: list[Reader]) -> string:
+    for item in readers:
+        return item.read()
+    return ''
+
+class Item:
+    pub n: int32 = 7
+
+class Special(Item):
+    pub m: int32 = 5
+
+class Box[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+    pub static fn make(value: T) -> Box[T]:
+        return Box[T](value)
+
+fn main() -> None:
+    print(first([]))
+"""
+)
+
+
+def test_a_second_analysis_accepts_a_static_call_on_a_generic_class() -> None:
+    # The first analysis makes the call share its metadata with another node.
+    assert codes(GROWING + "    print(Box[Item].make(Item()).value.n)\n") == []
+
+
+def test_a_second_analysis_repeats_an_error_reported_once_per_type() -> None:
+    assert codes(GROWING + "    let value: Union[Item, Special] = Special()\n    print(1)\n") == ["E0325"]

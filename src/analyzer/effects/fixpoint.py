@@ -23,7 +23,7 @@ def ast_restorer(ast: dict[str, Any]) -> Callable[[], None]:
 
     The nodes keep their identity, and the walk does not recurse: a chain of operators can be thousands deep.
     """
-    nodes: list[tuple[ASTNode, tuple, tuple, dict]] = []
+    nodes: list[tuple[ASTNode, tuple, tuple, dict, dict]] = []
     others: list[tuple[Any, tuple]] = []
     seen: set[int] = set()
     pending: list[Any] = [ast.get("body", [])]
@@ -35,9 +35,8 @@ def ast_restorer(ast: dict[str, Any]) -> Callable[[], None]:
                 continue
             seen.add(id(item))
             value = item.value
-            nodes.append(
-                (item, (item.type, value, item.children, item.token), tuple(item.children), dict(item.metadata))
-            )
+            state = (item.type, value, item.children, item.token)
+            nodes.append((item, state, tuple(item.children), item.metadata, dict(item.metadata)))
             pending.extend(item.children)
             if value is not None and type(value) is not str:
                 pending.append(value)
@@ -55,11 +54,13 @@ def ast_restorer(ast: dict[str, Any]) -> Callable[[], None]:
             pending.extend(values)
 
     def restore() -> None:
-        for node, state, children, metadata in nodes:
+        for node, state, children, metadata, entries in nodes:
             node.type, node.value, node.children, node.token = state
             node.children[:] = children
-            node.metadata.clear()
-            node.metadata.update(metadata)
+            # The analysis can make two nodes share one dictionary, so each gets its own back.
+            node.metadata = metadata
+            metadata.clear()
+            metadata.update(entries)
         for item, values in others:
             if isinstance(item, list):
                 item[:] = values
@@ -89,12 +90,15 @@ class EffectFixpointMixin:
                 return result
             called = self._called_methods
             restore()
-            self.__init__(  # type: ignore[misc]
-                self._ast,
-                modules=self.modules,
-                module_name=self._module_namespace,
-                native_symbols=self._native_symbols,
-            )
+            ast = self._ast
+            options = {
+                "modules": self.modules,
+                "module_name": self._module_namespace,
+                "native_symbols": self._native_symbols,
+            }
+            # Some state is created on first use, such as the errors reported once per type.
+            self.__dict__.clear()
+            self.__init__(ast, **options)  # type: ignore[misc]
             self._known_effects = found
             self._called_methods = called
 

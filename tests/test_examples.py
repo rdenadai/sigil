@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
+from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
 from src.cli.project import find_project
 from src.codegen.base import CodegenError
@@ -140,6 +141,27 @@ def test_example_compiles_to_verified_llvm(path: Path) -> None:
             raise _ExpectedExampleFailure from error
         raise
     binding.parse_assembly(llvm_ir).verify()
+
+
+@pytest.mark.parametrize("path", _example_cases(stage="codegen"))
+def test_a_second_analysis_changes_nothing_in_an_example(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A module whose effects grow is analyzed again, from the tree as it was parsed."""
+    parse_assembly = binding.parse_assembly
+
+    def compiled() -> str:
+        # In the global context, LLVM would number the type names of a second compilation.
+        context = binding.create_context()
+        monkeypatch.setattr(binding, "parse_assembly", lambda text: parse_assembly(text, context))
+        graph = _example_graph(path)
+        return compile_module_graph(graph, analyze_module_graph(graph))
+
+    try:
+        once = compiled()
+    except CodegenError as error:
+        raise _ExpectedExampleFailure from error
+    grown = SemanticAnalyzer._grown_effects
+    monkeypatch.setattr(SemanticAnalyzer, "_grown_effects", lambda self: {**grown(self), ("forced",): frozenset()})
+    assert compiled() == once
 
 
 def test_example_failure_marks_are_scoped_to_pipeline_stage(monkeypatch: pytest.MonkeyPatch) -> None:
