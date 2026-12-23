@@ -120,10 +120,11 @@ def test_the_choices_of_an_endless_generator_have_a_limit(tmp_path: Path) -> Non
 def test_a_case_with_too_many_choices_is_reported_as_it_is(tmp_path: Path) -> None:
     binary = property_binary(tmp_path, LARGE)
     started = time.monotonic()
-    ending, report = run_property(binary, 0, "large", PropertySettings(seed=1), 60, capture=True)
+    saved = tmp_path / "failures.json"
+    ending, report = run_property(binary, 0, "large", PropertySettings(seed=1), 60, failures=saved, capture=True)
     assert time.monotonic() - started < 10
     assert not ending.passed and not report.flaky and report.shrinks == 0
     assert report.counterexample is not None and report.counterexample["number"] in "01"
     assert report.lines("x")[0] == "property failed after 1 case; the case is too large to shrink"
     # Its choices are not complete, so nothing is saved.
-    assert not list(binary.parent.glob("*.failures.json"))
+    assert not saved.exists()

@@ -45,7 +45,7 @@ def test_ten_thousand_cases_and_a_shrink_are_fast(tmp_path: Path) -> None:
 
     started = time.perf_counter()
     settings = PropertySettings(seed=42, replay_saved=False)
-    _, report = run_property(binary, 1, "fails", settings, 30, capture=True)
+    _, report = run_property(binary, 1, "fails", settings, 30, failures=binary.with_suffix(".json"), capture=True)
     shrink = time.perf_counter() - started
     assert report.counterexample == {"items": "[0, 1]"}
     assert shrink < 5.0, f"shrinking took {shrink:.2f}s"

@@ -137,7 +137,9 @@ def fake_binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *files: tuple
 
     def build(path: Path, *_: object, **__: object) -> test_runner_module.TestBinary:
         tests = dict(files)[path.name]
-        return test_runner_module.TestBinary(path, tmp_path / f"{path.stem}.bin", tests, f"tests/{path.name}")
+        executable = tmp_path / f"{path.stem}.bin"
+        built = test_runner_module.BuildFiles(tmp_path)
+        return test_runner_module.TestBinary(path, executable, tests, f"tests/{path.name}", frozenset(), built)
 
     monkeypatch.setattr(test_runner_module, "_build", build)
     return sources

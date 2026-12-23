@@ -48,9 +48,9 @@ class TestBinary:
     names: list[str]
     display: str
     # The tests with parameters, by index.
-    properties: frozenset[int] = frozenset()
+    properties: frozenset[int]
     # The folder of this build, where no other build replaces the executable before it runs.
-    files: BuildFiles | None = None
+    files: BuildFiles
 
 
 @dataclass(slots=True)
@@ -250,7 +250,13 @@ def _run_one(binary: TestBinary, index: int, *, capture: bool) -> Outcome:
 def _run_cases(binary: TestBinary, index: int, settings: PropertySettings, *, capture: bool) -> Outcome:
     name = binary.names[index]
     ending, report = run_property(
-        binary.executable, index, f"{binary.display}: {name}", settings, TEST_TIMEOUT, capture=capture
+        binary.executable,
+        index,
+        f"{binary.display}: {name}",
+        settings,
+        TEST_TIMEOUT,
+        failures=binary.files.folder / f"{binary.executable.name}.failures.json",
+        capture=capture,
     )
     if ending.exit is None:
         endless = report.counterexample is not None or report.flaky
@@ -394,8 +400,7 @@ def _run_all(
         )
     finally:
         for binary in binaries:
-            if binary.files is not None:
-                binary.files.remove()
+            binary.files.remove()
 
 
 def _run_selected(

@@ -80,11 +80,18 @@ class PropertyReport:
 
 
 def run_property(
-    executable: Path, test: int, name: str, settings: PropertySettings, seconds: float, *, capture: bool
+    executable: Path,
+    test: int,
+    name: str,
+    settings: PropertySettings,
+    seconds: float,
+    *,
+    failures: Path,
+    capture: bool,
 ) -> tuple[Ending, PropertyReport]:
     """Run the cases of one test; a failure comes back as its simplest case, with the output of that case."""
     process, folder = property_process(executable, test)
-    saved = _SavedFailures(executable, name)
+    saved = _SavedFailures(failures, name)
     with ending_with_its_cases(), folder:
         known = saved.load() if settings.replay_saved else None
         if known is not None:
@@ -146,10 +153,10 @@ def _shrunk(
 
 
 class _SavedFailures:
-    """The counterexample of the last failing run of each property, in a file beside the test binary."""
+    """The counterexample of the last failing run of each property, in the file `path`."""
 
-    def __init__(self, executable: Path, name: str) -> None:
-        self.path = executable.with_name(f"{executable.name}.failures.json")
+    def __init__(self, path: Path, name: str) -> None:
+        self.path = path
         self.name = name
 
     def _read(self) -> dict[str, Any]:
