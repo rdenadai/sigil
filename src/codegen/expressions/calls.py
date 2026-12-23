@@ -622,8 +622,8 @@ class CallsCodegenMixin:
                     if isinstance(declared, FunctionType) and declared.effects - {"Blocking"}
                     else self._llvm_type(return_type)
                 )
-                # `super` calls the method of the base itself, and no entry of a vtable.
-                name = owner_codegen_name if node.value == "super" else layout_name
+                # The body is in the module of the owner. A name of the receiver would look like its own method.
+                name = owner_codegen_name if owner else layout_name
                 self_type = self._llvm_type(ClassType(name))  # type: ignore[attr-defined]
                 parameters = [self._result_payload_llvm_type(parameter) for parameter in parameter_types]
                 function = ir.Function(

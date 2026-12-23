@@ -814,3 +814,36 @@ fn main() -> None:
 """,
         "2\n2\n5\n[1]\n[2]\n[]\n[s1, s2]\n[a]\n[true]\n",
     )
+
+
+def test_imported_method_completes_an_abstract_generic_method(tmp_path):
+    # docs/examples/02-intermediate/11c-generic-abstract-classes.sl: the body is in another module than the class that fills the slot.
+    (tmp_path / "m0.sl").write_text(
+        """export class Root:
+    pub n: int32 = 1
+    pub fn two[W](self, w: W) -> string:
+        return 'root'
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m0 import Root
+abstract class Item[V]:
+    pub i: int32 = 3
+    pub fn two[W](self, w: W) -> string:
+        pass
+    pub fn call[W](self, w: W) -> string:
+        return self.two(w)
+class Cell[V](Root, Item[V]):
+    pub c: int32 = 4
+class Plain(Root, Item[string]):
+    pub c: int32 = 4
+fn main() -> None:
+    let c = Cell[int32]()
+    print(c.call(1))
+    let i: Item[int32] = c
+    print(i.two('x'))
+    print(Plain().call(true))
+""",
+        "root\nroot\nroot\n",
+    )
