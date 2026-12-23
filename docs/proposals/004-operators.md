@@ -8,15 +8,8 @@ superseded-by:
 ---
 # Operators and Assignment
 
-> **Status:** implemented
-> documented operators, unary expressions, and homogeneous ternaries.
-
-## Reserved operators
-
-The compound operator `**=` is supported for numeric targets, including
-junction fields.
-Postfix `x++` and `x--` are lowered by the native code generator and return the
-old value before storing the update.
+> **Status:** implemented. This covers every operator below, unary expressions,
+> and ternaries whose branches have one type.
 
 ## Overview
 
@@ -71,7 +64,11 @@ reassigns an initialized target and evaluates to the assigned value. Tuple and
 record destructuring with `:=` is a statement rather than an expression; see
 [SEP-033](033-surface-ergonomics.md). Compound
 operators also require an initialized target. For `Option[T]`, compounds apply
-to the payload and trap when the value is `None`. Valid assignment targets are
+to the payload and trap when the value is `None`. The operands follow the
+rules of the binary operator, and the target must be able to hold the result:
+`x += 2i` needs a `complex` target (`E0300`). A `byte` with another integer is
+computed in the wider type and traps when the target cannot hold the result.
+Valid assignment targets are
 identifiers and member accesses. `++` and `--` are postfix unary nodes; the
 current parser does not accept prefix forms. Destructuring assignment also
 accepts tuple and record patterns as targets.
@@ -105,14 +102,15 @@ equal. Membership tests widen a needle into a union element type the same way.
 `is` compares reference identity for class instances, collections, iterators
 and ranges. It compares equal-typed primitive values by value. `x is None`
 checks for absence when `x` is optional; a non-optional, non-`None` value is
-never `None`. `is not` negates the result. Other identity comparisons are
-rejected during analysis, including an operand that names a type, such as
-`value is Point`.
+never `None`. `is not` negates the result. When the right operand names a type,
+as in `value is Point`, `is` tests the member that a union or an `Option` holds
+([SEP-043](043-union-type-patterns.md)). Other identity comparisons are rejected
+during analysis.
 
 Ternaries evaluate only their selected branch. Branches must produce one
-representable result type after existing numeric promotion; `none` and
-`Union[...]` results are rejected. Generic Union lowering and heterogeneous
-ternaries are planned separately.
+representable result type after existing numeric promotion; `None` and
+`Union[...]` results are rejected (`E0381`). Use `match` or `if` for branches of
+different types.
 
 ### Quotient, remainder, and power
 
@@ -171,8 +169,8 @@ total++
 - `!` is reserved for the `![...]` array literal prefix; `!value` is
   rejected.
 - `not in` and `is not` are two-token operators.
-- A comparison can be chained syntactically; its runtime meaning is not
-  defined by the parser.
+- `<`, `<=`, `>`, and `>=` can be chained, as in `0 < value < 10`; see
+  [SEP-032](032-chained-comparisons.md).
 - An assignment to a literal or other non-target expression is rejected.
 - `|>` and `..` have dedicated reference pages because their operands have
   additional parser rules.

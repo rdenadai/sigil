@@ -52,13 +52,15 @@ replacing a class with another type is rejected. `ClassValue[T]` is opaque and e
 signatures, not as a general class-metatype API. `main` cannot be decorated
 because it has a process ABI.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** evaluating
+**Effect typing ([SEP-022](022-effects.md)):** evaluating
 each decorator expression and applying its result contribute effects when the
 declaration executes, not when the decorated function is later called. A local
 decorator with `Blocking` is therefore rejected inside an async function;
 module-level application runs before the async executor starts. The decorated
 name adopts the effective effects of the returned Callable, even if they
-differ from those of the original function. Parameter and result types still
+differ from those of the original function. The parameter type of the decorator
+must declare every user effect of the function (`E0384`); a function that
+blocks keeps `Blocking` whatever the decorator declares. Parameter and result types still
 follow the rule above; later calls cannot erase effects added by a wrapper.
 Original parameter defaults also remain bound to the decorated name with their
 own call-time effects. Omitting an argument evaluates its default and checks
@@ -109,7 +111,7 @@ class Service:
 - [Functions](007-functions.md) for declarations that decorators
   precede.
 - [Macros](027-macros.md) for the other metaprogramming surface.
-- [Intermediate index](README.md)
+- [SEP index](README.md)
 
 ## Implementation
 

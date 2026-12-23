@@ -1,16 +1,15 @@
 ---
 sep: 047
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Design by Contract
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. Builds on [SEP-046](046-pure-functions.md).
+> **Status:** accepted. The design is approved; nothing is implemented yet. Builds on [SEP-046](046-pure-functions.md).
 
 ## Motivation
 
@@ -244,7 +243,7 @@ trap, and message machinery.
 
 ## Status
 
-Proposed. No compiler stage implements contract clauses.
+Accepted. No compiler stage implements contract clauses.
 
 ## See also
 

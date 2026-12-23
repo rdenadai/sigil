@@ -1,5 +1,15 @@
 # Strings and interpolation
 
+# A class with a `to_string` method can be interpolated.
+class Temperature:
+    degrees: int32
+
+    fn new(degrees: int32):
+        self.degrees = degrees
+
+    fn to_string() -> string:
+        return `{self.degrees} C`
+
 fn main() -> None:
     # Single quotes delimit string literals.
     let name: string = 'Ana'
@@ -22,3 +32,6 @@ fn main() -> None:
     print(smile)
     print(len(nul))
     print(mark)
+
+    let today = Temperature(21)
+    print(`now: {today}`)

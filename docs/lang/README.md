@@ -18,9 +18,8 @@ features still being implemented. Feature pages state their status.
 - **Proposed**: design is under discussion and may change.
 
 Incomplete pages are intentionally useful: they explain the direction without
-claiming that a program can use it today. These four guide statuses describe availability to users. SEP statuses additionally
-cover accepted, rejected, and superseded proposals and track the design lifecycle.
-The matching SEP in
+claiming that a program can use it today. SEP statuses also cover accepted,
+rejected, and superseded designs. The matching SEP in
 [`docs/proposals/`](../proposals/README.md) is the authoritative design.
 
 ## Run Your First Program
@@ -51,6 +50,9 @@ flags, and `sigil.toml` projects.
 `sigil lint` reports unused names, unreachable code, shadowed variables, and
 duplicate `match` arms; see [Linting Source Code](linting.md).
 
+When the compiler rejects a program, it prints a code such as `E0300`; see
+[Reading Compiler Errors](errors.md).
+
 ## Build a Small Project
 
 Follow the [temperature monitor tutorial](temperature-monitor.md) to turn one
@@ -70,9 +72,13 @@ project first.
    blocks before using partial or reserved features.
 3. [Advanced](03-advanced/README.md): model data with records, protocols,
    generics, and explicit success or failure values.
-4. [Expert](04-expert/README.md): run lazy pipelines, async Tasks, and supported
-    synchronous handlers, call C functions, or explore design previews for
-    ownership and macros.
+4. [Expert](04-expert/README.md): run lazy pipelines, async Tasks, effect
+   handlers, and other programs, call C functions, or read design previews for
+   ownership and macros.
+
+The modules that come with the compiler, for files, paths, processes, the
+network, and math, are listed under
+[Standard library](02-intermediate/05-modules.md#standard-library).
 
 ## Runnable Programs
 
