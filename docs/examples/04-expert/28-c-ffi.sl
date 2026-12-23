@@ -19,6 +19,9 @@ extern 'C' fn puts(text: ptr[byte]) -> int32
 # float64, ptr[T], cstring, or string.
 extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
 
+# `as` gives the C name when the Sigil name differs.
+extern 'C' as 'toupper' fn upper_code(letter: int32) -> int32
+
 # A body makes an export: C code calls `scaled_sum` by this name.
 # `sigilc --emit=header --emit=staticlib` builds its header and library.
 extern 'C' fn scaled_sum(left: int32, right: int32) -> int64:
@@ -51,4 +54,5 @@ fn main() -> int32:
         print(len(string(path)) > 0)
 
     print(scaled_sum(3, 4))
+    print(upper_code(int32(c'a')))
     return 0

@@ -54,9 +54,9 @@ let line_feed: byte = b'\x0a'
 
 Single-quoted literals represent strings. Backtick templates interpolate
 expressions and produce strings. Byte literals use the `b` prefix and produce
-one numeric `byte`. The proposed `c` prefix produces one `char`.
+one numeric `byte`. The `c` prefix produces one `char`.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** interpolating
+**Effect typing ([SEP-022](022-effects.md)):** interpolating
 a concrete class value calls its `to_string()` and propagates the method's
 effective effects. In async code, a `to_string()` with inferred `Blocking` is
 rejected; user effects require a compatible handler or function effect clause.
@@ -104,12 +104,12 @@ from `char`, and casts from a number to `char`, are not defined.
 ## Length and Indexing
 
 `len(string)` returns the number of Unicode scalar values, not the number of
-UTF-8 bytes. String indexing, when exposed by a later string operation, uses a
-zero-based scalar-value index and returns `char`. Advancing to an index may
-scan the UTF-8 sequence, so indexed access is not promised to be O(1).
+UTF-8 bytes. Positions, such as the result of `find`, are zero-based
+scalar-value indexes.
 
-The runtime must reject out-of-range scalar indexes with the language's normal
-bounds failure. It must never return a partial UTF-8 byte or split a scalar
+`text[index]` is not supported (`E0381`). If a later operation adds it, it uses
+the same index, returns a `char`, is not promised to be O(1), and rejects an
+index out of range with the normal bounds failure. It must never split a scalar
 value.
 
 ## Operations
@@ -189,7 +189,7 @@ it is not the representation or length contract of `string`.
 ## Ownership and Runtime Representation
 
 String literals may use immutable static storage. Input, interpolation,
-concatenation, casts, and other dynamic operations create managed immutable
+string methods, casts, and other dynamic operations create managed immutable
 string values. Records, collections, tuples, `Option`, `Result`, function
 arguments, locals, and returns retain and release managed strings according to
 the normal ownership rules.

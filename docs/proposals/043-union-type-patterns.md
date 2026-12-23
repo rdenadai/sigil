@@ -729,8 +729,9 @@ No open questions remain.
 
 ## Prerequisites and related gaps
 
-This SEP relies on, or leaves out, these current gaps. Items marked as a
-prerequisite land first, in their own changes.
+These were the gaps when the design was written (2026-12-17). The prerequisites
+and the three crashes are fixed. Union effect results work since SEP-022 was
+completed. The other items marked "left out" are still rejected.
 
 - **Prerequisite:** PR #113, native storage for record, generic record,
   tuple, option, class, and generic class members.

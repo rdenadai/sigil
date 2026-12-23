@@ -117,7 +117,6 @@ report. This excerpt uses `readings` and `report_alert` from the full program:
         match validate(reading):
             Ok(valid) => report_alert(valid)
             Err(reason) => print(reason)
-            _ => print('Unexpected validation result')
 ```
 
 The `Ok` arm gives `report_alert` a valid `Reading`. That helper keeps the

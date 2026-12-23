@@ -3,7 +3,8 @@
 **Status: implemented.** Test declarations, `assert_eq`, `assert_ne`,
 `assert_matches`, and the `sigil test` runner with `--fail-fast` and JSON
 results work, including test bodies that use `await` or `spawn`. Fixtures,
-snapshot tests, documentation tests, and coverage are not available yet. See [SEP-037](../../proposals/037-test-runner.md).
+snapshot tests, documentation tests, and coverage are not available yet. See
+[SEP-037](../../proposals/037-test-runner.md).
 
 A test is a top-level `test` block with a string name. Tests live in any
 source file, next to the code they check, or in separate `*_test.sl` files:

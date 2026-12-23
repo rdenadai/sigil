@@ -109,3 +109,5 @@ Tasks.
 `io.stdout().is_terminal()` from `std.io` is true when the output goes to a
 terminal, and false for files and pipes. Use it to decide whether to print
 colors or progress bars.
+
+[Previous: C functions](09-c-ffi.md) | [Expert](README.md) | [Language guide](../README.md)
