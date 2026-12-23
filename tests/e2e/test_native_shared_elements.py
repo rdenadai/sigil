@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import run_with_asan
+from tests.e2e.native_harness import run_program, run_with_asan
 
 BOX = """
 class Box:
@@ -25,6 +25,14 @@ class Big(Box):
 protocol Bumper:
     fn bump(self) -> None:
         ...
+
+class Holder:
+    pub inside: Box
+    pub view: Bumper
+
+    fn new(inside: Box, view: Bumper):
+        self.inside = inside
+        self.view = view
 
 record Pair:
     tags: list[int32]
@@ -217,3 +225,184 @@ fn main() -> None:
     print(root.count())
 """
     run_with_asan(tmp_path, source, "5\n")
+
+
+MORE = {
+    "set-and-reverse-on-an-object-that-holds-itself": (
+        """
+class Node:
+    pub kids: list[Node] = []
+    pub named: map[int32, Node] = {}
+
+fn main() -> None:
+    let n = Node()
+    n.kids.append(n)
+    n.kids.append(n)
+    n.kids.set(0, n)
+    n.kids.reverse()
+    n.named.set(1, n)
+    n.named.set(1, n)
+    print(n.kids.get(1) is n)
+    n.kids.clear()
+    n.named.clear()
+    let top = Node()
+    for i in 0..40:
+        let next = Node()
+        next.kids.append(top)
+        next.kids.append(top)
+        top := next
+    let tops = [top]
+    tops.set(0, top)
+    print(tops.len())
+""",
+        "true\n1\n",
+    ),
+    "a-union-with-a-complex-part": (
+        """
+record C:
+    z: complex
+    n: int32
+
+fn main() -> None:
+    let z: complex = 1 + 2i
+    let v: tuple[Union[string, C], ...] = (`a{z}`, C { z: z, n: 1 })
+    let (a, ...rest) = v
+    match a:
+        text: string => print(text)
+        c: C => print(c.n)
+""",
+        "a1+2i\n",
+    ),
+    "a-conversion-to-a-protocol-shares-the-objects": (
+        """
+fn all_up(items: list[Bumper]) -> None:
+    for item in items:
+        item.bump()
+
+fn main() -> None:
+    let box = Box(0)
+    let boxes: list[Box] = [box]
+    all_up(boxes)
+    print(box.n)
+    let named: map[string, Bumper] = {'a': box}
+    let source: map[string, Box] = {'a': box}
+    let views: map[string, Bumper] = source
+    for view in views.values():
+        view.bump()
+    let unique: set[Box] = {box}
+    let seen: set[Bumper] = unique
+    for view in seen:
+        view.bump()
+    let fixed: array[Box, 1] = ![box]
+    let held: array[Bumper, 1] = fixed
+    held.get(0).bump()
+    let nested: list[list[Box]] = [boxes]
+    let rows: list[list[Bumper]] = nested
+    all_up(rows.get(0))
+    print(box.n)
+    let some: list[Option[Box]] = [box, None]
+    let maybe: list[Option[Bumper]] = some
+    for item in maybe:
+        item?.bump()
+    let wrapped: list[Option[Bumper]] = boxes
+    for item in wrapped:
+        item?.bump()
+    let good: list[Result[Box, string]] = [Ok(box)]
+    let same: list[Result[Bumper, string]] = good
+    for item in same:
+        match item:
+            Ok(view) => view.bump()
+            Err(_) => print('bad')
+    print(box.n)
+    let kept = (boxes, 1)
+    let (frozen, _) = kept
+    let shown: list[Bumper] = frozen
+    print(shown.len())
+""",
+        "1\n5\n8\n1\n",
+    ),
+    "a-tuple-freezes-an-object-behind-a-protocol": (
+        """
+protocol Shown:
+    fn bump(self) -> None:
+        ...
+    fn show(self) -> int32:
+        ...
+
+class Dog:
+    n: int32 = 0
+    pub fn bump(self) -> None:
+        self.n += 1
+    pub fn show(self) -> int32:
+        return self.n
+
+fn main() -> None:
+    let dog = Dog()
+    let seen: Shown = dog
+    let maybe: Option[Shown] = dog
+    let direct: tuple[Shown, int32] = (dog, 1)
+    let listed: list[tuple[Shown, int32]] = [(seen, 1)]
+    let optional: tuple[Option[Shown], int32] = (maybe, 1)
+    let many: tuple[Shown, ...] = (seen, dog)
+    let inside: tuple[list[Option[Shown]], int32] = ([maybe], 1)
+    dog.bump()
+    let (a, _) = direct
+    let (b, _) = listed.get(0)
+    let (c, _) = optional
+    let (d, ..._) = many
+    let (e, _) = inside
+    print([a.show(), b.show(), c?.show() ?? 9, d.show(), e.get(0)?.show() ?? 9])
+    print(dog.show())
+""",
+        "[0, 0, 0, 0, 0]\n1\n",
+    ),
+    "a-long-chain-is-released": (
+        """
+class Link:
+    pub next: list[Link] = []
+    pub other: Option[Link] = None
+
+fn main() -> None:
+    let first = Link()
+    let last = first
+    for i in 0..300000:
+        let link = Link()
+        if i % 2 == 0:
+            last.next.append(link)
+        else:
+            last.other := link
+        last := link
+    print('built')
+""",
+        "built\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", MORE)
+def test_shared_objects_stay_correct(tmp_path: Path, name: str) -> None:
+    source, expected = MORE[name]
+    run_with_asan(tmp_path, BOX + source, expected)
+
+
+FROZEN_WRITES = {
+    "field": "    let (first, _) = ([box], 1)\n    first.get(0).n := 5\n",
+    "method": "    let (first, _) = (box, 1)\n    first.bump()\n",
+    "loop": "    let boxes: tuple[Box, ...] = (box,)\n    for item in boxes:\n        item.bump()\n",
+    "spread": "    let (first, _) = ([box], 1)\n    let own = [...first]\n    own.get(0).bump()\n",
+    "field-of-a-field": "    let (first, _) = (Holder(box, box), 1)\n    first.inside.bump()\n",
+    "protocol-field": "    let (first, _) = (Holder(box, box), 1)\n    first.view.bump()\n",
+    "protocol": "    let view: tuple[Bumper, int32] = (box, 1)\n    let (first, _) = view\n    first.bump()\n",
+    "conversion": "    let (first, _) = ([box], 1)\n    let views: list[Bumper] = first\n    views.get(0).bump()\n",
+}
+
+
+@pytest.mark.parametrize("name", FROZEN_WRITES)
+def test_an_object_in_a_tuple_cannot_change(tmp_path: Path, name: str) -> None:
+    body = FROZEN_WRITES[name]
+    result = run_program(
+        tmp_path,
+        f"{BOX}fn main() -> None:\n    let box = Box(1)\n{body}    print('changed')\n",
+        capture_native_output=True,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", "cannot change a frozen object\n")

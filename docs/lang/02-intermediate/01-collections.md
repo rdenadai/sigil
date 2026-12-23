@@ -171,7 +171,8 @@ This prints `{3: [ant, bee], 4: [wasp]}`. The same holds for `set`: after
 
 Tuples and records are different, because they never change: they keep a frozen
 copy. A change to a frozen list stops the program with `cannot change a frozen
-list`. See [SEP-009](../../proposals/009-collections.md#shared-elements).
+list`, and a write to a field of a frozen object with `cannot change a frozen
+object`. See [SEP-009](../../proposals/009-collections.md#shared-elements).
 
 ## Conversion
 

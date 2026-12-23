@@ -45,6 +45,7 @@ uint8_t sigil_list_contains(const sigil_list *list, const void *value) {
 }
 
 uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right) {
+    if (left == right) return 1;
     return sigil_list_compare(left, right, 1);
 }
 

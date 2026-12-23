@@ -231,8 +231,17 @@ class.
 
 A tuple or a record stores a frozen copy of each nested object or collection.
 Building it never freezes what the program still holds, and a value read back from
-it stays frozen. The members of a junction are frozen copies too
+it stays frozen: a write to such an object, or to an object that it holds, stops
+the program with `cannot change a frozen object`. This is also true when the object
+is seen through a protocol, or is put in another list.
+
+A junction copies its members too, so it does not follow later changes to the
+originals. Its copies are its own and can change through the junction
 ([SEP-019](019-junctions.md)).
+
+A junction accepts a class that can reach itself, such as a class with a
+`list[Self]`. If one of its objects does reach itself, the copy has no end and the
+program stops with `Cyclic class snapshot`.
 
 Until 2026-12-23, objects and arrays were copied when stored and when read, so
 `items.get(0).deposit(5)` changed a copy that nobody kept.
@@ -330,7 +339,7 @@ code point. In a floating-point list, NaN values come after all numbers.
 
 The methods that change a list trap when the list is frozen, which is the case
 for a list reachable through a tuple. A list read from another collection is
-not frozen; see [Nested Collections](#shared-elements). `set` with an equal value, and `sort`,
+not frozen; see [Shared Elements](#shared-elements). `set` with an equal value, and `sort`,
 `reverse`, or `clear` on a list that already has the resulting elements, do not
 change the list and so keep its [active iterators](#iterator-invalidation)
 valid.

@@ -131,6 +131,7 @@ uint8_t sigil_map_equals(const sigil_map *left, const sigil_map *right) {
 }
 
 uint8_t sigil_map_content_equals(const sigil_map *left, const sigil_map *right) {
+    if (left == right) return 1;
     if (left == NULL || right == NULL) return left == right;
     if (left->length != right->length) return 0;
     for (uint64_t i = 0; i < left->length; ++i) {

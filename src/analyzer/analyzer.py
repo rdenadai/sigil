@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import chain
 from typing import Any
 
 from src.analyzer.base import AnalyzerBase
@@ -840,15 +841,15 @@ class SemanticAnalyzer(
         below them, and a class that reaches itself there is an error.
         """
         classes: dict[str, ClassSymbol] = {}
-        for name, symbol in self.current_scope.symbols.items():
+        records: dict[str, RecordSymbol] = {}
+        # A value of an imported type can arrive without an import of its name.
+        for name, symbol in chain(
+            *(module.codegen_symbols.items() for module in self.modules.values()), self.current_scope.symbols.items()
+        ):
             if isinstance(symbol, ClassSymbol):
-                classes[name] = symbol
-                classes[symbol.codegen_name or name] = symbol
-        records = {
-            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, RecordSymbol)
-        }
-        for symbol in tuple(records.values()):
-            records[symbol.codegen_name or symbol.name] = symbol
+                classes[name] = classes[symbol.codegen_name or name] = symbol
+            elif isinstance(symbol, RecordSymbol):
+                records[name] = records[symbol.codegen_name or name] = symbol
 
         finite: set[tuple[SemanticType, bool]] = set()
 
@@ -865,7 +866,7 @@ class SemanticAnalyzer(
                 return
             next_path = (*path, (class_type, frozen))
             for owner_name in (name, *symbol.mro[1:]):
-                owner = classes.get(owner_name)
+                owner = classes.get(owner_name) or symbol.base_symbols.get(owner_name)
                 if owner is None:
                     continue
                 bindings = (
