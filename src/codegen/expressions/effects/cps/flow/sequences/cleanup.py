@@ -11,6 +11,7 @@ from src.analyzer.types import (
     GenericType,
     RangeType,
 )
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTType
 
 
@@ -38,6 +39,18 @@ def _cps_cleanup_operand_supported(self, expression, types):
     )
 
 
+def _cleanup_names_available(self, nodes, available_types):
+    """Report whether cleanup reads only frame variables, module variables and its own lambda parameters."""
+    available = set(available_types)
+    read = set()
+    for child in self._nodes(nodes):
+        if child.type == ASTType.LAMBDA_EXPRESSION:
+            available.update(parameter.name for parameter in child.value.params)
+        elif child.type == ASTType.IDENTIFIER and "codegen_name" not in child.metadata:
+            read.add(child.value)
+    return read <= available
+
+
 def _cps_cleanup_statements_supported(self, statements, available_types, *, in_loop=False):
     for statement in statements:
         if statement.type not in {
@@ -47,11 +60,14 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             ASTType.LOOP_STATEMENT,
             ASTType.MATCH_STATEMENT,
             ASTType.TRY_STATEMENT,
-        } and any(
-            child.type == ASTType.IDENTIFIER and child.value not in available_types for child in self._nodes(statement)
-        ):
+        } and not _cleanup_names_available(self, statement, available_types):
             return False
         if statement.type == ASTType.CALL_EXPRESSION:
+            if not self._cps_cleanup_expression_is_synchronous(statement) or not self._cps_supported_operation_result(
+                self._node_semantic_type(statement)
+            ):
+                return False
+        elif statement.type in DISCARDED_EXPRESSIONS:
             if not self._cps_cleanup_expression_is_synchronous(statement) or not self._cps_supported_operation_result(
                 self._node_semantic_type(statement)
             ):
@@ -67,6 +83,16 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             ):
                 return False
             available_types[statement.value.name] = kind
+        elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+            source, pattern = statement.children
+            if not self._cps_cleanup_expression_is_synchronous(source):
+                return False
+            for leaf in self._nodes([pattern]):
+                if leaf.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN} and leaf.value != "_":
+                    if statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                        available_types[str(leaf.value)] = self._node_semantic_type(leaf)
+                    elif leaf.value not in available_types:
+                        return False
         elif statement.type == ASTType.FUNCTION_DECLARATION:
             if statement.value.type_parameters:
                 return False
@@ -100,10 +126,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             if (
                 arms is None
                 or not self._cps_cleanup_operand_supported(arms[0].value, available_types)
-                or any(
-                    child.type == ASTType.IDENTIFIER and child.value not in available_types
-                    for child in self._nodes(arms[0].value)
-                )
+                or not _cleanup_names_available(self, arms[0].value, available_types)
                 or any(
                     not self._cps_cleanup_statements_supported(arm.children, available_types.copy(), in_loop=in_loop)
                     for arm in arms
@@ -113,9 +136,8 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
         elif statement.type == ASTType.MATCH_STATEMENT:
             subject = statement.value
             subject_type = self._node_semantic_type(subject)
-            if not self._cps_cleanup_operand_supported(subject, available_types) or any(
-                child.type == ASTType.IDENTIFIER and child.value not in available_types
-                for child in self._nodes(subject)
+            if not self._cps_cleanup_operand_supported(subject, available_types) or not _cleanup_names_available(
+                self, subject, available_types
             ):
                 return False
             for arm in statement.children:
@@ -135,10 +157,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             kind = self._node_semantic_type(iterable)
             if (
                 not self._cps_cleanup_operand_supported(iterable, available_types)
-                or any(
-                    child.type == ASTType.IDENTIFIER and child.value not in available_types
-                    for child in self._nodes(iterable)
-                )
+                or not _cleanup_names_available(self, iterable, available_types)
                 or kind != STRING
                 and not isinstance(kind, (RangeType, ArrayType, CollectionType))
                 or not self._cps_cleanup_statements_supported(
@@ -155,10 +174,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 and (
                     self._node_semantic_type(condition) != BOOL
                     or not self._cps_cleanup_operand_supported(condition, available_types)
-                    or any(
-                        child.type == ASTType.IDENTIFIER and child.value not in available_types
-                        for child in self._nodes(condition)
-                    )
+                    or not _cleanup_names_available(self, condition, available_types)
                 )
                 or not self._cps_cleanup_statements_supported(statement.children, available_types.copy(), in_loop=True)
             ):
@@ -176,14 +192,14 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 ):
                     return False
                 continue
-            last = catches[-1].value if catches else None
+            last = self._catch_payload_pattern(catches[-1].value) if catches else None
             while last is not None and last.type == ASTType.BINDING_PATTERN:
                 last = last.children[0]
             error_type = self._try_error_type(statement.value)
             if (
                 error_type is None
                 or last is None
-                or last.type != ASTType.WILDCARD_PATTERN
+                or last.type not in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN}
                 or not self._cps_cleanup_statements_supported(statement.value, available_types.copy(), in_loop=in_loop)
             ):
                 return False

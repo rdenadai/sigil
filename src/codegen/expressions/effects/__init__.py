@@ -15,6 +15,7 @@ from src.analyzer.types import (
     PrimitiveType,
     RecordType,
 )
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTNode, ASTType
 
 from .control_flow import EffectConditionalCodegenMixin
@@ -507,11 +508,11 @@ class EffectsCodegenMixin(
         self._locals = dict(previous_locals)
         self._local_semantic_types = dict(previous_types)
         owned = []
+        tracked = self._cleanup_snapshot()
         try:
             for statement in statements:
                 if statement.type == ASTType.FUNCTION_DECLARATION:
                     self._emit_local_function_declaration(statement)
-                    owned.append((self._locals[statement.value.name], self._local_semantic_types[statement.value.name]))
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     semantic_type = self._analysis["node_types"][id(statement)]
                     if self._type_substitutions:
@@ -526,8 +527,10 @@ class EffectsCodegenMixin(
                     self._locals[statement.value.name] = slot
                     self._local_semantic_types[statement.value.name] = semantic_type
                     owned.append((slot, semantic_type))
-                elif statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
+                elif statement.type == ASTType.CALL_EXPRESSION or statement.type in DISCARDED_EXPRESSIONS:
                     self._emit_effect_discarded(statement)
+                elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+                    self._emit_destructuring(statement)
                 elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                     arms = self._cps_conditional_arms(statement)
                     taken = self._builder.function.append_basic_block("effect_cleanup_then")
@@ -561,9 +564,11 @@ class EffectsCodegenMixin(
                     self._emit_assignment(statement)
                 else:
                     raise self._error("Continuation lowering does not support this finally statement")
+            self._release_tracked_since(tracked)
             for slot, semantic_type in reversed(owned):
                 self._release_managed(self._builder.load(slot), semantic_type)
         finally:
+            self._discard_tracked_since(tracked)
             self._locals = previous_locals
             self._local_semantic_types = previous_types
             self._closure_locals = previous_closures
