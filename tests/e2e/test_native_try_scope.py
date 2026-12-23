@@ -87,3 +87,26 @@ fn main() -> None:
 """,
         "asked 1 inner\n[outer 1]\n2\n[outer 1]\nouter 1 asked 1\n",
     )
+
+
+def test_a_decorated_function_can_hide_a_name(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/13-decorators.sl
+    run_with_asan(
+        tmp_path,
+        """fn twice(wrapped: Callable[string, string]) -> Callable[string, string]:
+    fn wrapper(text: string) -> string:
+        return wrapped(wrapped(text))
+    return wrapper
+
+fn main() -> None:
+    let show = `outer {1}`
+    try:
+        @twice
+        fn show(text: string) -> string:
+            return `<{text}>`
+        print(show('a'))
+    finally:
+        print(show)
+""",
+        "<<a>>\nouter 1\n",
+    )
