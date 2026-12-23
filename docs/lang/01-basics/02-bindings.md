@@ -2,20 +2,19 @@
 
 **Status: implemented.** See [SEP-002](../../proposals/002-variables.md).
 
-Use `let` for a binding and `const` for a constant. A type annotation is
-optional when the initializer gives the analyzer enough information. Use `=`
-for the first write and `:=` to reassign an initialized mutable binding.
+Use `let` for a variable and `const` for a name that never changes. The type is
+optional when the value tells it. `=` gives the first value, and `:=` a new one:
 
 ```sigil
 fn main() -> None:
-    let answer: int32 = 40
-    let increment = 2
-    let total = answer + increment
+    const increment = 2
+    let total: int32 = 40
+    total := total + increment
     print(total)
 ```
 
-Constants communicate intent and cannot be reassigned. Scope follows the
-containing function or block. See
+This prints `42`. A new value must fit the type of the variable. A name is visible
+in the block that declares it and in the blocks inside. See
 [`02-variables.sl`](../../examples/01-basics/02-variables.sl).
 
 A constant array, list, set or map also keeps its content: a method that changes
@@ -24,11 +23,6 @@ applies to a `const` field of a class and to the fields of a record. Another
 name for the same collection can still change it, for example a parameter of a
 function that receives it. A constant that holds a class object only fixes the
 name; the fields of the class follow their own declarations.
-
-`let` bindings are assignable in current programs; `const` expresses a value
-that must not be reassigned. Scalar `:=` is an expression; destructuring `:=`
-is a statement. Reassigning a value with an incompatible type is rejected
-during semantic analysis.
 
 ## Destructuring
 

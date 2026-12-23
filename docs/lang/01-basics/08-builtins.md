@@ -47,11 +47,8 @@ type with E0307, including `None`, `Option[T]`, `Result[T, E]`, records, and
 classes. Print what they hold instead: `print(found ?? 0)` for an option, a
 `match` for a result, a field for a record, and `to_string()` for a class.
 
-`assert` is a statement and `range(...)` is an iterable-producing expression
-used throughout the corpus. See [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl),
-[`03-primitive-types.sl`](../../examples/01-basics/03-primitive-types.sl),
-[`09-ranges.sl`](../../examples/02-intermediate/09-ranges.sl), and the native
-coverage in [`test_native_builtins.py`](../../../tests/e2e/test_native_builtins.py).
+See [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl)
+and [`03-primitive-types.sl`](../../examples/01-basics/03-primitive-types.sl).
 
 A float prints as the shortest decimal that reads back to the same value, the
 rule of Python's `repr`. A `float32` is judged as a `float32`, so

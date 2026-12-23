@@ -1,8 +1,7 @@
 # Intermediate
 
-Intermediate Sigil programs combine the basic expressions into reusable data
-and control structures. This chapter introduces collection values, concise
-pipelines, and object-oriented code.
+This chapter has what a larger program needs: collections, classes, modules,
+pattern matching, files, tests, and packages.
 
 ## Chapters
 
@@ -17,8 +16,9 @@ pipelines, and object-oriented code.
 9. [Testing](09-testing.md) - implemented
 10. [Packages](10-packages.md) - partial
 
-The matching runnable programs are in
-[`docs/examples/02-intermediate/`](../../examples/02-intermediate/).
-
-Modules that come with the compiler, such as `std.math` and `std.env`, are in
+Some pages use `try` and `Result`, which [Result and `try`](../03-advanced/03-result.md)
+explains. The modules that come with the compiler are in
 [Standard library](../std/README.md).
+
+The programs are in
+[`docs/examples/02-intermediate/`](../../examples/02-intermediate/).

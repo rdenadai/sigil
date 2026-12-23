@@ -55,7 +55,7 @@ Designs without a guide page are in the
 | [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |
 | [Junctions, `any` and `all`](03-advanced/04-junctions.md) | [019](../proposals/019-junctions.md) | [`18-junctions.sl`](../examples/03-advanced/18-junctions.sl) | implemented |
 | [Numeric suffixes, `5m`](03-advanced/05-custom-literals.md) | [020](../proposals/020-custom-numeric-literals.md) | [`19-custom-numeric-literals.sl`](../examples/03-advanced/19-custom-numeric-literals.sl) | implemented |
-| [Hygienic macros](04-expert/06-macros.md) | [027](../proposals/027-macros.md) | [`25-macros.sl`](../examples/04-expert/25-macros.sl) | proposed |
+| [Hygienic macros](04-expert/planned.md#hygienic-macros) | [027](../proposals/027-macros.md) | [`25-macros.sl`](../examples/04-expert/25-macros.sl) | proposed |
 
 ## Errors and effects
 
@@ -63,8 +63,8 @@ Designs without a guide page are in the
 |---|---|---|---|
 | [`Result`, `try`, `catch`, `finally`](03-advanced/03-result.md) | [018](../proposals/018-result-and-try.md) | [`17-result-and-try.sl`](../examples/03-advanced/17-result-and-try.sl) | implemented |
 | [Effects and handlers](04-expert/01-effects.md) | [022](../proposals/022-effects.md) | [`20-effects.sl`](../examples/04-expert/20-effects.sl) | implemented |
-| [Regions, `defer`](04-expert/03-regions.md) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
-| [Linear and affine values](04-expert/04-linearity.md) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | reserved |
+| [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
+| [Linear and affine values](04-expert/planned.md#linear-and-affine-values) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | reserved |
 
 ## Sequences and concurrency
 
@@ -93,7 +93,7 @@ Designs without a guide page are in the
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | partial |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
-| [Hot reload](04-expert/05-hot-reload.md) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |
+| [Hot reload](04-expert/planned.md#hot-reload) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |
 
 ## Tools
 

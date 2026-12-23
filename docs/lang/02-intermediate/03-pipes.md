@@ -58,7 +58,9 @@ fn main() -> Result[None, PipelineError]:
     return Ok(None)
 ```
 
-This prints `[2, 4]`.
+This prints `[2, 4]`. `to_list` returns a `Result`, because reading a sequence can
+fail. `try` takes the list out, or returns the error from `main`; see
+[Result and `try`](../03-advanced/03-result.md).
 
 The pipe forwards the whole value. It does not automatically call a function
 on each element of a list. Use an adapter such as `transform` or `filter` for

@@ -1,8 +1,8 @@
 # Advanced
 
-Advanced features describe data and behavior independently. Records provide
-structural data, protocols describe capabilities, and generics preserve type
-information while reusing code.
+This chapter has the tools to model data and behavior: records for data,
+protocols and generics for code that works with many types, and `Result` for calls
+that can fail.
 
 ## Chapters
 
@@ -14,4 +14,4 @@ information while reusing code.
 6. [Generics](06-generics.md) - implemented
 7. [Row types](07-row-types.md) - implemented
 
-Runnable programs are in [`docs/examples/03-advanced/`](../../examples/03-advanced/).
+The programs are in [`docs/examples/03-advanced/`](../../examples/03-advanced/).

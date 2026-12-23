@@ -197,3 +197,8 @@ def test_tools_page_names_every_command_and_option():
         if "(#build-options)" in section:
             section += sections["Build options"]
         assert options(parser) <= set(re.findall(r"--[a-z-]+", section)), name
+
+
+def test_every_guide_page_is_in_the_table_of_contents():
+    contents = GUIDE / "README.md"
+    assert {*GUIDE.rglob("*.md")} - linked(contents, contents.read_text()) == {contents}

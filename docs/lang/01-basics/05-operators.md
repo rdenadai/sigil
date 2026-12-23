@@ -16,7 +16,8 @@ comparison with NaN is false.
 `low <= value < high` compare adjacent operands, evaluate each operand once
 from left to right, and stop at the first false comparison. Only `<`, `<=`,
 `>`, and `>=` can be chained; equality, membership, and identity comparisons
-remain binary.
+remain binary. See
+[`09-chained-comparisons.sl`](../../examples/01-basics/09-chained-comparisons.sl).
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
 `'é' in 'café'`. On a map, `in` tests the keys. Use `is` and `is not` for
