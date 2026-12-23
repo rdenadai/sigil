@@ -163,6 +163,12 @@ def test_template_interpolation_performs(tmp_path: Path, body: str, expected: st
             "z 1|z 2\n",
             id="lambda-match-arm",
         ),
+        pytest.param(
+            "let size: int32 = int32(len(`ab {perform Choice.pick() * 10}`))\nlet k: int32 = 0\n"
+            "loop k < int32(len(`{perform Choice.name()}`)):\n    k := k + 1\nreturn `{size} {k}`",
+            "5 1|5 1\n",
+            id="cast",
+        ),
     ],
 )
 def test_nested_template_interpolation_performs(tmp_path: Path, body: str, expected: str) -> None:

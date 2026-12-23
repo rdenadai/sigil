@@ -34,6 +34,7 @@ _LITERALS = {
 # Expressions that evaluate every child, left to right, before their own work.
 _EAGER = {
     ASTType.BINARY_EXPRESSION,
+    ASTType.CAST_EXPRESSION,
     ASTType.UNARY_EXPRESSION,
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
