@@ -238,6 +238,10 @@ a `pure` function, v1 applies a body rule instead:
 - The same object can be found in more than one place: two fields of a result, a
   captured value and an argument. Changing it through one of them changes it for
   all.
+- Two values that a function can return are apart. After `if ready: return values`
+  the function can fill a new list and return that one.
+- What a function does after it returned counts too. See
+  [Parts and later changes](#parts-and-later-changes).
 - A constructor can be pure: it writes the fields of an object that no one
   else has yet. It cannot change what a field holds by default when that is a
   value of the module: with `pub log: list[int32] = SHARED`, `self.log.append(1)`
@@ -249,6 +253,46 @@ Locals created inside the function are freely mutable: lists can grow, class
 objects built in the body can be updated, loops can accumulate. Records are
 already immutable ([SEP-016](016-records.md)), so record parameters need no
 extra rule.
+
+### Parts and later changes
+
+The analysis follows which values can be the same object, and it does not run the
+code. So there is always a point where it cannot tell two parts of a value apart.
+One rule covers all of those points: **parts that are not told apart are one part**.
+A change of any of them changes all of them, and a value that is stored in one can be
+found in each. Nothing is forgotten, so the result can be a wrong error, and never a
+wrong promise. The parts that become one are:
+
+- the elements of a list, a set, a map or an array;
+- everything that is more than six fields or elements below a parameter, or below a
+  field with the same name, as in `node.left.left`;
+- everything below a value that can be more than twelve different parts of the
+  parameters;
+- every part of a value that only a type describes, such as the result of a
+  `Callable[...] & {}`.
+
+A function that only reads keeps this to itself. A function that stores something in
+such a part tells its callers that the parts are one.
+
+Some code runs after its caller has the result: the rest of a generator after a
+`yield`, a `transform` or `filter` stage, and a `Task`. The analysis has no order for
+that code, so a change that can happen later happens at every point. What such code
+changes in its own object is a fact of the result:
+
+```sigil
+fn boxes() -> Iterator[Box]:
+    let box = Box()
+    yield box
+    box.values.append(1)
+    yield box
+
+pure fn fill(values: list[int32]) -> Result[None, PipelineError]:
+    for box in boxes():
+        box.values := values    # E0391: `boxes` appends to it later
+    return Ok(None)
+```
+
+`fill` may read each `box`, keep it, or give it a copy with `[...values]`.
 
 ### What purity does not promise
 

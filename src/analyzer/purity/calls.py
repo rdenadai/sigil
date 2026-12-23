@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
-from src.analyzer.purity.cells import ELEMENT, PARAMETER, Cell, Root, join
+from src.analyzer.purity.cells import ELEMENT, PARAMETER, REACHABLE, Cell, Root, join
 from src.analyzer.purity.facts import (
     BLOCKING,
     BOUND_CALL,
@@ -15,9 +15,12 @@ from src.analyzer.purity.facts import (
     EFFECT,
     ESCAPE,
     EXTERNAL,
+    LATE_WRITE,
     LEAK,
+    NOT_EFFECTS,
     PARAMETER_WRITE,
     PROMISE,
+    RESULT_WRITE,
     UNKNOWN,
     Fact,
     Facts,
@@ -102,8 +105,9 @@ class CallScannerMixin:
         facts = self.program.facts(unit)
         if promised:
             facts = facts.promised(getattr(unit, "name", ""))
-        self.apply_effects(facts, unit, arguments, node, bindings, name, created=created)
-        return self.apply_structure(facts, arguments)
+        result = self.apply_structure(facts, arguments)
+        self.apply_effects(facts, unit, arguments, node, bindings, name, result, created=created)
+        return result
 
     def apply_effects(
         self: Any,
@@ -113,17 +117,20 @@ class CallScannerMixin:
         node: ASTNode,
         bindings: dict[str, SemanticType],
         name: str = "",
+        result: Cell | None = None,
         *,
         created: bool = False,
     ) -> None:
         text = self.calls(name or getattr(unit, "name", ""))
         for fact in facts.found:
             kind = fact[0]
-            if kind == PARAMETER_WRITE:
+            if kind in {PARAMETER_WRITE, LATE_WRITE}:
                 if created and fact[1:] == ("self", ()):
                     continue  # No one else has the object yet.
-                for part in self.written(arguments, fact):
-                    self.write(part, node, text, unit, fact)
+                for cell, path in self.written(arguments, fact):
+                    self.write(cell, node, text, unit, fact, path=path, given=kind == PARAMETER_WRITE)
+            elif kind == RESULT_WRITE:
+                self.write(result, node, text, unit, fact, path=fact[1], given=False)
             elif kind == LEAK:
                 self.apply_leak(fact, arguments, node, bindings, text)
             elif kind in {BOUND_CALL, PROMISE}:
@@ -135,13 +142,12 @@ class CallScannerMixin:
             elif kind not in {CAPTURE_WRITE, ESCAPE}:
                 self.add(fact, node, text, unit, fact)
 
-    def written(self: Any, arguments: Arguments, fact: Fact) -> list[Cell]:
-        """The cells that a write to a part of a parameter can change."""
+    def written(self: Any, arguments: Arguments, fact: Fact) -> list[tuple[Cell | None, tuple[str, ...]]]:
+        """The values that a write to a part of a parameter can change, and which part of them."""
         if fact[1] in arguments:
-            cell = arguments[fact[1]]
-            return list(cell.parts(fact[2])) if cell is not None else []
+            return [(arguments[fact[1]], fact[2])]
         # The call does not tell which argument this is.
-        return [part for cell in arguments.values() if cell is not None for part in cell.reachable()]
+        return [(cell, path) for cell in arguments.values() for path in ((), (REACHABLE,))]
 
     def apply_leak(
         self: Any, fact: Fact, arguments: Arguments, node: ASTNode, bindings: dict[str, SemanticType], text: str
@@ -155,7 +161,8 @@ class CallScannerMixin:
                 return
             else:
                 condition = ()
-        self.leak(self.written(arguments, fact), node, f"{text}, which can change it", condition)
+        cells = [cell.walk(path) for cell, path in self.written(arguments, fact) if cell is not None]
+        self.leak(cells, node, f"{text}, which can change it", condition)
 
     def changes_nothing(self: Any, kind: SemanticType, name: str) -> bool:
         """Whether the method that a type argument brings changes none of its arguments."""
@@ -231,7 +238,7 @@ class CallScannerMixin:
                     broken = True
                     if not promise:
                         self.add((UNKNOWN,), node, text, method, effect)
-                elif effect[0] not in {LEAK, ESCAPE}:
+                elif effect[0] not in NOT_EFFECTS:
                     broken = True
                     self.add(effect, node, text, method, effect)
         self.break_promise(promise and broken, kind, node, unit, fact)
@@ -263,7 +270,11 @@ class CallScannerMixin:
                     join(result, self.outside(root))
             if not cell.find().roots:
                 join(result, cell)
-        return result.find() if known else join(result, self.unknown())
+        if not known:
+            return join(result, self.unknown())
+        # The code can still have the result, and change it later.
+        self.write(result, node, "calls code that can change its result later", path=(REACHABLE,), given=False)
+        return result.find()
 
     # Calls of a function, by symbol or by value.
 
@@ -359,20 +370,28 @@ class CallScannerMixin:
             return self.apply_unit(
                 self.program.register(target), target.name, arguments, node, bindings, promised=target.is_pure
             )
-        call = LocalCall(target, arguments, node, bindings, not target.done)
+        call = LocalCall(target, arguments, node, bindings, not target.done, self.late)
         self.frame.local_calls.append(call)
         if not target.done:
             # A recursive call: its arguments are values of the same parameters.
             for name, cell in arguments.items():
                 join(target.parameters.get(name), cell)
-            return target.result
+            target.again = target.again or Cell()
+            return target.again
         call.result = Cell(opaque=True)
         self.summaries = {}
         self.join_call(call)
         return call.result
 
     def call_value(
-        self: Any, value: Cell | None, kind: Any, arguments: Arguments, node: ASTNode, name: str
+        self: Any,
+        value: Cell | None,
+        kind: Any,
+        arguments: Arguments,
+        node: ASTNode,
+        name: str,
+        *,
+        late: bool = False,
     ) -> Cell | None:
         """Call a function value: by its type when the type says enough, else by the functions it can be."""
         if isinstance(kind, FunctionType):
@@ -380,7 +399,7 @@ class CallScannerMixin:
             if BLOCKING in kind.effects:
                 self.add((BLOCKING,), node, f"{self.calls(name)}, whose type says that it can block")
         result = Cell() if self.can_change(getattr(kind, "returns", None)) else None
-        call = ValueCall(self.frame, value or Cell(opaque=True), kind, arguments, node, name, result)
+        call = ValueCall(self.frame, value or Cell(opaque=True), kind, arguments, node, name, result, late)
         self.value_calls.append(call)
         self.decide(call)
         return result
@@ -390,8 +409,10 @@ class CallScannerMixin:
         value, node, name = call.value.find(), call.node, call.name
         promised = isinstance(call.kind, FunctionType) and call.kind.pure
         before = len(call.seen)
-        outer, self.frame = self.frame, call.frame
-        if value.is_open and None not in call.seen:
+        around, self.frame, self.late = (self.frame, self.late), call.frame, call.late
+        # In code that runs later, the caller can have put another function there.
+        replaced = value.lent and (call.frame.yielded is not None or bool(call.frame.captured))
+        if (value.is_open or replaced) and None not in call.seen:
             call.seen.add(None)
             if not promised:
                 help = f"Write the type of '{name}' as `Callable[...] & {{}}`"
@@ -407,7 +428,7 @@ class CallScannerMixin:
             if key not in call.seen:
                 call.seen.add(key)
                 join(call.result, self.call_target(target, call))
-        self.frame = outer
+        self.frame, self.late = around
         return len(call.seen) > before
 
     def call_target(self: Any, target: Any, call: ValueCall) -> Cell | None:
@@ -489,7 +510,7 @@ class CallScannerMixin:
             self.add((BLOCKING,), node, "calls 'input', which reads the keyboard")
             return None
         first = values[0] if values else None
-        element = first.field(ELEMENT) if first is not None else None
+        element = self.element(first, children[0]) if children else None
         if name in _CALLBACKS:
             return self.call_stage(node, name, children, values)
         if name in _ITERATORS:
@@ -502,7 +523,7 @@ class CallScannerMixin:
                 join(result.field(ELEMENT), element)
             return result
         if name == "cancel":
-            self.write(first, node, "cancels a task")
+            self.write(first, node, "cancels a task", stores=False)
             return Cell()
         if name in _SAME_VALUE:
             same: Cell | None = None
@@ -518,10 +539,11 @@ class CallScannerMixin:
         source, callback = values[0], values[-1]
         kind = self.type_of(children[-1])
         self.consume(source, children[0], node)
-        element = source.field(ELEMENT) if source is not None else None
+        element = self.element(source, children[0])
         seed = values[1] if name == "reduce" else None
         given = {"0": element} if name != "reduce" else {"0": seed, "1": element}
-        result = self.call_value(callback, kind, given, node, self.shown(children[-1]))
+        late = name in {"transform", "filter"}
+        result = self.call_value(callback, kind, given, node, self.shown(children[-1]), late=late)
         if name == "reduce":
             return join(seed, result)
         if name == "each":

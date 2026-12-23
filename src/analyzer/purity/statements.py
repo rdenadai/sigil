@@ -7,7 +7,7 @@ from typing import Any
 
 from src.analyzer.purity.cells import ELEMENT, Cell, join
 from src.analyzer.purity.facts import BLOCKING, EFFECT
-from src.analyzer.types import MapType
+from src.analyzer.types import MapType, OptionType, ResultType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -34,7 +34,7 @@ class StatementScannerMixin:
         source = node.children[count]
         value = self.expression(source)
         self.consume(value, source, source)
-        element = value.field(ELEMENT) if value is not None else None
+        element = self.element(value, source)
         names = {str(target.value): element for target in node.value}
         if count == 2 and not isinstance(self.type_of(source), MapType):
             names[str(node.value[0].value)] = None
@@ -52,20 +52,32 @@ class StatementScannerMixin:
     def _try_expression(self: Any, node: ASTNode) -> Cell | None:
         """`value?` gives the value, or leaves the function or the `try` with the error."""
         value = self.expression(node.children[0])
-        join(self.caught[-1] if self.caught else self.frame.result, value)
+        kind = self.type_of(node.children[0])
+        if isinstance(kind, ResultType) and not self.can_change(kind.error) or isinstance(kind, OptionType):
+            return value  # Nothing can change the error, and nothing else leaves.
+        if self.caught:
+            join(self.caught[-1], value)
+        else:
+            self.give(value)
         return value
+
+    def give(self: Any, value: Cell | None) -> None:
+        """Add a value that the function can return."""
+        if value is not None:
+            self.frame.returns.append(value)
 
     def _return_statement(self: Any, node: ASTNode) -> None:
         for child in node.children:
-            join(self.frame.result, self.expression(child))
+            self.give(self.expression(child))
 
     def _yield_statement(self: Any, node: ASTNode) -> None:
+        self.frame.yielded = self.frame.yielded or Cell()
         for child in node.children:
             value = self.expression(child)
             if node.type == ASTType.YIELD_FROM_STATEMENT and value is not None:
                 self.consume(value, child, child)
                 value = value.field(ELEMENT)
-            join(self.frame.result.field(ELEMENT), value)
+            join(self.frame.yielded.field(ELEMENT), value)
 
     _yield_from_statement = _yield_statement
 
@@ -96,16 +108,21 @@ class StatementScannerMixin:
         self.handles.append(result)
         for clause in clauses:
             names: dict[str, Cell | None] = {name: self.unknown() for name in clause.value[2]}
-            outer, self.frame.result = self.frame.result, result
-            join(result, self.block(clause.children, names))
-            self.frame.result = outer
+            outer, self.frame.returns = self.frame.returns, []
+            self.give(self.block(clause.children, names))
+            for value in self.frame.returns:
+                join(result, value)
+            self.frame.returns = outer
         self.handles.pop()
         return result.find()
 
     def _abort_expression(self: Any, node: ASTNode) -> None:
         for child in node.children:
             value = self.expression(child)
-            join(self.handles[-1] if self.handles else self.frame.result, value)
+            if self.handles:
+                join(self.handles[-1], value)
+            else:
+                self.give(value)
 
     def _resume_expression(self: Any, node: ASTNode) -> Cell | None:
         values = [self.expression(child) for child in node.children]

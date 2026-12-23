@@ -32,7 +32,7 @@ from src.analyzer.purity.frames import Frame, FrameMixin, Specialized, ValueCall
 from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.purity.statements import StatementScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
-from src.analyzer.types import IteratorType, SemanticType
+from src.analyzer.types import IteratorType, MapType, SemanticType
 from src.parser.schema import ASTNode, ASTType
 
 # The value of these nodes is a value of their children.
@@ -149,9 +149,13 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         # The functions that are read, in the order in which they end.
         self.frames: list[Frame] = []
         self.functions: dict[int, Frame] = {}
+        # The function of the module that is read.
+        self.unit: Frame | None = None
         self.scopes: list[tuple[Frame, dict[str, Cell | None]]] = []
         self.values: dict[int, Cell | None] = {}
         self.has_closures = False
+        # Whether a callee only runs once someone reads from the iterator that has it.
+        self.late = False
         # The cells of objects that exist outside of the body.
         self.rooted: list[Cell] = []
         self.value_calls: list[ValueCall] = []
@@ -183,6 +187,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         """Scan module statements, or the initializers of a class or a record and the defaults of a parameter."""
         frame = self.frame
         self.scopes.append((frame, {name: self.parameter(frame, name) for name in parameters}))
+        # The initializers of a class fill its object, without a statement that says so.
+        frame.reaches_out = True
         for statement in statements:
             if statement.type == ASTType.CLASS_ATTRIBUTE:
                 value = self.expression(statement.children[0]) if statement.children else None
@@ -190,7 +196,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
                     join(self.scopes[0][1]["self"].field(statement.value.name), value)  # type: ignore[union-attr]
             elif statement.type not in SEPARATE:
                 # A default is one expression, and its value is what the parameter gets.
-                join(frame.result, self.statement(statement))
+                self.give(self.statement(statement))
         if given is not None:
             function, bindings = given
             self.apply_open(self.program.facts(function), function, bindings)
@@ -229,6 +235,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
     ) -> Frame:
         frame = Frame(function, kind, self.home, node)
         self.functions[id(function)] = frame
+        if not self.scopes and self.program.has_unit(function):
+            self.unit = frame
         names = [parameter.name for parameter in function.params]
         kinds: dict[str, SemanticType] = {}
         if frame.kind is not None:
@@ -249,7 +257,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         for statement in children:
             value = self.statement(statement)
             if function.name == "<lambda>":
-                join(frame.result, value)
+                self.give(value)
         self.leave(frame)
         return frame
 
@@ -258,7 +266,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         frame = Frame(parameter, None, self.home)
         self.functions[id(parameter)] = frame
         self.enter(frame, {name: self.parameter(frame, name, kinds.get(name)) for name in names})
-        join(frame.result, self.expression(parameter.default))
+        self.give(self.expression(parameter.default))
         self.leave(frame)
         return frame
 
@@ -275,6 +283,9 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         self.stack.pop()
         self.frame = self.stack[-1]
         frame.done = True
+        if frame.again is not None:
+            for value in frame.results:
+                join(frame.again, value)
         self.frames.append(frame)
 
     def closure(self, frame: Frame) -> Cell:
@@ -339,7 +350,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
     def function_target(self, symbol: FunctionSymbol) -> Any:
         declaration = symbol.declaration
         frame = self.functions.get(id(declaration.value)) if isinstance(declaration, ASTNode) else None
-        return frame or symbol
+        # A call of the function by itself is a call of a function of the module, with objects of its own.
+        return frame if frame is not None and frame is not self.unit else symbol
 
     def function_value(self, symbol: FunctionSymbol, node: ASTNode) -> Any:
         target = self.function_target(symbol)
@@ -471,11 +483,24 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
                 result = join(result, value)
             return result
         result = Cell()
-        for child, value in zip((*parts, *node.children), values, strict=True):
+        children = (*parts, *node.children)
+        spreads = [child.type == ASTType.SPREAD_EXPRESSION for child in children]
+        by_position = node.type == ASTType.TUPLE_LITERAL and not any(spreads)
+        for position, (value, spread) in enumerate(zip(values, spreads, strict=True)):
             if value is not None:
-                spread = child.type == ASTType.SPREAD_EXPRESSION
-                join(result.field(ELEMENT), value.field(ELEMENT) if spread else value)
+                name = str(position) if by_position else ELEMENT
+                join(result.field(name), value.field(ELEMENT) if spread else value)
         return result
+
+    def element(self, value: Cell | None, source: ASTNode) -> Cell | None:
+        """What an iterator over a value gives. For a map it is a new entry, which holds a key and a value."""
+        if value is None:
+            return None
+        if not isinstance(self.type_of(source), MapType):
+            return value.field(ELEMENT)
+        entry = Cell()
+        join(entry.field(ELEMENT), value.field(ELEMENT))
+        return entry
 
     def _index_expression(self, node: ASTNode) -> Cell | None:
         """A member of a junction, or the same place of each of its members."""
@@ -531,7 +556,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
     def consume(self, value: Cell | None, source: ASTNode, node: ASTNode) -> None:
         if isinstance(self.type_of(source), IteratorType):
             help = "Take a list and make the iterator in the function"
-            self.write(value, node, "reads from an iterator, which moves it", help=help)
+            self.write(value, node, "reads from an iterator, which moves it", help=help, stores=False)
 
 
 __all__ = ["HOLDERS", "PARTS", "PLAIN", "SEPARATE", "TRANSPARENT", "BodyScanner", "Frame"]

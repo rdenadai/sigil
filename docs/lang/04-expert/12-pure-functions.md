@@ -69,6 +69,18 @@ helper that appends to it all count. The compiler decides this without running
 the code, so a variable that holds a parameter in one branch of an `if` and a new
 list in the other counts as the parameter.
 
+An early `return values` is no problem: what the function returns elsewhere can still
+be a list that it fills.
+
+Two rejections can surprise:
+
+- A generator, a `transform` stage or a task can go on after you have its object. When
+  its code changes that object later, do not put a parameter in it. Store a copy:
+  `box.values := [...values]`.
+- Far below a parameter, more than six fields deep or in a tree at `node.left.left`,
+  the compiler sees all the parts as one. If a helper stores something there, a change
+  of one part counts as a change of all of them.
+
 A constructor can be pure too, since it fills an object that nobody else has yet.
 It still cannot change a list of the module that a field has as its default.
 

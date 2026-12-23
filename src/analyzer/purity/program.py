@@ -84,10 +84,11 @@ class PurityAnalysis:
         self.checks: dict[int, Any] = {}
         self.broken_promises: dict[int, tuple] = {}
         self.module_variables: dict[int, VariableSymbol] = {}
+        self._numbers: dict[int, int] = {}
         self.decorated: set[int] = set()
         self._facts: dict[int, Facts] = {}
         self._units: dict[int, Any] = {}
-        self._dependents: dict[int, set[int]] = {}
+        self._dependents: dict[int, dict[int, None]] = {}
         self._pending: dict[int, Any] = {}
         self._scanning: list[int] = []
         self._scanners: dict[int, BodyScanner] = {}
@@ -208,7 +209,7 @@ class PurityAnalysis:
         """What is known so far about a unit. The unit being scanned is scanned again when this grows."""
         key = id(unit)
         if self._scanning:
-            self._dependents.setdefault(key, set()).add(self._scanning[-1])
+            self._dependents.setdefault(key, {})[self._scanning[-1]] = None
         if key not in self._facts:
             self._facts[key] = Facts()
             self._units[key] = unit
@@ -482,8 +483,10 @@ class PurityAnalysis:
         return id(symbol) in self._variables
 
     def variable(self, symbol: VariableSymbol) -> int:
-        self.module_variables[id(symbol)] = symbol
-        return id(symbol)
+        """The number of a variable, in the order in which the program names them."""
+        number = self._numbers.setdefault(id(symbol), len(self._numbers))
+        self.module_variables[number] = symbol
+        return number
 
     def variable_name(self, variable: int) -> str:
         name = self.module_variables[variable].name
@@ -516,7 +519,7 @@ class PurityAnalysis:
             every = [*self._facts.values(), *self._local_facts.values()]
             # Two variables that can hold the same object change together.
             group: dict[int, set[int]] = {}
-            for first, second in {pair for facts in every for pair in facts.aliases}:
+            for first, second in (pair for facts in every for pair in facts.aliases):
                 joined = group.get(first, {first}) | group.get(second, {second})
                 group.update(dict.fromkeys(joined, joined))
             found = self._changed_defaults()

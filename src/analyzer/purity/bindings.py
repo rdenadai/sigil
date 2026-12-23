@@ -65,23 +65,8 @@ class BindingScannerMixin:
         self.destructure(source, pattern, assign)
 
     def destructure(self: Any, source: ASTNode, pattern: ASTNode, bind: Callable[[str, Cell | None], None]) -> None:
-        for part, value in self.sources(source, pattern):
-            self.bind_pattern(part, value, bind)
-
-    def sources(self: Any, source: ASTNode, pattern: ASTNode) -> list[tuple[ASTNode, Cell | None]]:
-        """The value of each part of a pattern, when the source is written as a tuple of the same shape."""
-        plain = {ASTType.IDENTIFIER_PATTERN, ASTType.WILDCARD_PATTERN, ASTType.TUPLE_PATTERN}
-        if (
-            source.type == ASTType.TUPLE_LITERAL
-            and pattern.type == ASTType.TUPLE_PATTERN
-            and len(source.children) == len(pattern.children)
-            and all(part.type in plain for part in pattern.children)
-            and not any(part.type == ASTType.SPREAD_EXPRESSION for part in source.children)
-        ):
-            # Every value is read before any name changes, as in a swap.
-            found = [self.sources(value, part) for value, part in zip(source.children, pattern.children, strict=True)]
-            return [item for items in found for item in items]
-        return [(pattern, self.expression(source))]
+        # Every value of a tuple is read before any name changes, as in a swap.
+        self.bind_pattern(pattern, self.expression(source), bind)
 
     def bind_pattern(self: Any, pattern: Any, value: Cell | None, bind: Callable[[str, Cell | None], None]) -> None:
         """Bind the names of a pattern to the value that it matches, or to its parts."""
@@ -96,11 +81,19 @@ class BindingScannerMixin:
             rest = Cell()
             join(rest.field(ELEMENT), value)
             bind(str(pattern.value), rest if value is not None else None)
-        nested = {ASTType.TUPLE_PATTERN, ASTType.LIST_PATTERN, ASTType.STRUCT_PATTERN}
-        if pattern.type in nested and value is not None:
-            value = value.field(ELEMENT)
-        for part in pattern.children:
-            self.bind_pattern(part, value, bind)
+        for name, part in zip(self.part_names(pattern), pattern.children, strict=True):
+            self.bind_pattern(part, value.field(name) if value is not None and name is not None else value, bind)
+
+    @staticmethod
+    def part_names(pattern: ASTNode) -> list[str | None]:
+        """The part of a value that each part of a pattern matches, or None when it matches the value itself."""
+        parts = pattern.children
+        if pattern.type == ASTType.TUPLE_PATTERN and all(part.type != ASTType.REST_PATTERN for part in parts):
+            return [str(position) for position in range(len(parts))]
+        if pattern.type == ASTType.STRUCT_PATTERN:
+            return [str(part.value) for part in parts]
+        holds = pattern.type in {ASTType.TUPLE_PATTERN, ASTType.LIST_PATTERN}
+        return [ELEMENT if holds else None] * len(parts)
 
     def _assignment_expression(self: Any, node: ASTNode, *, statement: bool = False) -> Cell | None:
         target, *values = node.children
