@@ -126,6 +126,16 @@ class DecoratorAnalyzerMixin:
                     code="E0384",
                 )
             if isinstance(target_type, FunctionType) and isinstance(decorator_type.returns, FunctionType):
+                undeclared = target_type.effects - {"Blocking"} - decorator_type.parameters[0].effects  # type: ignore[attr-defined]
+                if undeclared:
+                    effect = min(undeclared)
+                    self._raise_error(  # type: ignore[attr-defined]
+                        f"The decorator does not declare that it takes a function with the effect '{effect}'",
+                        wrapper.value,
+                        TypeMismatchError,
+                        code="E0384",
+                        help=f"Add `& {{{effect}}}` to the type of its parameter, and to its result unless it handles the effect",
+                    )
                 # A decorator that does not declare that it takes a blocking function cannot hide that this one blocks.
                 hidden = (target_type.effects & {"Blocking"}) - decorator_type.parameters[0].effects  # type: ignore[attr-defined]
                 target_type = replace(target_type, effects=decorator_type.returns.effects | hidden)

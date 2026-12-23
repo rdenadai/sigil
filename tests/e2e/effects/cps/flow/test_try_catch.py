@@ -19,8 +19,8 @@ def test_finally_captures_destructuring_before_effect(tmp_path: Path, handler: s
     fn pick() -> int32:
         ...
 fn choose() -> int32 & {Choice}:
+    let (first, second) = ('first', 'second')
     try:
-        let (first, second) = ('first', 'second')
         return perform Choice.pick()
     finally:
         print(first)

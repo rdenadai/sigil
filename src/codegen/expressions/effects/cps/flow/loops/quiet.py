@@ -61,6 +61,45 @@ class QuietLoopCPSCodegenMixin:
         """Record a join function that takes the repeat flag as its last argument."""
         quiet.joins[join] = dict(zip(names, join.args[1:-1], strict=True))
 
+    def _cps_leave_loop_scope(self, names):
+        """Leave the variables that an iteration declared: the code after it knows only `names`."""
+        self._locals, self._local_semantic_types = self._cps_outer_scope(names)
+
+    def _cps_loop_exit(
+        self, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue, *, exits=1
+    ):
+        """Return an action that leaves a loop for the code after it, which every exit of the loop shares.
+
+        `exits` counts the exits that each iteration has by itself: with several, nested loops share the way back
+        to the enclosing loop too.
+        """
+        names = tuple(self._locals)
+        tail = (
+            self._emit_cps_conditional_tail(
+                suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
+            )[0]
+            if suffix or exits > 1
+            else None
+        )
+
+        def leave(frame):
+            self._cps_leave_loop_scope(names)
+            if tail is None:
+                self._emit_cps_sequence(
+                    [],
+                    function,
+                    on_fallthrough,
+                    cleanup=cleanup,
+                    parent_frame=frame,
+                    on_break=on_break,
+                    on_continue=on_continue,
+                )
+                return
+            parent = frame if frame is not None else ir.Constant(ir.IntType(8).as_pointer(), None)
+            self._cps_return_join(tail, (parent, *(self._locals[name] for name in names)), frame, None)
+
+        return leave
+
     def _cps_loop_branch_back(self, quiet, active_parent, updates=()):
         """Continue with the next iteration without a new native frame, when possible.
 

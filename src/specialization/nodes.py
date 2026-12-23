@@ -38,6 +38,16 @@ def walk_nodes(value: object):
             pending.extend(reversed(current))
 
 
+def walk_protected_nodes(value: object):
+    """Walk nodes like `walk_nodes`, and also the protected block of each `try`, which is its value."""
+    pending = [value]
+    while pending:
+        for node in walk_nodes(pending.pop()):
+            if node.type == ASTType.TRY_STATEMENT:
+                pending.append(node.value)
+            yield node
+
+
 def _walk_ast_nodes(ast: dict[str, Any]):
     pending = list(ast.get("body", []))
     while pending:
@@ -45,11 +55,8 @@ def _walk_ast_nodes(ast: dict[str, Any]):
         if not isinstance(node, ASTNode):
             continue
         yield node
-        if isinstance(node.value, ASTNode):
-            pending.append(node.value)
-        elif node.type == ASTType.TRY_STATEMENT:  # its children are only the clauses
-            pending.extend(node.value)
-        pending.extend(child for child in node.children if isinstance(child, ASTNode))
+        nested = node.value if isinstance(node.value, list) else (node.value,)
+        pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
         for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
             receiver = node.metadata.get(key)
             if isinstance(receiver, ASTNode):

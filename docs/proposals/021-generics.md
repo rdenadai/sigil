@@ -55,6 +55,8 @@ class Box[T]:
 let box = Box[int32].of(3)
 ```
 
+A generic class cannot declare static fields (`E0381`, SEP-012).
+
 The same form works through a module, as `boxes.Box[int32].of(3)`, and for an
 inherited static method, as `IntBox.of(3)` when `IntBox` extends `Box[int32]`.
 

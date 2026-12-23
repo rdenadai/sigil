@@ -11,7 +11,7 @@ from dataclasses import fields, is_dataclass
 from typing import Any
 
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
 from src.analyzer.types import FunctionType
 from src.parser.schema import ASTNode, ASTType, ASTTypeValue
 
@@ -103,7 +103,7 @@ class EffectFixpointMixin:
             self._called_methods = called
 
     def _effect_facts(self: Any) -> EffectFacts:
-        """The effects of every function, method, default argument and class initializer, by prepass fact."""
+        """The effects of every function, method, protocol method, default argument and class initializer, by prepass fact."""
         facts: EffectFacts = {}
 
         def add(name: str, symbol: object) -> None:
@@ -122,6 +122,11 @@ class EffectFixpointMixin:
                     facts["class", symbol.name] = self._class_initializer_effects(symbol)
                     for name, method in symbol.methods.items():
                         add(f"{symbol.name}.<method:{name}>", method)
+            elif node.type == ASTType.PROTOCOL_DECLARATION:
+                symbol = self.current_scope.lookup(node.value.name)
+                if isinstance(symbol, ProtocolSymbol):
+                    for name, method in symbol.methods.items():
+                        add(f"{symbol.name}.<protocol:{name}>", method)
         return facts
 
     def _grown_effects(self: Any) -> EffectFacts:

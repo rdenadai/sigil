@@ -248,7 +248,12 @@ name retains the effective effects of the returned Callable, which may differ
 from the original function's effects; later calls must check that set
 (SEP-014). A decorator whose parameter type does not declare `Blocking`
 does not know that it wraps a blocking function, so the decorated name
-keeps that effect. The original parameter defaults remain attached to the decorated
+keeps that effect. A user effect needs a handler, and the wrapper that such a
+decorator returns does not ask its caller for one, so a parameter type that
+lacks a user effect of the function is rejected (`E0384`). The decorator declares the effect in its
+parameter type, and in its result type unless it handles the effect. Keeping
+the effect on the name instead was considered; code generation could not call
+the function through the decorator's type. The original parameter defaults remain attached to the decorated
 name separately from the returned Callable's effects. When a decorated call
 omits an argument, its default's immediate effects still run and must be
 checked, even if the replacement Callable is pure; an explicit argument skips
@@ -286,6 +291,12 @@ including generic protocol witnesses. Synchronous `try/catch` inside a loop in
 One-shot frame park/wake hooks are available for
 SEP-023. A `try/catch` around a performed `Result` in an effectful function
 is covered by [`20b-effects-result-catch.sl`](../examples/04-expert/20b-effects-result-catch.sl).
+A `try` may be an operand beside a `perform`, and may appear in a branch, a loop,
+or a condition; its error reaches the enclosing `catch`. In a handler clause, a
+`match` may read any value, and an arm may use the value of a `resume`. A
+`try/catch` there runs in place when it neither resumes nor suspends and its last
+`catch` takes every error; otherwise each of its paths must return. A `try` in a
+clause needs such a `catch`: match on the `Result` to end the clause with an error.
 The synchronous effects gate covers types with a supported clone-safe native
 value ABI; a value type without one is rejected at compile time. A clause may use the value of a `resume`
 inside a larger expression, such as `total := total + resume k`, a call
@@ -320,6 +331,17 @@ and returns support `complex` and unions, including nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
 A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
+
+The check accepts these forms, but the compiler does not lower them yet. The
+error names the line; moving part of the code into its own function avoids it:
+
+- a `??` whose right side is a string template that performs, or a `perform`
+  with an argument that performs;
+- a local `fn` declared in a function with effects;
+- in a handler clause, a `try/catch` that resumes or performs in its `try` block
+  and does not end each path with a `return`;
+- in a loop of a handler clause, `break` or `continue` inside a `catch`, a
+  `match` arm that resumes, and an assignment that follows a discarded `perform`.
 
 ## Edge Cases
 

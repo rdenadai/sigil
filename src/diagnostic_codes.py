@@ -92,7 +92,11 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, or a field not initialized",
         "002-variables.md",
     ),
-    ("E0368", "Member not accessible here: private, or static or constructor through an instance", "012-classes.md"),
+    (
+        "E0368",
+        "Member not accessible here: private, static through an instance, or an instance member through its class",
+        "012-classes.md",
+    ),
     ("E0369", "Return rule broken: a path without a return, or a wrong `main` or iterator-loop return type", ""),
     ("E0370", "`break`, `continue`, or `return` outside its construct or inside `finally`", "006-control-flow.md"),
     ("E0371", "Declaration or construct in a place it is not allowed", ""),

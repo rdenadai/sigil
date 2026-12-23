@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from llvmlite import ir
 
 from src.analyzer.types import (
@@ -66,6 +68,8 @@ DISCARDED_EXPRESSIONS = {
 
 
 class OwnershipCodegenMixin:
+    _handler_scopes: tuple = ()
+
     def _emit_discarded_expression(self, statement):
         value = self._emit_expression(statement)
         semantic_type = self._analysis["node_types"].get(id(statement))
@@ -291,12 +295,33 @@ class OwnershipCodegenMixin:
             set(self._closure_locals),
         )
 
+    @contextmanager
+    def _handler_scope(self, snapshot):
+        """Emit a branch or a loop body inside the active handler, which its locals do not reach."""
+        previous = self._handler_scopes
+        handler = getattr(self, "_active_try_handler", None)
+        if handler is not None:
+            self._handler_scopes = (*previous, (self._builder.function, handler, snapshot))
+        try:
+            yield
+        finally:
+            self._handler_scopes = previous
+
+    def _release_branch_locals(self, snapshot) -> None:
+        # Inside a handler, a later pass of a loop can fail before it sets these locals again.
+        self._release_tracked_since(snapshot, clear=getattr(self, "_active_try_handler", None) is not None)
+
     def _unwind_to_handler(self, handler, extra_snapshot=None) -> None:
         snapshots = [
             snapshot
             for function, depth, snapshot in getattr(self, "_for_scope_snapshots", [])
             if function is self._builder.function and depth >= handler.get("loop_depth", 0)
         ]
+        for function, active, snapshot in self._handler_scopes:
+            while active is not None and active is not handler:
+                active = active.get("enclosing")
+            if active is handler and function is self._builder.function:
+                snapshots.append(snapshot)
         snapshots.extend(
             snapshot
             for snapshot in (

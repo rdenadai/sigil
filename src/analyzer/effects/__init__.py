@@ -224,6 +224,11 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
 
     def _predeclare_effect_functions(self) -> None:
         self._predeclare_functions()
+        constants = {
+            node.value.name: node.children[0]
+            for node in self._ast.get("body", [])
+            if node.type == ASTType.CONSTANT_DECLARATION and node.children
+        }
         for declaration in self._ast.get("body", []):
             wrappers = []
             target = declaration
@@ -237,6 +242,10 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 continue
             effects = symbol.type.effects
             for wrapper in reversed(wrappers):
+                followed: set[object] = set()
+                while wrapper.type == ASTType.IDENTIFIER and wrapper.value in constants.keys() - followed:
+                    followed.add(wrapper.value)
+                    wrapper = constants[wrapper.value]
                 expression = wrapper
                 decorator = None
                 if wrapper.type == ASTType.CLASS_MEMBER_ACCESS and wrapper.children:
@@ -246,7 +255,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                         decorator = module.members.get(str(expression.value))
                 elif wrapper.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
                     decorator = self.current_scope.lookup(str(wrapper.value))
-                signature = decorator.type if isinstance(decorator, FunctionSymbol) else None
+                signature = decorator.type if isinstance(decorator, (FunctionSymbol, VariableSymbol)) else None
                 if expression.type == ASTType.CALL_EXPRESSION and isinstance(signature, FunctionType):
                     signature = signature.returns
                 if not isinstance(signature, FunctionType) or not isinstance(signature.returns, FunctionType):
@@ -446,7 +455,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         if not self._effect_clauses:
             self._raise_error("abort requires a handler clause", node, code="E0375")
         result_type = self._effect_clauses[-1][1]
-        self._safe_visit(node.children[0])
+        self._visit_expecting(node.children[0], result_type)  # type: ignore[attr-defined]
         if not self._is_assignable(result_type, self._node_type(node.children[0]), node.children[0]):
             self._raise_error("abort value does not match handle result type", node, code="E0375")
         self._convert_storage(node.children[0], result_type)

@@ -27,6 +27,10 @@ fn greet(value: int32) -> int32:
     return value
 ```
 
+A decorator of a function with a user effect names the effect in its parameter
+type, such as `Callable[string] & {Ask}`. Its result type names it too, unless
+the decorator handles the effect.
+
 See [`13-decorators.sl`](../../examples/02-intermediate/13-decorators.sl) for
 an executable example with a closure-backed function decorator and class
 registration. Imported-module decorators are covered by native integration
