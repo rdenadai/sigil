@@ -110,6 +110,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         """
         body: list[ASTNode] = []
         block_depth = self._open_block()
+        if block_depth is None:
+            return body
         malformed = False
         while self._indentation_depth() >= block_depth:
             token = self._current_token()

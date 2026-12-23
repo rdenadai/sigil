@@ -281,8 +281,11 @@ class ParserBase:
             self._advance()
         return True
 
-    def _open_block(self) -> int:
-        """Enter the indented block after a header, past blank and comment lines, and return its depth."""
+    def _open_block(self) -> int | None:
+        """Enter the indented block after a header, past blank and comment lines, and return its depth.
+
+        None: the body was there but not indented; it is reported and skipped.
+        """
         # Leave the header's newline available for recovery if no body follows.
         header_end = self.pos
         self._match({TokenIndentation.NEWLINE})
@@ -290,13 +293,40 @@ class ParserBase:
             pass
         try:
             self._match({TokenIndentation.INDENT})
-        except ParserError:
-            self.pos = header_end
-            raise
+        except ParserError as error:
+            if not self._skip_misplaced_block_line():
+                self.pos = header_end
+                raise
+            self._errors.append(error)
+            return None
         return self._indentation_depth()
 
-    def _next_block_line(self, depth: int) -> Token | None:
+    def _skip_misplaced_block_line(self) -> bool:
+        """Skip a first body line that is not indented, together with the deeper lines after it.
+
+        They are the body when the line does not open a block of its own. A line that closes a bracket of the header
+        belongs to it too.
+        """
+        depth, start = self._indentation_depth(), self.pos
+        brackets = 0
+        while (token := self.tokens[self.pos]).type not in _LAYOUT_TOKENS:
+            brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
+            if brackets < 0:
+                return True
+            self._advance()
+        opens_block = self.pos == start or self.tokens[self.pos - 1].type == TokenDelimiter.COLON
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        if opens_block or not self._accept({TokenIndentation.INDENT}):
+            return False
+        while self._indentation_depth() > depth:
+            self._advance()
+        return True
+
+    def _next_block_line(self, depth: int | None) -> Token | None:
         """Move to the next line of the block at ``depth`` and return its first token, or leave the block: None."""
+        if depth is None:
+            return None
         while (token := self._current_token()) and token.type != TokenIndentation.EOF:
             if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < depth:
                 self._advance()
@@ -319,6 +349,8 @@ class ParserBase:
     def _match_signature_stub(self) -> None:
         self._match({TokenDelimiter.COLON})
         depth = self._open_block()
+        if depth is None:
+            return
         marker = self._current_token()
         if marker is None or not (
             marker.type == TokenLiteral.ELLIPSIS or marker.type == TokenIdentifier.IDENTIFIER and marker.value == "pass"

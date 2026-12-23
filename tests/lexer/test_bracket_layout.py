@@ -66,7 +66,7 @@ def test_a_match_or_handle_inside_brackets_keeps_its_block(source: str) -> None:
 
 
 def test_a_block_inside_brackets_must_be_deeper_than_its_header() -> None:
-    assert _errors("print(match p:\n1 => 2)\n")[0] == (2, 1)
+    assert _errors("print(match p:\n1 => 2)\nprint(3)\n") == [(2, 1)]
 
 
 @pytest.mark.parametrize(

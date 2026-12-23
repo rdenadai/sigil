@@ -141,7 +141,7 @@ class MatchParserMixin(ParserBase):
                 arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
                 self._expect_line_end(result)
 
-            if not arms:
+            if not arms and depth is not None:
                 raise ParserError(
                     "Match block requires at least one arm", token.type, token.value, token.line, token.column
                 )

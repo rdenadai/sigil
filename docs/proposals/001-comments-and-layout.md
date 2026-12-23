@@ -50,7 +50,9 @@ block, such as a `match`, ends where the block does.
 Every line of a block starts at the block's own indentation. A deeper line is
 an error (`E0389`) unless the line above opens a block with `:`. The operands of
 a ternary may start deeper. The parser reports a
-group of deeper lines once, at its first line, and skips it.
+group of deeper lines once, at its first line, and skips it. When the first line
+of a body is not indented and the lines after it are, the missing block is the
+only error.
 
 The declarations of a file start at column 1, so a file whose lines are all
 indented is an error too.

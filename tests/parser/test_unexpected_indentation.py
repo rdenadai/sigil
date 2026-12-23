@@ -115,3 +115,31 @@ def test_continuation_lines_and_comments_may_start_anywhere(source: str) -> None
 )
 def test_a_block_may_start_with_blank_and_comment_lines(header: str, line: str, gap: str) -> None:
     assert _errors(f"{header}\n{gap}    {line}\nprint(3)\n") == []
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("fn main() -> None:\nprint(1)\n    print(2)\n    print(3)\nprint(4)\n", 2),
+        ("fn f() -> None:\n    if a:\n    print(1)\n        print(2)\n    else:\n        print(3)\n    print(4)\n", 3),
+        (
+            "class A:\n    fn a(self) -> None:\n    print(1)\n        print(2)\n    fn b(self) -> None:\n        return\n",
+            3,
+        ),
+        ("class A:\nx: int32 = 1\n    fn b(self) -> None:\n        return\nclass B:\n    y: int32 = 1\n", 2),
+        ("record R:\nx: int32\n    y: int32\nrecord S:\n    x: int32\n", 2),
+        ("protocol P:\nx: int32\n    fn b(self) -> int32\nprint(4)\n", 2),
+        ("effect E:\nfn a() -> int32\n    fn b() -> int32:\n        ...\nprint(4)\n", 2),
+        ("fn f() -> None:\n    match a:\n    1 => 2\n        _ => 3\n    print(4)\n", 3),
+        ("handle g():\neffect E.a() => resume 1\n    effect E.b() => resume 2\nprint(4)\n", 2),
+        # The next declaration has a body of its own.
+        ("fn a() -> None:\nfn b() -> None:\n    print(1)\nprint(2)\n", 2),
+        ("class A:\nclass B:\n    fn b(self) -> None:\n        print(1)\n", 2),
+        ("fn a() -> None:\n", 1),
+    ],
+)
+def test_a_missing_or_misplaced_block_is_one_error(source: str, line: int) -> None:
+    errors = _errors(source)
+
+    assert len(errors) == 1, errors
+    assert errors[0][1] == line
