@@ -21,7 +21,8 @@ members to that one union instead of nesting it. A union cannot hold `None`, so
 `[1, None]` needs a declared type such as `list[Option[int32]]`.
 
 Map keys and set elements must be hashable; records can be keys when their
-fields are hashable.
+fields are hashable. A list, a set or a map can change, so it is not accepted. Use
+a tuple, such as `set[tuple[int32, int32]]`.
 
 ## Empty Literals
 
@@ -194,6 +195,10 @@ Tuples and records are different, because they never change: they keep a frozen
 copy. A change to a frozen list stops the program with `cannot change a frozen
 list`, and a write to a field of a frozen object with `cannot change a frozen
 object`. See [SEP-009](../../proposals/009-collections.md#shared-elements).
+
+A program that needs the old version after a change, such as an undo history, can
+use the [persistent collections](../std/collections.md) instead of copying lists,
+sets, or maps.
 
 ## Conversion
 

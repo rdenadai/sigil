@@ -1976,3 +1976,39 @@ fn main() -> None:
 """,
         "7\n7\ntrue\nfalse\n7\n3\n(3, a)\n7\n7\n",
     )
+
+
+def test_list_holds_an_object_whose_field_class_is_private_to_its_module(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12-modules-and-imports.sl
+    (tmp_path / "shapes.sl").write_text("""class Node[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+export class Box[T]:
+    node: Node[T]
+
+    fn new(node: Node[T]):
+        self.node = node
+
+    pub fn value(self) -> T:
+        return self.node.value
+
+export fn box[T](value: T) -> Box[T]:
+    return Box[T](Node[T](value))
+""")
+    result = run_program(
+        tmp_path,
+        """
+        from shapes import Box, box
+
+        fn main() -> None:
+            let boxes: list[Box[string]] = [box('a')]
+            boxes.append(box('b'))
+            print(boxes.get(1).value())
+        """,
+        capture_native_output=True,
+    )
+
+    assert (result.returncode, result.stdout) == (0, "b\n"), result.stderr

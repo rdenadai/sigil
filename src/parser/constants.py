@@ -7,6 +7,7 @@ mixin imports) into a cycle.
 
 from src.lexer import (
     TokenAnnotationTypes,
+    TokenIdentifier,
     TokenOperator,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -48,6 +49,8 @@ COLLECTION_ANNOTATIONS = {
     TokenAnnotationTypes.CALLABLE,
 }
 TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
+# `set` is a type, and also the method that changes one element of a list, an array, or a map.
+METHOD_NAMES: set[str] = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.SET}
 TYPE_DEFAULT_FACTORIES = {
     TokenAnnotationTypes.BOOL: lambda: ASTNode(type=ASTType.BOOLEAN_LITERAL, value="false", token=None),
     TokenAnnotationTypes.BYTE: lambda: ASTNode(type=ASTType.BYTE_LITERAL, value="0b0", token=None),

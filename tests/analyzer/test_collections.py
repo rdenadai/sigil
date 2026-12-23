@@ -264,3 +264,38 @@ def _walk(node):
     yield node
     for child in node.children:
         yield from _walk(child)
+
+
+@pytest.mark.parametrize(
+    ("statement", "element"),
+    [
+        ("let a: set[list[int32]] = {}", "list[int32]"),
+        ("let a = {[1]}", "list[int32]"),
+        ("let a = {([1], 2)}", "list[int32]"),
+        ("let a: set[Option[set[int32]]] = {}", "set[int32]"),
+        ("let a = {{'x': 1}}", "map[string, int32]"),
+        ("let a: set[Row] = {}", "list[int32]"),
+        ("let a = same([1])", "list[int32]"),
+        ("let a = Bag[list[int32]]()", "list[int32]"),
+    ],
+)
+def test_a_set_rejects_elements_that_can_change(statement: str, element: str) -> None:
+    # docs/examples/02-intermediate/08f-set-methods.sl
+    source = f"""
+record Row:
+    cells: list[int32]
+
+class Bag[T]:
+    pub items: set[T] = {{}}
+
+fn same[T](value: T) -> set[T]:
+    return {{value}}
+
+fn main() -> None:
+    {statement}
+"""
+    with pytest.raises((ExceptionGroup, TypeMismatchError)) as error:
+        analyze(source)
+    errors = getattr(error.value, "exceptions", (error.value,))
+    assert [item.message for item in errors] == [f"Set element type '{element}' is not hashable"]
+    assert analyze(source.replace(statement, "let a = same((1, 'x'))"))["diagnostics"] == []

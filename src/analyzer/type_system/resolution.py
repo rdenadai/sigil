@@ -315,6 +315,7 @@ class TypeResolutionMixin:
             self._reject_complex_collection_element(args[0], node)
             if name == "set":
                 self._reject_handle_set_element(args[0], node)
+                self._validate_hashable_key(args[0], node, use="Set element")
             return CollectionType(name, args[0])
         if name == "map" and len(args) == 2:
             self._reject_complex_collection_element(args[0], node)

@@ -146,6 +146,7 @@ def standard_signatures(module: str) -> list[str]:
             parameters = ", ".join(f"{name}: {type_}" for name, type_ in pairs)
             signatures.append(f"fn {function.name}({parameters}) -> {signature.returns}")
     source = (ROOT / "src" / "std" / f"{module}.sl").read_text()
+    source = re.sub(r"^class .*?(?=^\S)", "", source, flags=re.MULTILINE | re.DOTALL)  # Not exported.
     signatures += re.findall(r"^(?:export|    pub) ((?:async )?fn .+):$", source, re.MULTILINE)
     signatures += re.findall(r"^export (const \w+: \w+)", source, re.MULTILINE)
     return [as_documented(signature) for signature in signatures]
