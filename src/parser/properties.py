@@ -1,10 +1,11 @@
 """The functions behind the `from` clauses of a test declaration (SEP-054)."""
 
 from src.lexer import Token
-from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
+from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 # Names with a dot cannot be written in a program, so they never meet one of its names.
 DRAW_EFFECT = ".Draw"
+DRAWN_VALUE = ".drawn"
 # The operations of std.testing.Draw with the names of their parameters. Each is answered by the native
 # `sigil_draw_<operation>`, which reads the choice sequence of the case.
 DRAW_OPERATIONS = {
@@ -26,7 +27,10 @@ def generator_name(test: str, parameter: str) -> str:
 
 
 def generator_function(test: str, param: ASTTypeValue, source: ASTNode, token: Token) -> ASTNode:
-    """Return `fn () -> <type of param>: return handle <source>: ...`, whose handler answers every draw."""
+    """Return a function that gives the value of `<source>`, under a handler that answers every draw.
+
+    The value goes through a `let` of the parameter's type, so that a literal takes that type.
+    """
     at = source.token or token
     clauses = [
         ASTNode(
@@ -61,7 +65,21 @@ def generator_function(test: str, param: ASTTypeValue, source: ASTNode, token: T
             return_type_name=param.type_name,
             return_type_node=param.declared_type,
         ),
-        children=[ASTNode(type=ASTType.RETURN_STATEMENT, children=[handled], token=at)],
+        children=[
+            ASTNode(
+                type=ASTType.VARIABLE_DECLARATION,
+                value=ASTDeclaration(
+                    name=DRAWN_VALUE, var_type=param.value, type_name=param.type_name, declared_type=param.declared_type
+                ),
+                children=[handled],
+                token=at,
+            ),
+            ASTNode(
+                type=ASTType.RETURN_STATEMENT,
+                children=[ASTNode(type=ASTType.IDENTIFIER, value=DRAWN_VALUE, token=at)],
+                token=at,
+            ),
+        ],
         token=at,
     )
 

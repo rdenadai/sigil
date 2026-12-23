@@ -50,7 +50,8 @@ fails, the runner looks for simple answers that still fail, so put the plainest
 case first: `false`, index 0, or a number near 0.
 
 A generator can perform only `Draw`. It then makes the same value every time the
-runner repeats a case.
+runner repeats a case. For an `Option[T]` or `Union[T, ...]` parameter it returns that type,
+not `T`.
 
 ## Combine generators
 

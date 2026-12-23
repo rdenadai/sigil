@@ -17,6 +17,7 @@ from src.analyzer.types import (
     INT64,
     NONE,
     STRING,
+    UNKNOWN,
     ArrayType,
     CollectionType,
     FunctionType,
@@ -117,6 +118,17 @@ class TestingAnalyzerMixin:
                 "A generator can perform only Draw, so that a case depends on its choices alone",
                 generator,
                 code="E0375",
+            )
+        # Codegen does not wrap the result of a `handle` in an Option or a Union.
+        source = generator.children[0].children[0].children[0]
+        given = self._node_type(source)
+        if isinstance(returns, (OptionType, UnionType)) and given not in (returns, NONE, UNKNOWN):
+            self._raise_error(
+                f"The generator gives {given}, not {returns}",
+                source,
+                code="E0300",
+                help=f"Call a function that returns {returns}: give its value a name with `let value: {returns} = ...`, "
+                "then return that",
             )
 
     def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
