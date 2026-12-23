@@ -53,6 +53,7 @@ class StringTemplateAnalyzerMixin(AnalyzerBase):
                         code="E0305",
                         help=f"Add 'fn to_string(self) -> string' to class '{class_type.name}'",
                     )
+                self._called_methods[id(child)] = method
                 self._check_effects(signature.effects, child)  # type: ignore[attr-defined]
                 continue
             self._raise_error(f"string interpolation does not support value type {value_type}", child, code="E0300")

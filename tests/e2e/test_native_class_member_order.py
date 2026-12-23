@@ -413,3 +413,47 @@ async fn main() -> None:
 
     assert result.stderr == ""
     assert result.stdout.splitlines() == ["2", "[4]"]
+
+
+def test_a_program_analyzed_twice_runs(tmp_path: Path) -> None:
+    """The loop hides that `later` reads input until its body is analyzed, so the module is analyzed again."""
+    result = run_program(
+        tmp_path,
+        """fn first() -> string:
+    return later([Reader('a'), Reader('b')])
+
+class Loud(Reader):
+    fn new():
+        super('loud')
+
+    override fn read(self) -> string:
+        for item in [Reader('c')]:
+            return `{self.tag}: {item.read()}`
+        return ''
+
+fn later(readers: list[Reader]) -> string:
+    for item in readers:
+        return item.read()
+    return ''
+
+class Reader:
+    tag: string
+
+    fn new(tag: string):
+        self.tag = tag
+
+    fn read(self) -> string:
+        for item in [self]:
+            return `{item.tag} {input()}`
+        return ''
+
+fn main() -> None:
+    let small: int64 = 1
+    print(`{first()} {small}`)
+    print(Loud().read())
+""",
+        input_data="one\ntwo\n",
+    )
+
+    assert result.stderr == ""
+    assert result.stdout.splitlines() == ["a one 1", "loud: c two"]

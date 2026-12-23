@@ -90,6 +90,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
 
         def _declare_classes(self, body: list[ASTNode]) -> None: ...
 
+        def _effect_facts(self) -> dict[tuple, frozenset[str]]: ...
+
         def _convert_storage(self, node: ASTNode, target: SemanticType, *, element: bool = False) -> None: ...
 
         def _restore_converted_operand(self, node: ASTNode) -> None: ...
@@ -148,6 +150,11 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._method_effects: dict[int, tuple[frozenset[str], tuple[frozenset[str], ...]]] = {}
         # Methods whose signature is settled before their class is visited, by id().
         self._declared_methods: set[int] = set()
+        # The effects of the signatures before the first body, and those that an earlier analysis found in the bodies.
+        self._assumed_effects: dict[tuple, frozenset[str]] | None = None
+        self._known_effects: dict[tuple, frozenset[str]] = {}
+        # The method that each member call reaches, by the id() of the call, for the prepass of the next analysis.
+        self._called_methods: dict[int, Any] = {}
         self._collecting_default_effects = False
         self._collecting_initializer_effects = False
         self._in_finally = False
@@ -562,9 +569,10 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         result["uses_async"] = self._uses_async
         return result
 
-    def analyze(self) -> AnalysisResult:
+    def _analyze_bodies(self) -> AnalysisResult:
         body = self._ast.get("body", [])
         self._declare_classes(body)
+        self._assumed_effects = self._effect_facts()
         for node in record_dependency_order(body):
             self._safe_visit(node)
         constructed = {
