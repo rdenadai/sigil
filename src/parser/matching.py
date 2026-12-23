@@ -135,15 +135,10 @@ class MatchParserMixin(ParserBase):
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
+        depth = self._indentation_depth()
         arms: list[ASTNode] = []
         try:
-            while (current := self._current_token()) and current.type not in {
-                TokenIndentation.DEDENT,
-                TokenIndentation.EOF,
-            }:
-                if current.type == TokenIndentation.NEWLINE:
-                    self._advance()
-                    continue
+            while current := self._next_block_line(depth):
                 pattern = self._match_pattern()
                 guard = None
                 if self._accept({TokenKeyword.IF}):

@@ -48,6 +48,15 @@ is an error (`E0388`), `;` included. A statement that ends with an indented
 block, such as a `match` or a lambda with a block body, ends where the block
 does.
 
+Every line of a block starts at the block's own indentation. A deeper line is
+an error (`E0389`) unless the line above opens a block with `:`. Lines inside
+brackets and the operands of a ternary may start anywhere to the right of the
+statement they belong to. The parser reports a group of deeper lines once, at
+its first line, and skips it.
+
+The declarations of a file start at column 1, so a file whose lines are all
+indented is an error too.
+
 ## Examples
 
 ```sigil
@@ -64,7 +73,7 @@ print('done')
 - Tabs anywhere on a source line are lexer errors.
 - An unindent that does not match an earlier indentation level is an error.
 - `#` inside a single-quoted string is string content, not a comment marker.
-- A comment-only line does not open or close a block.
+- A comment-only line does not open or close a block, at any indentation.
 - A string cannot continue across a physical newline.
 
 ## See also

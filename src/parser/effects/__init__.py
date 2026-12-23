@@ -27,11 +27,9 @@ class EffectsParserMixin:
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
+        depth = self._indentation_depth()  # type: ignore[attr-defined]
         operations = []
-        while (current := self._current_token()) and current.type != TokenIndentation.DEDENT:
-            if current.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
+        while self._next_block_line(depth):  # type: ignore[attr-defined]
             operation_token = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
             operation_name = self._match({TokenIdentifier.IDENTIFIER})
             self._match({TokenDelimiter.LPAREN})
@@ -79,11 +77,9 @@ class EffectsParserMixin:
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
+        depth = self._indentation_depth()  # type: ignore[attr-defined]
         clauses = []
-        while (current := self._current_token()) and current.type != TokenIndentation.DEDENT:
-            if current.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
+        while self._next_block_line(depth):  # type: ignore[attr-defined]
             clause_token = self._match({TokenKeyword.EFFECT})
             effect = self._match({TokenIdentifier.IDENTIFIER}).value
             self._match({TokenDelimiter.DOT})

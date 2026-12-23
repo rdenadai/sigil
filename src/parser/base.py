@@ -233,6 +233,45 @@ class ParserBase:
             token.column if token else None,
         )
 
+    def _indentation_error(self, token: Token | None) -> ParserError:
+        return ParserError(
+            "Unexpected indentation",
+            token.type if token else None,
+            token.value if token else None,
+            token.line if token else None,
+            token.column if token else None,
+            code="E0389",
+            help="Only a line that ends with ':' opens a block. Start this line where its block starts",
+        )
+
+    def _skip_unexpected_indentation(self, depth: int) -> bool:
+        """Report lines that are deeper than their block at ``depth``, and skip them so each group is one error.
+
+        A line after a statement that spans several lines can be too deep without an INDENT of its own.
+        """
+        token = self._current_token()
+        if token is None or token.type != TokenIndentation.INDENT and self._indentation_depth() <= depth:
+            return False
+        self._errors.append(
+            self._indentation_error(self._next_token() if token.type == TokenIndentation.INDENT else token)
+        )
+        self._advance()
+        while self._indentation_depth() > depth and self._current_token() is not None:
+            self._advance()
+        return True
+
+    def _next_block_line(self, depth: int) -> Token | None:
+        """Move to the next line of the block at ``depth`` and return its first token, or None at the block's end."""
+        while (token := self._current_token()) and token.type != TokenIndentation.EOF:
+            if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < depth:
+                return None
+            # An inner DEDENT ends the lines of a literal that spans several lines.
+            if token.type in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
+                self._advance()
+            elif not self._skip_unexpected_indentation(depth):
+                return token
+        return None
+
     def _accept(self, expected_types: Any) -> Token | None:
         """Consumes and returns the current token if its type matches, else None."""
         token = self._current_token()
@@ -247,6 +286,7 @@ class ParserBase:
         while self._accept({TokenIndentation.NEWLINE}):
             pass
         self._match({TokenIndentation.INDENT})
+        depth = self._indentation_depth()
         marker = self._current_token()
         if marker is None or not (
             marker.type == TokenLiteral.ELLIPSIS or marker.type == TokenIdentifier.IDENTIFIER and marker.value == "pass"
@@ -258,7 +298,7 @@ class ParserBase:
             )
         self._advance()
         self._match({TokenIndentation.NEWLINE})
-        while self._accept({TokenIndentation.NEWLINE}):
+        while self._accept({TokenIndentation.NEWLINE}) or self._skip_unexpected_indentation(depth):
             pass
         self._match({TokenIndentation.DEDENT})
 
@@ -413,7 +453,14 @@ class ParserBase:
         Raises:
             ExceptionGroup: wrapping every ``ParserError`` found, if any.
         """
-        while self._current_token():
+        malformed = False
+        while token := self._current_token():
+            if malformed:
+                # The lines of a statement that failed to parse are not reported as unexpected indentation.
+                malformed = token.type in _LAYOUT_TOKENS or self._indentation_depth() > 0
+            elif token.type not in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
+                if self._skip_unexpected_indentation(0):
+                    continue
             try:
                 if (stmt := self._statement()) and stmt.type == ASTType.UNSAFE_BLOCK:
                     self._ast["body"].extend(stmt.children)
@@ -423,6 +470,7 @@ class ParserBase:
             except ParserError as error:
                 self._errors.append(error)
                 self._synchronize()
+                malformed = True
         if self._errors:
             self._locate_error_ends()
             raise ExceptionGroup("Parsing errors occurred", self._errors)
