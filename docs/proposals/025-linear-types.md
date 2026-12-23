@@ -255,6 +255,7 @@ The compiler rejects a program when it cannot follow a path. These rules say whe
 | `self.tx := tx`, `[tx]`, `(tx, 1)`, `Name { tx: tx }` | stored |
 | `items.append(tx)`, `insert`, `set`, `add` | stored |
 | `Box(tx)`, `work(tx)` | only used: a constructor is a call like any other |
+| `append` and `set` of the [persistent collections](053-persistent-collections.md) | only used: they are methods of ordinary classes |
 | `let b = tx`, `yield tx`, `resume tx`, `any(tx, x)`, a pattern that names the whole value | error: a second name |
 
 A ternary, `??`, `match`, a conversion, `try`, `min`, `max`, `abs`, and `spawn` give
