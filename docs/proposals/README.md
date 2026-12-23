@@ -102,9 +102,9 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
 | [044](044-process.md) | Child Processes and Shared Buffers | partial | 2026-12-18 | 2026-12-18 |  | |
 | [045](045-workers-and-isolates.md) | Workers and Isolates | accepted | 2026-12-18 | 2026-12-18 |  | |
-| [046](046-pure-functions.md) | Pure Functions | proposed | 2026-12-19 |  |  | |
-| [047](047-design-by-contract.md) | Design by Contract | proposed | 2026-12-19 |  |  | |
-| [048](048-refinement-types.md) | Refinement Types | proposed | 2026-12-19 |  |  | |
+| [046](046-pure-functions.md) | Pure Functions | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [047](047-design-by-contract.md) | Design by Contract | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [048](048-refinement-types.md) | Refinement Types | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [049](049-sum-types.md) | Sum Types | proposed | 2026-12-19 |  |  | |
 | [050](050-gadts.md) | GADTs | proposed | 2026-12-19 |  |  | |
 | [051](051-compile-time-execution.md) | Compile-Time Execution | proposed | 2026-12-19 |  |  | |
