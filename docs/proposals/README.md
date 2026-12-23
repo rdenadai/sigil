@@ -83,7 +83,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [024](024-regions.md) | Regions and Cleanup | reserved | 2026-09-11 |  |  | |
 | [025](025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
 | [026](026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
-| [027](027-macros.md) | Hygienic Macros | reserved | 2026-09-11 |  |  | |
+| [027](027-macros.md) | Hygienic Macros | proposed | 2026-09-11 |  |  | |
 | [028](028-iterator-values-and-consumption.md) | Iterator Values and Consumption | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
 | [029](029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
 | [030](030-row-polymorphism.md) | Row Polymorphism | implemented | 2026-09-21 | 2026-12-18 | 2026-12-18 | |
