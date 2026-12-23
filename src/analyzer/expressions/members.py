@@ -440,7 +440,9 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0368",
                 )
             bindings = self._class_type_bindings(receiver_type, class_symbol)
-            signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
+            # Before the types of the receiver, which may have parameters of the caller with these names.
+            signature, own = self._call_instance(method.type, method)  # type: ignore[attr-defined]
+            signature = self._method_signature(class_symbol, receiver_type, member_name, signature, bindings)
             method_owner = self._method_owner(class_symbol, member_name)
             member.metadata["resolved_method_owner"] = method_owner
             member.metadata["receiver_class"] = class_name
@@ -455,7 +457,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
-                signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)
+                signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)
             self._check_effects(signature.effects, member)

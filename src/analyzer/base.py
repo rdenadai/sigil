@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
 from src.analyzer.records import record_dependency_order
@@ -56,6 +57,8 @@ from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 
 
+INSTANCE_MARK = "\x1f"  # Before the number of a call, in the name of a type parameter that the call infers.
+_CALL_INSTANCE = re.compile(rf"{INSTANCE_MARK}\d+")
 COLLECTION_LITERALS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
 LITERAL_TYPES = {
     ASTType.BOOLEAN_LITERAL: BOOL,
@@ -125,6 +128,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._constructor_explicit_fields: set[str] | None = None
         self._receiver_aliases: dict[int, VariableSymbol] = {}
         # The source name of each local that a try, catch or finally block renamed.
+        self._call_instances = 0
         self._renamed_locals: dict[str, str] = {}
         self._checking_assignment_target = False
         self._field_target_count = 0
@@ -207,6 +211,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         help: str | None = None,
     ) -> NoReturn:
         token = node.token if node else None
+        if INSTANCE_MARK in f"{message}{note}{help}":
+            message = _CALL_INSTANCE.sub("", message)
+            note, help = (text and _CALL_INSTANCE.sub("", text) for text in (note, help))
         for unique, name in self._renamed_locals.items():
             message = message.replace(unique, name)
             help = help and help.replace(unique, name)

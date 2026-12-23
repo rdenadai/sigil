@@ -77,6 +77,12 @@ calls itself with a larger type grows as well. Generic
 methods exist for every specialization of their class, so a method of `Box[T]`
 that builds `Box[Pair[T, U]]` grows too; a top-level function does not.
 
+Every call infers type parameters of its own. They are never the ones of the
+caller, not even in a recursive call: in `fn two[T](v: T) -> list[T]`, the call
+`id(v)` of `fn id[T](v: T) -> T` returns the `T` of `two`, also where a `list[T]`
+is expected. An argument that leaves a parameter open, as `[]` does, takes it
+from the other arguments, then from the expected type.
+
 `self` and `Self` in a method of `Box[T]` are `Box[T]`. The static type stays the
 class that declares the method when a subclass inherits it.
 

@@ -806,8 +806,10 @@ class ExpressionAnalyzerMixin(
             and declaration.return_type_name is None
             and declaration.return_type is None
         )
+        # A call has yet to infer this return type, so the body decides it.
+        open_return = unannotated and isinstance(expected, FunctionType) and self._is_open(expected.returns)  # type: ignore[attr-defined]
         infers_return = unannotated and (
-            not isinstance(expected, FunctionType) or isinstance(expected.returns, UnknownType)
+            not isinstance(expected, FunctionType) or isinstance(expected.returns, UnknownType) or open_return
         )
         if declaration.return_type_node is not None:
             return_type = self._type_from_ast(declaration.return_type_node)
@@ -834,7 +836,7 @@ class ExpressionAnalyzerMixin(
         previous_handlers = self._effect_handlers
         self._effect_handlers = []
         self._inferred_effects.append(set())
-        self._expected_expression_type = None if infers_return else return_type
+        self._expected_expression_type = None if infers_return and not open_return else return_type
         previous_finally = self._in_finally
         self._in_finally = False
         self._async_contexts.append(False)

@@ -217,8 +217,9 @@ class CallableAnalyzerMixin:
             if c_function is not None and c_function.variadic:
                 signature = self._variadic_call_signature(node, signature)  # type: ignore[attr-defined]
             callbacks = c_function is not None and c_function.callback
+            signature, own = self._call_instance(signature, symbol)  # type: ignore[attr-defined]
             visited = self._c_callback_view(signature) if callbacks else signature  # type: ignore[attr-defined]
-            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, symbol))
+            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, own))
             if callbacks:
                 self._check_c_callbacks(node, signature)  # type: ignore[attr-defined]
             choices = LITERAL_CHOICES.get(getattr(symbol, "codegen_name", None) or "")
@@ -397,7 +398,7 @@ class CallableAnalyzerMixin:
                     return self._visit_len_method(node, len_receiver)
                 self._raise_error("len cannot spread a value with a len method", node, code="E0307")  # type: ignore[attr-defined]
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
-            signature = self._specialize_call(node, signature, symbol)
+            signature = self._specialize_call(node, signature, symbol, own)
             self._bind_call_arguments(node, signature)
         self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):

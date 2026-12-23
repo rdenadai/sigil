@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from functools import partial
 from typing import Any, overload
 
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     NONE,
     AssociatedType,
@@ -35,6 +37,7 @@ from src.analyzer.types import (
     can_assign,
     substitute_type,
 )
+from src.analyzer.base import INSTANCE_MARK
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.rows import ROW_KIND
 
@@ -180,13 +183,36 @@ class GenericAnalyzerMixin:
                 return self._substitute_type(method, self._base_type_bindings(class_symbol, base_name, receiver_type))
         return self._substitute_type(method, bindings)
 
-    def _explicit_signature(self, node: ASTNode, signature: FunctionType, symbol: object) -> FunctionType:
-        """Apply the type arguments written in a call, so its arguments see the parameter types."""
+    def _call_instance(self, signature: FunctionType, symbol: object) -> tuple[FunctionType, dict[str, str]]:
+        """Rename the type parameters of a called function to names that only this call has.
+
+        The caller may have a `T` too, even the same one in a recursive call. Without this, an argument of the
+        caller's `T` looks like one that leaves the `T` of the called function open.
+        """
         names = getattr(symbol, "type_parameters", ())
+        if not names:
+            return signature, {}
+        self._call_instances += 1  # type: ignore[attr-defined]
+        mark = f"{INSTANCE_MARK}{self._call_instances}"  # type: ignore[attr-defined]
+        own = {name: name + mark for name in names}
+        renamed: dict[str, SemanticType] = {name: TypeParameterType(unique) for name, unique in own.items()}
+        return self._substitute_type(signature, renamed), own
+
+    @staticmethod
+    def _is_open(kind: SemanticType, names: Collection[str] | None = None) -> bool:
+        """Tell whether a type has a parameter of the calls `names` belong to, or of any call."""
+        return any(
+            isinstance(part, TypeParameterType)
+            and (INSTANCE_MARK in part.name if names is None else part.name in names)
+            for part in component_types(kind)
+        )
+
+    def _explicit_signature(self, node: ASTNode, signature: FunctionType, own: dict[str, str]) -> FunctionType:
+        """Apply the type arguments written in a call, so its arguments see the parameter types."""
         explicit_nodes = node.metadata.get("type_arguments", ())
-        if not explicit_nodes or len(explicit_nodes) != len(names):
+        if not explicit_nodes or len(explicit_nodes) != len(own):
             return signature
-        bindings = {name: self._type_from_ast(item) for name, item in zip(names, explicit_nodes, strict=True)}
+        bindings = {name: self._type_from_ast(item) for name, item in zip(own.values(), explicit_nodes, strict=True)}
         return self._substitute_type(signature, bindings)
 
     def _specialize_call(
@@ -194,6 +220,7 @@ class GenericAnalyzerMixin:
         node: ASTNode,
         signature: FunctionType,
         symbol: object,
+        own: dict[str, str],
         *,
         receiver_bindings: dict[str, SemanticType] | None = None,
     ) -> FunctionType:
@@ -221,13 +248,16 @@ class GenericAnalyzerMixin:
         if not explicit_nodes:
             for parameter, argument in zip(parameters, argument_nodes, strict=True):
                 if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
+                    if own:
+                        self._require_known(self._node_type(argument))  # type: ignore[attr-defined]
                     self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
             # An argument such as `[]` takes the parameter's own type, so it decides nothing. None also fits
             # any Option, so the expected type decides.
             open_names = [
                 name
-                for name in type_parameters
-                if isinstance(inferred.get(name), TypeParameterType | None)
+                for name in own.values()
+                if name not in inferred
+                or self._is_open(inferred[name], own.values())
                 or inferred[name] == NONE
                 or self._contains_unknown(inferred[name])  # type: ignore[attr-defined]
             ]
@@ -235,14 +265,17 @@ class GenericAnalyzerMixin:
                 # The arguments decide first: the result may still convert to the expected type.
                 wanted: dict[str, SemanticType] = {}
                 self._infer_type_arguments(signature.returns, self._expected_expression_type, wanted, node)
-                inferred.update({name: wanted[name] for name in open_names if name in wanted})
-        bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
+                # What an enclosing call expects may be a parameter that it has not inferred yet.
+                inferred.update(
+                    {name: wanted[name] for name in open_names if name in wanted and not self._is_open(wanted[name])}
+                )
+            bindings = {name: inferred[unique] for name, unique in own.items() if unique in inferred}
         for name in type_parameters:
-            if name not in bindings or isinstance(bindings[name], UnknownType):
+            if name not in bindings or isinstance(bindings[name], UnknownType) or self._is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
-        specialized = self._substitute_type(signature, bindings)
+        specialized = self._substitute_type(signature, {own[name]: kind for name, kind in bindings.items()})
         for parameter in specialized.parameters:
             self._validate_complex_collection_types(parameter, node)
         self._validate_complex_collection_types(specialized.returns, node)
@@ -656,8 +689,10 @@ class GenericAnalyzerMixin:
             return
         if isinstance(expected, (TypeParameterType, AssociatedType)):
             previous = bindings.get(expected.name)
-            if previous is not None and isinstance(previous, TypeParameterType):
-                bindings[expected.name] = actual
+            if isinstance(previous, TypeParameterType) and (previous == expected or self._is_open(previous)):
+                bindings[expected.name] = actual  # The part before left it open, as `[]` does.
+                return
+            if previous is not None and actual == expected and self._is_open(expected):
                 return
             if previous is not None and previous != actual:
                 if isinstance(expected, AssociatedType):
