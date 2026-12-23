@@ -162,6 +162,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._uses_async = False
         # Literals that do not fit in every floating type; an operand visited later can still give them a wider one.
         self._large_literals: list[ASTNode] = []
+        # Pipe stages, by node id, that the stage after them already analyzed as its piped value.
+        self._analyzed_pipes: set[int] = set()
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()
         self._reported_callable_default_checks: set[int] = set()
@@ -576,7 +578,12 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         symbol.compile_time_integer = value
 
     def _finish(self) -> AnalysisResult:
-        self.diagnostics = [error for error in self.diagnostics if not isinstance(error, FollowOnError)]
+        # An expression can be analyzed more than once, as a piped value is; its error is still one.
+        distinct: dict[tuple[str, int | None, int | None], SemanticError] = {}
+        for error in self.diagnostics:
+            if not isinstance(error, FollowOnError):
+                distinct.setdefault((error.message, error.line, error.column), error)
+        self.diagnostics = list(distinct.values())
         if self.diagnostics:
             raise SemanticExceptionGroup("Semantic analysis errors occurred", self.diagnostics)
         result = AnalysisResult(

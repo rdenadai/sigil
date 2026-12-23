@@ -961,9 +961,21 @@ class ExpressionAnalyzerMixin(
         return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
-        # Visiting a binary expression returns a copy, but code generation emits the node in the tree.
+        if id(node) in self._analyzed_pipes:
+            return node
+        # Visiting an expression can return a copy, but code generation emits the node in the tree.
         left, rhs = node.children
         self._safe_visit(left)
+        if left.type == ASTType.PIPE_EXPRESSION:
+            # The lowered stage visits its piped value again, which would double the work at every stage.
+            self._analyzed_pipes.add(id(left))
+        try:
+            return self._visit_pipe_stage(node, left, rhs)
+        finally:
+            self._analyzed_pipes.discard(id(left))
+
+    def _visit_pipe_stage(self, node: ASTNode, left: ASTNode, rhs: ASTNode) -> ASTNode:
+        """Analyze one stage of a pipe, whose piped value ``left`` is already analyzed."""
         from src.analyzer.types import CollectionType
 
         left_type = self._node_type(left)
@@ -1067,7 +1079,13 @@ class ExpressionAnalyzerMixin(
 
     def _replace_placeholder(self, node: ASTNode, value: ASTNode) -> ASTNode:
         if node.type == ASTType.IDENTIFIER and node.value == "_":
-            return deepcopy(value)
+            if id(value) not in self._analyzed_pipes:
+                return deepcopy(value)
+            # A conversion rewrites its operand in place, so each placeholder needs a node of its own.
+            piped = ASTNode(value.type, value.value, value.children, value.token, dict(value.metadata))
+            self._record_copied_type(piped, self._node_type(value))
+            self._analyzed_pipes.add(id(piped))
+            return piped
         clone = deepcopy(node)
         clone.children = [self._replace_placeholder(child, value) for child in node.children]
         return clone
