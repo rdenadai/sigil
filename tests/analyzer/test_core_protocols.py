@@ -8,6 +8,7 @@ from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.lexer import Lexer
 from src.parser import Parser
+from tests.cli.std_modules import analyze as analyze_modules
 
 # Coverage: docs/examples/03-advanced/16e-text-of-values.sl
 
@@ -229,6 +230,21 @@ def test_a_program_can_use_the_names_of_the_core_protocols() -> None:
 
 def test_a_program_that_does_not_name_sized_does_not_carry_it() -> None:
     assert not [name for name in analyze("fn main() -> None:\n    print(1)\n")["symbols"] if "Sized" in name]
+
+
+@pytest.mark.parametrize(
+    ("line", "kind"),
+    [
+        ("from shapes import Stringable", "Stringable"),
+        ("from shapes import Shape as Stringable", "Stringable"),
+        ("from shapes import Shape as Sized", "Sized"),
+        ("import shapes as Stringable", "Stringable.Shape"),
+    ],
+)
+def test_an_import_hides_a_core_protocol(tmp_path, line: str, kind: str) -> None:
+    protocols = "".join(f"export protocol {name}:\n    fn size(self) -> int32\n" for name in ("Stringable", "Shape"))
+    program = f"{line}\nfn size(shape: {kind}) -> int32:\n    return shape.size()\nfn main() -> None:\n    return\n"
+    analyze_modules(tmp_path, program, shapes=f"module shapes\n{protocols}")
 
 
 def test_a_generic_body_cannot_perform_the_effect_of_a_text() -> None:

@@ -32,7 +32,9 @@ def _named_by_module(body: list[ASTNode]) -> set[str]:
             node = node.children[0]
         nodes = (node, *node.children) if node.type == ASTType.IMPORT_STATEMENT else (node,)
         for named in nodes:
-            name = named.value if isinstance(named.value, str) else getattr(named.value, "name", None)
+            value = named.value
+            # `from m import A as B` has the pair (A, B).
+            name = value[1] if isinstance(value, tuple) else getattr(value, "name", value)
             names.add(str(named.metadata.get("alias") or name))
     return names
 
