@@ -43,7 +43,8 @@ class AssignabilityMixin:
             or isinstance(target, GenericType)
             and isinstance(target.base, ProtocolType)
         ):
-            if target == self._type_parameter_bound_type(value.name):
+            bound = self._type_parameter_bound_type(value.name)
+            if bound is not None and target in self._protocol_closure(bound):
                 self._reject_handle_protocol_value(target, value, node)
                 return True
         if (
@@ -109,6 +110,8 @@ class AssignabilityMixin:
                     for name in actual.mro[1:]
                     if (base := actual.owner(name)) is not None
                 )
+        if self._extends_protocol(value, target):
+            return True
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
             self._reject_handle_protocol_value(target, value, node)

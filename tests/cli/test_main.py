@@ -199,13 +199,13 @@ def test_check_rejects_unprintable_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "unprintable.sl"
-    source.write_text("fn main() -> None:\n    let value: Option[int32] = None\n    print(...(value,))\n")
+    source.write_text("fn main() -> None:\n    let value = iter([5])\n    print(...(value,))\n")
     build_dir = tmp_path / "build"
 
     run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check", "--format=json")
     payload = json.loads(capsys.readouterr().out)
     assert any(
-        item["stage"] == "analyzer" and "print does not support argument type 'Option[int32]'" in item["message"]
+        item["stage"] == "analyzer" and "print does not support argument type 'Iterator[int32]'" in item["message"]
         for item in payload["diagnostics"]
     )
     assert not build_dir.exists()
@@ -218,15 +218,15 @@ def test_check_rejects_unprintable_generic_specialization(
     source.write_text("""fn show[T](value: T) -> None:
     print(value)
 fn main() -> None:
-    let value: Option[int32] = 5
-    show[Option[int32]](value)
+    let value = iter([5])
+    show[Iterator[int32]](value)
 """)
     build_dir = tmp_path / "build"
 
     run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check", "--format=json")
     [diagnostic] = json.loads(capsys.readouterr().out)["diagnostics"]
     assert diagnostic["stage"] == "analyzer"
-    assert diagnostic["message"] == "print does not support argument type 'Option[int32]'"
+    assert diagnostic["message"] == "print does not support argument type 'Iterator[int32]'"
     assert (diagnostic["file"], diagnostic["line"]) == ("specialized.sl", 5)
     assert not build_dir.exists()
 
@@ -567,7 +567,6 @@ _SUPER_CALL = (
         ("fn main() -> None:\n    let value = 1\n    let out: list[int32] = [...value]\n", "E0300"),
         ("fn main() -> None:\n    for item in 5:\n        print(item)\n", "E0300"),
         ("fn main() -> None:\n    let words = ['a']\n    let out = [1, ...words]\n", "E0300"),
-        ("class Foo:\n    x: int32 = 0\nfn main() -> None:\n    let foo = Foo()\n    print(`{foo}`)\n", "E0305"),
         (
             "fn f(v: Union[int32, string]) -> int32:\n    return match v:\n        n: int32 => n\n",
             "E0320",

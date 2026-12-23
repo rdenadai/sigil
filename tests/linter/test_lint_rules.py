@@ -129,6 +129,18 @@ def test_imports_used_in_types_and_bases_are_used(tmp_path: Path) -> None:
     assert lint(tmp_path, source) == []
 
 
+def test_imports_used_as_protocol_parents_and_bounds_are_used(tmp_path: Path) -> None:
+    names = "Named", "Aged", "Shown"
+    protocols = "".join(f"export protocol {name}:\n    {name.lower()}: int32\n" for name in names)
+    (tmp_path / "shapes.sl").write_text(protocols)
+    source = (
+        "from shapes import Named, Aged, Shown\n\n"
+        "export protocol Person(Named):\n    pass\n\n"
+        "export fn show[T: Aged & Shown](value: T) -> int32:\n    return value.aged\n"
+    )
+    assert lint(tmp_path, source) == []
+
+
 def test_imports_used_only_in_effect_operation_signatures_are_used(tmp_path: Path) -> None:
     (tmp_path / "shapes.sl").write_text("export record Pt:\n    x: int32\n\nexport record Box:\n    w: int32\n")
     source = (

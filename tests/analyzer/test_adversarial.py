@@ -298,8 +298,8 @@ def test_interpolation_accepts_a_specialized_class(value: str) -> None:
     )
 
 
-def test_interpolation_rejects_a_specialized_class_without_to_string() -> None:
-    rejects(
+def test_interpolation_accepts_a_specialized_class_without_to_string() -> None:
+    analyze(
         """
         class Empty[T]:
             fn get(self) -> int32:
@@ -308,8 +308,7 @@ def test_interpolation_rejects_a_specialized_class_without_to_string() -> None:
         fn main() -> None:
             let empty = Empty[int32]()
             print(`{empty}`)
-        """,
-        "class 'Empty' must implement Stringable.to_string()",
+        """
     )
 
 
@@ -324,7 +323,7 @@ def test_interpolation_rejects_static_to_string() -> None:
             let price = Money()
             print(`total: {price}`)
         """,
-        "must implement Stringable.to_string()",
+        "string interpolation does not support value type Money",
     )
 
 

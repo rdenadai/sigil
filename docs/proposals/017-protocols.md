@@ -17,7 +17,9 @@ superseded-by:
 Protocols define structural behavior requirements. `Self` names the concrete
 receiver type in a protocol method signature. Conformance is checked at
 protocol use sites when a class or field-compatible record is used as a
-protocol value.
+protocol value. A record also has the `to_string` that the compiler gives it, and
+in a bound the built-in types have `to_string` and `len`
+([SEP-058](058-core-protocols.md#what-each-type-has)).
 
 ## Syntax
 
@@ -61,6 +63,57 @@ class InferredBox:
     return self.value
 ```
 
+### Protocols that extend others
+
+A protocol names the protocols that it extends in parentheses, with their type
+arguments. It then requires the members of all of them, and of their parents:
+
+```sigil
+protocol Named:
+    fn name(self) -> string
+
+protocol Source[T]:
+    fn get(self) -> T
+
+protocol Entry[T](Named, Source[T]):
+    fn stock(self) -> int32
+
+protocol Item(Named, Source[string]):
+    pass
+```
+
+A body of only `pass` or `...` declares no member of its own. There,
+`Item` accepts every type that has `name` and `get`.
+
+A value of a protocol is accepted where one of its parents is expected. The
+object stays the same; only the table of its methods changes. This holds inside
+`Option`, `Result`, tuples, and collections as well. As for every other
+conversion of an element type, a converted collection is a new one with the same
+objects.
+
+Nothing converts in the other direction, and a value that passed through
+`Named` does not become an `Item` again.
+
+### Static requirements
+
+A protocol can require a `static` method. A bounded type parameter calls it on
+the type:
+
+```sigil
+protocol Default:
+    static fn default() -> Self
+
+fn or_default[T: Default](value: Option[T]) -> T:
+    return value ?? T.default()
+```
+
+A class satisfies it with a `static fn` of the same signature, its own or
+inherited. A method with `self` does not satisfy it, nor the other way round.
+
+A protocol with a static member, declared or inherited, is only a bound. As the
+type of a value, field, parameter, or element it is an error (`E0386`), because a
+value does not carry the type that the method is called on.
+
 ## Semantics
 
 Implementations must satisfy every required field and method. Types inside a
@@ -93,7 +146,7 @@ records.
 **Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an
 implementing method's effective effects must be a subset of those in the
 protocol requirement, including inferred `Blocking`. A pure protocol method
-cannot dispatch to an effectful witness. The compiler-owned `Stringable`
+cannot dispatch to an effectful witness. The core `Stringable`
 protocol is pure; a concrete class with an effectful `to_string()` cannot
 conform to it, although concrete-value interpolation may call that method and
 propagate its effects (SEP-005).
@@ -109,6 +162,10 @@ provide protocol member lookup inside generic bodies. Declaration order does
 not matter: functions, classes and other protocols can use a protocol declared
 below them, and its conformance is checked there as well.
 
+A protocol can extend others, and require static methods
+([SEP-058](058-core-protocols.md)). A type parameter can have several bounds
+([SEP-021](021-generics.md#bounds)).
+
 Custom iteration through a protocol is out of scope for v2. Range, collection,
 and other existing `for` forms are unrelated to protocol conformance.
 
@@ -120,6 +177,16 @@ and other existing `for` forms are unrelated to protocol conformance.
 - A protocol method may end at the newline or have a colon and a block
   containing only `...` or `pass`. Either form declares a requirement, not
   an executable body.
+- A cycle of parents is an error at each protocol in it (`E0386`), and so is a
+  parent named twice. A parent that is not a protocol is `E0372`.
+- Two requirements of one name must be the same: the same field type, or the
+  same signature with the same effects and `static`. Otherwise no type could have
+  both, and the protocol is an error (`E0386`) at the member, or at the protocol
+  when both come from parents. Repeating a requirement of a parent is allowed.
+- A static requirement cannot perform user effects (`E0386`). The call through a
+  type parameter has no value whose type would tell the effects apart.
+- Two values compare with `==` only when their protocols are the same. Convert
+  the child value to the parent first.
 - Protocol conformance is implicit; `impl` and `implements` are rejected.
 - A protocol is not a valid `Union` member, whether written
   (`Union[Display, int32]`) or inferred (`[display_value, 3]`), and also after

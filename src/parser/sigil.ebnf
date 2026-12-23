@@ -172,11 +172,13 @@ record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;
 record_block = indent, { record_field }, dedent;
 record_field = identifier, [ colon, type ], [ equal, expression ], newline;
-protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
+(* The parents of a protocol are protocols whose members it also requires. *)
+protocol_declaration = "protocol", identifier, [ type_parameters ], [ protocol_parents ], colon,
                       protocol_block;
+protocol_parents = lparen, type, { comma, type }, rparen;
 protocol_block = indent, { protocol_member }, dedent;
-protocol_member = protocol_method_signature | associated_type | protocol_field;
-protocol_method_signature = [ "async" ], function_keyword, method_name, lparen,
+protocol_member = protocol_method_signature | associated_type | protocol_field | ( ellipsis | "pass" ), newline;
+protocol_method_signature = [ "static" ], [ "async" ], function_keyword, method_name, lparen,
                      [ method_parameter, { comma, method_parameter } ], rparen,
                      [ arrow, function_return_type ], [ effect_clause ], ( newline | colon, signature_stub );
 signature_stub = newline, indent, ( ellipsis | "pass" ), newline, dedent;
@@ -471,7 +473,7 @@ qualified_name = identifier, { dot, identifier };
 effect_type = identifier;
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;
-bounded_type_parameter = identifier, colon, type;
+bounded_type_parameter = identifier, colon, type, { ampersand, type };
 (* As a bound, the identifier `row` is a contextual kind keyword: `R: row`
    declares a row tail parameter. Elsewhere `row` is an ordinary name. *)
 

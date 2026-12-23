@@ -441,6 +441,10 @@ void sigil_class_refuse_frozen(void);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);
 void sigil_print_string_value(const sigil_string *value);
+void sigil_put_bytes(const void *bytes, uint64_t length);
+void sigil_put(const char *text);
+void sigil_put_char(char character);
+void sigil_put_format(const char *format, ...);
 typedef void (*sigil_value_printer)(const void *value);
 void sigil_print_items(char open, char close, const void *values, uint64_t length, uint64_t size,
                        sigil_value_printer print);

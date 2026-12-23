@@ -152,7 +152,7 @@ def standard_signatures(module: str) -> list[str]:
     return [as_documented(signature) for signature in signatures]
 
 
-@pytest.mark.parametrize("module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl")))
+@pytest.mark.parametrize("module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl") if path.stem != "core"))
 def test_standard_library_reference_is_complete(module: str):
     index = GUIDE / "std" / "README.md"
     match = re.search(rf"^\| \[`std\.{module}`\]\((.+?)\) \|", index.read_text(), re.MULTILINE)

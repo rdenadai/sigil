@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol, protocol_implementation
 from src.analyzer.types import (
     INT32,
     NONE,
@@ -18,9 +18,10 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
+from src.codegen.protocol_parents import ProtocolParentCodegenMixin, uses_self_argument
 
 
-class ProtocolCodegenMixin:
+class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
     def _declare_protocol_types(self) -> None:
         self._protocol_types: dict[str, ir.IdentifiedStructType] = {}
         self._protocol_witness_types: dict[str, ir.IdentifiedStructType] = {}
@@ -38,12 +39,16 @@ class ProtocolCodegenMixin:
             },
         }
         for protocol_name, symbol in self._protocols.items():
+            if symbol.is_bound_only:
+                continue
             witness_type = self.module.context.get_identified_type(f"sigil.witness.{protocol_name}")
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
             if witness_type.is_opaque:
-                # Members, then freeze, type tag, equal, snapshot and hash; see _emit_protocol_type_ops.
-                witness_type.set_body(*([byte_pointer] * (len(members) + 5)))
+                # Members, the parents, the text writer if the program shows the values, then freeze, type tag,
+                # equal, snapshot and hash; see _emit_protocol_type_ops.
+                parents = len(self._protocol_ancestors(symbol.type)) if symbol.parents else 0
+                witness_type.set_body(*([byte_pointer] * (len(members) + parents + self._shows_text(symbol) + 5)))  # type: ignore[attr-defined]
             if protocol_type.is_opaque:
                 protocol_type.set_body(byte_pointer, witness_type.as_pointer())
             self._protocol_types[protocol_name] = protocol_type
@@ -91,7 +96,9 @@ class ProtocolCodegenMixin:
 
     @staticmethod
     def _protocol_instance_key(semantic_type: object) -> str:
-        if not isinstance(semantic_type, GenericType):
+        if not isinstance(semantic_type, GenericType) or not (
+            semantic_type.arguments or semantic_type.associated_bindings
+        ):
             return ""
         bindings = ",".join(f"{name}={value}" for name, value in semantic_type.associated_bindings)
         return f"{semantic_type}|{bindings}" if bindings else str(semantic_type)
@@ -186,11 +193,12 @@ class ProtocolCodegenMixin:
                 specialized_class_name = (
                     self._specialized_class_name(class_name, type_arguments) if type_arguments else class_name
                 )
-                for protocol_name, template in class_symbol.protocol_implementations.items():
+                for protocol_name in class_symbol.protocol_implementations:
                     protocol = self._protocols[protocol_name]
-                    implementation_type = class_symbol.protocol_specializations.get(protocol_name, {}).get(
-                        type_arguments
-                    ) or self._substitute_type(template, class_bindings)
+                    implementation_type = protocol_implementation(class_symbol, protocol_name, type_arguments)
+                    if implementation_type is None:
+                        continue
+                    implementation_type = self._substitute_type(implementation_type, class_bindings)
                     instance_key = self._protocol_instance_key(implementation_type)
                     witness_type = self._protocol_witness_types[protocol_name]
                     global_name = f"sigil.witness.{protocol_name}.{specialized_class_name}.{instance_key}"
@@ -198,7 +206,8 @@ class ProtocolCodegenMixin:
                     if not isinstance(global_value, ir.GlobalVariable):
                         global_value = ir.GlobalVariable(self.module, witness_type, name=global_name)
                     global_value.global_constant = True
-                    global_value.linkage = "internal"
+                    # The address tells whether two values have one class, so every module must see the same one.
+                    global_value.linkage = "linkonce_odr" if uses_self_argument(protocol) else "internal"
                     global_value.initializer = ir.Constant(witness_type, None)
                     self._protocol_witness_globals[(protocol_name, specialized_class_name, instance_key)] = global_value
                     self._class_witnesses.append(
@@ -221,6 +230,10 @@ class ProtocolCodegenMixin:
                             class_name, class_symbol, protocol, field_name, field.type, write, implementation_type
                         )
                     )
+            values.extend(self._parent_witnesses(protocol, implementation_type, class_name))
+            if self._shows_text(protocol):  # type: ignore[attr-defined]
+                writer = self._object_text_writer(class_name, class_symbol.type)  # type: ignore[attr-defined]
+                values.append(writer.bitcast(ir.IntType(8).as_pointer()))
             class_freeze = self._emit_type_ops_callbacks(ClassType(class_name))[3]  # type: ignore[attr-defined]
             values.append(class_freeze.bitcast(ir.IntType(8).as_pointer()))
             values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
@@ -232,6 +245,7 @@ class ProtocolCodegenMixin:
             global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_witnesses(self) -> None:
+        extended = []
         for record_name, symbol in self._analysis["symbols"].items():
             if not isinstance(symbol, RecordSymbol):
                 continue
@@ -247,10 +261,12 @@ class ProtocolCodegenMixin:
                     if not arguments:
                         continue
                 bindings: dict[str, SemanticType] = dict(zip(symbol.type_parameters, arguments, strict=True))
-                for protocol_name, template in symbol.protocol_implementations.items():
+                for protocol_name in symbol.protocol_implementations:
                     protocol = self._protocols[protocol_name]
-                    implementation = symbol.protocol_specializations.get(protocol_name, {}).get(arguments)
-                    implementation = implementation or self._substitute_type(template, bindings)
+                    implementation = protocol_implementation(symbol, protocol_name, arguments)
+                    if implementation is None:
+                        continue
+                    implementation = self._substitute_type(implementation, bindings)
                     instance_key = self._protocol_instance_key(implementation)
                     witness_type = self._protocol_witness_types[protocol_name]
                     global_value = ir.GlobalVariable(
@@ -260,7 +276,12 @@ class ProtocolCodegenMixin:
                     )
                     global_value.global_constant = True
                     global_value.linkage = "internal"
-                    values = []
+                    record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
+                    # The analyzer lets a record conform to a method only when that is the `to_string` it has.
+                    values = [
+                        self._emit_text_adapter(protocol, layout_name, record_type)  # type: ignore[attr-defined]
+                        for _ in protocol.methods
+                    ]
                     for field_name, field in protocol.attributes.items():
                         values.append(
                             self._emit_record_protocol_field_adapter(
@@ -272,15 +293,22 @@ class ProtocolCodegenMixin:
                                 layout_name, protocol, field_name, field.type, True, implementation
                             )
                         )
-                    record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
                     tag, equal, hash_function = self._emit_record_protocol_equality(layout_name, record_type)  # type: ignore[attr-defined]
                     # A boxed record never changes, and other owners can share it.
                     unchanged = self._emit_type_ops_callbacks(INT32)[3]  # type: ignore[attr-defined]
                     values.extend((unchanged.bitcast(ir.IntType(8).as_pointer()), tag, equal))
                     values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
                     values.append(hash_function)
-                    global_value.initializer = ir.Constant(witness_type, values)
+                    extended.append((protocol, implementation, layout_name, record_type, global_value, values))
                     self._protocol_witness_globals[(protocol_name, layout_name, instance_key)] = global_value
+        for protocol, implementation, layout_name, record_type, global_value, values in extended:
+            members = len(protocol.methods) + 2 * len(protocol.attributes)
+            inserted = self._parent_witnesses(protocol, implementation, layout_name)
+            if self._shows_text(protocol):  # type: ignore[attr-defined]
+                writer = self._object_text_writer(layout_name, record_type)  # type: ignore[attr-defined]
+                inserted.append(writer.bitcast(ir.IntType(8).as_pointer()))
+            values[members:members] = inserted
+            global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_field_adapter(
         self, layout_name, protocol, field_name, field_type, write, implementation_type
@@ -439,6 +467,8 @@ class ProtocolCodegenMixin:
         implementation = (
             implementation_owner_symbol.methods[method_name] if implementation_owner_symbol is not None else None
         )
+        if implementation is None and method_name == "to_string":
+            return self._emit_text_adapter(protocol, class_name, class_symbol.type)  # type: ignore[attr-defined]
         if implementation is None:
             raise self._error(f"Missing protocol method '{class_name}.{method_name}'")
         implementation_owner = (

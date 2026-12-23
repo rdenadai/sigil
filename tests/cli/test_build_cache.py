@@ -161,6 +161,7 @@ def test_the_key_covers_the_compiler(tmp_path: Path, tools: Path, monkeypatch: p
     graph = _graph(tmp_path / "app", "print(1)\n")
     key = cache_key(graph, optimize=False)
     states = build_cache._compiler_states()
+    assert any(path.endswith("std/core.sl") for path, *_ in states)
     for part in ("codegen/base.py", "llvmlite/ir/builder.py"):
         assert any(state[0].endswith(part) for state in states)
     monkeypatch.setattr(build_cache, "_compiler_states", lambda: states[1:])

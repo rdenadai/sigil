@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.schema import SemanticError
+from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
@@ -39,6 +39,16 @@ class ProtocolConformanceMixin:
             if any(isinstance(item, SemanticType) and self._protocol_self_type_in(item) for item in nested):
                 return TypeParameterType("Self")
         return None
+
+    def _takes_self(self: Any, protocol: ProtocolSymbol | None) -> bool:
+        """Report whether a method takes another `Self`: two values of a protocol can have different types."""
+        methods = protocol.methods.values() if protocol is not None else ()
+        return any(
+            self._protocol_self_type_in(kind)
+            for method in methods
+            if isinstance(method.type, FunctionType)
+            for kind in method.type.parameters[1:]
+        )
 
     def _protocol_self_type_text(self: Any, semantic_type: SemanticType) -> str:
         if isinstance(semantic_type, FunctionType):
@@ -97,6 +107,7 @@ class ProtocolConformanceMixin:
         associated_bindings: dict[str, SemanticType] | None = None,
         *,
         error_code: str = "E0305",
+        with_parents: bool = True,
     ) -> None:
         if isinstance(value_type, UnknownType):
             # The value already has an error of its own.
@@ -105,6 +116,10 @@ class ProtocolConformanceMixin:
             self._validate_row_conformance(protocol_type, value_type, node)
             return
         actual_type = value_type.base if isinstance(value_type, GenericType) else value_type
+        if with_parents and isinstance(actual_type, (ClassType, RecordType)):
+            self._validate_parent_conformance(
+                protocol_type, value_type, node, protocol_arguments, associated_bindings, error_code=error_code
+            )
         if isinstance(actual_type, RecordType):
             self._validate_record_protocol_conformance(
                 protocol_type,
@@ -116,10 +131,22 @@ class ProtocolConformanceMixin:
             )
             return
         if not isinstance(actual_type, ClassType):
+            bound = GenericType(protocol_type, protocol_arguments) if protocol_arguments else protocol_type
+            protocol = self._protocol_symbol(protocol_type.name)
+            note = None
+            if error_code == "E0304" and self._bound_covers(value_type, bound):
+                if not self._takes_self(protocol):
+                    return  # A protocol value has the members of its own protocol and of the parents.
+                note = f"A method takes another 'Self', and two values of '{value_type}' can have different types"
+            if protocol is not None and self._provides_protocol(protocol, value_type):
+                if error_code == "E0304":
+                    return  # A bound: the specialized code calls the operation of the type.
+                self._reject_unboxed_value(protocol_type, value_type, node)
             self._raise_error(
                 f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
                 node,
                 code=error_code,
+                note=note,
                 help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
         class_symbol = self.current_scope.lookup(actual_type.name) or self._lookup_symbol_by_codegen_name(
@@ -156,7 +183,12 @@ class ProtocolConformanceMixin:
             else protocol_symbol.type
         )
         existing = class_symbol.protocol_implementations.get(protocol_symbol.type.name)
-        if existing is not None and not isinstance(value_type, GenericType) and existing != implementation:
+        if (
+            existing is not None
+            and not isinstance(value_type, GenericType)
+            and existing != implementation
+            and protocol_symbol.type.name not in class_symbol.partial_protocols
+        ):
             self._raise_error(
                 f"Class '{class_symbol.name}' has conflicting associated type bindings for protocol "
                 f"'{protocol_symbol.name}'",
@@ -169,8 +201,9 @@ class ProtocolConformanceMixin:
         self._validate_protocol_methods(
             protocol_type, protocol_symbol, class_symbol, value_type, bindings, concrete_bindings, node, error_code
         )
-        if not isinstance(value_type, GenericType) or existing is None:
-            class_symbol.protocol_implementations[protocol_symbol.type.name] = implementation
+        if protocol_symbol.is_bound_only:
+            return  # No value has this type, so nothing needs a witness.
+        self._record_implementation(class_symbol, protocol_symbol.type.name, value_type, implementation)
         if isinstance(value_type, GenericType):
             class_symbol.protocol_specializations.setdefault(protocol_symbol.type.name, {})[value_type.arguments] = (
                 GenericType(
@@ -178,6 +211,60 @@ class ProtocolConformanceMixin:
                     protocol_arguments,
                     tuple((name, concrete_bindings[name]) for name in protocol_symbol.associated_types),
                 )
+            )
+
+    def _record_implementation(
+        self: Any, symbol: ClassSymbol | RecordSymbol, name: str, value_type: SemanticType, implementation: SemanticType
+    ) -> None:
+        """Keep the form of a protocol for the whole type, or note that only the checked specialization has it."""
+        if isinstance(value_type, GenericType) and all(
+            isinstance(kind, TypeParameterType) for kind in value_type.arguments
+        ):
+            # A generic function names its own parameters: `Box[U]` as `Source[U]` is `Box[T]` as `Source[T]`.
+            own = (TypeParameterType(parameter) for parameter in symbol.type_parameters)
+            names = dict(zip((kind.name for kind in value_type.arguments), own, strict=True))
+            implementation = self._substitute_type(implementation, names)
+        specialized = isinstance(value_type, GenericType) and not self._contains_type_parameter(value_type)
+        known = symbol.protocol_implementations
+        if isinstance(value_type, GenericType) and name in known and name not in symbol.partial_protocols:
+            return  # The whole type has it already.
+        if specialized:
+            symbol.partial_protocols.add(name)
+        else:
+            symbol.partial_protocols.discard(name)
+        known[name] = implementation
+
+    def _validate_parent_conformance(
+        self: Any,
+        protocol_type: ProtocolType,
+        value_type: SemanticType,
+        node: ASTNode | None,
+        arguments: tuple[SemanticType, ...],
+        associated_bindings: dict[str, SemanticType] | None,
+        *,
+        error_code: str,
+    ) -> None:
+        """Check the protocols that a protocol extends too, so that the type has a witness for each of them."""
+        protocol = self._protocol_symbol(protocol_type.name)
+        if protocol is None or not self._protocol_parents(protocol):
+            return
+        associated = tuple((associated_bindings or {}).items())
+        applied = GenericType(protocol_type, arguments, associated) if arguments or associated else protocol_type
+        symbol = None if isinstance(value_type, GenericType) else self._type_symbol(value_type)
+        for parent in self._protocol_closure(applied)[1:]:
+            name = protocol_base(parent).name  # type: ignore[union-attr]
+            if symbol is not None and name not in symbol.partial_protocols:
+                if symbol.protocol_implementations.get(name) == parent:
+                    continue  # Checked already, for another child of this protocol.
+            generic = isinstance(parent, GenericType)
+            self._validate_protocol_conformance(
+                protocol_base(parent),
+                value_type,
+                node,
+                parent.arguments if generic else (),
+                dict(parent.associated_bindings) if generic else {},
+                error_code=error_code,
+                with_parents=False,
             )
 
     def _class_protocol_bindings(
@@ -288,10 +375,21 @@ class ProtocolConformanceMixin:
         error_code: str,
     ) -> None:
         for name, method in protocol_symbol.methods.items():
+            if self._uses_default_text(protocol_symbol, name, class_symbol):
+                continue
             owner_name, owner = self._protocol_member_owner(
                 protocol_type, class_symbol, "method", name, node, error_code
             )
             actual = owner.methods[name]
+            if actual.is_static != method.is_static:
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' requires a {'static' if method.is_static else 'non-static'} "
+                    f"method '{name}'",
+                    node,
+                    code=error_code,
+                    note=f"'{class_symbol.name}' has {'a static' if actual.is_static else 'an instance'} method "
+                    f"with this name",
+                )
             expected = self._substitute_protocol_type(method.type, concrete_bindings)
             actual_signature = self._substitute_type(
                 actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
@@ -354,7 +452,9 @@ class ProtocolConformanceMixin:
                 code=error_code,
                 help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
-        if protocol_symbol.methods:
+        if not all(
+            self._provides_requirement(value_type, name, method) for name, method in protocol_symbol.methods.items()
+        ):
             self._raise_error(
                 f"Record '{record_type.name}' cannot conform to protocol '{protocol_type.name}' with methods",
                 node,
@@ -398,7 +498,7 @@ class ProtocolConformanceMixin:
             if protocol_arguments or implementation_bindings
             else protocol_symbol.type
         )
-        record_symbol.protocol_implementations[protocol_symbol.type.name] = implementation
+        self._record_implementation(record_symbol, protocol_symbol.type.name, value_type, implementation)
         if isinstance(value_type, GenericType):
             record_symbol.protocol_specializations.setdefault(protocol_symbol.type.name, {})[value_type.arguments] = (
                 implementation
@@ -438,10 +538,6 @@ class ProtocolConformanceMixin:
             isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)
         ):
             # A witness hands the member over as it is, so a class cannot stand for the protocol value here.
-            if not isinstance(actual.base if isinstance(actual, GenericType) else actual, ProtocolType):
-                return False
-            try:
-                return self._is_assignable(expected, actual)
-            except SemanticError:
-                return False
+            # The witness of another protocol does not fit either, even of one that extends the expected protocol.
+            return False
         return can_assign(expected, actual) and can_assign(actual, expected)
