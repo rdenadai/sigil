@@ -17,7 +17,7 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 # Each program had a function with an effect that an earlier version of the analyzer accepted.
 @pytest.mark.parametrize(
     ("generator", "seed"),
-    [(Generator, 13), (Generator, 24), (Generator, 38), *((HeapGenerator, seed) for seed in (0, 27, 31, 42))],
+    [(Generator, 13), (Generator, 24), (Generator, 38), *((HeapGenerator, seed) for seed in (0, 12, 35, 64))],
 )
 def test_a_function_that_stays_pure_leaves_no_trace(generator: type, seed: int, tmp_path: Path) -> None:
     program = generator(seed).generate()
