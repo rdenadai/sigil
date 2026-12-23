@@ -454,8 +454,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if bindings and any(signature.defaults):
                 member.metadata["default_type_substitutions"] = bindings
             if method.type_parameters:
-                for argument in member.children:
-                    self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+                self._visit_generic_arguments(member, signature, method, bindings)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)

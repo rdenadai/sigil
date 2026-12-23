@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any, overload
 
-from src.analyzer.type_parts import component_types
+from src.analyzer.type_parts import component_types, names_open_parameter
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -181,14 +181,35 @@ class GenericAnalyzerMixin:
                 return self._substitute_type(method, self._base_type_bindings(class_symbol, base_name, receiver_type))
         return self._substitute_type(method, bindings)
 
-    def _explicit_signature(self, node: ASTNode, signature: FunctionType, symbol: object) -> FunctionType:
-        """Apply the type arguments written in a call, so its arguments see the parameter types."""
-        names = getattr(symbol, "type_parameters", ())
-        explicit_nodes = node.metadata.get("type_arguments", ())
-        if not explicit_nodes or len(explicit_nodes) != len(names):
+    def _open_signature(
+        self: Any, signature: FunctionType, symbol: Any, receiver_bindings: dict[str, SemanticType] | None
+    ) -> FunctionType:
+        """Return the type of a generic callable with names for its type parameters that no program can write.
+
+        The body of the caller may have a type parameter of the same name, and so may a type argument of the class.
+        """
+        own = {name: TypeParameterType(f"${name}") for name in getattr(symbol, "type_parameters", ())}
+        if not own:
             return signature
-        bindings = {name: self._type_from_ast(item) for name, item in zip(names, explicit_nodes, strict=True)}
-        return self._substitute_type(signature, bindings)
+        if receiver_bindings is None:
+            return self._substitute_type(signature, own)
+        return self._substitute_type(self._substitute_type(symbol.type, own), receiver_bindings)
+
+    def _visit_generic_arguments(
+        self,
+        node: ASTNode,
+        signature: FunctionType,
+        symbol: object,
+        receiver_bindings: dict[str, SemanticType] | None = None,
+    ) -> list[ASTNode]:
+        """Visit the arguments of a call; type arguments that it writes tell them the parameter types."""
+        names = getattr(symbol, "type_parameters", ())
+        signature = self._open_signature(signature, symbol, receiver_bindings)
+        written = node.metadata.get("type_arguments", ())
+        if written and len(written) == len(names):
+            bindings = {f"${name}": self._type_from_ast(item) for name, item in zip(names, written, strict=True)}
+            signature = self._substitute_type(signature, bindings)
+        return self._visit_call_arguments(node, signature)
 
     def _specialize_call(
         self,
@@ -208,9 +229,11 @@ class GenericAnalyzerMixin:
             )
         if explicit_nodes and not type_parameters:
             self._raise_error(f"Function '{node.value}' is not generic", node, code="E0372")
+        signature = self._open_signature(signature, symbol, receiver_bindings)
+        opened = {f"${name}": name for name in type_parameters}
         bindings = (
             {
-                name: self._type_from_ast(type_node)
+                f"${name}": self._type_from_ast(type_node)
                 for name, type_node in zip(type_parameters, explicit_nodes, strict=True)
             }
             if explicit_nodes
@@ -227,8 +250,9 @@ class GenericAnalyzerMixin:
             # any Option, so the expected type decides.
             open_names = [
                 name
-                for name in type_parameters
-                if isinstance(inferred.get(name), TypeParameterType | None)
+                for name in opened
+                if name not in inferred
+                or names_open_parameter(inferred[name])
                 or inferred[name] == NONE
                 or self._contains_unknown(inferred[name])  # type: ignore[attr-defined]
             ]
@@ -236,14 +260,21 @@ class GenericAnalyzerMixin:
                 # The arguments decide first: the result may still convert to the expected type.
                 wanted: dict[str, SemanticType] = {}
                 self._infer_type_arguments(signature.returns, self._expected_expression_type, wanted, node)
-                inferred.update({name: wanted[name] for name in open_names if name in wanted})
+                inferred.update(
+                    {
+                        name: wanted[name]
+                        for name in open_names
+                        if name in wanted and not names_open_parameter(wanted[name])
+                    }
+                )
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
+        specialized = self._substitute_type(signature, bindings)
+        bindings = {opened[name]: kind for name, kind in bindings.items() if name in opened}
         for name in type_parameters:
-            if name not in bindings or isinstance(bindings[name], UnknownType):
+            if name not in bindings or isinstance(bindings[name], UnknownType) or names_open_parameter(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
-        specialized = self._substitute_type(signature, bindings)
         for parameter in specialized.parameters:
             self._validate_complex_collection_types(parameter, node)
         self._validate_complex_collection_types(specialized.returns, node)
@@ -654,7 +685,7 @@ class GenericAnalyzerMixin:
         if isinstance(expected, TypeParameterType) and isinstance(actual, JunctionType):
             if not actual.members or any(member != actual.members[0] for member in actual.members[1:]):
                 self._raise_error(
-                    f"Cannot infer type parameter '{expected.name}' from heterogeneous junction",
+                    f"Cannot infer type parameter '{expected.name.removeprefix('$')}' from heterogeneous junction",
                     node,
                     TypeMismatchError,
                     code=error_code,
@@ -662,6 +693,8 @@ class GenericAnalyzerMixin:
             self._infer_type_arguments(expected, actual.members[0], bindings, node, error_code=error_code)
             return
         if isinstance(expected, (TypeParameterType, AssociatedType)):
+            if names_open_parameter(actual):
+                return  # an argument such as `[]`, which has the type of its parameter
             previous = bindings.get(expected.name)
             if previous is not None and isinstance(previous, TypeParameterType):
                 bindings[expected.name] = actual
@@ -674,7 +707,7 @@ class GenericAnalyzerMixin:
                         code=error_code,
                     )
                 self._raise_error(
-                    f"Conflicting inference for type parameter '{expected.name}': {previous} and {actual}",
+                    f"Conflicting inference for type parameter '{expected.name.removeprefix('$')}': {previous} and {actual}",
                     node,
                     code=error_code,
                 )
@@ -699,7 +732,7 @@ class GenericAnalyzerMixin:
                     member != actual.members[0] for member in actual.members[1:]
                 ):
                     self._raise_error(
-                        f"Cannot infer type parameter '{expected_member.name}' from heterogeneous junction",
+                        f"Cannot infer type parameter '{expected_member.name.removeprefix('$')}' from heterogeneous junction",
                         node,
                         TypeMismatchError,
                         code=error_code,

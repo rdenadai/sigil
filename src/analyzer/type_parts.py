@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from src.analyzer.types import SemanticType
+from src.analyzer.types import SemanticType, TypeParameterType
 
 _PARTS = (
     "instance",
@@ -40,6 +40,13 @@ def component_types(semantic_type: object) -> Iterator[object]:
         current = pending.pop()
         yield current
         pending.extend(_direct_parts(current))
+
+
+def names_open_parameter(semantic_type: SemanticType) -> bool:
+    """Report whether a type still has a type parameter of a call that is being specialized."""
+    return any(
+        isinstance(part, TypeParameterType) and part.name.startswith("$") for part in component_types(semantic_type)
+    )
 
 
 def too_deep_to_specialize(semantic_type: SemanticType) -> bool:
