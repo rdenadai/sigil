@@ -462,6 +462,8 @@ CALLABLE = PrimitiveType("callable")
 CSTRING = CStringType("cstring")
 
 _NUMERIC_ORDER = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
+# The types with `<`, `min`, `max`, and `list.sort`, in the order of `sigil_comparisons` in src/runtime/lists.c.
+ORDERED_TYPES = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, CHAR, STRING)
 _NUMERIC_INDEX = {kind: index for index, kind in enumerate(_NUMERIC_ORDER)}
 _PRINT_SUFFIXES: dict[SemanticType, str] = {
     BYTE: "i32",

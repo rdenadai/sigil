@@ -11,7 +11,7 @@ ordinary calls and are available from every source file.
 | `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/08-files.md#reading-standard-input). |
 | `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
-| `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |
+| `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two numbers, strings, or characters of one type. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
 | `assert(condition)` | `(bool) -> None` | Aborts when the condition is false, after printing the assertion's source text and location to stderr. |
 | `assert_eq(actual, expected)` / `assert_ne(actual, expected)` | `(T, T) -> None` | Compares like `==` or `!=`; on failure prints the source text, location, and both values, then aborts. See [Testing](../02-intermediate/09-testing.md). |

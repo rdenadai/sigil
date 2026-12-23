@@ -44,6 +44,26 @@ def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) ->
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
 
 
+def emit_string_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
+    """Order two strings by their Unicode scalar values, as `list.sort` does."""
+    values, _, temporaries = _emit_owned_operands(codegen, node)
+    result = compare_strings(codegen, values[0], values[1], operator)
+    codegen._release_expression_temporaries(temporaries)
+    return result
+
+
+def compare_strings(codegen: CodeGenerator, left: ir.Value, right: ir.Value, operator: str) -> ir.Value:
+    order_type = ir.IntType(32)
+    pointer = ir.IntType(8).as_pointer()
+    runtime = codegen.module.globals.get("sigil_string_compare") or ir.Function(
+        codegen.module, ir.FunctionType(order_type, (pointer, pointer)), name="sigil_string_compare"
+    )
+    order = codegen._builder.call(
+        runtime, (codegen._void_pointer(left), codegen._void_pointer(right)), name="string_order"
+    )
+    return codegen._builder.icmp_signed(operator, order, ir.Constant(order_type, 0), name="comparison")
+
+
 def _operand_type(codegen: CodeGenerator, child: ASTNode) -> SemanticType:
     return cast(SemanticType, codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions))
 

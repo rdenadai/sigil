@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS
-from src.codegen.expressions.comparisons import emit_membership_or_identity, emit_owned_equality
+from src.codegen.expressions.comparisons import emit_membership_or_identity, emit_owned_equality, emit_string_order
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -61,6 +61,8 @@ def emit_logical(codegen: CoreCodegenMixin, node: ASTNode) -> ir.Value:
         for child in node.children
     ):
         return emit_owned_equality(cast("CodeGenerator", codegen), node, operator)
+    if operator in {"<", "<=", ">", ">="} and codegen._node_semantic_type(node.children[0]) == STRING:
+        return emit_string_order(cast("CodeGenerator", codegen), node, operator)
     left = codegen._emit_expression(node.children[0])
     if node.children[0].type == ASTType.STRING_LITERAL:
         codegen._track_expression_temporary(left, STRING)  # type: ignore[attr-defined]

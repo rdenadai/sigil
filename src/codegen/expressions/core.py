@@ -35,7 +35,7 @@ from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
 from src.analyzer.expressions.comparisons import comparison_union
-from src.codegen.expressions.comparisons import emit_union_equality
+from src.codegen.expressions.comparisons import compare_strings, emit_union_equality
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
 from src.codegen.expressions.lowering.effects import emit_handle
 from src.codegen.expressions.lowering.operators import emit_binary, emit_logical
@@ -311,13 +311,13 @@ class CoreCodegenMixin:
         merge_block = function.append_basic_block("comparison_chain_merge")
         left_node = operands[0]
         incoming_temporaries = len(getattr(self, "_expression_temporaries", []))
-        left = self._emit_expression(left_node)
+        left = self._emit_compared_operand(left_node)
         last_comparison = None
         last_predecessor = None
 
         for index, operator in enumerate(operators):
             right_node = operands[index + 1]
-            right = self._emit_expression(right_node)
+            right = self._emit_compared_operand(right_node)
             comparison_node = ASTNode(
                 type=ASTType.LOGICAL_EXPRESSION,
                 value=operator,
@@ -360,6 +360,14 @@ class CoreCodegenMixin:
         if last_comparison is not None and last_predecessor is not None:
             result.add_incoming(last_comparison, last_predecessor)
         return result
+
+    def _emit_compared_operand(self, node: ASTNode) -> ir.Value:
+        """Emit an operand; a string keeps a reference of its own until its last comparison."""
+        value = self._emit_expression(node)
+        if self._node_semantic_type(node) == STRING:
+            value = self._own_expression_result(node, value, STRING)  # type: ignore[attr-defined]
+            self._track_expression_temporary(value, STRING)  # type: ignore[attr-defined]
+        return value
 
     def _emit_comparison(self, node: ASTNode, left: ir.Value, right: ir.Value, operator: str) -> ir.Value:
         comparisons = {"==": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
@@ -407,6 +415,8 @@ class CoreCodegenMixin:
                     if operator == "!="
                     else result
                 )
+        if operator not in {"==", "!="} and left_semantic_type == STRING:
+            return compare_strings(self, left, right, predicate)  # type: ignore[arg-type]
         if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
             return self._emit_complex_compare(operator, left, right)
         if left_semantic_type == BYTE and right_semantic_type == BYTE:

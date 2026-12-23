@@ -34,6 +34,7 @@ from src.analyzer.symbols import (
     VariableSymbol,
 )
 from src.analyzer.types import (
+    ORDERED_TYPES,
     BOOL,
     ArrayType,
     BYTE,
@@ -396,7 +397,7 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"<", "<=", ">", ">="}:
-            if left != right or left not in integers | {FLOAT32, FLOAT64}:
+            if left != right or left not in ORDERED_TYPES:
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in {"+", "-", "*", "/"} and (
@@ -925,8 +926,10 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"abs expects a numeric argument, got {types[0]}", node, code="E0307")
             return
         if name in {"min", "max"} and types:
-            if any(value not in NUMERIC_TYPES - {COMPLEX} for value in types):
-                self._raise_error(f"{name} expects numeric arguments", node, code="E0307")
+            for value in types:
+                if value not in ORDERED_TYPES:
+                    message = f"{name} expects numbers, characters, or strings, got {value}"
+                    self._raise_error(message, node, code="E0307")
             if len(types) == 2 and types[0] != types[1]:
                 self._raise_error(f"{name} expects arguments with the same type", node, code="E0307")
 
