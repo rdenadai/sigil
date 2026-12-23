@@ -56,6 +56,9 @@ fn main() -> None:
 Parsing invalid text is a runtime failure. Analyzer errors reject conversions
 that are impossible from the source type. Numeric and boolean targets parse
 text, for example `int32('7')`; `string(value)` formats a value to text.
+A number that the target cannot hold is invalid text too: `float64('1e999')`
+and `float64('1e-999')` stop the program, while `float64('5e-324')`, the
+smallest `float64` above zero, is read. The decimal point is always `.`.
 A float becomes the shortest text that reads back to the same value, as
 `print` writes it; see [Built-in functions](08-builtins.md).
 `bool(0)` and `bool` of NaN are false. Every other number is true.

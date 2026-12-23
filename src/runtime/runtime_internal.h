@@ -52,6 +52,9 @@ typedef struct {
 /* Room for the longest float text: 17 digits, sign, point, and a 5 character exponent. */
 #define SIGIL_FLOAT_TEXT_SIZE 32
 #define SIGIL_COMPLEX_TEXT_SIZE (2 * SIGIL_FLOAT_TEXT_SIZE + 2)
+/* float64 needs up to 17 digits, float32 up to 9 */
+#define SIGIL_FLOAT_DIGITS 17
+int sigil_float_digits(char digits[SIGIL_FLOAT_DIGITS], double value, int is_float32, int *exponent);
 int sigil_float_text(char *out, double value, int is_float32);
 int sigil_complex_text(char *out, double real, double imag);
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);

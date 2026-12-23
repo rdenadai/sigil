@@ -100,8 +100,8 @@ uses checked exponentiation and traps for negative exponents or overflow.
 junction printing turn a float into text with one runtime helper,
 `sigil_float_text` in `src/runtime/cast.c`. The text is the shortest
 decimal that reads back to the same value, the rule of Python's `repr`. A
-`float32` is checked as a `float32` (with `strtof`), so `float32(0.1)` is
-`0.1`, not the 17 digits of its `float64` widening. The layout follows C's
+`float32` is read back as a `float32`, so `float32(0.1)` is `0.1`, not the 17
+digits of its `float64` widening. The layout follows C's
 `%g` with a precision of at least 6: no decimal point for a whole number
 (`1`, `100000`, `1234567`), fixed notation from `0.0001`, and exponent
 notation such as `1e+06`, `1e-05`, and `1e+300` otherwise. Infinities are
@@ -109,19 +109,26 @@ notation such as `1e+06`, `1e-05`, and `1e+300` otherwise. Infinities are
 is always `.`, whatever the C locale is. A `complex` joins its two parts as
 `real+imagi` or `real-imagi`, each part with the same rule.
 
-The helper asks `snprintf` for `%e` texts with a given number of digits and
-keeps the fewest that `strtod` (`strtof`) reads back. Reading back only gets
-easier with more digits, so it tries 15 digits (6 for a `float32`) and then
-binary-searches below, or tries 16 and 17 (7 to 9) above. At a power of two
-the values that read back reach twice as far up as down, so when the nearest
-decimal with a given number of digits is below the value and does not read
-back, the next decimal up is tried too (`2^-24` is `5.960464477539063e-08`).
-The cost is two to five `snprintf` and `strtod` calls per float instead of
-one: printing two million `float64` values takes about 6 times as long as
-the old six-digit `%g` (5.3 s against 0.85 s). This is accepted for now. A
-dedicated shortest-digit algorithm in the Ryu or Schubfach style would give
-the same text in one pass, without `strtod`, if float printing becomes a
-bottleneck.
+The digits come from the Schubfach algorithm, in `src/runtime/float_digits.c`:
+three multiplications by a 128-bit power of ten tell which decimals read back
+to the value, for a `float32` within the wider interval of its own neighbors.
+When several shortest decimals read back, the one nearest to the value is
+taken, and between two equally near ones the even one. Below a power of two the
+values are twice as close, so the shortest decimal is not always the nearest
+with its number of digits (`2^-24` is `5.960464477539063e-08`). The powers of
+ten are built from a table of 24 entries.
+
+An earlier version searched for the digits with `snprintf` and `strtod`, which
+made float printing about 6 times as slow as the old six-digit `%g`. That
+accepted cost is gone, and no text changed. Printing two million `float64`
+values of 16 or 17 digits, measured in one session on a busy machine, took
+9.6 s with the search, 1.7 s with `%g`, and takes 0.9 s now (0.4 s for as many
+`int64` values).
+
+Reading text as a float gives the nearest value of the target type, subnormals
+included; `float32(text)` does not round to `float64` first. A text whose value
+is too large for the type, or whose non-zero digits round to zero, is invalid
+input. `.` is the decimal point here too, whatever the C locale is.
 
 `int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
 (respectively) and go through the same path. Invalid casts are rejected
