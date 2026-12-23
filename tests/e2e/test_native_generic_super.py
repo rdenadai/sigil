@@ -650,3 +650,78 @@ fn main() -> None:
 """,
         "b2\n[5]\n",
     )
+
+
+def test_optional_constructor_parameters_of_one_name(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: each level keeps the default that `super` leaves out.
+    run_with_asan(
+        tmp_path,
+        """class A[T]:
+    pub a: int32 = 0
+    pub t: Option[T]
+    fn new(z: int32 = 1, l: list[T] = []):
+        self.a := z + int32(len(l))
+class B[T](A[list[T]]):
+    pub b: int32 = 0
+    fn new(z: int32 = 10):
+        super()
+        self.b := z
+class C(B[int32]):
+    pub c: int32 = 0
+    fn new(z: int32 = 100):
+        super(z + 1)
+        self.c := z
+class D(C):
+    pub d: int32 = 0
+    fn new(z: int32 = 1000):
+        self.d := z
+fn main() -> None:
+    let b = B[string](5)
+    print((b.a, b.b))
+    let c = C()
+    print((c.a, c.b, c.c))
+    let d = D()
+    print((d.a, d.b, d.c, d.d))
+""",
+        "(1, 5)\n(1, 101, 100)\n(1, 101, 100, 1000)\n",
+    )
+
+
+def test_effectful_constructors_leave_out_generic_defaults(tmp_path):
+    # docs/examples/04-expert/20-effects.sl: a default has the type arguments of its base.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+class A[T]:
+    pub a: int32 = 0
+    pub t: list[T] = []
+    fn new(z: int32 = 1, l: list[T] = [], m: list[list[T]] = [[...l]]) -> Self & {Ask}:
+        let q = perform Ask.ask()
+        self.a := z + q + int32(len(l) + len(m))
+        self.t = [...l, ...l]
+class B[T](A[list[T]]):
+    pub b: int32 = 0
+    fn new(v: T, z: int32 = 10) -> Self & {Ask}:
+        super(l=[[v]])
+        self.b := z
+class C[T](B[list[T]]):
+    pub c: int32 = 0
+    fn new(v: T, z: int32 = 100) -> Self & {Ask}:
+        super([v], 5)
+        self.c := z
+class D[T](A[list[T]]):
+    fn new() -> Self & {Ask}:
+        super()
+fn main() -> None:
+    let c = handle C('x'):
+        effect Ask.ask() => resume 2
+    print((c.a, c.b, c.c))
+    print(c.t)
+    let d = handle D[string]():
+        effect Ask.ask() => resume 2
+    print((d.a, d.t))
+""",
+        "(5, 5, 100)\n[[[x]], [[x]]]\n(4, [])\n",
+    )

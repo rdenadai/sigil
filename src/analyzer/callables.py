@@ -64,9 +64,10 @@ class CallableAnalyzerMixin:
             if len(self._class_stack[-1].bases) > 1:
                 self._check_super_pool(node)
             elif constructor is not None:
-                signature = self._substitute_type(
-                    constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
-                )
+                bindings = self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
+                signature = self._substitute_type(constructor.type, bindings)
+                if bindings and any(signature.defaults):
+                    node.metadata["default_type_substitutions"] = bindings
                 self._check_call(node, signature, bound=True)
                 self._check_effects(signature.effects, node)
             self._record_type(node, NONE)

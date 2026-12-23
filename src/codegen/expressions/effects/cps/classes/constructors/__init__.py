@@ -425,7 +425,10 @@ class ConstructorCPSCodegenMixin:
                 for index in order:
                     name, parameter_type, argument = parameter_names[index], parameter_types[index], arguments[index]
                     if index < len(omitted) and omitted[index]:
-                        argument = self._rename_parent_parameter(argument, renamed)
+                        # `defaults` has the type arguments of the base, and the bound default of the call has not.
+                        argument = self._rename_parent_parameter(
+                            defaults[index] if pooled is None else argument, renamed
+                        )
                     if (
                         argument is None
                         or not self._cps_supported_operation_result(parameter_type)
