@@ -285,3 +285,55 @@ fn main() -> None:
     print('ok')
 """
     ) == ["E0360"]
+
+
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        pytest.param(
+            "    fn get(self) -> string:\n        return self.name\n\n    copy: string = self.get()\n", [], id="above"
+        ),
+        pytest.param(
+            "    copy: string = self.get()\n\n    fn get(self) -> string:\n        return self.name\n",
+            ["E0362"],
+            id="below",
+        ),
+        pytest.param(
+            """    fn get(self) -> string:
+        return self.last()
+
+    copy: string = self.get()
+
+    fn last(self) -> string:
+        return self.name
+""",
+            ["E0367"],
+            id="method_below_through_one_above",
+        ),
+        pytest.param(
+            """    fn get(self) -> string:
+        return self.last
+
+    copy: string = self.get()
+    last: string = 'last'
+""",
+            ["E0367"],
+            id="field_below_through_a_method",
+        ),
+    ],
+)
+def test_a_field_initializer_uses_only_members_above_it(members: str, expected: list[str]) -> None:
+    source = f"""class Holder:
+    name: string
+
+{members}
+    fn new(name: string):
+        self.name = name
+
+fn main() -> None:
+    print('ok')
+"""
+    if expected:
+        assert codes(source) == expected
+    else:
+        analyze(source)

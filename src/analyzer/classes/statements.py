@@ -45,11 +45,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         node,
                     )
             methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
-            # A field initializer sees only the fields above it.
-            class_symbol.attributes = {}
-            for member in node.children:
-                if member.type == ASTType.CLASS_ATTRIBUTE:
-                    self._visit_ClassAttribute(member, class_symbol)
+            self._visit_attributes(node, class_symbol)
             names = set()
             for member in methods:
                 if member.value.fn.name in names:
@@ -62,6 +58,58 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             for member in methods:
                 self._visit_ClassMethod(member, class_symbol)
         self._record_type(node, class_symbol.type)
+
+    def _visit_attributes(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Analyze the fields in order. An initializer runs before the fields below it hold a value."""
+        declared = class_symbol.methods
+        class_symbol.attributes = {}
+        class_symbol.methods = {name: method for name, method in declared.items() if name == "new"}
+        above: dict[str, ASTNode] = {}
+        own = {
+            member.value.fn.name if member.type == ASTType.CLASS_METHOD else member.value.name
+            for member in node.children
+            if member.type in {ASTType.CLASS_ATTRIBUTE, ASTType.CLASS_METHOD}
+        }
+        try:
+            for member in node.children:
+                if member.type == ASTType.CLASS_ATTRIBUTE:
+                    self._visit_ClassAttribute(member, class_symbol)
+                    self._check_initializer_methods(member, above, own)
+                    above[member.value.name] = member
+                elif member.type == ASTType.CLASS_METHOD:
+                    name = member.value.fn.name
+                    above[name] = member
+                    if name in declared:
+                        class_symbol.methods[name] = declared[name]
+        finally:
+            class_symbol.methods = declared
+
+    def _check_initializer_methods(self, field: ASTNode, above: dict[str, ASTNode], own: set[str]) -> None:
+        """Reject an initializer whose method uses, directly or through others, a member that follows the field."""
+        pending = self._self_members(field)
+        checked = set()
+        while pending:
+            name = pending.pop()
+            if name in checked or name not in above or above[name].type != ASTType.CLASS_METHOD:
+                continue
+            checked.add(name)
+            used = self._self_members(above[name])
+            for later in used:
+                if later in own and later not in above:
+                    self._raise_error(
+                        f"Field '{field.value.name}' calls '{name}', which uses '{later}', declared after the field",
+                        field,
+                        code="E0367",
+                        help=f"Declare '{later}' above the field, or set the field in the constructor",
+                    )
+            pending.extend(used)
+
+    def _self_members(self, member: ASTNode) -> list[str]:
+        return [
+            str(item.children[0].value)
+            for item in self._run_nodes(member.children, lambdas=True)  # type: ignore[attr-defined]
+            if item.type == ASTType.CLASS_MEMBER_ACCESS and item.value == "self" and item.children
+        ]
 
     @contextmanager
     def _class_scope(self, class_symbol: ClassSymbol) -> Iterator[None]:

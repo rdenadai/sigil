@@ -37,6 +37,12 @@ A `static` method has no receiver and is called on the class. The order of the
 members does not matter: a method may call one that the class declares later.
 Functions and methods may also use a class that follows them in the file.
 
+Field initializers are the exception. They run from top to bottom, so an
+initializer reads only the fields above it and calls only the methods above it,
+and those methods may not use a member that follows the field. Top-level values
+are also set in file order: top-level code that builds a class, or calls a
+function, that reads a value declared further down finds it empty.
+
 `Self` is a type name for the class that declares the method. A constructor
 returns `Self` when no return type is written.
 
