@@ -81,7 +81,6 @@ without propagating it. In the
         match validate(reading):
             Ok(valid) => report_alert(valid)
             Err(reason) => print(reason)
-            _ => print('Unexpected validation result')
 ```
 
 That choice makes the difference between logging one bad reading and

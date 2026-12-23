@@ -227,7 +227,6 @@ Coded errors include:
 - E0339-E0343 and E0345 for package dependencies (SEP 039).
 - E0344 for the `by` argument of `map.contains` (SEP 009).
 - E0346 for the stdio modes of `process.start` (SEP 044).
-
 - E0360-E0387 for every other analyzer error, grouped by kind of mistake,
   and E0387 for modules that cannot be loaded or imported.
 - E0388 for text after the end of a statement, the first parser error with a code.

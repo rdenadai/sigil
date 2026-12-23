@@ -49,6 +49,24 @@ The lambda has one expression as its body, on the line of its `=>`, or
 on the next line inside brackets. It captures
 `offset` from its surrounding scope, so `apply(captured)` evaluates `41 + 1` and
 returns `42`. A body with statements needs a local function.
+
+A lambda can leave out its types when the place that receives it declares them.
+Without a declared type, write the parameter types; the return type is then the
+type of the body:
+
+```sigil
+fn apply(operation: Callable[int32, int32]) -> int32:
+    return operation(41)
+
+fn main() -> None:
+    print(apply(lambda value => value + 1))
+    let half = lambda value: float64 => value * 0.5
+    print(half(3.0))
+```
+
+This prints `42` and `1.5`. A body that does not fit the return type is a
+compile-time error.
+
 See [`07-functions.sl`](../../examples/01-basics/07-functions.sl) for named,
 inline, and returned callables, and
 [`07c-local-functions-captures-and-generics.sl`](../../examples/01-basics/07c-local-functions-captures-and-generics.sl)
