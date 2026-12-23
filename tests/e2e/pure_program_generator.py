@@ -674,10 +674,10 @@ def settle(program: Program, errors: Callable[[str], list[tuple[str | None, int 
                 heads = [
                     index
                     for index in (*range(line, len(program.lines)), *range(line))
-                    if re.match(rf"\s*(pub )?(override )?(pure )?fn {name}\w*[(\[]", program.lines[index])
+                    if re.match(rf"\s*(pub )?(override )?(pure )?(async )?fn {name}\w*[(\[]", program.lines[index])
                 ]
                 position = heads[-1]
-                program.lines[position] = program.lines[position].replace("pure fn", "fn", 1)
+                program.lines[position] = program.lines[position].replace("pure ", "", 1)
                 pure.discard(owner or "")
             elif line in program.instead:
                 program.lines[line - 1] = program.instead.pop(line)
