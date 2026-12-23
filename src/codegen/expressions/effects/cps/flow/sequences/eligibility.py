@@ -259,9 +259,10 @@ def _cps_sequence_supported(
             continue
         if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             target = statement.children[0]
+            holder = target.metadata.get("junction_receiver_expression")
             if (
                 target.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-                or target.value not in names
+                or (target.value not in names if holder is None else not self._handle_computation_is_pure(holder))
                 or target.type == ASTType.IDENTIFIER
                 and not self._cps_supported_operation_result(types.get(target.value))
                 and types.get(target.value) != COMPLEX

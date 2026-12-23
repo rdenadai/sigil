@@ -126,6 +126,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         # The source name of each local that a try, catch or finally block renamed.
         self._renamed_locals: dict[str, str] = {}
         self._checking_assignment_target = False
+        self._field_target_count = 0
         self._loop_depth = 0
         self._class_stack: list[Any] = []
         self._error_nodes: set[int] = set()

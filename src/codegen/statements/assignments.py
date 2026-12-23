@@ -428,6 +428,7 @@ class AssignmentsCodegenMixin:
                 receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
             )
             field_type = self._class_field_types[layout_name][str(member.value)]
+            initializes = self._is_constructor and target.value == "self"
             operator = node.token.value if node.token is not None else "="
             if operator not in {"=", ":="}:
                 current = self._builder.load(field_pointer, name="field_value")
@@ -451,17 +452,17 @@ class AssignmentsCodegenMixin:
                     self._release_expression_temporary(source_value, source_type or field_type)
                 elif self._is_raw_typeops_literal(node.children[1]):
                     self._release_raw_typeops_argument(node.children[1], source_value, field_type)
-                if not self._is_constructor or str(member.value) in self._constructor_initialized_fields:
+                if not initializes or str(member.value) in self._constructor_initialized_fields:
                     old_value = self._builder.load(field_pointer, name="field_to_release")
                     self._release_typeops_value(old_value, field_type)
                 value = result_value
             else:
                 if not retyped:
                     self._retain_managed(value, field_type)
-                if not self._is_constructor or str(member.value) in self._constructor_initialized_fields:
+                if not initializes or str(member.value) in self._constructor_initialized_fields:
                     self._release_managed(self._builder.load(field_pointer, name="field_to_release"), field_type)
             self._builder.store(stored_value, field_pointer)
-            if self._is_constructor:
+            if initializes:
                 self._constructor_initialized_fields.add(str(member.value))
             if (
                 not self._type_ops_contains_complex(field_type)

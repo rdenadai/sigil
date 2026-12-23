@@ -94,6 +94,8 @@ class UnaryTernaryAnalyzerMixin:
             node.children[0].metadata["signed_literal_operand"] = True
             self._safe_visit(node.children[0])
             return self._record_integer_constant(node)
+        if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
+            self._hold_field_receiver(node.children[0])  # type: ignore[attr-defined]
         operand = self._safe_visit(node.children[0])
         operand_type = self._node_type(operand) if isinstance(operand, ASTNode) else UnknownType()
         if isinstance(operand_type, UnknownType):
@@ -110,11 +112,7 @@ class UnaryTernaryAnalyzerMixin:
                     self._raise_error(
                         "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
                     )
-            if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children and target.children[0].children:
-                self._raise_error(
-                    "Postfix increment requires mutable assignable target", node, TypeMismatchError, code="E0365"
-                )
-            symbol = self.current_scope.lookup(str(target.value))
+            symbol = self._field_receiver(target)  # type: ignore[attr-defined]
             if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
                 self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError, code="E0366")
             if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children:

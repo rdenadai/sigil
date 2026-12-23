@@ -28,6 +28,7 @@ from src.parser.schema import ASTNode, ASTType
 class JunctionAssignmentAnalyzerMixin:
     def _visit_AssignmentExpression(self: Any, node: ASTNode) -> ASTNode:
         target = node.children[0]
+        self._hold_field_receiver(target)
         temporary_receiver = target.metadata.get("junction_receiver_expression")
         if temporary_receiver is not None:
             receiver_value = self._safe_visit(temporary_receiver)

@@ -1,0 +1,240 @@
+"""Assignments to a field of a value that another field, a call or a module holds."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+CLASSES = """class Leaf:
+    pub name: string = 'leaf'
+    pub n: int32 = 1
+    pub ratio: float64 = 1.0
+    pub items: list[int32]
+    pub maybe: Option[int32]
+
+    fn new(items: list[int32]):
+        self.items = items
+
+class Inner:
+    pub leaf: Leaf
+
+    fn new(leaf: Leaf):
+        self.leaf = leaf
+        self.leaf.n := 10
+        leaf.name := `new {leaf.n}`
+
+class Outer:
+    pub inner: Inner
+
+    fn new(inner: Inner):
+        self.inner = inner
+
+    fn get(self) -> Inner:
+        return self.inner
+
+    fn put(self) -> None:
+        self.inner.leaf.name := `put {self.inner.leaf.name}`
+        self.inner.leaf.n += 5
+
+    fn swap(self) -> string:
+        self.inner := Inner(Leaf([9]))
+        return `swapped {1}`
+
+fn build() -> Outer:
+    return Outer(Inner(Leaf([1])))
+
+"""
+
+
+def test_nested_fields_are_replaced(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/11-classes.sl
+    run_with_asan(
+        tmp_path,
+        CLASSES
+        + """fn fail() -> Result[string, string]:
+    return Err(`bad {1}`)
+
+fn attempt(outer: Outer) -> Result[string, string]:
+    outer.get().leaf.name := try fail()
+    return Ok('no')
+
+fn main() -> None:
+    let outer = build()
+    print(outer.inner.leaf.name)
+    outer.put()
+    print(`{outer.inner.leaf.name} {outer.inner.leaf.n}`)
+    outer.inner.leaf.n++
+    outer.get().leaf.n--
+    outer.get().leaf.n *= 2
+    outer.inner.leaf.ratio += 1.5
+    outer.inner.leaf.items := [1, 2]
+    outer.inner.leaf.maybe := 4
+    print(`{outer.inner.leaf.n} {outer.inner.leaf.ratio} {outer.inner.leaf.maybe ?? 0}`)
+    print(outer.inner.leaf.items)
+    let old = outer.inner
+    outer.inner.leaf.name := outer.swap()
+    print(`{old.leaf.name}, {outer.inner.leaf.name}`)
+    match attempt(outer):
+        Ok(text) => print(text)
+        Err(text) => print(text)
+    let kind = 1
+    outer.inner.leaf.name := match kind:
+        1 => `one {kind}`
+        _ => 'other'
+    print(outer.inner.leaf.name)
+    outer.inner.leaf := Leaf([7])
+    print(outer.inner.leaf.items)
+    build().inner.leaf.name := `dropped {2}`
+""",
+        "new 10\nput new 10 15\n30 2.5 4\n[1, 2]\nswapped 1, new 10\nbad 1\none 1\n[7]\n",
+    )
+
+
+def test_a_constructor_replaces_fields_of_other_objects(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Leaf:
+    pub name: string = 'leaf'
+
+class Holder:
+    pub name: string
+    pub leaf: Leaf
+
+    fn new(name: string, leaf: Leaf):
+        leaf.name := `first {name}`
+        leaf.name := `second {name}`
+        self.leaf = leaf
+        self.leaf.name := `{self.leaf.name} third`
+        self.name = name
+
+fn main() -> None:
+    let holder = Holder(`h {1}`, Leaf())
+    print(`{holder.name}, {holder.leaf.name}`)
+""",
+        "h 1, second h 1 third\n",
+    )
+
+
+def test_nested_fields_of_generic_and_protocol_values(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/16-protocols.sl
+    run_with_asan(
+        tmp_path,
+        """class Box[T]:
+    pub item: T
+
+    fn new(item: T):
+        self.item = item
+
+class Pair[T]:
+    pub box: Box[T]
+
+    fn new(box: Box[T]):
+        self.box = box
+
+    fn put(self, value: T) -> None:
+        self.box.item := value
+
+fn put[T](pair: Pair[T], value: T) -> None:
+    pair.box.item := value
+
+class Point:
+    pub x: int32 = 1
+
+protocol HasX:
+    x: int32
+
+fn main() -> None:
+    let pair = Pair(Box[string]('a'))
+    pair.put(`b {1}`)
+    print(pair.box.item)
+    put(pair, `c {2}`)
+    print(pair.box.item)
+    let point: HasX = Point()
+    let holder = Box[HasX](point)
+    let outer = Box[Box[HasX]](holder)
+    outer.item.item.x := 5
+    outer.item.item.x += 2
+    outer.item.item.x++
+    print(point.x)
+""",
+        "b 1\nc 2\n8\n",
+    )
+
+
+def test_nested_fields_in_effectful_async_and_captured_code(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl
+    run_with_asan(
+        tmp_path,
+        CLASSES
+        + """effect Ask:
+    fn ask() -> string:
+        ...
+
+let shared = build()
+
+fn work(outer: Outer) -> string & {Ask}:
+    let first = perform Ask.ask()
+    outer.inner.leaf.name := `{first}!`
+    outer.inner.leaf.n += 3
+    outer.inner.leaf.items := [2]
+    let second = perform Ask.ask()
+    return `{outer.inner.leaf.name} {outer.inner.leaf.n} {second}`
+
+async fn load() -> string:
+    return `loaded {1}`
+
+async fn main() -> None:
+    let outer = build()
+    let answer = handle work(outer):
+        effect Ask.ask() => resume `asked {1}`
+    print(answer)
+    outer.inner.leaf.name := await load()
+    print(outer.inner.leaf.name)
+    fn bump() -> None:
+        outer.inner.leaf.n := 20
+        outer.inner.leaf.n++
+    bump()
+    print(outer.inner.leaf.n)
+    shared.inner.leaf.name := `shared {1}`
+    print(shared.inner.leaf.name)
+""",
+        "asked 1! 13 asked 1\nloaded 1\n21\nshared 1\n",
+    )
+
+
+def test_fields_of_a_module_variable(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12-modules.sl
+    (tmp_path / "state.sl").write_text(
+        """export class Leaf:
+    pub n: int32 = 1
+    pub name: string = 'a'
+    hidden: int32 = 1
+
+export class Holder:
+    pub leaf: Leaf = Leaf()
+    pub n: int32 = 2
+
+export let holder = Holder()
+"""
+    )
+    result = run_program(
+        tmp_path,
+        """import state
+
+fn main() -> None:
+    state.holder.n := 5
+    state.holder.n += 1
+    state.holder.leaf.n++
+    state.holder.leaf.name := `b {1}`
+    print(`{state.holder.n} {state.holder.leaf.n} {state.holder.leaf.name}`)
+""",
+        capture_native_output=True,
+    )
+    assert (result.stdout, result.stderr) == ("6 2 b 1\n", "")
+    private = run_program(tmp_path, "import state\n\nfn main() -> None:\n    state.holder.leaf.hidden := 1\n")
+    assert "error[E0368]: Cannot access private attribute 'hidden'" in private.stderr

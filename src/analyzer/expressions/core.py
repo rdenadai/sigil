@@ -18,6 +18,7 @@ from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixi
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
+from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
@@ -78,6 +79,7 @@ class ExpressionAnalyzerMixin(
     LiteralOperandAnalyzerMixin,
     NumericLiteralAnalyzerMixin,
     MemberExpressionAnalyzerMixin,
+    FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
@@ -455,7 +457,7 @@ class ExpressionAnalyzerMixin(
         """Return the declared type of an assigned class field, when the target is one."""
         if target.type != ASTType.CLASS_MEMBER_ACCESS or not target.children:
             return None
-        receiver = self.current_scope.lookup(str(target.value))
+        receiver = self._field_receiver(target)
         if not isinstance(receiver, VariableSymbol):
             return None
         kind = receiver.type
@@ -519,7 +521,7 @@ class ExpressionAnalyzerMixin(
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
                 return node
-            receiver = self.current_scope.lookup(str(left.value))
+            receiver = self._field_receiver(left)
             receiver_type = receiver.type if receiver is not None else None
             attribute = None
             if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, (RecordType, GenericType)):
@@ -598,7 +600,7 @@ class ExpressionAnalyzerMixin(
                         self._class_type_bindings(receiver.type, class_symbol) if receiver is not None else {},
                     )
                     field_name = str(left.children[0].value)
-                    assigned_fields = self._constructor_assigned_fields
+                    assigned_fields = self._constructor_assigned_fields if left.value == "self" else None
                     if not attribute.is_mutable:
                         self._raise_error(
                             f"Cannot assign to constant member '{left.children[0].value}'", left, code="E0366"
@@ -637,7 +639,9 @@ class ExpressionAnalyzerMixin(
                             self._constructor_assigned_fields.add(field_name)
                         if self._constructor_explicit_fields is not None:
                             self._constructor_explicit_fields.add(field_name)
-            self._record_type(node, attribute_type if attribute is not None else right_type)
+            if attribute is None:
+                self._raise_error("Invalid assignment target", left, code="E0365")
+            self._record_type(node, attribute_type)
             return node
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:

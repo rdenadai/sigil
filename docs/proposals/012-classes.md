@@ -327,6 +327,11 @@ class Invalid(B, C, A):
 A class cannot list the same base twice, inherit from itself, or create a cycle.
 The analyzer reports these errors before method lookup or construction.
 
+An assignment target can name a field at any depth, also through a call:
+`outer.inner.name := 'x'` and `outer.get().count += 1`. The value that holds
+the field is evaluated once, before the assigned value. The last name decides
+the type, the visibility and whether the field is mutable.
+
 When a class instance is stored in a tuple, the tuple's deep immutability takes
 precedence: its fields become read-only through the tuple and nested references
 are frozen recursively. See [Collections](009-collections.md).
