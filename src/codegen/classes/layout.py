@@ -483,8 +483,9 @@ class ClassLayoutMixin:
 
     def _method_owner(self, class_name: str, method_name: str) -> str | None:
         """Find the first MRO owner defining a method."""
-        source_name = self._class_source_name(class_name)
-        symbol = self._analysis["symbols"].get(source_name) or self._symbol_by_codegen_name(class_name)
+        symbol = self._symbol_by_codegen_name(class_name) or self._analysis["symbols"].get(
+            self._class_source_name(class_name)
+        )
         if symbol is None:
             return None
         for owner in symbol.mro or (class_name, *symbol.bases):

@@ -541,8 +541,8 @@ class CallsCodegenMixin:
                     (
                         candidate
                         for candidate in current_symbol.mro[owner_index + 1 :]
-                        if isinstance(self._analysis["symbols"].get(candidate), ClassSymbol)
-                        and str(member.value) in self._analysis["symbols"][candidate].methods
+                        if (candidate_symbol := self._class_mro_symbol(current_symbol, candidate)) is not None  # type: ignore[attr-defined]
+                        and str(member.value) in candidate_symbol.methods
                     ),
                     owner,
                 )
@@ -589,7 +589,7 @@ class CallsCodegenMixin:
                 class_substitutions = (
                     dict(zip(dispatch_class_symbol.type_parameters, receiver_type.arguments, strict=True))
                     if isinstance(receiver_type, GenericType)
-                    else self._type_substitutions
+                    else self._class_type_substitutions.get(receiver_type.name, {})
                 )
                 owner_substitutions = self._mro_substitutions(  # type: ignore[attr-defined]
                     dispatch_class_symbol.unique_name, class_substitutions

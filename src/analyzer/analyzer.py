@@ -450,7 +450,6 @@ class SemanticAnalyzer(
                     resolved_base_symbol = self.current_scope.lookup(base_name)
                     if isinstance(resolved_base_symbol, ClassSymbol):
                         symbol.base_symbols[base_name] = resolved_base_symbol
-                        symbol.base_symbols.update(resolved_base_symbol.base_symbols)
             finally:
                 self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
