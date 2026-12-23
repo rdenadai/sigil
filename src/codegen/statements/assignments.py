@@ -612,6 +612,9 @@ class AssignmentsCodegenMixin:
 
     def _emit_compound_assignment_value(self, node, left, target_type):
         operator, right_node = node.token.value, node.children[1]
+        if (operand := node.metadata.get("compound_operand")) is not None:
+            # A value that suspends: the target was read before it.
+            left = self._emit_expression(operand)
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
         right_type = self._node_semantic_type(right_node)
         if right_type is not None and self._type_substitutions:

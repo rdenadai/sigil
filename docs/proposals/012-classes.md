@@ -362,7 +362,8 @@ class Counter:
 
 An assignment target can name a field at any depth, also through a call:
 `outer.inner.name := 'x'` and `outer.get().count += 1`. The value that holds
-the field is evaluated once, before the assigned value. The last name decides
+the field is evaluated once, before the assigned value, and a compound
+assignment reads the field before it as well. The last name decides
 the type, the visibility and whether the field is mutable.
 
 When a class instance is stored in a tuple, the tuple's deep immutability takes
