@@ -120,6 +120,27 @@ printing, `match`. The variable is still there afterwards.
 `let b = a` is an error for these variables. Two names for one value are what the
 check exists to avoid.
 
+### The part of the class and the part of the variable
+
+A class is never linear or affine. There are two separate roles:
+
+| Who | Writes | Says |
+|---|---|---|
+| the author of the class | `@finishes` on a method | "this method ends the object" |
+| the code that uses the object | `linear let` or `affine let` | "check that I end this one correctly" |
+
+The same class serves both kinds of code:
+
+```sigil
+let a = Transaction(bank)          # no check: works as today
+affine let b = Transaction(bank)   # `b` cannot be used after `commit`
+linear let c = Transaction(bank)   # and `commit` or `rollback` must be called
+```
+
+A class without any `@finishes` can also be used: then only `return` and storing the
+value end the variable. With `linear let` and no method that ends it, the error says
+so.
+
 ### Every path
 
 The compiler follows each path from the declaration:
@@ -202,6 +223,106 @@ So this finds mistakes inside a function. It is not a proof about the program.
 |---|---|---|
 | `affine let` | using it again is a bug, forgetting is fine | a file, a socket, a token that works once |
 | `linear let` | forgetting is a bug too | a transaction, a reply, memory from C |
+
+## A complete program
+
+A bank transfer. A transaction collects changes and must end with `commit` or
+`rollback`, and a report goes to a file. Without `linear`, `affine`, and the
+`@finishes` lines, this program runs today.
+
+```sigil
+import std.fs as fs
+from std.io import IoError
+
+record BankError:
+    message: string
+
+class Bank:
+    pub balances: map[string, int64]
+
+    fn new(balances: map[string, int64]):
+        self.balances = balances
+
+    pub fn begin(self) -> Transaction:
+        return Transaction(self)
+
+# An ordinary class. It only says which methods end a transaction.
+class Transaction:
+    bank: Bank
+    changes: map[string, int64] = {}
+
+    fn new(bank: Bank):
+        self.bank = bank
+
+    pub fn add(self, name: string, amount: int64) -> Result[None, BankError]:
+        let balance = self.bank.balances.get(name, 0) + self.changes.get(name, 0)
+        if balance + amount < 0:
+            return Err(BankError { message: `{name} has only {balance}` })
+        self.changes.set(name, self.changes.get(name, 0) + amount)
+        return Ok(None)
+
+    @finishes
+    pub fn commit(self) -> string:
+        for name in self.changes.keys():
+            let balance = self.bank.balances.get(name, 0)
+            self.bank.balances.set(name, balance + self.changes.get(name, 0))
+        return 'done'
+
+    @finishes
+    pub fn rollback(self, reason: BankError) -> string:
+        return `cancelled: {reason.message}`
+
+# Uses the transaction. `try` is free here: this function does not have to end it.
+fn move_money(tx: Transaction, source: string, target: string, amount: int64) -> Result[None, BankError]:
+    try tx.add(source, -amount)
+    try tx.add(target, amount)
+    return Ok(None)
+
+# Owns the transaction: every path ends it, once.
+fn transfer(bank: Bank, source: string, target: string, amount: int64) -> string:
+    linear let tx = bank.begin()
+    return match move_money(tx, source, target, amount):
+        Ok(_) => tx.commit()
+        Err(reason) => tx.rollback(reason)
+
+# A file may be forgotten, since it closes itself, but not used after `close`.
+fn save(path: string, lines: list[string]) -> Result[None, IoError]:
+    affine let file = try fs.create(path)
+    for line in lines:
+        try file.write_line(line)
+    return file.close()
+
+fn main() -> None:
+    let bank = Bank({'ana': 100, 'bia': 20})
+    let report = [transfer(bank, 'ana', 'bia', 70), transfer(bank, 'ana', 'bia', 70)]
+    print(report)
+    print(bank.balances)
+    match save('report.txt', report):
+        Ok(_) => print('saved')
+        Err(error) => print(error.message)
+```
+
+It prints:
+
+```text
+[done, cancelled: ana has only 30]
+{ana: 30, bia: 90}
+saved
+```
+
+What each word is worth here, with the mistake it finds:
+
+| Mistake | Error |
+|---|---|
+| `Err(reason) => reason.message` in `transfer` | "`tx` is not finished when the match takes `Err(reason)`; call `commit` or `rollback`" |
+| `try move_money(tx, ...)` in `transfer` | "`tx` is not finished when this `try` leaves the function" |
+| `tx.commit()` in `transfer`, then `tx.add('ana', 1)` | "`tx` was finished by `commit` above" |
+| `let other = tx` | "`tx` is linear and cannot have a second name" |
+| `file.write_line('end')` after `file.close()` in `save` | "`file` was finished by `close` above" |
+| no `file.close()` in `save` | none: `file` is `affine`, and a file closes itself |
+
+`move_money` receives `tx` as an ordinary parameter. It can call `add`, and `try` may
+leave it early, because `transfer` is the function that has to end the transaction.
 
 ## Implementation
 
