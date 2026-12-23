@@ -9,9 +9,9 @@ superseded-by:
 
 # Persistent Collections
 
-> **Status:** partial. `PersistentVector` is implemented; `PersistentMap` and
-> `PersistentSet` are not. Extends [SEP-042](042-standard-library-modules.md)
-> with a new module, `std.collections`.
+> **Status:** partial. `PersistentVector`, `PersistentMap`, and `PersistentSet`
+> are implemented; batch building and `==` by the compiler are not. Extends
+> [SEP-042](042-standard-library-modules.md) with a new module, `std.collections`.
 
 **Guide:** [`std.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
 
@@ -77,7 +77,7 @@ PersistentVector[T]
 PersistentMap[K, V]
   new(items: map[K, V])       len() -> int64        get(k, fallback) -> V
   set(k, v) -> PersistentMap[K, V]                  remove(k) -> PersistentMap[K, V]
-  contains(k) -> bool         to_map() -> map[K, V] iter() -> Iterator[tuple[K, V]]
+  contains(k) -> bool         to_map() -> map[K, V] iter() -> Iterator[Entry[K, V]]
 
 PersistentSet[T]
   new(items: set[T])          len() -> int64        contains(x) -> bool
@@ -86,7 +86,9 @@ PersistentSet[T]
 ```
 
 `pop` drops the last element and returns the shorter version; read the element
-with `last` first. `pop` on an empty vector returns an empty vector. Since the
+with `last` first. `pop` on an empty vector returns an empty vector. `remove` of a
+missing key and `add` of a present value return the receiver. A map and a set
+iterate in the order of the hashes, which is not part of the contract. Since the
 types have `len(self)`, `len(v)` works too.
 
 An invalid index traps, as for lists: `Runtime error: PersistentVector.get: index
@@ -142,14 +144,18 @@ program with the message of an invalid list index. The other types need three:
 
 | Native | Lowering | Why |
 |---|---|---|
-| `popcount(bits: int32) -> int32` | `llvm.ctpop.i32` | HAMT child index from a bitmap |
+| `popcount(bits: int64) -> int64` | `llvm.ctpop.i64` | HAMT child index from a bitmap; `int64` keeps bit 31 away from the sign |
 | `hash_of[T](value: T) -> int64` | runtime type-ops hash | HAMT needs the hash that `map` and `set` already use |
 | `values_equal[T](a: T, b: T) -> bool` | runtime type-ops equality | key comparison inside a generic body without a protocol bound |
 
 `hash_of` and `values_equal` take type parameters. SEP-042 forbids that for
 natives; SEP-045 made an exception for `std.worker`, whose lowering receives
 the type-ops descriptor of each type argument. This SEP asks for the same
-exception for these two natives.
+exception for these two natives. All natives of the module are private to it.
+
+Five bits of the hash choose a child at each level. Keys whose hashes are equal
+in all 64 bits share one node at level 13, which is searched from start to end.
+`PersistentSet[T]` wraps a `PersistentMap[T, bool]`.
 
 If benchmarks show that class nodes in Sigil are too slow, nodes can move to
 a C helper in `src/runtime/` later without changing the API.
@@ -224,18 +230,20 @@ Settled when the SEP was accepted (2026-12-23):
   can be added later without a change to the others.
 - **`set` and `get(k, fallback)` on maps**, not `put` and an `Option`: the
   names and signatures are those of `map`.
+- **`iter` of a map gives `Entry[K, V]`**, as `map` does. A tuple would hold a
+  frozen copy of the value ([SEP-009](009-collections.md)), so a list in the map
+  could not be changed through it, and a map of persistent vectors would not
+  compile, because their nodes refer to nodes.
 - **No set algebra in v1.** The builtin `set` has none; both should gain it
   together.
 
 ## Status
 
-Phase 1 is complete. `src/std/collections.sl` holds `PersistentVector` with
-`len`, `get`, `last`, `set`, `append`, `pop`, `equals`, `to_list`, and `iter`.
+Phases 1 and 2 are complete, in `src/std/collections.sl`.
 Sharing of nodes relies on lists that hold objects themselves, not copies
 (SEP-009).
 
-Remaining: `PersistentMap` and `PersistentSet` (phase 2), transient building
-(phase 3), and structural `==` and hashing by the compiler (phase 4).
+Remaining: transient building (phase 3), if benchmarks need it, and structural `==` and hashing by the compiler (phase 4).
 
 ## See also
 

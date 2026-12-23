@@ -1,10 +1,11 @@
 # `std.collections`: Persistent Collections
 
-**Status: partial.** `PersistentVector` works. `PersistentMap` and
-`PersistentSet` do not exist yet.
+**Status: partial.** The types below work. `==` between two of them, and using one
+as a map key, are not planned for this version; see
+[Equality and printing](#equality-and-printing).
 
-A `PersistentVector` is a sequence that never changes. `set`, `append`, and `pop`
-return a new version, and the old one stays as it was:
+`PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
+as `set` or `append` returns a new version, and the old one stays as it was:
 
 ```sigil
 from std.collections import PersistentVector
@@ -20,11 +21,11 @@ fn main() -> None:
 
 This prints `[10, 20, 30]`, `[10, 99, 30]`, and `[10, 99, 30, 40]`. Run
 [`23-persistent-collections.sl`](../../examples/02-intermediate/23-persistent-collections.sl)
-for an undo history built this way.
+for an undo history built this way, and for a map and a set.
 
 Use it for undo, for snapshots of a state, or to pass a value to code that must
 not change it. When only the last version matters, a
-[list](../02-intermediate/01-collections.md) is faster.
+[list, map, or set](../02-intermediate/01-collections.md) is faster.
 
 ## `PersistentVector`
 
@@ -60,22 +61,76 @@ fn iter() -> Iterator[T]
 Runtime error: PersistentVector.get: index 3 out of range for length 3
 ```
 
+## `PersistentMap`
+
+`PersistentMap[K, V](items)` takes the entries of a map. The keys follow the rules
+of `map` keys: a list, for example, is not accepted.
+
+```text
+fn len() -> int64
+fn contains(key: K) -> bool
+fn get(key: K, fallback: V) -> V
+fn set(key: K, value: V) -> PersistentMap[K, V]
+fn remove(key: K) -> PersistentMap[K, V]
+fn equals(other: PersistentMap[K, V]) -> bool
+fn to_map() -> map[K, V]
+fn iter() -> Iterator[Entry[K, V]]
+```
+
+```sigil
+from std.collections import PersistentMap
+
+fn main() -> Result[None, PipelineError]:
+    let before = PersistentMap[string, int32]({'tea': 5})
+    let after = before.set('tea', 4)
+    print(before.get('tea', 0))
+    for entry in after.iter():
+        print(`{entry.key}: {entry.value}`)
+    return Ok(None)
+```
+
+This prints `5` and `tea: 4`.
+
+- `remove` returns the map without the key, not the value that the key had. A
+  missing key gives the same map.
+- `iter` gives entries with `key` and `value`, like a `map`.
+- `iter` and `to_map` do not keep the order in which the keys were added. A
+  program must not depend on the order.
+
+## `PersistentSet`
+
+`PersistentSet[T](items)` takes the values of a set:
+
+```text
+fn len() -> int64
+fn contains(value: T) -> bool
+fn add(value: T) -> PersistentSet[T]
+fn remove(value: T) -> PersistentSet[T]
+fn equals(other: PersistentSet[T]) -> bool
+fn to_set() -> set[T]
+fn iter() -> Iterator[T]
+```
+
+`add` and `remove` return the set, not whether it changed; ask `contains` first.
+The order is free, as for `PersistentMap`.
+
 ## Equality and printing
 
-`equals` compares the lengths and then each pair of elements with `==`. `==`
-between two vectors only tells whether they are the same object, as for every
-class. So `equals` is false for two vectors that hold different vectors with the
-same content.
+`equals` compares the content: the elements of a vector in order, the entries of a
+map, or the values of a set, each with `==`. `==` between two of these collections
+only tells whether they are the same object, as for every class. So `equals` is
+false for two vectors that hold different vectors with the same content.
 
-`print` takes no vector. Print `vector.to_list()`.
+`print` takes none of them. Print `to_list()`, `to_map()`, or `to_set()`.
 
 ## Elements
 
-The versions of a vector share their elements. If an element can change, such as
+The versions of a collection share their elements. If an element can change, such as
 a list or an object, a change to it shows in every version that holds it. Use
 numbers, strings, records, or other persistent vectors to rule that out.
 
-`T` can be any type that a list can hold.
+A vector holds any type that a list can hold, and a map any value that a `map` can
+hold.
 
 ## Cost
 
@@ -84,6 +139,9 @@ nodes on the way to one element: four short lists for 100,000 elements. `get`,
 `set`, `append`, and `pop` therefore take almost the same time for a large vector as
 for a small one, and a new version needs little memory. `equals`, `to_list`, and
 building from a list read every element.
+
+A map or a set is a tree of the same width, ordered by the hash of the keys, with
+the same costs.
 
 [Standard library](README.md)
 

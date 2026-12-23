@@ -23,6 +23,7 @@ from src.analyzer.types import (
     SharedBufferType,
     TaskType,
     TcpStreamType,
+    TypeParameterType,
 )
 
 # The records that the std modules declare and natives return. Their C layout is in src/runtime/std/.
@@ -82,6 +83,10 @@ _STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] 
     "write_line": ({**_FILE, "text": STRING}, _io_result(NONE), "sigil_file_write_line"),
     "write_bytes": ({**_FILE, "data": _BYTES}, _io_result(NONE), "sigil_file_write_bytes"),
 }
+
+# The type parameter of a native that works on every type. Its C function takes the type-ops descriptor of the type
+# first, and pointers to the values.
+_T = TypeParameterType("T")
 
 _AT: dict[str, SemanticType] = {"buffer": SHARED_BUFFER, "offset": INT64}
 
@@ -173,9 +178,13 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
     },
     "std.shared": _shared_functions(),
-    # Stops the program like an invalid list index does.
     "std.collections": {
+        # Stops the program like an invalid list index does.
         "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error"),
+        "popcount": ({"bits": INT64}, INT64, "llvm.ctpop"),
+        # The hash and the equality of map keys and set elements.
+        "hash_of": ({"value": _T}, INT64, "sigil_value_hash"),
+        "values_equal": ({"left": _T, "right": _T}, BOOL, "sigil_values_equal"),
     },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
@@ -256,7 +265,8 @@ _PRIVATE_NATIVES = frozenset(
         )
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
-    | {("std.path", "working_dir"), ("std.collections", "index_error")}
+    | {("std.path", "working_dir")}
+    | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
 
@@ -278,6 +288,7 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
                 name,
                 signature,
                 signature=signature,
+                type_parameters=(_T.name,) if _T in signature.parameters else (),
                 codegen_name=qualified_codegen_name(module_name, name),
                 native_intrinsic=lowering,
                 is_private_native=(module_name, name) in _PRIVATE_NATIVES,

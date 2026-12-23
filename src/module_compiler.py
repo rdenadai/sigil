@@ -264,7 +264,12 @@ def compile_module_graph(
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
-    native_functions = [symbol for analysis in analyses.values() for symbol in analysis.get("native_functions", ())]
+    native_functions = [
+        symbol
+        for analysis in analyses.values()
+        for symbol in analysis.get("native_functions", ())
+        if not symbol.type_parameters
+    ]
     if native_functions:
         # Drop the callable forms of unused natives, so the program only refers to the C code it needs.
         for symbol in native_functions:
