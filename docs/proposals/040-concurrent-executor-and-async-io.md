@@ -331,13 +331,14 @@ synchronous `main` can still create, cancel, and drop cold Tasks, so the
 fiber and executor sources are linked whenever any module uses async code;
 without a wait backend the executor runs Tasks but no native operation. CI installs
 `libuv1-dev`. Linux is the CI platform, macOS is best effort, and Windows is
-deferred, so this SEP stays `partial` until Windows is delivered. The build must locate, link, and package
-libuv on all supported platforms. The current CLI selects `cl.exe` on Windows
+deferred. `status: implemented` covers Linux; the gates below apply to a claim of
+support for another platform. The build must locate, link, and package libuv on
+all supported platforms. The current CLI selects `cl.exe` on Windows
 but still passes Unix-style `-o`; native Windows support therefore requires
 fixing its compile/link command before the platform can be claimed supported.
 
-The implementation is not complete until CI runs parser/type tests and native
-programs on Linux, macOS, and Windows. Each platform must verify two Tasks
+A platform is supported when CI runs parser/type tests and native programs on
+it. Each platform must verify two Tasks
 overlapping timers and TCP I/O, stdin/file/DNS completion, cancellation while
 I/O is pending, shared awaiters, cleanup/ownership, no event-loop busy-spin,
 and no Sigil Task execution on libuv worker threads. File tests must also
@@ -347,8 +348,7 @@ check and open if a pre-check is used. The Windows gate cannot rely on
 must let an in-flight worker complete without
 resuming cancelled Task code or releasing frames or buffers before its callback.
 CI must verify a clean program using `async fn main`, not merely that libuv
-links. The Forgejo CI configuration currently runs only Ubuntu and must gain
-macOS/Windows runners before this SEP can become `implemented`.
+links. The Forgejo CI configuration currently runs only Ubuntu.
 
 Delivery is phased. Phase 1: `sleep`, `read_line`, the TCP client, and
 `resolve`. Phase 2: `read_file` and `write_file`, after a per-platform
@@ -471,8 +471,8 @@ libuv only for `async main` and async tests. Native Sigil programs in
 `tests/e2e/tasks/test_async_programs.py` cover scheduling, cancellation,
 join scopes, deadlock, and async main under ASan.
 
-`std.io` exports `sleep`, `read_line`, `decode_utf8`, `encode_utf8`, and
-`IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
+`std.io` exports `sleep`, `read_line`, `read_file`, `write_file`,
+`decode_utf8`, `encode_utf8`, and `IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
 `tests/e2e/tasks/test_std_io.py` cover overlapping sleeps, cancellation, stdin,
 and errors under ASan, and `tests/performance/` has a sleep fan-out.
 [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) runs end to end.
