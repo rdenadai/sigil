@@ -268,3 +268,42 @@ def test_lint_finds_the_packages_of_a_project(tmp_path: Path, capsys: pytest.Cap
     )
     assert sigil(["lint", str(tmp_path)]) == 0
     assert "not linted" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_a_dependency_cannot_have_the_name_of_the_program(
+    tmp_path: Path, direct: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from src.cli.command import main as sigil
+
+    # The program's own folder must not take the place of the package that the lock file pins.
+    write_files(
+        tmp_path / "other", {"sigil.toml": '[package]\nname = "app"\n', "tool.sl": "export let from_other = 1\n"}
+    )
+    write_files(
+        tmp_path / "lib", {"sigil.toml": '[package]\nname = "lib"\n[dependencies]\napp = { path = "../other" }\n'}
+    )
+    write_files(tmp_path / "lib", {"use.sl": "import app.tool\n\nexport let value = 1\n"})
+    dependency = 'app = { path = "../other" }' if direct else 'lib = { path = "../lib" }'
+    manifest = f'[package]\nname = "app"\n[dependencies]\n{dependency}\n'
+    main = "import app.tool\n" if direct else "import lib.use\n"
+    write_files(tmp_path / "app", {"sigil.toml": manifest, "main.sl": main, "tool.sl": "export let own = 1\n"})
+    [(file, message)] = self_errors(tmp_path / "app/main.sl", capsys)
+    assert message.startswith("version conflict for package 'app': this requires path+../other, but the package at")
+    assert sigil(["fetch", str(tmp_path / "app")]) == 1
+    assert "E0340" in capsys.readouterr().err
+    assert not (tmp_path / "app/sigil.lock").exists()
+
+
+def test_a_package_can_come_back_through_its_dependency(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_files(
+        tmp_path,
+        {
+            "app/sigil.toml": '[package]\nname = "app"\n[dependencies]\nlib = { path = "../lib" }\n',
+            "app/main.sl": "import lib.use\n\nprint(lib.use.value)\n",
+            "app/base.sl": "export let one = 1\n",
+            "lib/sigil.toml": '[package]\nname = "lib"\n[dependencies]\napp = { path = "../app" }\n',
+            "lib/use.sl": "import app.base\n\nexport let value = app.base.one\n",
+        },
+    )
+    assert self_errors(tmp_path / "app/main.sl", capsys) == []

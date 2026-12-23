@@ -210,7 +210,9 @@ alone is an error, as `import std` is.
 - A module of a package can be compiled on its own, by `check`, `test`, `lint`,
   or `run`: the package's own name then resolves in its folder, and the
   `module` declaration may say `json.parse` for `parse.sl`. A local folder or
-  file with that name comes first.
+  file with that name comes first. A dependency, direct or not, with the name of
+  the program's package is a version conflict (E0340), unless it is that same
+  folder.
 - A package's modules may import only `<own name>.*`, `std.*`, and the
   packages that package declares; anything else is E0341.
 - A local module or folder with the name of a dependency (`json.sl` or `json/`

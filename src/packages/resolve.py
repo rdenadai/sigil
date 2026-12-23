@@ -102,6 +102,7 @@ class _Resolver:
         self._default_index: tuple[str | None] | None = None
 
     def run(self, roots: Sequence[tuple[Manifest, Path]]) -> Resolution:
+        own = {manifest.name: folder for manifest, folder in roots if manifest.name is not None}
         queue = deque(
             (dependency, _Origin(manifest.display, folder))
             for manifest, folder in roots
@@ -126,6 +127,15 @@ class _Resolver:
                 self._check_same(dependency, origin, existing)
                 continue
             package, package_manifest, package_origin = self._select(dependency, origin)
+            if dependency.name in own and package.root != own[dependency.name]:
+                # An import of this name would find the program's own folder and not the package that was asked for.
+                raise self._fail(
+                    f"version conflict for package '{dependency.name}': this requires {package.source.partition('#')[0]}, "
+                    f"but the package at '{own[dependency.name]}' has that name",
+                    dependency,
+                    origin,
+                    CONFLICT,
+                )
             self.packages[dependency.name] = package
             if package_manifest is not None and package_origin is not None:
                 queue.extend((nested, package_origin) for nested in package_manifest.dependencies)
