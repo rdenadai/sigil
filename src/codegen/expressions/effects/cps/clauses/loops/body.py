@@ -9,9 +9,30 @@ from .support import ClauseLoopSupportCPSCodegenMixin
 
 
 class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
-    def _cps_clause_loop_exit(self, statement, on_break, on_continue, managed_names, owned_names):
-        callback = on_break if statement.type == ASTType.BREAK_STATEMENT else on_continue
-        return callback(managed_names, owned_names)
+    def _cps_clause_own_assigned(self, nodes, captures, shared_names, managed, owned):
+        """Acquire the borrowed captures that `nodes` assign, and return the managed and owned names.
+
+        A loop function that borrows its captures holds copies of them. Assigning one releases the value it
+        replaces, which still belongs to the caller unless the function has a reference of its own.
+        """
+        assigned = {
+            node.children[0].value
+            for node in self._nodes(nodes)
+            if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER
+        } - set(shared_names)
+        names = {name for name, _, kind in captures if name in assigned & managed and self._cps_clause_owns(kind)}
+        for name in sorted(names):
+            slot = self._locals[name]
+            value = self._cps_clause_acquire(self._builder.load(slot), self._local_semantic_types[name])
+            self._builder.store(value, slot)
+        return managed - names, owned | names
+
+    def _cps_clause_release_loop_frame(self, owned, request):
+        """Release what a loop function still owns once the iteration or the suffix it called has returned."""
+        for name in sorted(owned):
+            self._cps_clause_release(self._builder.load(self._locals[name]), self._local_semantic_types[name])
+        if request is not None:
+            self._builder.call(self._cps_clause_runtime()[1], (request,))
 
     def _emit_cps_iterative_loop_control(self, statement, done, advance):
         if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:

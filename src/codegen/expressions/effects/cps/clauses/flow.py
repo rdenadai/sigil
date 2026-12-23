@@ -412,7 +412,7 @@ class ClauseFlowCPSCodegenMixin(
                     scope_exit.metadata["cps_conditional_scope_exit"] = True
                     remaining.insert(boundary, scope_exit)
 
-                def exit_loop(callback, current_managed, current_owned):
+                def exit_loop(callback, current_managed, current_owned, owns):
                     for name in names:
                         if name in aliases and aliases[name] not in self._locals:
                             continue
@@ -432,7 +432,7 @@ class ClauseFlowCPSCodegenMixin(
                                 current_owned = (current_owned - {alias}) | {name}
                             if alias in current_managed:
                                 current_managed = (current_managed - {alias}) | {name}
-                    return callback(current_managed, current_owned)
+                    return callback(current_managed, current_owned, owns)
 
                 return self._emit_cps_clause_stage(
                     remaining,
@@ -443,17 +443,14 @@ class ClauseFlowCPSCodegenMixin(
                     managed_names=managed_names,
                     owned_names=owned,
                     handler_environment=handler_environment,
-                    on_fallthrough=(
-                        (lambda managed, owned: exit_loop(on_fallthrough, managed, owned)) if on_fallthrough else None
-                    ),
-                    on_continue=(
-                        (lambda managed, owned: exit_loop(on_continue, managed, owned)) if on_continue else None
-                    ),
-                    on_break=(lambda managed, owned: exit_loop(on_break, managed, owned)) if on_break else None,
+                    on_fallthrough=((lambda *state: exit_loop(on_fallthrough, *state)) if on_fallthrough else None),
+                    on_continue=((lambda *state: exit_loop(on_continue, *state)) if on_continue else None),
+                    on_break=(lambda *state: exit_loop(on_break, *state)) if on_break else None,
                     loop_keys=loop_keys,
                 )
             if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
-                return self._cps_clause_loop_exit(statement, on_break, on_continue, managed_names, owned_names)
+                callback = on_break if statement.type == ASTType.BREAK_STATEMENT else on_continue
+                return callback(managed_names, owned_names, owns_request)
             if self._cps_clause_pure_binding(statement):
                 kind = self._emit_cps_clause_pure_binding(statement)
                 if self._cps_clause_owns(kind):
@@ -765,5 +762,5 @@ class ClauseFlowCPSCodegenMixin(
                 return self._builder.insert_value(ir.Constant(outcome_type, None), value, 1)
             raise self._error("Continuation lowering requires a terminal handler clause")
         if on_fallthrough is not None:
-            return on_fallthrough(managed_names, owned_names)
+            return on_fallthrough(managed_names, owned_names, owns_request)
         raise self._error("Continuation lowering requires a terminal handler clause")

@@ -94,7 +94,7 @@ class ClauseTryCPSCodegenMixin:
                 self._locals[key] = slot
                 self._local_semantic_types[key] = NONE
 
-            def after_prefix(managed_names, owned_names):
+            def after_prefix(managed_names, owned_names, _owns_request):
                 current_request = self._builder.load(self._locals[request_key])
                 current_environment = self._builder.load(self._locals[environment_key])
                 hold = self.module.globals.get("sigil_effect_frame_hold") or ir.Function(

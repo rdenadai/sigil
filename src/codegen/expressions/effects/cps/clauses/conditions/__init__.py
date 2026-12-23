@@ -313,6 +313,11 @@ class ClauseConditionCPSCodegenMixin:
                 self._builder.store(function.args[index], slot)
                 self._locals[name] = slot
                 self._local_semantic_types[name] = semantic_type
+            join_managed, join_owned = (
+                self._cps_clause_own_assigned(statements[1:], captures, shared_names, managed, frozenset())
+                if borrows
+                else (frozenset(), managed)
+            )
             restored_handler = function.args[1] if environment is not None else None
             self._cps_rebind_shared_captures(restored_handler, shared_names)
             request_key, environment_key = keys
@@ -327,8 +332,8 @@ class ClauseConditionCPSCodegenMixin:
                 **{
                     **options,
                     "handler_environment": restored_handler,
-                    "managed_names": managed if borrows else frozenset(),
-                    "owned_names": frozenset() if borrows else managed,
+                    "managed_names": join_managed,
+                    "owned_names": join_owned,
                 },
             )
             self._builder.ret(result)
@@ -336,7 +341,7 @@ class ClauseConditionCPSCodegenMixin:
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._cps_shared_handler = saved_shared
 
-        def join(current_managed, current_owned):
+        def join(current_managed, current_owned, _owns_request):
             request_key, environment_key = keys
             values = {name: self._builder.load(self._locals[name]) for name, _, _ in captures}
             if not borrows:

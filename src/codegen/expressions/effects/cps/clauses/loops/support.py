@@ -298,15 +298,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 for child in statement.children
             ):
                 return True
-        first_resume = next(
-            (
-                index
-                for index, child in enumerate(statement.children)
-                if self._cps_clause_loop_resume(child) is not None
-            ),
-            None,
-        )
-        return first_resume is not None and all(
+        return any(self._cps_clause_loop_resume(child) is not None for child in statement.children) and all(
             child.type == ASTType.CALL_EXPRESSION
             and self._cps_supported_operation_result(self._node_semantic_type(child))
             and self._handle_computation_is_pure(child)
@@ -316,11 +308,9 @@ class ClauseLoopSupportCPSCodegenMixin:
             or self._cps_clause_loop_assignment(child, bound)
             or self._cps_clause_perform_binding_supported(child)
             or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
-            and index > first_resume
             or child.type == ASTType.CONDITIONAL_STATEMENT
-            and index > first_resume
             and self._cps_clause_loop_control_supported(child, bound)
-            for index, child in enumerate(statement.children)
+            for child in statement.children
         )
 
     def _cps_clause_arm_block_match(self, statement):

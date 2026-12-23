@@ -99,17 +99,21 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     self._builder.store(value, slot)
                     self._locals[local] = slot
                     self._local_semantic_types[local] = NONE
+                if not owns_frame:
+                    stage_managed, stage_owned = self._cps_clause_own_assigned(
+                        [statement, *suffix], captures, shared_names, stage_managed, stage_owned
+                    )
                 environment = function.args[1] if handler_environment is not None else None
                 self._cps_rebind_shared_captures(environment, shared_names)
                 saved_names, saved_kinds = dict(self._locals), dict(self._local_semantic_types)
 
-                def next_iteration(current_managed, current_owned):
+                def next_iteration(current_managed, current_owned, owns):
                     capture_names = {capture for capture, _, _ in captures}
                     for local in sorted(current_owned - capture_names):
                         self._cps_clause_release(
                             self._builder.load(self._locals[local]), self._local_semantic_types[local]
                         )
-                    return self._builder.call(
+                    result = self._builder.call(
                         borrowed,
                         (
                             self._builder.load(self._locals[request_key]),
@@ -117,14 +121,18 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             *(self._builder.load(self._locals[capture]) for capture, _, _ in captures),
                         ),
                     )
+                    self._cps_clause_release_loop_frame(
+                        current_owned & capture_names, function.args[0] if owns else None
+                    )
+                    return result
 
-                def break_loop(current_managed, current_owned):
+                def break_loop(current_managed, current_owned, owns):
                     return self._emit_cps_clause_stage(
                         suffix,
                         runner,
                         self._builder.load(self._locals[request_key]),
                         layouts,
-                        owns_request=False,
+                        owns_request=owns,
                         managed_names=current_managed,
                         owned_names=current_owned,
                         handler_environment=(
