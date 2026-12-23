@@ -87,3 +87,5 @@ That choice makes the difference between logging one bad reading and
 returning early from the whole batch.
 
 [Previous: Protocols](02-protocols.md) | [Advanced](README.md) | Next: [Junctions](04-junctions.md)
+
+Designed in: [SEP-018: Result and Try](../../proposals/018-result-and-try.md).

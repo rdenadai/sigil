@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Pipe Expressions](../lang/02-intermediate/03-pipes.md). **Example:** [`10-pipe-operator.sl`](../examples/02-intermediate/10-pipe-operator.sl).
+
 ## Overview
 
 The pipe operator connects a left expression to a restricted right-hand form.

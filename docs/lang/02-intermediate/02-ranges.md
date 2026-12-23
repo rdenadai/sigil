@@ -43,3 +43,5 @@ not ranges. The compiler infers ascending or descending direction for the
 infix forms from their bounds.
 
 [Previous: Collections](01-collections.md) | [Intermediate](README.md) | Next: [Pipes](03-pipes.md)
+
+Designed in: [SEP-010: Ranges](../../proposals/010-ranges.md).

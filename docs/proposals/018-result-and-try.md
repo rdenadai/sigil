@@ -12,6 +12,8 @@ superseded-by:
 > `try expression`, `try` handlers, `finally`, and native `PipelineError`
 > reporting are implemented.
 
+**Guide:** [Result and `try`](../lang/03-advanced/03-result.md). **Example:** [`17-result-and-try.sl`](../examples/03-advanced/17-result-and-try.sl).
+
 ## Overview
 
 `Result` is the implemented success-or-failure value convention. The
@@ -80,9 +82,10 @@ nonzero status is an implementation detail; the error code and message are
 the stable observable data. This boundary lets native tests observe errors
 without requiring `match`.
 
-**Standard error records (SEP-040, SEP-056):** `main` may return
-`Result[None, IoError]`, and `async fn main` also `Result[None, NetError]`,
-after explicitly importing the error type from `std.io` or `std.net`.
+**Standard error records (SEP-040, SEP-044, SEP-056):** `main` may return
+`Result[None, IoError]` or `Result[None, SharedError]`, and `async fn main`
+also `Result[None, NetError]` or `Result[None, ProcessError]`, after explicitly
+importing the error type from its `std` module.
 `Ok(None)` exits successfully; `Err` prints that record's stable `code` and `message` and exits nonzero. An async main using
 both error domains must handle or translate one before using `try` to
 propagate the other; no implicit conversion or record Union is promised.

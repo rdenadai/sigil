@@ -12,6 +12,8 @@ superseded-by:
 > **Status:** implemented. Supported collection, array, map, tuple, range, and
 > string sources share single-pass iterator values with mutation-aware errors.
 
+**Guide:** [Iterators and Lazy Pipelines](../lang/04-expert/07-iterators.md). **Example:** [`26-iterators.sl`](../examples/04-expert/26-iterators.sl).
+
 ## Motivation
 
 Lazy pipelines need a shared cursor contract before adapters, terminals, or

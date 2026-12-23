@@ -6,6 +6,7 @@ from src.analyzer.types import (
     COMPLEX,
     INT8,
     INT32,
+    ClassType,
     GenericType,
     OptionType,
     RecordType,
@@ -15,7 +16,7 @@ from src.analyzer.types import (
     union_member_for_value,
 )
 
-__all__ = ["UnionTypeOpsCodegenMixin", "union_inline_index", "union_member_for_value", "union_member_inline"]
+__all__ = ["UnionTypeOpsCodegenMixin", "union_inline_index", "union_member_inline"]
 
 
 def union_member_inline(member: SemanticType) -> bool:
@@ -39,6 +40,22 @@ def union_inline_index(union: UnionType, member: SemanticType) -> int | None:
 
 
 class UnionTypeOpsCodegenMixin:
+    def _union_member_for(self, source, union):
+        """Return the member that a value converts into; an object becomes its nearest base class in the union."""
+        kind = source.base if isinstance(source, GenericType) else source
+        symbol = self._class_symbol_by_name(kind.name) if isinstance(kind, ClassType) else None
+        if symbol is not None and source not in union.members:
+            arguments = getattr(source, "arguments", ())
+            bindings = self._mro_substitutions(kind.name, dict(zip(symbol.type_parameters, arguments, strict=True)))
+            for name in symbol.mro[1:]:
+                if (base := self._class_mro_symbol(symbol, name)) is None:
+                    continue
+                parameters = tuple(bindings.get(name, {}).get(parameter) for parameter in base.type_parameters)
+                member = GenericType(base.type, parameters) if parameters else base.type
+                if member in union.members:
+                    return member
+        return union_member_for_value(source, union)
+
     def _union_inline_llvm_type(self, member):
         """Return the stored type of an inline member; complex keeps its two parts, not a pointer."""
         return self._complex_type if member == COMPLEX else self._llvm_type(member)

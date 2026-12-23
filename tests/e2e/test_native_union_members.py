@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -669,3 +669,121 @@ fn main() -> None:
 """,
         "false\ntrue\n(a1, b)\n(a1, b)\n4\n(a1, b)\n(a1, b)\n(r1, q)\ne1\n",
     )
+
+
+def test_a_subclass_becomes_its_generic_base_in_a_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class G[T]:
+    pub g: list[T] = []
+class I(G[string]):
+    pub i: int32 = 4
+class J(I):
+    pub j: int32 = 5
+class K[U](G[list[U]]):
+    pub k: int32 = 6
+class P:
+    pub p: int32 = 1
+    pub name: string = `p {1}`
+class Q(P):
+    pub q: int32 = 2
+class R(Q):
+    pub r: int32 = 3
+class H:
+    pub u: Union[G[string], int32] = 1
+    pub o: Option[Union[P, string]]
+fn u(x: Union[G[string], int32]) -> string:
+    return match x:
+        a: G[string] => `g {a.g.len()}`
+        n: int32 => `n {n}`
+fn near(x: Union[P, G[string], string]) -> string:
+    return match x:
+        a: G[string] => `g {a.g.len()}`
+        b: P => `p {b.p} {b.name}`
+        s: string => s
+fn lists(x: Union[G[list[int32]], G[string], string]) -> string:
+    return match x:
+        a: G[list[int32]] => `lists {a.g.len()}`
+        b: G[string] => `strings {b.g.len()}`
+        s: string => s
+fn give() -> Union[G[string], int32]:
+    let i = I()
+    i.g.append(`x {1}`)
+    return i
+fn result(ok: bool) -> Result[Union[P, string], string]:
+    if ok:
+        return Ok(R())
+    return Err('no')
+fn generic[T](value: T) -> Union[T, string]:
+    return value
+fn main() -> None:
+    let i = I()
+    i.g.append(`y {1}`)
+    print(u(i))
+    print(u(J()))
+    print(u(give()))
+    print(near(Q()))
+    print(near(R()))
+    print(near(P()))
+    let k = K[int32]()
+    k.g.append([1])
+    print(lists(k))
+    print(lists(i))
+    let h = H()
+    h.u := i
+    print(u(h.u))
+    h.o := R()
+    print(h.o is None)
+    let items: list[Union[G[string], int32]] = [i, 2, J()]
+    for item in items:
+        print(u(item))
+    let subs: list[I] = [i]
+    let wide: list[Union[G[string], int32]] = subs
+    print(u(i))
+    print(wide.len())
+    let maybe: Option[I] = i
+    let wider: Option[Union[G[string], int32]] = maybe
+    print(wider is None)
+    match result(true):
+        Ok(v) => print(v is P)
+        Err(e) => print(e)
+    let g = generic(R())
+    print(g is R)
+    let ui: Union[I, int32] = i
+    let ug: Union[G[string], int32, bool] = ui
+    print(ug is G[string])
+""",
+        "g 1\ng 0\ng 1\np 1 p 1\np 1 p 1\np 1 p 1\nlists 1\nstrings 1\ng 1\nfalse\n"
+        "g 1\nn 2\ng 0\ng 1\n1\nfalse\ntrue\ntrue\ntrue\n",
+    )
+
+
+def test_an_imported_subclass_becomes_its_generic_base_in_a_union(tmp_path: Path) -> None:
+    (tmp_path / "shapes.sl").write_text(
+        """export class G[T]:
+    pub g: list[T] = []
+export class I(G[string]):
+    pub i: int32 = 4
+export fn count(x: Union[G[string], int32]) -> int64:
+    return match x:
+        a: G[string] => a.g.len()
+        n: int32 => -1
+"""
+    )
+    result = run_program(
+        tmp_path,
+        """import shapes
+from shapes import I, count
+class J(I):
+    pub j: int32 = 5
+fn main() -> None:
+    let j = J()
+    j.g.append('a')
+    print(count(j))
+    print(shapes.count(I()))
+    let u: Union[shapes.G[string], bool] = j
+    print(u is shapes.G[string])
+""",
+        capture_native_output=True,
+    )
+    assert (result.stdout, result.stderr) == ("1\n0\ntrue\n", "")

@@ -85,6 +85,10 @@ In a method of `Box[T]`, `self` and `Self` have the type `Box[T]`, also when a
 subclass inherits the method. A method that returns `self` therefore gives a
 `Box[T]`; calls on the result still run the overrides of the subclass.
 
+An object of a subclass is accepted where its base is, also as a member of a
+union: with `class Names(Box[string])`, a `Names` converts to
+`Union[Box[string], int32]`.
+
 A static method of a generic class is called on one specialization, so the type
 arguments are always written: `Box[int32].of(3)`. `Box.of(3)` is an error
 (`E0372`), even when the argument would tell the type.
@@ -93,3 +97,5 @@ Generic support is partial: the examples cover functions, classes, bounds, and
 protocol specialization, while some future combinations remain proposal work.
 
 [Previous: Custom literals](05-custom-literals.md) | [Advanced](README.md) | Next: [Row types](07-row-types.md)
+
+Designed in: [SEP-021: Generics](../../proposals/021-generics.md).

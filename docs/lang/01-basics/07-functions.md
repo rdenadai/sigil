@@ -97,3 +97,5 @@ other arguments can suspend; they keep their left-to-right order and their
 ownership across each `resume` and abort.
 
 [Previous: Control flow](06-control-flow.md) | [Basics](README.md) | Next: [Built-ins](08-builtins.md)
+
+Designed in: [SEP-007: Functions and Lambdas](../../proposals/007-functions.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

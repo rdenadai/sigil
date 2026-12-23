@@ -71,3 +71,5 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
   Use the record or class types themselves as members.
 
 [Previous: Records](01-records.md) | [Advanced](README.md) | Next: [Result](03-result.md)
+
+Designed in: [SEP-017: Protocols](../../proposals/017-protocols.md).

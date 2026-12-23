@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented; synchronous handlers run natively with multi-shot
 > ownership coverage.
 
+**Guide:** [Algebraic Effects](../lang/04-expert/01-effects.md). **Example:** [`20-effects.sl`](../examples/04-expert/20-effects.sl).
+
 ## Overview
 
 Effects declare named operations independently of their implementation. A
@@ -308,8 +310,7 @@ exhausting the native stack. Iterations of an effectful loop that do not
 perform run in place, so 200,000 quiet iterations complete. A clause loop that
 resumes while the computation itself loops also waits on the heap, whether the
 resume is at the top level of its body, inside a branch, or in a loop whose
-condition calls an effectful function; see the
-[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
+condition calls an effectful function.
 A `perform` may appear in a ternary branch, a string template interpolation,
 either operand of `and` and `or`, and a loop condition, with the usual
 evaluation order and short-circuiting. Effectful loops may iterate lists of

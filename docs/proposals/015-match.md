@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Pattern Matching](../lang/02-intermediate/07-match.md). **Example:** [`14-match.sl`](../examples/02-intermediate/14-match.sl).
+
 The parser accepts an indented `match` statement with expression arms and a
 `match` expression in a declaration or return position. Patterns include
 OR-patterns, ranges, bindings, tuple/object destructuring, guards, and a final

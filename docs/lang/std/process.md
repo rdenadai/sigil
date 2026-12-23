@@ -1,0 +1,115 @@
+# `std.process`: Child Processes
+
+**Status: implemented.** Linux is tested, macOS is best effort, and Windows is
+not supported yet.
+
+`std.process` runs other programs from async code. Learn it in
+[Child Processes](../04-expert/10-processes.md).
+
+```sigil
+import std.io as io
+import std.process as process
+from std.process import ProcessError
+
+async fn main() -> Result[None, ProcessError]:
+    let sorted = try await process.run('sort', input=io.encode_utf8('b\na\n'))
+    print(io.decode_utf8(sorted.stdout).trim())
+    print(process.success(sorted.status))
+    match await process.run('no-such-program'):
+        Ok(_) => print('started')
+        Err(error) => print(error.code)
+    return Ok(None)
+```
+
+This prints `a`, `b`, `true`, and `not_found`. Run
+[`21d-child-processes.sl`](../../examples/04-expert/21d-child-processes.sl) for a
+complete program.
+
+## Run a program
+
+```text
+async fn run(program: string, args: list[string] = [], cwd: Option[string] = None,
+    env: map[string, string] = {}, inherit_env: bool = true,
+    input: Option[list[byte]] = None) -> Result[ProcessResult, ProcessError]
+fn success(status: ExitStatus) -> bool
+```
+
+`run` starts the program, gives it `input` on its stdin, collects its output, and
+waits for it. `success` is true for exit code 0.
+
+| Record | Fields |
+|---|---|
+| `ProcessResult` | `status: ExitStatus`, `stdout: list[byte]`, `stderr: list[byte]` |
+| `ExitStatus` | `code: Option[int32]` when the program exited, `signal: Option[int32]` when a signal ended it |
+
+`env` adds variables to those of your program, or replaces them all with
+`inherit_env=false`.
+
+## Start a program
+
+```text
+async fn start(program: string, args: list[string] = [], cwd: Option[string] = None,
+    env: map[string, string] = {}, inherit_env: bool = true, stdin: string = 'inherit',
+    stdout: string = 'inherit', stderr: string = 'inherit',
+    kill_on_drop: bool = false) -> Result[Child, ProcessError]
+async fn wait(child: Child) -> Result[ExitStatus, ProcessError]
+fn kill(child: Child, signal: int32) -> Result[None, ProcessError]
+fn pid(child: Child) -> int32
+```
+
+`stdin`, `stdout`, and `stderr` are each one of the literals `'inherit'`,
+`'pipe'`, and `'null'`; anything else is error `E0346`. Every `wait` returns the
+same status. The signals have names:
+
+```text
+const SIGHUP: int32
+const SIGINT: int32
+const SIGQUIT: int32
+const SIGKILL: int32
+const SIGTERM: int32
+```
+
+## Pipes
+
+```text
+fn stdin(child: Child) -> Option[Pipe]
+fn stdout(child: Child) -> Option[Pipe]
+fn stderr(child: Child) -> Option[Pipe]
+async fn read(pipe: Pipe, count: int32) -> Result[Option[list[byte]], ProcessError]
+async fn write(pipe: Pipe, data: list[byte]) -> Result[None, ProcessError]
+async fn close(pipe: Pipe) -> Result[None, ProcessError]
+```
+
+The first three give `None` when that stream is not a pipe. `read`, `write`, and
+`close` follow the rules of [`std.net`](net.md#read). `Child` and `Pipe` are
+opaque types, like [`TcpStream`](net.md#tcpstream).
+
+## This program
+
+```text
+fn id() -> int32
+fn exit(code: int32) -> None
+```
+
+`id` is the process id. `exit` ends the program at once, from anywhere, and skips
+`finally` blocks; see
+[Exit status](../04-expert/10-processes.md#exit-status-of-your-program).
+
+## Errors
+
+`ProcessError` is a record with `code: string` and `message: string`:
+
+| Code | Meaning |
+|---|---|
+| `invalid_argument` | an empty name, a NUL character, a bad environment name, a signal outside 1 to 64, or a negative count |
+| `not_found` | no such program or folder |
+| `permission_denied` | the system refused |
+| `closed` | the pipe was closed before |
+| `backpressure` | too many writes to the pipe still wait |
+| `process_failure` | any other failure |
+
+A program that fails is not an error of `run`: look at its `status`.
+
+[Standard library](README.md)
+
+Designed in: [SEP-044: Child Processes and Shared Buffers](../../proposals/044-process.md).

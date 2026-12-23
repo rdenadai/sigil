@@ -12,6 +12,8 @@ superseded-by:
 > record spread, option chaining, and option coalescing are implemented,
 > including their combination with effects.
 
+**Guide:** [Destructuring](../lang/01-basics/02-bindings.md#destructuring), [Optional access](../lang/01-basics/05-operators.md#optional-access-and-fallback), [Spread](../lang/01-basics/07-functions.md#fixed-tuple-spread). **Example:** [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl).
+
 This SEP groups three closely related expression conveniences: destructuring
 `let`, spread expressions, and option chaining. They reuse existing pattern,
 record, collection, and `OptionType` concepts without introducing a second

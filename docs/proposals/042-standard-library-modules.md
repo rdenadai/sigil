@@ -12,6 +12,8 @@ superseded-by:
 > constant, helper, and native function of `std.math` below. Other SEPs define
 > the other modules; see [Shipped modules](#shipped-modules).
 
+**Guide:** [Standard Library](../lang/std/README.md), [`std.math`](../lang/std/math.md). **Example:** [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl).
+
 ## Motivation
 
 A Sigil function can live in two places today: the compiler, as a builtin, or
@@ -55,7 +57,7 @@ Empty modules are not added to reserve a name.
 | `std.math` | this SEP |
 | `std.io`, `std.net` | [SEP-040](040-concurrent-executor-and-async-io.md); buffers and standard streams in [SEP-056](056-files-and-io-buffers.md) |
 | `std.fs`, `std.path` | [SEP-056](056-files-and-io-buffers.md) |
-| `std.process` | [SEP-044](044-process.md) |
+| `std.process`, `std.shared` | [SEP-044](044-process.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 
 ## Using a module

@@ -85,6 +85,9 @@ fn main() -> None:
         print(`{index}: {name}`)
 ```
 
-This prints `0: Ana` and `1: Bia`. Ranges take one name only.
+This prints `0: Ana` and `1: Bia`. Ranges take one name only. A loop keeps the
+collection it started with, even if its body gives the variable a new one.
 
 [Previous: Operators](05-operators.md) | [Basics](README.md) | Next: [Functions](07-functions.md)
+
+Designed in: [SEP-006: Control Flow](../../proposals/006-control-flow.md).

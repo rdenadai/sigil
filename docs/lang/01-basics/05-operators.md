@@ -16,7 +16,8 @@ comparison with NaN is false.
 `low <= value < high` compare adjacent operands, evaluate each operand once
 from left to right, and stop at the first false comparison. Only `<`, `<=`,
 `>`, and `>=` can be chained; equality, membership, and identity comparisons
-remain binary.
+remain binary. See
+[`09-chained-comparisons.sl`](../../examples/01-basics/09-chained-comparisons.sl).
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
 `'é' in 'café'`. On a map, `in` tests the keys. Use `is` and `is not` for
@@ -84,3 +85,5 @@ not perform. See the
 for the guarantees and for related limits in effect lowering.
 
 [Previous: Strings](04-strings.md) | [Basics](README.md) | Next: [Control flow](06-control-flow.md)
+
+Designed in: [SEP-004: Operators and Assignment](../../proposals/004-operators.md), [SEP-032: Chained Comparisons](../../proposals/032-chained-comparisons.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).
