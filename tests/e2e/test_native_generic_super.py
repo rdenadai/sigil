@@ -725,3 +725,53 @@ fn main() -> None:
 """,
         "(5, 5, 100)\n[[[x]], [[x]]]\n(4, [])\n",
     )
+
+
+def test_lambda_body_decides_a_type_parameter(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: only the body of the lambda tells the type argument.
+    run_with_asan(
+        tmp_path,
+        """fn conv[U](v: int32, f: Callable[int32, U]) -> list[U]:
+    return [f(v)]
+class A[T]:
+    pub t: T
+    fn new(t: T):
+        self.t = t
+    fn m[U](self, f: Callable[T, U]) -> U:
+        return f(self.t)
+    fn go(self) -> string:
+        return self.m(lambda x => 'z')
+fn main() -> None:
+    print(conv(4, lambda x: int32 => `m{x}`))
+    print(conv(4, lambda x => `m{x}`))
+    print(A(1).m(lambda x => `k{x}`))
+    print(A(1).go())
+""",
+        "[m4]\n[m4]\nk1\nz\n",
+    )
+
+
+def test_lambda_body_decides_a_part_of_a_type(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: the type parameter is a part of the result, or has another argument.
+    run_with_asan(
+        tmp_path,
+        """fn each[T, U](l: list[T], f: Callable[T, U]) -> list[U]:
+    let r: list[U] = []
+    for x in l:
+        r.append(f(x))
+    return r
+fn wrap[U](f: Callable[int32, list[U]]) -> list[U]:
+    return f(1)
+fn both[U](f: Callable[int32, U], u: U) -> list[U]:
+    return [u, f(1)]
+fn out[T](v: T) -> list[T]:
+    return each([v], lambda x => x)
+fn main() -> None:
+    print(each([1, 2], lambda x => `a{x}`))
+    print(each(['q'], lambda x => 1.5))
+    print(wrap(lambda x => [x, 2]))
+    print(both(lambda x => 7, 8))
+    print(out(true))
+""",
+        "[a1, a2]\n[1.5]\n[1, 2]\n[8, 7]\n[true]\n",
+    )
