@@ -167,10 +167,12 @@ class JunctionOperatorAnalyzerMixin:
                         self._raise_error(
                             "Postfix increment requires mutable junction field", node, TypeMismatchError, code="E0365"
                         )
+                    self._replaced_names.add(field_name)
             else:
                 self._raise_error(
                     "Postfix increment requires mutable junction target", node, TypeMismatchError, code="E0365"
                 )
+            self._note_replaced(operand_node.metadata.get("resolved_symbol") or symbol)
         result_type = self._distribute_unary_type(node.value, self._node_type(operand), node)
         return self._record_type(node, result_type) and node
 

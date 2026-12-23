@@ -145,6 +145,8 @@ class AnalyzerBase(
         self._loop_depth = 0
         self._class_stack: list[Any] = []
         self._local_generic_functions: dict[int, ASTNode] = {}  # By id(), with their decorators.
+        # Each field that the module assigns, and the global name of each module variable that a function assigns.
+        self._replaced_names: set[str] = set()
         self._has_local_defaults = False  # Whether a function declared in a body has a default.
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
@@ -622,6 +624,11 @@ class AnalyzerBase(
         if self.current_scope.captures(name):
             self._raise_error(f"Cannot assign to captured variable '{name}'", node, code="E0366")
 
+    def _note_replaced(self, symbol: VariableSymbol) -> None:
+        """Record a module variable that a function assigns, which any call can then replace."""
+        if self._function_return_types and symbol.codegen_name is not None:
+            self._replaced_names.add(symbol.codegen_name)
+
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope
 
@@ -655,6 +662,7 @@ class AnalyzerBase(
         )
         result.local_generic_functions = self._local_generic_functions
         result.has_local_defaults = self._has_local_defaults
+        result["replaced_names"] = self._replaced_names
         result["uses_generators"] = self._uses_generators
         result["shown_protocols"] = self._shown_protocols
         result["shows_type_parameters"] = self._shows_type_parameters

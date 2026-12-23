@@ -368,6 +368,7 @@ class DestructuringAnalyzerMixin:
         self._track_destructured_receivers(targets, pattern, value)
         for name, symbol in targets:
             symbol.reassigned = True
+            self._note_replaced(symbol)
             self._set_compile_time_integer(symbol, constants.get(name))
 
     def _contextualize_assignment_literals(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> None:  # type: ignore[misc]

@@ -256,7 +256,10 @@ def compile_module_graph(
         and symbol.c_function is not None
         and not symbol.c_function.export
     }
+    # A function of any module can replace a field, so each module must know every name.
+    replaced_names = set().union(*(analysis.get("replaced_names", ()) for analysis in analyses.values()))
     for name in graph.initialization_order:
+        analyses[name]["replaced_names"] = replaced_names
         share_inherited_types(analyses[name], analyses)
         generator = CodeGenerator(
             analyses[name],

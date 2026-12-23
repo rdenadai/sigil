@@ -32,6 +32,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/07-functions.sl`](01-basics/07-functions.sl) | `fn`, `function`, lambdas and the types they take from their context | passing |
 | [`01-basics/07b-named-and-default-arguments.sl`](01-basics/07b-named-and-default-arguments.sl) | Named and default parameters | passing |
 | [`01-basics/07c-local-functions-captures-and-generics.sl`](01-basics/07c-local-functions-captures-and-generics.sl) | Local functions: captures, recursion, generic local functions, and bounds | passing |
+| [`01-basics/07d-evaluation-order.sl`](01-basics/07d-evaluation-order.sl) | The order in which the parts of an expression run | passing |
 | [`01-basics/08-builtins-and-casts.sl`](01-basics/08-builtins-and-casts.sl) | Built-ins, primitive casts, and complex values | passing |
 | [`01-basics/09-chained-comparisons.sl`](01-basics/09-chained-comparisons.sl) | Ordered comparison chains with single evaluation and short-circuiting | passing |
 | [`01-basics/10-temperature-alert.sl`](01-basics/10-temperature-alert.sl) | Monitor stage 1: function, conditional, and interpolation | passing |
