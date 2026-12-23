@@ -25,17 +25,22 @@ it in a program.
 
 ## Linear and Affine Values
 
-A `linear` value must be used exactly once, and an `affine` value at most once.
-The compiler can then reject a file that is never closed, or closed twice:
+A value of a `linear` class must be finished exactly once, and one of an `affine`
+class at most once. The compiler can then reject a transaction that is never
+committed, or committed twice:
 
 ```sigil
-linear let file: File = open('data.txt')
-affine let buffer: Buffer = load_buffer()
+linear class Transaction:
+    pub fn commit(consume self) -> Result[None, DbError]:
+        ...
+    pub fn rollback(consume self) -> None:
+        ...
 ```
 
 The design is in [SEP-025](../../proposals/025-linear-types.md), and
-[`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl) shows it in a
-program.
+is waiting for approval. The example
+[`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl) still has the
+earlier form, with the word on the variable.
 
 ## Hot Reload
 
