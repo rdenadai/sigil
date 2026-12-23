@@ -191,6 +191,8 @@ class AnalyzerBase(
         self._known_effects: dict[tuple, frozenset[str]] = {}
         # The method that each member call reaches, by the id() of the call, for the prepass of the next analysis.
         self._called_methods: dict[int, Any] = {}
+        # The outermost functions with a `linear` or `affine` variable, by id().
+        self._owning_bodies: dict[int, ASTNode] = {}
         self._collecting_default_effects = False
         self._collecting_initializer_effects = False
         self._in_finally = False
@@ -233,7 +235,7 @@ class AnalyzerBase(
             note, help = (text and _CALL_INSTANCE.sub("", text) for text in (note, help))
         for unique, name in self._renamed_locals.items():
             message = message.replace(unique, name)
-            help = help and help.replace(unique, name)
+            note, help = (text and text.replace(unique, name) for text in (note, help))
         raise error_class(
             message,
             line=token.line if token else None,

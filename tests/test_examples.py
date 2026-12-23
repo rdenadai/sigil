@@ -31,7 +31,6 @@ MODULE_SUPPORT_FILES = {
 # Map example paths to the reserved tokens currently rejected by the parser.
 RESERVED_FEATURES: dict[str, set[str]] = {
     "04-expert/22-regions-and-defer.sl": {"REGION", "DEFER", "ERRDEFER"},
-    "04-expert/23-linear-types.sl": {"AFFINE", "LINEAR"},
     "04-expert/24-hot-reload.sl": {"LIVE", "RELOADABLE"},
     "04-expert/25-macros.sl": {"MACRO", "QUOTE"},
 }
@@ -166,7 +165,7 @@ def test_a_second_analysis_changes_nothing_in_an_example(path: Path, monkeypatch
 
 
 def test_example_failure_marks_are_scoped_to_pipeline_stage(monkeypatch: pytest.MonkeyPatch) -> None:
-    reserved = "04-expert/23-linear-types.sl"
+    reserved = "04-expert/25-macros.sl"
     semantic_gap = "01-basics/02-variables.sl"
     codegen_gap = "02-intermediate/08-collections.sl"
     monkeypatch.setitem(SEMANTIC_FAILURES, semantic_gap, "test semantic gap")

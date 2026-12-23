@@ -68,7 +68,9 @@ fn is_terminal() -> bool
 - `flush` hands the written bytes to the system, and `sync` to the disk.
 - Positions and sizes count bytes from the beginning.
 - `close` writes what is left. A file also closes itself when nothing refers to
-  it, but then a failed write goes unseen.
+  it, but then a failed write goes unseen. With
+  [`affine let`](../04-expert/13-linear-and-affine.md) the compiler rejects a use
+  after `close`.
 - `is_terminal` is true for a terminal, and false for files, pipes, and closed
   files.
 

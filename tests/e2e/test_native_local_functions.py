@@ -341,3 +341,45 @@ fn main() -> None:
     print(g(3))
 """
     run_with_asan(tmp_path, source, "22\n")
+
+
+def test_a_local_function_captures_names_of_conditions_and_try_bodies(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+fn work(p: string, n: int32) -> string:
+    fn receiver(z: string) -> string:
+        if p.contains('a'):
+            return z
+        return 'n'
+    fn branch(z: string) -> string:
+        if z == 'k':
+            return z
+        else if n > 0:
+            return 'else'
+        return 'n'
+    fn nested(z: string) -> string:
+        if z == 'q':
+            if n > 0:
+                return 'nested'
+        return z
+    fn attempt() -> string:
+        try:
+            print(p.contains('p'))
+        finally:
+            print('done')
+        return 'try'
+    fn outer() -> string:
+        fn inner(u: int32) -> string:
+            for i in range(0, 5):
+                if i > n:
+                    return `{i}`
+            return 'no'
+        return inner(1)
+    return `{receiver('q')} {branch('q')} {nested('q')} {attempt()} {outer()}`
+
+fn main() -> None:
+    print(work(`p{1}`, 1))
+""",
+        "true\ndone\nn else nested try 2\n",
+    )

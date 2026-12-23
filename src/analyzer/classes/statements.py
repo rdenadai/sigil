@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.ownership import finished_parameter
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.type_system.bounds import bound_text
@@ -590,6 +591,14 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 else f"'override' is only valid on a method that overrides an inherited method; '{function.name}' does not"
             )
             self._raise_error(message, node, code="E0377")
+        if finished_parameter(symbol) and inherited_methods:
+            if not any(finished_parameter(inherited) for _, inherited in inherited_methods):
+                self._raise_error(
+                    f"Override '{function.name}' has @finishes, and the method that it replaces does not",
+                    node,
+                    code="E0377",
+                    help=f"Mark '{function.name}' in the base class; every override then ends the object",
+                )
         class_symbol.methods[function.name] = symbol
         # An abstract method has no body whose visit would check its types again.
         if not symbol.is_abstract:

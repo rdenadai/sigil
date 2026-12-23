@@ -101,6 +101,25 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             token=identifier_token,
         )
 
+    def _linear_or_affine(self) -> ASTNode:
+        """Parse `linear` or `affine` before a declaration of one name, whose value the analyzer follows."""
+        next_token = self._next_token()
+        if next_token is None or next_token.type not in {TokenKeyword.LET, TokenKeyword.CONST}:
+            self._match({TokenKeyword.LET})  # Reports the misplaced word.
+        word = self._match({TokenKeyword.LINEAR, TokenKeyword.AFFINE})
+        declaration = self._assignment()
+        problem = None
+        if declaration.type == ASTType.DESTRUCTURING_DECLARATION:
+            problem = "declares one name, not a pattern"
+        elif declaration.value.name == "_":
+            problem = "needs a name, and '_' is not one"
+        elif declaration.children[0].token is None:
+            problem = "needs a value"
+        if problem is not None:
+            raise ParserError(f"'{word.value}' {problem}", word.type, word.value, word.line, word.column)
+        declaration.metadata["ownership"] = word.value
+        return declaration
+
     def _get_wrapped_block(self) -> list[ASTNode]:
         """Parse a block of statements wrapped in indentation.
 
@@ -681,6 +700,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
 
         if token.type in {TokenKeyword.LET, TokenKeyword.CONST}:
             return self._assignment()
+        if token.type in {TokenKeyword.LINEAR, TokenKeyword.AFFINE}:
+            return self._linear_or_affine()
         if token.type == TokenKeyword.LITERAL:
             return self._literal_declaration()
         if token.type == TokenKeyword.EFFECT:

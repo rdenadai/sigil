@@ -69,6 +69,7 @@ export class File:
     pub fn truncate(self, size: int64) -> Result[None, IoError]:
         return file_truncate(self.source, size)
 
+    @finishes
     pub fn close(self) -> Result[None, IoError]:
         return file_close(self.source)
 
