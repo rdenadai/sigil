@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import NONE, ResultType
+from src.analyzer.types import NONE, ResultType, SemanticType, UnionType
 from src.parser.schema import ASTNode
 
 
@@ -69,14 +69,14 @@ class ResultCodegenMixin:
         self._release_superseded_finally_values(handler)  # type: ignore[attr-defined]
         self._close_task_scopes()  # type: ignore[attr-defined]
         if handler is not None and handler.get("dispatch") is not None:
-            error_value = self._coerce_option_payload(error_value, handler["error_type"], source_type=source_type.error)
+            error_value = self._widen_error(error_value, source_type.error, handler["error_type"])
             self._unwind_to_handler(handler)  # type: ignore[attr-defined]
             self._builder.store(error_value, handler["error_slot"])
             self._builder.branch(handler["dispatch"])
         elif suspends:
             self._emit_cps_error(error_value, source_type.error)  # type: ignore[attr-defined]
         else:
-            error_value = self._coerce_option_payload(error_value, return_type.error, source_type=source_type.error)
+            error_value = self._widen_error(error_value, source_type.error, return_type.error)
             propagated = ir.Constant(self._llvm_type(return_type), None)
             propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
             propagated = self._builder.insert_value(propagated, error_value, 2)
@@ -113,6 +113,17 @@ class ResultCodegenMixin:
         else:
             node.metadata.pop("owned_typeops_result", None)
         return result_value
+
+    def _widen_error(self, error: ir.Value, source: SemanticType, target: SemanticType) -> ir.Value:
+        """Convert an owned error to the type of the `catch` or function that receives it, and own the result."""
+        if source == target or not isinstance(target, UnionType):
+            return self._coerce_option_payload(error, target, source_type=source)
+        widened = self._prepare_destructuring_assignment_value(error, source, target)  # type: ignore[attr-defined]
+        if self._type_ops_contains_complex(source):  # type: ignore[attr-defined]
+            self._release_typeops_value(error, source)  # type: ignore[attr-defined]
+        else:
+            self._release_managed(error, source)  # type: ignore[attr-defined]
+        return widened
 
     def _coerce_result_value(self, value: ir.Value, source_type: ResultType, target_type: ResultType) -> ir.Value:
         target_llvm = self._llvm_type(target_type)

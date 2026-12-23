@@ -30,7 +30,7 @@ class ResultCPSCodegenMixin:
         """Leave the current function with an owned error: to the enclosing `catch`, or as the result."""
         function, cleanup, parent_frame = self._cps_error_exit
         return_type = self._cps_return_type
-        error = self._coerce_option_payload(error, return_type.error, source_type=error_type)
+        error = self._widen_error(error, error_type, return_type.error)
         tracked = self._save_managed_tracking()
         if self._cps_catch is not None:
             self._cps_catch(error, parent_frame)
