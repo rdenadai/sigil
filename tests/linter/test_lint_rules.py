@@ -245,6 +245,21 @@ def test_duplicate_match_arms(tmp_path: Path) -> None:
     assert lint(tmp_path, source) == [("duplicate-match-arm", 4), ("duplicate-match-arm", 13)]
 
 
+def test_wildcard_payload_duplicates_a_bound_payload(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    source = (
+        "fn check(value: Result[int32, string]) -> int32:\n"
+        "    return match value:\n"
+        "        Ok(_) if 1 > 2 => 0\n"
+        "        Ok(number) => number\n"
+        "        Ok(_) => 1\n"
+        "        Err(_) => 2\n\n"
+        "fn main() -> None:\n"
+        "    print(check(Ok(1)))\n"
+    )
+    assert lint(tmp_path, source) == [("duplicate-match-arm", 5)]
+
+
 def test_duplicate_arm_points_at_the_start_of_its_pattern(tmp_path: Path) -> None:
     path = tmp_path / "main.sl"
     source = (
