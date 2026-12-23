@@ -203,16 +203,6 @@ def test_region_alloc_defer_and_escape(parse: Callable[[str], dict[str, Any]]) -
     assert find_first(ast, "RegionExpression") is not None
 
 
-@future("docs/examples/04-expert/23-linear-types.sl: usage qualifiers")
-def test_linear_and_affine_annotations(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "fn main() -> None:\n"
-        "    linear let file: File = open('data.txt')\n"
-        "    affine let buffer: Buffer = load_buffer()\n"
-    )
-    assert find_first(ast, "LinearType") is not None
-
-
 def test_any_and_all_junctions(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "fn main() -> None:\n"

@@ -84,6 +84,7 @@ class DeclarationStatementParserMixin(ParserBase):
         depth = self._open_block()
         members: list[ASTNode] = []
         while self._next_block_line(depth):
+            finishes = self._finishes_method()  # type: ignore[attr-defined]
             modifiers = self._member_modifiers()
             is_override = TokenKeyword.OVERRIDE in modifiers
             is_static = TokenKeyword.STATIC in modifiers
@@ -121,6 +122,7 @@ class DeclarationStatementParserMixin(ParserBase):
             else:
                 members.append(self._class_attribute_definition(is_static, is_pub, is_const))
                 self._expect_line_end(members[-1])
+            self._mark_finishing(members[-1], finishes)  # type: ignore[attr-defined]
 
         return ASTNode(
             type=ASTType.CLASS_DECLARATION,
@@ -236,6 +238,8 @@ class DeclarationStatementParserMixin(ParserBase):
 
         members: list[ASTNode] = []
         while token := self._next_block_line(depth):
+            finishes = self._finishes_method()  # type: ignore[attr-defined]
+            token = self._current_token() or token
             if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}:
                 members.append(self._protocol_method_signature())
             elif token.type == TokenKeyword.TYPE:
@@ -251,6 +255,7 @@ class DeclarationStatementParserMixin(ParserBase):
                 )
             else:
                 members.append(self._protocol_field())
+            self._mark_finishing(members[-1], finishes)  # type: ignore[attr-defined]
         return ASTNode(
             type=ASTType.PROTOCOL_DECLARATION,
             value=ASTProtocolDeclaration(name.value, type_parameters, type_parameter_bounds),
