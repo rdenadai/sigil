@@ -184,7 +184,10 @@ class Lexer:
                     j = i
                     while j < L and line[j].isspace():
                         j += 1
-                    if j >= L or not (line[j].isalpha() or line[j] == "_"):
+                    # Inside brackets the name may be on the next line; the parser checks that it is there.
+                    ends_line = j >= L or line[j] == "#"
+                    named = self._layout.in_brackets if ends_line else line[j].isalpha() or line[j] == "_"
+                    if not named:
                         self._record_error("Expected member name after '.'", column_offset + start)
                         i = L
                         continue

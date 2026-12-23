@@ -36,6 +36,8 @@ def _errors(source: str) -> list[tuple[int | None, int | None]]:
         ("let t = `{f('(')}`\n    print(\n1)", "let t = `{f('(')}`\n    print( 1)"),
         ("fn g(\na: int32,\n            b: int32\n) -> int32:\n        return a", None),
         ("match p:\n        (1,\n2) => print(1)\n        _ => print(2)", None),
+        ("print(a.\nb.  # note\n\n        c)", "print(a. b. c)"),
+        ("print(a\n.b\n    .c)", "print(a .b .c)"),
         ("print(a[\n0\n].b(\n1))", "print(a[ 0 ].b( 1))"),
     ],
 )
@@ -87,3 +89,10 @@ def test_an_unclosed_bracket_does_not_hide_the_rest_of_the_file(source: str, pla
 
 def test_a_stray_or_wrong_closing_bracket_keeps_the_next_lines() -> None:
     assert _errors("print(1))\nprint((1])\nlet x = = 1\n") == [(1, 9), (2, 9), (3, 9)]
+
+
+def test_a_dot_at_a_line_end_needs_a_name() -> None:
+    assert _errors("print(a.\n1)\nlet x = = 1\n") == [(2, 1), (3, 9)]
+    with pytest.raises(ExceptionGroup) as raised:
+        _parse("let x = a.\nb\n")
+    assert "Expected member name after '.'" in str(raised.value.exceptions[0])
