@@ -43,6 +43,8 @@ effect Num:
         ("t.add(perform Num.get(), 10)", "Num", "5", "15"),
         ("(perform Num.get() |> text.add(10))", "Num", "5", "15"),
         ("(perform Num.get() |> t.add(1) |> text.add(2))", "Num", "4", "7"),
+        ("(perform Num.get() |> t.add(1) |> text.add(2) |> t.add(3))", "Num", "4", "10"),
+        ("(perform Num.get() |> _ + 1 |> _ + 2 |> t.add(1))", "Num", "4", "8"),
         ("text.wrap(perform Name.get(), '*')", "Name", "'x'", "*x*"),
         ("(perform Name.get() |> t.wrap('-'))", "Name", "'y'", "-y-"),
         ("tag.show(perform Name.get())", "Name", "'w'", "tw"),
