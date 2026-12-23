@@ -76,6 +76,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/15d-record-collection-immutability.sl`](03-advanced/15d-record-collection-immutability.sl) | Records deep-copy and freeze collection fields | passing |
 | [`03-advanced/15e-union-members.sl`](03-advanced/15e-union-members.sl) | Unions with record, tuple, option, and class members, member comparisons, and widening | passing |
 | [`03-advanced/15f-union-patterns.sl`](03-advanced/15f-union-patterns.sl) | Match a union by member type, `is` type tests, and narrowing | passing |
+| [`03-advanced/15g-enums.sl`](03-advanced/15g-enums.sl) | Enums with fields, exhaustive matches, map keys, and recursive trees | passing |
 | [`03-advanced/16-protocols.sl`](03-advanced/16-protocols.sl) | Protocols | passing |
 | [`03-advanced/16b-generic-protocol-specializations.sl`](03-advanced/16b-generic-protocol-specializations.sl) | Generic protocol with distinct witness specializations | passing |
 | [`03-advanced/16c-row-types.sl`](03-advanced/16c-row-types.sl) | Row types, closed rows and row tails | passing |

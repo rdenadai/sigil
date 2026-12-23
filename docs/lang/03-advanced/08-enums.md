@@ -1,0 +1,134 @@
+# Enums
+
+**Status: implemented.** See [SEP-049](../../proposals/049-sum-types.md).
+
+Use an enum when a value is exactly one of several cases. The compiler knows all the
+cases, so it can check that a program handles each one.
+
+## Declare the Variants
+
+```sigil
+enum Color:
+    Red
+    Green
+    Blue
+
+enum Shape:
+    Circle { radius: float64 }
+    Rect { width: float64, height: float64 = 1.0 }
+    Empty
+```
+
+Each line is a **variant**: a name, with fields in braces when the case carries data.
+Fields have a type and may have a default, as in a [record](01-records.md). A variant
+is not a number, and it does not convert to one.
+
+Write the enum name before the variant to build a value:
+
+```sigil
+let color = Color.Red
+let shape = Shape.Circle { radius: 2.0 }
+let wide: Shape = Shape.Rect { width: 5.0 }   # height is 1.0
+```
+
+The type of all these values is the enum. `Shape.Circle` is not a type of its own,
+so a parameter has the type `Shape`. Declare an enum at the top level of a file, with
+`export` to use it from [another module](../02-intermediate/05-modules.md).
+
+## Match Every Variant
+
+[`match`](../02-intermediate/07-match.md) selects the arm of the variant and reads its
+fields:
+
+```sigil
+fn area(shape: Shape) -> float64:
+    return match shape:
+        Circle { radius } => 3.0 * radius * radius
+        Rect { width, height } => width * height
+        Empty => 0.0
+```
+
+There is no `_` arm, because the three arms cover every value. Without the last one the
+compiler names what is missing:
+
+```text
+error[E0320]: match does not cover every variant of Shape
+   = note: missing variant: Empty
+   = help: Add an arm such as `Empty => ...`, or a final `_` arm
+```
+
+This is the reason to prefer an arm for each variant over `_`: when somebody adds a
+variant, each `match` that must change becomes an error. An arm that can never run,
+such as a `_` after all the variants, is the error `E0321`.
+
+These forms work in a pattern:
+
+| Pattern | Matches |
+|---|---|
+| `Circle { radius }` | a circle, and binds `radius` |
+| `Circle { radius: 1.0 }` | a circle with this radius; does not cover the variant |
+| `Rect { width: w, ..._ }` | a rectangle, and binds `w` |
+| `Rect` or `Shape.Rect` | any rectangle, whatever its fields hold |
+| `Circle or Rect` | either variant |
+| `Circle { radius } if radius > 9.0` | a large circle; a guard does not cover the variant |
+
+Inside a `match` on a `Shape`, the bare name `Empty` always means the variant. A name
+that is not a variant binds the whole value, so a misspelled variant matches everything.
+The compiler reports the arms after it, and `sigil lint` warns about the unused name.
+
+The fields can only be read in a `match`, because another variant may not have them.
+Use `==` to test for one value: `shape == Shape.Empty`.
+
+## Describe Trees
+
+A field can hold the enum itself:
+
+```sigil
+enum Tree[T]:
+    Leaf
+    Node { left: Tree[T], value: T, right: Tree[T] }
+
+fn size[T](tree: Tree[T]) -> int32:
+    return match tree:
+        Leaf => 0
+        Node { left, right } => size(left) + 1 + size(right)
+
+let tree = Tree.Node { left: Tree.Leaf, value: 'a', right: Tree.Leaf }
+```
+
+`T` is `string` here, from the field `value`. A variant without that information needs
+a type from its place: `let empty: Tree[int32] = Tree.Leaf`, or `Tree[int32].Leaf`.
+See [generics](06-generics.md).
+
+## Values Never Change
+
+An enum value is immutable, as a record is. A list in a field is
+[copied and frozen](01-records.md#records-in-collections-and-protocols) when the value
+is built. To change something, build another value; both can share the parts that are
+equal, so this is cheap even for a large tree.
+
+- `==` compares the variant, then the fields.
+- `print` and string interpolation show `Circle { radius: 2 }`, or `Empty`.
+- An enum can be a map key or a set element when all its fields can.
+- A field cannot hold a class instance or a function, as in a record.
+
+`==`, `print`, and hashing visit a nested value recursively, so a chain of tens of
+thousands of nested values can exhaust the stack there. Building and releasing it is
+safe at any depth.
+
+Run [`15g-enums.sl`](../../examples/03-advanced/15g-enums.sl) to see shapes, a sorted
+tree, and an expression simplifier.
+
+## Enum, Union, or Class?
+
+- An **enum** names its cases, and two cases may hold the same type of data.
+- A [union](../02-intermediate/07-match.md#match-a-union-member), such as
+  `Union[int32, string]`, selects by the type of the value and needs no declaration.
+- A [class](../02-intermediate/04-classes.md) or [protocol](02-protocols.md) is open:
+  another file can add a case. An enum is closed.
+- [`Option`](../01-basics/03-values.md) and [`Result`](03-result.md) are built in; use
+  them for an absent value and for an error. An enum is a good error type for `Result`.
+
+[Previous: Row types](07-row-types.md) | [Advanced](README.md) | Next: [Expert](../04-expert/README.md)
+
+Designed in: [SEP-049: Sum Types](../../proposals/049-sum-types.md).
