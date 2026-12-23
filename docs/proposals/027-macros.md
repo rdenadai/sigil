@@ -259,7 +259,9 @@ produces values and this SEP produces syntax; neither uses the other.
 
 ## Status
 
-Proposed. The lexer and grammar reserve the keywords and the declaration,
+Proposed, and on hold (2026-12-23). SEP-046 to SEP-051 come first. If a
+simpler form covers the cases under Motivation, such as blocks as arguments, a
+new SEP will propose it and this one will be closed. The lexer and grammar reserve the keywords and the declaration,
 quote, splice, and use forms. No compiler stage implements them.
 
 ## See also
