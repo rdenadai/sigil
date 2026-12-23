@@ -176,6 +176,15 @@ def test_declarations(source: str, code: str, texts: list[str]) -> None:
     assert_error(source, code, *texts)
 
 
+def test_a_bound_holds_for_a_variant_without_fields() -> None:
+    source = (
+        "protocol Priced:\n    fn price(self) -> int32:\n        ...\n"
+        "enum Offer[T: Priced]:\n    One { count: int32 }\n    Nothing\n"
+        "let offer = Offer[int32].Nothing\n"
+    )
+    assert_error(source, "E0304", "Type 'int32' does not conform to protocol 'Priced'")
+
+
 @pytest.mark.parametrize(
     "source",
     [
