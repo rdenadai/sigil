@@ -356,6 +356,8 @@ class DestructuringCodegenMixin:
             isinstance(source_type, RecordType)
             or isinstance(source_type, GenericType)
             and isinstance(source_type.base, RecordType)
+            or self._protocol_value_type(source_type)
+            and source_type != target_type
         ):
             source_slot = self._entry_alloca(value.type, "assignment_record_source")
             target_slot = self._entry_alloca(self._llvm_type(target_type), "assignment_protocol_target")

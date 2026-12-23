@@ -29,7 +29,7 @@ Builtins take their arguments by position. A named argument, as in
 
 | Builtin | Signature | Notes |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. Floats use the float text rule below. |
+| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), collections, records, classes, unions, `Option`, and `Result` at any depth ([SEP-058](058-core-protocols.md#what-each-type-has)). Floats use the float text rule below. |
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
 | `len(value)` | `(sized value) -> int64` | Unicode scalar-value count for strings; element count for arrays, `list`, `set`, `map`, and tuples; byte count for a `std.io` `Buffer`; for a class or protocol value, the result of its method `len(self) -> int64`. Any other argument is rejected with `E0307`. Before issue #171 the result was `int32`; that is a breaking change. |
 | `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
@@ -82,6 +82,7 @@ the codegen supports is a valid cast.
 | int / float / bool → string | runtime format via `sigil_format_*` |
 | int / float → bool | compare to zero (`icmp` / `fcmp one`); NaN is false |
 | string → string | identity (no runtime call) |
+| any other value with a text → string | the text that `print` writes, collected by `src/runtime/text.c` |
 | char → int32 / int64 / byte | the code point; `byte` traps above `255` |
 | complex(real) | construct with imaginary component `0.0`; stored as struct {double, double} |
 | complex(real, imag) | construct from two real numeric components; stored as struct {double, double} |

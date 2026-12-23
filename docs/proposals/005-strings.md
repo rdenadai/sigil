@@ -69,6 +69,10 @@ one numeric `byte`. The `c` prefix produces one `char`.
 a concrete class value calls its `to_string()` and propagates the method's
 effective effects. In async code, a `to_string()` with inferred `Blocking` is
 rejected; user effects require a compatible handler or function effect clause.
+Every value with a text can be interpolated, with the text of `print`
+([SEP-058](058-core-protocols.md#what-each-type-has)); a class without
+`to_string()` shows its name. A `to_string()` that performs an effect or blocks
+needs a variable or a field as the value, not a part of another value.
 This concrete call need not satisfy the pure `Stringable` protocol, whose
 method witnesses cannot add effects (SEP-017).
 

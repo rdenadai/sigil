@@ -383,14 +383,14 @@ uint8_t sigil_map_freeze(sigil_map *map) {
 }
 
 void sigil_print_map(const sigil_map *map, sigil_value_printer print_key, sigil_value_printer print_value) {
-    putchar('{');
+    sigil_put_char('{');
     for (uint64_t index = 0; map != NULL && index < map->length; ++index) {
-        if (index != 0) fputs(", ", stdout);
+        if (index != 0) sigil_put(", ");
         print_key(sigil_map_at(map->keys, index, &map->key_ops));
-        fputs(": ", stdout);
+        sigil_put(": ");
         print_value(sigil_map_at(map->values, index, &map->value_ops));
     }
-    putchar('}');
+    sigil_put_char('}');
 }
 
 uint8_t sigil_map_contains(const sigil_map *map, const void *key) {

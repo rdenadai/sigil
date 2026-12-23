@@ -143,41 +143,19 @@ class TypeResolutionMixin:
 
     def _type_parameter_bound(self: Any, name: str) -> ProtocolSymbol | None:
         """Find protocol bound declared by the active function or class."""
-        function_name = self._current_function_name
-        function_scope = self.current_scope
-        if function_name == "<handler>" and self._handler_enclosing_functions:
-            function_name, function_scope = self._handler_enclosing_functions[-1]
-        if self._class_stack:
-            class_symbol = self._class_stack[-1]
-            method = class_symbol.methods.get(function_name)
-            if method and name in method.type_parameters:
-                index = method.type_parameters.index(name)
-                bound = method.type_parameter_bounds[index]
-                symbol = (
-                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
-                )
-                return symbol if isinstance(symbol, ProtocolSymbol) else None
-            if name in class_symbol.type_parameters:
-                index = class_symbol.type_parameters.index(name)
-                bound = class_symbol.type_parameter_bounds[index]
-                symbol = (
-                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
-                )
-                return symbol if isinstance(symbol, ProtocolSymbol) else None
-        symbol = function_scope.lookup(function_name)
-        if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
-            index = symbol.type_parameters.index(name)
-            bound = symbol.type_parameter_bounds[index]
-            candidate = (
-                self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
-            )
-            return candidate if isinstance(candidate, ProtocolSymbol) else None
-        bound = self._enclosing_type_parameter_bound(name)
-        candidate = self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
-        return candidate if isinstance(candidate, ProtocolSymbol) else None
+        return self._bound_symbol(self._declared_bound(name))
 
     def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
         """Resolve the full protocol bound, including its type arguments."""
+        found = self._bound_declaration(name)
+        return self._bound_type(found[0]) if found is not None else None
+
+    def _declared_bound(self: Any, name: str) -> ASTNode | str | None:
+        found = self._bound_declaration(name)
+        return found[0] if found is not None else None
+
+    def _bound_declaration(self: Any, name: str) -> tuple[ASTNode | str | None] | None:
+        """Find the bound of a visible type parameter; None when no active declaration has the parameter."""
         function_name = self._current_function_name
         function_scope = self.current_scope
         if function_name == "<handler>" and self._handler_enclosing_functions:
@@ -187,18 +165,12 @@ class TypeResolutionMixin:
             method = class_symbol.methods.get(function_name)
             owner = method if method is not None and name in method.type_parameters else class_symbol
             if name in owner.type_parameters:
-                index = owner.type_parameters.index(name)
-                bound = owner.type_parameter_bounds[index]
-                return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+                return (owner.type_parameter_bounds[owner.type_parameters.index(name)],)
         symbol = function_scope.lookup(function_name)
         if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
-            index = symbol.type_parameters.index(name)
-            bound = symbol.type_parameter_bounds[index]
-            return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+            return (symbol.type_parameter_bounds[symbol.type_parameters.index(name)],)
         bound = self._enclosing_type_parameter_bound(name)
-        if bound is None:
-            return None
-        return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+        return (bound,) if bound is not None else None
 
     def _enclosing_type_parameter_bound(self: Any, name: str) -> ASTNode | str | None:
         """Return the bound that a function around a local function declares for its type parameter."""
@@ -233,6 +205,7 @@ class TypeResolutionMixin:
             self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node, code="E0361")
+        self._reject_static_protocol_value(symbol, node)
         return symbol.type
 
     def _declared_type(self: Any, declaration: Any) -> SemanticType:
@@ -285,6 +258,7 @@ class TypeResolutionMixin:
                     node,
                     code="E0372",
                 )
+            self._reject_static_protocol_value(symbol, node)
             return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
         if node.type != ASTType.GENERIC_TYPE:
             return UnknownType(f"invalid type node: {node.type}")
@@ -400,6 +374,8 @@ class TypeResolutionMixin:
                 self._deferred_generic_class_annotations.setdefault((id(symbol), args), (symbol, bindings, node))
             return result
         if isinstance(symbol, ProtocolSymbol):
+            if "is_bound" not in node.metadata:
+                self._reject_static_protocol_value(symbol, node)
             expected = len(symbol.type_parameters)
             if len(args) != expected:
                 self._raise_error(

@@ -1,0 +1,60 @@
+"""The protocols of src/std/core.sl, which every module sees without an import."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from src.analyzer.symbols import ProtocolSymbol, qualified_codegen_name
+from src.analyzer.types import ProtocolType
+from src.lexer import Lexer
+from src.parser import Parser
+from src.parser.schema import ASTNode, ASTType
+
+CORE_MODULE = "std.core"
+STRINGABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Stringable"))
+
+
+@lru_cache(maxsize=1)
+def _core_declarations() -> tuple[ASTNode, ...]:
+    path = Path(__file__).resolve().parents[1] / "std" / "core.sl"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    body = Parser(Lexer(str(path), lines).tokenize(), lines).parse()["body"]
+    return tuple(node.children[0] for node in body if node.type == ASTType.EXPORT_DECLARATION)
+
+
+def _named_by_module(body: list[ASTNode]) -> set[str]:
+    """Return the names that a module declares or imports; they hide the core protocols."""
+    names = set()
+    for node in body:
+        while node.type in {ASTType.DECORATOR, ASTType.EXPORT_DECLARATION} and node.children:
+            node = node.children[0]
+        nodes = (node, *node.children) if node.type == ASTType.IMPORT_STATEMENT else (node,)
+        for named in nodes:
+            value = named.value
+            # `from m import A as B` has the pair (A, B).
+            name = value[1] if isinstance(value, tuple) else getattr(value, "name", value)
+            names.add(str(named.metadata.get("alias") or name))
+    return names
+
+
+class CoreProtocolMixin:
+    """Declare the core protocols in the scope of the analyzed module."""
+
+    def _declare_core_protocols(self: Any) -> None:
+        self.current_scope.fallback = {}
+        hidden = _named_by_module(self._ast.get("body", []))
+        for node in _core_declarations():
+            name = node.value.name
+            qualified = qualified_codegen_name(CORE_MODULE, name)
+            symbol = ProtocolSymbol(name, ProtocolType(qualified), declaration=node, parents=())
+            symbol.codegen_name = qualified
+            self._declare_protocol(node, symbol)
+            shown = qualified if name in hidden else name
+            if symbol.type == STRINGABLE:
+                # Each class with a `to_string` has a witness for it, which `print` of a list calls.
+                self.current_scope.define(shown, symbol)
+                continue
+            # Declared when something names it, so that other programs do not carry it.
+            self.current_scope.fallback[shown] = self.current_scope.fallback[qualified] = symbol

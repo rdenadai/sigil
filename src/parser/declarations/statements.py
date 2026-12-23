@@ -7,6 +7,7 @@ from src.lexer import (
     TokenIdentifier,
     TokenIndentation,
     TokenKeyword,
+    TokenLiteral,
     TokenOperator,
 )
 from src.parser.base import ParserBase
@@ -74,13 +75,7 @@ class DeclarationStatementParserMixin(ParserBase):
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
             type_parameters, type_parameter_bounds = self._parse_type_parameters()
 
-        inheritance = []
-        if self._accept({TokenDelimiter.LPAREN}):
-            inheritance.append(self._parse_type())
-            while self._accept({TokenDelimiter.COMMA}):
-                inheritance.append(self._parse_type())
-            self._match({TokenDelimiter.RPAREN})
-
+        inheritance = self._parent_list()
         self._match({TokenDelimiter.COLON})
         depth = self._open_block()
         members: list[ASTNode] = []
@@ -130,12 +125,22 @@ class DeclarationStatementParserMixin(ParserBase):
             token=token_c,
             metadata={
                 "bases": tuple(type_node.value for type_node in inheritance),
-                "base_type_arguments": tuple(inheritance),
+                "base_type_arguments": inheritance,
                 "is_abstract": is_abstract,
                 "type_parameters": type_parameters,
                 "type_parameter_bounds": type_parameter_bounds,
             },
         )
+
+    def _parent_list(self) -> tuple[ASTNode, ...]:
+        """Parse the optional ``(A, B[int32])`` of a class or a protocol."""
+        parents: list[ASTNode] = []
+        if self._accept({TokenDelimiter.LPAREN}):
+            parents.append(self._parse_type())
+            while self._accept({TokenDelimiter.COMMA}):
+                parents.append(self._parse_type())
+            self._match({TokenDelimiter.RPAREN})
+        return tuple(parents)
 
     def _member_modifiers(self) -> dict[str, Token]:
         """Read class member modifiers, in any order and each at most once."""
@@ -163,13 +168,14 @@ class DeclarationStatementParserMixin(ParserBase):
 
     def _protocol_method_signature(self) -> ASTNode:
         """Parse a bodyless protocol method signature."""
+        is_static = bool(self._accept({TokenKeyword.STATIC}))
         is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
         name = self._match(METHOD_NAMES)
         self._match({TokenDelimiter.LPAREN})
         params = []
         if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:
-            params = self._get_wrapped_params(allow_self=True)
+            params = self._get_wrapped_params(allow_self=not is_static)
         self._match({TokenDelimiter.RPAREN})
 
         return_type = TokenAnnotationTypes.NONE
@@ -201,7 +207,8 @@ class DeclarationStatementParserMixin(ParserBase):
                     return_type_node=return_type_node,
                     effects=effects,
                     is_async=is_async,
-                )
+                ),
+                is_static=is_static,
             ),
             token=token_f,
         )
@@ -232,13 +239,22 @@ class DeclarationStatementParserMixin(ParserBase):
         type_parameter_bounds = ()
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
             type_parameters, type_parameter_bounds = self._parse_type_parameters()
+        parents = self._parent_list()
         self._match({TokenDelimiter.COLON})
         depth = self._open_block()
 
         members: list[ASTNode] = []
         while token := self._next_block_line(depth):
-            if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}:
+            if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC, TokenKeyword.STATIC}:
                 members.append(self._protocol_method_signature())
+            elif token.type == TokenLiteral.ELLIPSIS or (
+                token.type == TokenIdentifier.IDENTIFIER
+                and token.value == "pass"
+                and getattr(self._next_token(), "type", None) == TokenIndentation.NEWLINE
+            ):
+                # A protocol that only joins its parents.
+                self._advance()
+                self._match({TokenIndentation.NEWLINE})
             elif token.type == TokenKeyword.TYPE:
                 self._advance()
                 associated_name = self._match({TokenIdentifier.IDENTIFIER})
@@ -254,7 +270,7 @@ class DeclarationStatementParserMixin(ParserBase):
                 members.append(self._protocol_field())
         return ASTNode(
             type=ASTType.PROTOCOL_DECLARATION,
-            value=ASTProtocolDeclaration(name.value, type_parameters, type_parameter_bounds),
+            value=ASTProtocolDeclaration(name.value, type_parameters, type_parameter_bounds, parents),
             children=members,
             token=token_p,
             metadata={"type_parameter_bounds": type_parameter_bounds},

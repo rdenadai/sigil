@@ -19,23 +19,23 @@ void sigil_print_i32(int32_t value) {
 void sigil_print_items(char open, char close, const void *values, uint64_t length, uint64_t size,
                        sigil_value_printer print) {
     const uint8_t *items = values;
-    putchar(open);
+    sigil_put_char(open);
     for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) fputs(", ", stdout);
+        if (index != 0) sigil_put(", ");
         print(items + index * size);
     }
-    putchar(close);
+    sigil_put_char(close);
 }
 
 void sigil_print_char_item(const void *item) {
     uint32_t value = *(const uint32_t *)item;
-    if (value == '\n') printf("'\\n'");
-    else if (value == '\r') printf("'\\r'");
-    else if (value == '\t') printf("'\\t'");
-    else if (value == '\\') printf("'\\\\'");
-    else if (value == '\'') printf("'\\''");
-    else if (value >= 0x20 && value <= 0x7E) printf("'%c'", (char)value);
-    else printf("U+%04" PRIX32, value);
+    if (value == '\n') sigil_put("'\\n'");
+    else if (value == '\r') sigil_put("'\\r'");
+    else if (value == '\t') sigil_put("'\\t'");
+    else if (value == '\\') sigil_put("'\\\\'");
+    else if (value == '\'') sigil_put("'\\''");
+    else if (value >= 0x20 && value <= 0x7E) sigil_put_format("'%c'", (char)value);
+    else sigil_put_format("U+%04" PRIX32, value);
 }
 
 void sigil_print_string_item(const void *item) {
@@ -44,10 +44,10 @@ void sigil_print_string_item(const void *item) {
 
 void sigil_print_string_value(const sigil_string *value) {
     if (value == NULL) {
-        fputs("null", stdout);
+        sigil_put("null");
         return;
     }
-    fwrite(sigil_string_bytes(value), 1, (size_t)sigil_string_byte_length(value), stdout);
+    sigil_put_bytes(sigil_string_bytes(value), sigil_string_byte_length(value));
 }
 
 void sigil_print_char(uint32_t value) {

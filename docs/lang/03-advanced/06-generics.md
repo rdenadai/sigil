@@ -4,7 +4,8 @@
 
 Generic declarations use bracketed type parameters. The compiler specializes
 generic functions and classes for the concrete types used at a call site.
-Bounds constrain a type parameter to a protocol or required capability.
+Bounds constrain a type parameter to a protocol, or to several joined with `&`:
+`T: Named & Priced`. See [Protocols](02-protocols.md#extending-protocols).
 
 ```sigil
 class Box[T]:

@@ -945,7 +945,7 @@ class EffectsCodegenMixin(
 
     def _effect_member_call_is_pure(self, member):
         """Report whether a resolved method call performs no effect."""
-        if member.metadata.get("builtin_member"):
+        if member.metadata.get("builtin_member") or member.metadata.get("provided_method"):
             return all(self._handle_computation_is_pure(argument) for argument in member.children)
         owner = self._method_owner_symbol(member)
         method = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
