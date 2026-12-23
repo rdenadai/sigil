@@ -21,5 +21,5 @@ fn main() -> None:
 8. [Built-in functions](08-builtins.md) - implemented
 9. [Cast expressions](09-casts.md) - implemented for supported primitives
 
-The matching runnable programs are numbered `01` through `08` in
+The matching runnable programs are numbered `01` through `10` in
 [`docs/examples/01-basics/`](../../examples/01-basics/).
