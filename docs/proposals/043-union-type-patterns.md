@@ -99,6 +99,8 @@ open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
   is the member's index in the sorted list. Scalars, strings, collections,
   variadic tuples, and class handles live in the `i64` payload. With PR #113, records, generic
   records, fixed tuples, and options are stored inline after it.
+- A `match` or a ternary whose arms have different types has their union as its
+  type: `n == 1 ? 1 : 'a'` is a `Union[int32, string]`.
 - Unions support `==`, hashing, map keys, set elements, record fields, copies,
   and conversion to a wider union.
 - `match` has literal, range, list, tuple, record (with rest), class, `Ok` and
@@ -757,7 +759,6 @@ completed. The other items marked "left out" are still rejected.
 - Left out: `Result` members (no native layout).
 - Left out: effect operation results that are unions with record, tuple, or
   option members (SEP-022 follow-up, listed in SEP-033).
-- Left out: union-valued ternaries, still rejected by SEP-004.
 - Left out: junction, protocol, and function members. Type patterns treat
   any member that has a layout as a tag, but this SEP does not add layouts.
 

@@ -185,7 +185,7 @@ _NO_LIST = "Cannot infer the type of '[]'"
         # Two lists fit, and neither is a better guess.
         ("let a: Union[list[int32], list[string]] = []", _NO_LIST),
         # A call that returns None has no value, unlike the literal.
-        ("let a = n == 1 ? print(1) : 5", "Union-valued ternaries"),
+        ("let a = n == 1 ? print(1) : 5", "Union cannot include None"),
         # Only the real error is reported.
         ("let a = [[], [missing]]", "Undefined variable 'missing'"),
     ],

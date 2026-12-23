@@ -408,13 +408,18 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             # Arms may have different types, such as ``None`` and a list, so each one is converted.
             for arm in arms:
                 self._convert_storage(arm, target, element=element, key=key)
-                if by_arm and self._node_type(arm) != target:
-                    self._wrap_conversion(arm, self._node_type(arm))
-                    self._record_type(arm, target)
+                if by_arm:
+                    self._enter_union(arm, target)
             self._record_type(node, target)
             return
         self._wrap_conversion(node, source)
         self._record_type(node, target)
+
+    def _enter_union(self, node: ASTNode, target: SemanticType) -> None:
+        """Convert an arm of a ternary to the union that all arms share."""
+        if self._node_type(node) != target:
+            self._wrap_conversion(node, self._node_type(node))
+            self._record_type(node, target)
 
     def _undo_conversion_before_union(self, node: ASTNode, target: SemanticType) -> None:
         """Let a value beside others of a wider type keep its own type when a union can hold it."""
