@@ -563,6 +563,8 @@ class AnalyzerBase(
 
     def _selects_generic_class(self, kind: object) -> bool:
         """Report whether a declared type names a generic class specialization, or an enum with type arguments."""
+        if isinstance(kind, UnionType):
+            return any(isinstance(member, EnumType) and member.arguments for member in kind.members)
         if isinstance(kind, EnumType):
             return bool(kind.arguments)
         if isinstance(kind, GenericType):
