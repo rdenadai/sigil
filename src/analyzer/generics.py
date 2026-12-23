@@ -207,6 +207,19 @@ class GenericAnalyzerMixin:
             for part in component_types(kind)
         )
 
+    def _written_bindings(self: Any, names: tuple[str, ...], written: tuple[ASTNode, ...]) -> dict[str, SemanticType]:
+        """Resolve the type arguments written for a function; none are written when the call infers them."""
+        bindings = {}
+        for name, argument in zip(names, written, strict=False):
+            bindings[name] = self._type_from_ast(argument)
+            if self._contains_unknown(bindings[name]):
+                while inner := [
+                    part for part in argument.children if self._contains_unknown(self._type_from_ast(part))
+                ]:
+                    argument = inner[0]
+                self._raise_error(f"Unknown type argument '{argument.value}'", argument, code="E0361")
+        return bindings
+
     def _explicit_signature(self, node: ASTNode, signature: FunctionType, own: dict[str, str]) -> FunctionType:
         """Apply the type arguments written in a call, so its arguments see the parameter types."""
         explicit_nodes = node.metadata.get("type_arguments", ())
@@ -234,14 +247,7 @@ class GenericAnalyzerMixin:
             )
         if explicit_nodes and not type_parameters:
             self._raise_error(f"Function '{node.value}' is not generic", node, code="E0372")
-        bindings = (
-            {
-                name: self._type_from_ast(type_node)
-                for name, type_node in zip(type_parameters, explicit_nodes, strict=True)
-            }
-            if explicit_nodes
-            else {}
-        )
+        bindings = self._written_bindings(type_parameters, explicit_nodes)
         inferred: dict[str, SemanticType] = {}
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
         argument_nodes = self._call_argument_nodes(node, parameters, signature.parameter_names)

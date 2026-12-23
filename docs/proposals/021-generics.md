@@ -81,7 +81,8 @@ Every call infers type parameters of its own. They are never the ones of the
 caller, not even in a recursive call: in `fn two[T](v: T) -> list[T]`, the call
 `id(v)` of `fn id[T](v: T) -> T` returns the `T` of `two`, also where a `list[T]`
 is expected. An argument that leaves a parameter open, as `[]` does, takes it
-from the other arguments, then from the expected type.
+from the other arguments, then from the expected type. A written type argument
+that names no type is `E0361`.
 
 A type parameter of a method hides one of its class with the same name; they stay
 different types. An override may name the type parameters of the method

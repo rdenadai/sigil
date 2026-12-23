@@ -71,6 +71,13 @@ def test_a_message_does_not_show_the_name_of_an_instance() -> None:
     assert code in {"E0307", "E0373"} and message.isprintable()
 
 
+@pytest.mark.parametrize("use", ["let g = id[{}]", "print(id[{}](1))"])
+@pytest.mark.parametrize("argument", ["Nope", "list[Nope]"])
+def test_an_unknown_type_argument_is_an_error(use: str, argument: str) -> None:
+    source = f"fn main() -> None:\n    {use.format(argument)}\n"
+    assert _errors(DECLARATIONS + source) == [("E0361", "Unknown type argument 'Nope'")]
+
+
 BOX = """class Box[T]:
     pub value: T
     fn new(value: T):
