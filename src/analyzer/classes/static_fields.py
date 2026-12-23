@@ -4,14 +4,13 @@
 has the storage, the initialization order and the ownership of any other module variable.
 """
 
-from collections.abc import Iterator
-from dataclasses import fields, is_dataclass
 from typing import Any
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import ClassSymbol, ModuleSymbol, VariableSymbol, linkable_codegen_name
 from src.analyzer.types import OptionType
+from src.analyzer.walk import executed_nodes
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 LITERALS = {
@@ -44,7 +43,6 @@ DEFINITIONS = {
     ASTType.RECORD_DECLARATION,
     ASTType.TEST_DECLARATION,
 }
-RECEIVERS = ("junction_receiver_expression", "junction_callable_receiver_expression")
 
 
 def hoist_static_fields(body: list[ASTNode]) -> None:
@@ -79,25 +77,12 @@ def hoist_static_fields(body: list[ASTNode]) -> None:
             )
             field.children = []
             value = variable.children[0]
-            literal = all(item.type in LITERALS for item in _nodes([value])) and not any(
+            literal = all(item.type in LITERALS for item in executed_nodes([value])) and not any(
                 item.type == ASTType.GENERIC_TYPE and str(item.value).lower() == "array"
-                for item in _nodes([declared.declared_type])
+                for item in executed_nodes([declared.declared_type])
             )
             (ready if literal else placed).append(variable)
     body[:] = ready + placed
-
-
-def _nodes(roots: list[Any]) -> Iterator[ASTNode]:
-    pending = list(roots)
-    while pending:
-        item = pending.pop()
-        if isinstance(item, ASTNode):
-            yield item
-            pending.extend((item.value, item.children, *(item.metadata.get(key) for key in RECEIVERS)))
-        elif isinstance(item, (list, tuple)):
-            pending.extend(item)
-        elif type(item).__module__ == ASTNode.__module__ and is_dataclass(item):
-            pending.extend(getattr(item, field.name) for field in fields(item))
 
 
 class StaticFieldAnalyzerMixin(AnalyzerBase):
@@ -171,15 +156,15 @@ class StaticFieldAnalyzerMixin(AnalyzerBase):
     def _check_static_field_order(self) -> None:
         """Reject a field that a statement can use before the field's initializer runs."""
         body = self._ast.get("body", [])
-        definitions = {}
+        definitions: dict[int, ASTNode] = {}
         waiting: dict[str, ASTNode] = {}
-        for node in reversed(body):
+        for node in body:
             declared = self._decorated_declaration(node)  # type: ignore[attr-defined]
-            name = getattr(declared.value, "name", declared.value)
-            if isinstance(name, str):
-                definitions[name] = declared
+            name = str(getattr(declared.value, "name", declared.value))
+            if (symbol := self.current_scope.lookup(name)) is not None:
+                definitions[id(symbol)] = node
             if node.metadata.get("static_field"):
-                waiting[linkable_codegen_name(self._module_namespace, str(name))] = node  # type: ignore[attr-defined]
+                waiting[linkable_codegen_name(self._module_namespace, name)] = node  # type: ignore[attr-defined]
         for node in body:
             if not waiting:
                 return
@@ -192,19 +177,34 @@ class StaticFieldAnalyzerMixin(AnalyzerBase):
                 while node.type == ASTType.DECORATOR:
                     pending.append(node.value)
                     node = node.children[0]
-            reached = set()
+            reached: set[int] = set()
             while pending:
-                for item in _nodes([pending.pop()]):
-                    symbol = item.metadata.get("resolved_symbol")
-                    field = waiting.pop(str(symbol.codegen_name), None) if isinstance(symbol, VariableSymbol) else None
-                    if field is not None:
-                        self.diagnostics.append(self._early_use(field, node))
-                    used = definitions.get(item.value) if isinstance(item.value, str) else None
-                    if used is not None and id(used) not in reached:
-                        reached.add(id(used))
-                        pending.append(used)
+                for item in executed_nodes([pending.pop()]):
+                    for used in self._used_symbols(item):
+                        if isinstance(used, VariableSymbol) and str(used.codegen_name) in waiting:
+                            self.diagnostics.append(self._early_use(waiting.pop(str(used.codegen_name)), node))
+                        if id(used) in definitions and id(used) not in reached:
+                            reached.add(id(used))
+                            pending.append(definitions[id(used)])
             if node.metadata.get("static_field"):
                 waiting.pop(linkable_codegen_name(self._module_namespace, node.value.name), None)  # type: ignore[attr-defined]
+
+    def _used_symbols(self, node: ASTNode) -> list[object]:
+        """Return what a name in this node resolved to, and the bases of a class, whose methods it has."""
+        found: list[object] = [
+            node.metadata.get(key) for key in ("resolved_symbol", "resolved_receiver_symbol", "module_value_symbol")
+        ]
+        if (
+            node.type == ASTType.CLASS_MEMBER_ACCESS
+            and node.children
+            and node.metadata.keys().isdisjoint({"receiver_type", "resolved_local_receiver"})
+        ):
+            # A class before the dot; a member of the chain has the type of its receiver.
+            found.append(self.current_scope.lookup(str(node.value)))
+        for symbol in list(found):
+            if isinstance(symbol, ClassSymbol):
+                found.extend(self._mro_symbol(symbol, name) for name in symbol.mro[1:])  # type: ignore[attr-defined]
+        return found
 
     def _early_use(self, field: ASTNode, statement: ASTNode) -> SemanticError:
         try:
