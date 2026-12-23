@@ -6,7 +6,7 @@ import re
 import stat
 import tomllib
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from src.module_graph import INSECURE_URL, INVALID
@@ -54,8 +54,11 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
         line = None if line is None else line + first_line - 1
         what = "script block" if script else "project file"
         raise PackageError(f"cannot read {what}: {message}", display, line=line, column=column, code=None) from None
-    name = version = None
-    if not script:
+    name = version = members = members_line = None
+    if not script and "workspace" in data:
+        members, members_line = _workspace(data["workspace"], display, _lines(text, "workspace", first_line))
+    # The root of a workspace needs no package of its own.
+    if not script and (members is None or "package" in data):
         package = data.get("package")
         package = package if isinstance(package, dict) else {}
         name = package.get("name")
@@ -74,7 +77,37 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
     dependencies = tuple(
         _dependency(key, value, display, lines.get(key), registries) for key, value in sorted(table.items())
     )
-    return Manifest(name, version, dependencies, display, registries)
+    if members is not None and name is None and dependencies:
+        raise PackageError("[dependencies] needs a [package]; declare them in a member", display)
+    return Manifest(name, version, dependencies, display, registries, members, members_line)
+
+
+def _workspace(table: object, display: str, lines: dict[str, int]) -> tuple[tuple[str, ...], int | None]:
+    """Read `[workspace] members`, the folders of the packages that share the lock file."""
+    line = lines.get("members")
+    members = table.get("members") if isinstance(table, dict) else None
+    if not isinstance(table, dict) or set(table) != {"members"} or not isinstance(members, list):
+        raise PackageError("[workspace] has exactly the key 'members', a list of folders", display, line=line)
+    problem = next(filter(None, map(member_path_problem, members)), None)
+    if problem is None and len(set(members)) != len(members):
+        problem = "a member is listed twice"
+    if problem is not None:
+        raise PackageError(f"[workspace] {problem}", display, line=line)
+    return tuple(members), line
+
+
+def member_path_problem(path: object) -> str | None:
+    """Explain why an entry of `members` is not the relative path of a folder in the workspace."""
+    if not isinstance(path, str) or not path:
+        return "every member is the path of a folder"
+    if not path.isprintable():
+        return f"member {path!r} has a control character"
+    if any(char in path for char in "*?["):
+        return f"member '{path}' cannot have a pattern; list each folder"
+    pure = PurePosixPath(path)
+    if pure.is_absolute() or ".." in pure.parts or "\\" in path or str(pure) != path or path == ".":
+        return f"member '{path}' must be a plain relative path such as 'libs/text'"
+    return None
 
 
 def _lines(text: str, section: str, first_line: int) -> dict[str, int]:

@@ -1,6 +1,7 @@
 """Grammar for effect declarations, operations, and handlers."""
 
 from src.lexer import (
+    TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
     TokenIndentation,
@@ -8,6 +9,9 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ParserError
+
+# An operation is always written after its effect, so it can have the name of a builtin type, as in `Draw.int32`.
+OPERATION_NAMES = {TokenIdentifier.IDENTIFIER, *TokenAnnotationTypes}
 
 
 class EffectsParserMixin:
@@ -49,7 +53,7 @@ class EffectsParserMixin:
         operations = []
         while self._next_block_line(depth):  # type: ignore[attr-defined]
             operation_token = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
-            operation_name = self._match({TokenIdentifier.IDENTIFIER})
+            operation_name = self._match(OPERATION_NAMES)
             self._match({TokenDelimiter.LPAREN})
             params = []
             if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:
@@ -78,7 +82,7 @@ class EffectsParserMixin:
         token = self._match({TokenKeyword.PERFORM})
         effect = self._match({TokenIdentifier.IDENTIFIER}).value
         self._match({TokenDelimiter.DOT})
-        operation = self._match({TokenIdentifier.IDENTIFIER}).value
+        operation = self._match(OPERATION_NAMES).value
         self._match({TokenDelimiter.LPAREN})
         arguments = []
         if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:
@@ -98,7 +102,7 @@ class EffectsParserMixin:
             clause_token = self._match({TokenKeyword.EFFECT})
             effect = self._match({TokenIdentifier.IDENTIFIER}).value
             self._match({TokenDelimiter.DOT})
-            operation = self._match({TokenIdentifier.IDENTIFIER}).value
+            operation = self._match(OPERATION_NAMES).value
             self._match({TokenDelimiter.LPAREN})
             bindings = []
             if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:

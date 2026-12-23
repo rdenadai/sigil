@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +24,8 @@ def write_program(path: Path) -> Path:
 def patch_toolchain(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]] | None = None) -> None:
     def fake_run_command(command: list[str], **_: object) -> SimpleNamespace:
         if calls is not None:
-            calls.append(command)
+            # Each build works in a private folder, whose name is random.
+            calls.append([re.sub(r"/\.build-[^/]+", "", part) for part in command])
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
@@ -551,7 +553,7 @@ _SUPER_CALL = (
         ("fn main() -> None:\n    print(len(5))\n", "E0307"),
         ("fn main() -> None:\n    let values = range('a')\n", "E0307"),
         ("fn main() -> None:\n    print(abs('bad'))\n", "E0307"),
-        ("fn main() -> None:\n    print(min('a', 'b'))\n", "E0307"),
+        ("fn main() -> None:\n    print(min(true, false))\n", "E0307"),
         ("fn main() -> None:\n    let wide: int64 = 1\n    print(max(1, wide))\n", "E0307"),
         ("record Point:\n    x: int32\nfn main() -> None:\n    let Point { z } = Point { x: 1 }\n", "E0308"),
         (

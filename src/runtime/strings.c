@@ -275,6 +275,15 @@ uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right)
            memcmp(left->bytes, right->bytes, (size_t)left->byte_length) == 0;
 }
 
+/* The byte order of UTF-8 is the order of its code points. */
+int32_t sigil_string_compare(const sigil_string *left, const sigil_string *right) {
+    uint64_t left_length = sigil_string_byte_length(left);
+    uint64_t right_length = sigil_string_byte_length(right);
+    uint64_t shared = left_length < right_length ? left_length : right_length;
+    int order = shared == 0 || left == right ? 0 : memcmp(left->bytes, right->bytes, (size_t)shared);
+    return order != 0 ? order : (left_length > right_length) - (left_length < right_length);
+}
+
 uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *needle) {
     uint64_t length = sigil_string_byte_length(text);
     uint64_t size = sigil_string_byte_length(needle);

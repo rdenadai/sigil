@@ -71,6 +71,24 @@ exits nonzero. `Result[None, IoError]` works the same way with the record of
 (SEP-044). `async main` also accepts `Result[None, NetError]`
 (SEP-040) and `Result[None, ProcessError]` (SEP-044).
 
+An entry file may leave `main` out. The compiler then adds an empty
+`fn main() -> None`, so the program runs the top-level statements in order, as
+the initializer of any module does, and exits with status `0`. The rules for
+top-level code stay the ones of a module ([SEP-013](013-modules.md)): `await`
+needs an async function (E0374), `try` a function that returns `Result` (E0300),
+and an effect needs a handler (E0375), so an error can only be handled in a
+function that the script calls. The added `main` never changes what `check`
+accepts.
+
+The file must have at least one statement that does something: a call, an
+assignment, or another expression. One with only declarations, bindings
+included, is a library module; one with only declarations and tests is a test
+file. `run` and `build` then fail with "has nothing to run" and exit with
+status `1`; for a file with tests the message names `sigil test`. A C library
+(`--emit=staticlib` or `shared`) needs no `main` and gets none, nor does a
+program with C exports that links a C object with `--link-arg`, where the C
+code may define `main`.
+
 Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that
 block and may capture external values by value. A captured variable cannot be

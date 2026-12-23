@@ -20,12 +20,33 @@ type `list[Union[bool, int32, string]]`. Union values in the literal add their
 members to that one union instead of nesting it. A union cannot hold `None`, so
 `[1, None]` needs a declared type such as `list[Option[int32]]`.
 
-Empty collection literals usually need annotations. For example, `{}` has no
-elements to tell the compiler whether you want a set or a map. An empty literal
-takes the type its position declares, such as a parameter, a return type, an
-element of an outer literal, or the fallback of `map.get`. Map keys and
-set elements must be hashable; records can be keys when their fields are
-hashable.
+Map keys and set elements must be hashable; records can be keys when their
+fields are hashable.
+
+## Empty Literals
+
+An empty `[]` or `{}` has no elements to tell the compiler its type. It takes the
+type its position declares, such as a parameter, a return type, or the fallback
+of `map.get`. Without a declaration, it takes the type of the values beside it:
+
+```sigil
+fn main() -> None:
+    let text = 'red,green'
+    let found = text == '' ? [] : text.split(',')
+    let rows = [[], [1, 2], []]
+    let scores = [{}, {'ana': 9}]
+    print(found)
+    print(rows)
+    print(scores)
+```
+
+`found` is a `list[string]`, `rows` is a `list[list[int32]]`, and the `{}` in
+`scores` is a map. The same works for the arms of a `match`, both sides of `??`
+and `==`, and the arguments of a generic function.
+
+When nothing decides, the compiler reports error `E0373`, and you declare the
+type: `let names: list[string] = []`. See
+[`08h-empty-literals.sl`](../../examples/02-intermediate/08h-empty-literals.sl).
 
 ## Look Up a Position or a Key
 

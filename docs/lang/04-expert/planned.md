@@ -25,12 +25,14 @@ it in a program.
 
 ## Linear and Affine Values
 
-A `linear` value must be used exactly once, and an `affine` value at most once.
-The compiler can then reject a file that is never closed, or closed twice:
+`affine` and `linear` before `let` or `const` make the compiler follow a variable:
+an `affine` one is finished at most once and never used after that, and a `linear`
+one must be finished on every path:
 
 ```sigil
-linear let file: File = open('data.txt')
-affine let buffer: Buffer = load_buffer()
+affine let file = try fs.create('out.txt')
+try file.close()
+file.write('more')     # error: `file` was finished by `close`
 ```
 
 The design is in [SEP-025](../../proposals/025-linear-types.md), and

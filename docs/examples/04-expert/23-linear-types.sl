@@ -1,13 +1,19 @@
-# Linear and affine types
+# Linear and affine variables
 
-record File:
-    name: string
+class Ticket:
+    pub seat: string
 
-fn consume(file: File) -> None:
-    print(file.name)
+    fn new(seat: string):
+        self.seat = seat
+
+@finishes(ticket)
+fn redeem(ticket: Ticket) -> None:
+    print(`seat {ticket.seat}`)
 
 fn main() -> None:
-    linear let file: File = File { name: 'data.txt' }
-    consume(file)
-    # `file` cannot be used again after `consume`.
-    print(file.name)  # Error
+    # `linear`: must be finished on every path, and once.
+    linear let ticket = Ticket('A1')
+    redeem(ticket)
+    # `affine`: at most once. This one is never used.
+    affine let spare = Ticket('B2')
+    print(ticket.seat)  # error: `ticket` was finished by `redeem`

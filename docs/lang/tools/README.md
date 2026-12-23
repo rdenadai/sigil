@@ -32,6 +32,9 @@ sigil run main.sl Ana -v     # Ana and -v go to the program
 Options go before the file, and everything after the file goes to the program. A
 single `--` right after the file is dropped.
 
+A file needs `fn main()` or [top-level statements](../01-basics/07-functions.md#a-script-without-main).
+Otherwise `run` and `build` print that it has nothing to run, and exit 1.
+
 `sigil run` exits with the status of the program, or with 128 + N when signal N
 ends it, as a shell does.
 
@@ -82,6 +85,9 @@ sigil test .                 # every file with tests in this folder
 | `--fail-fast` | stop after the first failure |
 | `--no-capture` | show the output of passing tests too |
 | `--format=json` | print the results as one JSON object |
+| `--cases N` | run each [property test](../02-intermediate/09-testing.md#property-tests) with N cases (default 100) |
+| `--seed S` | make the same cases as an earlier run with this seed (default: random, and printed) |
+| `--max-shrinks N` | try at most N simpler cases for each failure (default 1000) |
 
 It exits 1 when a test fails. It also takes the [build options](#build-options),
 without `--verbose`. See [Testing](../02-intermediate/09-testing.md).
@@ -132,7 +138,9 @@ versions. `build`, `run`, and `test` fetch what is missing.
 | `sigil update [NAME...]` | picks new versions; `--target FOLDER` names the project |
 | `sigil tree [FOLDER]` | prints the packages and where they come from |
 
-A script can take the place of the folder.
+A script can take the place of the folder. In a
+[workspace](../02-intermediate/10-packages.md#workspaces), the commands work on the
+lock file of the whole workspace.
 
 `sigil add` takes the package from the default registry, or from one of these:
 
@@ -152,7 +160,8 @@ sigil publish --index ../sigil-index
 
 Adds the tagged version of a project to a registry index. `--index` takes a clone
 of the index or the name of a registry, `--git URL` the address of the package when
-it is not the `origin` remote, and `--test` runs the tests first. See
+it is not the `origin` remote, and `--test` runs the tests first. `--yank VERSION`
+withdraws a published version, and `--unyank VERSION` offers it again. See
 [Publishing](../02-intermediate/10-packages.md#publishing).
 
 ## Build options
@@ -169,8 +178,10 @@ it is not the `origin` remote, and `--test` runs the tests first. See
 | `--verbose` | print the tokens, the syntax tree, the analysis, and the LLVM IR; not for `test` |
 
 The three `--link` options can be repeated. The build folder holds the program,
-its LLVM IR (`main.ll`, and `main_opt.ll` with `--optimize`), and the compiled C
-runtime, which later builds reuse.
+its LLVM IR (`main.ll`, and `main_opt.ll` with `--optimize`), and what later
+builds reuse: the compiled C runtime, and the object files of programs that did not
+change. A build of an unchanged program only parses and links. Delete the folder to
+start again from nothing.
 
 ## `sigilc`
 
@@ -185,7 +196,8 @@ stable; use `sigil` for everything else.
 | `sigilc --test .` | `sigil test .` |
 
 - `--run` stops the program after 10 seconds, and needs the `--` before arguments.
-- `--test` takes `--filter`, `--fail-fast`, `--no-capture`, and `--format=json`.
+- `--test` takes `--filter`, `--fail-fast`, `--no-capture`, `--format=json`,
+  `--cases`, `--seed`, and `--max-shrinks`.
 - `--emit`, `--build-dir`, `--link-lib`, `--link-search`, `--link-arg`,
   `--optimize` (or `--optm`), and `--verbose` work as above.
 - The file must end in `.sl`.

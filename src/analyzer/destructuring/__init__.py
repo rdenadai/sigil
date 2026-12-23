@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.analyzer.conversions import COLLECTION_LITERALS, merges_keys
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, linkable_codegen_name
+from src.analyzer.open_types import close_type, is_open
 from src.analyzer.types import (
     INT8,
     INT32,
@@ -84,6 +85,9 @@ class DestructuringAnalyzerMixin:
                 self._declare_wide_literal(current, getattr(self, "_expected_expression_type"))
                 right = self._safe_visit(current)
             for current, kind, before, fields in reversed(frames):
+                if is_open(kind):
+                    kind = close_type(kind, self._node_type(right))
+                    self._close_literal(current.children[0], kind)
                 setattr(self, "_expected_expression_type", kind)
                 try:
                     wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[right], token=right.token)

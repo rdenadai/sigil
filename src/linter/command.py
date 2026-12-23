@@ -16,6 +16,7 @@ from src.linter.rules import PURE_CANDIDATE, LintDiagnostic
 from src.linter.scopes import name_findings
 from src.linter.structure import structure_findings
 from src.main import MAX_INPUT_BYTES
+from src.packages import load_packages
 from src.module_compiler import analyze_module_graph
 from src.module_graph import load_module_graph
 from src.parser import Parser
@@ -55,6 +56,7 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
             entry_size=len(source.encode("utf-8")),
             root=project.root if project is not None else None,
             entry_filename=display,
+            packages=load_packages(source_path, project, source),
         )
         analyses = analyze_module_graph(graph)
         program = Parser(tokens, lines).parse()["body"]

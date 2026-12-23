@@ -22,6 +22,7 @@ from src.main import (
     FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
+    PROPERTY_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
     async_runtime_inputs,
     env_runtime_inputs,
@@ -29,6 +30,7 @@ from src.main import (
     file_runtime_inputs,
     generator_runtime_inputs,
     runtime_inputs,
+    property_runtime_inputs,
     shared_memory_inputs,
 )
 
@@ -40,6 +42,7 @@ NATIVE_RUNTIME_SOURCES = tuple(
             *FILE_RUNTIME_SOURCES,
             *ENV_RUNTIME_SOURCES,
             *SHARED_MEMORY_SOURCES,
+            *PROPERTY_RUNTIME_SOURCES,
             *GENERATOR_RUNTIME_SOURCES,
         )
     )
@@ -91,6 +94,7 @@ def _runtime_objects(*flags: str) -> Path:
         *file_runtime_inputs(),
         *env_runtime_inputs(),
         *shared_memory_inputs(),
+        *property_runtime_inputs(),
         *generator_runtime_inputs(),
         *async_runtime_inputs(),
     ]

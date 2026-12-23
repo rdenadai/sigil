@@ -21,9 +21,11 @@ Designs without a guide page are in the
 | [Strings and `` `{templates}` ``](01-basics/04-strings.md) | [005](../proposals/005-strings.md) | [`05-strings-and-interpolation.sl`](../examples/01-basics/05-strings-and-interpolation.sl) | implemented |
 | [String methods](01-basics/04-strings.md#methods) | [005](../proposals/005-strings.md) | [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl) | implemented |
 | [Operators](01-basics/05-operators.md) | [004](../proposals/004-operators.md) | [`04-operators.sl`](../examples/01-basics/04-operators.sl) | implemented |
+| [Order of strings and characters](01-basics/04-strings.md#order) | [005](../proposals/005-strings.md) | [`05c-string-order.sl`](../examples/01-basics/05c-string-order.sl) | implemented |
 | [Chained comparisons, `a < b < c`](01-basics/05-operators.md) | [032](../proposals/032-chained-comparisons.md) | [`09-chained-comparisons.sl`](../examples/01-basics/09-chained-comparisons.sl) | implemented |
 | [`if`, `loop`, `for`](01-basics/06-control-flow.md) | [006](../proposals/006-control-flow.md) | [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl) | implemented |
 | [Functions, lambdas, `Callable`](01-basics/07-functions.md) | [007](../proposals/007-functions.md) | [`07-functions.sl`](../examples/01-basics/07-functions.sl) | implemented |
+| [Scripts without `main`](01-basics/07-functions.md#a-script-without-main) | [007](../proposals/007-functions.md) | [`11-script-without-main.sl`](../examples/01-basics/11-script-without-main.sl) | implemented |
 | [Default and named arguments](01-basics/07-functions.md#defaults-and-named-arguments) | [007](../proposals/007-functions.md) | [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl) | implemented |
 | [Local functions and captures](01-basics/07-functions.md#pass-a-function-as-a-value) | [007](../proposals/007-functions.md) | [`07c-local-functions-captures-and-generics.sl`](../examples/01-basics/07c-local-functions-captures-and-generics.sl) | implemented |
 | [Spread arguments, `f(...pair)`](01-basics/07-functions.md#fixed-tuple-spread) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
@@ -39,6 +41,7 @@ Designs without a guide page are in the
 | [Set methods](02-intermediate/01-collections.md#set-methods) | [009](../proposals/009-collections.md) | [`08f-set-methods.sl`](../examples/02-intermediate/08f-set-methods.sl) | implemented |
 | [Map methods](02-intermediate/01-collections.md#map-methods) | [009](../proposals/009-collections.md) | [`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl) | implemented |
 | [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
+| [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
 | [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
 | [Classes and inheritance](02-intermediate/04-classes.md) | [012](../proposals/012-classes.md) | [`11-classes.sl`](../examples/02-intermediate/11-classes.sl) | implemented |
@@ -65,7 +68,7 @@ Designs without a guide page are in the
 | [Effects and handlers](04-expert/01-effects.md) | [022](../proposals/022-effects.md) | [`20-effects.sl`](../examples/04-expert/20-effects.sl) | implemented |
 | [`pure fn` and `& {}`](04-expert/12-pure-functions.md) | [046](../proposals/046-pure-functions.md) | [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl) | implemented |
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
-| [Linear and affine values](04-expert/planned.md#linear-and-affine-values) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | reserved |
+| [Linear and affine values](04-expert/planned.md#linear-and-affine-values) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | accepted |
 
 ## Sequences and concurrency
 
@@ -85,7 +88,7 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [Modules and imports](02-intermediate/05-modules.md) | [013](../proposals/013-modules.md) | [`12-modules-and-imports.sl`](../examples/02-intermediate/12-modules-and-imports.sl) | implemented |
-| [Packages and `sigil.toml`](02-intermediate/10-packages.md) | [039](../proposals/039-package-manager.md) | [`21-packages/`](../examples/02-intermediate/21-packages/main.sl) | partial |
+| [Packages and `sigil.toml`](02-intermediate/10-packages.md) | [039](../proposals/039-package-manager.md) | [`21-packages/`](../examples/02-intermediate/21-packages/main.sl) | implemented |
 | [Standard library modules](std/README.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
 | [Math functions](std/math.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
 | [Files and directories](02-intermediate/08-files.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22-files.sl`](../examples/02-intermediate/22-files.sl) | implemented |
@@ -101,8 +104,10 @@ Designs without a guide page are in the
 
 | Feature | SEP | Example | Status |
 |---|---|---|---|
-| [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | partial |
+| [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | implemented |
+| [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | implemented |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
+| [Property tests](02-intermediate/09-testing.md#property-tests) | [054](../proposals/054-property-based-testing.md) | [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl) | partial |
 | [Error messages and JSON diagnostics](tools/errors.md) | [034](../proposals/034-structured-diagnostics.md) |  | implemented |
 | [Formatter, `sigil fmt`](tools/formatting.md) | [035](../proposals/035-formatter.md) |  | implemented |
 | [Linter, `sigil lint`](tools/linting.md) | [036](../proposals/036-linter.md) |  | implemented |
