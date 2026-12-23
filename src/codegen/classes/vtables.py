@@ -117,14 +117,7 @@ class ClassVtableMixin:
             owner_codegen_name = getattr(owner_symbol, "codegen_name", None) or owner
             class_bindings = self._class_type_substitutions.get(class_name, {})
             owner_bindings = self._mro_substitutions(source_name, class_bindings).get(owner, {})
-            owner_type_arguments = tuple(
-                owner_bindings[name] for name in getattr(owner_symbol, "type_parameters", ()) if name in owner_bindings
-            )
-            owner_layout_name = (
-                self._specialized_class_name(owner_codegen_name, owner_type_arguments)
-                if owner_type_arguments
-                else owner_codegen_name
-            )
+            owner_layout_name = self._owner_layout_name(class_name, owner, owner_symbol) if owner_symbol else owner
             specialized = (
                 f"{class_name}.__{owner_codegen_name}.{method_name}"
                 if owner and owner != source_name and len(self._analysis["symbols"][source_name].bases) > 1

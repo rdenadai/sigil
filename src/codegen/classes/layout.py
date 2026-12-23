@@ -417,6 +417,13 @@ class ClassLayoutMixin:
                     result.setdefault(base_name, {})
         return result
 
+    def _owner_layout_name(self, class_name: str, owner_name: str, owner: ClassSymbol) -> str:
+        """Name the layout of a base of a concrete class; an import may give the base another name there."""
+        name = owner.codegen_name or owner.name
+        bindings = self._mro_substitutions(class_name, self._class_type_substitutions.get(class_name, {}))
+        arguments = tuple(bindings.get(owner_name, {}).get(parameter) for parameter in owner.type_parameters)
+        return self._specialized_class_name(name, arguments) if arguments else name
+
     def _class_source_name(self, class_name: str) -> str:
         base_name = class_name.split("[", 1)[0]
         return self._class_source_names.get(base_name, base_name)  # type: ignore[attr-defined]

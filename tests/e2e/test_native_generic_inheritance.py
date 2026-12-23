@@ -344,3 +344,70 @@ fn main() -> None:
 """,
         "5\n",
     )
+
+
+def test_a_class_implements_a_protocol_with_methods_of_an_imported_generic_base(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: also `to_string`, which interpolation calls through a protocol.
+    (tmp_path / "shapes.sl").write_text(
+        """export protocol Named:
+    fn name(self) -> string:
+        ...
+export protocol Holder[T]:
+    fn get(self) -> T:
+        ...
+export fn show(n: Named) -> string:
+    return n.name()
+export class Box[T]:
+    pub value: T
+    pub fn new(value: T):
+        self.value = value
+    pub fn to_string(self) -> string:
+        return 'box'
+    pub fn name(self) -> string:
+        return 'n-box'
+    pub fn get(self) -> T:
+        return self.value
+export class Mid[A](Box[list[A]]):
+    fn new(value: A):
+        super([value])
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """import shapes
+from shapes import Box, Mid, Holder, show
+
+class Sub(Box[string]):
+    fn new():
+        super('s')
+
+class Gen[T](Box[T]):
+    fn new(v: T):
+        super(v)
+
+class Deep[T](Mid[T]):
+    fn new(v: T):
+        super(v)
+    pub override fn name(self) -> string:
+        return 'deep'
+
+fn read[T](h: Holder[T]) -> T:
+    return h.get()
+
+fn main() -> None:
+    let a = Sub()
+    let b = Gen[int32](1)
+    let c = Deep[string]('x')
+    let d = Mid[int32](2)
+    print(`{a} {b} {c} {d}`)
+    print(Sub().to_string())
+    print(show(Sub()))
+    print(show(Gen[int32](4)))
+    print(show(Deep[string](`d{1}`)))
+    let h: Holder[string] = Sub()
+    print(h.get())
+    let g: Holder[list[string]] = Deep[string](`d{1}`)
+    print(g.get())
+""",
+        "box box box box\nbox\nn-box\nn-box\ndeep\ns\n[d1]\n",
+    )
