@@ -72,23 +72,7 @@ def open_parameters(kind: SemanticType, names: Iterable[str]) -> SemanticType:
 
 def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
     """Return a common type for branches or ``Unknown`` when unavailable."""
-    left, right = close_type(left, right), close_type(right, left)
-    if isinstance(left, UnknownType):
-        return left
-    if isinstance(right, UnknownType):
-        return right
-    if left == right:
-        return left
-    if isinstance(left, JunctionType) and isinstance(right, JunctionType) and left.mode == right.mode:
-        members = tuple(dict.fromkeys((*left.members, *right.members)))
-        return JunctionType(left.mode, members)
-    if (number := promote_numeric(left, right)) != UNKNOWN:
-        return number
-    if can_assign(left, right):
-        return left
-    if can_assign(right, left):
-        return right
-    return UnionType((left, right))
+    return _join_closed((close_type(left, right), close_type(right, left)))
 
 
 def common_types(kinds: Sequence[SemanticType]) -> SemanticType:
@@ -96,7 +80,6 @@ def common_types(kinds: Sequence[SemanticType]) -> SemanticType:
 
     An open type waits for the closed ones: a union that is still being built may lack the member it needs.
     """
-    closed = [kind for kind in kinds if not is_open(kind)]
     waiting: list[SemanticType] = []
     for kind in kinds:
         if not is_open(kind):
@@ -108,7 +91,33 @@ def common_types(kinds: Sequence[SemanticType]) -> SemanticType:
                 break
         else:
             waiting.append(kind)
-    return reduce(common_type, (*closed, *waiting))
+    closed = [kind for kind in kinds if not is_open(kind)]
+    return reduce(common_type, waiting, _join_closed(closed)) if closed else reduce(common_type, waiting)
+
+
+def _join_closed(kinds: Sequence[SemanticType]) -> SemanticType:
+    """Join numbers into the widest one; otherwise drop each kind that converts to another, and unite the rest."""
+    unknown = next((kind for kind in kinds if isinstance(kind, UnknownType)), None)
+    if unknown is not None:
+        return unknown
+    number = reduce(promote_numeric, kinds)
+    if number != UNKNOWN:
+        return number
+    joined: list[SemanticType] = []
+    for kind in dict.fromkeys(kinds):
+        for index, other in enumerate(joined):
+            if isinstance(kind, JunctionType) and isinstance(other, JunctionType) and kind.mode == other.mode:
+                joined[index] = JunctionType(kind.mode, tuple(dict.fromkeys((*other.members, *kind.members))))
+                break
+        else:
+            joined.append(kind)
+    # Unions first and by name: the kinds that are their members must still be there, and no order may show.
+    unions = sorted((kind for kind in joined if isinstance(kind, UnionType)), key=str)
+    for kind in (*unions, *(kind for kind in reversed(joined) if not isinstance(kind, UnionType))):
+        others = [other for other in joined if other is not kind]
+        if others and can_assign(UnionType(tuple(others)), kind):
+            joined = others
+    return joined[0] if len(joined) == 1 else UnionType(tuple(joined))
 
 
 __all__ = ["OpenType", "close_type", "common_type", "common_types", "is_open", "open_parameters"]

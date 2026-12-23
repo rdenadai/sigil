@@ -479,7 +479,21 @@ arms: `n == 1 ? None : 5` is an `Option[int32]`. This holds for arms only.
 When one of them is an `Option` already, `None` is an empty value of that one:
 `'a'`, a value of type `Option[int32]`, and `None` give
 `Union[Option[int32], string]`. `None` as an element of a list, set, or map
-still needs a declared type.
+needs a declared type, unless another element is an `Option`.
+
+Arms and elements of several types get one type, in the same way for every order:
+
+1. When all of them are numbers, they become the widest one.
+2. Otherwise, a type that converts to another one of them is left out: an `int32`
+   beside an `int64` or an `Option[int32]`, a class beside its base class, or a union whose members all
+   convert to the other types.
+3. The types that remain form a union. A union among them adds its members as
+   they are. An `int64` does not convert to a `float32`, so with a string both
+   stay members.
+
+So `'a'`, `5`, and an `int64` give `Union[int64, string]`, and `'a'`, `None`, and
+an `Option[int32]` give `Union[Option[int32], string]`. A declared type decides
+first: in a `list[Union[int32, int64, string]]`, the `5` stays an `int32`.
 
 A literal that gets no type this way is error `E0373`:
 

@@ -100,7 +100,8 @@ open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
   variadic tuples, and class handles live in the `i64` payload. With PR #113, records, generic
   records, fixed tuples, and options are stored inline after it.
 - A `match` or a ternary whose arms have different types has their union as its
-  type: `n == 1 ? 1 : 'a'` is a `Union[int32, string]`.
+  type: `n == 1 ? 1 : 'a'` is a `Union[int32, string]`. Their order does not
+  matter; [SEP-009](009-collections.md) has the rule, which literals share.
 - Unions support `==`, hashing, map keys, set elements, record fields, copies,
   and conversion to a wider union.
 - `match` has literal, range, list, tuple, record (with rest), class, `Ok` and

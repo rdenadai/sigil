@@ -284,3 +284,62 @@ fn main() -> None:
 """,
         "1\n[]\n{}\n{k: w1}\n[]\n[a1]\n[]\n{x: b1}\n[]\n[]\n[]\nfalse\n[]\n[]\n",
     )
+
+
+def test_the_order_of_arms_and_elements_does_not_matter(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Base:
+    x: int32 = 0
+    fn name(self) -> string:
+        return `base{1}`
+class Derived(Base):
+    y: int32 = 0
+    override fn name(self) -> string:
+        return `derived{1}`
+fn shapes() -> None:
+    for v in [`a{1}`, Derived(), Base()]:
+        match v:
+            b: Base => print(b.name())
+            s: string => print(s)
+fn some() -> Option[int32]:
+    return 4
+fn main() -> None:
+    let w: int64 = 7
+    let n = 2
+    let a = ['a', 5, w]
+    let b = [w, 'a', 5]
+    let c = [5, w, 'a']
+    print(a == b)
+    print(b == [w, 'a', 5])
+    print(c.len())
+    for v in a:
+        match v:
+            i: int64 => print(`i{i}`)
+            s: string => print(s)
+    let x = some()
+    let d = ['s', None, x]
+    let e = [None, 's', x]
+    let f = [x, None, 's']
+    print(d.len() + e.len() + f.len())
+    for v in d:
+        match v:
+            i: Option[int32] => print(i ?? 0)
+            s: string => print(s)
+    let g = match n:
+        1 => 'a'
+        2 => 5
+        _ => w
+    print(g is int64)
+    let h: list[Union[int32, int64, string]] = ['a', 5, w]
+    print(h.get(1) is int32)
+    let k = {'a': 5, 'b': 's', 'c': w}
+    print(k.get('a', 0) is int64)
+    let t = n == 1 ? 'a' : n == 2 ? 5 : w
+    print(t is int64)
+    let o = [some(), 's', 5]
+    print(o.len())
+    shapes()
+""",
+        "false\ntrue\n3\na\ni5\ni7\n9\ns\n0\n4\ntrue\ntrue\ntrue\ntrue\n3\na1\nderived1\nbase1\n",
+    )

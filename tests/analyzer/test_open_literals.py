@@ -5,6 +5,8 @@ from itertools import permutations
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.open_types import common_types
+from src.analyzer.types import FLOAT32, FLOAT64, INT32, INT64, NONE, STRING, OptionType, SemanticType, UnionType
 from src.lexer.lexer import Lexer
 from src.parser import Parser
 
@@ -217,3 +219,20 @@ def test_a_value_without_a_type_never_reaches_code_generation() -> None:
     error = analyzer.unknown_type_error()
     assert error is not None
     assert (error.code, error.line) == ("E0373", 1)
+
+
+@pytest.mark.parametrize(
+    ("kinds", "common"),
+    [
+        ((STRING, INT32, INT64), "Union[int64, string]"),
+        ((STRING, INT32, FLOAT64, INT64), "Union[float64, string]"),
+        ((STRING, FLOAT32, INT64), "Union[float32, int64, string]"),
+        ((INT32, FLOAT32, INT64), "float32"),
+        ((STRING, NONE, OptionType(INT32)), "Union[Option[int32], string]"),
+        ((STRING, INT64, UnionType((INT32, STRING))), "Union[int64, string]"),
+        ((FLOAT64, UnionType((INT32, STRING))), "Union[float64, int32, string]"),
+        ((INT64, UnionType((INT32, STRING)), UnionType((INT64, STRING))), "Union[int64, string]"),
+    ],
+)
+def test_common_type_has_no_order(kinds: tuple[SemanticType, ...], common: str) -> None:
+    assert {str(common_types(order)) for order in permutations(kinds)} == {common}
