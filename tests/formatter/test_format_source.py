@@ -128,3 +128,19 @@ def test_a_result_with_other_tokens_is_refused(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(layout, "_code", lambda line, line_tokens: "let x = 2")
     with pytest.raises(FormatError):
         fmt("let x = 1\n")
+
+
+def test_bracket_lines_keep_their_relative_depth_and_never_start_left_of_the_statement() -> None:
+    # docs/examples/01-basics/01-comments-and-layout.sl
+    source = (
+        "fn f(\n  a: int32,\n     b: int32,\n  c: int32) -> None:\n  print([\n1,\n      2,\n        # note\n        3\n])\n"
+        "  print([\n   match a:\n         1 => g(\n              2)\n         _ => 3\n   ,4])\n  print(5)\n"
+    )
+    formatted = (
+        "fn f(\n    a: int32,\n        b: int32,\n    c: int32) -> None:\n    print([\n    1,\n        2,\n"
+        "            # note\n            3\n    ])\n"
+        "    print([\n        match a:\n            1 => g(\n                2)\n            _ => 3\n        , 4])\n"
+        "    print(5)\n"
+    )
+    assert format_source(source) == formatted
+    assert format_source(formatted) == formatted

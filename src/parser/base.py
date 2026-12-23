@@ -17,6 +17,7 @@ from src.lexer import (
     TokenKeyword,
     TokenLiteral,
 )
+from src.lexer.layout import CLOSING_BRACKETS, OPENING_BRACKETS
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
@@ -33,8 +34,6 @@ _TOKEN_NAMES: dict[str, str] = {
 
 
 _LAYOUT_TOKENS = frozenset(TokenIndentation)
-_OPENING_BRACKETS = {TokenDelimiter.LPAREN, TokenDelimiter.LBRACKET, TokenDelimiter.LBRACE}
-_CLOSING_BRACKETS = {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}
 
 
 def _describe_expected(expected: set[Any]) -> str:
@@ -212,15 +211,6 @@ class ParserBase:
 
     def _match(self, expected_types: set[str]) -> Token:
         """Consume token if it matches expected_type, else raise SyntaxError."""
-        if expected_types & {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}:
-            end = self.pos
-            while end < len(self.tokens) and self.tokens[end].type in {
-                TokenIndentation.NEWLINE,
-                TokenIndentation.DEDENT,
-            }:
-                end += 1
-            if end < len(self.tokens) and self.tokens[end].type in expected_types:
-                self.pos = end
         token = self._current_token()
         if token and token.type in expected_types:
             self._advance()
@@ -263,7 +253,7 @@ class ParserBase:
         return True
 
     def _skip_lambda_block(self) -> bool:
-        """Report an indented body after `=>`, and skip it up to its end or to the comma or bracket after the lambda."""
+        """Report an indented body after `=>`, and skip it up to its end or to a bracket opened before the lambda."""
         depth, start = self._indentation_depth(), self.pos
         while self._accept({TokenIndentation.NEWLINE}):
             pass
@@ -285,9 +275,8 @@ class ParserBase:
         brackets = 0
         while self._indentation_depth() > depth:
             token = self.tokens[self.pos]
-            brackets += (token.type in _OPENING_BRACKETS) - (token.type in _CLOSING_BRACKETS)
-            line_ends = self.tokens[self.pos + 1].type == TokenIndentation.NEWLINE
-            if brackets < 0 or brackets == 0 and token.type == TokenDelimiter.COMMA and line_ends:
+            brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
+            if brackets < 0:
                 break
             self._advance()
         return True
@@ -297,7 +286,7 @@ class ParserBase:
         while (token := self._current_token()) and token.type != TokenIndentation.EOF:
             if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < depth:
                 return None
-            # An inner DEDENT ends the lines of a literal that spans several lines.
+            # An inner DEDENT ends the lines of a ternary that spans several lines.
             if token.type in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
                 self._advance()
             elif not self._skip_unexpected_indentation(depth):

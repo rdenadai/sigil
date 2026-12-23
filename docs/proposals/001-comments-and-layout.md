@@ -35,7 +35,7 @@ if ready:
 ## Semantics
 
 The lexer skips comment text and emits `NEWLINE` for content, blank, and
-comment-only lines. It emits `INDENT` when the leading space count increases
+comment-only lines outside brackets. It emits `INDENT` when the leading space count increases
 and `DEDENT` when it decreases. The parser consumes these layout tokens, so
 they do not appear as normal AST nodes.
 
@@ -48,12 +48,33 @@ is an error (`E0388`), `;` included. A statement that ends with an indented
 block, such as a `match`, ends where the block does.
 
 Every line of a block starts at the block's own indentation. A deeper line is
-an error (`E0389`) unless the line above opens a block with `:`. Lines inside
-brackets and the operands of a ternary may start deeper. The parser reports a
+an error (`E0389`) unless the line above opens a block with `:`. The operands of
+a ternary may start deeper. The parser reports a
 group of deeper lines once, at its first line, and skips it.
 
 The declarations of a file start at column 1, so a file whose lines are all
 indented is an error too.
+
+Inside `(`, `[` and `{`, line breaks and indentation have no meaning. A line
+there may start anywhere, also left of its block, and the lexer emits no layout
+tokens for it. This holds for every bracket: groups, calls, parameters,
+literals, types and patterns.
+
+The one exception is a `match` or `handle` expression inside brackets. The line
+break after its `:` opens a block, whose lines are deeper than the line that
+holds the keyword. The block ends at a line that starts left of it, or at the
+bracket that closes around it:
+
+```sigil
+print(match code:
+    0 => 'done'
+    _ => 'failed')
+```
+
+A bracket that is never closed ends at the next line that starts with a word
+that only starts a statement or a declaration, such as `let`, `return` or `fn`.
+The error is then at the end of the line before, and the rest of the file is
+still checked.
 
 ## Examples
 

@@ -16,6 +16,16 @@ fn main() -> None:
     print('layout matters')
 ```
 
+Inside `(`, `[` and `{` you can break a line anywhere, and its indentation does
+not matter:
+
+```sigil
+let sizes = [
+    1, 2,
+    3,
+]
+```
+
 See [`01-comments-and-layout.sl`](../../examples/01-basics/01-comments-and-layout.sl).
 
 ## Common mistakes

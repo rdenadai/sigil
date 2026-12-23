@@ -1,15 +1,18 @@
 """Format Sigil source line by line.
 
-The lexer's INDENT and DEDENT tokens give each code line its depth; comments
-are the text between a line's last token and its end. There is no syntax
-tree: a result is accepted only when it lexes to the same tokens and comments
-as the input.
+The lexer's INDENT and DEDENT tokens give each code line its depth, and the
+lines of a bracket keep their relative depth. Comments are the text between a
+line's last token and its end. There is no syntax tree: a result is accepted
+only when it lexes to the same tokens and comments as the input.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from src.formatter.spacing import LAYOUT, join_units, line_units, same_tokens
 from src.lexer import Lexer, Token, TokenIndentation
+from src.lexer.layout import CLOSING_BRACKETS, OPENING_BRACKETS
 from src.parser import Parser, ParserError
 
 INDENT = "    "
@@ -72,17 +75,41 @@ def _fingerprint(lines: list[str], tokens: list[Token] | None) -> tuple[list[tup
     return signature, [comment for comment in comments if comment]
 
 
-def _levels(tokens: list[Token]) -> dict[int, int]:
-    """The indentation level of every code line."""
+@dataclass(slots=True)
+class _Level:
+    width: int  # Source indentation of the lines at this level.
+    level: int
+    brackets: int | None  # Brackets open where a block starts; None for the lines of a bracket.
+
+
+def _levels(tokens: list[Token], widths: dict[int, int]) -> dict[int, int]:
+    """The indentation level of every code line.
+
+    The lexer gives the level of a block. The lines of a bracket have no layout tokens, so theirs comes from the
+    source: one level for each deeper width, and never left of the statement.
+    """
     levels: dict[int, int] = {}
-    level = 0
+    stack = [_Level(0, 0, 0)]
+    brackets = 0
     for token in tokens:
         if token.type == TokenIndentation.INDENT:
-            level += 1
+            width = len(token.value)
+            while stack[-1].brackets is None and (brackets == 0 or stack[-1].width >= width):
+                stack.pop()
+            stack.append(_Level(width, stack[-1].level + 1, brackets))
         elif token.type == TokenIndentation.DEDENT:
-            level -= 1
+            while stack.pop().brackets is None:
+                pass
         elif token.type not in LAYOUT:
-            levels.setdefault(token.line, level)
+            if token.line not in levels:
+                width = widths[token.line]
+                block = next(entry.brackets for entry in reversed(stack) if entry.brackets is not None)
+                while stack[-1].brackets is None and (brackets == block or stack[-1].width > width):
+                    stack.pop()
+                if brackets > block and width > stack[-1].width:
+                    stack.append(_Level(width, stack[-1].level + 1, None))
+                levels[token.line] = stack[-1].level
+            brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
     return levels
 
 
@@ -106,8 +133,8 @@ def _comment_level(column: int, stack: list[int], following: tuple[int, int] | N
 
 def _format_lines(lines: list[str], tokens: list[Token]) -> str:
     by_line = _by_line(tokens)
-    levels = _levels(tokens)
     widths = {number: len(lines[number - 1]) - len(lines[number - 1].lstrip(" ")) for number in by_line}
+    levels = _levels(tokens, widths)
     following: dict[int, tuple[int, int] | None] = {}
     after: tuple[int, int] | None = None
     for number in range(len(lines), 0, -1):
