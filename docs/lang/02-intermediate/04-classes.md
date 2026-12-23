@@ -98,6 +98,26 @@ Members are private unless marked `pub`. `static` makes a member belong to the
 class, `const` makes an attribute immutable, and `override` marks a method
 that replaces an inherited one. Modifiers come in any order before the member,
 each at most once: `pub static fn` and `static pub fn` are the same.
+
+A static field holds one value for the whole class. Read and write it through
+the class name, also inside a method:
+
+```sigil
+class Ticket:
+    pub static sold: int32 = 0
+    pub static const price: int32 = 12
+
+    fn new():
+        Ticket.sold += 1
+
+fn main() -> None:
+    let first = Ticket()
+    let second = Ticket()
+    print(Ticket.sold * Ticket.price)
+```
+
+This prints `24`. A field without `static` belongs to an instance, so
+`Ticket.name` is an error for it. Generic classes cannot have static fields.
 `override` applies only to methods and `const` only to attributes.
 
 [Previous: Pipes](03-pipes.md) | [Intermediate](README.md) | Next: [Modules](05-modules.md)

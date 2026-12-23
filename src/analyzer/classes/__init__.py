@@ -2,5 +2,11 @@
 
 from src.analyzer.classes.captures import ReceiverCaptureAnalyzerMixin
 from src.analyzer.classes.statements import ClassStatementAnalyzerMixin
+from src.analyzer.classes.static_fields import StaticFieldAnalyzerMixin, hoist_static_fields
 
-__all__ = ["ClassStatementAnalyzerMixin", "ReceiverCaptureAnalyzerMixin"]
+__all__ = [
+    "ClassStatementAnalyzerMixin",
+    "ReceiverCaptureAnalyzerMixin",
+    "StaticFieldAnalyzerMixin",
+    "hoist_static_fields",
+]

@@ -33,6 +33,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         class_symbol.bases = tuple(node.metadata.get("bases", ()))
         class_symbol.is_abstract = bool(node.metadata.get("is_abstract", False))
         with self._class_scope(class_symbol):
+            self._declare_static_fields(node, class_symbol)  # type: ignore[attr-defined]
+            self._check_static_names(node, class_symbol)  # type: ignore[attr-defined]
             methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
             self._visit_attributes(node, class_symbol)
             names = set()
@@ -144,6 +146,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         for symbol, node in sorted(classes, key=lambda item: len(item[0].mro)):
             try:
                 with self._class_scope(symbol):
+                    self._declare_static_fields(node, symbol)  # type: ignore[attr-defined]
                     for member in node.children:
                         if member.type == ASTType.CLASS_ATTRIBUTE:
                             self._declare_attribute(member, symbol)

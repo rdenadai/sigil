@@ -497,13 +497,18 @@ class ExpressionAnalyzerMixin(
                 return node
             if left.metadata.get("module_member"):
                 symbol = left.metadata.get("resolved_symbol")
-                member_name = str(left.children[0].value)
+                named = left.children[0]
+                while named.children:
+                    named = named.children[0]
+                member_name = str(named.value)
                 if not isinstance(symbol, VariableSymbol):
                     self._raise_error(
                         f"Cannot assign to non-variable module member '{member_name}'", left, code="E0365"
                     )
                 if not symbol.is_mutable:
-                    self._raise_error(f"Cannot assign to constant module member '{member_name}'", left, code="E0366")
+                    namespace = self.current_scope.lookup(str(left.value))
+                    what = "member" if isinstance(namespace, ClassSymbol) else "module member"
+                    self._raise_error(f"Cannot assign to constant {what} '{member_name}'", left, code="E0366")
                 symbol.reassigned = True
                 if assignment_operator == "=" and symbol.is_initialized:
                     self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")

@@ -71,7 +71,7 @@ class AssignmentsCodegenMixin:
         raise self._error("Only identifiers and fields are assignable")
 
     def _write_assignable(self, target, value, semantic_type) -> None:
-        if target.type == ASTType.IDENTIFIER:
+        if target.type == ASTType.IDENTIFIER or target.metadata.get("module_member"):
             slot = self._locals.get(str(target.value))
             if slot is None:
                 capture = self._active_captures.get(str(target.value))

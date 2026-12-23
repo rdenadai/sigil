@@ -94,8 +94,6 @@ class UnaryTernaryAnalyzerMixin:
             node.children[0].metadata["signed_literal_operand"] = True
             self._safe_visit(node.children[0])
             return self._record_integer_constant(node)
-        if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
-            self._hold_field_receiver(node.children[0])  # type: ignore[attr-defined]
         operand = self._safe_visit(node.children[0])
         operand_type = self._node_type(operand) if isinstance(operand, ASTNode) else UnknownType()
         if isinstance(operand_type, UnknownType):
