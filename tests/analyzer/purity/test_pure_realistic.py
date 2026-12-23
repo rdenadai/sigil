@@ -360,3 +360,29 @@ pure fn names(lines: list[string]) -> Result[list[string], string]:
 @pytest.mark.parametrize("source", [pytest.param(source, id=name) for name, source in SOURCES.items()])
 def test_a_common_function_is_pure(tmp_path, source: str) -> None:
     assert programs.errors(tmp_path, HEADER + source) == []
+
+
+# docs/examples/02-intermediate/23-persistent-collections.sl
+def test_a_persistent_collection_works_in_a_pure_function(tmp_path) -> None:
+    source = """from std.collections import PersistentMap, PersistentSet, PersistentVector
+pure fn moved(values: PersistentVector[int64]) -> int64:
+    let other = values.append(3).set(0, 4).pop()
+    return other.get(0) + (other.last() ?? 0) + other.to_list().len()
+pure fn toggled(counts: PersistentMap[string, int64], key: string) -> PersistentMap[string, int64]:
+    if counts.contains(key):
+        return counts.remove(key)
+    return counts.set(key, counts.get(key, 0) + 1)
+pure fn same(names: PersistentSet[string]) -> bool:
+    return names.add('a').remove('b').equals(names)
+"""
+    assert programs.errors(tmp_path, source) == []
+
+
+def test_a_list_in_a_persistent_map_is_still_the_list_of_the_caller(tmp_path) -> None:
+    source = """from std.collections import PersistentMap
+pure fn bad(lists: PersistentMap[string, list[int64]], values: list[int64]) -> int64:
+    let more = lists.set('a', values)
+    more.get('a', []).append(1)
+    return 1
+"""
+    assert [code for code, *_ in programs.errors(tmp_path, source)] == ["E0391"]

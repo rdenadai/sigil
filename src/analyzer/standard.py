@@ -290,6 +290,7 @@ PURE_NATIVES = frozenset(
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
         ("std.io", "decode_utf8"),
         ("std.io", "encode_utf8"),
+        *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
     )
 )
 _READS_BUFFER = frozenset(
