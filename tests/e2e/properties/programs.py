@@ -10,6 +10,13 @@ from typing import Any
 from tests.e2e.native_harness import compile_program
 
 
+def property_binary(tmp_path: Path, source: str) -> Path:
+    """Compile the tests of a program, and run one case of each."""
+    ran = run(tmp_path, source, "--cases", "1")
+    assert ran.stdout, ran.stderr
+    return tmp_path / "build/program.test"
+
+
 def run(tmp_path: Path, source: str, *options: str, seed: int | None = 42) -> subprocess.CompletedProcess[str]:
     program = tmp_path / "program.sl"
     program.write_text(source)

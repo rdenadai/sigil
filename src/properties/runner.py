@@ -8,7 +8,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.properties.process import CASE_SECONDS, PASSED, Ending, PropertyProcess, property_process
+from src.properties.process import (
+    CASE_SECONDS,
+    PASSED,
+    Ending,
+    PropertyProcess,
+    ending_with_its_cases,
+    property_process,
+)
 from src.properties.shrink import shrink
 
 DEFAULT_CASES = 100
@@ -16,6 +23,8 @@ DEFAULT_SHRINKS = 1000
 # How long all attempts to shrink one failure may take together, and the least time each of them gets.
 SHRINK_SECONDS = 60
 ATTEMPT_SECONDS = 1
+# A case with this many choices is not shrunk or saved. The runtime records no more; see MOST_RECORDED in choices.c.
+MOST_CHOICES = 1 << 16
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +44,7 @@ class PropertyReport:
     counterexample: dict[str, str] | None = None
     flaky: bool = False
     saved: bool = False
+    too_large: bool = False
     choices: list[int] = field(default_factory=list)
 
     def as_json(self) -> dict[str, Any]:
@@ -44,6 +54,7 @@ class PropertyReport:
             "shrinks": self.shrinks,
             "counterexample": self.counterexample,
             "flaky": self.flaky,
+            "saved": self.saved,
         }
 
     def lines(self, reproduce: str) -> list[str]:
@@ -56,6 +67,8 @@ class PropertyReport:
             ]
         elif self.saved:
             found = ["property failed on the counterexample saved by an earlier run"]
+        elif self.too_large:
+            found = [f"property failed after {count}; the case is too large to shrink"]
         elif self.counterexample is None:
             found = [f"property failed after {count}"]
         else:
@@ -72,7 +85,7 @@ def run_property(
     """Run the cases of one test; a failure comes back as its simplest case, with the output of that case."""
     process, folder = property_process(executable, test)
     saved = _SavedFailures(executable, name)
-    with folder:
+    with ending_with_its_cases(), folder:
         known = saved.load() if settings.replay_saved else None
         if known is not None:
             seed, case, choices = known
@@ -90,11 +103,15 @@ def run_property(
             # It failed outside the cases: in the initializer of a module, or after the last one.
             return ending, PropertyReport(settings.seed, 0 if ending.case is None else settings.cases)
         report = PropertyReport(settings.seed, ending.case + 1)
-        alone = process.run_cases(settings.seed, ending.case, 1, CASE_SECONDS)
+        alone = process.run_cases(settings.seed, ending.case, 1, CASE_SECONDS, show=True)
         if alone.passed:
             # A slow property that ran out of time is not a flaky one: the case is only where it stopped.
             report.flaky = ending.exit is not None
             return ending, report
+        if len(alone.choices or []) >= MOST_CHOICES:
+            # Its choices are not all recorded, so only the seed can make it again.
+            report.too_large, report.counterexample = True, alone.shown
+            return alone, report
         ending, report = _shrunk(process, alone, report, settings)
         if not report.flaky:
             saved.store(report)
@@ -110,13 +127,13 @@ def _shrunk(
     limit = float(ATTEMPT_SECONDS) if failure.exit is None else ATTEMPT_SECONDS + 4 * failure.seconds
 
     def attempt(choices: list[int]) -> list[int] | None:
-        if time.monotonic() > end:
-            return None
-        ending = process.replay(choices, limit)
+        # A case that hangs always needs the whole limit; any other one ends with the budget.
+        seconds = limit if failure.exit is None else min(limit, max(end - time.monotonic(), 0))
+        ending = process.replay(choices, seconds)
         return ending.choices if not ending.passed and ending.kind == kind else None
 
     original = failure.choices or []
-    choices, report.shrinks = shrink(original, attempt, settings.max_shrinks)
+    choices, report.shrinks = shrink(original, attempt, settings.max_shrinks, end)
     for found in (choices, original):
         ending = process.replay(found, 2 * limit, show=True)
         if not ending.passed and ending.kind == kind:
@@ -148,7 +165,8 @@ class _SavedFailures:
             seed, case, choices = int(entry["seed"]), int(entry["case"]), [int(choice) for choice in entry["choices"]]
         except (KeyError, TypeError, ValueError):
             return None
-        return (seed, case, choices) if all(0 <= choice <= PASSED for choice in choices) else None
+        is_valid = len(choices) < MOST_CHOICES and all(0 <= choice <= PASSED for choice in choices)
+        return (seed, case, choices) if is_valid else None
 
     def store(self, report: PropertyReport) -> None:
         entry = {"seed": report.seed, "case": report.cases, "choices": report.choices}

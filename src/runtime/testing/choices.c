@@ -2,19 +2,27 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+#include <sys/types.h>
 #include <unistd.h>
 
 /* The cases of one property test: where their choices come from, and what the runner learns about them.
  *
  * The runner starts the test binary in one of two ways:
- *   <test> run <seed> <first case> <count> <status file>
- *   <test> replay <choices file> <status file> [<shown file>]
+ *   <test> run <runner> <shown file> <status file> <seed> <first case> <count>
+ *   <test> replay <runner> <shown file> <status file> <choices file>
+ * <runner> is its process id, or 0 for a case that may outlive it. <shown file> gets the arguments of
+ * the case as text, unless it is empty.
  * The status file, never the output of the program, carries the protocol: the index of the case that runs,
  * all bits set once every case has passed, then the choices of the case if only one runs. It stays
  * valid when the program crashes. */
 
-enum { LARGEST_SIZE = 100 };
+/* The runner neither shrinks nor replays a case with more choices than it records; see runner.py. */
+enum { LARGEST_SIZE = 100, MOST_RECORDED = 1 << 16 };
 
 static uint64_t random_state[4];
 static uint64_t case_size;
@@ -22,6 +30,7 @@ static const uint64_t *given; /* the choices to replay, NULL in a new case */
 static uint64_t given_count;
 static uint64_t used_count;
 static int status_file = -1;
+static pid_t status_owner; /* a process that the program forks must not speak for the test */
 static uint8_t records;
 static FILE *shown_file;
 
@@ -73,6 +82,7 @@ static void start_case(uint64_t seed, uint64_t index) {
 /* Choices */
 
 static void write_status(const void *bytes, size_t length, off_t offset) {
+    if (getpid() != status_owner) return;
     ssize_t written;
     do {
         written = pwrite(status_file, bytes, length, offset);
@@ -111,7 +121,7 @@ uint64_t sigil_choice(uint64_t last, uint64_t fresh) {
         }
         choice = given[used_count] < last ? given[used_count] : last;
     }
-    if (records) write_status(&choice, sizeof(choice), (off_t)(8 + used_count * 8));
+    if (records && used_count < MOST_RECORDED) write_status(&choice, sizeof(choice), (off_t)(8 + used_count * 8));
     ++used_count;
     return choice;
 }
@@ -225,7 +235,7 @@ int32_t sigil_draw_choice(int32_t count) {
 
 /* Called for each argument of a case, once it has its value. */
 void sigil_property_argument(const char *name, const shape *shape, const void *value) {
-    if (shown_file == NULL) return;
+    if (shown_file == NULL || getpid() != status_owner) return;
     text_buffer text = {0};
     sigil_show(shape, value, &text);
     /* No value holds a NUL as it is shown, so NUL separates names and values. */
@@ -256,21 +266,32 @@ static int read_choices(const char *path) {
     return 1;
 }
 
+/* End with the runner, however it ends: nobody else would stop an endless case. */
+static void follow(pid_t runner) {
+    if (runner == 0) return;
+#ifdef __linux__
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
+    if (getppid() != runner) _exit(1);
+}
+
 int32_t sigil_property_run(int32_t argument_count, char **arguments, void (*run_case)(void)) {
-    uint8_t replays = argument_count >= 5 && strcmp(arguments[2], "replay") == 0;
-    if (!replays && (argument_count != 7 || strcmp(arguments[2], "run") != 0)) return 2;
-    status_file = open(arguments[replays ? 4 : 6], O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    uint8_t replays = argument_count == 7 && strcmp(arguments[2], "replay") == 0;
+    if (!replays && (argument_count != 9 || strcmp(arguments[2], "run") != 0)) return 2;
+    follow((pid_t)strtoull(arguments[3], NULL, 10));
+    if (arguments[4][0] != '\0' && (shown_file = fopen(arguments[4], "wbe")) == NULL) return 2;
+    status_owner = getpid();
+    status_file = open(arguments[5], O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (status_file < 0) return 2;
     if (replays) {
-        if (!read_choices(arguments[3])) return 2;
-        if (argument_count > 5 && (shown_file = fopen(arguments[5], "wbe")) == NULL) return 2;
+        if (!read_choices(arguments[6])) return 2;
         /* Nothing is made up, but the generators may still ask for random numbers. */
         start_case(0, 0);
         case_size = LARGEST_SIZE;
     }
-    uint64_t seed = replays ? 0 : strtoull(arguments[3], NULL, 10);
-    uint64_t index = replays ? 0 : strtoull(arguments[4], NULL, 10);
-    uint64_t end = index + (replays ? 1 : strtoull(arguments[5], NULL, 10));
+    uint64_t seed = replays ? 0 : strtoull(arguments[6], NULL, 10);
+    uint64_t index = replays ? 0 : strtoull(arguments[7], NULL, 10);
+    uint64_t end = index + (replays ? 1 : strtoull(arguments[8], NULL, 10));
     records = end - index == 1;
     for (; index < end; ++index) {
         write_status(&index, sizeof(index), 0);

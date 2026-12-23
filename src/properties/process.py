@@ -8,8 +8,10 @@ import selectors
 import signal
 import subprocess
 import tempfile
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -99,33 +101,37 @@ class PropertyProcess:
         self.status_file = Path(folder, "status")
         self.shown_file = Path(folder, "shown")
 
-    def run_cases(self, seed: int, first: int, count: int, seconds: float, *, capture: bool = True) -> Ending:
-        arguments = ["run", str(seed), str(first), str(count), str(self.status_file)]
-        return self._start(arguments, seconds, capture=capture)
+    def run_cases(
+        self, seed: int, first: int, count: int, seconds: float, *, capture: bool = True, show: bool = False
+    ) -> Ending:
+        return self._start("run", [str(seed), str(first), str(count)], seconds, capture=capture, show=show)
 
     def replay(self, choices: list[int], seconds: float, *, show: bool = False) -> Ending:
         self.choices_file.write_bytes(b"".join(choice.to_bytes(8, "little") for choice in choices))
-        arguments = ["replay", str(self.choices_file), str(self.status_file)]
-        if not show:
-            return self._start(arguments, seconds)
+        return self._start("replay", [str(self.choices_file)], seconds, show=show)
+
+    def _start(self, mode: str, arguments: list[str], seconds: float, *, capture: bool = True, show: bool) -> Ending:
+        files = [str(self.shown_file) if show else "", str(self.status_file)]
+        command = [*self.command, mode, str(os.getpid()), *files, *arguments]
         self.shown_file.unlink(missing_ok=True)
-        ending = self._start([*arguments, str(self.shown_file)], seconds)
+        ending = self._wait(command, seconds, capture=capture)
+        if not show:
+            return ending
         texts = self.shown_file.read_bytes().decode(errors="replace").split("\0") if self.shown_file.exists() else []
         ending.shown = dict(zip(texts[0::2], texts[1::2]))
         return ending
 
-    def _start(self, arguments: list[str], seconds: float, *, capture: bool = True) -> Ending:
+    def _wait(self, command: list[str], seconds: float, *, capture: bool) -> Ending:
         self.status_file.unlink(missing_ok=True)
         pipe = subprocess.PIPE if capture else None
         started = time.monotonic()
         # Its own process group, so that a case that ran out of time takes its children with it.
-        process = subprocess.Popen(
-            [*self.command, *arguments], stdin=subprocess.DEVNULL, stdout=pipe, stderr=pipe, start_new_session=True
-        )
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=pipe, stderr=pipe, start_new_session=True)
         try:
             in_time, output = _read_until_exit(process, seconds, self._watch_case())
         finally:
-            if process.poll() is None:
+            # Also after its end: a process that the case left behind can hold the group.
+            with suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
             process.wait()
             for stream in (process.stdout, process.stderr):
@@ -165,9 +171,28 @@ class PropertyProcess:
         return is_stuck
 
 
+@contextmanager
+def ending_with_its_cases() -> Iterator[None]:
+    """Turn a signal that ends the runner into an exception, so that it stops its case and removes its files."""
+
+    def stop(number: int, _frame: object) -> None:
+        raise SystemExit(128 + number)
+
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for name in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(name) is signal.SIG_DFL:
+                previous[name] = signal.signal(name, stop)
+    try:
+        yield
+    finally:
+        for name, action in previous.items():
+            signal.signal(name, action)
+
+
 def property_process(executable: Path, test: int) -> tuple[PropertyProcess, tempfile.TemporaryDirectory[str]]:
     folder = tempfile.TemporaryDirectory(prefix="sigil-property-")
     return PropertyProcess(executable, test, folder.name), folder
 
 
-__all__ = ["PASSED", "Ending", "PropertyProcess", "property_process"]
+__all__ = ["PASSED", "Ending", "PropertyProcess", "ending_with_its_cases", "property_process"]

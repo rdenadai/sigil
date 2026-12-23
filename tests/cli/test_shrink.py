@@ -6,6 +6,8 @@ Coverage program: docs/examples/02-intermediate/20b-property-tests.sl.
 from __future__ import annotations
 
 import random
+import time
+import tracemalloc
 from collections.abc import Callable
 from typing import Any
 
@@ -109,3 +111,22 @@ def test_a_search_ends_and_counts_its_attempts() -> None:
     # Even when everything fails, each kept case is simpler than the last one.
     assert shrink(choices, lambda candidate: candidate, 100_000)[0] == []
     assert shrink(choices, attempt, 0) == (choices, 0)
+
+
+def test_a_search_ends_at_its_deadline() -> None:
+    # Each attempt is refused at once, as after a budget that is used up. Numbers that all differ cost the most.
+    choices = [random.Random(2).getrandbits(64) for _ in range(20_000)]
+    started = time.monotonic()
+    shrink(choices, lambda candidate: None, 10**9, started + 0.2)
+    assert time.monotonic() - started < 2
+
+
+def test_a_search_does_not_keep_its_candidates() -> None:
+    choices = list(range(1, 20_001))
+    tracemalloc.start()
+    try:
+        shrink(choices, lambda candidate: None, 500)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 5_000_000

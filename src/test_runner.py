@@ -243,6 +243,9 @@ def _run_cases(binary: TestBinary, index: int, settings: PropertySettings, *, ca
 def _reproduce_command(failure: Outcome, report: PropertyReport) -> str:
     # The filter names one property; quoting keeps the shell away from its text.
     command = f"sigil test {shlex.quote(failure.binary.display)} --filter={shlex.quote(failure.name)}"
+    if report.saved:
+        # The next run starts with the saved case; the old seed may not reach it after an edit of the file.
+        return command
     cases = f" --cases {report.cases}" if report.cases > DEFAULT_CASES else ""
     return f"{command} --seed {report.seed}{cases}"
 

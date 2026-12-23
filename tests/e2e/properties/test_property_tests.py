@@ -94,6 +94,7 @@ def test_known_bugs_give_small_counterexamples(tmp_path: Path) -> None:
         "shrinks": 0,
         "counterexample": None,
         "flaky": False,
+        "saved": False,
     }
     expected = {
         "reverse once": {"items": "[0, 1]"},
@@ -219,7 +220,14 @@ def test_every_way_to_end_a_case_is_reported(tmp_path: Path) -> None:
     assert found["overflows the stack"]["message"] == "killed by signal SIGSEGV"
     flaky = found["depends on earlier cases"]
     assert flaky["status"] == "fail"
-    assert flaky["property"] == {"seed": 42, "cases": 5, "shrinks": 0, "counterexample": None, "flaky": True}
+    assert flaky["property"] == {
+        "seed": 42,
+        "cases": 5,
+        "shrinks": 0,
+        "counterexample": None,
+        "flaky": True,
+        "saved": False,
+    }
     # Output that looks like the protocol of the runner changes nothing.
     assert counterexample(found["prints a lot"]) == {"number": "5"}
     # A test without parameters has the same result object as ever.
@@ -238,11 +246,13 @@ def test_a_saved_counterexample_runs_first(tmp_path: Path) -> None:
     source = "test 'rare'(number: int64):\n    assert number < 123456789\n"
     first = results(tmp_path, source)["rare"]["property"]
     assert first["counterexample"] == {"number": "123456789"}
-    # Without a seed, the next run starts with the case that failed, and names the seed that found it.
+    # Without a seed, the next run starts with the case that failed. The seed that found it would not do that.
     again = run(tmp_path, source, "--cases", "1", seed=None)
     assert "property failed on the counterexample saved by an earlier run" in again.stdout
     assert "counterexample: number = 123456789" in again.stdout
-    assert "--seed 42" in again.stdout
+    [reproduce] = [line for line in again.stdout.splitlines() if line.startswith("reproduce: ")]
+    assert reproduce.endswith("--filter=rare")
+    assert results(tmp_path, source, seed=None)["rare"]["property"]["saved"] is True
     # A fixed bug is forgotten.
     fixed = source.replace("number < 123456789", "true")
     saved = next((tmp_path / "build").glob("*.failures.json"))
@@ -365,7 +375,7 @@ def test_generated_values_are_released(tmp_path: Path) -> None:
     binary = asan_binary(tmp_path, tmp_path / "build/program.test.ll")
     for test in range(5):
         ran = subprocess.run(
-            [binary, str(test), "run", "7", "0", "150", str(tmp_path / "status")],
+            [binary, str(test), "run", "0", "", str(tmp_path / "status"), "7", "0", "150"],
             env={**os.environ, "ASAN_OPTIONS": ASAN_OPTIONS},
             capture_output=True,
             text=True,

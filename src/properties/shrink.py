@@ -6,6 +6,9 @@ about types: a shorter list is simpler, and of two equally long ones the one tha
 
 from __future__ import annotations
 
+import math
+import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 
 # Runs a list of choices. Returns the choices that the case used if it still fails the same way, else None.
@@ -15,21 +18,24 @@ NEIGHBORS = 8
 
 
 class _Exhausted(Exception):
-    pass
+    """The attempts or the time are used up."""
 
 
 class _Search:
-    def __init__(self, choices: Sequence[int], attempt: Attempt, limit: int) -> None:
+    def __init__(self, choices: Sequence[int], attempt: Attempt, limit: int, deadline: float) -> None:
         self.best = list(choices)
         self.attempt = attempt
         self.left = limit
         self.shrinks = 0
-        self.seen: set[tuple[int, ...]] = {tuple(choices)}
+        self.deadline = deadline
+        # A hash of each candidate: the candidates themselves would take gigabytes.
+        self.seen = {hash(tuple(choices))}
 
     def accepts(self, candidate: list[int]) -> bool:
         """Try a candidate and keep it when it is simpler and fails. Every kept one is simpler, so the search ends."""
-        key = tuple(candidate)
-        if (len(candidate), candidate) >= (len(self.best), self.best) or key in self.seen:
+        if time.monotonic() > self.deadline:
+            raise _Exhausted
+        if (len(candidate), candidate) >= (len(self.best), self.best) or (key := hash(tuple(candidate))) in self.seen:
             return False
         if self.left == 0:
             raise _Exhausted
@@ -101,9 +107,10 @@ class _Search:
 
     def lower_equal(self) -> None:
         """Lower equal numbers together: a case may need two equal values."""
-        for value in sorted(set(self.best), reverse=True):
+        repeated = [value for value, count in Counter(self.best).items() if value > 0 and count > 1]
+        for value in sorted(repeated, reverse=True):
             places = [index for index, choice in enumerate(self.best) if choice == value]
-            if value > 0 and len(places) > 1:
+            if len(places) > 1:
                 self.lower(places)
 
     def lower(self, places: list[int]) -> None:
@@ -148,9 +155,12 @@ class _Search:
                         step //= 2
 
 
-def shrink(choices: Sequence[int], attempt: Attempt, limit: int) -> tuple[list[int], int]:
-    """Return the simplest choices found with at most `limit` attempts, and how many times they got simpler."""
-    search = _Search(choices, attempt, limit)
+def shrink(choices: Sequence[int], attempt: Attempt, limit: int, deadline: float = math.inf) -> tuple[list[int], int]:
+    """Return the simplest choices found, and how many times they got simpler.
+
+    The search stops after `limit` attempts, or when `time.monotonic()` passes `deadline`.
+    """
+    search = _Search(choices, attempt, limit, deadline)
     try:
         search.run()
     except _Exhausted:

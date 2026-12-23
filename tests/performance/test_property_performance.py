@@ -37,7 +37,7 @@ def test_ten_thousand_cases_and_a_shrink_are_fast(tmp_path: Path) -> None:
     binary = tmp_path / "build/program.test"
 
     started = time.perf_counter()
-    arguments = [binary, "0", "run", "42", "0", "10000", tmp_path / "status"]
+    arguments = [binary, "0", "run", "0", "", tmp_path / "status", "42", "0", "10000"]
     subprocess.run(arguments, check=True, timeout=30)
     cases = time.perf_counter() - started
     # The bounds are loose: they catch a cost that grows out of hand, not noise.
