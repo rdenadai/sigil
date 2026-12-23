@@ -164,7 +164,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         self._protocol_associated_types = tuple(
             member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
         )
-        self._push_type_parameters(node.value.type_parameters)
+        self._push_type_parameters(node.value.type_parameters, node.value.type_parameter_bounds)
         try:
             yield
         finally:
@@ -484,7 +484,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._type_parameter_names(function.type_parameters, node), class_symbol.type_parameters
         )
         function.type_parameters = method_parameters
-        self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
+        self._push_type_parameters(
+            tuple(class_symbol.type_parameters) + method_parameters,
+            (*class_symbol.type_parameter_bounds, *function.type_parameter_bounds),
+        )
         class_self_type = (
             GenericType(
                 class_symbol.type,
