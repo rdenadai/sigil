@@ -31,6 +31,11 @@ The parser also accepts the special lambda keyword `lambda` and its lexer
 symbol form. Lambda parameters may be untyped or annotated. A function body
 is an indented block; a lambda body is one expression after `=>`.
 
+The body of a lambda must fit its return type, as the value of a `return` must.
+Without a written return type, the lambda takes the one expected where it is
+used (`Callable[int32, int32]`), or else the type of its body. A lambda that
+returns `None` drops the value of its body.
+
 ## Semantics
 
 The parser stores parameter names, optional parameter types, defaults, and the
