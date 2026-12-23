@@ -552,7 +552,10 @@ class ProtocolCodegenMixin:
             if signature.returns == NONE:
                 result = ir.Constant(ir.IntType(8), 0)
             result = builder.insert_value(outcome, result, 1)
-        builder.ret(result)
+        if isinstance(result.type, ir.VoidType):
+            builder.ret_void()
+        else:
+            builder.ret(result)
         return adapter.bitcast(ir.IntType(8).as_pointer())
 
     def _protocol_return_llvm_type(self, semantic_type, protocol_type):
