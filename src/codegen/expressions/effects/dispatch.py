@@ -74,11 +74,16 @@ class EffectDispatchCodegenMixin:
                     if isinstance(callback, FunctionType) and callback.effects - {"Blocking"}:
                         return True
                 symbol = child.metadata.get("resolved_symbol")
+                if (
+                    child.type == ASTType.CALL_EXPRESSION
+                    and isinstance(symbol, ClassSymbol)
+                    and self._constructor_effects(symbol) - {"Blocking"}
+                ):
+                    # This may run for an open body, where the class has no constructor to look at yet.
+                    return True
                 signature = (
                     self._runtime_cps_method_signature(child)
                     if child.type == ASTType.CLASS_MEMBER_ACCESS
-                    else self._runtime_cps_constructor_signature(child)
-                    if isinstance(symbol, ClassSymbol)
                     else child.metadata.get("specialized_signature") or getattr(symbol, "type", None)
                 )
                 if isinstance(signature, FunctionType) and signature.effects - {"Blocking"}:

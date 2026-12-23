@@ -182,6 +182,42 @@ fn main() -> None:
     )
 
 
+def test_open_bodies_build_a_class_with_an_effectful_constructor(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: the constructor of `E[T]` performs.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+class E[T]:
+    pub v: T
+    pub n: int32
+    fn new(v: T, n: int32) -> Self & {Ask}:
+        self.v = v
+        self.n = n + perform Ask.ask()
+fn mk[T](v: T) -> int32 & {Ask}:
+    let e = E[T](v, 1)
+    return e.n
+class U[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn go(self) -> int32 & {Ask}:
+        let e = E[T](self.v, 2)
+        return e.n
+fn main() -> None:
+    let r = handle mk(`a{1}`):
+        effect Ask.ask() => resume 5
+    print(r)
+    let u = U[string](`b{1}`)
+    let s = handle u.go():
+        effect Ask.ask() => resume 6
+    print(s)
+""",
+        "6\n8\n",
+    )
+
+
 def test_a_specialization_named_only_in_a_method_signature(tmp_path):
     # docs/examples/03-advanced/20-generics.sl: no value of the type exists.
     (tmp_path / "m.sl").write_text(
