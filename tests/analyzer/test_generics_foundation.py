@@ -530,3 +530,17 @@ def test_blocking_static_method_is_found_before_its_caller_is_checked(argument: 
         f"fn second() -> string:\n    return Box[{argument}].read()\n",
         "Blocking call in async fn would stop every Task",
     )
+
+
+@pytest.mark.parametrize(
+    ("expression", "help_text"),
+    [("Box.make(3)", "Write `Box[T].make`, with a type in place of T"), ("Box.LIMIT", None)],
+)
+def test_missing_type_arguments_suggest_only_a_static_call(expression: str, help_text: str | None) -> None:
+    # docs/examples/03-advanced/20-generics.sl: only a static method can be reached through a specialization.
+    source = _STATIC_BOX.replace("    pub value: T\n", "    pub value: T\n    pub static LIMIT: int32 = 5\n", 1)
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"{source}fn main() -> None:\n    print({expression})\n")
+
+    first = error.value.exceptions[0]
+    assert (first.code, first.help) == ("E0372", help_text)

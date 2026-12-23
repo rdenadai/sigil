@@ -366,11 +366,14 @@ class GenericAnalyzerMixin:
             self._raise_error(f"Class '{node.value}' is not generic", node, code="E0372")
         if len(written) != len(symbol.type_parameters):
             names = ", ".join(symbol.type_parameters)
+            member = node.children[0]
             self._raise_error(
                 f"Class '{node.value}' expects {len(symbol.type_parameters)} type argument(s), got {len(written)}",
                 node,
                 code="E0372",
-                help=f"Write `{node.value}[{names}].{node.children[0].value}`, with a type in place of {names}",
+                help=f"Write `{node.value}[{names}].{member.value}`, with a type in place of {names}"
+                if member.type == ASTType.CALL_EXPRESSION
+                else None,
             )
         if not written:
             return symbol.type
