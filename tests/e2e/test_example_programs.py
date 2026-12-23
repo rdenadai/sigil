@@ -95,6 +95,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
+    "02-intermediate/20b-property-tests.sl": "200 pad\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
     "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
     "03-advanced/15f-union-patterns.sl": (

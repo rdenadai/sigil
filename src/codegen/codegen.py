@@ -9,6 +9,7 @@ from src.codegen.junctions import JunctionCallsCodegenMixin, JunctionCodegenMixi
 from src.codegen.records import RecordCodegenMixin
 from src.codegen.protocols import ProtocolCodegenMixin
 from src.codegen.collections import CollectionCodegenMixin
+from src.codegen.properties import PropertiesCodegenMixin
 from src.codegen.testing import TestingCodegenMixin
 from src.codegen.typeops import TypeOpsCodegenMixin
 from src.codegen.union_patterns import UnionPatternCodegenMixin
@@ -30,6 +31,7 @@ class CodeGenerator(
     CollectionCodegenMixin,
     TypeOpsCodegenMixin,
     CastCodegenMixin,
+    PropertiesCodegenMixin,
     TestingCodegenMixin,
     TaskCodegenMixin,
     ForeignFunctionCodegenMixin,

@@ -114,7 +114,14 @@ def test_only_programs_that_import_std_shared_link_it(tmp_path: Path) -> None:
 
 
 def test_linux_programs_also_link_librt(monkeypatch: pytest.MonkeyPatch) -> None:
-    flags = {"async_runtime": False, "event_loop": False, "files": False, "environment": False, "generators": False}
+    flags = {
+        "async_runtime": False,
+        "event_loop": False,
+        "files": False,
+        "environment": False,
+        "properties": False,
+        "generators": False,
+    }
     for platform, libraries in (("linux", ("rt",)), ("darwin", ())):
         monkeypatch.setattr(sys, "platform", platform)
         inputs, _, options = main_module._runtime_sources("cc", **flags, shared_memory=True)

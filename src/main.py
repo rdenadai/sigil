@@ -56,6 +56,7 @@ from src.module_compiler import analyze_module_graph, c_exports, compile_module_
 from src.packages import load_packages
 from src.parser import Parser
 from src.parser.schema import ASTType, ParserError
+from src.properties import add_property_arguments, property_settings
 
 # Maximum accepted input file size (10 MiB)
 MAX_INPUT_BYTES = 10 * 1024 * 1024
@@ -106,6 +107,10 @@ ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_env_", re.MULTILINE)
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
+# The cases, generators and choices of property tests, linked only into test binaries that have one.
+PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")
+PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MULTILINE)
+
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
 
@@ -146,6 +151,12 @@ def shared_memory_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
 
 
+def property_runtime_inputs() -> list[str]:
+    """Return the C sources of property tests; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in PROPERTY_RUNTIME_SOURCES]
+
+
 def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
     """Whether the program runs an event loop of its own: it has `async main` or runs async tests."""
     for node in analyses[root_name]["body"]:
@@ -167,6 +178,7 @@ def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_m
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
     }
 
@@ -227,13 +239,15 @@ def link_program(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    properties: bool = False,
     generators: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
     libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env;
-    `shared_memory` adds those of std.shared; `generators` adds the generator runtime. Other programs link as before.
+    `shared_memory` adds those of std.shared; `properties` adds those of property tests; `generators` adds the
+    generator runtime. Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
 
@@ -245,6 +259,7 @@ def link_program(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        properties=properties,
         generators=generators,
     )
     link = link.extended(libraries)
@@ -265,6 +280,7 @@ def _runtime_sources(
     files: bool,
     environment: bool,
     shared_memory: bool,
+    properties: bool,
     generators: bool,
 ) -> tuple[list[str], list[str], LinkOptions]:
     """The C runtime inputs, their compile flags, and the libraries they need."""
@@ -286,6 +302,8 @@ def _runtime_sources(
         if sys.platform.startswith("linux"):
             # glibc before 2.34 has shm_open in a library of its own.
             libraries = libraries.extended(LinkOptions(("rt",)))
+    if properties:
+        inputs += property_runtime_inputs()
     if generators:
         inputs += generator_runtime_inputs()
     # Async Tasks and generators share the fiber runtime: link each source once.
@@ -302,6 +320,7 @@ def archive_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    properties: bool = False,
     generators: bool = False,
 ) -> bool:
     """Pack the program object and the C runtime into a static library that a C program links.
@@ -319,6 +338,7 @@ def archive_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        properties=properties,
         generators=generators,
     )
     try:
@@ -348,6 +368,7 @@ def shared_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    properties: bool = False,
     generators: bool = False,
 ) -> bool:
     """Link the program object and a private, position-independent copy of the runtime into a shared library.
@@ -367,6 +388,7 @@ def shared_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        properties=properties,
         generators=generators,
     )
     link = link.extended(libraries)
@@ -436,6 +458,7 @@ def build_parser() -> ArgumentParser:
     parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
     parser.add_argument("--fail-fast", action="store_true", help="With --test, stop after the first failing test")
+    add_property_arguments(parser)
     add_link_arguments(parser)
     add_emit_argument(parser)
     return parser
@@ -487,9 +510,13 @@ def main(argv: list[str] | None = None) -> int:
             link=link_options(args),
             fail_fast=args.fail_fast,
             json_output=args.format == "json",
+            properties=property_settings(args),
         )
     if args.filter is not None or args.no_capture or args.fail_fast:
         print("Error: --filter, --no-capture, and --fail-fast require --test", file=sys.stderr)
+        return 1
+    if any(value is not None for value in (args.cases, args.seed, args.max_shrinks)):
+        print("Error: --cases, --seed, and --max-shrinks require --test", file=sys.stderr)
         return 1
     if args.emit and args.check:
         print("Error: --emit cannot be combined with --check", file=sys.stderr)
