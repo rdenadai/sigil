@@ -77,6 +77,10 @@ In a method of `Box[T]`, `self` and `Self` have the type `Box[T]`, also when a
 subclass inherits the method. A method that returns `self` therefore gives a
 `Box[T]`; calls on the result still run the overrides of the subclass.
 
+An override may give the type parameters of a generic method other names. They
+match by position: `override fn pair[X, Y](self, a: X, b: Y)` replaces
+`fn pair[V, W](self, a: V, b: W)`. Their bounds must be the same.
+
 A static method of a generic class is called on one specialization, so the type
 arguments are always written: `Box[int32].of(3)`. `Box.of(3)` is an error
 (`E0372`), even when the argument would tell the type.

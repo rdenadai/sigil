@@ -78,6 +78,9 @@ that builds `Box[Pair[T, U]]` grows too; a top-level function does not.
 `self` and `Self` in a method of `Box[T]` are `Box[T]`. The static type stays the
 class that declares the method when a subclass inherits it.
 
+Type parameters of a method are matched by position in an override, which may
+rename them. Their number and their bounds must be the same (`E0377`).
+
 Type parameters may be bounded by structural protocols. Use `T: Protocol` or
 `T: Protocol[Arguments]` in the type parameter list; parameters without a bound
 remain unrestricted. This form works for functions and classes, with multiple

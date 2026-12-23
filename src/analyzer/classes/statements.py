@@ -552,8 +552,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         for base_name, inherited in inherited_methods:
             if inherited.is_static != symbol.is_static:
                 self._raise_error(f"Override '{function.name}' changes static dispatch", node, code="E0377")
-            inherited_signature = self._substitute_type(
-                inherited.type, self._base_type_bindings(class_symbol, base_name)
+            inherited_signature = self._inherited_signature(
+                inherited, self._base_type_bindings(class_symbol, base_name), symbol.type_parameters
             )
             if function.name != "new" and not symbol.type.effects <= inherited_signature.effects:
                 self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
@@ -582,6 +582,16 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         if not symbol.is_abstract:
             self._declared_methods.add(id(node))
         self._pop_type_parameters()
+
+    def _inherited_signature(
+        self, method: FunctionSymbol, bindings: dict[str, SemanticType], names: tuple[str, ...]
+    ) -> FunctionType:
+        """Return the type of an inherited method, with the type parameters of its override in their positions."""
+        # A type argument of the base may have the name of a type parameter of the method, so rename in two steps.
+        own = {name: TypeParameterType(f"${index}") for index, name in enumerate(method.type_parameters)}
+        new = {f"${index}": TypeParameterType(name) for index, name in enumerate(names)}
+        signature = self._substitute_type(self._substitute_type(method.type, own), bindings)  # type: ignore[attr-defined]
+        return self._substitute_type(signature, new)  # type: ignore[attr-defined]
 
     def _inherited_methods(self, class_symbol: ClassSymbol, name: str) -> list[tuple[str, FunctionSymbol]]:
         """Return each base class, nearest first, that declares the method ``name``."""

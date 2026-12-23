@@ -155,8 +155,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                     selected_type = self._substitute_type(
                         selected.type, self._base_type_bindings(class_symbol, selected_owner)
                     )
-                    expected_type = self._substitute_type(
-                        method.type, self._base_type_bindings(class_symbol, owner_name)
+                    expected_type = self._inherited_signature(  # type: ignore[attr-defined]
+                        method, self._base_type_bindings(class_symbol, owner_name), selected.type_parameters
                     )
                     selected_offset = 0 if selected.is_static else 1
                     expected_offset = 0 if method.is_static else 1

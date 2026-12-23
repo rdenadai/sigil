@@ -391,3 +391,118 @@ fn main() -> None:
 """,
         "9\n",
     )
+
+
+def test_override_renames_its_type_parameters(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: type parameters of an override match by position.
+    run_with_asan(
+        tmp_path,
+        """class A:
+    fn g[V, W](self, v: V, w: W) -> tuple[V, list[W]]:
+        return (v, [w])
+class B(A):
+    override fn g[W, V](self, v: W, w: V) -> tuple[W, list[V]]:
+        return super.g(v, w)
+class C[T](A):
+    override fn g[X, Y](self, v: X, w: Y) -> tuple[X, list[Y]]:
+        return (v, [w, w])
+fn main() -> None:
+    let a: A = B()
+    let (x, y) = a.g(1, 'k')
+    print(x)
+    print(y)
+    let c: A = C[int32]()
+    let (p, q) = c.g('p', 2)
+    print(p)
+    print(q)
+""",
+        "1\n[k]\np\n[2, 2]\n",
+    )
+
+
+def test_method_and_class_share_a_type_parameter_name(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: a type argument of the base has the name of a type parameter of the method.
+    run_with_asan(
+        tmp_path,
+        """class A[T]:
+    pub t: T
+    fn new(t: T):
+        self.t = t
+    fn f[V](self, v: V) -> tuple[T, V]:
+        return (self.t, v)
+    fn id[W](self, w: W) -> W:
+        return w
+class B[V](A[list[V]]):
+    fn new(v: V):
+        super([v])
+    fn go(self, v: V) -> tuple[list[V], int32]:
+        return self.f(1)
+    fn go2(self, v: V) -> tuple[list[V], V]:
+        return self.f(v)
+    override fn f[W](self, v: W) -> tuple[list[V], W]:
+        return super.f(self.id(v))
+class C[V](A[V]):
+    fn new(v: V):
+        super(v)
+    override fn f[X](self, v: X) -> tuple[V, X]:
+        return super.f(v)
+    fn go(self) -> tuple[V, list[V]]:
+        return super.f([self.t])
+fn main() -> None:
+    let b = B[string]('q')
+    print(b.go('r'))
+    print(b.go2('r'))
+    print(C[int32](3).go())
+    print(C[int32](3).f('k'))
+""",
+        "([q], 1)\n([q], r)\n(3, [3])\n(3, k)\n",
+    )
+
+
+def test_override_renames_a_bounded_type_parameter(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: the bounds must still be the same.
+    run_with_asan(
+        tmp_path,
+        """protocol Show:
+    fn show(self) -> string
+class S:
+    pub fn show(self) -> string:
+        return 's'
+class A:
+    pub fn f[V: Show](self, v: V) -> string:
+        return v.show()
+class B(A):
+    pub override fn f[Q: Show](self, v: Q) -> string:
+        return `{super.f(v)}{v.show()}`
+fn main() -> None:
+    print(B().f(S()))
+""",
+        "ss\n",
+    )
+
+
+def test_defaults_of_generic_super_calls(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: a call without an argument uses the default of the method that it reaches.
+    run_with_asan(
+        tmp_path,
+        """class A[T]:
+    pub t: T
+    pub k: int32 = 0
+    fn new(t: T, l: list[T] = [], k: int32 = 3):
+        self.t = t
+        self.k := k + int32(len(l))
+    pub fn d[W](self, w: W, l: list[W] = [], m: list[T] = [], k: int32 = 5) -> int32:
+        return k + int32(len(l) + len(m))
+class B[X](A[list[X]]):
+    fn new(x: X, k: int32 = 50):
+        super(...([x], [[x], [x]]))
+    pub override fn d[Z](self, w: Z, l: list[Z] = [], m: list[list[X]] = [], k: int32 = 500) -> int32:
+        return super.d(w) + super.d([w], [[w]]) + super.d(w, k=k)
+fn main() -> None:
+    print(B('q').k)
+    print(B('q').d(1))
+    let a: A[list[string]] = B('q')
+    print(a.d(1, k=1))
+""",
+        "5\n511\n12\n",
+    )
