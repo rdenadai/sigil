@@ -624,9 +624,71 @@ fn main() -> None:
         ("handler", "calls 'append' on it"),
         ("handler", "assigns the field 'n'"),
         None,
-        ("unknown", "calls 'h', whose type does not end with `& {}`"),
+        ("Console", "prints"),
         ("GlobalWrite", "calls 'append' on it"),
         ("read", "reads the module variable 'G'"),
+    ]
+    assert impurities(source, reverse=True) == found
+
+
+def test_a_call_of_a_local_function_is_read_like_any_other(impurities) -> None:
+    source = f"""{FUNCTIONS}fn outer(p: list[int32], f: Callable[int32, int32], q: Callable[int32, int32] & {{}}) -> int32:
+    let acc = [1]
+    fn ok(x: int32, by: int32 = quiet(1)) -> int32:
+        return x + by + acc.get(0)
+    fn relay(x: int32) -> int32:
+        return ok(x) # ?
+    fn rec(x: int32) -> int32:
+        if x > 0:
+            return rec(x - 1)
+        return relay(x)
+    fn push(x: int32) -> int32:
+        acc.append(x)
+        return x
+    fn relay2(x: int32) -> int32:
+        return push(x)
+    fn loud(x: int32, by: int32 = noisy(1)) -> int32:
+        return x
+    fn change(xs: list[int32]) -> None:
+        xs.append(1)
+    let double = lambda x: int32 -> int32 => x * 2
+    let shout = lambda x: int32 -> int32 => noisy(x)
+    rec(1) # ?
+    relay2(1) # ?
+    loud(1) # ?
+    loud(1, 2) # ?
+    change([1]) # ?
+    change(acc) # ?
+    double(1) # ?
+    shout(1) # ?
+    f(1) # ?
+    q(1) # ?
+    1 |> ok # ?
+    ok(noisy(1)) # ?
+    return 1
+fn main() -> None:
+    let half = lambda x: int32 -> int32 => x // 2
+    half(1) # ?
+    outer([1], quiet, quiet)
+"""
+    append, prints = ("handler", "calls 'append' on it"), ("Console", "prints")
+    unknown = ("unknown", "calls 'f', whose type does not end with `& {}`")
+    found = impurities(source)
+    assert found == [
+        None,
+        None,
+        append,
+        prints,
+        None,
+        None,
+        append,
+        None,
+        prints,
+        unknown,
+        None,
+        None,
+        prints,
+        None,
     ]
     assert impurities(source, reverse=True) == found
 
@@ -648,6 +710,20 @@ def test_a_node_without_a_rule_is_an_effect(purity_errors, monkeypatch) -> None:
     assert found == [("E0390", 2, "'p' is declared pure but has a binary expression that cannot be checked")]
 
 
+def test_a_member_access_that_was_not_resolved_is_an_effect(tmp_path) -> None:
+    source = f"""{STORED}fn same(x: bool) -> bool:
+    return x
+fn ask(box: Option[Box]) -> bool:
+    return same(box?.items is None)
+"""
+    analysis = next(reversed(programs.analyze(tmp_path, source).values()))
+    nodes = list(executed_nodes(analysis["body"]))
+    call = next(node for node in nodes if node.type == ASTType.CALL_EXPRESSION and node.value == "same")
+    assert analysis["purity"].call_impurity(call) is None
+    next(node for node in nodes if node.type == ASTType.SAFE_MEMBER_EXPRESSION).metadata.pop("safe_member_access")
+    assert analysis["purity"].call_impurity(call).steps[-1].text == "has a member access that cannot be checked"
+
+
 @pytest.mark.parametrize(
     "value", ["let f: Callable[int32, int32] & {} = quiet", "fn g(f: Callable[int32, int32] & {} = quiet) -> None:"]
 )
@@ -667,6 +743,19 @@ def test_only_a_type_that_asks_for_a_pure_function_is_enough_for_the_check(purit
         (
             "protocol Show:\n    fn show(self) -> int32\npure fn p(s: Show) -> int32:\n    return s.show()\n",
             "Declare 'show' with `pure fn` in the protocol 'Show', or drop `pure`",
+        ),
+        (
+            "const G: list[int32] = [1]\nfn w() -> None:\n    let xs = G\n    xs.append(1)\n"
+            "pure fn p() -> int64:\n    return G.len()\n",
+            "Pass the value as an argument, or change a copy of it where it changes",
+        ),
+        (
+            "pure fn p(it: Iterator[int32]) -> bool:\n    return next(it) is None\n",
+            "Take a list and make the iterator in the function, or drop `pure`",
+        ),
+        (
+            "extern 'C' fn abs(x: int32) -> int32\npure fn p(x: int32) -> int32:\n    unsafe:\n        return abs(x)\n",
+            "If 'abs' has no effects, end its import with `& {}`, or drop `pure`",
         ),
     ],
 )

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.analyzer.purity.bodies import BodyScanner
-from src.analyzer.purity.cells import MODULE
+from src.analyzer.purity.cells import MODULE, Cell
 from src.analyzer.purity.facts import (
     BOUND_CALL,
     ESCAPE,
@@ -94,6 +94,9 @@ class PurityAnalysis:
         # The facts of local functions and lambdas, which are scanned with the function around them.
         self._local_facts: dict[int, Facts] = {}
         self._can_change: dict[SemanticType, bool] = {}
+        # The code that contains each call, and what the calls of local names call in the code that was asked about.
+        self._around: dict[int, Any] = {}
+        self._callees: dict[int, Cell] = {}
         self._indexed = False
         # The change of each module variable that something changes, once the whole program is read.
         self._writers: dict[int, Cause] | None = None
@@ -127,7 +130,25 @@ class PurityAnalysis:
 
     def call_impurity(self, call: ASTNode, home: Any) -> Impurity | None:
         """Why a call of an analyzed module can have an effect of any kind, or None when it has none at all."""
+        self._index()
+        if (around := self._code_around(call)) is not None:
+            # Only the function around the call knows which local functions it can reach.
+            self.solved(around)
+            self._callees.update(self._scanners[id(around)].called)
         return self.first_impurity(Unit("", home, (call,)))
+
+    def _code_around(self, call: ASTNode) -> Any:
+        if not self._around:
+            for unit in (*self._all_functions(), *self._units_of_modules()):
+                nodes = unit.nodes if isinstance(unit, Unit) else self._functions[id(unit)][1]
+                for node in executed_nodes(nodes):
+                    self._around.setdefault(id(node), unit)
+        return self._around.get(id(call))
+
+    def local_callee(self, call: ASTNode) -> Cell | None:
+        """The functions that a call of a local name can reach, for a scan without the code around the call."""
+        cell = self._callees.get(id(call))
+        return Cell(functions=tuple(cell.find().functions.values()), opaque=cell.is_open) if cell is not None else None
 
     def first_impurity(self, unit: Any, ignore: Any = _never) -> Impurity | None:
         """The first statement of a unit that has an effect, in the order of the source."""
@@ -167,8 +188,10 @@ class PurityAnalysis:
             causes: list[Cause] = []
             if cause.callee is not None:
                 unit = self.unit(cause.callee) if isinstance(cause.callee, FunctionSymbol) else cause.callee
-                facts = self._local_facts.get(id(unit)) or self.facts(unit)
-                causes = sorted(facts.causes(cause.fact), key=lambda item: rank(cause.fact, item), reverse=True)
+                # A local function that was also read alone knows its captured values under other names.
+                known = [facts for facts in (self._local_facts.get(id(unit)), self._facts.get(id(unit))) if facts]
+                causes = next((found for facts in known if (found := facts.causes(cause.fact))), [])
+                causes = sorted(causes, key=lambda item: rank(cause.fact, item), reverse=True)
             if not causes:
                 steps = [cause]
                 while (caller := before[id(steps[-1])]) is not None:
@@ -238,6 +261,7 @@ class PurityAnalysis:
         self._class_units: dict[int, Unit] = {}
         self._defaults: dict[int, dict[str, Unit]] = {}
         self._record_units: dict[str, list[tuple[str, Unit]]] = {}
+        self._local_defaults: dict[int, Unit] = {}
         self._initializers: dict[int, tuple[Any, ASTNode]] = {}
         self._module_units: dict[int, Unit] = {}
         self._initial: dict[int, tuple[Any, ...]] = {}
@@ -306,6 +330,9 @@ class PurityAnalysis:
 
     def register(self, frame: Frame) -> Any:
         """The function of a frame that another scan left, as a unit of its own."""
+        if isinstance(default := getattr(frame.function, "default", None), ASTNode):
+            unit = Unit(frame.name, frame.home, (default,), tuple(frame.parameters))
+            return self._local_defaults.setdefault(id(frame.function), unit)
         if frame.node is not None and not self.has_unit(frame.function):
             self._functions[id(frame.function)] = frame.home, frame.node.children, frame.kind
         return frame.function
@@ -519,11 +546,14 @@ class PurityAnalysis:
 
     def solve_everything(self) -> None:
         self._index()
+        for unit in (*self._units_of_modules(), *self._all_functions()):
+            self.solved(unit)
+
+    def _units_of_modules(self) -> list[Unit]:
+        """The code that is in no function."""
         units = [*self._module_units.values(), *self._class_units.values()]
         units += [unit for fields in self._record_units.values() for _, unit in fields]
-        units += [unit for defaults in self._defaults.values() for unit in defaults.values()]
-        for unit in (*units, *self._all_functions()):
-            self.solved(unit)
+        return units + [unit for defaults in self._defaults.values() for unit in defaults.values()]
 
     def _all_functions(self) -> Iterator[Any]:
         for home in self.homes:

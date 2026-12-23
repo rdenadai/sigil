@@ -121,9 +121,11 @@ class PurityCheck:
         help = "Remove the statement, or drop `pure`"
         note = None
         if kind == PARAMETER_WRITE:
-            help = "Change a copy that the function makes, or drop `pure`"
+            help = f"{impurity.steps[-1].help or 'Change a copy that the function makes'}, or drop `pure`"
         elif kind == MODULE_READ:
             help = "Pass the value as an argument, or make the variable a `const`"
+            if self.program.module_variables[impurity.fact[1]].is_const:
+                help = "Pass the value as an argument, or change a copy of it where it changes"
             writer = self.program.writer(impurity.fact[1])
             note = f"It changes at {self.place(writer, home)}" if writer is not None else None
         elif (better := impurity.steps[-1].help) is not None:

@@ -98,7 +98,8 @@ class MemberScannerMixin:
         value = self.expression(node.children[0])
         access = node.metadata.get("safe_member_access")
         if not isinstance(access, ASTNode):
-            return self.other(node)
+            self.add((UNKNOWN,), node, "has a member access that cannot be checked")
+            return self.unfollowed((value,), node, self.type_of(node))
         self.scopes.append((self.frame, {str(access.value): value}))
         result = self.expression(access)
         self.scopes.pop()

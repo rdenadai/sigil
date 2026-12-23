@@ -165,6 +165,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
         self.caught: list[Cell] = []
         # The custom literal being expanded; its conversion is code of another place.
         self.literal: ASTNode | None = None
+        # The value of each local name that is called, by the id() of the call.
+        self.called: dict[int, Cell] = {}
         # The values that must be pure functions, by the id() of the expression.
         self.checked: dict[int, tuple[ASTNode, Cell | None]] = {}
 
@@ -785,7 +787,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
 
     def consume(self, value: Cell | None, source: ASTNode, node: ASTNode) -> None:
         if isinstance(self.type_of(source), IteratorType):
-            self.write(value, node, "reads from an iterator, which moves it")
+            help = "Take a list and make the iterator in the function"
+            self.write(value, node, "reads from an iterator, which moves it", help=help)
 
 
 __all__ = ["HOLDERS", "PARTS", "PLAIN", "SEPARATE", "TRANSPARENT", "BodyScanner", "Frame"]

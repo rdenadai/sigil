@@ -281,6 +281,11 @@ class CallScannerMixin:
             return self.call_super(node, children)
         symbol = node.metadata.get("resolved_symbol") or self.home.current_scope.lookup(name)
         known, value = self.lookup(name)
+        if known and value is not None:
+            self.called[id(node)] = value
+        elif not known:
+            # The call can be read without the function that declares the name.
+            known, value = (value := self.program.local_callee(node)) is not None, value
         if known and not isinstance(symbol, ClassSymbol):
             arguments = self.arguments(node, children)
             return self.call_value(value, self.kind_of(value, symbol, node), arguments, node, name)
@@ -330,7 +335,8 @@ class CallScannerMixin:
             if BLOCKING in signature.effects:
                 self.add((BLOCKING,), node, f"{text}, a C function that can block")
             elif not signature.pure:
-                self.add((EXTERNAL,), node, f"{text}, a C function that is not declared with `& {{}}`")
+                help = f"If '{symbol.name}' has no effects, end its import with `& {{}}`"
+                self.add((EXTERNAL,), node, f"{text}, a C function that is not declared with `& {{}}`", help=help)
         elif unit is None:
             reason = "which cannot be checked"
         elif id(unit) in self.program.decorated:
@@ -351,7 +357,7 @@ class CallScannerMixin:
         self.performs(target.kind.effects if target.kind is not None else (), node, target.name)
         if not self.is_own(target):
             return self.apply_unit(
-                self.program.register(target), "a lambda", arguments, node, bindings, promised=target.is_pure
+                self.program.register(target), target.name, arguments, node, bindings, promised=target.is_pure
             )
         call = LocalCall(target, arguments, node, bindings, not target.done)
         self.frame.local_calls.append(call)

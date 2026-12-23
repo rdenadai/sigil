@@ -324,7 +324,8 @@ whether two types are equal, which keeps every existing program valid.
 Other parts of the compiler ask the same analysis. After analysis,
 `analysis["purity"].call_impurity(call)` returns None for a call with no effect
 of any kind, declared pure or not, and otherwise the chain of statements that
-leads to the effect. The effects of its arguments and of its receiver count too, and
+leads to the effect. A call of a local function or lambda is answered like any other,
+from the function around it. The effects of its arguments and of its receiver count too, and
 the answer does not depend on earlier questions. Code that runs earlier, inside the analyzer, records a
 promise in `src/analyzer/purity/requests.py` and the check verifies it.
 
