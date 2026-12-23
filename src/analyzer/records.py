@@ -306,7 +306,11 @@ class RecordAnalyzerMixin:
                     note=f"Record '{record.name}' does not declare a field named '{name}'",
                     help="Use one of the record's declared fields",
                 )
-            value = self._visit_expecting(field_node.children[0], self._substitute_type(field.type, bindings))
+            unbound = [name for name in record.type_parameters if name not in bindings]
+            kind = self._expected_literal(  # type: ignore[attr-defined]
+                field_node.children[0], self._substitute_type(field.type, bindings), unbound
+            )
+            value = self._visit_expecting(field_node.children[0], kind)
             if len(fixed) < len(record.type_parameters):  # what is left in a fixed type belongs to the enclosing body
                 self._infer_type_arguments(
                     self._substitute_type(field.type, fixed),  # type: ignore[attr-defined]
@@ -342,6 +346,7 @@ class RecordAnalyzerMixin:
                 continue
             field = record.fields[str(field_node.value)]
             expected = self._substitute_type(field.type, bindings)
+            self._close_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             self._contextualize_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             actual = self._node_type(field_node.children[0])
             if not self._is_assignable(expected, actual, field_node):

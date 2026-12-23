@@ -27,6 +27,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/04-operators.sl`](01-basics/04-operators.sl) | Arithmetic, membership, identity, compound assignment, `:=` as an expression, bitwise, postfix | passing |
 | [`01-basics/05-strings-and-interpolation.sl`](01-basics/05-strings-and-interpolation.sl) | Strings, backtick templates, and classes with `to_string` | passing |
 | [`01-basics/05b-string-methods.sl`](01-basics/05b-string-methods.sl) | String methods that search, split, replace, trim, and join | passing |
+| [`01-basics/05c-string-order.sl`](01-basics/05c-string-order.sl) | Comparing, sorting, and picking the first of strings and characters | passing |
 | [`01-basics/06-control-flow.sl`](01-basics/06-control-flow.sl) | `if`, `loop`, `break`, `continue`, ternary | passing |
 | [`01-basics/07-functions.sl`](01-basics/07-functions.sl) | `fn`, `function`, lambdas and the types they take from their context | passing |
 | [`01-basics/07b-named-and-default-arguments.sl`](01-basics/07b-named-and-default-arguments.sl) | Named and default parameters | passing |
@@ -43,6 +44,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/08e-list-methods.sl`](02-intermediate/08e-list-methods.sl) | List methods that replace, remove, search, and sort elements | passing |
 | [`02-intermediate/08f-set-methods.sl`](02-intermediate/08f-set-methods.sl) | Set methods that report whether they changed the set | passing |
 | [`02-intermediate/08g-map-methods.sl`](02-intermediate/08g-map-methods.sl) | Map methods that query and remove entries | passing |
+| [`02-intermediate/08h-empty-literals.sl`](02-intermediate/08h-empty-literals.sl) | Empty lists and maps, and `None` arms, typed by the values beside them | passing |
 | [`02-intermediate/09-ranges.sl`](02-intermediate/09-ranges.sl) | `..`, `..=`, indexed `for` | passing |
 | [`02-intermediate/10-pipe-operator.sl`](02-intermediate/10-pipe-operator.sl) | `\|>`, `f`, `f(a)`, `_` | passing |
 | [`02-intermediate/11-classes.sl`](02-intermediate/11-classes.sl) | Classes, methods, `self`, inheritance | passing |

@@ -8,13 +8,8 @@ from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
+    ORDERED_TYPES,
     BOOL,
-    BYTE,
-    CHAR,
-    FLOAT32,
-    FLOAT64,
-    INT8,
-    INT32,
     INT64,
     NONE,
     STRING,
@@ -35,7 +30,6 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 # Element types that `list.sort` orders, at the positions that src/runtime/lists.c gives them.
-SORTABLE_ELEMENTS = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, CHAR, STRING)
 MUTATING_METHODS = {"add", "append", "clear", "insert", "pop", "remove", "reverse", "set", "sort"}
 
 
@@ -174,7 +168,7 @@ class BuiltinMemberAnalyzerMixin:
     def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
         record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
         supported = (
-            element in SORTABLE_ELEMENTS
+            element in ORDERED_TYPES
             if method == "list.sort"
             else isinstance(element, (PrimitiveType, ClassType)) or record or is_protocol_value(element)
         )

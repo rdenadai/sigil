@@ -6,8 +6,8 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.expressions.builtin_members import SORTABLE_ELEMENTS
 from src.analyzer.types import (
+    ORDERED_TYPES,
     BOOL,
     BYTE,
     INT64,
@@ -87,7 +87,7 @@ class BuiltinMemberCodegenMixin:
             status = self._emit_checked_member("list_pop_last", receiver, self._void_pointer(slot))
             return self._emit_member_option(node, status, slot, element)
         elif member.value == "sort":
-            self._emit_checked_member("list_sort", receiver, ir.Constant(_FLAG, SORTABLE_ELEMENTS.index(element)))
+            self._emit_checked_member("list_sort", receiver, ir.Constant(_FLAG, ORDERED_TYPES.index(element)))
         elif member.value in {"reverse", "clear"}:
             self._emit_checked_member(f"{owner}_{member.value}", receiver)
         else:

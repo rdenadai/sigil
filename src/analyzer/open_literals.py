@@ -1,0 +1,175 @@
+"""Empty literals whose type comes from what is around them.
+
+`[]` and `{}` have an open type until a declaration, another arm, or another element decides it. The type is known
+only after all of them were visited, so it is written into the literal then; nothing is visited twice.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from src.analyzer.base import COLLECTION_LITERALS, INSTANCE_MARK, JOINED_VALUES, AnalyzerBase
+from src.analyzer.schema import SemanticError
+from src.analyzer.open_types import close_type, common_types, is_open, open_parameters
+from src.analyzer.types import (
+    ArrayType,
+    NONE,
+    CollectionType,
+    MapType,
+    OptionType,
+    SemanticType,
+    TupleType,
+    TypeParameterType,
+    UnionType,
+    can_assign,
+)
+from src.analyzer.type_parts import component_types
+from src.parser.schema import ASTNode, ASTType
+
+
+class OpenLiteralAnalyzerMixin(AnalyzerBase):
+    """Joins the types of arms and gives open literals the type that was found."""
+
+    def _join_arms(self, arms: list[ASTNode], kinds: list[SemanticType]) -> SemanticType:
+        """Return the type of a `match` or a ternary whose arms have the types `kinds`.
+
+        An arm that is `None` makes the result an `Option` of the others. A call that returns None is not such an
+        arm: it has no value to hold.
+        """
+        absent = [arm.type == ASTType.NONE_LITERAL for arm in arms]
+        present = [kind for kind, none in zip(kinds, absent, strict=True) if not none]
+        if not any(absent) or not present:
+            return common_types(kinds)
+        result = common_types(present)
+        members = result.members if isinstance(result, UnionType) else (result,)
+        holds_none = any(member == NONE or isinstance(member, OptionType) for member in members)
+        return result if holds_none else OptionType(result)
+
+    def _type_empty_literal(self, node: ASTNode, expected: SemanticType) -> None:
+        """Give an empty literal its declared type, which stays open where a call has yet to infer it."""
+        kind = _without_call_parameters(expected)
+        if is_open(kind):
+            self._empty_literals.append(node)
+        self._record_type(node, kind)
+
+    def _expected_literal(self, node: ASTNode, kind: SemanticType, unbound: Iterable[str]) -> SemanticType:
+        """Return what a literal is expected to be while the type parameters ``unbound`` are not inferred."""
+        literal = node.type in COLLECTION_LITERALS or node.type in JOINED_VALUES or node.type == ASTType.TUPLE_LITERAL
+        return open_parameters(kind, unbound) if literal else kind
+
+    def _close_literal(self, node: ASTNode, target: SemanticType) -> None:
+        """Write the type that `target` gives to the open literals inside a value."""
+        kind = self._node_type(node)
+        if not is_open(kind):
+            return
+        target = _without_call_parameters(target)
+        while isinstance(target, OptionType):
+            target = target.inner
+        if isinstance(target, UnionType):
+            # Two lists in a union both fit `[]`, and neither is a better guess.
+            fitting = [member for member in target.members if can_assign(member, close_type(kind, member))]
+            if len(fitting) != 1:
+                return
+            target = fitting[0]
+        closed = close_type(kind, target)
+        for child, slot in self._open_slots(node, closed):
+            self._close_literal(child, slot)
+        self._record_type(node, closed)
+
+    @staticmethod
+    def _open_slots(node: ASTNode, kind: SemanticType) -> list[tuple[ASTNode, SemanticType]]:
+        """The parts that give a value its type, each with the type it has when the value is a `kind`."""
+        if node.type == ASTType.TERNARY_EXPRESSION:
+            return [(branch, kind) for branch in node.children[1:]]
+        if node.type == ASTType.MATCH_EXPRESSION:
+            return [(arm.children[-1], kind) for arm in node.children]
+        if node.type == ASTType.COALESCE_EXPRESSION:
+            return [(node.children[0], OptionType(kind)), (node.children[1], kind)]
+        if node.type in {ASTType.SPREAD_EXPRESSION, ASTType.NAMED_ARGUMENT}:
+            return [(node.children[0], kind)]
+        if isinstance(kind, TupleType) and node.type == ASTType.TUPLE_LITERAL:
+            return list(zip(node.children, kind.elements, strict=False))
+        if isinstance(kind, MapType) and node.type == ASTType.MAP_LITERAL:
+            return [
+                pair
+                for entry in node.children
+                for pair in ((entry.children[0], kind.key), (entry.children[1], kind.value))
+            ]
+        if isinstance(kind, CollectionType) and node.type in {ASTType.LIST_LITERAL, ASTType.SET_LITERAL}:
+            return [
+                (child, kind if child.type == ASTType.SPREAD_EXPRESSION else kind.element) for child in node.children
+            ]
+        if isinstance(kind, ArrayType) and node.type == ASTType.ARRAY_LITERAL:
+            return [(child, kind.element) for child in node.children]
+        return []
+
+    def _report_open_literals(self) -> None:
+        """Report the empty literals that got no type, unless another error may be the reason."""
+        if self.diagnostics:
+            return
+        for node in self._empty_literals:
+            if is_open(self._node_type(node)):
+                self._diagnose_open_literal(node)
+
+    def _diagnose_open_literal(self, node: ASTNode) -> None:
+        try:
+            self._reject_open_literal(node)
+        except SemanticError as error:
+            self.diagnostics.append(error)
+
+    def _reject_open_literal(self, node: ASTNode, name: str | None = None) -> None:
+        """Raise an error when `node`, the value of `name` if it has one, holds an empty literal without a type."""
+        literal = self._open_literal(node)
+        if literal is None:
+            return
+        text, example = _EMPTY_LITERALS[literal.type]  # type: ignore[index]
+        if name is None:
+            message = f"Cannot infer the type of '{text}'"
+        else:
+            message = f"Cannot infer the type of '{name}' from an empty literal"
+        self._raise_error(message, literal, code="E0373", help=f"Give it a type, as in `let empty: {example} = {text}`")
+
+    def _open_literal(self, node: ASTNode) -> ASTNode | None:
+        """Find the first empty literal inside a value that still has no type."""
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            if part.type in _EMPTY_LITERALS and not part.children and is_open(self._node_type(part)):
+                return part
+            pending.extend(reversed(part.children))
+        return None
+
+    def unknown_type_error(self) -> SemanticError | None:
+        """Return an error for a value that no other check found to have no type; it cannot be compiled."""
+        for identity, kind in self.node_types.items():
+            if self._contains_unknown(kind):
+                token = self._typed_nodes[identity].token
+                return SemanticError(
+                    "Cannot infer the type of this value",
+                    line=token.line if token else None,
+                    column=token.column if token else None,
+                    code="E0373",
+                    help="Give the variable that holds it a declared type",
+                )
+        return None
+
+
+def _without_call_parameters(kind: SemanticType) -> SemanticType:
+    """Open the parts of ``kind`` that name a type parameter of a call, which the call infers later."""
+    names = [
+        part.name
+        for part in component_types(kind)
+        if isinstance(part, TypeParameterType) and INSTANCE_MARK in part.name
+    ]
+    return open_parameters(kind, names) if names else kind
+
+
+# How each empty literal is written, and a type to show for it.
+_EMPTY_LITERALS = {
+    ASTType.LIST_LITERAL: ("[]", "list[int32]"),
+    ASTType.SET_LITERAL: ("{}", "map[string, int32]"),
+    ASTType.ARRAY_LITERAL: ("![]", "array[int32, 0]"),
+}
+
+
+__all__ = ["OpenLiteralAnalyzerMixin"]

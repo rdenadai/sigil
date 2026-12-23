@@ -58,11 +58,14 @@ let temporary = read_value()
 
 The implementation represents a chain as one AST node with ordered operands
 and operator tokens. Codegen carries middle values in SSA, without creating
-source-visible bindings or heap temporaries. Evaluation is left-to-right: each
+source-visible bindings or heap temporaries; a string operand keeps one
+reference until its last comparison. Evaluation is left-to-right: each
 comparison is checked before the next operand is evaluated, and the chain
 short-circuits on the first false result.
 
-Supported operators are `<`, `<=`, `>`, and `>=`. Mixed directions such as
+Supported operators are `<`, `<=`, `>`, and `>=`, on every type that has an
+order ([SEP-004](004-operators.md)): numbers, characters, and strings, as in
+`c'0' <= letter <= c'9'`. All operands have one type. Mixed directions such as
 `0 < value > -10` are accepted because each adjacent comparison is independent.
 `==`, `!=`, `in`, `is`, and their existing variants remain ordinary binary
 comparisons and cannot occur in a chain. Parentheses remain the escape hatch
@@ -100,7 +103,8 @@ The first form remains valid and is the explicit spelling of the lowered form.
 
 The parser, analyzer, LLVM codegen, and native examples support ordered
 comparison chains. Tests cover single evaluation, evaluation order,
-short-circuiting, integer and floating-point comparisons, and rejection of
+short-circuiting, integer, floating-point, character, and string comparisons, and
+rejection of
 non-chainable operators. Equality, membership, and identity remain binary.
 
 ## See also

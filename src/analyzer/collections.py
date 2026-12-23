@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.open_types import OpenType, common_type, common_types
 from src.analyzer.types import (
     ArrayType,
     BYTE,
@@ -20,7 +21,6 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     can_assign,
-    common_type,
 )
 from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenOperator
@@ -79,13 +79,14 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                 element = declared.element if declared is not None else None
                 elements.append(self._node_type(self._visit_declared(child, element)))
         if not elements and declared is not None:
-            self._record_type(node, declared)
+            self._type_empty_literal(node, declared)  # type: ignore[attr-defined]
             return node
         element_type = self._common_elements(tuple(elements), node)
         if declared is not None:
             element_type = self._declared_protocol_element(element_type, declared.element, node)
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
+                self._close_literal(child, CollectionType("list", element_type))  # type: ignore[attr-defined]
                 spread_type = self._node_type(child)
                 if (
                     isinstance(spread_type, CollectionType)
@@ -103,7 +104,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
     def _visit_ArrayLiteral(self, node: ASTNode) -> ASTNode:
         elements = self._element_types(node.children)
         if not elements and isinstance(self._expected_expression_type, ArrayType):
-            self._record_type(node, self._expected_expression_type)
+            self._type_empty_literal(node, self._expected_expression_type)  # type: ignore[attr-defined]
             return node
         element_type = self._common_elements(elements, node)
         if isinstance(self._expected_expression_type, ArrayType):
@@ -121,7 +122,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         if not elements and (
             isinstance(expected, MapType) or isinstance(expected, CollectionType) and expected.name.startswith("set[")
         ):
-            self._record_type(node, expected)
+            self._type_empty_literal(node, expected)  # type: ignore[attr-defined]
             return node
         element_type = self._common_elements(elements, node)
         if isinstance(self._expected_expression_type, CollectionType):
@@ -163,7 +164,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         while isinstance(expected, OptionType):
             expected = expected.inner
         if not node.children and isinstance(expected, MapType):
-            self._record_type(node, expected)
+            self._type_empty_literal(node, expected)  # type: ignore[attr-defined]
             return node
         keys: list[SemanticType] = []
         values: list[SemanticType] = []
@@ -187,10 +188,10 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         self, elements: tuple[SemanticType, ...], node: ASTNode | None = None, *, declared: bool = False
     ) -> SemanticType:
         if not elements:
-            return UnknownType("empty collection requires context")
-        result = elements[0]
-        for element in elements[1:]:
-            result = common_type(result, element)
+            if node is not None:
+                self._empty_literals.append(node)
+            return OpenType("empty collection requires context")
+        result = common_types(elements)
         expected = self._expected_expression_type
         while isinstance(expected, OptionType):
             expected = expected.inner
