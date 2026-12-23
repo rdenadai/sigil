@@ -301,3 +301,115 @@ fn main() -> None:
 """,
         "assign 100 5 100 50\ncompound 15 6 100 50\ncall 55 1 100 55\nloops 55 6 100 55\ninclause 50 1 100 50\n",
     )
+
+
+def test_native_closures_assign_the_fields_of_a_captured_object(tmp_path: Path) -> None:
+    # docs/examples/01-basics/07c-local-functions-captures-and-generics.sl
+    run_with_asan(
+        tmp_path,
+        """protocol HasN:
+    n: int32
+
+class Part:
+    pub c: int32 = 1
+    pub s: list[int32] = [1]
+
+class K:
+    pub n: int32 = 1
+    pub s: string = 'a'
+    pub xs: list[int32] = [1]
+    pub z: complex = complex(1.0, 2.0)
+    pub part: Part = Part()
+    pub o: Option[string]
+    pub u: Union[int32, string] = 1
+
+    pub fn bump(self) -> int32:
+        fn inner(w: int32) -> int32:
+            self.n := w
+            self.n += 1
+            self.part.c := 9
+            return self.n
+        return inner(5)
+
+fn main() -> None:
+    let k = K()
+    let q: HasN = k
+    fn g(w: int32) -> int32:
+        k.n := w
+        k.n += 2
+        k.n++
+        k.s := `b{w}`
+        k.xs := [w, w]
+        k.z += complex(1.0, 1.0)
+        k.o := `o{w}`
+        k.u := `u{w}`
+        k.part.s := [w]
+        k.part := Part()
+        k.part.c += w
+        k.part.c++
+        return k.n
+    print(g(2))
+    print(k.n)
+    print(k.s)
+    print(k.xs)
+    print(k.z)
+    print(k.o ?? 'none')
+    print(k.part.c)
+    let set_n = lambda x: int32 -> int32 => k.n := x
+    print(set_n(40))
+    fn through(w: int32) -> int32:
+        q.n := w
+        q.n += 1
+        return q.n
+    print(through(7))
+    fn outer(w: int32) -> None:
+        fn deep(v: int32) -> None:
+            k.s := `deep {v}`
+        deep(w)
+    outer(3)
+    print(k.s)
+    print(k.bump())
+    print(k.part.c)
+""",
+        "5\n5\nb2\n[2, 2]\n2+3i\no2\n4\n40\n8\ndeep 3\n6\n9\n",
+    )
+
+
+def test_native_async_and_handling_closures_assign_captured_fields(tmp_path: Path) -> None:
+    # docs/examples/01-basics/07c-local-functions-captures-and-generics.sl
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask(n: int32) -> int32:
+        ...
+
+class K:
+    pub n: int32 = 1
+    pub s: string = 'a'
+
+fn add(a: int32) -> int32 & {Ask}:
+    return perform Ask.ask(a)
+
+async fn fetch(n: int32) -> int32:
+    return n
+
+async fn main() -> None:
+    let k = K()
+    let base = 5
+    async fn bump(w: int32) -> int32:
+        k.n := await fetch(w)
+        k.n += 1
+        k.s := `s{w}`
+        return k.n
+    print(await bump(4))
+    print(k.s)
+    fn go(w: int32) -> int32:
+        k.n := handle add(w):
+            effect Ask.ask(n) => resume n * 3 + base
+        k.s := `go{w}`
+        return k.n
+    print(go(2))
+    print(k.s)
+""",
+        "5\ns4\n11\ngo2\n",
+    )

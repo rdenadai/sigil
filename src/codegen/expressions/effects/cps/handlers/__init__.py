@@ -51,15 +51,18 @@ class HandlerSignatureCPSCodegenMixin:
                 referenced.update(
                     name
                     for name in self._cps_referenced_locals([statement])
-                    if name in self._locals and name not in shadowed
+                    if (name in self._locals or name in self._active_captures) and name not in shadowed
                 )
                 if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     shadowed.add(statement.value.name)
-        return [
+        captures = [
             (name, slot, self._local_semantic_types[name])
             for name, slot in self._locals.items()
             if name in referenced and name in self._local_semantic_types
         ]
+        # A clause runs in a function of its own, which does not get the closure around the handler.
+        outer = sorted(name for name in referenced if name not in self._locals)
+        return captures + [(name, *self._field_receiver(name)) for name in outer]
 
     def _cps_handler_environment(self, captures):
         if not captures:

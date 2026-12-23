@@ -92,7 +92,9 @@ code may define `main`.
 Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that
 block and may capture external values by value. A captured variable cannot be
-assigned inside the function, because the assignment would change only its copy:
+assigned inside the function, because the assignment would change only its copy.
+A field of a captured object can be assigned, as in `counter.value := 3`: the
+copy and the original refer to the same object.
 
 ```sigil
 fn main() -> int32:
