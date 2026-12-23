@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
+from src.parser.properties import DRAW_EFFECT
 from src.analyzer.schema import SemanticError
 
 if TYPE_CHECKING:
@@ -92,6 +93,16 @@ class ModuleGraph:
     root_name: str
     modules: dict[str, ModuleUnit]
     initialization_order: tuple[str, ...]
+
+
+def _import_draw(ast: dict[str, Any]) -> None:
+    """Import the effect of the explicit generators of a file's tests, which the file itself need not name."""
+    body = ast.get("body", [])
+    test = next((node for node in body if node.type == ASTType.TEST_DECLARATION and len(node.children) > 1), None)
+    if test is not None:
+        name = ASTNode(type=ASTType.IDENTIFIER, value=("Draw", DRAW_EFFECT), token=test.token)
+        start = 1 if body[0].type == ASTType.MODULE_DECLARATION else 0
+        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.testing", [name], test.token))
 
 
 def _is_hint_file(path: Path, *, follow_symlinks: bool = True) -> bool:
@@ -337,6 +348,7 @@ def load_module_graph(
         return first
 
     def imports_in(ast: dict[str, Any], filename: str) -> tuple[str, ...]:
+        _import_draw(ast)
         dependencies: list[str] = []
 
         def find_nested_module_construct(node: ASTNode, types: set[ASTType]) -> ASTNode | None:

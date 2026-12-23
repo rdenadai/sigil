@@ -11,6 +11,8 @@ from __future__ import annotations
 import io
 import json
 import re
+import secrets
+import shlex
 import signal
 import subprocess
 import sys
@@ -28,6 +30,7 @@ from src.module_graph import load_module_graph, read_module_bytes
 from src.packages import load_packages
 from src.parser import ASTType, Parser
 from src.parser.schema import ParserError
+from src.properties import CASE_SECONDS, DEFAULT_CASES, PropertyReport, PropertySettings, run_property
 
 # A top-level `test` followed by a string literal starts a test declaration.
 TEST_DECLARATION_LINE = re.compile(r"^test\s+'", re.MULTILINE)
@@ -41,6 +44,8 @@ class TestBinary:
     executable: Path
     names: list[str]
     display: str
+    # The tests with parameters, by index.
+    properties: frozenset[int] = frozenset()
 
 
 @dataclass(slots=True)
@@ -52,10 +57,13 @@ class Outcome:
     stdout: str
     stderr: str
     status: str
+    # A property has cases, and can fail with exit status 0 when a case ends the program early.
+    report: PropertyReport | None = None
+    failed_case: bool = False
 
     @property
     def passed(self) -> bool:
-        return self.exit == 0
+        return self.exit == 0 and not self.failed_case
 
 
 def discover(target: Path) -> list[Path]:
@@ -134,7 +142,9 @@ def _build(
         else:
             sys.stderr.write(diagnostics.render_text(errors, file=display, source=source))
         return None
-    names = [str(node.value) for node in analyses[graph.root_name]["body"] if node.type == ASTType.TEST_DECLARATION]
+    tests = [node for node in analyses[graph.root_name]["body"] if node.type == ASTType.TEST_DECLARATION]
+    names = [str(node.value) for node in tests]
+    properties = frozenset(index for index, node in enumerate(tests) if node.children[0].value.params)
 
     from src.codegen.base import CodegenError
 
@@ -179,7 +189,7 @@ def _build(
     runtime_options = main.runtime_link_options(analyses, graph.root_name, llvm_ir, test_mode=True)
     if not main.link_program(obj_path, executable, build_dir, link, **runtime_options):
         return None
-    return TestBinary(path, executable, names, display)
+    return TestBinary(path, executable, names, display, properties)
 
 
 def _describe_status(returncode: int) -> str:
@@ -212,8 +222,36 @@ def _run_one(binary: TestBinary, index: int, *, capture: bool) -> Outcome:
     return Outcome(name, binary, result.returncode, result.stdout or "", result.stderr or "", status)
 
 
+def _run_cases(binary: TestBinary, index: int, settings: PropertySettings, *, capture: bool) -> Outcome:
+    name = binary.names[index]
+    ending, report = run_property(
+        binary.executable, index, f"{binary.display}: {name}", settings, TEST_TIMEOUT, capture=capture
+    )
+    if ending.exit is None:
+        endless = report.counterexample is not None or report.flaky
+        status = (
+            f"timed out: the case takes more than {CASE_SECONDS}s" if endless else f"timed out after {TEST_TIMEOUT}s"
+        )
+    elif ending.exit == 0 and not ending.passed:
+        status = "the program ended with exit status 0 in the middle of a case"
+    else:
+        status = _describe_status(ending.exit)
+    failed = not ending.passed
+    return Outcome(name, binary, ending.exit, ending.stdout, ending.stderr, status, report, failed)
+
+
+def _reproduce_command(failure: Outcome, report: PropertyReport) -> str:
+    # The filter names one property; quoting keeps the shell away from its text.
+    command = f"sigil test {shlex.quote(failure.binary.display)} --filter={shlex.quote(failure.name)}"
+    cases = f" --cases {report.cases}" if report.cases > DEFAULT_CASES else ""
+    return f"{command} --seed {report.seed}{cases}"
+
+
 def _report(failure: Outcome, out: TextIO) -> None:
     print(f"\n---- {failure.name} ({failure.binary.source}) ----", file=out)
+    if failure.report is not None:
+        for line in failure.report.lines(_reproduce_command(failure, failure.report)):
+            print(line, file=out)
     for label, text in (("stdout", failure.stdout), ("stderr", failure.stderr)):
         if text:
             print(f"--- {label} ---", file=out)
@@ -233,6 +271,7 @@ def _emit_results(outcomes: list[Outcome], found: list[dict[str, Any]]) -> None:
             "stderr": outcome.stderr,
             # How a failing test ended, in the words of the text report; the program's own stderr stays apart.
             "message": None if outcome.passed else outcome.status,
+            **({} if outcome.report is None else {"property": outcome.report.as_json()}),
         }
         for outcome in outcomes
     ]
@@ -251,6 +290,7 @@ def run_tests(
     link: LinkOptions = LinkOptions(),
     fail_fast: bool = False,
     json_output: bool = False,
+    properties: PropertySettings | None = None,
 ) -> int:
     """Compile every test file first, then run each selected test; return 0 only when all of them pass.
 
@@ -276,6 +316,7 @@ def run_tests(
             optimize=optimize,
             link=link,
             fail_fast=fail_fast,
+            properties=properties or PropertySettings(secrets.randbits(64)),
         )
     except SystemExit as stopped:
         # A failed opt, llc, or link reports on stderr and exits; JSON mode still owes its envelope.
@@ -299,6 +340,7 @@ def _run_all(
     optimize: bool,
     link: LinkOptions,
     fail_fast: bool,
+    properties: PropertySettings,
 ) -> int:
     sources = discover(target)
     for source in sources:
@@ -318,11 +360,16 @@ def _run_all(
             break
         selected = [index for index, name in enumerate(binary.names) if name_filter is None or name_filter in name]
         count = f"{len(selected)} test{'' if len(selected) == 1 else 's'}"
-        print(f"running {count} from {binary.source}", file=out, flush=True)
+        seed = f" with seed {properties.seed}" if binary.properties.intersection(selected) else ""
+        print(f"running {count} from {binary.source}{seed}", file=out, flush=True)
         for index in selected:
-            outcome = _run_one(binary, index, capture=capture)
+            if index in binary.properties:
+                outcome = _run_cases(binary, index, properties, capture=capture)
+            else:
+                outcome = _run_one(binary, index, capture=capture)
             outcomes.append(outcome)
-            print(f"test {outcome.name} ... {'ok' if outcome.passed else 'FAILED'}", file=out, flush=True)
+            cases = f" ({outcome.report.cases} cases)" if outcome.passed and outcome.report is not None else ""
+            print(f"test {outcome.name} ... {'ok' if outcome.passed else 'FAILED'}{cases}", file=out, flush=True)
             stopped = fail_fast and not outcome.passed
             if stopped:
                 break

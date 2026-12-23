@@ -4,28 +4,120 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.standard import standard_functions
 from src.analyzer.symbols import FunctionSymbol, linkable_codegen_name
-from src.analyzer.types import BOOL, NONE, FunctionType, UnknownType
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    CHAR,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    ArrayType,
+    CollectionType,
+    FunctionType,
+    MapType,
+    OptionType,
+    ResultType,
+    SemanticType,
+    TupleType,
+    UnionType,
+    UnknownType,
+)
 from src.lexer import TokenOperator
-from src.parser.schema import ASTNode, ASTType
+from src.parser.properties import generator_name
+from src.parser.schema import ASTNode, ASTType, ASTTypeValue
 
 ASSERT_COMPARISONS = {"assert_eq": TokenOperator.EQUAL_EQUAL, "assert_ne": TokenOperator.NOT_EQUAL}
+
+GENERATED_SCALARS = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING})
+
+
+def without_generator(kind: SemanticType) -> SemanticType | None:
+    """The first part of a type that no builtin generator makes, or None when there is one for all of it."""
+    if kind in GENERATED_SCALARS:
+        return None
+    parts: tuple[SemanticType, ...]
+    if isinstance(kind, (ArrayType, CollectionType)):
+        parts = (kind.element,)
+    elif isinstance(kind, MapType):
+        parts = (kind.key, kind.value)
+    elif isinstance(kind, TupleType):
+        parts = kind.elements
+    elif isinstance(kind, OptionType):
+        parts = (kind.inner,)
+    elif isinstance(kind, ResultType):
+        parts = (kind.success, kind.error)
+    elif isinstance(kind, UnionType):
+        parts = kind.members
+    else:
+        return kind
+    return next((missing for part in parts if (missing := without_generator(part)) is not None), None)
 
 
 class TestingAnalyzerMixin:
     def _visit_TestDeclaration(self: Any, node: ASTNode) -> ASTNode:
-        """Check a test body like `fn () -> None`, under a name no program can call."""
+        """Check a test body like a function that returns None, under a name no program can call."""
         tests = [item for item in self._ast.get("body", []) if item.type == ASTType.TEST_DECLARATION]
         if next(item for item in tests if item.value == node.value) is not node:
             self._raise_error(f"Duplicate test name '{node.value}'", node, code="E0360")
         function = node.children[0]
         name = function.value.name
-        symbol = FunctionSymbol(name, FunctionType(name, (), NONE), declaration=function)
+        parameters = tuple(self._parameter_type(param) for param in function.value.params)
+        names = tuple(param.name for param in function.value.params)
+        symbol = FunctionSymbol(name, FunctionType(name, parameters, NONE, names), declaration=function)
         symbol.codegen_name = linkable_codegen_name(self._module_namespace, f"test.{tests.index(node)}")
         self.current_scope.define(name, symbol)
         self._mark_async_test(function)
         self._visit_FunctionDeclaration(function)
+        explicit = {generator.value.name for generator in node.children[1:]}
+        for param, kind in zip(function.value.params, parameters, strict=True):
+            if generator_name(name, param.name) not in explicit and not isinstance(kind, UnknownType):
+                self._check_builtin_generator(param.name, kind, node)
+        for index, generator in enumerate(node.children[1:]):
+            codegen_name = f"test.{tests.index(node)}.from.{index}"
+            self._visit_generator(generator, linkable_codegen_name(self._module_namespace, codegen_name))
         return node
+
+    def _parameter_type(self: Any, param: ASTTypeValue) -> SemanticType:
+        if param.declared_type is not None:
+            return self._type_from_ast(param.declared_type)
+        return self._annotation_type(param.value, param.type_name)
+
+    def _check_builtin_generator(self: Any, name: str, kind: SemanticType, node: ASTNode) -> None:
+        missing = without_generator(kind)
+        if missing is not None:
+            self._raise_error(
+                f"Test parameter '{name}' has no builtin generator for '{missing}'",
+                node,
+                code="E0396",
+                help=f"Name a generator, as in `{name}: {kind} from values()`, where `values` draws with std.testing.Draw",
+            )
+
+    def _visit_generator(self: Any, generator: ASTNode, codegen_name: str) -> None:
+        """Check one explicit generator; its handler calls the natives that read the case's choices."""
+        for native in standard_functions("std.testing"):
+            self.current_scope.define(f".{native.name}", native)
+        name = generator.value.name
+        node = generator.value.return_type_node
+        returns = (
+            self._type_from_ast(node)
+            if node is not None
+            else self._annotation_type(generator.value.return_type, generator.value.return_type_name)
+        )
+        symbol = FunctionSymbol(name, FunctionType(name, (), returns), declaration=generator, codegen_name=codegen_name)
+        self.current_scope.define(name, symbol)
+        self._visit_FunctionDeclaration(generator)
+        if isinstance(symbol.type, FunctionType) and symbol.type.effects:
+            self._raise_error(
+                "A generator can perform only Draw, so that a case depends on its choices alone",
+                generator,
+                code="E0375",
+            )
 
     def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
         if "assert_pattern" in node.metadata:
