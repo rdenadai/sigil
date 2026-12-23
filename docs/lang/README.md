@@ -60,8 +60,7 @@ project first.
    ownership and macros.
 
 The modules that come with the compiler, for files, paths, processes, the
-network, and math, are listed under
-[Standard library](02-intermediate/05-modules.md#standard-library).
+network, and math, are in the [Standard library](std/README.md) reference.
 
 ## Runnable Programs
 

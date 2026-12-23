@@ -201,6 +201,6 @@ name = "demo"
 Only the tests of the file being run execute. Tests in the modules it imports
 are checked but not run; run those files themselves, or their folder.
 
-[Previous: Standard math](08-standard-math.md) | [Intermediate](README.md) | Next: [Packages](10-packages.md)
+[Previous: Files](08-files.md) | [Intermediate](README.md) | Next: [Packages](10-packages.md)
 
 Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md).

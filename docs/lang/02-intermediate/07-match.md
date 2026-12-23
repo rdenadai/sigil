@@ -159,6 +159,6 @@ such as `Union[Base, Derived]`, is error `E0325`.
 [`15f-union-patterns.sl`](../../examples/03-advanced/15f-union-patterns.sl)
 runs these examples.
 
-[Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Standard math](08-standard-math.md)
+[Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Files](08-files.md)
 
 Designed in: [SEP-015: Match](../../proposals/015-match.md), [SEP-043: Union Type Patterns](../../proposals/043-union-type-patterns.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

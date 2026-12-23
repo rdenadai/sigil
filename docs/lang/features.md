@@ -75,7 +75,9 @@ Designs without a guide page are in the
 | [Lazy pipelines](04-expert/07-iterators.md#stages) | [029](../proposals/029-lazy-pipeline-operations.md) | [`27b-pipeline-stages.sl`](../examples/04-expert/27b-pipeline-stages.sl) | implemented |
 | [Generators, `yield`](04-expert/08-generators.md) | [041](../proposals/041-generators-and-yield.md) | [`21b-generators.sl`](../examples/04-expert/21b-generators.sl) | implemented |
 | [`async`, `await`, `spawn`](04-expert/02-async.md) | [023](../proposals/023-async-await.md) | [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) | implemented |
-| [Timers and I/O in async code](04-expert/02-async.md#waiting-with-stdio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) | implemented |
+| [Files in async code](04-expert/02-async.md#waiting-with-stdio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl) | implemented |
+| [TCP clients](04-expert/02-async.md#talking-to-a-server-with-stdnet) | [040](../proposals/040-concurrent-executor-and-async-io.md) |  | implemented |
+| [Timers and line input in async code](04-expert/02-async.md#waiting-with-stdio) | [040](../proposals/040-concurrent-executor-and-async-io.md) | [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) | implemented |
 
 ## Modules, system, and C
 
@@ -83,9 +85,12 @@ Designs without a guide page are in the
 |---|---|---|---|
 | [Modules and imports](02-intermediate/05-modules.md) | [013](../proposals/013-modules.md) | [`12-modules-and-imports.sl`](../examples/02-intermediate/12-modules-and-imports.sl) | implemented |
 | [Packages and `sigil.toml`](02-intermediate/10-packages.md) | [039](../proposals/039-package-manager.md) | [`21-packages/`](../examples/02-intermediate/21-packages/main.sl) | partial |
-| [Standard library modules](02-intermediate/05-modules.md#standard-library) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
-| [Files, paths, buffers](02-intermediate/11-files.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22-files.sl`](../examples/02-intermediate/22-files.sl) | implemented |
-| [Program arguments and environment](02-intermediate/12-program-arguments.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
+| [Standard library modules](std/README.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
+| [Math functions](std/math.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
+| [Files and directories](02-intermediate/08-files.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22-files.sl`](../examples/02-intermediate/22-files.sl) | implemented |
+| [Open files, buffers, standard streams](02-intermediate/08-files.md#open-files) | [056](../proposals/056-files-and-io-buffers.md) | [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl) | implemented |
+| [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
+| [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | partial |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
 | [Hot reload](04-expert/05-hot-reload.md) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |

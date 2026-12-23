@@ -12,7 +12,7 @@ superseded-by:
 > Linux (stages 1 and 3 to 6); macOS is best effort and Windows is deferred.
 > `std.shared` (stage 2) is designed but not implemented.
 
-**Guide:** [Child Processes](../lang/04-expert/10-processes.md). **Example:** [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl).
+**Guide:** [Child Processes](../lang/04-expert/10-processes.md), [`std.process`](../lang/std/process.md). **Example:** [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl).
 
 ## Motivation
 

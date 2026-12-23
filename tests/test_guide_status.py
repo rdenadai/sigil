@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from src.analyzer.standard import standard_functions
+
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "lang"
 PROPOSALS = ROOT / "docs" / "proposals"
@@ -122,3 +124,55 @@ def test_proposal_index_matches_the_frontmatter():
         assert fields == [data[key] for key in ("status", "proposed", "approved", "implemented", "superseded-by")], (
             number
         )
+
+
+def as_documented(signature: str) -> str:
+    """Write a function that returns a Task as an `async fn`, a type by its own name, and leave out `self`."""
+    signature = re.sub(r"\bsigil_module_\w+___", "", signature).replace("[none", "[None").replace("-> none", "-> None")
+    signature = signature.replace("(self, ", "(").replace("(self)", "()")
+    return re.sub(r"^fn (.*) -> Task\[(.*)\]$", r"async fn \1 -> \2", signature)
+
+
+def standard_signatures(module: str) -> list[str]:
+    """Every function, method, and constant that a standard module exports, from its natives and its Sigil file."""
+    signatures = []
+    for function in standard_functions(f"std.{module}"):
+        if not function.is_private_native and (signature := function.signature):
+            pairs = zip(signature.parameter_names, signature.parameters, strict=True)
+            parameters = ", ".join(f"{name}: {type_}" for name, type_ in pairs)
+            signatures.append(f"fn {function.name}({parameters}) -> {signature.returns}")
+    source = (ROOT / "src" / "std" / f"{module}.sl").read_text()
+    signatures += re.findall(r"^(?:export|    pub) ((?:async )?fn .+):$", source, re.MULTILINE)
+    signatures += re.findall(r"^export (const \w+: \w+)", source, re.MULTILINE)
+    return [as_documented(signature) for signature in signatures]
+
+
+@pytest.mark.parametrize("module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl")))
+def test_standard_library_reference_is_complete(module: str):
+    index = GUIDE / "std" / "README.md"
+    match = re.search(rf"^\| \[`std\.{module}`\]\((.+?)\) \|", index.read_text(), re.MULTILINE)
+    assert match, f"std.{module} is not in {index}"
+    page = index.parent / match[1]
+    if page.parent != index.parent:
+        return  # A module may have its reference in its guide page.
+    text = page.read_text()
+    blocks = " ".join(re.findall(r"^```text\n(.*?)^```", text, re.MULTILINE | re.DOTALL)).replace("\n    ", " ")
+    documented = blocks.splitlines()
+    for signature in standard_signatures(module):
+        assert signature in [line.strip() for line in documented], f"{page}: {signature}"
+    source = (ROOT / "src" / "std" / f"{module}.sl").read_text()
+    for name in re.findall(r"^export (?:record|class|protocol) (\w+)", source, re.MULTILINE):
+        assert f"`{name}`" in text, f"{page}: {name}"
+
+
+def test_chapter_pages_link_in_the_order_of_their_index():
+    for index in GUIDE.glob("[0-9][0-9]-*/README.md"):
+        pages = re.findall(r"\]\(([^)]+\.md)\) - \w+", index.read_text())
+        assert {path.name for path in index.parent.glob("*.md")} == {*pages, "README.md"}, index
+        for page, following in zip(pages, pages[1:], strict=False):
+            assert re.search(
+                rf"\| Next: \[[^\]]+\]\({re.escape(following)}\)$", (index.parent / page).read_text(), re.M
+            )
+            assert re.search(
+                rf"^\[Previous: [^\]]+\]\({re.escape(page)}\) \|", (index.parent / following).read_text(), re.M
+            )

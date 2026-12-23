@@ -13,11 +13,12 @@ pipelines, and object-oriented code.
 5. [Modules and imports](05-modules.md) - implemented
 6. [Decorators](06-decorators.md) - implemented
 7. [Pattern matching](07-match.md) - implemented
-8. [Standard math](08-standard-math.md) - implemented
+8. [Files](08-files.md) - implemented
 9. [Testing](09-testing.md) - implemented
 10. [Packages](10-packages.md) - partial
-11. [Files](11-files.md) - implemented
-12. [Program arguments and environment](12-program-arguments.md) - implemented
 
 The matching runnable programs are in
 [`docs/examples/02-intermediate/`](../../examples/02-intermediate/).
+
+Modules that come with the compiler, such as `std.math` and `std.env`, are in
+[Standard library](../std/README.md).

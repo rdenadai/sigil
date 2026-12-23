@@ -1,0 +1,56 @@
+# Standard Library
+
+These modules come with the compiler. Each page lists every name of its module,
+with its signature, its errors, and a small program.
+
+| Module | Use it to | Learn it in |
+|---|---|---|
+| [`std.math`](math.md) | compute roots, powers, logarithms, and angles | |
+| [`std.fs`](fs.md) | read, write, list, copy, and remove files | [Files](../02-intermediate/08-files.md) |
+| [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
+| [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
+| [`std.env`](env.md) | read program arguments and environment variables | |
+| [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
+| [`std.net`](net.md) | look up names and talk to TCP servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
+
+`std.shared`, memory that several processes share, is designed in
+[SEP-044](../../proposals/044-process.md) and not available yet.
+
+What needs no import, such as `print` and `len`, is in
+[Built-in functions](../01-basics/08-builtins.md).
+
+## Importing
+
+```sigil
+import std.math as math
+from std.math import PI
+
+fn main() -> None:
+    print(math.floor(2 * PI))
+```
+
+This prints `6`. `import std.math` looks only in the standard library, and
+`import math` only for a `math.sl` of your own. `std` itself is not a module, so
+`import std` and `from std import math` are errors. A local folder named `std`
+cannot be imported.
+
+## Errors
+
+A call that can fail returns a [`Result`](../03-advanced/03-result.md). Its error
+is a record with a `code` for the program and a `message` for people: `IoError`
+in `std.fs`, `std.path`, and `std.io`, `NetError` in `std.net`, and
+`ProcessError` in `std.process`. Compare the `code`; the text of a `message` can
+change.
+
+When `main` returns an `IoError`, the program prints `io error [code]: message`
+to stderr and exits with status 1. An `async main` can also return a `NetError`
+or a `ProcessError`, which print `net error` and `process error`.
+
+## Reading a signature
+
+Calls marked `async` return a `Task`: `await` or `spawn` them in an `async fn`.
+A parameter with `=` has a default, and any argument can be named.
+
+[Language guide](../README.md)
+
+Designed in: [SEP-042: Standard Library Modules](../../proposals/042-standard-library-modules.md).
