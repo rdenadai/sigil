@@ -1,6 +1,7 @@
 """Type checking for effect operations and handlers."""
 
 from dataclasses import replace
+from typing import Any
 
 from src.analyzer.effects.fixpoint import EffectFixpointMixin
 from src.analyzer.effects.inference import BlockingEffectInference
@@ -134,6 +135,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         for class_symbol in self.current_scope.symbols.values():
             if not isinstance(class_symbol, ClassSymbol) or len(class_symbol.mro) < 3:
                 continue
+            self._validate_shared_layout(class_symbol)
             methods: dict[str, tuple[str, FunctionSymbol]] = {}
             for owner_name in class_symbol.mro:
                 owner = class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
@@ -178,6 +180,36 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                             class_symbol.declaration,
                             code="E0375",
                         )
+
+    def _validate_shared_layout(self: Any, class_symbol: ClassSymbol) -> None:
+        """Reject bases that need two types for one field, or one base with two sets of type arguments."""
+        fields: dict[str, tuple[str, SemanticType]] = {}
+        bases: dict[str, SemanticType] = {}
+        for owner_name in class_symbol.mro:
+            owner = class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
+            if not isinstance(owner, ClassSymbol):
+                continue
+            bindings = self._base_type_bindings(class_symbol, owner_name)
+            if owner is not class_symbol:
+                for name, field in owner.attributes.items():
+                    kind = self._substitute_type(field.type, bindings)
+                    first, expected = fields.setdefault(name, (owner_name, kind))
+                    if kind != expected:
+                        self._raise_error(
+                            f"Class '{class_symbol.name}' inherits field '{name}' as {expected} from '{first}' "
+                            f"and as {kind} from '{owner_name}'",
+                            class_symbol.declaration,
+                            code="E0377",
+                        )
+            for base_name, base_type in zip(owner.bases, owner.base_types, strict=False):
+                kind = self._substitute_type(base_type, bindings)
+                expected = bases.setdefault(owner.base_symbols[base_name].unique_name, kind)
+                if kind != expected:
+                    self._raise_error(
+                        f"Class '{class_symbol.name}' inherits from both {expected} and {kind}",
+                        class_symbol.declaration,
+                        code="E0377",
+                    )
 
     def _apply_inferred_effects(
         self, node: ASTNode, scope, inferred: set[str], defaults: tuple[frozenset[str], ...]
