@@ -129,6 +129,9 @@ The versions of a collection share their elements. If an element can change, suc
 a list or an object, a change to it shows in every version that holds it. Use
 numbers, strings, records, or other persistent vectors to rule that out.
 
+A tuple cannot hold a persistent collection (error `E0379`), because a tuple copies
+what it holds. Use a class with a field for each value.
+
 A vector holds any type that a list can hold, and a map any value that a `map` can
 hold.
 

@@ -2,8 +2,8 @@ module std.collections
 
 # The trees below have up to 32 children per node, so five bits of an index choose a child at each level.
 # A node never changes after it is built: an update builds the nodes on one path and refers to all the others.
-# So no code here may change a list that a node holds, and `list.set` is avoided even on a new list:
-# it compares the old value with the new one, which reads two whole subtrees when the values are nodes.
+# So no code here may change a list that a node holds. `list.set` is avoided even on a new list: it compares the
+# old value with the new one, which can read two whole lists when the elements are lists.
 
 # A branch has `children` and a leaf has `items`; the other list is empty.
 class Node[T]:

@@ -116,6 +116,14 @@ is visible in every version that contains it. Elements are not frozen or
 copied. Use records, strings, scalars, or other persistent collections as
 elements for full immutability.
 
+A tuple cannot hold a persistent collection (E0379). A tuple keeps a frozen copy
+of what it holds, so it would copy the whole tree, and the analyzer rejects a
+class that can reach itself, as a tree node can. When the type hides the
+collection, as in a tuple of protocol values whose object has a field with one,
+the tuple holds a frozen copy of the tree and of its elements. Neither freezes the
+nodes that the program still holds, and an update of the frozen copy works, since
+it builds new nodes.
+
 ### Equality and printing
 
 Classes compare by identity in Sigil ([SEP-017](017-protocols.md)), and user
