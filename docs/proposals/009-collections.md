@@ -184,7 +184,9 @@ mutate or thaw the original tuple. A field update on its person or a mutation of
 a nested collection is rejected by semantic analysis.
 
 The tuple stores a frozen copy, so the program can still change the original
-object, and the tuple does not see the change.
+object, and the tuple does not see the change. A tuple literal that a pattern takes
+apart at once, as in `(a, b) := (b, a)`, is never stored and makes no copies; see
+[SEP-033](033-surface-ergonomics.md#tuple-literals-as-the-source).
 
 A class that reaches itself through its fields cannot be stored in a tuple
 (E0379), because the copy could have no end. It can be stored in every other
