@@ -1,11 +1,5 @@
 #include "runtime_internal.h"
 
-typedef struct sigil_effect_cleanup_context {
-    sigil_effect_frame_action cleanup;
-    void *context;
-    struct sigil_effect_cleanup_context *next;
-} sigil_effect_cleanup_context;
-
 typedef struct sigil_effect_clone_entry {
     const void *source;
     void *copy;
@@ -41,11 +35,8 @@ typedef union {
         sigil_effect_frame_action retain;
         sigil_effect_frame_action release;
         sigil_effect_frame_action cleanup;
-        sigil_effect_cleanup_context *cleanups;
         void *ancestor;
         void *release_next;
-        sigil_effect_cleanup_context *release_cursor;
-        sigil_effect_cleanup_context *release_current;
         size_t release_base;
         int release_phase;
     } fields;
@@ -163,7 +154,6 @@ void *sigil_effect_frame_new_owned(const void *source, uint64_t size, sigil_effe
     frame->fields.retain = retain;
     frame->fields.release = release;
     frame->fields.cleanup = NULL;
-    frame->fields.cleanups = NULL;
     frame->fields.ancestor = NULL;
     void *payload = frame + 1;
     if (size != 0) memcpy(payload, source, (size_t)size);
@@ -206,24 +196,17 @@ static void clone_slots(sigil_effect_clone_context *context, sigil_effect_workli
         cloned_frame->fields.ancestor = frame->fields.ancestor;
         work_push(work, &cloned_frame->fields.ancestor);
         cloned_frame->fields.cleanup = frame->fields.cleanup;
-        sigil_effect_cleanup_context **tail = &cloned_frame->fields.cleanups;
-        for (sigil_effect_cleanup_context *cleanup = frame->fields.cleanups; cleanup != NULL; cleanup = cleanup->next) {
-            sigil_effect_cleanup_context *cloned = malloc(sizeof(*cloned));
-            if (cloned == NULL) sigil_abort_oom();
-            *cloned = (sigil_effect_cleanup_context){.cleanup = cleanup->cleanup, .context = cleanup->context};
-            *tail = cloned;
-            tail = &cloned->next;
-            work_push(work, &cloned->context);
-        }
         work_reverse(work, base);
     }
 }
 
-void *sigil_effect_frame_clone(const void *payload) {
+void *sigil_effect_frame_clone_inside(const void *payload, void *const *outer, uint64_t count) {
     if (payload == NULL) return NULL;
     sigil_effect_clone_context root = {0};
     int is_root = active_clone == NULL;
     if (is_root) active_clone = &root;
+    /* An outer frame is its own copy, so the clone shares it. */
+    for (uint64_t i = 0; i < count; ++i) clone_insert(active_clone, outer[i], outer[i]);
     sigil_effect_worklist work = {0};
     void *copy = (void *)payload;
     work_push(&work, &copy);
@@ -242,6 +225,10 @@ void *sigil_effect_frame_clone(const void *payload) {
         active_clone = NULL;
     }
     return copy;
+}
+
+void *sigil_effect_frame_clone(const void *payload) {
+    return sigil_effect_frame_clone_inside(payload, NULL, 0);
 }
 
 void sigil_effect_frame_defer_clone(void **slot) {
@@ -278,37 +265,6 @@ void sigil_effect_frame_set_cleanup(void *payload, sigil_effect_frame_action cle
     header_for(payload)->fields.cleanup = cleanup;
 }
 
-void sigil_effect_frame_set_cleanup_context(void *payload, sigil_effect_frame_action cleanup, void *context) {
-    sigil_effect_cleanup_context *entry = malloc(sizeof(*entry));
-    if (entry == NULL) sigil_abort_oom();
-    entry->cleanup = cleanup;
-    entry->context = context;
-    entry->next = NULL;
-    sigil_effect_cleanup_context **slot = &header_for(payload)->fields.cleanups;
-    while (*slot != NULL) slot = &(*slot)->next;
-    *slot = entry;
-}
-
-void sigil_effect_frame_discard_cleanup_context(void *payload, sigil_effect_frame_action cleanup) {
-    sigil_effect_cleanup_context **slot = &header_for(payload)->fields.cleanups;
-    while (*slot != NULL && (*slot)->cleanup != cleanup) slot = &(*slot)->next;
-    if (*slot == NULL) abort();
-    sigil_effect_cleanup_context *entry = *slot;
-    *slot = entry->next;
-    sigil_effect_frame_release(entry->context);
-    free(entry);
-}
-
-void sigil_effect_frame_transfer_cleanup_context(void *source, void *destination) {
-    if (source == NULL || destination == NULL || source == destination) return;
-    sigil_effect_cleanup_context *pending = header_for(source)->fields.cleanups;
-    if (pending == NULL) return;
-    sigil_effect_cleanup_context **slot = &header_for(destination)->fields.cleanups;
-    while (*slot != NULL) slot = &(*slot)->next;
-    *slot = pending;
-    header_for(source)->fields.cleanups = NULL;
-}
-
 void sigil_effect_frame_clear_cleanup(void *payload) {
     if (payload == NULL) return;
     header_for(payload)->fields.cleanup = NULL;
@@ -338,8 +294,6 @@ void sigil_effect_frame_release(void *payload) {
             if (--frame->fields.references == 0) {
                 if (frame->fields.cleanup != NULL) run_cleanup(frame->fields.cleanup, payload);
                 frame->fields.release_next = pending;
-                frame->fields.release_cursor = frame->fields.cleanups;
-                frame->fields.release_current = NULL;
                 frame->fields.release_phase = 0;
                 pending = frame;
             }
@@ -348,18 +302,6 @@ void sigil_effect_frame_release(void *payload) {
         }
         if (pending == NULL) break;
         sigil_effect_frame_header *frame = pending;
-        if (frame->fields.release_current != NULL) {
-            free(frame->fields.release_current);
-            frame->fields.release_current = NULL;
-        }
-        sigil_effect_cleanup_context *entry = frame->fields.release_cursor;
-        if (entry != NULL) {
-            frame->fields.release_cursor = entry->next;
-            run_cleanup(entry->cleanup, entry->context);
-            frame->fields.release_current = entry;
-            payload = entry->context;
-            continue;
-        }
         if (frame->fields.release_phase == 0) {
             frame->fields.release_base = work.count;
             if (frame->fields.release != NULL) run_release(frame->fields.release, frame + 1, &work);

@@ -27,18 +27,32 @@ class HandlerSignatureCPSCodegenMixin:
         for clause in node.children[1:]:
             shadowed = set(clause.value[2])
             for statement in clause.children:
-                referenced.update(
-                    name
-                    for name in self._cps_referenced_locals([statement])
-                    if name in self._locals and name not in shadowed
-                )
+                referenced.update(set(self._cps_referenced_locals([statement])) - shadowed)
                 if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     shadowed.add(statement.value.name)
-        return [
+        computation = node.children[0].metadata.get("cps_computation")
+        if computation is not None:
+            referenced.update(self._cps_referenced_locals(computation.children))
+        captures = [
             (name, slot, self._local_semantic_types[name])
             for name, slot in self._locals.items()
             if name in referenced and name in self._local_semantic_types
         ]
+        # A variable that a closure captured lives in the environment of the closure, which only the closure can read.
+        zero = ir.Constant(ir.IntType(32), 0)
+        captures.extend(
+            (name, self._builder.gep(environment, (zero, ir.Constant(ir.IntType(32), index)), inbounds=True), kind)
+            for name, (environment, kind, index) in self._active_captures.items()
+            if name in referenced and name not in self._locals
+        )
+        for name, (function, environment, signature) in getattr(self, "_recursive_functions", {}).items():
+            # A local function calls itself through the closure that runs.
+            if name in referenced and name not in self._locals and name not in self._active_captures:
+                slot = self._entry_alloca(self._callable_value_type(signature), name)
+                closure = self._builder.insert_value(slot.type.pointee(None), function, 0)
+                self._builder.store(self._builder.insert_value(closure, environment, 1), slot)
+                captures.append((name, slot, signature))
+        return captures
 
     def _cps_handler_layout(self, captures):
         return self._effect_frame_type(slot.type.pointee for _, slot, _ in captures) if captures else None

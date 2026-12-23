@@ -27,7 +27,7 @@ fn main() -> None:
 
 @pytest.mark.parametrize(("function", "line"), [("work", 6), ("clause", 9)])
 def test_the_error_names_the_line(monkeypatch: pytest.MonkeyPatch, function: str, line: int) -> None:
-    # No known form is rejected, so reject the `assert` of one function.
+    # The forms that SEP-022 lists as not lowered fail earlier, so reject the `assert` of one function.
     checked = CodeGenerator._cps_sequence_supported
 
     def supported(self: CodeGenerator, statements: list, names: set, **options: object) -> bool:
@@ -40,4 +40,26 @@ def test_the_error_names_the_line(monkeypatch: pytest.MonkeyPatch, function: str
     monkeypatch.setattr(CodeGenerator, "_cps_sequence_supported", supported)
     analysis = SemanticAnalyzer(Parser(Lexer("main.sl", SOURCE.splitlines()).tokenize()).parse()).analyze()
     with pytest.raises(CodegenError, match=f"^Continuation lowering .* at line {line};"):
+        CodeGenerator(analysis).generate()
+
+
+@pytest.mark.parametrize("form", ["try resume k", "try parse(perform Ask.next(k))"])
+def test_a_composed_computation_cannot_leave_its_function(form: str) -> None:
+    # The computation runs in a function of its own, which cannot resume or end the function around the handle.
+    source = f"""effect Ask:
+    fn next(k: string) -> string:
+        ...
+fn parse(k: string) -> Result[string, string]:
+    return Ok(k)
+fn work(k: string) -> string & {{Ask}}:
+    return perform Ask.next(k)
+fn main() -> None:
+    let r: Result[string, string] = handle parse(work('k')):
+        effect Ask.next(k):
+            let v: string = handle work({form}):
+                effect Ask.next(z) => resume z
+            return Ok(v)
+"""
+    analysis = SemanticAnalyzer(Parser(Lexer("main.sl", source.splitlines()).tokenize()).parse()).analyze()
+    with pytest.raises(CodegenError, match="'(try|resume)' inside a composed computation of a handle at line 11;"):
         CodeGenerator(analysis).generate()

@@ -764,26 +764,19 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [subject], subject.token)
             for item in (reference, binding):
                 self._cps_surface_type(item, self._node_semantic_type(subject))
-            staged = (
-                [binding]
-                if subject.type == ASTType.PERFORM_EXPRESSION
-                else self._cps_normalize_statement(binding, f"{position}.subject")
+            staged = self._cps_normalize_statement(binding, f"{position}.subject") or [binding]
+            rewritten = ASTNode(match.type, reference, match.children, match.token, dict(match.metadata))
+            self._cps_surface_type(rewritten, self._node_semantic_type(match))
+            if match is statement:
+                return [*staged, rewritten]
+            children = (
+                [statement.children[0], rewritten] if statement.type == ASTType.ASSIGNMENT_EXPRESSION else [rewritten]
             )
-            if staged is not None:
-                rewritten = ASTNode(match.type, reference, match.children, match.token, dict(match.metadata))
-                self._cps_surface_type(rewritten, self._node_semantic_type(match))
-                if match is statement:
-                    return [*staged, rewritten]
-                children = (
-                    [statement.children[0], rewritten]
-                    if statement.type == ASTType.ASSIGNMENT_EXPRESSION
-                    else [rewritten]
-                )
-                result = ASTNode(statement.type, statement.value, children, statement.token, dict(statement.metadata))
-                self._cps_surface_type(result, self._node_semantic_type(statement))
-                if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                    normalized = self._cps_normalize_statement(result, f"{position}.match")
-                    if normalized is not None:
-                        return [*staged, *normalized]
-                return [*staged, result]
+            result = ASTNode(statement.type, statement.value, children, statement.token, dict(statement.metadata))
+            self._cps_surface_type(result, self._node_semantic_type(statement))
+            if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
+                normalized = self._cps_normalize_statement(result, f"{position}.match")
+                if normalized is not None:
+                    return [*staged, *normalized]
+            return [*staged, result]
         return None

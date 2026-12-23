@@ -178,11 +178,6 @@ class DispatchFrameCPSCodegenMixin:
             child, operation, _, pending, _, _ = suspend.args
             pending = self._emit_cps_dispatch_settle_pending(pending, outcome_type)
             for position, (layout, operations) in enumerate(groups.items()):
-                if len(groups) == 1:
-                    self._builder.ret(
-                        self._emit_cps_suspended_frame(f"{name}.{position}", suspend, pending, loop, *layout)
-                    )
-                    return suspend
                 selected = suspend.append_basic_block("layout_selected")
                 for effect, method in operations:
                     following = suspend.append_basic_block("operation_next")

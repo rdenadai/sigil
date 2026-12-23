@@ -62,27 +62,57 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
                 self._locals[name] = self._builder.gep(environment, (zero, ir.Constant(ir.IntType(32), index)))
                 self._local_semantic_types[name] = kind
 
+    def _cps_environment_parameter(self, layout, captures):
+        """Return the names and types of the parameters that carry a handler environment, and the environments that a
+        function with them can read."""
+        if not captures:
+            return [], [], ()
+        holder = f".sigil.handler.environment.{len(self.module.globals)}"
+        fields = {name: (index, kind) for index, (name, _, kind) in enumerate(captures)}
+        environments = [(holder, layout, fields)]
+        for outer in self._cps_environments:
+            # The holder of an outer environment is a local of the frame, or a field of an environment inside it.
+            if any(outer[0] in inner for _, _, inner in environments):
+                environments.append(outer)
+        return [holder], [ENVIRONMENT], tuple(environments)
+
+    def _cps_enter_function(self, signature):
+        """Start a function of a handler. It reads captured variables in the environment, not in the closure around."""
+        outer = (
+            getattr(self, "_current_effect_signature", None),
+            self._active_captures,
+            getattr(self, "_recursive_functions", {}),
+        )
+        self._current_effect_signature, self._active_captures, self._recursive_functions = signature, {}, {}
+        return outer
+
+    def _cps_leave_function(self, outer):
+        self._current_effect_signature, self._active_captures, self._recursive_functions = outer
+
     def _cps_clause_operation(self, clause):
         effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
         return effect.operations[clause.value[1]]
 
     def _cps_clause_body(self, clause):
         """Return the statements of a clause where each `resume` is an operation of the function it becomes."""
-        body = clause.metadata.get("cps_clause_body")
-        if body is None:
+        # The copied nodes hold their types, which depend on the type arguments of a generic function.
+        bodies = clause.metadata.setdefault("cps_clause_bodies", {})
+        key = frozenset(self._type_substitutions.items())
+        if key not in bodies:
             _, resumed = self._cps_clause_operation(clause)
             statements = list(clause.children)
             if statements[-1].type != ASTType.RETURN_STATEMENT and clause.metadata.get("short_form"):
                 statements[-1] = ASTNode(ASTType.RETURN_STATEMENT, None, [statements[-1]], statements[-1].token)
-            body = clause.metadata["cps_clause_body"] = [
-                self._cps_resume_operation(statement, resumed) for statement in statements
+            bodies[key] = [
+                self._rewrite_omitted_default_calls(self._cps_resume_operation(statement, resumed))
+                for statement in statements
             ]
-        return body
+        return bodies[key]
 
     def _cps_resume_operation(self, node, operation_type):
         """Copy the path to each `resume` of this clause, which becomes a `perform`."""
         if not _resumes(node):
-            return self._rewrite_omitted_default_calls(node)
+            return node
         if node.type == ASTType.HANDLE_EXPRESSION:
             computation = self._cps_resume_operation(node.children[0], operation_type)
             return self._cps_rebuild(node, children=[computation, *node.children[1:]])
@@ -128,17 +158,8 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
         pointer = ir.IntType(8).as_pointer()
         arguments, _ = self._cps_clause_operation(clause)
         number = len(self.module.globals)
-        holder = f".sigil.handler.environment.{number}"
-        names, kinds = [_REQUEST + f".{number}"], [REQUEST]
-        environments = ()
-        if captures:
-            names.append(holder)
-            kinds.append(ENVIRONMENT)
-            fields = {name: (index, kind) for index, (name, _, kind) in enumerate(captures)}
-            environments = (
-                (holder, layout, fields),
-                *(outer for outer in self._cps_environments if outer[0] in fields),
-            )
+        names, kinds, environments = self._cps_environment_parameter(layout, captures)
+        names, kinds = [_REQUEST + f".{number}", *names], [REQUEST, *kinds]
         names.extend(clause.value[2])
         # A clause may leave out the arguments that it does not use.
         kinds.extend(arguments[: len(clause.value[2])])
@@ -153,8 +174,9 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
             clause.token,
             {"cps_clause": names[0], "cps_environments": environments},
         )
-        enclosing = getattr(self, "_current_effect_signature", None)
-        self._current_effect_signature = replace(signature, effects=self._cps_clause_outward_effects(clause.children))
+        effects = self._cps_clause_outward_effects(clause.children)
+        effects |= getattr(getattr(self, "_current_effect_signature", None), "effects", frozenset())
+        outer = self._cps_enter_function(replace(signature, effects=effects))
         try:
             if not (
                 self._emit_sequence_cps_entry(source, body, signature)
@@ -163,7 +185,7 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
                 ir.IRBuilder(body.append_basic_block("entry")).unreachable()  # Nothing calls it.
                 return None
         finally:
-            self._current_effect_signature = enclosing
+            self._cps_leave_function(outer)
         function = ir.Function(self.module, ir.FunctionType(body.function_type.return_type, (pointer, pointer)), name)
         function.linkage = "private"
         builder = ir.IRBuilder(function.append_basic_block("entry"))
@@ -189,12 +211,25 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
         argument = performed.children[0]
         value = self._cps_resume_value(argument, operation_type)
         self._cps_retain_resumed_argument(value, operation_type, argument)
-        copied = self._builder.call(self._cps_clause_runtime()[0], (self._builder.load(self._locals[request_name]),))
+        copied = self._cps_clone_request(self._builder.load(self._locals[request_name]))
         prefix = self._builder.bitcast(copied, ir.LiteralStructType((pointer, pointer)).as_pointer())
         callback = self._builder.load(self._cps_dispatch_field(prefix, 1))
         callback_type = ir.FunctionType(self._builder.function.function_type.return_type, (pointer, value.type))
         resumed = self._builder.call(self._builder.bitcast(callback, callback_type.as_pointer()), (copied, value))
         return resumed, copied
+
+    def _cps_clone_request(self, request):
+        """Copy the computation of a clause. It shares the variables of the functions around the handler."""
+        pointer, size = ir.IntType(8).as_pointer(), ir.IntType(64)
+        holders = [self._builder.load(self._locals[holder]) for holder, _, _ in self._cps_environments]
+        outer = ir.Constant(pointer.as_pointer(), None)
+        if holders:
+            slots = self._entry_alloca(ir.ArrayType(pointer, len(holders)), "effect.outer", zero_initialize=False)
+            for index, holder in enumerate(holders):
+                self._builder.store(holder, self._builder.gep(slots, (ir.Constant(size, 0), ir.Constant(size, index))))
+            outer = self._builder.bitcast(slots, pointer.as_pointer())
+        clone = self._cps_clause_runtime()[0]
+        return self._builder.call(clone, (request, outer, ir.Constant(size, len(holders))))
 
     def _cps_clause_outward_effects(self, statements):
         effects = set()
@@ -204,9 +239,7 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
             if node.type == ASTType.PERFORM_EXPRESSION and "cps_resume" not in node.metadata:
                 effects.add(str(node.metadata.get("resolved_effect", node.value[0])))
             elif node.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                called = self._cps_effectful_call(node)
-                if called is not None:
-                    effects |= called.effects
+                effects |= self._cps_called_effects(node)
             elif node.type == ASTType.SAFE_MEMBER_EXPRESSION:
                 access = node.metadata.get("safe_member_access")
                 if access is not None and access.children:
@@ -214,6 +247,29 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
             nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
             pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
         return effects
+
+    def _cps_called_effects(self, node):
+        """Return the effects of a call and of the defaults that it uses, whatever its arguments are.
+
+        The lookup of a call that suspends as a whole declines arguments that suspend first, so it sees none here.
+        """
+        member = node.type == ASTType.CLASS_MEMBER_ACCESS
+        call = node.children[0] if member and node.children else node
+        if call.type != ASTType.CALL_EXPRESSION:
+            return frozenset()
+        bare = ASTNode(call.type, call.value, [], call.token, {**call.metadata, "bound_argument_defaults": ()})
+        if member:
+            bare = ASTNode(node.type, node.value, [bare, *node.children[1:]], node.token, node.metadata)
+        signature = self._runtime_cps_signature(bare)
+        if signature is None:
+            return frozenset()
+        used = call.metadata.get("bound_argument_defaults")
+        defaults = signature.default_effects
+        if signature.parameter_names[:1] == ("self",):
+            defaults = defaults[1:]
+        # Without a list of the omitted arguments, any default may run.
+        kept = defaults if used is None else [item for run, item in zip(used, defaults, strict=False) if run]
+        return signature.effects.union(*(item for item in kept if item))
 
     def _cps_clause_safe_member_effects(self, member):
         owner = self._method_owner_symbol(member)

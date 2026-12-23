@@ -34,11 +34,11 @@ class RuntimeCPSCodegenMixin(
         self._release_active_lambda_parameters()
         self._builder.ret(outcome)
 
-    def _emit_handled_value(self, node, shared_environment=None):
+    def _emit_handled_value(self, node, shared_environment=None, step=None):
         """Run a `handle` in the dispatch loop of its clauses, or return None for an unsupported shape.
 
         The caller of a ``shared_environment``, a function with effects, gets an outcome: the handler passes on the
-        operations that it does not handle.
+        operations that it does not handle. It has also started a computation that is a call: that is ``step``.
         """
         self._cps_name_computation(node)
         result_type = self._node_semantic_type(node)
@@ -65,12 +65,17 @@ class RuntimeCPSCodegenMixin(
         actions = self._emit_cps_dispatch_clauses(node, result_type, layout, captures)
         if actions is None:
             return None
-        step = self._emit_expression(node.children[0])
-        if step.type != self._effect_outcome_type(result_type):
-            return None
+        computation = node.children[0]
+        composed = "cps_computation" in computation.metadata
+        if step is None and not composed:
+            step = self._emit_expression(computation)
         environment = (
             shared_environment[0] if shared_environment is not None else self._cps_handler_environment(captures, layout)
         )
+        if composed:
+            step = self._emit_handled_computation(computation, environment, layout, captures)
+        if step.type != self._effect_outcome_type(result_type):
+            return None
         return self._emit_dispatched_handle(
             node,
             actions,
@@ -91,18 +96,43 @@ class RuntimeCPSCodegenMixin(
     def _cps_name_computation(self, node):
         """Make the computation of a `handle` a call: of itself, or of a local function made of the expression."""
         computation = node.children[0]
+        source, named = node.metadata.get("cps_computations", (computation, {}))
+        if computation is not source and not any(computation is item for item in named.values()):
+            source, named = computation, {}  # The node is a copy that got another computation.
+        key = frozenset(self._type_substitutions.items())
+        if key not in named:
+            named[key] = self._cps_named_computation(source)
+        node.metadata["cps_computations"] = source, named
+        node.children = [named[key], *node.children[1:]]
+
+    def _cps_named_computation(self, computation):
         if "cps_computation" in computation.metadata or self._cps_plain_call(computation):
-            return
+            return computation
         # Defaults, callbacks and `to_string` methods that perform become calls that show their effects.
-        computation = self._rewrite_omitted_default_calls(computation)
-        if self._cps_plain_call(computation):
-            node.children = [computation, *node.children[1:]]
-            return
-        kind = self._node_semantic_type(computation)
-        effects = frozenset(self._cps_clause_outward_effects([computation]) - {"Blocking"})
+        rewritten = self._rewrite_omitted_default_calls(computation)
+        if self._cps_plain_call(rewritten):
+            return rewritten
+        self._cps_reject_outer_exits(rewritten)
+        kind = self._node_semantic_type(rewritten)
+        effects = frozenset(self._cps_clause_outward_effects([rewritten]) - {"Blocking"})
         if not effects or not self._cps_supported_operation_result(kind):
-            return
-        node.children = [self._cps_computation_call(computation, kind, effects), *node.children[1:]]
+            return computation
+        return self._cps_computation_call(rewritten, kind, effects)
+
+    def _cps_reject_outer_exits(self, computation):
+        """Reject what leaves or suspends the function around a composed computation, which runs in its own."""
+        pending = [computation]
+        while pending:
+            node = pending.pop()
+            if node.type == ASTType.TRY_EXPRESSION or "cps_resume" in node.metadata:
+                form = "try" if node.type == ASTType.TRY_EXPRESSION else "resume"
+                raise self._unsupported_effect_code(
+                    f"Continuation lowering does not support '{form}' inside a composed computation of a handle", node
+                )
+            if node.type in {ASTType.HANDLER_CLAUSE, ASTType.LAMBDA_EXPRESSION}:
+                continue
+            nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
+            pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
 
     def _cps_computation_call(self, computation, kind, effects):
         """Return a call of a local function that holds one expression, so that the expression suspends as a call."""
@@ -126,13 +156,30 @@ class RuntimeCPSCodegenMixin(
         self._cps_surface_type(call, kind)
         return call
 
-    def _emit_handled_computation(self, node):
-        signature = self._substitute_type(node.metadata["specialized_signature"], self._type_substitutions)
-        closure = self._emit_local_function(node.metadata["cps_computation"], signature=signature)
-        environment = self._builder.extract_value(closure, 1)
-        step = self._builder.call(self._builder.extract_value(closure, 0), (environment,))
-        self._release_managed(closure, signature)
-        return step
+    def _emit_handled_computation(self, call, environment, layout, captures):
+        """Start a composed computation, which shares the variables of the handler with its clauses."""
+        declaration = call.metadata["cps_computation"]
+        names, kinds, environments = self._cps_environment_parameter(layout, captures)
+        name = self._module_symbol_name(f"{declaration.value.name}.{len(self.module.globals)}")
+        signature = replace(
+            self._substitute_type(call.metadata["specialized_signature"], self._type_substitutions),
+            parameters=tuple(kinds),
+        )
+        source = ASTNode(
+            ASTType.FUNCTION_DECLARATION,
+            ASTFunctionDeclaration(name, [ASTTypeValue(item, None) for item in names], None),
+            declaration.children,
+            declaration.token,
+            {"cps_captured": True, "cps_environments": environments},
+        )
+        outer = self._cps_enter_function(signature)
+        try:
+            self._emit_effect_trap(source, name, signature)
+        finally:
+            self._cps_leave_function(outer)
+        function = self.module.globals[name]
+        function.linkage = "private"
+        return self._builder.call(function, (function.args[0].type(None), *((environment,) if captures else ())))
 
     def _emit_captured_cps_body(self, node, statements, function, signature, arguments, closures=None):
         """Call a function made of `statements` whose parameters are the captures, `closures` and those of `node`."""

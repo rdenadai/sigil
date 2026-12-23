@@ -37,7 +37,7 @@ class EffectsCodegenMixin(
         self._cps_checked_statement: ASTNode | None = node
         body = [self._rewrite_omitted_default_calls(statement) for statement in node.children]
         if any(rewritten is not original for rewritten, original in zip(body, node.children, strict=True)):
-            source = ASTNode(ASTType.FUNCTION_DECLARATION, node.value, body, node.token)
+            source = ASTNode(ASTType.FUNCTION_DECLARATION, node.value, body, node.token, dict(node.metadata))
             if self._emit_linear_cps_entry(source, function, signature):
                 for flag in ("cps_sequence_lowered", "cps_normalized"):
                     if source.metadata.get(flag):

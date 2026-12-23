@@ -102,39 +102,34 @@ class CallCPSCodegenMixin:
         result_type = self._node_semantic_type(statement)
         if self._type_substitutions:
             result_type = self._substitute_type(result_type, self._type_substitutions)
-        if call.type == ASTType.HANDLE_EXPRESSION:
-            captures = {
-                name: (self._builder.load(slot), self._local_semantic_types[name])
-                for name, slot in self._cps_frame_locals().items()
-            }
-            frame = captures or {".effect.empty": (ir.Constant(ir.IntType(8), 0), NONE)}
-            environment, frame_type = self._emit_effect_heap_frame(frame)
+        handles = call.type == ASTType.HANDLE_EXPRESSION
+        started = call.children[0] if handles else call
+        composed = "cps_computation" in started.metadata
+        step = None
+        if not composed:
+            # Before the frame exists: an argument may leave the function with the error of a `try`.
+            step = self._emit_expression(started)
+            self._drain_expression_temporaries()
+        captures = {
+            name: (self._builder.load(slot), self._local_semantic_types[name])
+            for name, slot in self._cps_frame_locals().items()
+        }
+        frame = captures or {".effect.empty": (ir.Constant(ir.IntType(8), 0), NONE)}
+        environment, frame_type = self._emit_effect_heap_frame(frame)
+        if composed or handles:
+            # Clauses, and the function made of an expression, read and write the variables of this function in place.
             shared = (
                 environment,
                 frame_type,
                 [(name, self._locals[name], kind) for name, (_, kind) in captures.items()],
             )
-            previous_locals = self._locals
-            self._locals = dict(previous_locals)
-            parent = self._builder.bitcast(environment, frame_type.as_pointer())
-            zero = ir.Constant(ir.IntType(32), 0)
-            for index, name in enumerate(captures):
-                self._locals[name] = self._builder.gep(parent, (zero, ir.Constant(ir.IntType(32), index)))
-            try:
-                step = self._emit_handled_value(call, shared)
-            finally:
-                self._locals = previous_locals
+            step = (
+                self._emit_handled_value(call, shared, step)
+                if handles
+                else self._emit_handled_computation(call, *shared)
+            )
             if step is None:
                 raise self._unsupported_effect_code("Continuation lowering does not support this nested handle", call)
-        else:
-            step = self._emit_expression(call)
-            self._drain_expression_temporaries()
-            captures = {
-                name: (self._builder.load(slot), self._local_semantic_types[name])
-                for name, slot in self._cps_frame_locals().items()
-            }
-            frame = captures or {".effect.empty": (ir.Constant(ir.IntType(8), 0), NONE)}
-            environment, frame_type = self._emit_effect_heap_frame(frame)
         outcome_type = function.function_type.return_type
         pointer = ir.IntType(8).as_pointer()
         if cleanup is not None:

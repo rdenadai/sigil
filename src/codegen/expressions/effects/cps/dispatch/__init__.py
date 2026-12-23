@@ -34,6 +34,8 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
 
     def _cps_dispatch_layouts(self, node, signature):
         effects = signature.effects | self._cps_clause_outward_effects(node.children[1:])
+        # An operation of a clause leaves through the function that holds the `handle`.
+        effects |= getattr(getattr(self, "_current_effect_signature", None), "effects", frozenset())
         return {
             (name, operation): layout
             for name in sorted(effects - {"Blocking"})

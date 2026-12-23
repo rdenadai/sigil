@@ -173,7 +173,9 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
         previous_return_type = getattr(self, "_cps_normalizing_return_type", None)
         self._cps_normalizing_return_type = signature.returns
         try:
-            body, changed = self._cps_normalize_block(node.children)
+            # A function of a handler also reads the locals of the function around it, which has such names too.
+            path = str(len(self.module.globals)) if node.metadata.get("cps_environments") else ""
+            body, changed = self._cps_normalize_block(node.children, path)
             if not changed:
                 return False
             transformed = ASTNode(

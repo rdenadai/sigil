@@ -9,7 +9,18 @@ it, in their order, so the lowering sees a plain template of locals.
 
 from itertools import count
 
-from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING, OptionType
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    STRING,
+    FunctionType,
+    OptionType,
+)
 from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
@@ -208,6 +219,9 @@ class SurfaceCPSCodegenMixin:
             arm = statement.children[0]
             arm.value = self._cps_surface_leading(self._cps_surface_tree(arm.value), prefix)
             arm.value = self._cps_surface_spill_handles(arm.value, prefix) or arm.value
+        elif statement.type == ASTType.MATCH_STATEMENT and isinstance(statement.value, ASTNode):
+            subject = self._cps_surface_tree(statement.value)
+            statement.value = self._cps_surface_spill_handles(subject, prefix) or subject
         elif statement.type == ASTType.ASSERT_STATEMENT:
             condition = self._cps_surface_tree(statement.children[0])
             statement.children[0] = self._cps_surface_spill_handles(condition, prefix) or condition
@@ -288,7 +302,7 @@ class SurfaceCPSCodegenMixin:
         return [*prefix, *self._cps_surface_statement(conditional)]
 
     def _cps_surface_zero(self, kind, node):
-        """Return a literal to declare a local of `kind` before the branch that assigns it, or None."""
+        """Return a value to declare a local of `kind` before the branch of `node` that assigns it, or None."""
         literals = {
             BOOL: (ASTType.BOOLEAN_LITERAL, "false"),
             STRING: (ASTType.STRING_LITERAL, ""),
@@ -300,10 +314,24 @@ class SurfaceCPSCodegenMixin:
         elif kind in literals:
             literal_type, text = literals[kind]
         else:
-            return None
+            return self._cps_surface_named_branch(kind, node)
         literal = ASTNode(literal_type, text, token=node.token)
         self._analysis["node_types"][self._keep_synthetic_node(literal)] = kind
         return literal
+
+    def _cps_surface_named_branch(self, kind, ternary):
+        """Return a branch that only names a value of `kind`, such as a function, or None."""
+        pending = list(ternary.children[1:])
+        while pending:
+            branch = pending.pop()
+            if branch.type == ASTType.TERNARY_EXPRESSION:
+                pending.extend(branch.children[1:])
+            elif branch.type == ASTType.IDENTIFIER:
+                named = self._node_semantic_type(branch)
+                # The type of a function also has its name; the check has accepted every branch.
+                if named == kind or isinstance(named, FunctionType) and isinstance(kind, FunctionType):
+                    return branch
+        return None
 
     def _cps_surface_leading(self, value, prefix):
         """Bind the subject of a `match` that a statement evaluates first, when the subject performs.
