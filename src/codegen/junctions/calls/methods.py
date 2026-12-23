@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir
 
 from src.analyzer.expressions.builtin_members import has_builtin_methods
@@ -378,7 +380,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                     receiver_symbol = self._class_symbol_by_name(receiver_name.split(".", 1)[0])
                     owner_symbol = receiver_symbol.owner(owner_name) if receiver_symbol is not None else None
                     if owner_symbol is not None:
-                        owner_name = self._owner_layout_name(layout_name, owner_name, owner_symbol)
+                        owner_name = self._owner_layout_name(layout_name, owner_name, owner_symbol)  # type: ignore[attr-defined]
                     function = self.module.globals.get(layout_function_name)
                     if not isinstance(function, ir.Function):
                         owner_function_name = (
@@ -678,7 +680,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
             name=self._module_symbol_name(f".sigil.junction.protocol.method.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
-        arguments = [None] * len(expected_types)
+        arguments: list[Any] = [None] * len(expected_types)
         for input_index, expected_index in enumerate(argument_order):
             semantic_type = argument_types[input_index]
             address = builder.load(
@@ -730,7 +732,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
             name=self._module_symbol_name(f".sigil.junction.method.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
-        arguments = [None] * len(expected_types)
+        arguments: list[Any] = [None] * len(expected_types)
         for input_index, expected_index in enumerate(argument_order):
             semantic_type = argument_types[input_index]
             address = builder.load(builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), input_index)]))
