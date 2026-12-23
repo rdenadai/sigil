@@ -131,7 +131,7 @@ fn nested(t: list[list[string]]) -> string & {E}:
     return acc
 fn inner() -> int32 & {E}:
     return perform E.go('x')
-fn in_clause(t: list[string], u: string, k: int32, w: set[int32], v: array[int32, 2]) -> string & {E}:
+fn in_clause(t: list[string], u: string) -> string & {E}:
     let acc = ''
     let r = handle inner():
         effect E.go(q):
@@ -143,6 +143,13 @@ fn in_clause(t: list[string], u: string, k: int32, w: set[int32], v: array[int32
                 u := ''
                 let n = perform E.hi('s')
                 acc := `{acc}{c}{n}`
+            return resume 1
+        effect E.hi(q) => resume 2
+    return acc
+fn in_numbers(k: int32, w: set[int32], v: array[int32, 2]) -> string & {E}:
+    let acc = ''
+    let r = handle inner():
+        effect E.go(q):
             for i in 0..k:
                 k := 50
                 let n = perform E.hi('s')
@@ -179,12 +186,16 @@ fn main() -> None:
         effect E.go(s) => resume 1
         effect E.hi(s) => resume 1
     print(e)
-    let g = handle in_clause([`a{1}`, 'b'], 'xy', 2, {4, 5}, ![6, 7]):
+    let g = handle in_clause([`a{1}`, 'b'], 'xy'):
         effect E.go(s) => resume 1
         effect E.hi(s) => resume 1
     print(g)
+    let h = handle in_numbers(2, {4, 5}, ![6, 7]):
+        effect E.go(s) => resume 1
+        effect E.hi(s) => resume 1
+    print(h)
 """,
-        "a1b111\n2\na11b1\n11215161\na11b1c1\na11b1x1y1011141516171\n",
+        "a1b111\n2\na11b1\n11215161\na11b1c1\na11b1x1y1\n011141516171\n",
     )
 
 
