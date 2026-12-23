@@ -7,8 +7,6 @@ from dataclasses import replace
 from llvmlite import ir
 
 from src.analyzer.types import (
-    BOOL,
-    ArrayType,
     ClassType,
     FunctionType,
     INT8,
@@ -16,9 +14,7 @@ from src.analyzer.types import (
     IteratorType,
     JunctionType,
     NONE,
-    OptionType,
     ResultType,
-    UnionType,
 )
 from src.analyzer.generators import GENERATOR_BODY_RESULT
 from src.analyzer.standard import STD_ERRORS
@@ -253,10 +249,7 @@ class FunctionsCodegenMixin:
                         self._emit_expression(
                             statement.children[0],
                             current_return_type
-                            if statement.children[0].type == ASTType.MATCH_EXPRESSION
-                            or current_return_type == BOOL
-                            or isinstance(current_return_type, (ArrayType, OptionType, ResultType, UnionType))
-                            or self._protocol_value_type(current_return_type)
+                            if self._converts_returned_value(statement.children[0], current_return_type)  # type: ignore[attr-defined]
                             else None,
                         )
                         if statement.children

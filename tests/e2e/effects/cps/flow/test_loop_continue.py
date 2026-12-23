@@ -54,7 +54,7 @@ fn work(xs: {source_type}) -> Result[int32, PipelineError] & {{Ask}}:
 fn main() -> Result[None, PipelineError]:
     let xs: {source_type} = {literal}
     let result: Result[int32, PipelineError] = handle work(xs):
-        effect Ask.get(key) => resume len(key)
+        effect Ask.get(key) => resume int32(len(key))
     match result:
         Ok(total) => print(total)
         _ => print('error')
@@ -82,10 +82,10 @@ fn work(names: list[string]) -> int32 & {Ask}:
 
 fn main() -> None:
     let first: int32 = handle work(['a', 'b', 'ccc', '']):
-        effect Ask.get(key) => resume len(key)
+        effect Ask.get(key) => resume int32(len(key))
     print(first)
     let second: int32 = handle work(['', 'a']):
-        effect Ask.get(key) => resume len(key)
+        effect Ask.get(key) => resume int32(len(key))
     print(second)
 """,
         "300\n100\n",
@@ -110,7 +110,7 @@ fn work(rows: list[list[string]]) -> Result[int32, PipelineError] & {Ask}:
                 break
             total += 1
         let w: int32 = perform Ask.get('zz')
-        if len(row) == 1:
+        if int32(len(row)) == 1:
             continue
         total += 100
     return Ok(total)
@@ -118,7 +118,7 @@ fn work(rows: list[list[string]]) -> Result[int32, PipelineError] & {Ask}:
 fn main() -> Result[None, PipelineError]:
     let rows: list[list[string]] = [['a', '', 'b', '123456789', 'c'], ['q'], ['', 'r']]
     let result: Result[int32, PipelineError] = handle work(rows):
-        effect Ask.get(key) => resume len(key)
+        effect Ask.get(key) => resume int32(len(key))
     match result:
         Ok(total) => print(total)
         _ => print('error')
@@ -198,7 +198,7 @@ fn work(xs: {source_type}) -> Result[int32, PipelineError] & {{Ask}}:
 fn main() -> Result[None, PipelineError]:
     let xs: {source_type} = {literal}
     let result: Result[int32, PipelineError] = handle work(xs):
-        effect Ask.get(key) => resume len(key)
+        effect Ask.get(key) => resume int32(len(key))
     match result:
         Ok(total) => print(total)
         _ => print('error')

@@ -26,13 +26,13 @@ fn main() -> None:
     let result: list[int32] = handle choose():
         effect Choice.pick():
             let first: list[int32] = resume shared
-            print(len(first))
+            print(int32(len(first)))
             shared.append(2)
             let second: list[int32] = resume shared
-            print(len(second))
+            print(int32(len(second)))
             return first
-    print(len(result))
-    print(len(shared))
+    print(int32(len(result)))
+    print(int32(len(shared)))
 """,
         "1\n2\n2\n2\n",
     )
@@ -62,13 +62,13 @@ fn main() -> None:
     let result: list[int32] = handle choose():
         effect Choice.pick():
             let first: list[int32] = resume FIRST_VALUE
-            print(len(first))
+            print(int32(len(first)))
             shared.append(2)
             let second: list[int32] = resume SECOND_VALUE
-            print(len(second))
+            print(int32(len(second)))
             return first
-    print(len(result))
-    print(len(shared))
+    print(int32(len(result)))
+    print(int32(len(shared)))
 """.replace("FIRST_VALUE", first_value).replace("SECOND_VALUE", second_value),
         expected,
     )
@@ -272,7 +272,7 @@ fn choose(shared: list[int32]) -> int32 & {Choice}:
         return perform Choice.pick()
     finally:
         snapshot := shared
-        print(len(snapshot))
+        print(int32(len(snapshot)))
 
 fn main() -> None:
     let shared: list[int32] = [1, 2]
@@ -282,7 +282,7 @@ fn main() -> None:
             let second: int32 = resume 2
             return first + second
     print(result)
-    print(len(shared))
+    print(int32(len(shared)))
 """,
         "2\n2\n2\n3\n2\n",
     )
@@ -355,9 +355,9 @@ fn main() -> None:
     let result: int32 = handle choose():
         effect Choice.pick():
             let values: list[int32] = [1]
-            let first: int32 = resume len(values)
+            let first: int32 = resume int32(len(values))
             values := [1, 2]
-            let second: int32 = resume len(values)
+            let second: int32 = resume int32(len(values))
             return first + second
     print(result)
 """,
@@ -407,7 +407,7 @@ fn choose(shared: list[int32]) -> int32 & {Choice}:
     finally:
         let values: list[int32] = [0]
         values := shared
-        print(len(values))
+        print(int32(len(values)))
 
 fn main() -> None:
     let shared: list[int32] = [1, 2]
@@ -417,7 +417,7 @@ fn main() -> None:
             let second: int32 = resume 2
             return first + second
     print(result)
-    print(len(shared))
+    print(int32(len(shared)))
 """,
         "2\n2\n2\n3\n2\n",
     )
@@ -737,8 +737,8 @@ fn main() -> None:
         effect Choice.pick():
             let chosen: list[int32] = INITIAL
             ACTION
-    print(len(result))
-    print(len(shared))
+    print(int32(len(result)))
+    print(int32(len(shared)))
 """.replace("INITIAL", initial).replace("ACTION", action),
         expected,
     )
@@ -779,8 +779,8 @@ fn main() -> None:
             let chosen: list[int32] = shared
             chosen := [1, 2]
             return resume chosen
-    print(len(result))
-    print(len(shared))
+    print(int32(len(result)))
+    print(int32(len(shared)))
 """,
         "2\n1\n",
     )

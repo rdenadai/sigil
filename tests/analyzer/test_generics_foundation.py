@@ -345,10 +345,10 @@ def test_generic_class_specializations_are_invariant(statement: str, message: st
 
 
 GENERIC_CALLBACKS = """
-    fn apply[T](x: T, f: Callable[T, int32]) -> int32:
+    fn apply[T](x: T, f: Callable[T, int64]) -> int64:
         return f(x)
 
-    fn apply_first[T](f: Callable[T, int32], x: T) -> int32:
+    fn apply_first[T](f: Callable[T, int64], x: T) -> int64:
         return f(x)
 
     fn twice[T](x: T, f: Callable[T, T]) -> T:
@@ -359,7 +359,7 @@ GENERIC_CALLBACKS = """
 @pytest.mark.parametrize(
     ("call", "bound"),
     [
-        ("apply('ab', lambda s: string -> int32 => len(s))", STRING),
+        ("apply('ab', lambda s: string -> int64 => len(s))", STRING),
         ("twice(2, lambda v: int32 -> int32 => v + 1)", INT32),
         ("apply('ab', lambda s => len(s))", STRING),
         ("apply_first(lambda s => len(s), 'ab')", STRING),
@@ -378,7 +378,7 @@ def test_generic_call_infers_type_parameter_with_inline_lambda(call: str, bound)
 def test_generic_call_rejects_lambda_annotation_that_conflicts_with_argument() -> None:
     # docs/examples/03-advanced/20-generics.sl
     rejects(
-        f"{GENERIC_CALLBACKS}\n    fn main() -> None:\n        print(apply(1, lambda s: string -> int32 => len(s)))\n",
+        f"{GENERIC_CALLBACKS}\n    fn main() -> None:\n        print(apply(1, lambda s: string -> int64 => len(s)))\n",
         "Conflicting inference for type parameter 'T': int32 and string",
     )
 

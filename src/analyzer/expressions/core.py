@@ -41,6 +41,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    NONE,
     STRING,
     UNKNOWN,
     CollectionType,
@@ -62,7 +63,7 @@ from src.analyzer.types import (
     is_printable,
     promote_numeric,
 )
-from src.lexer.token import TokenAnnotationTypes, TokenOperator
+from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
@@ -765,13 +766,15 @@ class ExpressionAnalyzerMixin(
             )
             for index, param in enumerate(declaration.params)
         )
+        unannotated = (
+            declaration.return_type_node is None
+            and declaration.return_type_name is None
+            and declaration.return_type is None
+        )
+        infers_return = unannotated and not isinstance(expected, FunctionType)
         if declaration.return_type_node is not None:
             return_type = self._type_from_ast(declaration.return_type_node)
-        elif (
-            isinstance(expected, FunctionType)
-            and declaration.return_type_name is None
-            and declaration.return_type in {None, TokenAnnotationTypes.NONE}
-        ):
+        elif unannotated and isinstance(expected, FunctionType):
             return_type = expected.returns
         else:
             return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
@@ -792,13 +795,18 @@ class ExpressionAnalyzerMixin(
         previous_handlers = self._effect_handlers
         self._effect_handlers = []
         self._inferred_effects.append(set())
-        self._expected_expression_type = return_type
+        self._expected_expression_type = None if infers_return else return_type
         previous_finally = self._in_finally
         self._in_finally = False
         self._async_contexts.append(False)
         try:
             for child in node.children:
                 self._safe_visit(child)
+            if len(node.children) == 1 and node.children[0].type != ASTType.RETURN_STATEMENT:
+                if infers_return:
+                    return_type = self._node_type(node.children[0])
+                else:
+                    self._check_lambda_body(node.children[0], return_type)
         finally:
             self._async_contexts.pop()
             self._in_finally = previous_finally
@@ -824,6 +832,23 @@ class ExpressionAnalyzerMixin(
             ),
         )
         return node
+
+    def _check_lambda_body(self, body: ASTNode, expected: SemanticType) -> None:
+        """Hold the body expression to the return type, as a return statement does."""
+        if expected == NONE:
+            return  # The body runs for its effects and its value is dropped.
+        self._contextualize_literal(body, expected)  # type: ignore[attr-defined]
+        actual = self._node_type(body)
+        if body.type == ASTType.TRY_EXPRESSION and isinstance(expected, ResultType):
+            expected = expected.success  # A successful `try` is wrapped in Ok again.
+        if not self._is_assignable(expected, actual, body):
+            self._raise_error(
+                f"Cannot return {actual} from lambda returning {expected}",
+                body,
+                TypeMismatchError,
+                code="E0300",
+                help=union_use_help(actual, expected, f"Use a body of type {expected}"),
+            )
 
     def _validate_builtin_arguments(self, node: ASTNode, arguments: tuple[ASTNode, ...]) -> None:
         name = str(node.value)

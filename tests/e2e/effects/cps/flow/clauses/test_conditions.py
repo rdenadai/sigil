@@ -241,7 +241,7 @@ fn route(callback: Callable[int32] & {Choice}, items: list[int32]) -> int32 & {C
                     _ => noop()
                 let (copy, count) = (items, value)
                 perform Choice.next()
-                print(len(copy))
+                print(int32(len(copy)))
             return resume 1
 fn main() -> None:
     let items: list[int32] = [1, 2]
@@ -279,7 +279,7 @@ fn route(callback: Callable[int32] & {Choice}, items: list[int32]) -> int32 & {C
                     _ => noop()
                 let (copy, count) = (items, value)
                 perform Choice.next()
-                print(len(copy))
+                print(int32(len(copy)))
             return resume 1
 fn main() -> None:
     let items: list[int32] = [1, 2]
@@ -289,7 +289,7 @@ fn main() -> None:
         effect Choice.next():
             items.append(3)
             return resume 0
-    print(len(items))
+    print(int32(len(items)))
     print(result)
 """,
         "2\n3\n1\n",
@@ -600,7 +600,7 @@ fn route(callback: Callable[string] & {Choice}, label: string) -> string & {Choi
             if true:
                 let answer: string = perform Choice.second()
                 print(label)
-                return resume len(answer)
+                return resume int32(len(answer))
             else:
                 return resume 0
 
@@ -664,7 +664,7 @@ fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
         effect Choice.first():
             let values: list[int32] = [1, 2]
             if true:
-                return resume len(values)
+                return resume int32(len(values))
             else:
                 return resume 0
 
@@ -693,7 +693,7 @@ fn main() -> None:
         effect Choice.pick():
             let values: list[int32] = [1, 2]
             if true:
-                return resume len(values)
+                return resume int32(len(values))
             else:
                 return resume 0
     print(result)
@@ -718,7 +718,7 @@ fn main() -> None:
         effect Choice.pick():
             let values: list[int32] = [1, 2]
             if true:
-                return resume len(values)
+                return resume int32(len(values))
             else:
                 return resume 0
     print(result)

@@ -23,7 +23,7 @@ from std.io import IoError
 
 async fn read(path: string) -> None:
     match await io.read_file(path):
-        Ok(data) => print(`{len(data)} bytes`)
+        Ok(data) => print(`{int32(len(data))} bytes`)
         Err(error) => print(`{error.code}: {error.message}`)
         _ => print('never')
 
@@ -156,9 +156,9 @@ def test_many_files_at_once(tmp_path: Path) -> None:
         tmp_path,
         "let tasks: list[Task[Result[list[byte], IoError]]] = []\n"
         "for number in 0..60:\n    let task = io.read_file(`file{number}`)\n    spawn(task)\n    tasks.append(task)\n"
-        "let total = 0\nfor task in tasks:\n    total += len(try await task)\nprint(total)\n"
+        "let total = 0\nfor task in tasks:\n    total += int32(len(try await task))\nprint(total)\n"
         # Two tasks wait for one result.
-        "let shared = io.read_file('file9')\nprint(len(try await shared) + len(try await shared))",
+        "let shared = io.read_file('file9')\nprint(int32(len(try await shared)) + int32(len(try await shared)))",
         setup=setup,
     )
     assert out == f"{sum(range(60))}\n18\n"
@@ -209,7 +209,7 @@ def test_a_path_that_changes_kind_never_blocks(tmp_path: Path) -> None:
         out = run(
             tmp_path,
             "let odd = 0\nfor number in 0..2000:\n    match await io.read_file('path'):\n"
-            "        Ok(data) => odd += len(data) == 4 ? 0 : 1\n"
+            "        Ok(data) => odd += int32(len(data)) == 4 ? 0 : 1\n"
             "        Err(error) => odd += error.code == 'invalid_argument' ? 0 : 1\n        _ => None\nprint(odd)",
             setup=setup,
             check=check,
