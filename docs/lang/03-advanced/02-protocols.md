@@ -133,7 +133,8 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
 - Two parents that require the same name must agree on it. A cycle of parents is
   an error.
 - A generic bound such as `T: Display` lets a function call the required
-  operations on `T`.
+  operations on `T`. A value of type `Display` satisfies it too, unless a method
+  takes another `Self` or the protocol has associated types.
 - A protocol value can use a generic record or class as its witness when the
   required members match.
 - Associated types and specialized witnesses are distinct per concrete type;

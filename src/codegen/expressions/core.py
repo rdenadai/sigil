@@ -641,7 +641,7 @@ class CoreCodegenMixin:
         return value
 
     def _coerce_option_value(self, value: ir.Value, source_type: OptionType, target_type: OptionType) -> ir.Value:
-        payload = self._builder.extract_value(value, 1, name="option_source_payload")
+        payload = self._option_payload(value, source_type, self._builder)  # type: ignore[attr-defined]
         if isinstance(source_type.inner, OptionType) and isinstance(target_type.inner, OptionType):
             payload = self._coerce_option_value(payload, source_type.inner, target_type.inner)
         elif isinstance(target_type.inner, OptionType):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol, protocol_implementation
 from src.analyzer.types import (
     INT32,
     NONE,
@@ -96,7 +96,9 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
 
     @staticmethod
     def _protocol_instance_key(semantic_type: object) -> str:
-        if not isinstance(semantic_type, GenericType):
+        if not isinstance(semantic_type, GenericType) or not (
+            semantic_type.arguments or semantic_type.associated_bindings
+        ):
             return ""
         bindings = ",".join(f"{name}={value}" for name, value in semantic_type.associated_bindings)
         return f"{semantic_type}|{bindings}" if bindings else str(semantic_type)
@@ -191,12 +193,12 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                 specialized_class_name = (
                     self._specialized_class_name(class_name, type_arguments) if type_arguments else class_name
                 )
-                for protocol_name, template in class_symbol.protocol_implementations.items():
+                for protocol_name in class_symbol.protocol_implementations:
                     protocol = self._protocols[protocol_name]
-                    known = class_symbol.protocol_specializations.get(protocol_name, {}).get(type_arguments)
-                    if known is None and type_arguments and self._is_one_application(template):
+                    implementation_type = protocol_implementation(class_symbol, protocol_name, type_arguments)
+                    if implementation_type is None:
                         continue
-                    implementation_type = known or self._substitute_type(template, class_bindings)
+                    implementation_type = self._substitute_type(implementation_type, class_bindings)
                     instance_key = self._protocol_instance_key(implementation_type)
                     witness_type = self._protocol_witness_types[protocol_name]
                     global_name = f"sigil.witness.{protocol_name}.{specialized_class_name}.{instance_key}"
@@ -259,12 +261,12 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     if not arguments:
                         continue
                 bindings: dict[str, SemanticType] = dict(zip(symbol.type_parameters, arguments, strict=True))
-                for protocol_name, template in symbol.protocol_implementations.items():
+                for protocol_name in symbol.protocol_implementations:
                     protocol = self._protocols[protocol_name]
-                    implementation = symbol.protocol_specializations.get(protocol_name, {}).get(arguments)
-                    if implementation is None and arguments and self._is_one_application(template):
+                    implementation = protocol_implementation(symbol, protocol_name, arguments)
+                    if implementation is None:
                         continue
-                    implementation = implementation or self._substitute_type(template, bindings)
+                    implementation = self._substitute_type(implementation, bindings)
                     instance_key = self._protocol_instance_key(implementation)
                     witness_type = self._protocol_witness_types[protocol_name]
                     global_value = ir.GlobalVariable(

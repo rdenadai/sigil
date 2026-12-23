@@ -6,7 +6,8 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.type_system.bounds import protocol_closure
-from src.analyzer.types import ClassType, GenericType, SemanticType, TypeParameterType
+from src.analyzer.type_parts import component_types
+from src.analyzer.types import ClassType, GenericType, OptionType, SemanticType, TypeParameterType
 from src.parser.schema import ASTNode
 
 
@@ -16,13 +17,6 @@ class ProtocolParentCodegenMixin:
     def _protocol_ancestors(self, kind: SemanticType) -> tuple[SemanticType, ...]:
         """Return every protocol that a protocol extends, in the order of its witness."""
         return protocol_closure(kind, self._protocols.get)[1:]
-
-    def _is_one_application(self, template: SemanticType) -> bool:
-        """Report whether a generic type was checked only against, say, `Source[string]`.
-
-        `Box[string]` satisfies it then, and `Box[int32]` need not.
-        """
-        return isinstance(template, GenericType) and bool(template.arguments) and not self._has_type_parameter(template)  # type: ignore[attr-defined]
 
     def _parent_witnesses(self, protocol: ProtocolSymbol, implementation: SemanticType, layout_name: str) -> list:
         """Return pointers to the witnesses that the same class or record has for the parents."""
@@ -54,6 +48,19 @@ class ProtocolParentCodegenMixin:
         witness = builder.extract_value(value, 1, name="child_witness")
         parent = builder.call(self._parent_witness_function(source, target), (witness,), name="parent_witness")
         return builder.insert_value(builder.insert_value(ir.Constant(kind, None), data, 0), parent, 1)
+
+    def _option_payload(self, value: ir.Value, source: OptionType, builder: ir.IRBuilder) -> ir.Value:
+        """Read the payload of an option before a conversion.
+
+        The payload of `None` is not initialized. A conversion to a parent protocol reads the witness, so it gets
+        zeros there instead.
+        """
+        payload = builder.extract_value(value, 1, name="option_source_payload")
+        parts = [part for part in component_types(source) if self._protocol_value_type(part)]  # type: ignore[attr-defined]
+        if not any(self._protocol_ancestors(part) for part in parts):  # type: ignore[arg-type]
+            return payload
+        present = builder.extract_value(value, 0, name="option_source_present")
+        return builder.select(present, payload, ir.Constant(payload.type, None), name="option_source_payload")
 
     def _held_protocol_value(self, value: ir.Value, source: SemanticType, target: SemanticType) -> ir.Value:
         """Convert the payload of an Option or Result to a protocol. The object keeps its owner."""

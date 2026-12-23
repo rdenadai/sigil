@@ -115,6 +115,8 @@ class ClassSymbol(Symbol):
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)
     protocol_specializations: dict[str, dict[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
+    # Protocols that only some specializations have: `Box[string]` can satisfy one that `Box[int32]` does not.
+    partial_protocols: set[str] = field(default_factory=set)
     is_abstract: bool = False
     declaration: Any = None
     base_symbols: dict[str, ClassSymbol] = field(default_factory=dict)
@@ -152,6 +154,8 @@ class RecordSymbol(Symbol):
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)
     protocol_specializations: dict[str, dict[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
+    # Protocols that only some specializations have: `Box[string]` can satisfy one that `Box[int32]` does not.
+    partial_protocols: set[str] = field(default_factory=set)
     declaration: Any = None
 
 
@@ -178,6 +182,16 @@ class ProtocolSymbol(Symbol):
     def is_bound_only(self) -> bool:
         """Report whether no value can have this type: it needs a static method, or it is a bound `A & B`."""
         return any(method.is_static for method in self.methods.values()) or " & " in self.name
+
+
+def protocol_implementation(
+    symbol: ClassSymbol | RecordSymbol, protocol: str, arguments: tuple[SemanticType, ...]
+) -> SemanticType | None:
+    """Return the form in which one specialization of a class or record has a protocol, or None if it does not."""
+    known = symbol.protocol_specializations.get(protocol, {}).get(arguments)
+    if known is None and (not arguments or protocol not in symbol.partial_protocols):
+        known = symbol.protocol_implementations.get(protocol)
+    return known
 
 
 @dataclass(slots=True)

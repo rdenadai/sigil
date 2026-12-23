@@ -351,3 +351,70 @@ def test_a_static_requirement_performs_no_effects() -> None:
         static fn make() -> Self & {Log}
     """
     assert errors(source) == [("E0386", 5, 12, "Static requirement 'make' cannot perform effects")]
+
+
+def chain(levels: int) -> str:
+    """Return protocols where each one extends the last and adds a method, and a class that satisfies them."""
+    protocols = "".join(
+        f"protocol P{level}(P{level - 1}):\n    fn m{level}(self) -> int32\n" for level in range(1, levels)
+    )
+    methods = "".join(f"    pub fn m{level}(self) -> int32:\n        return 1\n" for level in range(levels))
+    return (
+        f"protocol P0:\n    fn m0(self) -> int32\n{protocols}class C:\n{methods}"
+        f"fn main() -> None:\n    let low: P{levels - 1} = C()\n    let top: P0 = low\n    print(top.m0())\n"
+    )
+
+
+def diamonds(levels: int) -> str:
+    """Return levels of two protocols, each of which extends both protocols of the level above."""
+    protocols = "".join(
+        f"protocol {side}{level}(L{level - 1}, R{level - 1}):\n    pass\n"
+        for level in range(1, levels)
+        for side in "LR"
+    )
+    return (
+        f"protocol L0:\n    fn m(self) -> int32\nprotocol R0(L0):\n    pass\n{protocols}"
+        "class C:\n    pub fn m(self) -> int32:\n        return 1\n"
+        f"fn main() -> None:\n    let low: L{levels - 1} = C()\n    let top: L0 = low\n    print(top.m())\n"
+    )
+
+
+@pytest.mark.parametrize("program", [chain, diamonds])
+def test_deep_parents_are_checked_once(program, monkeypatch) -> None:
+    levels = 30
+    checks = 0
+    check = SemanticAnalyzer._validate_protocol_methods
+
+    def counted(*arguments, **options):
+        nonlocal checks
+        checks += 1
+        assert checks < 10 * levels, "the check of a child checks the parents of each parent again"
+        return check(*arguments, **options)
+
+    monkeypatch.setattr(SemanticAnalyzer, "_validate_protocol_methods", counted)
+    analyze(program(levels))
+
+
+OWN_BOUND = """
+protocol Named:
+    fn name(self) -> string
+protocol Aged(Named):
+    age: int32
+protocol Same:
+    fn same(self, other: Self) -> bool
+fn name[T: Named](value: T) -> string:
+    return value.name()
+fn same[T: Same](value: T) -> bool:
+    return value.same(value)
+fn go(named: Named, aged: Aged, same_value: Same) -> None:
+"""
+
+
+def test_a_protocol_value_satisfies_the_bounds_of_its_protocol() -> None:
+    analyze(f"{OWN_BOUND}    print(name(named))\n    print(name(aged))\nfn main() -> None:\n    return\n")
+
+
+def test_two_values_of_a_protocol_can_have_different_types() -> None:
+    [error] = failures(f"{OWN_BOUND}    print(same(same_value))\nfn main() -> None:\n    return\n")
+    assert (error.code, error.message) == ("E0304", "Type 'Same' does not conform to protocol 'Same'")
+    assert error.note == "A method takes another 'Self', and two values of 'Same' can have different types"

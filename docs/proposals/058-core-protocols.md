@@ -448,6 +448,10 @@ compare values.
   signature, an object seen as its base shows the name of its own class. The code
   that prints cannot know of the effect, and an error there would make a new
   subclass break programs that print the base.
+- **A protocol value satisfies the bounds of its own protocol and of its
+  parents**, so `[T: Named]` takes a value of type `Named`. The exception is a
+  protocol where a method takes another `Self`, because two such values can have
+  different types. A protocol with associated types is also excluded.
 - **The name of a class satisfies only `Stringable`.** Another protocol that
   requires `to_string` asks for a method that the author wrote.
 - **A `to_string` that performs an effect or blocks works on a variable or a

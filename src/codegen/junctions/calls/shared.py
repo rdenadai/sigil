@@ -200,6 +200,10 @@ class JunctionCallSupportCodegenMixin:
             protocol = ir.Constant(target_llvm_type, None)
             protocol = builder.insert_value(protocol, builder.bitcast(value, ir.IntType(8).as_pointer()), 0)
             return builder.insert_value(protocol, self._junction_protocol_witness(source_type, target_type), 1)
+        if self._protocol_value_type(target_type) and self._protocol_value_type(source_type):  # type: ignore[attr-defined]
+            if value.type == target_llvm_type:
+                return value
+            return self._emit_parent_protocol_value(value, source_type, target_type, builder)  # type: ignore[attr-defined]
         if isinstance(source_type, ResultType) and isinstance(target_type, ResultType):
             previous_builder = self._builder
             self._builder = builder
