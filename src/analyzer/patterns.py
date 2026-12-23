@@ -301,7 +301,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 self._validate_class_member_visibility(class_symbol, field_name, attribute, field, "attribute")  # type: ignore[attr-defined]
                 self._merge_pattern_bindings(
                     struct_bindings,
-                    self._analyze_pattern(field.children[0], attribute.type),
+                    self._analyze_pattern(field.children[0], self._member_type(class_symbol, subject_type, field_name)),  # type: ignore[attr-defined]
                     field,
                 )
             return struct_bindings

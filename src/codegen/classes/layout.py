@@ -140,43 +140,17 @@ class ClassLayoutMixin:
                 continue
             method_type = self._substitute_type(method.type, substitutions)
             if method.type_parameters:
-                for call in self._nodes(self._ast):
-                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-                    signature = call.metadata.get("specialized_signature")
-                    if (
-                        call.type != ASTType.CALL_EXPRESSION
-                        or call.value != method_name
-                        or call.metadata.get("resolved_method_owner") != source_name
-                        or not arguments
-                        or not isinstance(signature, FunctionType)
-                    ):
-                        continue
-                    name = f"{class_name}.{method_name}.{self._specialized_function_suffix(arguments)}"
-                    if name not in self.module.globals:
-                        ir.Function(
-                            self.module,
-                            ir.FunctionType(
-                                self._effect_outcome_type(signature.returns)
-                                if signature.effects - {"Blocking"}
-                                else self._llvm_type(signature.returns),
-                                [
-                                    class_type.as_pointer(),
-                                    *[self._llvm_type(p) for p in explicit_parameters(signature)],
-                                ],
-                            ),
-                            name=name,
-                        )
+                for arguments in self._generic_method_arguments(symbol, method_name):  # type: ignore[attr-defined]
+                    signature = self._substitute_type(
+                        method.type, {**substitutions, **dict(zip(method.type_parameters, arguments, strict=True))}
+                    )
+                    self._declare_abstract_method(
+                        class_type,
+                        f"{class_name}.{method_name}.{self._specialized_function_suffix(arguments)}",
+                        signature,
+                    )
                 continue
-            function_type = ir.FunctionType(
-                self._effect_outcome_type(method_type.returns)
-                if method_type.effects - {"Blocking"}
-                else self._llvm_type(method_type.returns),
-                [
-                    class_type.as_pointer(),
-                    *[self._result_payload_llvm_type(parameter) for parameter in explicit_parameters(method_type)],
-                ],
-            )
-            ir.Function(self.module, function_type, name=f"{class_name}.{method_name}")
+            self._declare_abstract_method(class_type, f"{class_name}.{method_name}", method_type)
         if not getattr(symbol, "is_abstract", False):
             vtable_global = self.module.globals.get(f"sigil.vtable.{class_name}")
             if vtable_global is None:
@@ -188,6 +162,16 @@ class ClassLayoutMixin:
             self._vtable_globals[class_name] = vtable_global
         self._emit_class_destructor(class_name, class_type)
         return class_type
+
+    def _declare_abstract_method(self: Any, class_type: ir.Type, name: str, signature: FunctionType) -> None:
+        """Declare a method without a body, for the type of the calls that find its override in the vtable."""
+        returned = (
+            self._effect_outcome_type(signature.returns)
+            if signature.effects - {"Blocking"}
+            else self._llvm_type(signature.returns)
+        )
+        parameters = [self._result_payload_llvm_type(parameter) for parameter in explicit_parameters(signature)]
+        ir.Function(self.module, ir.FunctionType(returned, [class_type.as_pointer(), *parameters]), name=name)
 
     def _declare_imported_class_layout(
         self, alias: str, symbol: ClassSymbol, type_arguments: tuple[SemanticType, ...] = ()

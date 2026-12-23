@@ -20,6 +20,8 @@ from src.analyzer.types import (
     TupleType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.base_fields import class_owners, has_several_bases
+from src.specialization.nodes import walk_nodes
 
 
 class EffectsAnalyzerMixin(EffectFixpointMixin):
@@ -127,6 +129,12 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             if not isinstance(class_symbol, ClassSymbol) or len(class_symbol.mro) < 3:
                 continue
             self._validate_shared_layout(class_symbol)
+            if (
+                not class_symbol.is_abstract
+                and has_several_bases(class_symbol)
+                and any(owner.is_abstract for owner in class_owners(class_symbol))
+            ):
+                self._validate_super_targets(class_symbol)
             methods: dict[str, tuple[str, FunctionSymbol]] = {}
             for owner_name in class_symbol.mro:
                 owner = class_symbol.owner(owner_name)
@@ -169,6 +177,34 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                             class_symbol.declaration,
                             code="E0375",
                         )
+
+    def _validate_super_targets(self: Any, class_symbol: ClassSymbol) -> None:
+        """Reject an order of bases in which `super` of an inherited method finds an abstract one."""
+        owners = class_owners(class_symbol)
+        names = dict.fromkeys(name for owner in owners for name in owner.methods if name != "new")
+        # The methods that an object of this class runs, each with the place of its class in the order.
+        pending = [(name, 0) for name in names] + [("new", index) for index in range(len(owners))]
+        visited = set()
+        while pending:
+            name, start = pending.pop()
+            index = next((i for i in range(start, len(owners)) if name in owners[i].methods), None)
+            if index is None or (name, index) in visited:
+                continue
+            visited.add((name, index))
+            method = owners[index].methods[name]
+            if method.is_abstract:
+                if start:
+                    self._raise_error(
+                        f"In class '{class_symbol.name}', 'super.{name}' of a base calls the abstract method of "
+                        f"base '{owners[index].name}'",
+                        class_symbol.declaration,
+                        code="E0377",
+                        help=f"Override '{name}' without 'super', or change the order of the bases",
+                    )
+                continue
+            for node in walk_nodes(method.declaration):
+                if node.type == ASTType.CLASS_MEMBER_ACCESS and node.value == "super" and node.children:
+                    pending.append((str(node.children[0].value), index + 1))
 
     def _validate_shared_layout(self: Any, class_symbol: ClassSymbol) -> None:
         """Reject bases that need two types for one field, or one base with two sets of type arguments."""

@@ -60,7 +60,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
             yield
             return
         name = str(target.value)
-        source_type = self._substitute_type(self._node_semantic_type(source_node), self._type_substitutions)
+        source_type = self._substitute_type(self._node_semantic_type(source_node), self._type_substitutions)  # type: ignore[attr-defined]
         source = self._own_expression_result(source_node, self._emit_expression(source_node, source_type), source_type)
         # Tracked, so that a `try` in the assigned value releases it when it leaves the function.
         self._track_expression_temporary(source, source_type)
@@ -118,6 +118,8 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         cases = self._entry_alloca(ir.ArrayType(case_type, len(writes)), "junction_write_cases")
         field_path = node.metadata["junction_member_write_path"]
         for index, (member_type, field_type, _) in enumerate(writes):
+            member_type = self._substitute_type(member_type, self._type_substitutions)  # type: ignore[attr-defined]
+            field_type = self._substitute_type(field_type, self._type_substitutions)  # type: ignore[attr-defined]
             if isinstance(member_type, JunctionType):
                 callback = self._emit_nested_junction_write_callback(
                     member_type, field_type, field_path, value_type, operator
@@ -404,7 +406,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         )
         if isinstance(receiver_type, GenericType):
             bindings.update(dict(receiver_type.associated_bindings))
-        nested_type = self._substitute_type(protocol.attributes[field_path[0]].type, bindings)
+        nested_type = self._substitute_type(protocol.attributes[field_path[0]].type, bindings)  # type: ignore[attr-defined]
         read_slot = self._protocol_slots[protocol_name][f"{field_path[0]}.read"]
         function_pointer = builder.load(
             builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), read_slot)])

@@ -63,7 +63,8 @@ class ClassVtableMixin:
             if call.type == ASTType.CALL_EXPRESSION and call.metadata.get("resolved_method_owner"):
                 arguments = call.metadata.get("resolved_type_arguments", ())
                 root = call.metadata.get("virtual_slot_root")
-                requests.append((call.metadata.get("receiver_class"), str(call.value), arguments, root))
+                receiver = call.metadata.get("receiver_class") or call.metadata.get("super_class")
+                requests.append((receiver, str(call.value), arguments, root))
             for receiver, name, arguments, root in requests:
                 symbol = self._class_symbol_by_name(receiver) if receiver is not None else None
                 if not arguments or self._has_type_parameter(arguments) or symbol is None:
@@ -73,9 +74,17 @@ class ClassVtableMixin:
                     found.setdefault(method_slot(root or roots[0].unique_name, name), {})[tuple(arguments)] = None
         return found
 
-    def _generic_method_arguments(self, symbol: ClassSymbol, method_name: str) -> list[tuple[SemanticType, ...]]:
-        """Return the type arguments that a class compiles a generic method for: those of all its slots."""
-        slots = (method_slot(root.unique_name, method_name) for root in symbol.method_roots(method_name))
+    def _generic_method_arguments(
+        self, symbol: ClassSymbol, method_name: str, owner: ClassSymbol | None = None
+    ) -> list[tuple[SemanticType, ...]]:
+        """Return the type arguments that a class compiles a generic method for.
+
+        Those are the ones of all its slots, and of the `super` calls that reach the class with the method.
+        """
+        if owner is None:
+            owner = next(base for base in class_owners(symbol) if method_name in base.methods)
+        slots = [method_slot(root.unique_name, method_name) for root in symbol.method_roots(method_name)]
+        slots.append(method_slot(f"super {owner.unique_name}", method_name))
         found = dict.fromkeys(arguments for slot in slots for arguments in self._method_arguments.get(slot, ()))
         return sorted(found, key=self._specialized_function_suffix)  # type: ignore[attr-defined]
 
@@ -96,9 +105,10 @@ class ClassVtableMixin:
         return key.bitcast(ir.IntType(8).as_pointer())
 
     @staticmethod
-    def _cooperative_method_name(layout_name: str, owner_name: str, method_name: str) -> str:
+    def _cooperative_method_name(layout_name: str, owner_name: str, method_name: str, suffix: str = "") -> str:
         """Name an inherited method that a class with several bases emits again for its `super` calls."""
-        return f"{layout_name}.__{owner_name}.{method_name}"
+        name = f"{layout_name}.__{owner_name}.{method_name}"
+        return f"{name}.{suffix}" if suffix else name
 
     @staticmethod
     def _vtable_is_named(symbol: ClassSymbol, methods: Iterable[str]) -> bool:
@@ -197,8 +207,8 @@ class ClassVtableMixin:
             owner_bindings = self._mro_substitutions(source_name, class_bindings).get(owner, {})
             owner_layout_name = self._owner_layout_name(class_name, owner, owner_symbol) if owner_symbol else owner  # type: ignore[attr-defined]
             specialized = (
-                self.module.globals.get(self._cooperative_method_name(class_name, owner, method_name))  # type: ignore[attr-defined]
-                if owner and not method_suffix
+                self.module.globals.get(self._cooperative_method_name(class_name, owner, method_name, method_suffix))  # type: ignore[attr-defined]
+                if owner
                 else None
             )
             layout_function = self.module.globals.get(
