@@ -9,8 +9,7 @@ superseded-by:
 # Linear and Affine Values
 
 > **Status:** implemented. The compiler checks `linear` and `affine` variables on
-> every path; `defer` and `errdefer` wait for [SEP-024](024-regions.md). See
-> [Status](#status).
+> every path; see [Status](#status).
 
 **Guide:** [Linear and Affine Variables](../lang/04-expert/13-linear-and-affine.md). **Example:** [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl).
 
@@ -191,8 +190,8 @@ fn transfer(connection: Connection) -> Result[None, DbError]:
 ```
 
 `cancel` is another method with `@finishes`: it rolls back and returns
-`Err(error)`. When `errdefer` exists ([SEP-024](024-regions.md)),
-`errdefer tx.rollback()` will satisfy the rule too.
+`Err(error)`. [SEP-024](024-regions.md#linear-variables) requires that
+`errdefer tx.rollback()` satisfies the rule too.
 
 For an `affine` variable, `try` is allowed.
 
@@ -258,11 +257,38 @@ The compiler rejects a program when it cannot follow a path. These rules say whe
 | `append` and `set` of the [persistent collections](053-persistent-collections.md) | only used: they are methods of ordinary classes |
 | `let b = tx`, `yield tx`, `resume tx`, `any(tx, x)`, a pattern that names the whole value | error: a second name |
 
+A class that keeps the value gets it from a function, which says so in its header:
+
+```sigil
+@finishes(file)
+fn logged(file: File) -> Log:
+    return Log(file)
+
+linear let file = try fs.create(path)
+let log = logged(file)     # `Log(file)` alone leaves `file` open
+```
+
+A tuple, a list, or a record that is written only to be taken apart keeps nothing.
+In `let ((a, _), n) = ((tx, 1), 2)`, in `match (tx, 1)`, and in `for x in [tx]`, a
+name that gets `tx` is a second name, and without such a name `tx` is still open.
+
 A ternary, `??`, `match`, a conversion, `try`, `min`, `max`, `abs`, and `spawn` give
 one of their values on, so `let b = c ? tx : other` is a second name too.
 
+### Values that nothing finishes
+
+- An `Option` ends with `value?.close()`. Or keep it in a plain `let`, and pass the
+  value of a `match` to a function that declares it `linear`. A `Union` works like that
+  too.
+- For a type that no method and no function ends, such as `Child` or `Task`, a plain
+  `let` fits. `linear` then accepts only `return` and storing the value.
+
 ### Paths
 
+- The arguments of a call are all ready before it starts. So `work(tx, tx.commit())`
+  and `tx.add(tx.commit())` use `tx` after its end.
+- A guard of a `match` may not run, unless its pattern matches everything:
+  `0 if tx.commit() > 5` is a path where `tx` stays open.
 - The right side of `and`, `or`, and `??`, and the later parts of a chained
   comparison, may not run. A `linear` variable that ends there is an error.
   `value?.close()` ends the variable on both paths, since `None` has nothing to end.
@@ -281,6 +307,9 @@ one of their values on, so `let b = c ? tx : other` is a second name too.
   `affine` one cannot be used after it.
 - When a `handle` in the same function answers the effect, the variable is free again
   after the `handle`.
+- A clause can perform an effect itself. A handler further out can then run the clause
+  twice, and with it the code after the `handle`: this counts like a call after the
+  `handle` that performs the effect.
 - A handler clause, a lambda, and a local function are separate functions: they check
   their own variables, and cannot use the ones outside. `linear` variables of a clause
   must be finished before `resume`.
@@ -414,12 +443,6 @@ leave it early, because `transfer` is the function that has to end the transacti
   variable, and the methods that can finish it, with the codes E0394 and E0395
   ([SEP-034](034-structured-diagnostics.md)).
 
-## Phasing
-
-1. `affine` and `linear` variables, `@finishes`, the check on every path, and the
-   attribute on the `close` functions and methods of `std`.
-2. `errdefer` and `defer` as a way to finish, with [SEP-024](024-regions.md).
-
 ## Alternatives considered
 
 - **`linear class`**, where every value of a type has the rule. It gives a stronger
@@ -452,17 +475,15 @@ leave it early, because `transfer` is the function that has to end the transacti
 - [SEP-018](018-result-and-try.md): `try`.
 - [SEP-022](022-effects.md): resuming more than once.
 
-Optional: [SEP-024](024-regions.md) for `errdefer`.
-
 ## Status
 
-Phase 1 is implemented: the syntax, `@finishes`, and the check on every path. In
-`std`, `File.close`, `net.close`, and `process.close` have the mark. Phase 2 comes
-with `defer` and `errdefer` ([SEP-024](024-regions.md)).
+Implemented: the syntax, `@finishes`, and the check on every path. In `std`,
+`File.close`, `net.close`, and `process.close` have the mark.
+
+A test compares the check with a model that runs every path of random programs.
 
 ## See also
 
 - [Variables](002-variables.md)
 - [Functions](007-functions.md)
-- [Regions and cleanup](024-regions.md)
 - [FFI](038-ffi.md)

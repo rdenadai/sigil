@@ -44,6 +44,36 @@ In `std`, the `close` of files, connections, and pipes already has the mark.
 `return` and storing the value in a field, a list, a map, a tuple, or a record also
 end the variable: someone else has the value now. Everything else only uses it.
 
+A constructor only uses it too. When your class keeps the value, make the object in a
+function that says so:
+
+```sigil
+@finishes(file)
+fn logged(file: File) -> Log:
+    return Log(file)
+
+linear let file = try fs.create('out.txt')
+let log = logged(file)     # `file` ends here, and `log` has the value
+```
+
+## When a plain `let` fits
+
+- **An `Option` or a `Union`.** Keep it in a plain `let`, and pass its value to a
+  function that declares it `linear`. An `Option` can also end with `value?.close()`.
+
+  ```sigil
+  fn finish(given: Transaction) -> None:
+      linear let tx = given
+      print(tx.commit())
+
+  match found:
+      None => print('nothing to do')
+      tx: Transaction => finish(tx)
+  ```
+
+- **A type that nothing ends**, such as `string`, `Task`, or the `Child` of
+  [`std.process`](../std/process.md). There is no method to remind you of.
+
 ## End it on every path
 
 ```sigil
@@ -95,14 +125,16 @@ itself.
 
 ## What such a variable cannot do
 
-- Have a second name: `let other = tx` is an error.
+- Have a second name: `let other = tx` is an error, and so is a pattern that names it,
+  as in `match (tx, 1)`.
+- End while a call waits for it: `work(tx, tx.commit())`.
 - Get another value: no `:=` or `+=`.
 - End inside a loop that can run again, when it was declared outside the loop.
 - Be used in a lambda, a local function, or a handler.
 - Be a module variable, a parameter, or a field. The words go only on `let` and
   `const`.
 - Be used after a call that performs an [effect](01-effects.md): a handler may run
-  the rest of the function twice.
+  the rest of the function twice. A handler that performs an effect itself counts too.
 - End in an `async` call that has no `await` or `spawn`, since that call has not run.
 
 The check follows the variable inside one function. It does not see other names that
