@@ -71,17 +71,17 @@ def test_native_compiler_runs_generic_calls_with_inline_lambdas(tmp_path: Path) 
     # docs/examples/03-advanced/20-generics.sl
     result = run_program(
         tmp_path,
-        """fn apply[T](x: T, f: Callable[T, int32]) -> int32:
+        """fn apply[T](x: T, f: Callable[T, int64]) -> int64:
     return f(x)
 
-fn apply_first[T](f: Callable[T, int32], x: T) -> int32:
+fn apply_first[T](f: Callable[T, int64], x: T) -> int64:
     return f(x)
 
 fn twice[T](x: T, f: Callable[T, T]) -> T:
     return f(f(x))
 
 fn main() -> None:
-    print(apply('ab', lambda s: string -> int32 => len(s)))
+    print(apply('ab', lambda s: string -> int64 => len(s)))
     print(apply('abc', lambda s => len(s)))
     print(apply_first(lambda s => len(s), 'abcd'))
     print(twice(3, lambda v => v * 2))

@@ -484,7 +484,7 @@ fn route(callback: Callable[int32] & {Choice}, label: string) -> int32 & {Choice
         effect Choice.first():
             let picked: string = perform Choice.second()
             print(label)
-            return resume len(picked)
+            return resume int32(len(picked))
 
 fn main() -> None:
     let label: string = 'outer'

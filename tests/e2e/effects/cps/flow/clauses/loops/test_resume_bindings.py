@@ -131,7 +131,7 @@ return total""",
 let last: list[int32] = []
 for k in 1..3:
     let items: list[int32] = resume k
-    count := count + len(items)
+    count := count + int32(len(items))
     last := items
 last.append(count)
 return last""",
