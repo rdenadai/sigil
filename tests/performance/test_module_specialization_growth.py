@@ -49,9 +49,8 @@ def test_generic_discovery_runs_once_for_the_provider(tmp_path, monkeypatch, wid
     monkeypatch.setattr(SpecializationDiscovery, "collect_generic_function_specializations", count_builds)
     analyses = analyze_module_graph(graph)
     assert set(analyses["provider"]["module_generic_specializations"]) == {f"wrap{i}" for i in range(width)}
-    assert builds == 1
+    assert builds == 0
 
-    builds = 0
     ir = compile_module_graph(graph, analyses)
     binding.parse_assembly(ir).verify()
     assert builds == 1

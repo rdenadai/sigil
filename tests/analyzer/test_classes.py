@@ -294,3 +294,30 @@ fn main() -> None:
     assert result["diagnostics"] == []
     empty = next(node for node in find_all(ast, ASTType.LIST_LITERAL) if not node.children)
     assert str(result["node_types"][id(empty)]) == "list[int32]"
+
+
+@pytest.mark.parametrize("value", ["Low()", "Generic[string]()"])
+@pytest.mark.parametrize("target", ["Root", "Option[Root]", "Union[Root, int32]"])
+def test_a_subclass_converts_to_a_distant_base(target: str, value: str) -> None:
+    # docs/examples/02-intermediate/11-classes.sl: a value of a subclass is a value of all its bases.
+    source = f"""class Root:
+    pub r: int32 = 1
+
+class Middle(Root):
+    pub m: int32 = 2
+
+class Low(Middle):
+    pub l: int32 = 3
+
+class Generic[T](Middle):
+    pub items: list[T] = []
+
+fn take(value: {target}) -> None:
+    return
+
+fn main() -> None:
+    take({value})
+"""
+    ast = Parser(Lexer("distant.sl", source.splitlines()).tokenize()).parse()
+
+    assert SemanticAnalyzer(ast).analyze()["diagnostics"] == []

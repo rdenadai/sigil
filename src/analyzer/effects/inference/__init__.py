@@ -381,7 +381,7 @@ class BlockingEffectInference:
         for name, class_symbol in self.classes.items():
             fields = {}
             for owner_name in reversed(class_symbol.mro or (class_symbol.name,)):
-                owner = class_symbol.base_symbols.get(owner_name) or self.analyzer.current_scope.lookup(owner_name)
+                owner = class_symbol.owner(owner_name)
                 if not isinstance(owner, ClassSymbol) or not isinstance(owner.declaration, ASTNode):
                     continue
                 for field in owner.declaration.children:

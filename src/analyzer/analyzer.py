@@ -55,6 +55,7 @@ from src.analyzer.types import (
     UnknownType,
     UnionType,
 )
+from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
@@ -454,63 +455,76 @@ class SemanticAnalyzer(
                     resolved_base_symbol = self.current_scope.lookup(base_name)
                     if isinstance(resolved_base_symbol, ClassSymbol):
                         symbol.base_symbols[base_name] = resolved_base_symbol
-                        symbol.base_symbols.update(resolved_base_symbol.base_symbols)
             finally:
                 self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:
-        classes = {
-            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
-        }
-        nodes = {
-            node.value: node
-            for node in map(self._decorated_declaration, self._ast.get("body", []))
-            if node.type == ASTType.CLASS_DECLARATION
-        }
+        nodes: dict[str, ASTNode] = {}
+        symbols: list[ClassSymbol] = []
+        for node in map(self._decorated_declaration, self._ast.get("body", [])):
+            symbol = self.current_scope.lookup(node.value) if node.type == ASTType.CLASS_DECLARATION else None
+            if isinstance(symbol, ClassSymbol):
+                symbols.append(symbol)
+                nodes[symbol.unique_name] = node
+        orders: dict[str, list[ClassSymbol]] = {}
         resolving: set[str] = set()
 
-        def linearize(name: str) -> tuple[str, ...]:
-            symbol = classes[name]
+        def linearize(symbol: ClassSymbol) -> list[ClassSymbol]:
+            name = symbol.unique_name
             if name not in nodes:
-                inherited_mro = symbol.mro or (symbol.name, *symbol.bases)
-                return (name, *inherited_mro[1:]) if symbol.name != name else inherited_mro
-            if symbol.mro:
-                return symbol.mro
+                return [symbol, *(symbol.base_symbols[base] for base in symbol.mro[1:])]
+            if name in orders:
+                return orders[name]
             if name in resolving:
-                self._raise_error(f"Inheritance cycle involving '{name}'", nodes[name], code="E0377")
+                self._raise_error(f"Inheritance cycle involving '{symbol.name}'", nodes[name], code="E0377")
             resolving.add(name)
-            parent_mros: list[list[str]] = []
-            for base in symbol.bases:
-                if base not in classes:
-                    self._raise_error(f"Unknown base class '{base}'", nodes[name], code="E0361")
-                parent_mros.append(list(linearize(base)))
-            parent_mros.append(list(symbol.bases))
-            result = [name]
-            while any(parent_mros):
-                candidate = next(
-                    (
-                        item
-                        for sequence in parent_mros
-                        if sequence
-                        for item in [sequence[0]]
-                        if all(item not in other[1:] for other in parent_mros)
-                    ),
-                    None,
-                )
+            bases = [symbol.base_symbols[base] for base in symbol.bases]
+            pending = [linearize(base) for base in bases] + [bases]
+            order = [symbol]
+            while pending := [sequence for sequence in pending if sequence]:
+                tails = {item.unique_name for sequence in pending for item in sequence[1:]}
+                candidate = next((sequence[0] for sequence in pending if sequence[0].unique_name not in tails), None)
                 if candidate is None:
-                    self._raise_error(f"Inconsistent method resolution order for '{name}'", nodes[name], code="E0377")
+                    self._raise_error(
+                        f"Inconsistent method resolution order for '{symbol.name}'", nodes[name], code="E0377"
+                    )
                 assert candidate is not None
-                result.append(candidate)
-                for sequence in parent_mros:
-                    if sequence and sequence[0] == candidate:
-                        sequence.pop(0)
+                order.append(candidate)
+                pending = [
+                    sequence[1:] if sequence[0].unique_name == candidate.unique_name else sequence
+                    for sequence in pending
+                ]
             resolving.remove(name)
-            symbol.mro = tuple(result)
-            return symbol.mro
+            orders[name] = order
+            return order
 
-        for name in classes:
-            linearize(name)
+        for symbol in symbols:
+            linearize(symbol)
+        for symbol in symbols:
+            self._name_class_bases(symbol, orders)
+
+    @staticmethod
+    def _name_class_bases(symbol: ClassSymbol, orders: dict[str, list[ClassSymbol]]) -> None:
+        """Give every base one name in the resolution order of a class.
+
+        A module may import a base under another name, or not see it at all, so two bases can share a name.
+        """
+        names = {symbol.unique_name: symbol.name}
+        for name in symbol.bases:
+            names.setdefault(symbol.base_symbols[name].unique_name, name)
+        taken = set(names.values())
+        bases = {}
+        for base in orders[symbol.unique_name][1:]:
+            name = names.get(base.unique_name, "")
+            if not name:
+                name = base.unique_name if base.name in taken else base.name
+                taken.add(name)
+            bases[name] = base
+        symbol.base_symbols = bases
+        # The type is shared by everything declared so far; it lists the names of the types that it converts to.
+        object.__setattr__(symbol.type, "bases", tuple(base.type.name for base in bases.values()))
+        symbol.mro = (symbol.name, *bases)
 
     def _analyze_module(self):
         self._register_builtins()
@@ -748,22 +762,6 @@ class SemanticAnalyzer(
             if symbol.codegen_name and symbol.declaration is not None:
                 nodes[symbol.codegen_name] = symbol.declaration
 
-        def type_depth(semantic_type: SemanticType) -> int:
-            if isinstance(semantic_type, GenericType):
-                return 1 + sum(type_depth(argument) for argument in semantic_type.arguments)
-            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
-                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
-                return 1 + type_depth(nested)
-            if isinstance(semantic_type, ResultType):
-                return 1 + type_depth(semantic_type.success) + type_depth(semantic_type.error)
-            if isinstance(semantic_type, MapType):
-                return 1 + type_depth(semantic_type.key) + type_depth(semantic_type.value)
-            if isinstance(semantic_type, TupleType):
-                return 1 + sum(type_depth(element) for element in semantic_type.elements)
-            if isinstance(semantic_type, UnionType):
-                return 1 + sum(type_depth(member) for member in semantic_type.members)
-            return 1
-
         def record_name(semantic_type: SemanticType) -> str | None:
             if isinstance(semantic_type, RecordType):
                 return semantic_type.name
@@ -776,9 +774,7 @@ class SemanticAnalyzer(
             if name is None:
                 return
             ancestors = [ancestor for ancestor in path if record_name(ancestor) == name]
-            if any(
-                record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
-            ):
+            if record_type in ancestors or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             symbol = records.get(name)
             if symbol is None:
@@ -828,28 +824,14 @@ class SemanticAnalyzer(
         for symbol in tuple(records.values()):
             records[symbol.codegen_name or symbol.name] = symbol
 
+        finite: set[SemanticType] = set()
+
         def class_name(semantic_type: SemanticType) -> str | None:
             if isinstance(semantic_type, ClassType):
                 return semantic_type.name
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
                 return semantic_type.base.name
             return None
-
-        def type_depth(semantic_type: SemanticType) -> int:
-            if isinstance(semantic_type, GenericType):
-                return 1 + sum(type_depth(argument) for argument in semantic_type.arguments)
-            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
-                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
-                return 1 + type_depth(nested)
-            if isinstance(semantic_type, ResultType):
-                return 1 + type_depth(semantic_type.success) + type_depth(semantic_type.error)
-            if isinstance(semantic_type, MapType):
-                return 1 + type_depth(semantic_type.key) + type_depth(semantic_type.value)
-            if isinstance(semantic_type, TupleType):
-                return 1 + sum(type_depth(element) for element in semantic_type.elements)
-            if isinstance(semantic_type, UnionType):
-                return 1 + sum(type_depth(member) for member in semantic_type.members)
-            return 1
 
         def visit_class(class_type: SemanticType, path: tuple[SemanticType, ...]) -> None:
             if isinstance(class_type, ClassType):
@@ -858,10 +840,10 @@ class SemanticAnalyzer(
                 assert isinstance(class_type, GenericType) and isinstance(class_type.base, ClassType)
                 name = class_type.base.name
             ancestors = [ancestor for ancestor in path if class_name(ancestor) == name]
-            if any(class_type == ancestor or type_depth(class_type) >= type_depth(ancestor) for ancestor in ancestors):
+            if class_type in ancestors or too_deep_to_specialize(class_type):
                 self._raise_error(f"Recursive class field involving '{name}'", node, code="E0379")
             symbol = classes.get(name)
-            if symbol is None:
+            if symbol is None or class_type in finite:
                 return
             next_path = (*path, class_type)
             for owner_name in (name, *symbol.mro[1:]):
@@ -880,6 +862,7 @@ class SemanticAnalyzer(
                 for attribute in owner.attributes.values():
                     field_type = self._substitute_type(attribute.type, bindings)
                     visit_type(field_type, next_path)
+            finite.add(class_type)
 
         def visit_record(name: str, bindings: dict[str, SemanticType], path: tuple[SemanticType, ...]) -> None:
             symbol = records.get(name)
@@ -899,9 +882,7 @@ class SemanticAnalyzer(
                 and isinstance(ancestor.base, RecordType)
                 and ancestor.base.name == name
             ]
-            if any(
-                record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
-            ):
+            if record_type in ancestors or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             next_path = (*path, record_type)
             for field in symbol.fields.values():

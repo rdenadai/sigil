@@ -91,7 +91,7 @@ class CoreCodegenMixin:
 
     def _upcast_class(self, value: ir.Value, expected_type: object | None) -> ir.Value:
         """Point a subclass instance at the base class layout that receives it."""
-        if not isinstance(expected_type, ClassType) or not isinstance(value.type, ir.PointerType):
+        if not isinstance(expected_type, (ClassType, GenericType)) or not isinstance(value.type, ir.PointerType):
             return value
         target = self._llvm_type(expected_type)  # type: ignore[attr-defined]
         if value.type == target or not isinstance(target, ir.PointerType):
@@ -262,7 +262,9 @@ class CoreCodegenMixin:
             )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
-            return emit_identifier(self, node, semantic_type)
+            value = emit_identifier(self, node, semantic_type)
+            # An inherited generic method is emitted again for each subclass, where `self` is the subclass.
+            return self._upcast_class(value, actual_type) if node.value == "self" else value
         if node.type == ASTType.CALL_EXPRESSION and "task_builtin" in node.metadata:
             return self._emit_task_builtin(node)  # type: ignore[attr-defined]
         if node.type == ASTType.CALL_EXPRESSION:
@@ -723,14 +725,18 @@ class CoreCodegenMixin:
                     self._analysis["node_types"].pop(id(placeholder), None)  # type: ignore[attr-defined]
             self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
             return receiver
-        values = dict(zip(names, node.metadata.get("bound_arguments", ()), strict=False))
+        # An omitted argument is left to the constructor that declares its default.
+        omitted = node.metadata.get("bound_argument_defaults", [False] * len(names))
+        values = {
+            name: value
+            for name, value, default in zip(names, node.metadata.get("bound_arguments", ()), omitted, strict=False)
+            if not default
+        }
         values = {**self._constructor_values, **values}
         self._emit_constructor_chain(self._current_class, next_index, values)
         return receiver
 
-    def _emit_empty_class_instance(
-        self, class_name: str, llvm_type: ir.Type, substitutions: dict[str, SemanticType] | None = None
-    ) -> ir.Value:
+    def _emit_empty_class_instance(self, class_name: str, llvm_type: ir.Type) -> ir.Value:
         """Allocate and initialize an empty class instance."""
         malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(
@@ -756,7 +762,6 @@ class CoreCodegenMixin:
             ),
         )
         previous_substitutions = self._type_substitutions
-        self._type_substitutions = substitutions or {}
         try:
             for field_name, field_type in self._class_field_types[class_name].items():
                 default = self._class_defaults.get(class_name, {}).get(field_name)
@@ -771,6 +776,7 @@ class CoreCodegenMixin:
                     inbounds=True,
                 )
                 default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+                self._type_substitutions = self._default_bindings(class_name, field_name)  # type: ignore[attr-defined]
                 value = self._emit_expression(default_node, field_type)
                 value, _ = self._retype_junction_value(default_node, value, field_type)
                 if self._type_ops_contains_complex(field_type):

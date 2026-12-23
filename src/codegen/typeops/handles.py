@@ -35,6 +35,12 @@ class HandleTypeOpsCodegenMixin:
         _record_box_types: dict[str, ir.IdentifiedStructType]
         module: ir.Module
 
+    @staticmethod
+    def _extends_class(symbol: object, base: object) -> bool:
+        return (
+            isinstance(symbol, ClassSymbol) and isinstance(base, ClassSymbol) and symbol.name_of_base(base) is not None
+        )
+
     def _emit_class_content_equal(self, semantic_type: SemanticType) -> ir.Function:
         pointer = ir.IntType(8).as_pointer()
         function = self._new_type_ops_function(
@@ -48,7 +54,6 @@ class HandleTypeOpsCodegenMixin:
             else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
         )
         base_symbol = self._class_symbol_by_name(static_name.split(".", 1)[0])
-        base_source_name = base_symbol.name if isinstance(base_symbol, ClassSymbol) else static_name
         static_type = self._class_types[static_layout]
         left = builder.load(builder.bitcast(function.args[0], pointer.as_pointer()))
         right = builder.load(builder.bitcast(function.args[1], pointer.as_pointer()))
@@ -70,7 +75,7 @@ class HandleTypeOpsCodegenMixin:
             symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
             if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
                 continue
-            if candidate_name == static_layout or (isinstance(symbol, ClassSymbol) and base_source_name in symbol.mro):
+            if candidate_name == static_layout or self._extends_class(symbol, base_symbol):
                 candidates.append(candidate_name)
         check_blocks = [function.append_basic_block(f"content_equal_check_{index}") for index in range(len(candidates))]
         compare_blocks = [function.append_basic_block(f"content_equal_compare_{index}") for index in candidates]
@@ -380,15 +385,12 @@ class HandleTypeOpsCodegenMixin:
                 else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
             )
             base_symbol = self._class_symbol_by_name(static_name.split(".", 1)[0])
-            base_source_name = base_symbol.name if isinstance(base_symbol, ClassSymbol) else static_name
             candidates = []
             for candidate_name in self._vtable_globals:
                 symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
                 if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
                     continue
-                if candidate_name == static_layout or (
-                    isinstance(symbol, ClassSymbol) and base_source_name in symbol.mro
-                ):
+                if candidate_name == static_layout or self._extends_class(symbol, base_symbol):
                     candidates.append(candidate_name)
 
             source_object = builder.bitcast(builder.load(source), self._class_types[static_layout].as_pointer())
