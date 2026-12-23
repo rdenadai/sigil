@@ -123,6 +123,11 @@ dedicated shortest-digit algorithm in the Ryu or Schubfach style would give
 the same text in one pass, without `strtod`, if float printing becomes a
 bottleneck.
 
+Reading text as a float gives the nearest value of the target type, subnormals
+included; `float32(text)` does not round to `float64` first. A text whose value
+is too large for the type, or whose non-zero digits round to zero, is invalid
+input. `.` is the decimal point here too, whatever the C locale is.
+
 `int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
 (respectively) and go through the same path. Invalid casts are rejected
 at the analyzer level; invalid input is rejected at runtime via `abort` or an

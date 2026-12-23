@@ -1,14 +1,19 @@
+#define _GNU_SOURCE
 #include "runtime_internal.h"
 
 #include <errno.h>
 #include <float.h>
 #include <inttypes.h>
+#include <locale.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <strings.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 
 static int at_numeric_end(const char *end) {
     return *end == '\0' || (*end == '\n' && end[1] == '\0');
@@ -45,14 +50,23 @@ static int parse_int64(const char *text, int64_t *out) {
     return 1;
 }
 
-static int parse_double(const char *text, double *out) {
+/* A float32 is read with strtof: rounding to float64 first could give a neighbor of the nearest float32. */
+static int parse_float(const char *text, int is_float32, double *out) {
+    /* C code linked into the program can set a locale with another decimal point. */
+    static locale_t c_locale;
+    if (c_locale == (locale_t)0) c_locale = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+    if (c_locale == (locale_t)0) sigil_abort_oom();
     if (text == NULL || *text == '\0') {
         return 0;
     }
     char *end = NULL;
     errno = 0;
-    double value = strtod(text, &end);
-    if (errno != 0 || end == text || !at_numeric_end(end)) {
+    double value = is_float32 ? (double)strtof_l(text, &end, c_locale) : strtod_l(text, &end, c_locale);
+    if (end == text || !at_numeric_end(end)) {
+        return 0;
+    }
+    /* ERANGE also reports a subnormal, which is a value. Only infinity and zero lost the number. */
+    if (errno != 0 && (value == 0.0 || isinf(value))) {
         return 0;
     }
     *out = value;
@@ -272,7 +286,7 @@ float sigil_parse_f32_value(const sigil_string *input) {
     reject_embedded_nul(input, "float32");
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
-    if (!parse_double(text, &value)) {
+    if (!parse_float(text, 1, &value)) {
         fprintf(stderr, "cannot parse '%s' as float32\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
@@ -285,7 +299,7 @@ double sigil_parse_f64_value(const sigil_string *input) {
     reject_embedded_nul(input, "float64");
     char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
-    if (!parse_double(text, &value)) {
+    if (!parse_float(text, 0, &value)) {
         fprintf(stderr, "cannot parse '%s' as float64\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
