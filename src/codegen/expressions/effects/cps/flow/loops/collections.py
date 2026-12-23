@@ -70,10 +70,11 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         self._builder = ir.IRBuilder(loop_function.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
+        pending = self._cps_unattached_cleanups
         inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
         if inherited:
             pending[id(frame)] = inherited
+            self._cps_cleanup_joins.add(loop_function)
         try:
             for name, semantic_type, value in zip(names, types.values(), local_values, strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -154,7 +155,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                     return
                 arguments = (
                     following,
-                    active_parent,
+                    self._cps_joined_frame(loop_function, active_parent),
                     self._builder.load(self._locals[offset_name]),
                     self._builder.load(self._locals[source_name]),
                     *(self._builder.load(self._locals[name]) for name in names),
@@ -288,10 +289,11 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         self._builder = ir.IRBuilder(loop_function.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
+        pending = self._cps_unattached_cleanups
         inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
         if inherited:
             pending[id(loop_function.args[1])] = inherited
+            self._cps_cleanup_joins.add(loop_function)
         try:
             for name, semantic_type, value in zip(names, types.values(), loop_function.args[2:], strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -382,7 +384,11 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 )
                 if self._cps_loop_branch_back(quiet, active_parent, ((index_name, following),)):
                     return
-                arguments = (following, active_parent) + tuple(self._builder.load(self._locals[name]) for name in names)
+                arguments = (
+                    following,
+                    self._cps_joined_frame(loop_function, active_parent),
+                    *(self._builder.load(self._locals[name]) for name in names),
+                )
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
                 self._builder.ret(result)

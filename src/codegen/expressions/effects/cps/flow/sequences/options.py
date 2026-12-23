@@ -253,7 +253,7 @@ def _emit_coalesce_binding(
         and on_break is None
         and on_continue is None
         and cleanup is None
-        and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
+        and not self._cps_unattached_cleanups.get(id(parent_frame))
     ):
         names = self._cps_straight_tail_names(suffix)
     pending_tails = None
@@ -337,7 +337,7 @@ def _emit_safe_member(
                 and on_break is None
                 and on_continue is None
                 and cleanup is None
-                and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
+                and not self._cps_unattached_cleanups.get(id(parent_frame))
             ):
                 live = self._cps_straight_tail_names(suffix)
             if live is not None:

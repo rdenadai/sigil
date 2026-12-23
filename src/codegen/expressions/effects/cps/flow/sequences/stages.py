@@ -118,7 +118,7 @@ def _emit_cps_sequence_return(self, value, expression, cleanup, parent_frame, ou
             self._emit_effect_cleanup(cleanup)
             self._builder.branch(done)
             self._builder.position_at_end(pending)
-            unattached = getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame), ())
+            unattached = self._cps_unattached_cleanups.get(id(parent_frame), ())
             if unattached:
                 self._emit_effect_cleanup(unattached)
             self._builder.branch(done)
@@ -259,10 +259,7 @@ def emit_perform(
         )
         self._builder.call(setter, (request, release_callback))
         if parent_frame is not None:
-            clearer = self.module.globals.get("sigil_effect_frame_clear_cleanup") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_effect_frame_clear_cleanup"
-            )
-            self._builder.call(clearer, (parent_frame,))
+            self._cps_clear_frame_cleanup(parent_frame)
     self._release_cps_managed_locals()
     suspended = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 1), 0)
     self._builder.ret(self._builder.insert_value(suspended, request, 2))

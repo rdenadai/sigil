@@ -92,6 +92,7 @@ class QuietLoopCPSCodegenMixin:
 
     def _cps_return_join(self, join, arguments, frame, quiet):
         """Return the outcome of a join function, or repeat the loop in place when it reports so."""
+        arguments = (self._cps_joined_frame(join, frame), *arguments[1:])
         repeats = False
         if quiet is not None:
             flag = self._cps_quiet_flag(quiet, frame, join, arguments)

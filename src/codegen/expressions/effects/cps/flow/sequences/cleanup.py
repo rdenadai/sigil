@@ -284,23 +284,39 @@ def _emit_cps_frame_cleanup(self, statements, frame_type, captures, argument_cou
     return callback
 
 
+def _cps_joined_frame(self, join, frame):
+    """Return the frame argument for a call of `join`.
+
+    A function emitted inside a `try` that began after its frame was suspended runs that cleanup itself, next to what
+    the frame runs when it is released. A frame suspended inside the `try` already holds all of it, so the call
+    detaches it there and passes no frame: the function then runs every pending cleanup once.
+    """
+    if frame is None:
+        return ir.Constant(ir.IntType(8).as_pointer(), None)
+    if join in self._cps_cleanup_joins and not self._cps_unattached_cleanups.get(id(frame)):
+        self._cps_clear_frame_cleanup(frame)
+        return ir.Constant(ir.IntType(8).as_pointer(), None)
+    return frame
+
+
+def _cps_clear_frame_cleanup(self, frame):
+    clear = self.module.globals.get("sigil_effect_frame_clear_cleanup") or ir.Function(
+        self.module,
+        ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
+        name="sigil_effect_frame_clear_cleanup",
+    )
+    self._builder.call(clear, (frame,))
+
+
 def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue):
-    pointer = ir.IntType(8).as_pointer()
     if suffix or on_fallthrough is not None:
-        pending_cleanups = getattr(self, "_cps_unattached_cleanups", None)
-        if pending_cleanups is None:
-            pending_cleanups = self._cps_unattached_cleanups = {}
+        pending_cleanups = self._cps_unattached_cleanups
         cleanup_key = id(parent_frame)
         previous_cleanups = pending_cleanups.get(cleanup_key, ())
 
         def finish_try(frame):
             if frame is not None:
-                clear = self.module.globals.get("sigil_effect_frame_clear_cleanup") or ir.Function(
-                    self.module,
-                    ir.FunctionType(ir.VoidType(), (pointer,)),
-                    name="sigil_effect_frame_clear_cleanup",
-                )
-                self._builder.call(clear, (frame,))
+                self._cps_clear_frame_cleanup(frame)
             self._emit_effect_cleanup(statement.children[0].children)
 
         def after_try(frame):
@@ -348,9 +364,7 @@ def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_
             else:
                 pending_cleanups.pop(cleanup_key, None)
         return
-    pending = getattr(self, "_cps_unattached_cleanups", None)
-    if pending is None:
-        pending = self._cps_unattached_cleanups = {}
+    pending = self._cps_unattached_cleanups
     key = id(parent_frame)
     previous = pending.get(key, ())
     if parent_frame is not None:

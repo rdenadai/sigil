@@ -31,6 +31,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _cps_cleanup_statements_supported = cleanup_flow._cps_cleanup_statements_supported
     _release_cps_managed_locals = cleanup_flow._release_cps_managed_locals
     _emit_cps_frame_cleanup = cleanup_flow._emit_cps_frame_cleanup
+    _cps_joined_frame = cleanup_flow._cps_joined_frame
+    _cps_clear_frame_cleanup = cleanup_flow._cps_clear_frame_cleanup
 
     _cps_sequence_pure_expression = eligibility._cps_sequence_pure_expression
     _cps_sequence_supported = eligibility._cps_sequence_supported

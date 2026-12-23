@@ -124,6 +124,9 @@ class CodegenBase:
         self._module_initializing = False
         self._synthetic_node_types: dict[int, object] = {}
         self._synthetic_nodes: list[ASTNode] = []
+        # Cleanup of a `try` that began after its frame was suspended, by frame, and the functions that run it.
+        self._cps_unattached_cleanups: dict[int, tuple[ASTNode, ...]] = {}
+        self._cps_cleanup_joins: set[ir.Function] = set()
         self._type_substitutions: dict[str, SemanticType] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 

@@ -98,10 +98,11 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         self._builder = ir.IRBuilder(suffix_function.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
+        pending = self._cps_unattached_cleanups
         inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
         if inherited:
             pending[id(suffix_function.args[0])] = inherited
+            self._cps_cleanup_joins.add(suffix_function)
         try:
             for name, semantic_type, value in zip(names, types.values(), suffix_function.args[1:], strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -141,10 +142,11 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals = []
         self._list_locals = []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
+        pending = self._cps_unattached_cleanups
         inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
         if inherited:
             pending[id(loop_function.args[4])] = inherited
+            self._cps_cleanup_joins.add(loop_function)
         try:
             for name, semantic_type, value in zip(names, types.values(), loop_function.args[5:], strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -204,7 +206,11 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
 
             def break_loop(active_parent):
                 result = self._builder.call(
-                    suffix_function, (active_parent, *(self._builder.load(self._locals[name]) for name in names))
+                    suffix_function,
+                    (
+                        self._cps_joined_frame(suffix_function, active_parent),
+                        *(self._builder.load(self._locals[name]) for name in names),
+                    ),
                 )
                 self._release_cps_managed_locals()
                 self._builder.ret(result)
@@ -278,7 +284,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                     self._builder.load(self._locals[stop_name]),
                     step_value,
                     self._builder.load(self._locals[inclusive_name]),
-                    active_parent,
+                    self._cps_joined_frame(loop_function, active_parent),
                     *(self._builder.load(self._locals[name]) for name in names),
                 )
                 result = self._builder.call(loop_function, arguments)
@@ -338,10 +344,11 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals = []
         self._list_locals = []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
+        pending = self._cps_unattached_cleanups
         inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
         if inherited:
             pending[id(loop_function.args[0])] = inherited
+            self._cps_cleanup_joins.add(loop_function)
         try:
             for name, semantic_type, value in zip(names, types.values(), loop_function.args[1:], strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -385,7 +392,10 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             def repeat(active_parent):
                 if self._cps_loop_branch_back(quiet, active_parent):
                     return
-                arguments = (active_parent,) + tuple(self._builder.load(self._locals[name]) for name in names)
+                arguments = (
+                    self._cps_joined_frame(loop_function, active_parent),
+                    *(self._builder.load(self._locals[name]) for name in names),
+                )
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
                 self._builder.ret(result)

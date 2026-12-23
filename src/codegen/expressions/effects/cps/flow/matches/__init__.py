@@ -348,7 +348,7 @@ class MatchCPSCodegenMixin:
                 and on_break is None
                 and on_continue is None
                 and cleanup is None
-                and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
+                and not self._cps_unattached_cleanups.get(id(parent_frame))
             ):
                 if suffix_liveness is None or id(suffix[0]) not in suffix_liveness[0]:
                     suffix_liveness = self._cps_match_suffix_liveness(suffix)

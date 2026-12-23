@@ -124,8 +124,11 @@ def _emit_cps_conditional_tail(
     tail.linkage = "private"
     if quiet is not None:
         self._cps_quiet_join(quiet, tail, names)
-    pending = getattr(self, "_cps_unattached_cleanups", {})
+    pending = self._cps_unattached_cleanups
     inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
+
+    if inherited:
+        self._cps_cleanup_joins.add(tail)
 
     def emit_tail():
         saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
