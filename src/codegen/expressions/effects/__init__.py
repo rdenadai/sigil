@@ -515,7 +515,7 @@ class EffectsCodegenMixin(
         self._locals = dict(previous_locals)
         self._local_semantic_types = dict(previous_types)
         owned = []
-        tracked = self._cleanup_snapshot()
+        tracked = self._cleanup_snapshot()  # type: ignore[attr-defined]
         try:
             for statement in statements:
                 if statement.type == ASTType.FUNCTION_DECLARATION:
@@ -537,7 +537,7 @@ class EffectsCodegenMixin(
                 elif statement.type == ASTType.CALL_EXPRESSION or statement.type in DISCARDED_EXPRESSIONS:
                     self._emit_effect_discarded(statement)
                 elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
-                    self._emit_destructuring(statement)
+                    self._emit_destructuring(statement)  # type: ignore[attr-defined]
                 elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                     arms = self._cps_conditional_arms(statement)
                     taken = self._builder.function.append_basic_block("effect_cleanup_then")
@@ -571,11 +571,11 @@ class EffectsCodegenMixin(
                     self._emit_assignment(statement)
                 else:
                     raise self._error("Continuation lowering does not support this finally statement")
-            self._release_tracked_since(tracked)
+            self._release_tracked_since(tracked)  # type: ignore[attr-defined]
             for slot, semantic_type in reversed(owned):
                 self._release_managed(self._builder.load(slot), semantic_type)
         finally:
-            self._discard_tracked_since(tracked)
+            self._discard_tracked_since(tracked)  # type: ignore[attr-defined]
             self._locals = previous_locals
             self._local_semantic_types = previous_types
             self._closure_locals = previous_closures

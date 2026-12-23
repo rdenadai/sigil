@@ -7,7 +7,7 @@ too, which the protected block and every clause call.
 
 from itertools import count
 
-from llvmlite import ir
+from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import ClassType, ResultType
 from src.parser.schema import ASTNode, ASTType

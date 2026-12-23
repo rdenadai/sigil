@@ -153,7 +153,7 @@ class DirectEffectCodegenMixin:
                     ):
                         self._emit_assignment(statement)
                     else:
-                        raise self._unsupported_effect_code(
+                        raise self._unsupported_effect_code(  # type: ignore[attr-defined]
                             "Continuation lowering does not support this handler statement", statement
                         )
                 action_value = (

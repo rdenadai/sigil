@@ -16,11 +16,12 @@ class ResultCodegenMixin:
         if not isinstance(source_type, ResultType):
             raise self._error("try expression requires a Result value")
         handler = getattr(self, "_active_try_handler", None)
-        suspends = self._cps_error_exit is not None and self._cps_error_exit[0] is self._builder.function
-        return_type = self._cps_return_type if suspends else getattr(self, "_current_return_type", None)
+        error_exit = self._cps_error_exit  # type: ignore[attr-defined]
+        suspends = error_exit is not None and error_exit[0] is self._builder.function  # type: ignore[attr-defined]
+        return_type = self._cps_return_type if suspends else getattr(self, "_current_return_type", None)  # type: ignore[attr-defined]
         if not isinstance(return_type, ResultType) and (handler is None or handler.get("dispatch") is None):
             if getattr(self, "_cps_clause_result_type", None) is not None:
-                raise self._error("try in a handler clause requires a catch for every error; or match the Result")
+                raise self._error("try in a handler clause requires a catch for every error; or match the Result")  # type: ignore[attr-defined]
             raise self._error("try expression requires a Result return type")
 
         result = self._emit_expression(source_node)
