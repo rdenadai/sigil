@@ -74,6 +74,7 @@ class GenericParserMixin:
         else:
             return False
         if start >= len(self.tokens) or self.tokens[start].type not in TYPE_ANNOTATIONS | {
+            TokenDelimiter.LBRACE,
             TokenIdentifier.IDENTIFIER,
             TokenKeyword.UNION,
             TokenKeyword.ANY,
@@ -122,6 +123,7 @@ class GenericParserMixin:
         """Return whether current tokens begin a non-empty type argument list."""
         token = self._next_token()
         return token is not None and token.type in TYPE_ANNOTATIONS | {
+            TokenDelimiter.LBRACE,
             TokenIdentifier.IDENTIFIER,
             TokenKeyword.UNION,
             TokenKeyword.ANY,

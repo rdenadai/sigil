@@ -258,3 +258,34 @@ fn main() -> None:
 """,
         "27\n7\nAna\n",
     )
+
+
+def test_row_as_an_explicit_type_argument(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/16c-row-types.sl
+    run_with_asan(
+        tmp_path,
+        """record User:
+    name: string
+    age: int32
+
+class Box[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+    pub static fn of(value: T) -> Box[T]:
+        return Box[T](value)
+
+fn id[T](value: T) -> T:
+    return value
+
+fn main() -> None:
+    let user = User { name: `Ana`, age: 3 }
+    print(id[{ name: string, ... }](user).name)
+    let same = id[{ age: int32, ... }]
+    print(same(user).age)
+    print(Box[{ name: string, ... }].of(user).value.name)
+""",
+        "Ana\n3\nAna\n",
+    )
