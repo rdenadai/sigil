@@ -950,8 +950,10 @@ class ExpressionAnalyzerMixin(
             self._raise_error(
                 "collection pipes must use to_list() instead of collect", rhs, TypeMismatchError, code="E0385"
             )
+        # `f[Item](a)` still reads as an indexed call; the call analysis turns it into `f` with a type argument.
+        indexed = rhs.metadata.get("junction_callable_receiver_expression")
         if isinstance(left_type, CollectionType) and rhs.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
-            function = self.current_scope.lookup(str(rhs.value))
+            function = self.current_scope.lookup(str(rhs.value if indexed is None else indexed.children[0].value))
             if (
                 isinstance(function, FunctionSymbol)
                 and not function.is_builtin
@@ -977,7 +979,11 @@ class ExpressionAnalyzerMixin(
                 children=[left, *rhs.children],
                 token=node.token,
             )
+            for key in ("type_arguments", "junction_callable_receiver_expression"):
+                if key in rhs.metadata:
+                    lowered.metadata[key] = rhs.metadata[key]
             result = self._visit_CallExpression(lowered)
+            rhs.value = lowered.value
             node.metadata.update(lowered.metadata)
             self._record_type(rhs, self._node_type(result))
             self._record_type(node, self._node_type(result))

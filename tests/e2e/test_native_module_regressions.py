@@ -1939,7 +1939,8 @@ def test_qualified_class_applications_are_types_in_every_position(tmp_path: Path
     (tmp_path / "boxes.sl").write_text(
         "module boxes\nexport class Item:\n    pub n: int32 = 7\n\n"
         "export class Box[T]:\n    pub value: T\n\n    fn new(value: T):\n        self.value = value\n\n"
-        "    pub static fn make(value: T) -> Box[T]:\n        return Box[T](value)\n",
+        "    pub static fn make(value: T) -> Box[T]:\n        return Box[T](value)\n\n"
+        "export fn unwrap[T](box: Box[T]) -> T:\n    return box.value\n",
         encoding="utf-8",
     )
 
@@ -1951,6 +1952,12 @@ class Pr[A]:
     pub static fn id(a: A) -> A:
         return a
 
+fn id[T](x: T) -> T:
+    return x
+
+fn pair[T, U](x: T, y: U) -> tuple[T, U]:
+    return (x, y)
+
 fn main() -> None:
     let item = boxes.Item()
     print(Pr[boxes.Box[boxes.Item]].id(boxes.Box(item)).value.n)
@@ -1958,6 +1965,14 @@ fn main() -> None:
     let either: Union[boxes.Box[boxes.Item], int32] = boxes.Box(item)
     print(either is boxes.Box[boxes.Item])
     print(either is not boxes.Box[boxes.Item])
+    let made = item |> boxes.Box[boxes.Item].make
+    print(made.value.n)
+    3 |> id[int32]() |> print
+    3 |> pair[int32, string]('a') |> print
+    let same = item |> id[boxes.Item]()
+    print(same.n)
+    let inner = made |> boxes.unwrap[boxes.Item]()
+    print(inner.n)
 """,
-        "7\n7\ntrue\nfalse\n",
+        "7\n7\ntrue\nfalse\n7\n3\n(3, a)\n7\n7\n",
     )
