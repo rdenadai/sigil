@@ -745,6 +745,7 @@ class ConstructorCPSCodegenMixin:
                     "specialized_signature": FunctionType("fn", (), NONE),
                     "bound_arguments": bound,
                     "bound_argument_names": names,
+                    "bound_argument_defaults": [False] * len(names),
                 },
             )
             self._synthetic_node_types[self._keep_synthetic_node(inherited)] = NONE
