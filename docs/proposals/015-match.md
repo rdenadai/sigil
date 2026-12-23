@@ -57,6 +57,10 @@ block.
 - Struct fields must be unique and must exist on the matched class or nominal record; omitted
   fields are allowed.
 - An unguarded irrefutable pattern makes all following arms unreachable.
+- Without a declared type, an arm that is an empty literal takes the type of the
+  other arms, and an arm that is `None` makes the result an `Option`. See
+  [Empty and Ambiguous Literals](009-collections.md#empty-and-ambiguous-literals).
+  A match whose arms are all `None` is error `E0373`.
 - `match` statements discard arm results. Use `return match value:` when a
   function must return the selected value.
 

@@ -359,7 +359,9 @@ releases the values owned by that clause before the error propagates. Async Task
   would require their own matching and handler-instantiation rules.
 - `Blocking` is reserved in the effect namespace for the compiler. A source
   declaration `effect Blocking:` and `perform Blocking.operation()` are errors.
-- `perform` always uses a qualified operation such as `IO.read(value)`.
+- `perform` always uses a qualified operation such as `IO.read(value)`. An
+  operation can therefore have the name of a builtin type, as in
+  `Draw.int32(low, high)` ([SEP-054](054-property-based-testing.md)).
 - An unmatched operation propagates to an outer handler. With no compatible
   handler or declared effect at the boundary, analysis rejects the program.
 - `resume` and `abort` outside a handler clause are errors. Every path through

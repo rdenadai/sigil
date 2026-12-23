@@ -406,7 +406,7 @@ def test_unknown_generic_type_is_rejected() -> None:
 
 
 def test_empty_inferred_collection_is_rejected_before_codegen() -> None:
-    rejects("let values = []", "Unknown")
+    rejects("let values = []", "Cannot infer the type of 'values'")
 
 
 def test_compound_assignment_validates_operator_domain() -> None:

@@ -26,8 +26,8 @@ def test_empty_collection_uses_declared_context() -> None:
     analyze("let values: list[int32] = []")
 
 
-def test_empty_collection_without_context_is_unknown() -> None:
-    rejects("let values = []", "Unknown")
+def test_empty_collection_without_context_is_rejected() -> None:
+    rejects("let values = []", "Cannot infer the type of 'values'")
 
 
 def test_map_key_and_value_types_are_checked() -> None:

@@ -24,14 +24,17 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 
 ## Reference
 
+Builtins take their arguments by position. A named argument, as in
+`min(a=1, b=2)`, is error `E0306`.
+
 | Builtin | Signature | Notes |
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. Floats use the float text rule below. |
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
 | `len(value)` | `(sized value) -> int64` | Unicode scalar-value count for strings; element count for arrays, `list`, `set`, `map`, and tuples; byte count for a `std.io` `Buffer`; for a class or protocol value, the result of its method `len(self) -> int64`. Any other argument is rejected with `E0307`. Before issue #171 the result was `int32`; that is a breaking change. |
 | `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
-| `min(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.minnum` for floats. |
-| `max(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.maxnum` for floats. |
+| `min(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, `llvm.minnum` for floats, and the order of scalar values for `char` and `string` ([SEP-005](005-strings.md)). |
+| `max(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, `llvm.maxnum` for floats, and the order of scalar values for `char` and `string`. |
 | `range(stop)` | `() -> range[int32]` or `range[int64]` | Builds `range {start=0, stop, step=1}`. Arguments are `int32` or `int64`; if any is `int64` the range is `range[int64]` and `int32` arguments, literals included, widen (issue #171, so `range(len(values))` works). Other integer types are rejected. |
 | `range(start, stop)` | same | Builds `range {start, stop, step=1}`. |
 | `range(start, stop, step)` | same | Builds `range {start, stop, step}`. Step can be negative for descending iteration. |

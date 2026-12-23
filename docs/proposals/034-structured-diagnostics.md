@@ -159,6 +159,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0387` | Module cannot be loaded or imported ([SEP-013](013-modules.md)) |
 | `E0388` | Text after the end of a statement on the same line ([SEP-001](001-comments-and-layout.md)) |
 | `E0389` | Indented lines where no block can start ([SEP-001](001-comments-and-layout.md)) |
+| `E0396` | Test parameter without a builtin generator ([SEP-054](054-property-based-testing.md#generators)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -233,6 +234,7 @@ Coded errors include:
   and E0387 for modules that cannot be loaded or imported.
 - E0388 for text after the end of a statement, the first parser error with a code.
 - E0389 for indented lines where no block can start.
+- E0396 for a test parameter without a builtin generator (SEP 054).
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

@@ -9,7 +9,10 @@ surface.
 
 Floating-point comparisons follow IEEE 754. NaN is different from every number
 and from itself, so `x != x` is true only when `x` is NaN. Every other
-comparison with NaN is false.
+comparison with NaN is false. `<`, `<=`, `>`, and `>=` take two numbers of one type,
+two strings, or two characters; see [the order of strings](04-strings.md#order).
+Strings have no `+`: put them together with a template, as in `` `{a}{b}` ``, or with
+`join`.
 
 **Chained ordered comparisons are implemented** (see
 [SEP-032](../../proposals/032-chained-comparisons.md)). Chains such as

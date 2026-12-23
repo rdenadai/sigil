@@ -100,6 +100,7 @@ uint64_t sigil_string_scalar_length(const sigil_string *value);
 uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar);
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar);
 uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right);
+int32_t sigil_string_compare(const sigil_string *left, const sigil_string *right);
 uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *needle);
 uint64_t sigil_string_hash(const sigil_string *value);
 sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t count);

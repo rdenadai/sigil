@@ -161,6 +161,8 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
             self._discard_tracked_since(binding_snapshot)
             result_end = self._builder.block
             self._builder.branch(merge_block)
+            if isinstance(result.type, ir.VoidType):
+                result = ir.Constant(ir.IntType(8), 0)  # A call that returns None has no value.
             incoming.append((result, result_end))
             self._restore_local_scope(saved_scope)
             self._builder.position_at_end(next_block)
@@ -168,6 +170,8 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         self._builder.unreachable()
         self._builder.position_at_end(merge_block)
         result_type = self._llvm_type(result_semantic_type)  # type: ignore[attr-defined]
+        if isinstance(result_type, ir.VoidType):
+            result_type = ir.IntType(8)
         phi = self._builder.phi(result_type, name="match_result")
         for value, block in incoming:
             phi.add_incoming(value, block)
