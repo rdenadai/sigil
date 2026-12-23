@@ -161,7 +161,12 @@ class CallScannerMixin:
                 return
             else:
                 condition = ()
-        cells = [cell.walk(path) for cell, path in self.written(arguments, fact) if cell is not None]
+        # A leak covers every part of the value.
+        cells = [
+            cell.walk(path[:-1] if path[-1:] == (REACHABLE,) else path)
+            for cell, path in self.written(arguments, fact)
+            if cell is not None
+        ]
         self.leak(cells, node, f"{text}, which can change it", condition)
 
     def changes_nothing(self: Any, kind: SemanticType, name: str) -> bool:
