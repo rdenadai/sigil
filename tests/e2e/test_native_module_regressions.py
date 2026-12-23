@@ -1863,3 +1863,72 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "q\n7\n4\n1\n7\ntrue\nfalse\n7\n"
+
+
+def test_protocols_of_a_module_imported_whole_reach_codegen(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/16-protocols.sl: a value may have a protocol type its module never imports by name.
+    (tmp_path / "base.sl").write_text(
+        "module base\nexport protocol Shown:\n    name: string\n\n    fn show(self) -> string:\n        ...\n\n"
+        "export class Deep:\n    pub name: string = 'deep'\n\n"
+        "    pub fn show(self) -> string:\n        return 'deep!'\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pr.sl").write_text(
+        "module pr\nimport base\n\nexport protocol Shown:\n    fn show(self) -> string:\n        ...\n\n"
+        "export protocol Producer[T]:\n    fn get(self) -> T:\n        ...\n\n"
+        "class D:\n    pub fn show(self) -> string:\n        return 'd'\n\n"
+        "export fn show_it(x: Shown) -> string:\n    return x.show()\n\n"
+        "export fn make() -> Shown:\n    return D()\n\nexport fn deep() -> base.Shown:\n    return base.Deep()\n",
+        encoding="utf-8",
+    )
+
+    run_with_asan(
+        tmp_path,
+        """import base
+import pr
+
+class S:
+    pub name: string = 'both'
+
+    pub fn show(self) -> string:
+        return 's'
+
+    pub fn get(self) -> int32:
+        return 5
+
+class Keep:
+    pub item: pr.Shown
+
+    fn new(item: pr.Shown):
+        self.item = item
+
+fn short(x: pr.Shown) -> string:
+    return x.show()
+
+fn named(x: base.Shown) -> string:
+    return x.name
+
+fn produce(x: pr.Producer[int32]) -> int32:
+    return x.get()
+
+fn bound[T: pr.Shown](x: T) -> string:
+    return x.show()
+
+fn main() -> None:
+    let s = S()
+    print(pr.show_it(s))
+    print(short(s))
+    print(named(s))
+    print(produce(s))
+    print(bound(s))
+    print(Keep(s).item.show())
+    let made = pr.make()
+    print(made.show())
+    let deep = pr.deep()
+    print(deep.name)
+    let both: list[pr.Shown] = [s, made]
+    for item in both:
+        print(item.show())
+""",
+        "s\ns\nboth\n5\ns\ns\nd\ndeep\ns\nd\n",
+    )

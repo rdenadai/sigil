@@ -27,10 +27,16 @@ class ProtocolCodegenMixin:
         self._protocol_witness_globals: dict[tuple[str, str, str], ir.GlobalVariable] = {}
         self._class_witnesses: list[tuple[str, ClassSymbol, ProtocolSymbol, SemanticType, ir.GlobalVariable]] = []
         byte_pointer = ir.IntType(8).as_pointer()
-        for symbol in self._analysis["symbols"].values():
-            if not isinstance(symbol, ProtocolSymbol):
-                continue
-            protocol_name = symbol.codegen_name or symbol.name
+        # A value may have a protocol type that this module never names, such as the result of `shapes.make()`.
+        self._protocols: dict[str, ProtocolSymbol] = {
+            **self._analysis.get("module_protocol_symbols", {}),
+            **{
+                symbol.type.name: symbol
+                for symbol in self._analysis["symbols"].values()
+                if isinstance(symbol, ProtocolSymbol)
+            },
+        }
+        for protocol_name, symbol in self._protocols.items():
             witness_type = self.module.context.get_identified_type(f"sigil.witness.{protocol_name}")
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
@@ -184,20 +190,9 @@ class ProtocolCodegenMixin:
                 specialized_class_name = (
                     self._specialized_class_name(class_name, type_arguments) if type_arguments else class_name
                 )
-                for protocol_key, template in class_symbol.protocol_implementations.items():
-                    protocol = self._analysis["symbols"].get(protocol_key) or next(
-                        (
-                            symbol
-                            for symbol in self._analysis["symbols"].values()
-                            if isinstance(symbol, ProtocolSymbol)
-                            and (symbol.name == protocol_key or symbol.codegen_name == protocol_key)
-                        ),
-                        None,
-                    )
-                    if not isinstance(protocol, ProtocolSymbol):
-                        continue
-                    protocol_name = protocol.codegen_name or protocol.name
-                    implementation_type = class_symbol.protocol_specializations.get(protocol_key, {}).get(
+                for protocol_name, template in class_symbol.protocol_implementations.items():
+                    protocol = self._protocols[protocol_name]
+                    implementation_type = class_symbol.protocol_specializations.get(protocol_name, {}).get(
                         type_arguments
                     ) or self._substitute_type(template, class_bindings)
                     instance_key = self._protocol_instance_key(implementation_type)
@@ -254,20 +249,9 @@ class ProtocolCodegenMixin:
                     if not arguments:
                         continue
                 bindings: dict[str, SemanticType] = dict(zip(symbol.type_parameters, arguments, strict=True))
-                for protocol_key, template in symbol.protocol_implementations.items():
-                    protocol = self._analysis["symbols"].get(protocol_key) or next(
-                        (
-                            candidate
-                            for candidate in self._analysis["symbols"].values()
-                            if isinstance(candidate, ProtocolSymbol)
-                            and (candidate.name == protocol_key or candidate.codegen_name == protocol_key)
-                        ),
-                        None,
-                    )
-                    if not isinstance(protocol, ProtocolSymbol):
-                        continue
-                    protocol_name = protocol.codegen_name or protocol.name
-                    implementation = symbol.protocol_specializations.get(protocol_key, {}).get(arguments)
+                for protocol_name, template in symbol.protocol_implementations.items():
+                    protocol = self._protocols[protocol_name]
+                    implementation = symbol.protocol_specializations.get(protocol_name, {}).get(arguments)
                     implementation = implementation or self._substitute_type(template, bindings)
                     instance_key = self._protocol_instance_key(implementation)
                     witness_type = self._protocol_witness_types[protocol_name]

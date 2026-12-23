@@ -375,7 +375,7 @@ class CallsCodegenMixin:
             return result
         if receiver_type is not None and self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)
-            protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
+            protocol = self._protocols.get(protocol_name)  # type: ignore[attr-defined]
             if protocol is None:
                 raise self._error(f"Unknown protocol '{protocol_name}' in codegen")
             data = self._builder.extract_value(receiver, 0, name="protocol_data")
