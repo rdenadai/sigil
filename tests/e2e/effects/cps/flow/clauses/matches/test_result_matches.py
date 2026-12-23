@@ -63,6 +63,13 @@ fn main() -> None:
             id="assigned-resume",
         ),
         pytest.param(
+            "let got: Result[string, string] = resume 'stop'\nlet text: string = ''\ntry:\n    text := try parse(key)\n"
+            "    text := `{text}{try got}`\ncatch 'other':\n    print('never')\ncatch error:\n    text := `{error} {text}`\n"
+            "finally:\n    print(text)\nreturn resume text",
+            ["stop a!", "ok stop a!", "bad z ", "ok bad z "],
+            id="try",
+        ),
+        pytest.param(
             "for item in [key, 'z']:\n    match parse(item):\n        Ok(text) => print(text)\n"
             "        Err(error) => print(error)\n    match resume item:\n        Ok(text) => print(`r {text}`)\n"
             "        Err(error) => print(error)\nreturn resume 'end'",

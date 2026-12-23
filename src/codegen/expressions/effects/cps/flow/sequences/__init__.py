@@ -27,6 +27,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
 
     _cps_cleanup_capture_types = cleanup_flow._cps_cleanup_capture_types
     _cps_cleanup_operand_supported = cleanup_flow._cps_cleanup_operand_supported
+    _cps_catches_all = cleanup_flow._cps_catches_all
     _cps_cleanup_statements_supported = cleanup_flow._cps_cleanup_statements_supported
     _release_cps_managed_locals = cleanup_flow._release_cps_managed_locals
     _emit_cps_frame_cleanup = cleanup_flow._emit_cps_frame_cleanup

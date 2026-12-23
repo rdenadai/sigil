@@ -61,6 +61,9 @@ ARMS = "\n    Ok(text) => print(text)\n    Err(error) => print(error)"
         "return resume key",
         "for result in [resume key, resume 'b']:\n    print(result == Ok('b'))\nreturn resume key",
         "log.add(key)\nreturn resume key",
+        "try:\n    print(try parse(key))\ncatch error:\n    print(error)\nreturn resume key",
+        "for item in [key, 'b']:\n    try:\n        print(try parse(item))\n    catch:\n        print('caught')\n"
+        "    resume item\nreturn resume key",
         "`{key}`\nreturn resume key",
     ],
 )

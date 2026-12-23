@@ -10,6 +10,7 @@ from src.analyzer.types import (
     FunctionType,
     OptionType,
     PrimitiveType,
+    ResultType,
     TupleType,
     UnionType,
     can_assign,
@@ -142,8 +143,24 @@ class ClauseFlowCPSCodegenMixin(
             self._emit_match_statement(statement, self._builder.function.name)
         elif statement.type == ASTType.CONDITIONAL_STATEMENT:
             self._emit_conditional(statement, self._builder.function.name)
+        elif statement.type == ASTType.TRY_STATEMENT:
+            self._emit_cps_clause_native_try(statement)
         else:
             self._emit_effect_discarded(statement)
+
+    def _emit_cps_clause_native_try(self, statement):
+        """Run a `try` whose `catch` takes every error in place, with the types of the clause, not of its function."""
+        result_type = self._cps_clause_result_type
+        previous_type = getattr(self, "_current_return_type", None)
+        self._current_return_type = result_type if isinstance(result_type, ResultType) else None
+        snapshot, scope = self._cleanup_snapshot(), self._save_local_scope()
+        try:
+            self._emit_try_statement(statement, self._builder.function.name, cleanup=True)
+            self._release_tracked_since(snapshot)
+        finally:
+            self._discard_tracked_since(snapshot)
+            self._restore_local_scope(scope)
+            self._current_return_type = previous_type
 
     def _cps_clause_operation_layouts(self, signature, clause):
         """Describe every operation that can be pending when a clause resumes.

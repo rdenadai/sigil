@@ -15,8 +15,6 @@ CLAUSE_EXITS = {
     ASTType.RETURN_STATEMENT,
     ASTType.BREAK_STATEMENT,
     ASTType.CONTINUE_STATEMENT,
-    ASTType.TRY_EXPRESSION,
-    ASTType.TRY_STATEMENT,
 }
 
 
@@ -56,17 +54,28 @@ class ClauseCPSCodegenMixin(
         )
 
     def _cps_clause_native_match(self, statement):
-        """Report whether a `match`, or an `if` around one, only runs its arms in place and then falls through."""
-        if statement.type not in {ASTType.MATCH_STATEMENT, ASTType.CONDITIONAL_STATEMENT}:
+        """Report whether a `match`, a `try/catch`, or an `if` around one, runs in place and then falls through."""
+        if statement.type not in {ASTType.MATCH_STATEMENT, ASTType.CONDITIONAL_STATEMENT, ASTType.TRY_STATEMENT}:
             return False
         if statement.type == ASTType.MATCH_STATEMENT and str(statement.value.value).startswith(CLAUSE_SUBJECT):
             # The arms left after a guard that performed: the frame does not own this copy of the subject.
             return False
-        nodes = list(self._nodes(statement))
         return (
-            any(node.type == ASTType.MATCH_STATEMENT for node in nodes)
-            and not any(node.type in CLAUSE_EXITS or "cps_clause_arm" in node.metadata for node in nodes)
+            any(node.type in {ASTType.MATCH_STATEMENT, ASTType.TRY_STATEMENT} for node in self._nodes(statement))
+            and self._cps_clause_stays_in_place([statement], protected=False)
             and self._handle_computation_is_pure(statement)
+        )
+
+    def _cps_clause_stays_in_place(self, statements, *, protected):
+        """Report statements that never leave their block; a `catch` in them may take the errors of a `try`."""
+        return not any(
+            node.type in CLAUSE_EXITS
+            or node.type == ASTType.TRY_EXPRESSION
+            and not protected
+            or node.type == ASTType.TRY_STATEMENT
+            and not (self._cps_catches_all(node) and self._cps_clause_stays_in_place(node.value, protected=True))
+            or "cps_clause_arm" in node.metadata
+            for node in self._nodes(statements)
         )
 
     def _cps_clause_native_loop(self, statement):

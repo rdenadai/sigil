@@ -563,7 +563,11 @@ class ClauseTryCPSCodegenMixin:
             else:
                 break
             statements = statements[1:]
-        if not statements or statements[0].type != ASTType.TRY_STATEMENT:
+        if (
+            not statements
+            or statements[0].type != ASTType.TRY_STATEMENT
+            or self._cps_clause_native_match(statements[0])
+        ):
             return super()._emit_cps_clause_stage(
                 statements, runner, request, layouts, owns_request=owns_request, **options
             )

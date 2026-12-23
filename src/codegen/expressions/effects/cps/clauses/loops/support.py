@@ -575,8 +575,9 @@ class ClauseLoopSupportCPSCodegenMixin:
                 or self._cps_clause_perform_binding_supported(body)
                 or body.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
                 or body.type == ASTType.CONDITIONAL_STATEMENT
-                or (allow_match or self._cps_clause_native_match(body))
+                or allow_match
                 and body.type == ASTType.MATCH_STATEMENT
+                or self._cps_clause_native_match(body)
                 or allow_match
                 and self._cps_clause_perform_statement_supported(body)
                 or self._cps_clause_pure_binding(body)

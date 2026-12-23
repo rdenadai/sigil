@@ -51,6 +51,15 @@ def _cleanup_names_available(self, nodes, available_types):
     return read <= available
 
 
+def _cps_catches_all(self, statement):
+    """Report whether the last `catch` of a `try` takes any error."""
+    catches = [child for child in statement.children if child.type == ASTType.CATCH_CLAUSE]
+    last = self._catch_payload_pattern(catches[-1].value) if catches else None
+    while last is not None and last.type == ASTType.BINDING_PATTERN:
+        last = last.children[0]
+    return last is not None and last.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN}
+
+
 def _cps_cleanup_statements_supported(self, statements, available_types, *, in_loop=False):
     for statement in statements:
         if statement.type not in {
@@ -192,14 +201,10 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 ):
                     return False
                 continue
-            last = self._catch_payload_pattern(catches[-1].value) if catches else None
-            while last is not None and last.type == ASTType.BINDING_PATTERN:
-                last = last.children[0]
             error_type = self._try_error_type(statement.value)
             if (
                 error_type is None
-                or last is None
-                or last.type not in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN}
+                or not self._cps_catches_all(statement)
                 or not self._cps_cleanup_statements_supported(statement.value, available_types.copy(), in_loop=in_loop)
             ):
                 return False
