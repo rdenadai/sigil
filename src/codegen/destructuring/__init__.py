@@ -24,10 +24,8 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     UnionType,
-    can_assign,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.codegen.union_typeops import union_member_for_value
 
 if TYPE_CHECKING:
     from src.codegen.codegen import CodeGenerator
@@ -343,9 +341,7 @@ class DestructuringCodegenMixin:
                 lambda payload, member: self._prepare_destructuring_assignment_value(payload, member, target_type),
             )
         if source_type != target_type and isinstance(target_type, UnionType):
-            member = union_member_for_value(source_type, target_type)
-            if member is None:
-                member = next((kind for kind in target_type.members if can_assign(kind, source_type)), None)
+            member = self._union_member_for(source_type, target_type)
             if member is None:
                 raise self._error(f"Cannot convert '{source_type}' to '{target_type}'")
             payload = self._prepare_destructuring_assignment_value(value, source_type, member)

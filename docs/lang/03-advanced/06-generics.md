@@ -77,6 +77,10 @@ In a method of `Box[T]`, `self` and `Self` have the type `Box[T]`, also when a
 subclass inherits the method. A method that returns `self` therefore gives a
 `Box[T]`; calls on the result still run the overrides of the subclass.
 
+An object of a subclass is accepted where its base is, also as a member of a
+union: with `class Names(Box[string])`, a `Names` converts to
+`Union[Box[string], int32]`.
+
 A static method of a generic class is called on one specialization, so the type
 arguments are always written: `Box[int32].of(3)`. `Box.of(3)` is an error
 (`E0372`), even when the argument would tell the type.
