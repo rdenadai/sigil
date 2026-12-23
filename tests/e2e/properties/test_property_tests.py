@@ -337,15 +337,15 @@ def test_every_type_and_kind_of_test_works(tmp_path: Path) -> None:
     found = results(tmp_path, EVERYTHING)
     assert found["effects"]["status"] == "pass"
     assert counterexample(found["shows"]) == {
-        "a": "0",
+        "a": "byte(0)",
         "c": "c'a'",
         "d": "0",
         "h": "!['', '']",
         "i": "(false, c'a', '')",
-        "j": "()",
+        "j": "(0,)",
         "k": "None",
         "l": "Ok(None)",
-        "m": "0",
+        "m": "int8(0)",
         "g": "{}",
     }
     assert {name: value for name, value in counterexample(found["builtin"]).items() if name in "fg"} == {
@@ -357,7 +357,7 @@ def test_every_type_and_kind_of_test_works(tmp_path: Path) -> None:
         "b": "Box { value: '5', note: None }",
         "c": "3",
         "d": "-3",
-        "e": "1",
+        "e": "1.0",
         "f": "[Counter, Counter, Counter]",
     }
     assert counterexample(found["async"]) == {"items": "[500000]"}

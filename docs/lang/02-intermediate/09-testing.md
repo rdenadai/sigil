@@ -165,9 +165,10 @@ agrees with a slow and simple one. Avoid repeating the code under test.
 | Type | Values |
 |---|---|
 | integers, `byte` | small numbers, both ends of the range, and any others |
-| `float32`, `float64` | whole numbers, fractions, `-0`, infinities, very large and small ones; never NaN |
+| `float32`, `float64` | whole numbers, fractions, `-0.0`, infinities, very large and small ones; never NaN |
 | `bool`, `char`, `string` | mostly ASCII, with some line ends, accents, emoji, and NUL characters |
-| `list`, `set`, `map`, `tuple[T, ...]` | empty at first, up to 99 elements in later cases |
+| `list`, `set`, `map` | empty at first, up to 99 elements in later cases |
+| `tuple[T, ...]` | the same, but with at least one element |
 | `array`, `tuple`, `Option`, `Result`, `Union` | made of the types above |
 
 Any other type needs a generator after `from`. That is an expression, usually a call
@@ -183,6 +184,8 @@ test 'a throw is never 0'(first: int32 from dice(), second: int32 from dice()):
     assert first * second > 0
 ```
 
+The generator of an `Option[T]` or `Union[T, ...]` parameter must return that type, not `T`.
+
 Without a generator, such a parameter is error `E0396`. Run
 [`20b-property-tests.sl`](../../examples/02-intermediate/20b-property-tests.sl) for a
 complete program.
@@ -193,7 +196,15 @@ The first line of the report names the seed. With `--seed`, the same cases come 
 again, on any machine. `--cases 10000` tries more of them.
 
 A failing case is also saved beside the test binary in the build folder. The next run
-without `--seed` starts with it, until it passes.
+without `--seed` starts with it, until it passes. Its report gives the command without a
+seed, because after an edit of the test the old seed may give other cases.
+
+The values in a report are Sigil expressions. To keep a case as a test of its own, paste
+them: `let ratio: float64 = -0.0`, or `float64('inf')` for an infinity. An object of a
+class prints only as the name of its class.
+
+One case may take 10 seconds, and the search for a smaller one 60 seconds. A case that
+draws 65,536 values or more is reported as it is.
 
 A case that fails, and then passes when it runs again on its own, is reported as
 **flaky**. All cases run in one process, so it may depend on a global variable that an
@@ -264,7 +275,8 @@ exit status, a negative signal number when a signal killed the test, and
 `timed out after 60s`, and is `null` for a pass. Captured output is kept for
 every test. A property test also has a `property` object with its `seed`, its
 number of `cases` and `shrinks`, its `counterexample` as a map from parameter to value
-or `null`, and `flaky`. Its captured output is the last 64 KB. A compile error goes in `diagnostics`, in the same shape as
+or `null`, `flaky`, and `saved`, which is `true` for a case that an earlier run saved.
+Its captured output is the last 64 KB. A compile error goes in `diagnostics`, in the same shape as
 `--check --format=json` diagnostics, and no test runs. Other errors, such as a
 missing file or a failed link, go to stderr, and stdout still holds an
 envelope with empty `results`. `--no-capture` cannot be combined with `--format=json`.

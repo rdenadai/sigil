@@ -102,7 +102,8 @@ generable members. Integer generators favor small values and the edges
 infinities, but not NaN: it is not equal to itself, so it would break every
 property that uses `==`. An explicit generator can return it. Collection sizes
 grow with the case index, as in QuickCheck: case `i` has at most `i mod 100`
-elements, and a collection inside another one a quarter of that. Strings are
+elements, and a collection inside another one a quarter of that. A `tuple[T, ...]`
+has at least one element, because no expression makes an empty one. Strings are
 mostly ASCII, with some control, combining, and wide characters. A parameter of
 any other type without `from` is error `E0396`.
 
@@ -133,7 +134,8 @@ built on it: `list_of(element)`, `one_of(generators)`, and
 `frequency(weights, generators)`, which take generator functions. The compiler
 puts the expression after `from` in a function of its own, with a handler for
 `Draw` that reads from the case's choice sequence. The file need not import
-`Draw` for that. No new mocking or generator syntax is needed: this is the same
+`Draw` for that. For a parameter of type `Option[T]` or `Union[T, ...]` the generator
+must return that type; one that returns `T` is error `E0300`. No new mocking or generator syntax is needed: this is the same
 mechanism SEP-037 uses for mocks.
 
 Generators for records, classes, and enums are not derived
@@ -177,8 +179,10 @@ or failed assertion aborts the process. Property tests keep that isolation:
    case passed. A case that ends the program with exit status 0 has failed.
 3. If it aborts, the runner knows the failing case index. It reruns that
    case alone to record its choice sequence, then shrinks: each candidate
-   sequence is one process run, until no candidate fails or
-   `--max-shrinks` is reached.
+   sequence is one process run, until no candidate fails, or
+   `--max-shrinks` or the time limit below is reached. A sequence of 65,536
+   choices or more is not recorded to its end, shrunk, or saved; the report
+   shows that case as it is.
 4. A case that fails once and passes on replay is reported as **flaky**.
 
 The per-test timeout of SEP-037 applies to the case loop; shrinking has its
@@ -186,12 +190,19 @@ own budget of 60 seconds. One case may take 10 seconds, so an endless loop is fo
 and shrunk like any other failure. During shrinking a candidate that ends in time
 does not count as endless.
 
+A case ends with its runner. A signal such as `SIGTERM` makes the runner stop the case
+and remove its files, and on Linux the case also ends when the runner is killed. Only
+the process that the runner started writes the status file, so a process that the test
+forks cannot report a pass.
+
 All cases of a property run in one process, so a case can see global state that an
 earlier one changed. Such a failure passes on replay, and the flaky report says so.
 
 A counterexample is saved in the build folder, beside the test binary, as its
 sequence and the seed that found it. The next run without `--seed` replays it
 first and forgets it once it passes. With `--seed` a run depends on the seed alone.
+The old seed may give other cases after an edit of the test, so the report of a saved
+case prints the command without `--seed`.
 
 ### Reporting
 
@@ -206,7 +217,9 @@ test reverse twice is the identity ... FAILED
 
 Each argument prints as Sigil source, such as `['a\n', '']` or
 `Point { x: 1, y: 0 }`. The `print` form would show an empty string as nothing and a
-record not at all. An object of a class, a function, or a handle prints as its type
+record not at all. The text gives the same value when it is pasted into a program: a
+whole float has `.0`, an infinity is `float64('inf')`, a byte is `byte(7)`, and a number
+in a `Union` names its type, as in `int32(7)`. An object of a class, a function, or a handle prints as its type
 name; a `print` in the test shows more, because the report holds the output of the
 shrunk case. `reproduce` adds `--cases` when the default would not reach the case.
 A passing property prints `ok (100 cases)`, and the first line of a file names the
@@ -223,7 +236,7 @@ loop, or of the shrunk case:
  "status": "fail", "exit": -6, "stdout": "", "stderr": "...",
  "message": "killed by signal SIGABRT",
  "property": {"seed": 42, "cases": 37, "shrinks": 12,
-              "counterexample": {"items": "[0, 1]"}, "flaky": false}}
+              "counterexample": {"items": "[0, 1]"}, "flaky": false, "saved": false}}
 ```
 
 ### Runtime PRNG

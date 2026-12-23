@@ -165,7 +165,9 @@ static void *generate_items(const shape *shape, unsigned depth) {
     sigil_list *items = sigil_list_new(element->ops, NULL, 0);
     if (items == NULL) sigil_abort_oom();
     element_loop loop = start_elements(depth);
-    for (uint64_t index = 0; shape->kind == SHAPE_ARRAY ? index < shape->length : next_element(&loop); ++index) {
+    /* A tuple without a fixed length still has a first element. */
+    uint64_t required = shape->kind == SHAPE_ARRAY ? shape->length : shape->kind == SHAPE_VARIADIC_TUPLE;
+    for (uint64_t index = 0; index < required || (shape->kind != SHAPE_ARRAY && next_element(&loop)); ++index) {
         void *slot = new_slot(element);
         sigil_generate(element, slot, depth + 1);
         if (!sigil_list_append(items, slot)) sigil_abort_oom();
@@ -387,6 +389,33 @@ static void show_parts(const shape *shape, const uint8_t *bytes, text_buffer *te
     add(text, is_record ? " }" : shape->count == 1 ? ",)" : ")");
 }
 
+/* As a literal of its type; infinity has none, so it is a cast. */
+static void show_float(double value, uint8_t is_float32, text_buffer *text) {
+    char number[SIGIL_FLOAT_TEXT_SIZE];
+    sigil_float_text(number, value, is_float32);
+    if (value - value != 0) {
+        add(text, is_float32 ? "float32('" : "float64('");
+        add(text, number);
+        add(text, "')");
+        return;
+    }
+    add(text, number);
+    if (number[strcspn(number, ".e")] == '\0') add(text, ".0");
+}
+
+/* In a union a bare number could be another member, so its type goes with it. */
+static void show_union_member(const shape *member, const uint8_t *place, text_buffer *text) {
+    uint8_t is_float = member->kind == SHAPE_FLOAT32 || member->kind == SHAPE_FLOAT64;
+    double number = member->kind == SHAPE_FLOAT32 ? *(const float *)place : is_float ? *(const double *)place : 0;
+    uint8_t needs_type = (member->kind >= SHAPE_INT8 && member->kind <= SHAPE_INT64) || (is_float && number - number == 0);
+    if (needs_type) {
+        add(text, member->name);
+        add(text, "(");
+    }
+    sigil_show(member, place, text);
+    if (needs_type) add(text, ")");
+}
+
 static void show_number(int64_t number, text_buffer *text) {
     char digits[24];
     snprintf(digits, sizeof(digits), "%" PRId64, number);
@@ -395,7 +424,6 @@ static void show_number(int64_t number, text_buffer *text) {
 
 void sigil_show(const shape *shape, const void *value, text_buffer *text) {
     const uint8_t *bytes = value;
-    char number[SIGIL_FLOAT_TEXT_SIZE];
     switch ((shape_kind)shape->kind) {
         case SHAPE_OPAQUE:
             add(text, shape->name);
@@ -407,7 +435,9 @@ void sigil_show(const shape *shape, const void *value, text_buffer *text) {
             add(text, *bytes & 1 ? "true" : "false");
             break;
         case SHAPE_BYTE:
+            add(text, "byte(");
             show_number(*bytes, text);
+            add(text, ")");
             break;
         case SHAPE_INT8:
             show_number(*(const int8_t *)value, text);
@@ -424,10 +454,10 @@ void sigil_show(const shape *shape, const void *value, text_buffer *text) {
             add(text, "'");
             break;
         case SHAPE_FLOAT32:
+            show_float(*(const float *)value, 1, text);
+            break;
         case SHAPE_FLOAT64:
-            sigil_float_text(number, shape->kind == SHAPE_FLOAT32 ? *(const float *)value : *(const double *)value,
-                             shape->kind == SHAPE_FLOAT32);
-            add(text, number);
+            show_float(*(const double *)value, 0, text);
             break;
         case SHAPE_STRING:
             show_string(*(sigil_string *const *)value, text);
@@ -478,7 +508,7 @@ void sigil_show(const shape *shape, const void *value, text_buffer *text) {
         }
         case SHAPE_UNION:
             /* On a little-endian machine a small member starts at its widened copy. */
-            sigil_show(shape->parts[*bytes], bytes + shape->offsets[*bytes], text);
+            show_union_member(shape->parts[*bytes], bytes + shape->offsets[*bytes], text);
             break;
     }
 }
