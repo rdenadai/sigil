@@ -81,3 +81,74 @@ fn main() -> None:
 def test_clause_match_owns_its_values(tmp_path: Path, body: str, expected: list[str]) -> None:
     source = SOURCE.replace("BODY", indent(body, " " * 12))
     run_with_asan(tmp_path, source, "\n".join(expected) + "\n", input_data="a\n")
+
+
+# docs/examples/04-expert/20-effects.sl: a clause owns nothing of the function around its `handle`.
+FORWARDING = """effect Ask:
+    fn next(k: string) -> string:
+        ...
+effect Out:
+    fn o(k: string) -> string:
+        ...
+fn parse(t: string) -> Result[string, string]:
+    return t.contains('z') ? Err(`bad {t}`) : Ok(`{t}!`)
+fn work(p: string) -> Result[string, string] & {Ask}:
+    let a: string = perform Ask.next(p)
+    let b: string = perform Ask.next(`{p}z`)
+    return Ok(`{a}{b}`)
+fn relay(p: string, items: list[string]) -> Result[string, string] & {Out}:
+    return handle work(p):
+        effect Ask.next(k):
+            if k.contains('p'):
+                try:
+                    print(try parse(k))
+                catch c:
+                    print(c)
+            for i in 0..2:
+                try:
+                    print(try parse(`{k}{i}`))
+                catch c:
+                    print(c)
+            let up: string = perform Out.o(`{k}{items.len()}`)
+            return resume up
+fn main() -> None:
+    let r: Result[string, string] = handle relay(`p{1}`, [`x{2}`]):
+        effect Out.o(k) => resume k
+    match r:
+        Ok(v) => print(v)
+        Err(e) => print(e)
+"""
+
+PLAIN = """effect Ask:
+    fn next(k: string) -> string:
+        ...
+fn parse(t: string) -> Result[string, string]:
+    return t.contains('z') ? Err(`bad {t}`) : Ok(`{t}!`)
+fn work(p: string) -> Result[string, string] & {Ask}:
+    return Ok(perform Ask.next(p))
+fn relay(p: string) -> Result[string, string]:
+    let own: list[string] = [`o{p}`]
+    return handle work(p):
+        effect Ask.next(k):
+            if k.contains('p'):
+                try:
+                    print(try parse(`{k}z`))
+                catch c:
+                    print(c)
+            return resume `{k}{own.len()}`
+fn main() -> None:
+    match relay(`p{1}`):
+        Ok(v) => print(v)
+        Err(e) => print(e)
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(FORWARDING, "p1!\np10!\np11!\nbad p1z\nbad p1z0\nbad p1z1\np11p1z1\n", id="parameters"),
+        pytest.param(PLAIN, "bad p1z\np11\n", id="no-effects"),
+    ],
+)
+def test_clause_try_leaves_the_values_of_its_function(tmp_path: Path, source: str, expected: str) -> None:
+    run_with_asan(tmp_path, source, expected)
