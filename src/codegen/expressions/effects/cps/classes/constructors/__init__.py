@@ -104,7 +104,10 @@ class ConstructorCPSCodegenMixin:
         if not self._constructor_effects(symbol) - {"Blocking"}:
             return None
         class_name = symbol.codegen_name or symbol.name
-        type_arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
+        type_arguments = tuple(
+            self._substitute_type(argument, self._type_substitutions)
+            for argument in node.metadata.get("resolved_type_arguments", ())
+        )
         if type_arguments:
             class_name = self._specialized_class_name(class_name, type_arguments)
         name = f"{class_name}.new"
@@ -113,9 +116,14 @@ class ConstructorCPSCodegenMixin:
             return None
         if factory.function_type.return_type != self._effect_outcome_type(ClassType(class_name)):
             return None
-        returned = self._node_semantic_type(node)
+        returned = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
+        parameters = dict(zip(symbol.type_parameters, type_arguments, strict=True))
         return (
-            replace(constructor.type, returns=returned, effects=self._constructor_effects(symbol))
+            replace(
+                self._substitute_type(constructor.type, parameters),
+                returns=returned,
+                effects=self._constructor_effects(symbol),
+            )
             if constructor is not None
             else FunctionType("fn", (), returned, effects=self._constructor_effects(symbol))
         )
@@ -737,6 +745,7 @@ class ConstructorCPSCodegenMixin:
                     "specialized_signature": FunctionType("fn", (), NONE),
                     "bound_arguments": bound,
                     "bound_argument_names": names,
+                    "bound_argument_defaults": [False] * len(names),
                 },
             )
             self._synthetic_node_types[self._keep_synthetic_node(inherited)] = NONE

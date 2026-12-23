@@ -423,14 +423,14 @@ class ProtocolCodegenMixin:
         if not signature.parameters or not isinstance(signature.parameters[0], TypeParameterType):
             raise self._error(f"Protocol method '{protocol.name}.{method_name}' must declare Self")
         source_class_name = self._class_source_name(class_name)
-        implementation_owner_symbol = next(
+        owner_name, implementation_owner_symbol = next(
             (
-                owner
+                (owner_name, owner)
                 for owner_name in (source_class_name, *class_symbol.mro[1:])
                 if (owner := self._class_mro_symbol(class_symbol, owner_name)) is not None
                 and method_name in owner.methods
             ),
-            None,
+            (source_class_name, None),
         )
         implementation = (
             implementation_owner_symbol.methods[method_name] if implementation_owner_symbol is not None else None
@@ -438,7 +438,7 @@ class ProtocolCodegenMixin:
         if implementation is None:
             raise self._error(f"Missing protocol method '{class_name}.{method_name}'")
         implementation_owner = (
-            implementation_owner_symbol.codegen_name or implementation_owner_symbol.name
+            self._owner_layout_name(class_name, owner_name, implementation_owner_symbol)
             if implementation_owner_symbol is not None
             else source_class_name
         )

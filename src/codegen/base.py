@@ -676,6 +676,8 @@ class CodegenBase:
             "elements",
             "arguments",
             "parameters",
+            "returns",
+            "result",
         ):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, tuple) and any(self._has_type_parameter(item) for item in nested):

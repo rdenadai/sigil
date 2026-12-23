@@ -72,7 +72,7 @@ class TypeResolutionMixin:
             if type_name == "Self":
                 if self._protocol_self_type is not None:
                     return self._protocol_self_type
-                return self._class_stack[-1].type if self._class_stack else UnknownType("Self outside class")
+                return self._declaring_class_type() if self._class_stack else UnknownType("Self outside class")
             parameter = self._lookup_type_parameter(type_name)
             if parameter is not None:
                 return parameter
@@ -176,11 +176,21 @@ class TypeResolutionMixin:
             return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
         return None
 
+    def _declaring_class_type(self: Any) -> SemanticType:
+        """Return what `Self` names: the enclosing class, applied to its own type parameters."""
+        class_symbol = self._class_stack[-1]
+        if not class_symbol.type_parameters:
+            return class_symbol.type
+        arguments = (
+            self._lookup_type_parameter(name) or TypeParameterType(name) for name in class_symbol.type_parameters
+        )
+        return GenericType(class_symbol.type, tuple(arguments))
+
     def _validate_named_type(self: Any, type_name: str, node: ASTNode) -> SemanticType:
         """Resolve a declared named type or raise an analysis error."""
         if type_name == "Self":
             if self._class_stack:
-                return self._class_stack[-1].type
+                return self._declaring_class_type()
             self._raise_error("'Self' is only valid inside a class", node, code="E0371")
         parameter = self._lookup_type_parameter(type_name)
         if parameter is not None:
@@ -212,16 +222,7 @@ class TypeResolutionMixin:
                     return self._protocol_self_type
                 if not self._class_stack:
                     return UnknownType("Self outside class")
-                class_symbol = self._class_stack[-1]
-                if not class_symbol.type_parameters:
-                    return class_symbol.type
-                return GenericType(
-                    class_symbol.type,
-                    tuple(
-                        self._lookup_type_parameter(name) or TypeParameterType(name)
-                        for name in class_symbol.type_parameters
-                    ),
-                )
+                return self._declaring_class_type()
             if value in ANNOTATION_TYPES:
                 return self._annotation_type(value)
             if str(value).lower() in {"option", "result", "union"}:
