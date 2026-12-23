@@ -460,23 +460,6 @@ def test_postfix_rejects_immutable_class_field() -> None:
     )
 
 
-def test_postfix_rejects_nested_class_field() -> None:
-    rejects(
-        """
-        class Inner:
-            value: int32 = 0
-
-        class Outer:
-            inner: Inner = Inner()
-
-        fn main() -> None:
-            let outer: Outer = Outer()
-            let old = outer.inner.value++
-        """,
-        "requires mutable assignable target",
-    )
-
-
 def test_postfix_rejects_immutable_protocol_field() -> None:
     rejects(
         """

@@ -1,16 +1,15 @@
 ---
 sep: 048
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Refinement Types
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. Builds on [SEP-046](046-pure-functions.md) and
+> **Status:** accepted. The design is approved; nothing is implemented yet. Builds on [SEP-046](046-pure-functions.md) and
 > [SEP-047](047-design-by-contract.md).
 
 ## Motivation
@@ -43,10 +42,11 @@ refinement, so the check disappears.
 Sigil has no `type Name = ...` declaration. `type` is already a lexer
 keyword, but the parser accepts it only inside a protocol, as an associated
 type (`type Item`, [SEP-021](021-generics.md)); a top-level `type` line is a
-parse error today. There is also no `uint16`; the primitive integers are
-`byte`, `int8`, `int32`, and `int64` ([SEP-003](003-primitive-types.md)).
-This SEP therefore introduces the declaration, and its examples use `int32`
-with an explicit range where the design note used `uint16`.
+parse error today. This SEP therefore introduces the declaration.
+
+It adds no primitive type. A refinement narrows an existing one, such as
+`int32` with a range, and keeps its size, layout, and arithmetic
+([SEP-003](003-primitive-types.md)).
 
 ## Syntax
 
@@ -243,7 +243,7 @@ prerequisite of this SEP.
 
 ## Status
 
-Proposed. No compiler stage implements refinement declarations.
+Accepted. No compiler stage implements refinement declarations.
 
 ## See also
 

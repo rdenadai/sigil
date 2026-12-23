@@ -75,12 +75,10 @@ def test_run_captures_large_output_on_both_streams_and_feeds_input(tmp_path: Pat
 def test_children_and_their_pipes_leave_no_descriptor_open(tmp_path: Path) -> None:
     count = (
         "async fn descriptors() -> Result[int64, ProcessError]:\n"
-        "    let fewest: int64 = 1000\n"
-        "    for i in 0..5:\n"
-        # `ls` can run before the parent has closed the ends of the pipes that belong to `ls`.
-        "        let listed = try await process.run('ls', [`/proc/{process.id()}/fd`])\n"
-        "        fewest := min(fewest, len(text(listed.stdout).split('\\n')))\n"
-        "    return Ok(fewest)\n\n"
+        # The child waits, so that its parent has closed the ends of the pipes that belong to the child.
+        "    let script = `sleep 0.3; ls /proc/{process.id()}/fd`\n"
+        "    let listed = try await process.run('sh', ['-c', script])\n"
+        "    return Ok(len(text(listed.stdout).split('\\n')))\n\n"
     )
     source = program(
         "let before = try await descriptors()",
@@ -94,10 +92,11 @@ def test_children_and_their_pipes_leave_no_descriptor_open(tmp_path: Path) -> No
         "    let ran = try await process.run('cat', input=[byte(1)])",
         "    let failed = await process.run('no-such-program-sigil')",
         "    let unread = try await process.start('true', stdout='pipe')",
-        "print(before == try await descriptors())",
+        "let after = try await descriptors()",
+        "print(before == after ? 'same' : `{before} became {after}`)",
         prelude=count,
     )
-    run_with_asan(tmp_path, source, "true\n")
+    run_with_asan(tmp_path, source, "same\n")
 
 
 def test_no_child_is_left_a_zombie_even_when_nobody_waits(tmp_path: Path) -> None:

@@ -635,3 +635,52 @@ fn main() -> None:
 """,
         "box 1\n#z\n#a\nbox 2\n#b\n#r\nbox 7\nbox 3\n#m\n2\nbox 4\n#q\n",
     )
+
+
+def test_lambda_captures_values_taken_from_the_receiver(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/11-classes.sl
+    run_with_asan(
+        tmp_path,
+        """class Step:
+    pub size: int32
+
+    fn new(size: int32):
+        self.size = size
+
+    fn apply(self, value: int32) -> int32:
+        return value + self.size
+
+class Counter:
+    base: int32
+    label: string
+    seen: list[string]
+    step: Step
+
+    fn new(base: int32, label: string, seen: list[string], step: Step):
+        self.base = base
+        self.label = label
+        self.seen = seen
+        self.step = step
+
+    fn twice(self) -> int32:
+        return self.base * 2
+
+    fn shower(self) -> Callable[int32, string]:
+        let start = self.base
+        let total = self.twice()
+        let label = self.label
+        let seen = self.seen
+        let step = self.step
+        return lambda value: int32 -> string => `{label} {len(seen)} {step.apply(value) + start + total}`
+
+fn make(base: int32) -> Callable[int32, string]:
+    let counter = Counter(base, `from {base}`, [`seen {base}`], Step(100))
+    return counter.shower()
+
+fn main() -> None:
+    let show = make(1)
+    print(show(10))
+    print(show(20))
+""",
+        "from 1 1 113\nfrom 1 1 123\n",
+    )

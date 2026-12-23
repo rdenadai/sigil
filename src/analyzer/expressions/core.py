@@ -18,6 +18,7 @@ from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixi
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
+from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
@@ -78,6 +79,7 @@ class ExpressionAnalyzerMixin(
     LiteralOperandAnalyzerMixin,
     NumericLiteralAnalyzerMixin,
     MemberExpressionAnalyzerMixin,
+    FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
@@ -455,7 +457,7 @@ class ExpressionAnalyzerMixin(
         """Return the declared type of an assigned class field, when the target is one."""
         if target.type != ASTType.CLASS_MEMBER_ACCESS or not target.children:
             return None
-        receiver = self.current_scope.lookup(str(target.value))
+        receiver = self._field_receiver(target)
         if not isinstance(receiver, VariableSymbol):
             return None
         kind = receiver.type
@@ -495,13 +497,18 @@ class ExpressionAnalyzerMixin(
                 return node
             if left.metadata.get("module_member"):
                 symbol = left.metadata.get("resolved_symbol")
-                member_name = str(left.children[0].value)
+                named = left.children[0]
+                while named.children:
+                    named = named.children[0]
+                member_name = str(named.value)
                 if not isinstance(symbol, VariableSymbol):
                     self._raise_error(
                         f"Cannot assign to non-variable module member '{member_name}'", left, code="E0365"
                     )
                 if not symbol.is_mutable:
-                    self._raise_error(f"Cannot assign to constant module member '{member_name}'", left, code="E0366")
+                    namespace = self.current_scope.lookup(str(left.value))
+                    what = "member" if isinstance(namespace, ClassSymbol) else "module member"
+                    self._raise_error(f"Cannot assign to constant {what} '{member_name}'", left, code="E0366")
                 symbol.reassigned = True
                 if assignment_operator == "=" and symbol.is_initialized:
                     self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")
@@ -519,7 +526,7 @@ class ExpressionAnalyzerMixin(
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
                 return node
-            receiver = self.current_scope.lookup(str(left.value))
+            receiver = self._field_receiver(left)
             receiver_type = receiver.type if receiver is not None else None
             attribute = None
             if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, (RecordType, GenericType)):
@@ -598,7 +605,7 @@ class ExpressionAnalyzerMixin(
                         self._class_type_bindings(receiver.type, class_symbol) if receiver is not None else {},
                     )
                     field_name = str(left.children[0].value)
-                    assigned_fields = self._constructor_assigned_fields
+                    assigned_fields = self._constructor_assigned_fields if left.value == "self" else None
                     if not attribute.is_mutable:
                         self._raise_error(
                             f"Cannot assign to constant member '{left.children[0].value}'", left, code="E0366"
@@ -637,7 +644,9 @@ class ExpressionAnalyzerMixin(
                             self._constructor_assigned_fields.add(field_name)
                         if self._constructor_explicit_fields is not None:
                             self._constructor_explicit_fields.add(field_name)
-            self._record_type(node, attribute_type if attribute is not None else right_type)
+            if attribute is None:
+                self._raise_error("Invalid assignment target", left, code="E0365")
+            self._record_type(node, attribute_type)
             return node
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
@@ -701,7 +710,9 @@ class ExpressionAnalyzerMixin(
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
         for operand_type in (payload_type, value_type):
             self._require_known(operand_type)
-        self._binary_result(operator[:-1], payload_type, value_type, node)
+        result = self._binary_result(operator[:-1], payload_type, value_type, node)
+        if result == COMPLEX and payload_type != COMPLEX:
+            self._raise_error(f"Cannot assign complex to {target_type}", node, TypeMismatchError, code="E0300")
         return target_type
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
@@ -781,17 +792,7 @@ class ExpressionAnalyzerMixin(
         """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
         self._validate_effect_names(node)
-        descendants = list(node.children)
-        for child in descendants:
-            descendants.extend(child.children)
-        if self._class_stack and any(
-            self._resolves_to_receiver(child.value)
-            for child in descendants
-            if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-        ):
-            self._raise_error(
-                "Lambdas cannot capture self because this creates an uncollectable cycle", node, code="E0381"
-            )
+        self._reject_receiver_capture(node)  # type: ignore[attr-defined]
         expected = self._expected_expression_type
         expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
         parameters = tuple(
@@ -952,20 +953,6 @@ class ExpressionAnalyzerMixin(
         self._raise_error(
             f"print does not support argument type '{argument_type}'", node, TypeMismatchError, code="E0307"
         )
-
-    def _resolves_to_receiver(self, name: object) -> bool:
-        """Check whether a referenced local is an alias of the current receiver."""
-        seen: set[str] = set()
-        current = str(name)
-        while current not in seen:
-            if current == "self":
-                return True
-            seen.add(current)
-            symbol = self.current_scope.lookup(current)
-            if not isinstance(symbol, VariableSymbol) or not isinstance(symbol.value, str):
-                return False
-            current = symbol.value
-        return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
         if id(node) in self._analyzed_pipes:
