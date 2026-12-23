@@ -17,6 +17,7 @@ from src.analyzer.types import (
     STRING,
     ClassType,
     FunctionType,
+    GenericType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -36,18 +37,19 @@ class StringTemplateAnalyzerMixin(AnalyzerBase):
             value_type = self._node_type(visited)
             if value_type in {STRING, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
                 continue
-            if isinstance(value_type, ClassType):
+            class_type = value_type.base if isinstance(value_type, GenericType) else value_type
+            if isinstance(class_type, ClassType):
                 if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                     self._raise_error("string interpolation requires a class identifier", child, code="E0300")
-                symbol = self.current_scope.lookup(value_type.name)
+                symbol = self.current_scope.lookup(class_type.name)
                 method = self._find_method(symbol, "to_string") if isinstance(symbol, ClassSymbol) else None  # type: ignore[attr-defined]
                 signature = _stringable_signature(method)
                 if signature is None:
                     self._raise_error(
-                        f"class '{value_type.name}' must implement Stringable.to_string() for interpolation",
+                        f"class '{class_type.name}' must implement Stringable.to_string() for interpolation",
                         child,
                         code="E0305",
-                        help=f"Add 'fn to_string(self) -> string' to class '{value_type.name}'",
+                        help=f"Add 'fn to_string(self) -> string' to class '{class_type.name}'",
                     )
                 self._check_effects(signature.effects, child)  # type: ignore[attr-defined]
                 continue

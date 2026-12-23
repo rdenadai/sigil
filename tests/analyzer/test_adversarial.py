@@ -274,6 +274,45 @@ def test_interpolation_finds_an_inherited_to_string() -> None:
     )
 
 
+@pytest.mark.parametrize("value", ["Box[int32](1)", "Box[Box[int32]](Box[int32](1))", "Named[int32](1)"])
+def test_interpolation_accepts_a_specialized_class(value: str) -> None:
+    analyze(
+        f"""
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn to_string(self) -> string:
+                return 'box'
+
+        class Named[T](Box[T]):
+            fn new(value: T):
+                super(value)
+
+        fn main() -> None:
+            let box = {value}
+            print(`{{box}}`)
+        """
+    )
+
+
+def test_interpolation_rejects_a_specialized_class_without_to_string() -> None:
+    rejects(
+        """
+        class Empty[T]:
+            fn get(self) -> int32:
+                return 1
+
+        fn main() -> None:
+            let empty = Empty[int32]()
+            print(`{empty}`)
+        """,
+        "class 'Empty' must implement Stringable.to_string()",
+    )
+
+
 def test_interpolation_rejects_static_to_string() -> None:
     rejects(
         """
