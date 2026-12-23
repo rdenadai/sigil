@@ -12,6 +12,8 @@ from src.codegen.expressions.comparisons import _emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
 
+CASE_FUNCTION = ir.FunctionType(ir.VoidType(), ()).as_pointer()
+
 
 class TestingCodegenMixin:
     def _assertion_message(self: Any, node: ASTNode, fallback: str) -> ir.Value:
@@ -131,6 +133,10 @@ class TestingCodegenMixin:
             block = function.append_basic_block(f"test_{position}")
             switch.add_case(ir.Constant(int32, position), block)
             self._builder.position_at_end(block)
+            if test.value.params:
+                run = self._property_runtime("sigil_property_run", int32, (int32, argv.type, CASE_FUNCTION))
+                self._builder.ret(self._builder.call(run, (argc, argv, self._emit_property_case(test))))
+                continue
             symbol = self._analysis["symbols"][test.value.name]
             # A test takes only the environment argument of every callable, and has none.
             self._builder.call(self.module.globals[symbol.codegen_name], (ir.Constant(pointer, None),))

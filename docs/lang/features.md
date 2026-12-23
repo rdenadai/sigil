@@ -104,6 +104,7 @@ Designs without a guide page are in the
 | [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | implemented |
 | [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | implemented |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
+| [Property tests](02-intermediate/09-testing.md#property-tests) | [054](../proposals/054-property-based-testing.md) | [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl) | partial |
 | [Error messages and JSON diagnostics](tools/errors.md) | [034](../proposals/034-structured-diagnostics.md) |  | implemented |
 | [Formatter, `sigil fmt`](tools/formatting.md) | [035](../proposals/035-formatter.md) |  | implemented |
 | [Linter, `sigil lint`](tools/linting.md) | [036](../proposals/036-linter.md) |  | implemented |

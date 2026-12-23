@@ -80,6 +80,7 @@ Control over when and how a program runs.
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
+- [`std.testing`](std/testing.md): generators for property tests
 - [`std.net`](std/net.md): names and TCP clients
 
 ### [Tools](tools/README.md)

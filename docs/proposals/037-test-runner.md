@@ -148,7 +148,8 @@ wrote. `file` is the path from the working directory. A compile error fills
 `diagnostics` with `sigilc.diagnostics/1` diagnostic objects, and `results`
 stays empty. Errors that are not diagnostics, such as a missing file, a code
 generation error, or a failed `opt`, `llc`, or link, go to stderr; the
-envelope is still written, with empty `results` and `diagnostics`. The exit status follows the text report. JSON output always captures
+envelope is still written, with empty `results` and `diagnostics`. A test with parameters also has a `property` object (SEP-054). The exit status
+follows the text report. JSON output always captures
 test output, so `--no-capture` with `--format=json` is rejected. The
 `sigilc.diagnostics/1` envelope of `--check` does not change.
 
@@ -176,8 +177,10 @@ test 'a handler mocks the clock':
 
 ### Follow-ups
 
-These move to new SEPs, not yet written:
+These move to SEPs of their own; except for the first, they are not yet written:
 
+- Tests with parameters and generated values:
+  [SEP-054](054-property-based-testing.md), implemented.
 - Fixtures and fixture teardown. Teardown waits for SEP-024 regions, which
   decide how cleanup interacts with linear values.
 - Snapshot tests.

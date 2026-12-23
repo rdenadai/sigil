@@ -23,7 +23,11 @@ source_item = statement | effect_declaration | module_declaration | export_decla
 (* `test` is a contextual keyword: a top-level `test` followed by a string
    literal starts a test declaration. Everywhere else `test` is an ordinary
    identifier. The block is checked like the body of `fn () -> None`. *)
-test_declaration = "test", string_literal, colon, block;
+test_declaration = "test", string_literal, [ lparen, [ test_parameter, { comma, test_parameter } ], rparen ],
+                   colon, block;
+(* A test with parameters is a property: the runner calls it with many generated
+   values. The expression after `from` draws the value of its parameter. *)
+test_parameter = identifier, colon, type, [ "from", expression ];
 
 (* `extern` is a contextual keyword: a top-level `extern` followed by a string
    literal starts a C foreign function declaration (SEP-038). Everywhere else
@@ -507,7 +511,7 @@ custom_numeric_suffix = identifier;
 
 effect_declaration = "effect", identifier, colon, effect_block;
 effect_block = newline, indent, effect_operation, { effect_operation }, dedent;
-effect_operation = function_keyword, identifier,
+effect_operation = function_keyword, effect_operation_name,
                    lparen, [ effect_parameters ], rparen,
                    arrow, type, colon, signature_stub;
 effect_parameters = identifier, colon, type,
@@ -520,7 +524,11 @@ handler_clause = "effect", effect_operation_ref, lparen,
                   ( double_arrow, handler_action, newline | colon, block );
 handler_bindings = identifier, { comma, identifier };
 handler_action = resume_expression | abort_expression;
-effect_operation_ref = identifier, dot, identifier;
+effect_operation_ref = identifier, dot, effect_operation_name;
+(* `builtin_type_name` is a reserved name such as `int32` or `list`; after the
+   effect and its dot it cannot be a type. *)
+effect_operation_name = identifier | builtin_type_name;
+builtin_type_name = primitive_type | "array" | "list" | "tuple" | "set" | "map";
 perform_expression = "perform", effect_operation_ref, lparen,
                       [ expression, { comma, expression } ], rparen;
 resume_expression = "resume", expression;
