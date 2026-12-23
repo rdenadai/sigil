@@ -40,8 +40,9 @@ and its local module source under [`app/`](../../examples/02-intermediate/app/).
 
 ## Standard library
 
-**Status: implemented.** [SEP-042](../../proposals/042-standard-library-modules.md)
-ships `std.math` with the compiler. Import it explicitly:
+**Status: implemented.** See
+[SEP-042](../../proposals/042-standard-library-modules.md). A standard module is
+imported like any other:
 
 ```sigil
 import std.math as math
@@ -50,14 +51,21 @@ fn main() -> None:
     print(math.sqrt(16))
 ```
 
+These modules come with the compiler:
+
+| Module | Contents |
+|---|---|
+| `std.math` | constants, roots, powers, rounding, and trigonometry: [Standard math](08-standard-math.md) |
+| `std.fs` | read, write, list, copy, and remove files: [Files](11-files.md) |
+| `std.path` | join and split paths as text: [Paths](11-files.md#paths) |
+| `std.io` | memory buffers and standard streams: [Files](11-files.md#buffers-and-standard-streams); timers and line input for async code: [Async](../04-expert/02-async.md#waiting-with-stdio) |
+| `std.env` | program arguments and environment variables: [Program arguments](12-program-arguments.md) |
+| `std.process` | run other programs: [Child processes](../04-expert/10-processes.md) |
+| `std.net` | DNS lookups and TCP clients: [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
+
 `import std.math` looks only in the compiler's standard library. `import math`
 still looks for a local `math.sl`. Rename any local `std/` directory whose
-modules you import. `std` itself is not a module. See
-[Standard math](08-standard-math.md) for its contents. `std.io` offers
-timers and line input to async code, and `std.net` offers DNS lookups and TCP
-clients; see [Async and await](../04-expert/02-async.md). `std.env` reads the
-program arguments and environment variables; see
-[Program arguments and environment](12-program-arguments.md).
+modules you import. `std` itself is not a module.
 
 Modules of other packages are imported the same way, with the dependency name
 as the first part of the path. See [Packages](10-packages.md).

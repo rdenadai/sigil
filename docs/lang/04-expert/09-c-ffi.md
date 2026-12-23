@@ -295,3 +295,5 @@ true
 true
 70
 ```
+
+[Previous: Generators](08-generators.md) | [Expert](README.md) | Next: [Child processes](10-processes.md)

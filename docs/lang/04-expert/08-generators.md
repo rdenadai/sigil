@@ -84,4 +84,4 @@ loop does not report its own changes, so this is a difference to keep in mind.
   functions.
 - A generator that pulls itself while it runs stops the program.
 
-[Previous: Iterators](07-iterators.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: Iterators](07-iterators.md) | [Expert](README.md) | Next: [C functions](09-c-ffi.md)

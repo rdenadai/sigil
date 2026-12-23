@@ -24,14 +24,14 @@ docs/examples/
 
 | Path | Feature | Status |
 |---|---|---|
-| `01-basics/01-comments-and-layout.sl` | Comments and indentation | passing |
+| `01-basics/01-comments-and-layout.sl` | Comments, indentation, and lines inside brackets | passing |
 | `01-basics/02-variables.sl` | `let`, `const`, `:=` | passing |
-| `01-basics/03-primitive-types.sl` | int, float, byte, bool, string, complex | passing |
-| `01-basics/04-operators.sl` | Compound assignment, walrus, bitwise, postfix | passing |
-| `01-basics/05-strings-and-interpolation.sl` | Strings and backtick templates | passing |
+| `01-basics/03-primitive-types.sl` | int, float, byte, bool, string, complex, and the type a literal takes | passing |
+| `01-basics/04-operators.sl` | Arithmetic, membership, identity, compound assignment, `:=` as an expression, bitwise, postfix | passing |
+| `01-basics/05-strings-and-interpolation.sl` | Strings, backtick templates, and classes with `to_string` | passing |
 | `01-basics/05b-string-methods.sl` | String methods that search, split, replace, trim, and join | passing |
 | `01-basics/06-control-flow.sl` | `if`, `loop`, `break`, `continue`, ternary | passing |
-| `01-basics/07-functions.sl` | `fn`, `function`, lambdas | passing |
+| `01-basics/07-functions.sl` | `fn`, `function`, lambdas and the types they take from their context | passing |
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
 | `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls, and bounds | passing |
 | `01-basics/08-builtins-and-casts.sl` | Built-ins, primitive casts, and complex values | passing |
@@ -51,10 +51,10 @@ docs/examples/
 | `02-intermediate/11b-abstract-classes.sl` | Abstract classes and abstract methods | passing |
 | `02-intermediate/11c-generic-abstract-classes.sl` | Generic abstract classes with virtual generic methods | passing |
 | `02-intermediate/11d-c3-next-method-resolution.sl` | C3 next-method resolution when an intermediate base skips the override | passing |
-| `02-intermediate/12-modules-and-imports.sl` | Local module imports, aliases, and qualified paths | passing |
+| `02-intermediate/12-modules-and-imports.sl` | Local module imports, aliases, and qualified functions and types | passing |
 | `02-intermediate/12b-standard-math.sl` | Standard math constants, helpers, and native functions | passing |
 | `02-intermediate/13-decorators.sl` | Function wrappers and class registration decorators | passing |
-| `02-intermediate/14-match.sl` | `match` with patterns and guards | passing |
+| `02-intermediate/14-match.sl` | `match` with patterns, guards, `Result`, and lists | passing |
 | `02-intermediate/15-constructors-and-c3.sl` | Constructors and C3 super delegation | passing |
 | `02-intermediate/16-implicit-self-and-positional-super.sl` | Implicit `self`; positional `super` for single inheritance; `Self` keyword | passing |
 | `02-intermediate/17-managed-fields-and-main-status.sl` | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |
@@ -94,7 +94,8 @@ docs/examples/
 | `04-expert/25-macros.sl` | Hygienic macros | xfail reserved |
 | `04-expert/26-iterators.sl` | List and range iterators | passing |
 | [`04-expert/27-lazy-pipeline.sl`](04-expert/27-lazy-pipeline.sl) | Observe when a lazy pipeline runs and where `take` stops it | passing |
-| [`04-expert/28-c-ffi.sl`](04-expert/28-c-ffi.sl) | Call libc functions and export a Sigil function to C | passing |
+| [`04-expert/27b-pipeline-stages.sl`](04-expert/27b-pipeline-stages.sl) | `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, `each`, and `next` | passing |
+| [`04-expert/28-c-ffi.sl`](04-expert/28-c-ffi.sl) | Call libc functions, name them with `as`, and export a Sigil function to C | passing |
 | [`04-expert/28b-c-callbacks.sl`](04-expert/28b-c-callbacks.sl) | Pass Sigil functions to `qsort` as C callbacks | passing |
 | [`04-expert/28c-c-structs.sl`](04-expert/28c-c-structs.sl) | `@repr(C)` structs, read and written through pointers in `unsafe:` | passing |
 

@@ -38,8 +38,8 @@ assignment, an argument, a returned value, or a field. For example, an `int32`
 variable can be passed to an `int64` or `float64` parameter. Collections follow
 the same rule and are [copied](../02-intermediate/01-collections.md#conversion).
 Every other numeric conversion needs an explicit cast, and so does a map key or a
-set element when the wider type cannot hold every value of the narrower one. Operators do not mix `int32` and `int64`
-operands, so cast one of them first.
+set element when the wider type cannot hold every value of the narrower one.
+Operators do not mix `int32` and `int64` operands, so cast one of them first.
 
 A float literal inside a cast is read in the target's precision: `float64(0.1)`
 and `complex(0.1, -1.0 / 3.0)` hold `float64` values, as `let x: float64 = 0.1`

@@ -19,8 +19,8 @@ from left to right, and stop at the first false comparison. Only `<`, `<=`,
 remain binary.
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
-`'é' in 'café'`. On a map, `in` tests the keys. Use `is` and `is not` for reference identity or to check
-whether an optional value is `None`. With a type on the right, `is` tests the
+`'é' in 'café'`. On a map, `in` tests the keys. Use `is` and `is not` for
+reference identity or to check whether an optional value is `None`. With a type on the right, `is` tests the
 member a union holds: `value is Point` is true when `value` holds a `Point`, and
 narrows `value` in the code the test guards. See
 [Test a Member With `is`](../02-intermediate/07-match.md#test-a-member-with-is).
@@ -52,7 +52,9 @@ Byte compound shifts accept counts from `0` through `31` and trap if the
 result cannot fit back into a byte.
 
 Assignment operators include `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, and
-`**=`. The walrus form can bind while evaluating an expression. See
+`**=`. `:=` is also an expression with the value it assigns, so
+`(x := 5) > 3` changes `x` and compares it. `x++` and `x--` change `x` by one
+and give its old value. See
 [`04-operators.sl`](../../examples/01-basics/04-operators.sl) for the full
 surface. Integer `**=` traps on a negative exponent or when the result does
 not fit the target, like `**`.

@@ -54,11 +54,16 @@ EXPECTED_EXIT_CODES = {
 }
 
 EXPECTED_OUTPUTS = {
-    "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\n",
+    "01-basics/01-comments-and-layout.sl": "hello\n6\n",
+    "01-basics/03-primitive-types.sl": (
+        "42\n1+2i\ntrue\n1000000\n0.1\n0.10000000149011612\n0.3333333333333333\n5000000001\n"
+    ),
+    "01-basics/04-operators.sl": "5\n5000000001\n2\n4\n5\n3.5\n-4\n1\ntrue\ntrue\n",
+    "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\nnow: 21 C\n",
     "01-basics/05b-string-methods.sl": (
         "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n25\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
     ),
-    "01-basics/07-functions.sl": "42\n",
+    "01-basics/07-functions.sl": "42\n82\n1.5\n",
     "01-basics/06-control-flow.sl": (
         "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\n"
     ),
@@ -78,10 +83,11 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08g-map-methods.sl": "true\n3\ntrue\ntrue\ntrue\n20\n0\n[ana, caio]\n[10, 30]\n{}\n{3: [ant, bee], 4: [wasp]}\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
-    "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
+    "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
+    "a\nb\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
-    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\n",
+    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
@@ -111,7 +117,7 @@ EXPECTED_OUTPUTS = {
         "Alert: hot-limit at 85 C\n"
         "Rejected: too-hot at 86 C is out of range\n"
     ),
-    "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
+    "02-intermediate/12-modules-and-imports.sl": "6\n8\n0.25\n",
     "02-intermediate/21-packages/main.sl": "[** sigil **]\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n",
     "02-intermediate/22c-paths-and-names.sl": (
@@ -135,7 +141,8 @@ EXPECTED_OUTPUTS = {
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",
-    "04-expert/28-c-ffi.sl": "5\n42\nSigil has 5 letters; pi is 3.14\n31\ntrue\ntrue\n70\n",
+    "04-expert/27b-pipeline-stages.sl": "[Ana, Caio]\n[3, 4, 5]\n10\nh\né\n10\n[20, 30]\ntrue\n",
+    "04-expert/28-c-ffi.sl": "5\n42\nSigil has 5 letters; pi is 3.14\n31\ntrue\ntrue\n70\n65\n",
     "04-expert/28b-c-callbacks.sl": "aabcckll\nllkccbaa\n",
     "04-expert/28c-c-structs.sl": "player 2: 9.25\nplayer 1: 7.5\nplayer 3: 3\ntrue\n",
 }
@@ -169,7 +176,7 @@ def test_missing_expected_example_fails_collection(monkeypatch: pytest.MonkeyPat
 
 
 def test_runnable_example_without_expectation_fails_collection(monkeypatch: pytest.MonkeyPatch) -> None:
-    example = "01-basics/01-comments-and-layout.sl"
+    example = "01-basics/02-variables.sl"
     monkeypatch.delitem(EXPECTED_EXIT_CODES, example)
     with pytest.raises(AssertionError, match=example):
         _passing_examples()

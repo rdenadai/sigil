@@ -42,6 +42,24 @@ It prints:
 - A stage can name a module function or a method. `9.0 |> math.sqrt` is
   `math.sqrt(9.0)`, and `x |> scale.apply(2)` is `scale.apply(x, 2)`.
 
+A long chain goes in parentheses, with one stage per line:
+
+```sigil
+fn is_even(value: int32) -> bool:
+    return value % 2 == 0
+
+fn main() -> Result[None, PipelineError]:
+    let evens = try (
+        [1, 2, 3, 4]
+        |> filter(is_even)
+        |> to_list()
+    )
+    print(evens)
+    return Ok(None)
+```
+
+This prints `[2, 4]`.
+
 The pipe forwards the whole value. It does not automatically call a function
 on each element of a list. Use an adapter such as `transform` or `filter` for
 that, as shown in the
