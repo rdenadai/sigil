@@ -165,6 +165,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._builder.ret(result)
 
             def break_loop(active_parent):
+                self._cps_leave_loop_scope(names)
                 self._emit_cps_sequence(
                     suffix,
                     function,
@@ -394,6 +395,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._builder.ret(result)
 
             def break_loop(active_parent):
+                self._cps_leave_loop_scope(names)
                 self._emit_cps_sequence(
                     suffix,
                     function,

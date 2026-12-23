@@ -61,6 +61,11 @@ class QuietLoopCPSCodegenMixin:
         """Record a join function that takes the repeat flag as its last argument."""
         quiet.joins[join] = dict(zip(names, join.args[1:-1], strict=True))
 
+    def _cps_leave_loop_scope(self, names):
+        """Hide the variables of an iteration from the code after a `break`, which may reuse their names."""
+        self._locals = {name: self._locals[name] for name in names}
+        self._local_semantic_types = {name: self._local_semantic_types[name] for name in names}
+
     def _cps_loop_branch_back(self, quiet, active_parent, updates=()):
         """Continue with the next iteration without a new native frame, when possible.
 
