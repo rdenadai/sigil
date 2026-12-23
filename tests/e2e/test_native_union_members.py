@@ -589,3 +589,83 @@ fn main() -> None:
 """,
         "12\ntrue\n",
     )
+
+
+def test_a_variadic_tuple_is_a_member(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn show(v: Union[string, tuple[string, ...]]) -> None:
+    match v:
+        s: string => print(s)
+        t: tuple[string, ...] => print(t)
+fn pick(n: int32) -> Union[string, tuple[string, ...]]:
+    if n == 0:
+        return `p{n}`
+    return (`x{n}`, `y{n}`)
+fn main() -> None:
+    let t: tuple[string, ...] = (`a{1}`, 'b')
+    show(t)
+    show((`c{1}`, 'd', 'e'))
+    show(pick(0))
+    show(pick(1))
+    let u: Union[string, tuple[string, ...]] = t
+    let w = u
+    print(w == u)
+    print(u == pick(1))
+    u := `z{1}`
+    show(u)
+    if w is tuple[string, ...]:
+        print(len(w))
+    match w:
+        (h, ...r) => print(h)
+        s: string => print(s)
+    let c: Union[int32, tuple[complex, ...]] = (complex(1.0, 2.0), complex(3.0, 4.0))
+    match c:
+        (h, ...r) => print(h)
+        n: int32 => print(n)
+""",
+        "(a1, b)\n(c1, d, e)\np0\n(x1, y1)\ntrue\nfalse\nz1\n2\na1\n1+2i\n",
+    )
+
+
+def test_containers_hold_a_union_with_a_variadic_tuple(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record R:
+    t: Union[int32, tuple[string, ...]]
+record G[T]:
+    v: Union[int32, tuple[T, ...]]
+class C:
+    pub t: Union[int32, tuple[string, ...]]
+    fn new(t: Union[int32, tuple[string, ...]]):
+        self.t = t
+fn make(n: int32) -> Result[Union[int32, tuple[string, ...]], string]:
+    if n == 0:
+        return Err(`e{1}`)
+    return Ok((`r{1}`, 'q'))
+fn show(v: Union[int32, tuple[string, ...]]) -> None:
+    match v:
+        x: tuple[string, ...] => print(x)
+        n: int32 => print(n)
+fn main() -> None:
+    let t: tuple[string, ...] = (`a{1}`, 'b')
+    let r = R { t: t }
+    print(r == R { t: 3 })
+    print(r == r)
+    let o: Option[Union[int32, tuple[string, ...]]] = t
+    if o is tuple[string, ...]:
+        print(o)
+    let l: list[Union[int32, tuple[string, ...]]] = [t, 4]
+    for item in l:
+        show(item)
+    show(C(t).t)
+    show(G[string] { v: t }.v)
+    match make(1):
+        Ok(v) => show(v)
+        Err(e) => print(e)
+    match make(0):
+        Ok(v) => show(v)
+        Err(e) => print(e)
+""",
+        "false\ntrue\n(a1, b)\n(a1, b)\n4\n(a1, b)\n(a1, b)\n(r1, q)\ne1\n",
+    )

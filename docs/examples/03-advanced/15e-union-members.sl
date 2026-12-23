@@ -59,6 +59,12 @@ fn main() -> None:
     sensor.last := small
     print(sensor.last == small)
 
+    # A tuple of any length is a member too.
+    let names: tuple[string, ...] = ('a', 'b')
+    let found: Union[int32, tuple[string, ...]] = names
+    if found is tuple[string, ...]:
+        print(found)
+
     # A mixed literal infers one flat union.
     let mixed = [small, true, 4]
     print(4 in mixed)

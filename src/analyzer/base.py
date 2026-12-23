@@ -343,6 +343,14 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 code="E0381",
             )
 
+    def _reject_complex_iteration(self, consumer: ASTNode, source_type: SemanticType) -> None:
+        """Reject reading the complex values of a tuple one by one; other collections cannot hold them."""
+        if isinstance(source_type, TupleType) and source_type.variadic:
+            element = source_type.elements[0]
+            self._reject_complex_collection_element(element, consumer)
+            if self._contains_type_parameter(element):  # type: ignore[attr-defined]
+                consumer.metadata["deferred_iteration_element"] = element
+
     def _validate_complex_collection_types(self, semantic_type: SemanticType, node: ASTNode) -> None:
         if isinstance(semantic_type, (ArrayType, CollectionType)):
             self._reject_complex_collection_element(semantic_type.element, node)
@@ -422,6 +430,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 if not isinstance(element, TypeParameterType):
                     self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
             self._check_specialized_handle_rules(body_node, body_type, bindings, call_node)  # type: ignore[attr-defined]
+            if (element := body_node.metadata.get("deferred_iteration_element")) is not None:
+                self._reject_complex_collection_element(self._substitute_type(element, bindings), call_node)  # type: ignore[attr-defined]
             print_type = body_node.metadata.get("deferred_print_argument_type")
             if print_type is not None:
                 self._validate_print_argument_type(self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]

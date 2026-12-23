@@ -275,6 +275,8 @@ class CallableAnalyzerMixin:
                 )
             for argument in arguments:
                 self._require_known(self._node_type(argument))  # type: ignore[attr-defined]
+            if node.value not in {"print", "min", "max", "abs", "len", "range", "next"}:  # The others iterate.
+                self._reject_complex_iteration(node, self._node_type(arguments[0]))  # type: ignore[attr-defined]
             if node.value == "range" and len(arguments) == 3:
                 step = arguments[2]
                 if builtin_integer_snapshots.get(id(step), self._constant_integer(step)) == 0:

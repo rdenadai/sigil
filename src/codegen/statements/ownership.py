@@ -456,6 +456,8 @@ class OwnershipCodegenMixin:
             or isinstance(semantic_type, (MapType, HandleType))
             or isinstance(semantic_type, CollectionType)
             and semantic_type.name.startswith(("list[", "set["))
+            or isinstance(semantic_type, TupleType)
+            and semantic_type.variadic
             or isinstance(semantic_type, ClassType)
             and semantic_type.name != "PipelineError"
             or isinstance(semantic_type, GenericType)
