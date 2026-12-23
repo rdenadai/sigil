@@ -49,6 +49,7 @@ class CallScannerMixin:
     program: Any
     home: Any
     frame: Any
+    summaries: dict[int, Facts]
     # Changes for a call that only some subclass makes.
     verb = "calls"
 
@@ -69,6 +70,9 @@ class CallScannerMixin:
         for name, argument, missing in zip(names, nodes, omitted, strict=False):
             if not missing:
                 result[name] = self.argument(argument)
+        if not nodes:
+            # Nothing says which parameter an argument is for, so the callee can change any of them.
+            result = {f"{position} ": self.argument(child) for position, child in enumerate(children)}
         for child in children:
             if child.type == ASTType.SPREAD_EXPRESSION and (value := self.expression(child)) is not None:
                 # Any parameter after the spread can hold one of its elements.
@@ -97,7 +101,7 @@ class CallScannerMixin:
         """Add the facts of a function to those of this body, and return its result."""
         facts = self.program.facts(unit)
         if promised:
-            facts = facts.promised()
+            facts = facts.promised(getattr(unit, "name", ""))
         self.apply_effects(facts, unit, arguments, node, bindings, name, created=created)
         return self.apply_structure(facts, arguments)
 
@@ -166,23 +170,30 @@ class CallScannerMixin:
             for fact in self.program.facts(self.program.unit(target)).found
         )
 
-    def apply_structure(self: Any, facts: Facts, arguments: Arguments) -> Cell:
+    def apply_structure(self: Any, facts: Facts, arguments: Arguments, result: Cell | None = None) -> Cell:
+        """Join the arguments of a call as its callee joins them, and build what it gives."""
         for first, second in facts.links:
             join(self.root_cell(first, arguments), self.root_cell(second, arguments))
         for root in facts.stores:
-            argument = arguments.get(root.owner)
-            if argument is None or argument.find().functions:
-                continue  # Nothing can be stored in a function.
-            self.root_cell(root, arguments).find().opaque = True
-        result = Cell(opaque=True)
+            if (cell := self.root_cell(root, arguments)) is not None and not cell.constant:
+                cell.find().opaque = True
+        result = result or Cell(opaque=True)
         for path, root in facts.result:
             join(result.walk(path), self.root_cell(root, arguments))
+        for place, other in facts.shared:
+            join(result.walk(place), result.walk(other))
         return result
 
     def root_cell(self: Any, root: Root, arguments: Arguments) -> Cell | None:
         if root.kind != PARAMETER:
             return self.outside(root)
-        cell = arguments.get(root.owner)
+        if root.owner not in arguments:
+            # The call does not tell which argument this is.
+            cell = None
+            for argument in arguments.values():
+                cell = join(cell, argument.collapse() if argument is not None else None)
+            return cell
+        cell = arguments[root.owner]
         return cell.walk(root.path) if cell is not None else None
 
     def bound_call(self: Any, fact: Fact, kind: Any, node: ASTNode, text: str, unit: Any) -> None:
@@ -212,7 +223,7 @@ class CallScannerMixin:
         for target in self.program.implementations(owner, method):
             facts = self.program.facts(self.program.unit(target))
             types = self.class_bindings(owner, self.program.owner_of(target), kind)
-            for effect in (facts.promised() if signature_of(target).pure else facts).found:
+            for effect in (facts.promised(target.name) if signature_of(target).pure else facts).found:
                 if effect[0] in {BOUND_CALL, PROMISE}:
                     # The type argument is generic, and has a type argument of its own.
                     self.bound_call(effect, types.get(effect[1]), node, text, target)
@@ -342,14 +353,17 @@ class CallScannerMixin:
             return self.apply_unit(
                 self.program.register(target), "a lambda", arguments, node, bindings, promised=target.is_pure
             )
-        self.frame.local_calls.append(LocalCall(target, arguments, node, bindings, not target.done))
+        call = LocalCall(target, arguments, node, bindings, not target.done)
+        self.frame.local_calls.append(call)
         if not target.done:
             # A recursive call: its arguments are values of the same parameters.
             for name, cell in arguments.items():
                 join(target.parameters.get(name), cell)
             return target.result
-        result = self.apply_structure(self.summary(target), arguments)
-        return join(result, target.result if target.captured else None)
+        call.result = Cell(opaque=True)
+        self.summaries = {}
+        self.join_call(call)
+        return call.result
 
     def call_value(
         self: Any, value: Cell | None, kind: Any, arguments: Arguments, node: ASTNode, name: str
@@ -394,36 +408,50 @@ class CallScannerMixin:
         written = call.node.metadata.get("resolved_type_arguments", ())
         if isinstance(target, Specialized):
             target, written = target.function, target.types
-        arguments = self.renamed(target, call.arguments)
         symbol = isinstance(target, FunctionSymbol)
         parameters = target.type_parameters if symbol else target.function.type_parameters
         types = written if len(written) == len(parameters) else (UnknownType(),) * len(parameters)
         bindings = dict(zip(parameters, types, strict=True))
-        self.apply_defaults(target, call.node, arguments, bindings)
+        arguments, omitted = self.renamed(target, call)
+        self.apply_defaults(target, call.node, arguments, bindings, omitted)
         return (self.call_function if symbol else self.call_local)(target, arguments, call.node, bindings)
 
-    def renamed(self: Any, target: Any, arguments: Arguments) -> Arguments:
-        """Match arguments to the names of the function; a call through a type only has positions."""
+    def renamed(self: Any, target: Any, call: ValueCall) -> tuple[Arguments, set[str]]:
+        """Match arguments to the parameters of the function by position, and tell which ones the call omits.
+
+        The analyzer named the arguments of the call as one function or a type names them, and the value can be
+        another function, with the same names in another order.
+        """
         function = target.function if not isinstance(target, FunctionSymbol) else None
         names = (
             [parameter.name for parameter in function.params]
             if function is not None
             else list(target.type.parameter_names)
         )
-        if set(arguments) <= set(names):
-            return dict(arguments)
-        return dict(zip(names, arguments.values(), strict=False))
+        given = call.node.metadata.get("bound_argument_names", ())
+        if not call.arguments.keys() <= set(given):
+            given = tuple(call.arguments)  # A stage of a pipe has no names.
+        own = dict(zip(given, names, strict=False))
+        # A name without a place in the function stays, so the argument still counts as one that it can change.
+        arguments = {own.get(name, f"{name} "): cell for name, cell in call.arguments.items()}
+        return arguments, {own[name] for name in self.omitted(call.node) if name in own}
+
+    @staticmethod
+    def omitted(node: ASTNode) -> set[str]:
+        """The parameters that a call leaves to their defaults."""
+        names, omitted = (node.metadata.get(key, ()) for key in ("bound_argument_names", "bound_argument_defaults"))
+        return {name for name, is_omitted in zip(names, omitted, strict=False) if is_omitted}
 
     def apply_defaults(
-        self: Any, target: Any, node: ASTNode, arguments: Arguments, bindings: dict[str, SemanticType]
+        self: Any,
+        target: Any,
+        node: ASTNode,
+        arguments: Arguments,
+        bindings: dict[str, SemanticType],
+        omitted: set[str] | None = None,
     ) -> None:
         """Evaluate the default of each parameter that a call omits."""
-        omitted = zip(
-            node.metadata.get("bound_argument_names", ()),
-            node.metadata.get("bound_argument_defaults", ()),
-            strict=False,
-        )
-        missing = {name for name, is_missing in omitted if is_missing}
+        missing = self.omitted(node) if omitted is None else omitted
         if isinstance(target, Frame):
             defaults, owner = target.defaults, target.name
         else:

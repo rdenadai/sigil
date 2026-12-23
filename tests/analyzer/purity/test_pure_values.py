@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from src.analyzer.purity import program
+from src.analyzer.purity import frames, program
 from src.analyzer.types import INT32, CollectionType, FunctionType, can_assign
 from src.parser.schema import ASTNode, ASTType
 from tests.analyzer.purity import programs
@@ -277,3 +277,20 @@ def test_a_long_chain_of_calls_is_scanned_a_few_times_each(analyze_program, monk
         f"{chain}fn f200(x: int32) -> int32:\n    return x\npure fn start(x: int32) -> int32:\n    return f0(x)\n"
     )
     assert scans < 700
+
+
+def test_a_long_chain_of_local_functions_is_settled_a_few_times_each(analyze_program, monkeypatch) -> None:
+    settles = 0
+    settle = frames.FrameMixin.settle
+
+    def counted(self: Any, frame: frames.Frame) -> object:
+        nonlocal settles
+        settles += 1
+        return settle(self, frame)
+
+    monkeypatch.setattr(frames.FrameMixin, "settle", counted)
+    kind = "xs: list[int32]) -> list[int32]"
+    chain = "".join(f"    fn f{i}({kind}:\n        return f{i - 1}(xs)\n" for i in range(1, 100))
+    first = f"    fn f0({kind}:\n        xs.append(1)\n        return xs\n"
+    analyze_program(f"pure fn start() -> int64:\n{first}{chain}    return f99([1]).len()\n")
+    assert settles < 400

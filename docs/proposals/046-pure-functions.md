@@ -231,9 +231,17 @@ a `pure` function, v1 applies a body rule instead:
   `perform` or `resume`, is read-only on both sides.
 - The rule is conservative. A local variable that holds a parameter in one
   branch and a new object in the other counts as the parameter. Assigning a
-  new value to the name, as in `values := [...values]`, ends the restriction.
+  new value to the name, as in `values := [...values]`, ends the restriction
+  when it is a statement of its own. Inside an expression, such as
+  `ready and (values := []).len() == 0`, or in a condition, it may not run, so
+  the name can still mean the parameter.
+- The same object can be found in more than one place: two fields of a result, a
+  captured value and an argument. Changing it through one of them changes it for
+  all.
 - A constructor can be pure: it writes the fields of an object that no one
-  else has yet.
+  else has yet. It cannot change what a field holds by default when that is a
+  value of the module: with `pub log: list[int32] = SHARED`, `self.log.append(1)`
+  changes `SHARED`.
 - Reassigning the parameter name itself is allowed; it changes only the
   local binding.
 
@@ -258,7 +266,9 @@ extra rule.
 
 Purity does promise that, for the same arguments, a call that returns
 returns an equal value, and that skipping a call whose result is unused has
-no observable effect other than a possible trap or non-termination.
+no observable effect other than a possible trap or non-termination. What a
+function value captured counts as one of its arguments: a `Callable[...] & {}`
+that reads a captured list gives another result after that list changes.
 
 ### Reads of module bindings
 

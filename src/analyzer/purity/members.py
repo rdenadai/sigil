@@ -238,19 +238,30 @@ class MemberScannerMixin:
         if not isinstance(symbol, ClassSymbol):
             self.add((UNKNOWN,), node, "creates an object that cannot be checked")
             return created
-        first = next((owner for owner in self.program.order(symbol) if "new" in owner.methods), None)
-        for owner in self.program.order(symbol):
+        order = self.program.order(symbol)
+        first = next((owner for owner in order if "new" in owner.methods), None)
+        for owner in order:
             types = self.class_bindings(symbol, owner, kind) if isinstance(kind, GenericType) else {}
             if (fields := self.program.class_unit(owner)) is not None:
                 self.apply_unit(fields, symbol.name, {"self": created}, node, types, created=True)
             if (constructor := owner.methods.get("new")) is not None:
-                # The first one gets the arguments. `super` gives the others theirs, or they run without any.
-                given = dict(arguments) if owner is first else dict.fromkeys(constructor.type.parameter_names)
+                # The first one gets the arguments. `super` gives the others theirs, or they run without any. In a
+                # class without a constructor, an argument is for the ones that have a parameter with its name.
+                given = dict.fromkeys(constructor.type.parameter_names)
+                if owner is first or first is not symbol:
+                    given |= arguments
                 given["self"] = created
                 self.apply_defaults(constructor, node, given, types)
                 self.call_function(constructor, given, node, types, owner.name, created=True)
         self.keep_promises(symbol, kind, node)
         return created
+
+    def fill_fields(self: Any, constructor: Any, created: Cell | None) -> None:
+        """Give the object of a constructor the values that its fields have before the constructor runs."""
+        owner = self.program.owner_of_function(constructor)
+        for base in self.program.order(owner) if owner is not None else ():
+            if (fields := self.program.class_unit(base)) is not None:
+                self.apply_structure(self.program.facts(fields), {"self": created})
 
     def keep_promises(self: Any, symbol: ClassSymbol, kind: Any, node: ASTNode) -> None:
         """Check the type arguments of an object for the methods that are pure because a base class says so."""
@@ -259,7 +270,7 @@ class MemberScannerMixin:
             unit = self.program.unit(method) if method is not None else None
             if unit is not None and signature_of(method).pure:
                 types = self.class_bindings(symbol, self.program.owner_of(method), kind)
-                for fact in self.program.facts(unit).promised().found:
+                for fact in self.program.facts(unit).promised(name).found:
                     if fact[0] == PROMISE:
                         self.bound_call(fact, types.get(fact[1]), node, self.calls(symbol.name), unit)
 

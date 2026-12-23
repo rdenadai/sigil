@@ -5,13 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from src.analyzer.purity.cells import Cell, Root
+from src.analyzer.purity.cells import REACHABLE, Cell, Root
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import FunctionType
 from src.parser.schema import ASTNode
 
 # A kind, then what identifies the fact: a variable, a part of a parameter, or a type parameter and its method.
 Fact = tuple[Any, ...]
+# The names that lead from a value to a part of it. REACHABLE at the end stands for all that is further away.
+Path = tuple[str, ...]
+_LONGEST_RESULT = 3
 
 BLOCKING = "Blocking"
 CONSOLE = "Console"
@@ -61,7 +64,9 @@ class Facts:
     # Pairs of roots that the function can make the same object.
     links: frozenset[tuple[Root, Root]] = frozenset()
     # Where the result holds an object from outside of the function.
-    result: frozenset[tuple[tuple[str, ...], Root]] = frozenset()
+    result: frozenset[tuple[Path, Root]] = frozenset()
+    # Pairs of places in the result that can hold the same object.
+    shared: frozenset[tuple[Path, Path]] = frozenset()
     # Parts of the parameters where the function can store a function value.
     stores: frozenset[Root] = frozenset()
     # Module variables that can hold the same object.
@@ -75,10 +80,15 @@ class Facts:
     def causes(self, fact: Fact) -> list[Cause]:
         return [self.found[fact], *self.more.get(fact, ())] if fact in self.found else []
 
-    def promised(self) -> Facts:
-        """What a caller must still check of a function that is declared pure: the types that it is given."""
+    def promised(self, name: str) -> Facts:
+        """What a caller must still check of a function that is declared pure: the types that it is given.
+
+        A pure constructor also writes its object, whose fields can hold objects that others have.
+        """
         kept = {(PROMISE, *fact[1:]): cause for fact, cause in self.found.items() if fact[0] in {BOUND_CALL, PROMISE}}
         kept |= {fact: cause for fact, cause in self.found.items() if fact[0] == LEAK and len(fact) == 3}
+        if name == "new":
+            kept |= {fact: cause for fact, cause in self.found.items() if fact[:2] == (PARAMETER_WRITE, "self")}
         return replace(self, found=kept, more={})
 
     def grown(self, new: Facts) -> bool:
@@ -86,6 +96,7 @@ class Facts:
             new.found.keys() <= self.found.keys()
             and new.links <= self.links
             and new.result <= self.result
+            and new.shared <= self.shared
             and new.stores <= self.stores
             and new.aliases <= self.aliases
         )
@@ -97,6 +108,7 @@ class Facts:
             {**self.more, **new.more},
             self.links | new.links,
             self.result | new.result,
+            self.shared | new.shared,
             self.stores | new.stores,
             self.aliases | new.aliases,
         )
@@ -114,21 +126,38 @@ def signature_of(symbol: FunctionSymbol) -> FunctionType:
     return symbol.type
 
 
-def outside_parts(cell: Cell | None, roots_of: Any) -> frozenset[tuple[tuple[str, ...], Root]]:
-    """Describe the roots in a value, by the path that leads to them."""
-    found: set[tuple[tuple[str, ...], Root]] = set()
-    seen: set[int] = set()
-    pending: list[tuple[tuple[str, ...], Cell]] = [((), cell)] if cell is not None else []
+def result_structure(cell: Cell, roots_of: Any) -> tuple[frozenset[tuple[Path, Root]], frozenset[tuple[Path, Path]]]:
+    """Describe the outside objects in a value, and the places in it that hold the same object.
+
+    A caller builds a value of its own from this, so each object must be found by every path that leads to it.
+    """
+    start = cell.find()
+    found: set[tuple[Path, Root]] = {((), root) for root in roots_of(start)}
+    paths: dict[int, list[Path]] = {id(start): [()]}
+    holders: dict[int, set[tuple[int, str]]] = {}
+    pending: list[tuple[Path, Cell]] = [((), start)]
     while pending:
         path, part = pending.pop()
-        part = part.find()
-        if id(part) in seen:
-            continue
-        seen.add(id(part))
-        found.update((path, root) for root in roots_of(part))
-        # Deeper levels share the last one: the path only has to be long enough to tell a value from its parts.
-        pending.extend((path if len(path) == 2 else (*path, name), child) for name, child in part.fields.items())
-    return frozenset(found)
+        for name, child in part.fields.items():
+            child = child.find()
+            inner = path
+            if path[-1:] != (REACHABLE,):
+                inner = (*path, name if len(path) < _LONGEST_RESULT else REACHABLE)
+            holders.setdefault(id(child), set()).add((id(part), name))
+            # The caller finds a part of an outside object from the object.
+            known = {root.part(name) for root in roots_of(part)}
+            found.update((inner, root) for root in roots_of(child) if root not in known)
+            if inner not in (places := paths.setdefault(id(child), [])):
+                places.append(inner)
+                pending.append((inner, child))
+    shared: set[tuple[Path, Path]] = set()
+    for key, places in paths.items():
+        first, *others = sorted(places)
+        shared.update((first, other) for other in others)
+        if len(holders.get(key, ())) > 1:
+            # Two ways to the object can have the same path when the path is cut.
+            shared.update((path, path) for path in places if path[-1:] == (REACHABLE,))
+    return frozenset(found), frozenset(shared)
 
 
 __all__ = [
@@ -150,7 +179,8 @@ __all__ = [
     "Cause",
     "Fact",
     "Facts",
-    "outside_parts",
+    "Path",
     "rank",
+    "result_structure",
     "signature_of",
 ]

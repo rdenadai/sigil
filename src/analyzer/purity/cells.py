@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 ELEMENT = "*"
 # Everything that can be reached from here on. A longer path is cut to this, so paths are finite.
 REACHABLE = "**"
-# What a closure captured. Only a call of the closure reaches it.
+# Starts the name of each value that a closure captured. Only a call of the closure reaches it.
 CAPTURED = "^"
 _LONGEST_PATH = 3
 
@@ -44,6 +44,8 @@ def _everything(path: tuple[str, ...]) -> tuple[str, ...]:
 
 class Cell:
     __slots__ = ("_joined", "constant", "fields", "functions", "opaque", "roots", "whole")
+    # Grows whenever two cells join, or a cell gets another function: what was read from cells can be old then.
+    changes = 0
 
     def __init__(self, *roots: Root, functions: tuple[Any, ...] = (), opaque: bool = False) -> None:
         self._joined: Cell | None = None
@@ -145,7 +147,7 @@ class Cell:
             cell = pending.pop().find()
             if id(cell) not in seen:
                 seen.add(id(cell))
-                pending.extend(part for name, part in cell.fields.items() if captured or name != CAPTURED)
+                pending.extend(part for name, part in cell.fields.items() if captured or name[0] != CAPTURED)
                 yield cell
 
 
@@ -158,8 +160,11 @@ def join(first: Cell | None, second: Cell | None) -> Cell | None:
             first, second = first.stored(), second
         elif first.constant:
             first, second = second, first
-        first.find().functions |= second.functions
-        return first.find()
+        target = first.find()
+        if not second.functions.keys() <= target.functions.keys():
+            Cell.changes += 1
+            target.functions |= second.functions
+        return target
     pending = [(first, second)]
     while pending:
         left, right = (cell.find() for cell in pending.pop())
@@ -181,6 +186,7 @@ def join(first: Cell | None, second: Cell | None) -> Cell | None:
         left, right = left.find(), right.find()
         if left is right:
             continue
+        Cell.changes += 1
         right._joined = left
         left.fields = {**right.fields, **left.fields}
         left.roots |= right.roots

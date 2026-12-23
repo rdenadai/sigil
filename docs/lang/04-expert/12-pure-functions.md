@@ -69,6 +69,9 @@ helper that appends to it all count. The compiler decides this without running
 the code, so a variable that holds a parameter in one branch of an `if` and a new
 list in the other counts as the parameter.
 
+A constructor can be pure too, since it fills an object that nobody else has yet.
+It still cannot change a list of the module that a field has as its default.
+
 A function that the compiler cannot see, such as a `Callable` parameter without
 `& {}`, could do anything with what it gets. Giving it a parameter, or a list of the
 module, counts as a change.
@@ -101,6 +104,9 @@ caller will give it. The error says how to fix the type:
 `& {}` also works on a declaration: `fn f(x: int32) -> int32 & {}` is the same as
 `pure fn f(x: int32) -> int32`. A function that returns a pure function needs
 parentheses: `-> (Callable[int64, int64] & {})`.
+
+A pure lambda can read a list that it captured. If the code around it changes that
+list, the next call can give another result.
 
 ## Protocols and generic functions
 

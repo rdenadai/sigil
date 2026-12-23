@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from typing import Any
 
 from src.analyzer.purity.calls import CallScannerMixin
@@ -34,6 +35,7 @@ from src.analyzer.purity.frames import Frame, FrameMixin, Specialized, ValueCall
 from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.analyzer.types import IteratorType, MapType, SemanticType
+from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 # The value of these nodes is a value of their children.
@@ -52,7 +54,6 @@ HOLDERS = frozenset(
         ASTType.BINARY_EXPRESSION,
         ASTType.LOGICAL_EXPRESSION,
         ASTType.CHAINED_COMPARISON_EXPRESSION,
-        ASTType.UNARY_EXPRESSION,
         ASTType.TYPE_TEST,
         ASTType.RANGE_EXPRESSION,
         ASTType.ASSERT_STATEMENT,
@@ -171,8 +172,11 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
 
     def scan_function(self, function: Any, children: Iterable[ASTNode], kind: Any) -> Facts:
         frame = self.function_frame(function, children, kind)
+        return self.finished(frame)
+
+    def finished(self, frame: Frame) -> Facts:
         self.finish()
-        return self.summary(frame)
+        return replace(self.summary(frame), aliases=self.module_aliases())
 
     def scan_statements(
         self, statements: Iterable[ASTNode], parameters: Iterable[str] = (), given: Any = None
@@ -192,8 +196,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
             function, bindings = given
             self.apply_open(self.program.facts(function), function, bindings)
         self.frames.append(frame)
-        self.finish()
-        return self.summary(frame)
+        return self.finished(frame)
 
     def scan_value(self, node: ASTNode) -> Cell | None:
         self.scopes.append((self.frame, {}))
@@ -209,6 +212,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
     def outside(self, root: Root) -> Cell:
         cell = Cell(root, opaque=True)
         self.rooted.append(cell)
+        if root.kind == PARAMETER:
+            root.owner[0].rooted.append(cell)
         return cell
 
     def parameter(self, frame: Frame, name: str, kind: SemanticType | None = None) -> Cell | None:
@@ -216,6 +221,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
         if self.can_change(kind):
             cell = Cell(Root(PARAMETER, (frame, name)))
             self.rooted.append(cell)
+            frame.rooted.append(cell)
         frame.parameters[name] = cell
         return cell
 
@@ -233,6 +239,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
         if "self" not in scope and not self.scopes:
             # A method can leave `self` out of its parameters.
             scope["self"] = self.parameter(frame, "self")
+        if not self.scopes and function.name == "new":
+            self.fill_fields(function, scope["self"])
         if self.scopes:
             # A module function has a unit for each default.
             for index, parameter in enumerate(function.params):
@@ -277,8 +285,8 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
         if not captured:
             return Cell.of_function(frame)
         cell = Cell(functions=(frame,))
-        for part in captured:
-            join(cell.field(CAPTURED), part)
+        for position, part in enumerate({id(part.find()): part for part in captured}.values()):
+            join(cell.field(f"{CAPTURED}{position}"), part)
         return cell
 
     # Facts.
@@ -373,6 +381,11 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
         return value
 
     def statement(self, node: ASTNode) -> Cell | None:
+        if node.type == ASTType.ASSIGNMENT_EXPRESSION:
+            return self._assignment_expression(node, statement=True)
+        if node.type == ASTType.DESTRUCTURING_ASSIGNMENT:
+            self._destructuring_assignment(node, statement=True)
+            return None
         visit: Callable[[ASTNode], Cell | None] | None = getattr(self, f"_{method_name(node)}", None)
         return visit(node) if visit is not None else self.expression(node)
 
@@ -435,11 +448,11 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
 
         self.destructure(source, pattern, declare)
 
-    def _destructuring_assignment(self, node: ASTNode) -> None:
+    def _destructuring_assignment(self, node: ASTNode, *, statement: bool = False) -> None:
         source, pattern = node.children[0], node.children[1]
 
         def assign(name: str, value: Cell | None) -> None:
-            self.assign_name(name, value, node, self.pattern_symbols.get(name))
+            self.assign_name(name, value, node, self.pattern_symbols.get(name), always=statement)
 
         self.pattern_symbols = {
             str(part.value): part.metadata.get("resolved_symbol") for part in self.program.nodes(pattern)
@@ -447,6 +460,11 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
         self.destructure(source, pattern, assign)
 
     def destructure(self, source: ASTNode, pattern: ASTNode, bind: Callable[[str, Cell | None], None]) -> None:
+        for part, value in self.sources(source, pattern):
+            self.bind_pattern(part, value, bind)
+
+    def sources(self, source: ASTNode, pattern: ASTNode) -> list[tuple[ASTNode, Cell | None]]:
+        """The value of each part of a pattern, when the source is written as a tuple of the same shape."""
         plain = {ASTType.IDENTIFIER_PATTERN, ASTType.WILDCARD_PATTERN, ASTType.TUPLE_PATTERN}
         if (
             source.type == ASTType.TUPLE_LITERAL
@@ -455,10 +473,10 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
             and all(part.type in plain for part in pattern.children)
             and not any(part.type == ASTType.SPREAD_EXPRESSION for part in source.children)
         ):
-            for value, part in zip(source.children, pattern.children, strict=True):
-                self.destructure(value, part, bind)
-            return
-        self.bind_pattern(pattern, self.expression(source), bind)
+            # Every value is read before any name changes, as in a swap.
+            found = [self.sources(value, part) for value, part in zip(source.children, pattern.children, strict=True)]
+            return [item for items in found for item in items]
+        return [(pattern, self.expression(source))]
 
     def bind_pattern(self, pattern: Any, value: Cell | None, bind: Callable[[str, Cell | None], None]) -> None:
         """Bind the names of a pattern to the value that it matches, or to its parts."""
@@ -593,20 +611,22 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
 
     # Assignments.
 
-    def _assignment_expression(self, node: ASTNode) -> Cell | None:
+    def _assignment_expression(self, node: ASTNode, *, statement: bool = False) -> Cell | None:
         target, *values = node.children
         value = None
         for child in values:
             value = join(value, self.expression(child))
         if target.type == ASTType.IDENTIFIER:
-            self.assign_name(str(target.value), value, node, target.metadata.get("resolved_symbol"))
+            symbol = target.metadata.get("resolved_symbol")
+            self.assign_name(str(target.value), value, node, symbol, always=statement)
         elif target.type == ASTType.CLASS_MEMBER_ACCESS:
             self.assign_member(target, value, node)
         else:
             self.expression(target)
         return value
 
-    def assign_name(self, name: str, value: Cell | None, node: ASTNode, symbol: Any) -> None:
+    def assign_name(self, name: str, value: Cell | None, node: ASTNode, symbol: Any, *, always: bool = False) -> None:
+        """Give a name another value. `always` says that the code after this point only runs after it."""
         known, current = self.lookup(name)
         if not known:
             symbol = symbol or self.home.current_scope.lookup(name)
@@ -618,11 +638,23 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, FrameMixin):
                 join(self.module_variable(symbol, node, write=True), value)
             return
         frame, scope = self.scopes[-1]
-        if name in scope and frame is self.frame and not self.has_closures:
+        if always and name in scope and frame is self.frame and not self.has_closures:
             # Every later read is after this assignment, so the name no longer means the old value.
             scope[name] = value.stored() if value is not None else None
         elif current is not None:
             join(current, value)
+
+    def _unary_expression(self, node: ASTNode) -> Cell | None:
+        if node.value not in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
+            return self.held(node)
+        target = node.children[0]
+        # The value of the expression is the one before the step. A junction gets a new one.
+        value = self.expression(target)
+        if target.type == ASTType.CLASS_MEMBER_ACCESS:
+            self.assign_member(target, value, node)
+        else:
+            self.assign_name(str(target.value), value, node, target.metadata.get("resolved_symbol"))
+        return value
 
     def assign_member(self, target: ASTNode, value: Cell | None, node: ASTNode) -> None:
         symbol = target.metadata.get("resolved_symbol")
