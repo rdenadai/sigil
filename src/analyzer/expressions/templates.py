@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.expressions.text import base_type, stringable_signature
+from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -28,6 +29,8 @@ class StringTemplateAnalyzerMixin(AnalyzerBase):
             self._require_known(value_type)
             if value_type in {STRING, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
                 continue
+            if is_open(value_type):
+                continue  # The empty literal gets the error.
             method = self._text_method(value_type)  # type: ignore[attr-defined]
             signature = stringable_signature(method)
             if signature is not None and isinstance(base_type(value_type), ClassType):

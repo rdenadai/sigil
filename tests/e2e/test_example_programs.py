@@ -31,6 +31,8 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/08e-list-methods.sl": 0,
     "02-intermediate/08f-set-methods.sl": 0,
     "02-intermediate/08g-map-methods.sl": 0,
+    "02-intermediate/08h-empty-literals.sl": 0,
+    "02-intermediate/08i-shared-objects.sl": 0,
     "02-intermediate/09-ranges.sl": 0,
     "02-intermediate/10-pipe-operator.sl": 0,
     "02-intermediate/11-classes.sl": 0,
@@ -68,11 +70,12 @@ EXPECTED_OUTPUTS = {
         "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\nAna\nBia\n"
     ),
     "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\n-128\n-1\n127\nHello\n",
-    "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\nleft 2\nextra\nleft 1\nextra\n[5]\n",
+    "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\nleft 2\nextra\nleft 1\nextra\n[5]\n6\n",
     "01-basics/08-builtins-and-casts.sl": (
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n3\n2\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
         "0.3333333333333333\n0.1\n0.3333333333333333 0.1\n"
     ),
+    "01-basics/05c-string-order.sl": "true\ntrue\ntrue\ntrue\nAna\n[Ana, Bia, Caio]\nfalse\ntrue\n",
     "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",
     "01-basics/11-script-without-main.sl": "Hello, Ana!\nHello, Ana!\nHello, Bia!\nHello, Caio!\n",
@@ -83,12 +86,14 @@ EXPECTED_OUTPUTS = {
         "true\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
+    "02-intermediate/08i-shared-objects.sl": "true\ntrue\n1\n0\n",
     "02-intermediate/08g-map-methods.sl": "true\n3\ntrue\ntrue\ntrue\n20\n0\n[ana, caio]\n[10, 30]\n{}\n{3: [ant, bee], 4: [wasp]}\n",
+    "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
     "a\nb\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
-    "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
+    "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",

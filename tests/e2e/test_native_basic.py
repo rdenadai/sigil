@@ -863,8 +863,7 @@ fn main() -> Result[None, PipelineError]:
     let values: map[int32, Box] = {1: box}
     let cursor: Iterator[Entry[int32, Box]] = iter(values)
     let first: Result[Option[Entry[int32, Box]], PipelineError] = next(cursor)
-    box.value := 2
-    values.set(1, box)
+    values.set(1, Box(2))
     let second: Option[Entry[int32, Box]] = try next(cursor)
     return Ok(None)
 """,
@@ -891,8 +890,7 @@ fn main() -> Result[None, PipelineError]:
     let values: map[int32, Option[Box]] = {1: wrapped}
     let cursor: Iterator[Entry[int32, Option[Box]]] = iter(values)
     let first: Result[Option[Entry[int32, Option[Box]]], PipelineError] = next(cursor)
-    box.value := 2
-    values.set(1, wrapped)
+    values.set(1, Box(2))
     let second: Option[Entry[int32, Option[Box]]] = try next(cursor)
     return Ok(None)
 """,

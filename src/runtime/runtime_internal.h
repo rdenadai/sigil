@@ -98,6 +98,7 @@ uint64_t sigil_string_scalar_length(const sigil_string *value);
 uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar);
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar);
 uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right);
+int32_t sigil_string_compare(const sigil_string *left, const sigil_string *right);
 uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *needle);
 uint64_t sigil_string_hash(const sigil_string *value);
 sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t count);
@@ -120,12 +121,13 @@ typedef struct {
     sigil_type_ops_equals equals;
     sigil_type_ops_hash hash;
     sigil_type_ops_equals content_equals;
-    /* Lists, sets and maps: a container stores and returns the value itself, not a
-     * frozen copy, so a nested collection stays one object. Snapshots still copy. */
+    /* Set in every descriptor: a container stores and returns the value itself, so an
+     * object or a nested collection stays one object. Code that builds a frozen
+     * snapshot (tuples, records, copy_frozen) clears it to store frozen copies. */
     uint8_t shared;
 } sigil_type_ops;
 
-/* Copy a value into or out of a container slot; the destination owns its copy. */
+/* Put a value into or take it out of a container slot; the destination owns its reference or copy. */
 static inline void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
     if (ops->copy != NULL && !ops->shared) {
         ops->copy(destination, source);
@@ -135,6 +137,13 @@ static inline void sigil_value_copy(const sigil_type_ops *ops, void *destination
     if (ops->retain != NULL && (ops->shared || !ops->copy_owns)) {
         ops->retain(destination);
     }
+}
+
+/* Store a frozen snapshot, also of a type that containers share. */
+static inline void sigil_value_snapshot(const sigil_type_ops *ops, void *destination, const void *source) {
+    sigil_type_ops snapshot = *ops;
+    snapshot.shared = 0;
+    sigil_value_copy(&snapshot, destination, source);
 }
 
 typedef void (*sigil_junction_print)(const void *value);
@@ -209,6 +218,7 @@ sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_
                                      uint64_t case_count);
 uint8_t sigil_junction_collapse_bool(const sigil_junction *junction);
 uint8_t sigil_junction_freeze(const sigil_junction *junction);
+sigil_junction *sigil_junction_copy(const sigil_junction *source);
 void sigil_junction_retain(sigil_junction *junction);
 void sigil_junction_release(sigil_junction *junction);
 uint64_t sigil_junction_length(const sigil_junction *junction);
@@ -419,9 +429,15 @@ void sigil_closure_release(void *environment);
 uint64_t sigil_class_new_id(void);
 void *sigil_snapshot_enter(const void *source);
 void sigil_snapshot_leave(void *token);
-void sigil_class_freeze(void *object);
-void sigil_class_thaw_owned_snapshot(void *object);
-uint8_t sigil_class_is_frozen(const void *object);
+typedef struct {
+    void *pending;
+    uint8_t destroying;
+} sigil_release_state;
+
+/* Program code that runs inside a destructor releases its own objects at once. */
+sigil_release_state sigil_class_release_suspend(void);
+void sigil_class_release_restore(sigil_release_state state);
+void sigil_class_refuse_frozen(void);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);
 void sigil_print_string_value(const sigil_string *value);

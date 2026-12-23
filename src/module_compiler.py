@@ -172,8 +172,8 @@ def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyz
 
 
 def _validate_open_options(analyzer: SemanticAnalyzer, unit: ModuleUnit) -> None:
-    """Reject a binding that only ever holds an untyped None: it has no type to compile."""
-    found = [
+    """Reject a binding that only ever holds an untyped None, or another value without a type to compile."""
+    found: list[SemanticError] = [
         TypeMismatchError(
             f"Cannot infer the type of '{node.value.name}' from None",
             line=node.token.line,
@@ -183,6 +183,8 @@ def _validate_open_options(analyzer: SemanticAnalyzer, unit: ModuleUnit) -> None
         )
         for node in analyzer.open_option_declarations.values()
     ]
+    if not found and (unknown := analyzer.unknown_type_error()) is not None:
+        found.append(unknown)
     if found:
         errors = SemanticExceptionGroup("Semantic analysis errors occurred", found)
         attach_filename(errors, unit.filename)

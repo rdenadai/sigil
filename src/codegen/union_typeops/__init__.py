@@ -193,6 +193,12 @@ class UnionTypeOpsCodegenMixin:
                     child = builder.call(callbacks[callback_index], (encoded_slot,))
                     if result is not None:
                         builder.store(child, result)
+                    elif operation == "retain" and self._type_ops_contains_complex(kind):
+                        # Retaining a complex value replaces it with a copy, which the union must hold.
+                        builder.store(
+                            self._union_with_member(builder, value, semantic_type, kind, builder.load(slot)),
+                            builder.bitcast(function.args[0], union_type.as_pointer()),
+                        )
                 else:
                     other = builder.load(builder.bitcast(function.args[1], union_type.as_pointer()))
                     same_tag = builder.icmp_unsigned("==", tag, builder.extract_value(other, 0))

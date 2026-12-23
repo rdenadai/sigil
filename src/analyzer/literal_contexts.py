@@ -1,0 +1,175 @@
+"""Types that call parameters and fields give to the literals written for them."""
+
+from __future__ import annotations
+
+from src.analyzer.open_types import is_open
+from src.analyzer.types import (
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT64,
+    ArrayType,
+    CollectionType,
+    MapType,
+    OptionType,
+    SemanticType,
+    TupleType,
+    can_assign,
+)
+from src.parser.schema import ASTNode, ASTType
+
+
+def _holds_int8(kind: object) -> bool:
+    """Tell whether ``kind`` stores an ``int8``, the one integer type narrower than a literal."""
+    if kind == INT8:
+        return True
+    nested = [getattr(kind, name, None) for name in ("inner", "element", "key", "value")]
+    return any(
+        _holds_int8(item) for item in (*nested, *getattr(kind, "elements", ())) if isinstance(item, SemanticType)
+    )
+
+
+class LiteralContextAnalyzerMixin:
+    """Retypes literals that were visited before the type of their place was known."""
+
+    def _contextualize_spread_literals(self, argument, parameters, position):
+        source = argument.children[0]
+        if source.type != ASTType.TUPLE_LITERAL:
+            return
+        for offset, item in enumerate(source.children):
+            index = position + offset
+            if index >= len(parameters):
+                continue
+            expected = parameters[index]
+            self._close_literal(item, expected)
+            while isinstance(expected, OptionType):
+                expected = expected.inner
+            if not item.children and (
+                item.type == ASTType.LIST_LITERAL
+                and isinstance(expected, CollectionType)
+                and expected.name.startswith("list[")
+                or item.type == ASTType.ARRAY_LITERAL
+                and isinstance(expected, ArrayType)
+                and expected.length == 0
+                or item.type == ASTType.SET_LITERAL
+                and (isinstance(expected, MapType) or expected.name.startswith("set["))
+            ):
+                self._type_empty_literal(item, expected)
+                continue
+            if item.type == ASTType.TUPLE_LITERAL and isinstance(expected, TupleType):
+                nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[item], token=item.token)
+                element_types = expected.elements * len(item.children) if expected.variadic else expected.elements
+                self._contextualize_spread_literals(nested, element_types, 0)
+                continue
+            if (
+                item.type in {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.ARRAY_LITERAL}
+                and isinstance(expected, (CollectionType, ArrayType))
+                and item.children
+            ):
+                for child in item.children:
+                    if child.type == ASTType.SPREAD_EXPRESSION and child.children[0].type == ASTType.LIST_LITERAL:
+                        wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[child.children[0]], token=child.token)
+                        nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=child.token)
+                        self._contextualize_spread_literals(nested, (expected,), 0)
+                        self._record_type(child, self._node_type(child.children[0]))
+                direct = [child for child in item.children if child.type != ASTType.SPREAD_EXPRESSION]
+                children = ASTNode(type=ASTType.TUPLE_LITERAL, children=direct, token=item.token)
+                nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[children], token=item.token)
+                self._contextualize_spread_literals(nested, (expected.element,) * len(direct), 0)
+                if any(
+                    child.type == ASTType.SPREAD_EXPRESSION and not isinstance(self._node_type(child), CollectionType)
+                    for child in item.children
+                ):
+                    continue
+                element_type = self._common_elements(
+                    tuple(
+                        self._node_type(child).element
+                        if child.type == ASTType.SPREAD_EXPRESSION
+                        else self._node_type(child)
+                        for child in item.children
+                    ),
+                    declared=True,
+                )
+                element_type = self._declared_protocol_element(element_type, expected.element, item)  # type: ignore[attr-defined]
+                kind = (
+                    ArrayType(element_type, len(item.children))
+                    if item.type == ASTType.ARRAY_LITERAL
+                    else CollectionType("set" if item.type == ASTType.SET_LITERAL else "list", element_type)
+                )
+                self._record_type(item, kind)
+                continue
+            if item.type == ASTType.MAP_LITERAL and isinstance(expected, MapType) and item.children:
+                keys = [child.children[0] for child in item.children]
+                entries = [child.children[1] for child in item.children]
+                key_tuple = ASTNode(type=ASTType.TUPLE_LITERAL, children=keys, token=item.token)
+                key_spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[key_tuple], token=item.token)
+                self._contextualize_spread_literals(key_spread, (expected.key,) * len(keys), 0)
+                children = ASTNode(type=ASTType.TUPLE_LITERAL, children=entries, token=item.token)
+                nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[children], token=item.token)
+                self._contextualize_spread_literals(nested, (expected.value,) * len(entries), 0)
+                self._record_type(
+                    item,
+                    MapType(
+                        self._common_elements(tuple(self._node_type(key) for key in keys), declared=True),
+                        self._declared_protocol_element(  # type: ignore[attr-defined]
+                            self._common_elements(tuple(self._node_type(value) for value in entries), declared=True),
+                            expected.value,
+                            item,
+                        ),
+                    ),
+                )
+                continue
+            self._contextualize_integer_literal(item, expected)
+        tuple_type = TupleType(tuple(self._node_type(item) for item in source.children))
+        if is_open(tuple_type):
+            return  # Another argument still has to close it.
+        self._record_type(source, tuple_type)
+        self._record_type(argument, tuple_type)
+        for item, kind in zip(argument.metadata.get("spread_items", ()), tuple_type.elements):
+            self._record_type(item, kind)
+
+    def _contextualize_literal(self, value, expected):
+        """Give the integer literals in ``value`` the ``int8`` type ``expected`` declares for them.
+
+        Wider types already accept a literal. A value that fits as it is keeps its type, so
+        its other diagnostics are not reported twice.
+        """
+        if not _holds_int8(expected) or can_assign(expected, self._node_type(value)):
+            return
+        if value.type not in {
+            ASTType.TUPLE_LITERAL,
+            ASTType.LIST_LITERAL,
+            ASTType.SET_LITERAL,
+            ASTType.ARRAY_LITERAL,
+            ASTType.MAP_LITERAL,
+        }:
+            self._contextualize_integer_literal(value, expected)
+            return
+        wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
+        spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
+        self._contextualize_spread_literals(spread, (expected,), 0)
+
+    def _contextualize_integer_literal(self, item, expected):
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        literal = item.type == ASTType.INTEGER_LITERAL or (
+            item.type == ASTType.UNARY_EXPRESSION
+            and len(item.children) == 1
+            and item.children[0].type == ASTType.INTEGER_LITERAL
+        )
+        if not literal:
+            return
+        self._validate_literal_range(expected, item, item)
+        if expected == INT8:
+            self._adopt_operand_type(item, expected)  # type: ignore[attr-defined]
+            return
+        if expected not in {INT64, FLOAT32, FLOAT64}:
+            return
+        number = self._constant_integer(item)
+        if expected == INT64 or number is not None and not -(1 << 31) <= number < (1 << 31):
+            self._record_type(item, expected)
+            if item.type == ASTType.UNARY_EXPRESSION:
+                self._record_type(item.children[0], expected)
+
+
+__all__ = ["LiteralContextAnalyzerMixin"]

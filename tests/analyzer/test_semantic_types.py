@@ -2,6 +2,7 @@ from textwrap import dedent
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.result import AnalysisResult
+from src.analyzer.open_types import common_type
 from src.analyzer.types import (
     FLOAT32,
     INT32,
@@ -12,7 +13,6 @@ from src.analyzer.types import (
     UnknownType,
     UnionType,
     can_assign,
-    common_type,
     promote_numeric,
 )
 from src.lexer import Lexer

@@ -362,3 +362,11 @@ def test_min_inferred_type_matches_first_argument() -> None:
     node_types = analysis["node_types"]
     min_node = _find_call_node(ast, "min")
     assert node_types[id(min_node)] == FLOAT32
+
+
+@pytest.mark.parametrize("call", ["min(a=1, b=2)", "max(1, b=2)", "abs(x=2)", "len(x=[1])", "print(value=1)"])
+def test_builtin_rejects_a_named_argument(call: str) -> None:
+    # Coverage program: docs/examples/01-basics/08-builtins-and-casts.sl
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"fn main() -> None:\n    {call}\n")
+    assert [item.message for item in error.value.exceptions] == [f"'{call.split('(')[0]}' takes no named arguments"]

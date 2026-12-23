@@ -34,7 +34,9 @@ from src.analyzer.symbols import (
     RecordSymbol,
     VariableSymbol,
 )
+from src.analyzer.open_types import close_type, is_open
 from src.analyzer.types import (
+    ORDERED_TYPES,
     BOOL,
     ArrayType,
     BYTE,
@@ -355,6 +357,10 @@ class ExpressionAnalyzerMixin(
 
     def _binary_result(self, operator: str, left: SemanticType, right: SemanticType, node: ASTNode) -> SemanticType:
         left, right = self._literal_operand_types(node, left, right)
+        if operator in {"==", "!="} and len(node.children) == 2:
+            for child, other in zip(node.children, (right, left), strict=True):
+                self._close_literal(child, other)  # type: ignore[attr-defined]
+            left, right = close_type(left, right), close_type(right, left)
         integers = {BYTE, INT8, INT32, INT64}
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
         if operator in {"and", "or"}:
@@ -380,6 +386,8 @@ class ExpressionAnalyzerMixin(
             targets = membership_targets(left, right)
             if targets and not isinstance(self._node_type(node.children[1]), JunctionType):
                 self._widen_literals(node.children[0], targets[0][1])
+            if not targets and is_open(right):
+                return BOOL  # The empty literal gets the error.
             if not targets:
                 bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else left
                 needle = protocol_membership_element(left, right, self._protocol_closure(bound))  # type: ignore[arg-type]
@@ -398,7 +406,7 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"<", "<=", ">", ">="}:
-            if left != right or left not in integers | {FLOAT32, FLOAT64}:
+            if left != right or left not in ORDERED_TYPES:
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in {"+", "-", "*", "/"} and (
@@ -931,14 +939,16 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"abs expects a numeric argument, got {types[0]}", node, code="E0307")
             return
         if name in {"min", "max"} and types:
-            if any(value not in NUMERIC_TYPES - {COMPLEX} for value in types):
-                self._raise_error(f"{name} expects numeric arguments", node, code="E0307")
+            for value in types:
+                if value not in ORDERED_TYPES:
+                    message = f"{name} expects numbers, characters, or strings, got {value}"
+                    self._raise_error(message, node, code="E0307")
             if len(types) == 2 and types[0] != types[1]:
                 self._raise_error(f"{name} expects arguments with the same type", node, code="E0307")
 
     def _validate_print_argument_type(self, argument_type: SemanticType, node: ASTNode) -> bool:
         """Check a print argument, or return True when its type depends on specialization."""
-        if isinstance(argument_type, UnknownType) or is_printable(argument_type):
+        if isinstance(argument_type, UnknownType) or is_open(argument_type) or is_printable(argument_type):
             return False
         if self._contains_type_parameter(argument_type) or self._unbound_associated_type(argument_type) is not None:
             return True
@@ -1245,6 +1255,9 @@ class ExpressionAnalyzerMixin(
                 argument_type = self._substitute_type(
                     argument_type, node.metadata.get("default_type_substitutions", {})
                 )
+            elif argument is not None:
+                self._close_literal(argument, expected)  # type: ignore[attr-defined]
+                argument_type = self._node_type(argument)
             if not self._is_assignable(expected, argument_type, argument):
                 self._raise_error(
                     f"Argument {index + 1} expects {expected}, got {argument_type}",

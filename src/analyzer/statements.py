@@ -181,7 +181,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and value.type != ASTType.NONE_LITERAL
             and id(value) not in self._error_nodes
         ):
-            self._require_known_parts(value)
+            self._require_known_parts(value, node.value.name)
             self._raise_error("Inferred value has no concrete type (Unknown)", node, code="E0373")
         if isinstance(declared, ArrayType) and value.type == ASTType.ARRAY_LITERAL:
             if len(value.children) != declared.length:
@@ -443,6 +443,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             type_parameter_bounds=node.value.type_parameter_bounds,
         )
         node.metadata["local_function"] = True
+        self._has_local_defaults |= any(param.default is not None for param in node.value.params)
         self.current_scope.define(name, symbol)
         self._record_type(node, symbol.type)
         try:

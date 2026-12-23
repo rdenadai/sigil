@@ -1,64 +1,391 @@
 ---
 sep: 025
-status: reserved
+status: accepted
 proposed: 2026-09-11
-approved: 
-implemented: 
+approved: 2026-12-23
+implemented:
 superseded-by:
 ---
 # Linear and Affine Values
 
-> **Status:** reserved
+> **Status:** accepted. Nothing on this page is implemented. The words `linear`
+> and `affine` are reserved.
 
 ## Overview
 
-Linear and affine qualifiers describe ownership of a binding. A linear binding
-must be consumed exactly once; an affine binding may be consumed at most once.
-The qualifier belongs before `let` or `const`.
+`linear` and `affine` before `let` or `const` ask the compiler to follow how a
+variable is used up:
 
-## Syntax
+- **`affine`**: the value is given away or finished **at most once**, and never used
+  after that.
+- **`linear`**: the same, and it **must** happen: exactly once on every path.
 
 ```sigil
-linear let file: File = open('data.txt')
-affine let buffer: Buffer = load_buffer()
+fn save(path: string, text: string) -> Result[None, IoError]:
+    affine let file = try fs.create(path)
+    try file.write(text)
+    try file.close()
+    return file.write('more')
+    # error: `file` was finished by `close` above
 ```
+
+```sigil
+fn main() -> None:
+    linear let tx = Transaction(connect())
+    tx.execute('DELETE FROM old')
+    # error at the end of `main`: `tx` is not finished;
+    # call `commit` or `rollback`
+```
+
+A variable without these words works as today. The check happens at compile time,
+and the program that runs has no extra code.
+
+## Motivation
+
+A Sigil file already closes itself when nothing refers to it
+([SEP-056](056-files-and-io-buffers.md)), and memory is counted. So this SEP is
+not about leaks of ordinary values. It covers mistakes that counting cannot see:
+
+| Situation | Today |
+|---|---|
+| A method after `close()` | found when the program runs: `Err(closed)` |
+| A transaction that nobody commits | the work is lost in silence |
+| An error of `close()` that nobody reads | an implicit close cannot report it |
+| Memory from C ([SEP-038](038-ffi.md)) | a missing or a second `free` is not detected |
+| A reply that must be sent once | a missing one hangs the other side |
+
+### Other languages
+
+| Language | How |
+|---|---|
+| Rust | every value without `Copy` is affine; `#[must_use]` warns about ignored ones |
+| Swift | `~Copyable` types are affine, with `borrowing` and `consuming` parameters |
+| C++ | `unique_ptr` and moves, but use after a move compiles |
+| Haskell, Austral | linear types, exactly once |
+| Python, Java | `with` and try-with-resources, by convention |
+
+Those languages put the rule on the type, so everyone who uses the type has to
+learn it. In Sigil the code that wants the check asks for it, one variable at a
+time.
 
 ## Semantics
 
-The checker tracks moves, returns, storage, and calls. Passing a linear or
-affine binding to an ordinary value parameter moves it. A second use after the
-move is rejected. A linear binding that reaches scope exit without being moved
-is rejected; affine bindings may be dropped. Runtime representation and
-destruction are separate from the static ownership check.
+### What finishes a value
+
+To the compiler, `file.write(...)` and `file.close()` are two method calls like any
+other. The author of the class marks the ones that end the value:
 
 ```sigil
-record File:
-  name: string
+class Transaction:
+    connection: Connection
 
-fn consume(file: File) -> None:
-  print(file.name)
+    fn new(connection: Connection):
+        self.connection = connection
+
+    pub fn execute(self, command: string) -> Result[None, DbError]:
+        return self.connection.run(command)
+
+    @finishes
+    pub fn commit(self) -> Result[None, DbError]:
+        return self.connection.run('COMMIT')
+
+    @finishes
+    pub fn rollback(self) -> None:
+        self.connection.run('ROLLBACK')
+```
+
+`@finishes` says: after this call, the value is done. It changes nothing in the
+method and nothing for ordinary variables: `let tx` can call `commit` twice, as
+today. Only a `linear` or `affine` variable pays attention to it. In `std`, the
+`close` methods have it, so most programs never write it.
+
+A function names the parameter that it finishes:
+
+```sigil
+@finishes(buffer)
+fn release(buffer: NativeBuffer) -> None:
+    ...
+```
+
+A variable is **finished** by:
+
+1. a method or function marked with `@finishes`;
+2. `return`, which gives it to the caller;
+3. storing it in a field, a collection, a tuple, or a record, which gives it to
+   that value.
+
+Everything else only **uses** it: other methods, ordinary functions, comparing,
+printing, `match`. The variable is still there afterwards.
+
+`let b = a` is an error for these variables. Two names for one value are what the
+check exists to avoid.
+
+### The part of the class and the part of the variable
+
+A class is never linear or affine. There are two separate roles:
+
+| Who | Writes | Says |
+|---|---|---|
+| the author of the class | `@finishes` on a method | "this method ends the object" |
+| the code that uses the object | `linear let` or `affine let` | "check that I end this one correctly" |
+
+The same class serves both kinds of code:
+
+```sigil
+let a = Transaction(bank)          # no check: works as today
+affine let b = Transaction(bank)   # `b` cannot be used after `commit`
+linear let c = Transaction(bank)   # and `commit` or `rollback` must be called
+```
+
+A class without any `@finishes` can also be used: then only `return` and storing the
+value end the variable. With `linear let` and no method that ends it, the error says
+so.
+
+### Every path
+
+The compiler follows each path from the declaration:
+
+```sigil
+linear let tx = Transaction(connection)
+if ready:
+    tx.commit()
+# error: `tx` is finished only when `ready` is true
+tx.rollback()
+```
+
+- For `linear`, the branches of an `if` or `match` must agree. A branch that leaves
+  the function must have finished it before.
+- For `affine`, a variable finished in one branch cannot be used after the branches.
+- A loop cannot finish a variable declared outside of it, unless it then leaves
+  the loop.
+- `assert` and a stopped program end every obligation.
+
+### Errors
+
+`try` can leave the function, so with a `linear` variable not yet finished it is an
+error:
+
+```sigil
+linear let tx = Transaction(connection)
+try tx.execute('...')     # error: `tx` is not finished when this fails
+```
+
+This is the case that matters most, since work is lost exactly when something
+fails. The usual shape is a function that does the work, where `try` is free, and
+one that finishes:
+
+```sigil
+fn move_money(tx: Transaction) -> Result[None, DbError]:
+    try tx.execute('UPDATE a ...')
+    try tx.execute('UPDATE b ...')
+    return Ok(None)
+
+fn transfer(connection: Connection) -> Result[None, DbError]:
+    linear let tx = Transaction(connection)
+    return match move_money(tx):
+        Ok(_) => tx.commit()
+        Err(error) => tx.cancel(error)
+```
+
+`cancel` is another method with `@finishes`: it rolls back and returns
+`Err(error)`. When `errdefer` exists ([SEP-024](024-regions.md)),
+`errdefer tx.rollback()` will satisfy the rule too.
+
+For an `affine` variable, `try` is allowed.
+
+### What is not allowed
+
+- A closure cannot capture a `linear` or `affine` variable.
+- It cannot be a module variable, because a path through the program cannot be
+  followed there.
+- It cannot be used after a call that performs a user effect, if it was declared
+  before it. A handler can resume twice ([SEP-022](022-effects.md)), and the code after
+  the call would then finish the value twice. `Blocking` is not affected.
+- `linear` and `affine` do not go on classes, records, parameters, fields, or types.
+
+A variable can be alive across `await`. A cancelled Task ends without finishing it,
+like a stopped program.
+
+### What the check does not promise
+
+The rule belongs to the **variable**, not to the value:
+
+- The value may have other names, from before or through an ordinary function that
+  keeps it. The compiler does not follow those.
+- Code that writes a plain `let` is not checked. The author of `Transaction` can
+  document that it should be `linear`, but cannot force it.
+
+So this finds mistakes inside a function. It is not a proof about the program.
+
+## Linear or affine
+
+| Write | When | Example |
+|---|---|---|
+| `affine let` | using it again is a bug, forgetting is fine | a file, a socket, a token that works once |
+| `linear let` | forgetting is a bug too | a transaction, a reply, memory from C |
+
+## A complete program
+
+A bank transfer. A transaction collects changes and must end with `commit` or
+`rollback`, and a report goes to a file. Without `linear`, `affine`, and the
+`@finishes` lines, this program runs today.
+
+```sigil
+import std.fs as fs
+from std.io import IoError
+
+record BankError:
+    message: string
+
+class Bank:
+    pub balances: map[string, int64]
+
+    fn new(balances: map[string, int64]):
+        self.balances = balances
+
+    pub fn begin(self) -> Transaction:
+        return Transaction(self)
+
+# An ordinary class. It only says which methods end a transaction.
+class Transaction:
+    bank: Bank
+    changes: map[string, int64] = {}
+
+    fn new(bank: Bank):
+        self.bank = bank
+
+    pub fn add(self, name: string, amount: int64) -> Result[None, BankError]:
+        let balance = self.bank.balances.get(name, 0) + self.changes.get(name, 0)
+        if balance + amount < 0:
+            return Err(BankError { message: `{name} has only {balance}` })
+        self.changes.set(name, self.changes.get(name, 0) + amount)
+        return Ok(None)
+
+    @finishes
+    pub fn commit(self) -> string:
+        for name in self.changes.keys():
+            let balance = self.bank.balances.get(name, 0)
+            self.bank.balances.set(name, balance + self.changes.get(name, 0))
+        return 'done'
+
+    @finishes
+    pub fn rollback(self, reason: BankError) -> string:
+        return `cancelled: {reason.message}`
+
+# Uses the transaction. `try` is free here: this function does not have to end it.
+fn move_money(tx: Transaction, source: string, target: string, amount: int64) -> Result[None, BankError]:
+    try tx.add(source, -amount)
+    try tx.add(target, amount)
+    return Ok(None)
+
+# Owns the transaction: every path ends it, once.
+fn transfer(bank: Bank, source: string, target: string, amount: int64) -> string:
+    linear let tx = bank.begin()
+    return match move_money(tx, source, target, amount):
+        Ok(_) => tx.commit()
+        Err(reason) => tx.rollback(reason)
+
+# A file may be forgotten, since it closes itself, but not used after `close`.
+fn save(path: string, lines: list[string]) -> Result[None, IoError]:
+    affine let file = try fs.create(path)
+    for line in lines:
+        try file.write_line(line)
+    return file.close()
 
 fn main() -> None:
-  linear let file: File = File { name: 'data.txt' }
-  consume(file)       # moves file into consume
-  print(file.name)    # Error: use after move
+    let bank = Bank({'ana': 100, 'bia': 20})
+    let report = [transfer(bank, 'ana', 'bia', 70), transfer(bank, 'ana', 'bia', 70)]
+    print(report)
+    print(bank.balances)
+    match save('report.txt', report):
+        Ok(_) => print('saved')
+        Err(error) => print(error.message)
 ```
+
+It prints:
+
+```text
+[done, cancelled: ana has only 30]
+{ana: 30, bia: 90}
+saved
+```
+
+What each word is worth here, with the mistake it finds:
+
+| Mistake | Error |
+|---|---|
+| `Err(reason) => reason.message` in `transfer` | "`tx` is not finished when the match takes `Err(reason)`; call `commit` or `rollback`" |
+| `try move_money(tx, ...)` in `transfer` | "`tx` is not finished when this `try` leaves the function" |
+| `tx.commit()` in `transfer`, then `tx.add('ana', 1)` | "`tx` was finished by `commit` above" |
+| `let other = tx` | "`tx` is linear and cannot have a second name" |
+| `file.write_line('end')` after `file.close()` in `save` | "`file` was finished by `close` above" |
+| no `file.close()` in `save` | none: `file` is `affine`, and a file closes itself |
+
+`move_money` receives `tx` as an ordinary parameter. It can call `add`, and `try` may
+leave it early, because `transfer` is the function that has to end the transaction.
+
+## Implementation
+
+- **Parser:** `linear` or `affine` before `let` and `const`. The reserved form inside
+  a type (`x: linear File`) is removed from the grammar. `@finishes` is an
+  attribute of the compiler, like `@repr(C)` ([SEP-038](038-ffi.md)). A method
+  takes no `@` today ([SEP-014](014-decorators.md)), so the grammar has to accept
+  this one there.
+- **Analyzer:** one pass per function follows the state of each such variable
+  (alive, finished, or different per path) through branches, loops, `match`, `try`,
+  and `finally`. The declarations of the called functions are enough.
+- **Code generation:** no change.
+- **Diagnostics:** each error shows the declaration, the place that finished the
+  variable, and the methods that can finish it.
+  [SEP-034](034-structured-diagnostics.md) reserves the place of the codes.
+
+## Phasing
+
+1. `affine` and `linear` variables, `@finishes`, the check on every path, and the
+   attribute on the `close` functions and methods of `std`.
+2. `errdefer` and `defer` as a way to finish, with [SEP-024](024-regions.md).
+
+## Alternatives considered
+
+- **`linear class`**, where every value of a type has the rule. It gives a stronger
+  promise, and the author of a type can force it. Rejected by the maintainer: it is
+  confusing, because a class then behaves unlike the others in assignments,
+  collections, generics, and inheritance.
+- **Every call with the variable as an argument consumes it** (the earlier version of
+  this SEP). It needs no mark, but `file.close()` would not count, since it is a
+  method, and a helper that only reads the value would end it.
+- **`consume self` in the parameter list**, as in Swift. It reads as if the method
+  did something to `self`, and adds a word to the grammar for a rare case.
+- **A word at the call** (`finish file.close()`). No mark in the class, but whoever
+  forgets the word gets no check, which is the mistake to be found.
+- **Only a warning for an ignored value**, like `#[must_use]`. Cheaper, but finds
+  neither a second use nor a forgotten path.
+- **Affine by default for everything**, as in Rust. Rejected: it changes every
+  existing program and needs lifetimes.
+- **A `with` statement.** It closes at the end of a block, and fits files. It does
+  not say whether to commit or roll back. Both can exist.
+
+## Decisions
+
+- `linear` and `affine` go only on `let` and `const`.
+- `try` with a `linear` variable not yet finished is an error. Nothing runs in
+  secret: the program shows how each path ends.
+
+## Dependencies
+
+- [SEP-002](002-variables.md): `let` and `const`.
+- [SEP-018](018-result-and-try.md): `try`.
+- [SEP-022](022-effects.md): resuming more than once.
+
+Optional: [SEP-024](024-regions.md) for `errdefer`.
 
 ## Status
 
-The type checker and runtime ownership model are not implemented. The syntax is
-reserved, but the binding-level model is fixed for future implementation.
+Accepted. The checker and the syntax are not implemented.
 
-## Edge Cases
-
-- A qualifier applies to one binding: `linear let files: list[File] = ...`.
-- Assignment, return, and argument passing can transfer ownership.
-- `const` controls rebinding independently of ownership.
-- `var` remains reserved and is not a live-binding form.
-- Borrowing and explicit references are outside this first ownership model.
-
-## See Also
+## See also
 
 - [Variables](002-variables.md)
 - [Functions](007-functions.md)
 - [Regions and cleanup](024-regions.md)
+- [FFI](038-ffi.md)

@@ -34,8 +34,7 @@ from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
-from src.analyzer.expressions.comparisons import comparison_union
-from src.codegen.expressions.comparisons import emit_union_equality
+from src.codegen.expressions.comparisons import compare_strings
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
 from src.codegen.expressions.lowering.effects import emit_handle
 from src.codegen.expressions.lowering.operators import emit_binary, emit_logical
@@ -314,13 +313,13 @@ class CoreCodegenMixin:
         merge_block = function.append_basic_block("comparison_chain_merge")
         left_node = operands[0]
         incoming_temporaries = len(getattr(self, "_expression_temporaries", []))
-        left = self._emit_expression(left_node)
+        left = self._emit_compared_operand(left_node)
         last_comparison = None
         last_predecessor = None
 
         for index, operator in enumerate(operators):
             right_node = operands[index + 1]
-            right = self._emit_expression(right_node)
+            right = self._emit_compared_operand(right_node)
             comparison_node = ASTNode(
                 type=ASTType.LOGICAL_EXPRESSION,
                 value=operator,
@@ -364,6 +363,14 @@ class CoreCodegenMixin:
             result.add_incoming(last_comparison, last_predecessor)
         return result
 
+    def _emit_compared_operand(self, node: ASTNode) -> ir.Value:
+        """Emit an operand; a string keeps a reference of its own until its last comparison."""
+        value = self._emit_expression(node)
+        if self._node_semantic_type(node) == STRING:
+            value = self._own_expression_result(node, value, STRING)  # type: ignore[attr-defined]
+            self._track_expression_temporary(value, STRING)  # type: ignore[attr-defined]
+        return value
+
     def _emit_comparison(self, node: ASTNode, left: ir.Value, right: ir.Value, operator: str) -> ir.Value:
         comparisons = {"==": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
         predicate = comparisons.get(operator)
@@ -376,20 +383,16 @@ class CoreCodegenMixin:
             right = ir.Constant(ir.IntType(8), 0)
         left_semantic_type = self._node_semantic_type(node.children[0])
         right_semantic_type = self._node_semantic_type(node.children[1])
-        union = comparison_union(left_semantic_type, right_semantic_type) if operator in {"==", "!="} else None
-        if union is None and operator in {"==", "!="} and COMPLEX in {left_semantic_type, right_semantic_type}:
+        if operator in {"==", "!="} and COMPLEX in {left_semantic_type, right_semantic_type}:
             if not self._is_complex_value(left):
                 left = self._promote_to_complex(left, node.children[0])
             if not self._is_complex_value(right):
                 right = self._promote_to_complex(right, node.children[1])
-        if union is None and isinstance(left.type, (ir.FloatType, ir.DoubleType)):
+        if isinstance(left.type, (ir.FloatType, ir.DoubleType)):
             # NaN differs from every number and from itself.
             compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
             return compare(predicate, left, right, name="comparison")
         if operator in {"==", "!="}:
-            if union is not None:
-                result = emit_union_equality(self, node, left, right, union)  # type: ignore[arg-type]
-                return self._builder.xor(result, ir.Constant(ir.IntType(1), 1)) if operator == "!=" else result  # type: ignore[attr-defined]
             record_type = left_semantic_type
             if (
                 isinstance(record_type, RecordType)
@@ -410,6 +413,8 @@ class CoreCodegenMixin:
                     if operator == "!="
                     else result
                 )
+        if operator not in {"==", "!="} and left_semantic_type == STRING:
+            return compare_strings(self, left, right, predicate)  # type: ignore[arg-type]
         if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
             return self._emit_complex_compare(operator, left, right)
         if left_semantic_type == BYTE and right_semantic_type == BYTE:
@@ -768,32 +773,8 @@ class CoreCodegenMixin:
                 instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
             ),
         )
-        previous_substitutions = self._type_substitutions
-        try:
-            for field_name, field_type in self._class_field_types[class_name].items():
-                default = self._class_defaults.get(class_name, {}).get(field_name)
-                if default is None and not isinstance(field_type, OptionType):
-                    raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
-                field_pointer = self._builder.gep(
-                    instance,
-                    [
-                        ir.Constant(ir.IntType(32), 0),
-                        ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 3),
-                    ],
-                    inbounds=True,
-                )
-                default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
-                self._type_substitutions = self._default_bindings(class_name, field_name)  # type: ignore[attr-defined]
-                value = self._emit_expression(default_node, field_type)
-                value, _ = self._retype_junction_value(default_node, value, field_type)
-                if self._type_ops_contains_complex(field_type):
-                    source = value
-                    value = self._acquire_value(value, field_type)  # type: ignore[attr-defined]
-                    if self._is_raw_typeops_literal(default_node):
-                        self._release_raw_typeops_argument(default_node, source, field_type)
-                else:
-                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
-                self._builder.store(value, field_pointer)
-        finally:
-            self._type_substitutions = previous_substitutions
+        for field_name, field_type in self._class_field_types[class_name].items():
+            if field_name not in self._class_defaults.get(class_name, {}) and not isinstance(field_type, OptionType):
+                raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
+            self._store_field_default(instance, class_name, field_name, field_type)  # type: ignore[attr-defined]
         return instance

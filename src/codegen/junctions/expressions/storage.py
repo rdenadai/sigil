@@ -124,11 +124,14 @@ class JunctionStorageCodegenMixin:
         copy = self._new_type_ops_function(f".sigil.typeops.{suffix}.copy", ir.VoidType(), (pointer, pointer))
         copy_builder = ir.IRBuilder(copy.append_basic_block("entry"))
         value = copy_builder.load(copy_builder.bitcast(copy.args[1], slot_type), name="junction_copy_source")
-        copy_builder.store(value, copy_builder.bitcast(copy.args[0], slot_type))
+        module: ir.Module = self.module  # type: ignore[attr-defined]
+        copy_runtime = module.globals.get("sigil_junction_copy") or ir.Function(
+            module, ir.FunctionType(pointer, (pointer,)), name="sigil_junction_copy"
+        )
+        copy_builder.store(copy_builder.call(copy_runtime, (value,)), copy_builder.bitcast(copy.args[0], slot_type))
         retain_runtime = self.module.globals.get("sigil_junction_retain") or ir.Function(
             self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_junction_retain"
         )
-        copy_builder.call(retain_runtime, (value,))
         copy_builder.ret_void()
 
         retain = self._new_type_ops_function(f".sigil.typeops.{suffix}.retain", ir.VoidType(), (pointer,))

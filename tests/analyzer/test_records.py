@@ -241,21 +241,37 @@ def test_class_rejects_recursive_fields() -> None:
     )
 
 
-def test_class_rejects_recursive_fields_in_collection_elements() -> None:
+def test_collections_hold_objects_of_recursive_classes() -> None:
     for collection_declaration in (
         "let values: list[Node] = []",
+        "let values: set[Node] = {}",
+        "let values: map[string, Node] = {}",
         "let values: array[Node, 0] = ![]",
     ):
-        rejects(
+        result = analyze(
             f"""
             class Node:
                 next: Option[Node]
+                kids: list[Node]
 
             fn main() -> None:
                 {collection_declaration}
-            """,
-            "Recursive class field",
+            """
         )
+        assert result["diagnostics"] == []
+
+
+def test_a_tuple_inside_a_collection_rejects_recursive_classes() -> None:
+    rejects(
+        """
+        class Node:
+            next: Option[Node]
+
+        fn main() -> None:
+            let values: list[tuple[Node, int32]] = []
+        """,
+        "Recursive class field",
+    )
 
 
 def test_class_snapshot_cycle_check_ignores_phantom_type_arguments() -> None:
@@ -268,7 +284,7 @@ def test_class_snapshot_cycle_check_ignores_phantom_type_arguments() -> None:
             tag: int32
 
         fn main() -> None:
-            let values: list[Marker[Node]] = []
+            let values: list[tuple[Marker[Node], int32]] = []
         """
     )
 
@@ -285,7 +301,7 @@ def test_class_snapshot_cycle_check_substitutes_generic_fields() -> None:
             value: T
 
         fn main() -> None:
-            let values: list[Box[Node]] = []
+            let values: list[tuple[Box[Node], int32]] = []
         """,
         "Recursive class field",
     )
@@ -304,7 +320,7 @@ def test_class_snapshot_cycle_check_substitutes_inherited_generic_fields() -> No
             tag: int32
 
         fn main() -> None:
-            let values: list[Child[Node]] = []
+            let values: list[tuple[Child[Node], int32]] = []
         """,
         "Recursive class field",
     )

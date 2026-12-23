@@ -1,0 +1,239 @@
+"""Values of empty literals: docs/examples/02-intermediate/08h-empty-literals.sl."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_empty_arms(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let wide: int64 = 5
+    for n in [1, 2, 3]:
+        let texts = match n:
+            1 => []
+            2 => [`a{n}`]
+            _ => [`b{n}`, 'c']
+        texts.append('end')
+        print(texts)
+        let counts = n == 1 ? {} : {`k{n}`: [`v{n}`]}
+        counts.set('new', [])
+        print(counts)
+        let unique = n == 1 ? {`u{n}`} : {}
+        unique.add('x')
+        print(len(unique))
+        let mixed = match n:
+            1 => []
+            2 => [1]
+            _ => [wide]
+        print(mixed)
+        let pair = n == 1 ? (n, []) : (n, [[`p{n}`], []])
+        print(pair)
+""",
+        "[end]\n{new: []}\n2\n[]\n(1, [])\n"
+        "[a2, end]\n{k2: [v2], new: []}\n1\n[1]\n(2, [[p2], []])\n"
+        "[b3, c, end]\n{k3: [v3], new: []}\n1\n[5]\n(3, [[p3], []])\n",
+    )
+
+
+def test_none_arms(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record P:
+    name: string
+fn main() -> None:
+    for n in [1, 2, 3]:
+        let text = match n:
+            1 => None
+            2 => `s{n}`
+            _ => 't'
+        print(text ?? 'none')
+        let either = match n:
+            1 => None
+            2 => 7
+            _ => `u{n}`
+        match either:
+            None => print('none')
+            v: int32 => print(v)
+            v: string => print(v)
+        let point = n == 1 ? None : P { name: `p{n}` }
+        match point:
+            None => print('none')
+            v: P => print(v.name)
+        let deep = n == 1 ? None : n == 2 ? [] : [`d{n}`]
+        print(deep ?? ['none'])
+        print((n == 1 ? None : []) ?? [`e{n}`])
+""",
+        "none\nnone\nnone\n[none]\n[e1]\ns2\n7\np2\n[]\n[]\nt\nu3\np3\n[d3]\n[]\n",
+    )
+
+
+def test_empty_literals_in_generic_and_inherited_code(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+class Base[T]:
+    item: T
+    fn new(item: T):
+        self.item = item
+    fn some(n: int32) -> list[T]:
+        let found = n == 1 ? [] : [self.item]
+        return found
+class Child(Base[string]):
+    fn new(item: string):
+        super(item)
+    fn own(n: int32) -> list[string]:
+        let found = match n:
+            1 => []
+            _ => self.some(n)
+        return found
+fn pick[A](a: A, b: A) -> A:
+    return b
+fn body() -> list[string] & {Ask}:
+    let key = perform Ask.ask()
+    let found = match key:
+        5 => [`k{key}`]
+        _ => []
+    return found
+async fn later(n: int32) -> int64:
+    let found = n == 1 ? [] : [`x{n}`]
+    return found.len()
+async fn main() -> None:
+    let child = Child(`v{1}`)
+    print(child.some(1))
+    print(child.some(2))
+    print(child.own(1))
+    print(child.own(2))
+    print(pick([`a{1}`], []))
+    print(pick((1, []), (2, [`b{2}`])))
+    let asked: list[string] = handle body():
+        effect Ask.ask() => resume 5
+    print(asked)
+    print(await later(1))
+    print(await later(2))
+    let make = lambda n: int32 => n == 1 ? [] : [n]
+    print(make(1))
+    print(make(2))
+""",
+        "[]\n[v1]\n[]\n[v1]\n[]\n(2, [b2])\n[k5]\n0\n1\n[]\n[2]\n",
+    )
+
+
+def test_empty_literals_beside_others(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let rows = [[], [`r{1}`], []]
+    print(rows)
+    print([{}, {`k{1}`: 1}])
+    print({'a': [], 'b': [`m{1}`]})
+    print([[`s{1}`], ...[[]]])
+    print([...[], `t{1}`])
+    print(rows.get(1) == [])
+    print([] == rows.get(0))
+    for row in rows:
+        row.append('z')
+    print(rows)
+""",
+        "[[], [r1], []]\n[{}, {k1: 1}]\n{a: [], b: [m1]}\n[[s1], []]\n[t1]\nfalse\ntrue\n[[z], [r1, z], [z]]\n",
+    )
+
+
+def test_empty_arguments_in_any_order(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn pick[A](a: A, b: A) -> A:
+    return b
+record R[A]:
+    a: A
+    b: A
+fn conv[K, V](a: map[K, V], b: map[K, V]) -> map[K, V]:
+    return a
+fn main() -> None:
+    let n = 2
+    print(pick({}, {1}))
+    print(pick({1}, {}))
+    print(pick((1, {}), (2, {3})))
+    print(pick((2, {3}), (1, {})))
+    print(pick([n == 1 ? [] : [], []], [[1]]))
+    print(pick([[1]], [n == 1 ? [] : []]))
+    print((n == 3 ? [({2}, [])] : None) ?? [({}, [1])])
+    print((n == 3 ? [({}, [1])] : None) ?? [({2}, [])])
+    print(pick({'a': 1}, {}))
+    print(pick({}, {'a': 1}))
+    let r = R { a: {}, b: {1: 2} }
+    print(r.a)
+    let q = R { a: {1: 2}, b: {} }
+    print(q.b)
+    print(conv({}, {'a': 1}))
+    print(conv({'a': 1}, {}))
+    print(pick(n == 1 ? {'a': 1} : {}, {}))
+    print(pick(n == 1 ? {} : {}, {'a': 1}))
+    let o: Option[map[string, int32]] = None
+    print(conv({'a': 1}, o ?? {}))
+    print(conv(o ?? {}, {}))
+    print(conv((n == 1 ? None : {}) ?? {}, {'b': 1}))
+""",
+        "{1}\n{}\n(2, {3})\n(1, {})\n[[1]]\n[[]]\n[({}, [1])]\n[({2}, [])]\n{}\n{a: 1}\n{}\n{}\n{}\n{a: 1}\n{}\n{a: 1}\n{a: 1}\n{}\n{}\n",
+    )
+
+
+def test_none_arm_beside_an_option(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    for n in [1, 2, 3]:
+        let x: Option[int32] = 4
+        let a = match n:
+            1 => 'a'
+            2 => x
+            _ => None
+        match a:
+            v: Option[int32] => print(v ?? 0)
+            v: string => print(v)
+        let b = match n:
+            1 => None
+            2 => 'a'
+            _ => x
+        match b:
+            v: Option[int32] => print(v ?? 0)
+            v: string => print(v)
+""",
+        "a\n0\n4\na\n0\n4\n",
+    )
+
+
+def test_declared_literals_with_arms(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record R:
+    a: list[list[int32]]
+fn f(a: list[list[int64]]) -> list[list[int64]]:
+    return a
+fn main() -> None:
+    let n = 2
+    let o: Option[list[int32]] = None
+    let p: list[list[int32]] = [n == 3 ? [6] : []]
+    let q: list[list[int32]] = [n == 3 ? [] : [6]]
+    let u: list[list[int32]] = [o ?? [], (n == 2 ? None : [1]) ?? []]
+    let w: map[string, list[int32]] = {'a': n == 2 ? [] : [1]}
+    let t: tuple[list[int32], int32] = (n == 2 ? [] : [], 1)
+    let m: list[Option[list[int32]]] = [n == 2 ? None : []]
+    let k: list[list[int64]] = [n == 2 ? [] : [1]]
+    print(p)
+    print(q)
+    print(u)
+    print(w)
+    print(t)
+    print(m.len())
+    print(k)
+""",
+        "[[]]\n[[6]]\n[[], []]\n{a: []}\n([], 1)\n1\n[[]]\n",
+    )

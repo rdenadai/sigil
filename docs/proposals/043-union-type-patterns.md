@@ -92,6 +92,9 @@ open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
   is a member, else the first numeric member it widens to in the order
   `int32`, `int64`, `float32`, `float64`, `complex`, else the first member it
   is assignable to in sorted order.
+- Each element of a literal, and each arm of a ternary or a `match`, converts
+  on its own. In `let items: list[Union[int32, float64]] = [int32(1), 2.5]` the
+  first element stays an `int32`; without the declaration, both are `float64`.
 - The native layout is `{ i8 tag, i64 payload, inline members... }`. The tag
   is the member's index in the sorted list. Scalars, strings, collections,
   variadic tuples, and class handles live in the `i64` payload. With PR #113, records, generic

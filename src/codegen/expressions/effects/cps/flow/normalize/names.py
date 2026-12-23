@@ -1,15 +1,20 @@
-"""Give every local of an effectful function its own name.
+"""Give every local its own name in the functions whose lowering reads a local away from its declaration.
 
 The CPS lowering splits a function over many LLVM functions and copies code over the exits of a block, where a local is
 found by its name. A name that two declarations share would then reach the wrong variable: one that a block hides, or
 one of a block that already ended. Resolving each reference to its declaration once, here, keeps the scope rules out of
 every emitter.
+
+The default of a function declared in a body has the same need: a call that omits it evaluates it in the scope of the
+call, where another local can hide a name that it reads.
 """
 
+from dataclasses import replace
 from itertools import count
 
 from src.analyzer.symbols import EffectSymbol, ModuleSymbol, VariableSymbol
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
+from src.specialization.nodes import walk_nodes
 
 _DECLARATIONS = {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
 _PATTERN_NAMES = {ASTType.IDENTIFIER_PATTERN, ASTType.BINDING_PATTERN, ASTType.REST_PATTERN}
@@ -31,7 +36,7 @@ def source_name(name: str) -> str:
     return name.removeprefix(_PREFIX).partition(".")[2] if name.startswith(_PREFIX) else name
 
 
-def _runs_effects(function: ASTNode) -> bool:
+def _needs_own_names(function: ASTNode) -> bool:
     declaration = function.value
     if isinstance(declaration, ASTFunctionDeclaration) and set(declaration.effects) - {"Blocking"}:
         return True
@@ -40,14 +45,19 @@ def _runs_effects(function: ASTNode) -> bool:
         node = pending.pop()
         if node.type in {ASTType.HANDLE_EXPRESSION, ASTType.PERFORM_EXPRESSION}:
             return True
+        if node.metadata.get("local_function") and isinstance(node.value, ASTFunctionDeclaration):
+            if any(parameter.default is not None for parameter in node.value.params):
+                return True
         nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
         pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
     return False
 
 
-def name_locals_apart(nodes, symbols) -> None:
+def name_locals_apart(nodes, symbols, *, has_local_defaults: bool) -> None:
     """Rename in place each local whose name another local of its function, or the module, already has."""
-    if not any(isinstance(symbol, (EffectSymbol, ModuleSymbol)) for symbol in symbols.values()):
+    if not has_local_defaults and not any(
+        isinstance(symbol, (EffectSymbol, ModuleSymbol)) for symbol in symbols.values()
+    ):
         return  # The module knows no effect, so nothing in it suspends.
     pending = list(nodes)
     while pending:
@@ -56,12 +66,12 @@ def name_locals_apart(nodes, symbols) -> None:
             pending.extend(node.children)
         elif node.type == ASTType.CLASS_METHOD:
             function = ASTNode(ASTType.FUNCTION_DECLARATION, node.value.fn, node.children)
-            if _runs_effects(function):
+            if _needs_own_names(function):
                 _Names(symbols).function(function)
         elif isinstance(node.value, ASTFunctionDeclaration):
-            if _runs_effects(node):
+            if _needs_own_names(node):
                 _Names(symbols).function(node)
-        elif _runs_effects(node):
+        elif _needs_own_names(node):
             # A module variable or a field: the handler clauses of its initializer have locals.
             _Names(symbols).visit(node.children, {})
 
@@ -71,6 +81,7 @@ class _Names:
         self.taken = set(module_names)
         self.numbers = count()
         self.work = []
+        self.read_by_defaults = set()
 
     def function(self, node):
         scope = {}
@@ -89,6 +100,29 @@ class _Names:
         for parameter in declaration.params:
             scope[parameter.name] = parameter.name
             self.taken.add(parameter.name)
+
+    def _inner_parameters(self, declaration, scope):
+        """Declare the parameters of a function in a body. A call binds them by position, so one can move aside."""
+        for index, parameter in enumerate(declaration.params):
+            if parameter.name in self.read_by_defaults:
+                declaration.params[index] = replace(parameter, name=self._define(parameter.name, scope))
+            else:
+                scope[parameter.name] = parameter.name
+                self.taken.add(parameter.name)
+
+    def _defaults(self, declaration, scope):
+        """Visit the defaults of a function in a body, where the parameters before each one hide the locals."""
+        inner = dict(scope)
+        for parameter in declaration.params:
+            if parameter.default is not None:
+                self.work.append((self._note_reads, parameter.default, set(inner.values())))
+                self._visit_later([parameter.default], dict(inner))
+            inner[parameter.name] = parameter.name
+
+    def _note_reads(self, default, names):
+        self.read_by_defaults.update(
+            node.value for node in walk_nodes(default) if isinstance(node.value, str) and node.value in names
+        )
 
     def _define(self, name, scope):
         if name == "_":
@@ -153,8 +187,10 @@ class _Names:
         elif isinstance(node.value, ASTFunctionDeclaration):
             if kind == ASTType.FUNCTION_DECLARATION:
                 self._declare(node, scope)
-            self._visit_later([parameter.default for parameter in node.value.params], scope)
-            self.work.append((self._block, node.children, scope, lambda inner: self._parameters(node.value, inner)))
+            self.work.append(
+                (self._block, node.children, scope, lambda inner: self._inner_parameters(node.value, inner))
+            )
+            self._defaults(node.value, scope)
         elif kind in _BLOCKS:
             self.work.append((self._block, node.children, scope))
             self._visit_later([node.value], scope)
