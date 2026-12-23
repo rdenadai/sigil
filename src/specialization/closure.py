@@ -104,7 +104,7 @@ class SpecializationClosure:
             return
         self._reject_growth(module, symbol.name, arguments, origin)
         self._classes.setdefault(name, {})[arguments] = None
-        self._show_classes(owner, arguments)
+        self.show_classes(owner, arguments)
         specializations = self.analyses[owner].setdefault("module_class_specializations", {})
         specializations.setdefault(source_name, set()).add(arguments)
         bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
@@ -145,12 +145,12 @@ class SpecializationClosure:
         owner, source_name, symbol = target
         self._reject_growth(module, symbol.name, arguments, origin)
         self._functions.add((codegen_name, arguments))
-        self._show_classes(owner, arguments)
+        self.show_classes(owner, arguments)
         specializations = self.analyses[owner].setdefault("module_generic_specializations", {})
         specializations.setdefault(source_name, {})[arguments] = signature
         self._pending.append((codegen_name, None, dict(zip(symbol.type_parameters, arguments, strict=True))))
 
-    def _show_classes(self, module: str, arguments: Arguments) -> None:
+    def show_classes(self, module: str, arguments: Arguments) -> None:
         """Let a module use the classes it gets as type arguments: a bounded `T` calls their methods."""
         visible = self.analyses[module].setdefault("module_class_symbols", {})
         for argument in arguments:

@@ -477,10 +477,9 @@ class ProtocolCodegenMixin:
         function_name = f"{class_name}.{method_name}"
         function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function) and implementation_owner != source_class_name:
-            if len(class_symbol.bases) > 1 and "." not in class_name:
-                function_name = f"{class_name}.__{implementation_owner}.{method_name}"
-                function = self.module.globals.get(function_name)
-            else:
+            function_name = self._cooperative_method_name(class_name, owner_name, method_name)
+            function = self.module.globals.get(function_name)
+            if not isinstance(function, ir.Function):
                 function_name = f"{implementation_owner}.{method_name}"
                 function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function):

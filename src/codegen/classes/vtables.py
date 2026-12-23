@@ -189,13 +189,12 @@ class ClassVtableMixin:
             method_name, _, method_suffix = method_key.partition(".")
             owner = self._method_owner(source_name, method_name)
             owner_symbol = self._class_mro_symbol(self._class_symbol_by_name(source_name), owner) if owner else None
-            owner_codegen_name = getattr(owner_symbol, "codegen_name", None) or owner
             class_bindings = self._class_type_substitutions.get(class_name, {})
             owner_bindings = self._mro_substitutions(source_name, class_bindings).get(owner, {})
             owner_layout_name = self._owner_layout_name(class_name, owner, owner_symbol) if owner_symbol else owner  # type: ignore[attr-defined]
             specialized = (
-                f"{class_name}.__{owner_codegen_name}.{method_name}"
-                if owner and owner != source_name and len(self._analysis["symbols"][source_name].bases) > 1
+                self.module.globals.get(self._cooperative_method_name(class_name, owner, method_name))  # type: ignore[attr-defined]
+                if owner and not method_suffix
                 else None
             )
             layout_function = self.module.globals.get(
@@ -211,12 +210,13 @@ class ClassVtableMixin:
                 if isinstance(layout_function, ir.Function) and (owner == source_name or specialized_layout)
                 else f"{owner_layout_name}.{method_name}"
             )
-            if method_suffix and owner and not specialized and not isinstance(layout_function, ir.Function):
+            if method_suffix and owner and not isinstance(layout_function, ir.Function):
                 function_name = f"{owner_layout_name}.{method_name}.{method_suffix}"
-            elif method_suffix and owner and not specialized:
+            elif method_suffix and owner:
                 function_name = f"{class_name}.{method_name}.{method_suffix}"
             function = (
-                self.module.globals.get(specialized or function_name)
+                specialized
+                or self.module.globals.get(function_name)  # type: ignore[attr-defined]
                 or self.module.globals.get(f"{owner_layout_name}.{method_name}")
                 if owner
                 else None

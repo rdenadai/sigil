@@ -538,8 +538,8 @@ class CallsCodegenMixin:
                     (
                         candidate
                         for candidate in current_symbol.mro[owner_index + 1 :]
-                        if isinstance(self._analysis["symbols"].get(candidate), ClassSymbol)
-                        and str(member.value) in self._analysis["symbols"][candidate].methods
+                        if (candidate_symbol := self._class_mro_symbol(current_symbol, candidate)) is not None  # type: ignore[attr-defined]
+                        and str(member.value) in candidate_symbol.methods
                     ),
                     owner,
                 )
@@ -561,8 +561,8 @@ class CallsCodegenMixin:
             f"{layout_name}.{member.value}.{method_suffix}" if method_suffix else f"{layout_name}.{member.value}"
         )
         specialized = (
-            f"{self._current_class}.__{owner}.{member.value}"
-            if node.value == "super" and owner and current_symbol is not None and len(current_symbol.bases) > 1
+            self._cooperative_method_name(self._local_semantic_types["self"].name, owner, str(member.value))  # type: ignore[attr-defined]
+            if node.value == "super" and owner and current_symbol is not None
             else (layout_function.name if node.value != "super" and isinstance(layout_function, ir.Function) else None)
         )
         function = self.module.globals.get(specialized) if specialized else None

@@ -10,7 +10,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from src.analyzer.symbols import ClassSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol
+from src.parser.schema import ASTType
+from src.specialization.nodes import _walk_ast_nodes
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +33,16 @@ def class_owners(symbol: ClassSymbol) -> tuple[ClassSymbol, ...]:
 def has_several_bases(symbol: ClassSymbol) -> bool:
     """Tell whether a class, or one that it extends, has more than one base."""
     return len(symbol.mro) > 2 and any(len(owner.bases) > 1 for owner in class_owners(symbol))
+
+
+def calls_super(method: FunctionSymbol) -> bool:
+    """Tell whether a method that is dispatched on its object continues with `super`."""
+    if method.name == "new" or method.is_static or method.is_abstract or method.type_parameters:
+        return False
+    return method.declaration is not None and any(
+        node.type == ASTType.CLASS_MEMBER_ACCESS and node.value == "super"
+        for node in _walk_ast_nodes({"body": [method.declaration]})
+    )
 
 
 def _field_indices(symbol: ClassSymbol) -> dict[str, int]:

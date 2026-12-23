@@ -351,6 +351,38 @@ fn main() -> None:
     )
 
 
+def test_generic_methods_of_two_bases(tmp_path):
+    # docs/examples/02-intermediate/15-constructors-and-c3.sl: each base has its own slot for a generic method.
+    run_with_asan(
+        tmp_path,
+        """class A:
+    pub a: int32 = 1
+    fn ge[T](self, t: T) -> list[T]:
+        return [t]
+class C:
+    pub c: int32 = 2
+    fn ge[T](self, t: T) -> list[T]:
+        return [t, t, t]
+class D(A, C):
+    pub d: int32 = 3
+class E(D):
+    override fn ge[T](self, t: T) -> list[T]:
+        return []
+fn main() -> None:
+    let d = D()
+    let a: A = d
+    let c: C = d
+    print(a.ge(1))
+    print(c.ge(2))
+    print(d.ge(3))
+    let e: C = E()
+    print(e.ge('x'))
+    print(C().ge(4))
+""",
+        "[1]\n[2]\n[3]\n[]\n[4, 4, 4]\n",
+    )
+
+
 def test_constructors_fill_the_layout_of_the_last_subclass(tmp_path):
     # docs/examples/02-intermediate/15-constructors-and-c3.sl: `super` runs two levels up.
     run_with_asan(
