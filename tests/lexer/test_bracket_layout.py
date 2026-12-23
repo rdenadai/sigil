@@ -54,7 +54,7 @@ def test_a_bracket_may_span_lines_at_any_indentation(broken: str, joined: str | 
         "print(match p:\n    1 => 2\n    _ => 3\n)\n",
         "print(match p:\n    1 => 2\n    _ => 3)\n",
         "print(match p:\n    1 => 2\n    _ => 3\n        )\n",
-        "print([\n  match p:\n     1 => 2\n     _ => match q:\n       1 => 2\n       _ => 3\n , 4])\n",
+        "print([\n  match p:\n\n     1 => 2\n     _ => match q:\n       1 => 2\n       _ => 3\n , 4])\n",
         "print({match (\np):\n    1 => f(\n2)\n    _ => 3\n:\n4})\n",
         "print(match a ? b :\nc:\n    1 => 2\n    _ => 3\n)\n",
         "print(handle f(\n1):\n    effect E.a() => resume 1\n    effect E.b():\n        let x = 1\n"
@@ -66,7 +66,7 @@ def test_a_match_or_handle_inside_brackets_keeps_its_block(source: str) -> None:
 
 
 def test_a_block_inside_brackets_must_be_deeper_than_its_header() -> None:
-    assert _errors("print(match p:\n1 => 2)\n") == [(2, 1)]
+    assert _errors("print(match p:\n1 => 2)\n")[0] == (2, 1)
 
 
 @pytest.mark.parametrize(

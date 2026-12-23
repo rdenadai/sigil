@@ -109,18 +109,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         see tests/parser/test_parser_recovery.py.
         """
         body: list[ASTNode] = []
-
-        # Leave the header's newline available for recovery if no body follows.
-        header_end = self.pos
-        self._match({TokenIndentation.NEWLINE})
-        while self._accept({TokenIndentation.NEWLINE}):
-            pass
-        try:
-            self._match({TokenIndentation.INDENT})
-        except ParserError:
-            self.pos = header_end
-            raise
-        block_depth = self._indentation_depth()
+        block_depth = self._open_block()
         malformed = False
         while self._indentation_depth() >= block_depth:
             token = self._current_token()

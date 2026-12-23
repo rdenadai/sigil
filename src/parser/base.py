@@ -281,10 +281,25 @@ class ParserBase:
             self._advance()
         return True
 
+    def _open_block(self) -> int:
+        """Enter the indented block after a header, past blank and comment lines, and return its depth."""
+        # Leave the header's newline available for recovery if no body follows.
+        header_end = self.pos
+        self._match({TokenIndentation.NEWLINE})
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        try:
+            self._match({TokenIndentation.INDENT})
+        except ParserError:
+            self.pos = header_end
+            raise
+        return self._indentation_depth()
+
     def _next_block_line(self, depth: int) -> Token | None:
-        """Move to the next line of the block at ``depth`` and return its first token, or None at the block's end."""
+        """Move to the next line of the block at ``depth`` and return its first token, or leave the block: None."""
         while (token := self._current_token()) and token.type != TokenIndentation.EOF:
             if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < depth:
+                self._advance()
                 return None
             # An inner DEDENT ends the lines of a ternary that spans several lines.
             if token.type in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
@@ -303,11 +318,7 @@ class ParserBase:
 
     def _match_signature_stub(self) -> None:
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        while self._accept({TokenIndentation.NEWLINE}):
-            pass
-        self._match({TokenIndentation.INDENT})
-        depth = self._indentation_depth()
+        depth = self._open_block()
         marker = self._current_token()
         if marker is None or not (
             marker.type == TokenLiteral.ELLIPSIS or marker.type == TokenIdentifier.IDENTIFIER and marker.value == "pass"

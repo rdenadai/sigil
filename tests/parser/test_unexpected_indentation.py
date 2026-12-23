@@ -95,3 +95,23 @@ def test_the_lines_below_a_malformed_header_are_not_reported(source: str, line: 
 )
 def test_continuation_lines_and_comments_may_start_anywhere(source: str) -> None:
     assert _errors(source) == []
+
+
+@pytest.mark.parametrize("gap", ["\n", "    # note\n", "# note\n\n        # note\n"])
+@pytest.mark.parametrize(
+    ("header", "line"),
+    [
+        ("fn f() -> None:", "print(1)"),
+        ("class A:", "x: int32 = 1"),
+        ("record R:", "x: int32"),
+        ("protocol P:", "fn a(self) -> int32"),
+        ("effect E:", "fn a() -> int32:\n        ..."),
+        ("handle f():", "effect E.a() => resume 1"),
+        ("match a:", "_ => 1"),
+        ("print(match a:", "_ => 1)"),
+        ("if a:", "print(1)"),
+        ("try:", "print(1)\nfinally:\n    print(2)"),
+    ],
+)
+def test_a_block_may_start_with_blank_and_comment_lines(header: str, line: str, gap: str) -> None:
+    assert _errors(f"{header}\n{gap}    {line}\nprint(3)\n") == []

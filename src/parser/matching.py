@@ -3,7 +3,6 @@
 from src.lexer import (
     TokenDelimiter,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenLiteral,
     TokenOperator,
@@ -128,9 +127,7 @@ class MatchParserMixin(ParserBase):
         token = self._match({TokenKeyword.MATCH})
         subject = self._expression()
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
-        depth = self._indentation_depth()
+        depth = self._open_block()
         arms: list[ASTNode] = []
         try:
             while current := self._next_block_line(depth):
@@ -144,7 +141,6 @@ class MatchParserMixin(ParserBase):
                 arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
                 self._expect_line_end(result)
 
-            self._match({TokenIndentation.DEDENT})
             if not arms:
                 raise ParserError(
                     "Match block requires at least one arm", token.type, token.value, token.line, token.column

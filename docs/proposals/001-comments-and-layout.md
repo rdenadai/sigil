@@ -92,7 +92,8 @@ print('done')
 - Tabs anywhere on a source line are lexer errors.
 - An unindent that does not match an earlier indentation level is an error.
 - `#` inside a single-quoted string is string content, not a comment marker.
-- A comment-only line does not open or close a block, at any indentation.
+- A comment-only line does not open or close a block, at any indentation. Blank
+  and comment-only lines may also come before the first line of any block.
 - A string cannot continue across a physical newline.
 
 ## See also
