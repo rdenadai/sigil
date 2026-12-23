@@ -25,6 +25,7 @@ MODULE_SUPPORT_FILES = {
     "02-intermediate/app/math.sl",
     "02-intermediate/21-packages/vendor/text/banner.sl",
     "02-intermediate/21-packages/vendor/text/frame.sl",
+    "02-intermediate/21b-workspace/libs/text/title.sl",
 }
 
 # Map example paths to the reserved tokens currently rejected by the parser.

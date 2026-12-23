@@ -23,7 +23,7 @@ syntax.
 
 Project metadata lives in one `sigil.toml`, found by walking up from the
 target path. Its sections are `[package]`, `[dependencies]`, `[registries]`,
-and `[lint]` (SEP-036); there is no `[fmt]` section.
+`[workspace]`, and `[lint]` (SEP-036); there is no `[fmt]` section.
 
 ```toml
 [package]
@@ -155,7 +155,7 @@ go before the file; every argument after the file goes to the program, and a
 single `--` right after the file is dropped. Unlike `sigilc --run`, it does not
 stop the program after 10 seconds.
 
-Workspaces and remote `sigil exec` are later layers.
+Remote `sigil exec` is a later layer, with a proposal of its own.
 
 Credentials are never stored in `sigil.toml`, `sigil.lock`, or index files.
 Every fetch, of a package or of an index, goes through the system `git`, so
@@ -235,6 +235,41 @@ Online resolution (`fetch`, `add`, `remove`, `update`, and `build`, `run`, and
 matches its requirement, and fetches only what the cache lacks. Offline
 resolution (`check` and the compile step itself, including `sigilc`) reads the
 manifests, the lock file, and the cache, and never writes.
+
+### Workspaces
+
+A workspace is several packages in one repository with one lock file. The
+`sigil.toml` of its root lists them:
+
+```toml
+[workspace]
+members = ["app", "libs/text"]
+```
+
+- A member is a plain relative path of a folder with its own `[package]`.
+  Patterns, `..`, absolute paths, symlinks, repeated folders or package names,
+  and a member that is itself a workspace are errors (E0343). `members` is the
+  only key.
+- A member stays a project: its folder is the module root of its files, and its
+  own `[dependencies]`, `[registries]`, and `[lint]` apply, never the root's. A
+  member uses another member with an ordinary path dependency.
+- `sigil.lock` is in the root folder, and its paths start there. Resolution
+  takes the dependencies of the root and of every member together, so a
+  workspace has one version of each package; members that need different ones
+  are a version conflict (E0340). A lock file in a member's folder is not used,
+  and online resolution warns about it.
+- The nearest `[workspace]` above a project decides. A project that it does not
+  list is not a member and keeps its own lock file. Other manifests above a
+  project are not read further, so a mistake in them is not reported.
+- The root may have a `[package]` too, and is then the first member. Without
+  one it cannot have `[dependencies]`, be published, or be a dependency.
+- `fetch`, `update`, and the fetch before `build`, `run`, and `test` work on the
+  whole workspace from any folder in it. `tree` prints the package of its target,
+  or every member at the root. `add` and `remove` edit the manifest of the
+  member that holds the working folder.
+- `sigil publish` needs a package at the top of its git repository, because an
+  index entry names a repository and not a folder in it. A member in a
+  subfolder cannot be published.
 
 ### Registry
 
@@ -441,11 +476,11 @@ Partial. Implemented:
 - `sigil new`, `lint` (SEP-036), `fetch`, `add`, `remove`, `update`, and
   `tree`; `build`, `run`, and `test` fetch before they compile.
 - The build cache.
+- Workspaces.
 - Script dependency blocks, and entry files without `main`.
 
 Not implemented yet:
 
-- Workspaces.
 
 ## See also
 

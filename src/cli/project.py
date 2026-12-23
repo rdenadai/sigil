@@ -4,32 +4,55 @@ from __future__ import annotations
 
 import os
 import stat
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from src.module_graph import ModuleGraphError
 from src.packages.manifest import PROJECT_FILE, parse_manifest
 from src.packages.model import Manifest
+from src.packages.workspace import workspace_of
 
 
 @dataclass(frozen=True, slots=True)
 class Project:
+    """A folder with a `sigil.toml`; `name` is None for a workspace root without a package."""
+
     root: Path
-    name: str
+    name: str | None
     version: str | None
     manifest: Manifest | None = field(default=None, compare=False, repr=False)
+    # The workspace that lists this project, whose folder holds the lock file; None outside a workspace.
+    workspace: Project | None = field(default=None, compare=False, repr=False)
 
 
 def find_project(target: Path) -> Project | None:
     """Return the project of the nearest `sigil.toml` at or above `target`, or None outside a project.
 
-    `[package]` and `[dependencies]` are read; other sections are ignored. Like git's safe.directory, a
-    manifest that another user owns (say, one planted in a shared /tmp) or that cannot be read is skipped, so it
-    can neither take over the module root nor fail every check.
+    `[package]`, `[dependencies]`, and `[workspace]` are read; other sections are ignored. Like git's
+    safe.directory, a manifest that another user owns (say, one planted in a shared /tmp) or that cannot be read is
+    skipped, so it can neither take over the module root nor fail every check.
     """
     start = target.absolute()
     directory = start if start.is_dir() else start.parent
-    for folder in (directory, *directory.parents):
+    texts = _manifests((directory, *directory.parents))
+    nearest = next(texts, None)
+    if nearest is None:
+        return None
+    project = _parse(*nearest)
+    assert project.manifest is not None
+    if project.manifest.members is not None:
+        return project
+    # A manifest higher up matters only when it is a workspace; a mistake in any other one is not ours to report.
+    above = (_parse(manifest, text) for manifest, text in texts if "workspace" in text)
+    workspaces = (found for found in above if found.manifest is not None and found.manifest.members is not None)
+    workspace = workspace_of(project, workspaces)
+    return project if workspace is project else replace(project, workspace=workspace)
+
+
+def _manifests(folders: Iterable[Path]) -> Iterator[tuple[Path, str]]:
+    """Yield the readable `sigil.toml` files of these folders with their text."""
+    for folder in folders:
         manifest = folder / PROJECT_FILE
         try:
             status = manifest.lstat()
@@ -49,10 +72,12 @@ def find_project(target: Path) -> Project | None:
             text = contents.decode("utf-8")
         except UnicodeError as error:
             raise ModuleGraphError(f"cannot read project file: {error}", str(manifest)) from None
-        parsed = parse_manifest(text, str(manifest))
-        assert parsed.name is not None
-        return Project(folder.resolve(), parsed.name, parsed.version, parsed)
-    return None
+        yield manifest, text
+
+
+def _parse(manifest: Path, text: str) -> Project:
+    parsed = parse_manifest(text, str(manifest))
+    return Project(manifest.parent.resolve(), parsed.name, parsed.version, parsed)
 
 
 def display_path(path: Path) -> str:

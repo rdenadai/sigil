@@ -135,7 +135,9 @@ versions. `build`, `run`, and `test` fetch what is missing.
 | `sigil update [NAME...]` | picks new versions; `--target FOLDER` names the project |
 | `sigil tree [FOLDER]` | prints the packages and where they come from |
 
-A script can take the place of the folder.
+A script can take the place of the folder. In a
+[workspace](../02-intermediate/10-packages.md#workspaces), the commands work on the
+lock file of the whole workspace.
 
 `sigil add` takes the package from the default registry, or from one of these:
 

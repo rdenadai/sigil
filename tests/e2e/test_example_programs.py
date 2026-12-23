@@ -121,6 +121,7 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n0.25\n",
     "02-intermediate/21-packages/main.sl": "[** sigil **]\n",
+    "02-intermediate/21b-workspace/app/main.sl": "== workspace ==\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3.0000000000000004\n1024\n3\n45\n1\n",
     "02-intermediate/22c-paths-and-names.sl": (
         "report.tar.gz\nreport.tar\nnotes/today.md\na/c\n../in/a.csv\ntrue\ncurrent\nnotes\nnotes/old.md\n"

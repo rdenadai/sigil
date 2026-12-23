@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,15 +49,16 @@ def resolve(
     warn: Callable[[str], None] = lambda message: None,
     *,
     verify_lock: bool = False,
+    members: Sequence[tuple[Manifest, Path]] = (),
 ) -> Resolution:
     """Resolve `manifest`, whose relative paths and lock file belong to the folder `base`.
 
-    With `verify_lock`, every locked registry package is checked against its index, even when it is cached.
+    For a workspace, `members` replaces it with the manifests that share the lock file, each with its folder. With `verify_lock`, every locked registry package is checked against its index, even when it is cached.
     """
     pins: dict[str, Version] = {}
     for _ in range(MAX_RESTARTS):
         try:
-            return _Resolver(base, lock, fetcher, pins, warn, verify_lock).run(manifest)
+            return _Resolver(base, lock, fetcher, pins, warn, verify_lock).run(members or [(manifest, base)])
         except _Restart as restart:
             pins[restart.name] = restart.version
     raise PackageError("dependency resolution did not settle", manifest.display, code=CONFLICT)
@@ -93,9 +94,12 @@ class _Resolver:
         self.indexes: dict[str, list[IndexEntry]] = {}
         self._default_index: tuple[str | None] | None = None
 
-    def run(self, manifest: Manifest) -> Resolution:
-        root = _Origin(manifest.display, self.base)
-        queue = deque((dependency, root) for dependency in manifest.dependencies)
+    def run(self, roots: Sequence[tuple[Manifest, Path]]) -> Resolution:
+        queue = deque(
+            (dependency, _Origin(manifest.display, folder))
+            for manifest, folder in roots
+            for dependency in manifest.dependencies
+        )
         while queue:
             dependency, origin = queue.popleft()
             url = dependency.git or dependency.index
@@ -118,8 +122,8 @@ class _Resolver:
             self.packages[dependency.name] = package
             if package_manifest is not None and package_origin is not None:
                 queue.extend((nested, package_origin) for nested in package_manifest.dependencies)
-        dependencies = tuple(dependency.name for dependency in manifest.dependencies)
-        return Resolution(dependencies, dict(sorted(self.packages.items())))
+        dependencies = dict.fromkeys(dependency.name for manifest, _ in roots for dependency in manifest.dependencies)
+        return Resolution(tuple(dependencies), dict(sorted(self.packages.items())))
 
     def _fail(self, message: str, dependency: Dependency, origin: _Origin, code: str) -> PackageError:
         return PackageError(message, origin.display, line=dependency.line, code=code)
@@ -160,6 +164,13 @@ class _Resolver:
 
     def _package_manifest(self, folder: Path, display: str, dependency: Dependency, origin: _Origin) -> Manifest:
         manifest = read_manifest(folder / PROJECT_FILE, display)
+        if manifest.name is None:
+            raise self._fail(
+                f"dependency '{dependency.name}' is a workspace without a package; name the folder of a member",
+                dependency,
+                origin,
+                INVALID,
+            )
         if manifest.name != dependency.name:
             raise self._fail(
                 f"dependency '{dependency.name}' names the package '{manifest.name}'; the key must match",

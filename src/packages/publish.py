@@ -28,6 +28,8 @@ def publish(args: Namespace) -> int:
     project = find_project(args.target)
     if project is None or project.root != args.target.resolve():
         raise PackageError(f"no {PROJECT_FILE} in '{args.target}'", str(args.target), code=None)
+    if project.name is None:
+        raise PackageError("a workspace has no package to publish", PROJECT_FILE, code=None)
     version = project.version or ""
     if parse_version(version) is None:
         raise PackageError("[package] version must be a release version X.Y.Z to publish", PROJECT_FILE, code=None)

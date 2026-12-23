@@ -55,13 +55,18 @@ class Dependency:
 
 @dataclass(frozen=True, slots=True)
 class Manifest:
-    """The dependencies of a project or script; `name` is None for a script."""
+    """The dependencies of a project or script; `name` is None for a script and for a workspace without a package.
+
+    `members` holds the folders of a workspace, and is None in every other manifest.
+    """
 
     name: str | None
     version: str | None
     dependencies: tuple[Dependency, ...]
     display: str
     registries: dict[str, str] = field(default_factory=dict)
+    members: tuple[str, ...] | None = None
+    members_line: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

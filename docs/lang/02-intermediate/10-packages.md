@@ -2,8 +2,7 @@
 
 **Status: partial.** Path, git, and registry dependencies, `sigil.lock`, the
 package cache, script blocks, and the `sigil new`, `fetch`, `add`, `remove`,
-`update`, `tree`, and `publish` commands work. Workspaces are not available
-yet.
+`update`, `tree`, and `publish` commands, and workspaces work.
 See [SEP-039](../../proposals/039-package-manager.md).
 
 A package is a folder with a `sigil.toml`. `sigil new hello_app` creates one,
@@ -149,6 +148,28 @@ that is not fetched yet is an error that tells you to run `sigil fetch`.
 of every package; for a registry package also the index commit and the
 package's repository and commit. Commit it. Fetched git packages live in
 `$XDG_CACHE_HOME/sigil` (by default `~/.cache/sigil`), named by checksum.
+
+## Workspaces
+
+A repository with several packages can lock them together. The `sigil.toml` at its
+top lists the folder of each one:
+
+```toml
+[workspace]
+members = ["app", "libs/text"]
+```
+
+Each member keeps its own `sigil.toml`, with its name and its dependencies, and
+imports still start from its own folder. A member uses another one by its path, as
+`text = { path = "../libs/text" }` in `app/sigil.toml`.
+
+There is one `sigil.lock`, next to the `[workspace]` table, and one version of each
+package for all members. From any member or from the top, `sigil fetch` and `update`
+work on the whole workspace; `sigil test .` at the top runs the tests of all
+members. `sigil add` changes the member whose folder you are in. The list has no
+patterns: a package that it does not name is a project of its own.
+
+See [`21b-workspace/`](../../examples/02-intermediate/21b-workspace/).
 
 ## Scripts
 
