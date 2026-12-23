@@ -120,12 +120,13 @@ typedef struct {
     sigil_type_ops_equals equals;
     sigil_type_ops_hash hash;
     sigil_type_ops_equals content_equals;
-    /* Lists, sets and maps: a container stores and returns the value itself, not a
-     * frozen copy, so a nested collection stays one object. Snapshots still copy. */
+    /* Set in every descriptor: a container stores and returns the value itself, so an
+     * object or a nested collection stays one object. Code that builds a frozen
+     * snapshot (tuples, records, copy_frozen) clears it to store frozen copies. */
     uint8_t shared;
 } sigil_type_ops;
 
-/* Copy a value into or out of a container slot; the destination owns its copy. */
+/* Put a value into or take it out of a container slot; the destination owns its reference or copy. */
 static inline void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
     if (ops->copy != NULL && !ops->shared) {
         ops->copy(destination, source);
@@ -135,6 +136,13 @@ static inline void sigil_value_copy(const sigil_type_ops *ops, void *destination
     if (ops->retain != NULL && (ops->shared || !ops->copy_owns)) {
         ops->retain(destination);
     }
+}
+
+/* Store a frozen snapshot, also of a type that containers share. */
+static inline void sigil_value_snapshot(const sigil_type_ops *ops, void *destination, const void *source) {
+    sigil_type_ops snapshot = *ops;
+    snapshot.shared = 0;
+    sigil_value_copy(&snapshot, destination, source);
 }
 
 typedef void (*sigil_junction_print)(const void *value);

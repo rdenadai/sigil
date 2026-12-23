@@ -34,7 +34,7 @@ sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *ite
         if (input->ops == NULL || input->type_name == NULL || input->value == NULL) abort();
         void *value = sigil_alloc_payload(1, (size_t)input->ops->size, input->ops->alignment);
         if (value == NULL) abort();
-        sigil_value_copy(input->ops, value, input->value);
+        sigil_value_snapshot(input->ops, value, input->value);
         junction->members[index] = (sigil_junction_member){input->ops, input->type_name, value, input->print};
     }
     return junction;

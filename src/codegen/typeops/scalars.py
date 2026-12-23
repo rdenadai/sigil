@@ -144,7 +144,10 @@ class ScalarTypeOpsCodegenMixin:
         builder.ret_void()
 
         retain = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.retain", ir.VoidType(), (pointer,))
-        ir.IRBuilder(retain.append_basic_block("entry")).ret_void()
+        builder = ir.IRBuilder(retain.append_basic_block("entry"))
+        # A complex value has no reference count: a second owner of the slot gets a copy of its own.
+        builder.call(copy, (retain.args[0], retain.args[0]))
+        builder.ret_void()
         release = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.release", ir.VoidType(), (pointer,))
         builder = ir.IRBuilder(release.append_basic_block("entry"))
         complex_pointer = builder.load(builder.bitcast(release.args[0], value_type.as_pointer()))

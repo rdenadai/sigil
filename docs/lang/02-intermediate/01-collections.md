@@ -129,10 +129,31 @@ Here `31 in ages` does not compile, because `int32` is not the key type. See
 [`08g-map-methods.sl`](../../examples/02-intermediate/08g-map-methods.sl) and
 [SEP-009](../../proposals/009-collections.md#map-operations).
 
-### Collections Inside Collections
+### Objects and Collections Inside Collections
 
-A list, set, or map stored in another collection is the same object, not a
-copy. Changing the list that `get` returns changes the list in the map, which
+A collection holds the value itself, not a copy. An object in a list is the same
+object that your variable refers to:
+
+```sigil
+class Task:
+    pub done: bool = false
+
+    pub fn finish(self) -> None:
+        self.done := true
+
+fn main() -> None:
+    let task = Task()
+    let today = [task]
+    today.get(0).finish()
+    print(task.done)               # true
+    print(today.get(0) is task)    # true
+```
+
+This also makes trees possible: a class can have a field such as
+`steps: list[Task]`. See
+[`08i-shared-objects.sl`](../../examples/02-intermediate/08i-shared-objects.sl).
+
+The same holds for a list, set, or map inside another collection. Changing the list that `get` returns changes the list in the map, which
 makes grouping by key short:
 
 ```sigil
@@ -146,10 +167,11 @@ fn main() -> None:
 ```
 
 This prints `{3: [ant, bee], 4: [wasp]}`. The same holds for `set`: after
-`groups.set(key, inner)`, a change to `inner` is visible through `groups`. A
-collection inside a tuple is different: the tuple keeps a frozen copy, and a
-change to that copy stops the program with `cannot change a frozen list`. See
-[SEP-009](../../proposals/009-collections.md#nested-collections).
+`groups.set(key, inner)`, a change to `inner` is visible through `groups`.
+
+Tuples and records are different, because they never change: they keep a frozen
+copy. A change to a frozen list stops the program with `cannot change a frozen
+list`. See [SEP-009](../../proposals/009-collections.md#shared-elements).
 
 ## Conversion
 

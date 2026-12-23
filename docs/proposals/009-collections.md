@@ -10,8 +10,8 @@ superseded-by:
 
 > **Status:** implemented. Arrays use reference-backed handles with shared
 > mutation versions, fixed tuples snapshot class elements deeply, and
-> `tuple[T, ...]` values use immutable runtime handles. A list, set, or map
-> nested in another collection is shared, not copied. `print` accepts
+> `tuple[T, ...]` values use immutable runtime handles. Lists, sets, maps, and
+> arrays hold objects and nested collections themselves, not copies. `print` accepts
 > collections of primitive values, nested to any depth. Tuples print in
 > parentheses, as `(1, 2)`, `(1,)` and `()`.
 
@@ -183,23 +183,22 @@ binding such as `people` may be rebound to another tuple; rebinding does not
 mutate or thaw the original tuple. A field update on its person or a mutation of
 a nested collection is rejected by semantic analysis.
 
-If mutable and immutable views of the same object are needed, create an
-explicit mutable copy before placing the value in a tuple. Aliasing behavior
-and the exact copy operation belong to the ownership/runtime implementation.
+The tuple stores a frozen copy, so the program can still change the original
+object, and the tuple does not see the change.
 
-Class graphs with a recursive field path are rejected when used in a tuple
-snapshot. This prevents snapshot cloning from recursing indefinitely; recursive
-class layouts remain valid outside snapshot boundaries.
+A class that reaches itself through its fields cannot be stored in a tuple
+(E0379), because the copy could have no end. It can be stored in every other
+collection, so a tree is a class with a field such as `kids: list[Node]`.
 
 A change to a frozen collection stops the program. Before it stops, the runtime
 prints `cannot change a frozen list` to stderr, with `set`, `map`, or `array`
 in place of `list` for the other collections.
 
-### Nested Collections
+### Shared Elements
 
-A list, set, or map stored in another collection is not copied. The outer
-collection holds the same object, so a change made through one name is visible
-through every other name:
+Lists, sets, maps, and arrays hold the value itself. An object or a collection
+stored in another collection is not copied, so a change made through one name is
+visible through every other name:
 
 ```sigil
 let groups: map[string, list[int32]] = {}
@@ -208,18 +207,35 @@ groups.set('x', inner)
 inner.append(2)
 groups.get('x', []).append(3)
 print(groups)                # {x: [1, 2, 3]}
+
+let account = Account(10)
+let accounts = [account]
+accounts.get(0).deposit(5)
+print(accounts.get(0) is account)   # true
+print(account.balance)              # 15
 ```
 
 The rule covers collection literals, `append`, `insert`, `set`, `get`, `pop`,
 `remove`, the lists that `values()` returns, `for` loop variables, and iterator
-items, including the `value` of a map `Entry`. Only direct elements and map
-values are shared. Arrays and class objects stored in a collection, and
-collections inside an `Option`, a union, or a record element, are still
-stored as copies.
+items, including the `value` of a map `Entry`. It also covers what is inside an
+`Option`, a `Result`, or a union, and objects seen through a protocol or a base
+class.
 
-A tuple or a record stores a frozen copy of each nested collection. Building
-the tuple never freezes the collection that the program still holds, and a
-collection read back from the tuple stays frozen.
+- `==` between objects, `contains`, sets, and map keys compare objects by
+  identity. A stored object is the same object, so `items.contains(account)` is
+  true, and changing a key does not lose its entry.
+- Storing an object again, as in `items.set(0, items.get(0))`, changes nothing and
+  does not invalidate an iterator.
+- An object can now be reached from itself, for example `node.kids.append(node)`.
+  Memory is counted, so such a cycle is not released before the program ends.
+
+A tuple or a record stores a frozen copy of each nested object or collection.
+Building it never freezes what the program still holds, and a value read back from
+it stays frozen. The members of a junction are frozen copies too
+([SEP-019](019-junctions.md)).
+
+Until 2026-12-23, objects and arrays were copied when stored and when read, so
+`items.get(0).deposit(5)` changed a copy that nobody kept.
 
 ## Sets
 
@@ -314,7 +330,7 @@ code point. In a floating-point list, NaN values come after all numbers.
 
 The methods that change a list trap when the list is frozen, which is the case
 for a list reachable through a tuple. A list read from another collection is
-not frozen; see [Nested Collections](#nested-collections). `set` with an equal value, and `sort`,
+not frozen; see [Nested Collections](#shared-elements). `set` with an equal value, and `sort`,
 `reverse`, or `clear` on a list that already has the resulting elements, do not
 change the list and so keep its [active iterators](#iterator-invalidation)
 valid.

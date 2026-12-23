@@ -833,6 +833,12 @@ class SemanticAnalyzer(
             visit_record(symbol.type, (), node)
 
     def _validate_class_field_cycles(self, roots: tuple[SemanticType, ...], node: ASTNode) -> None:
+        """Reject class graphs without a finite snapshot.
+
+        Lists, sets, maps and arrays hold objects themselves, so a class may contain a
+        list of its own type. Tuples and records store frozen copies: `frozen` is true
+        below them, and a class that reaches itself there is an error.
+        """
         classes: dict[str, ClassSymbol] = {}
         for name, symbol in self.current_scope.symbols.items():
             if isinstance(symbol, ClassSymbol):
@@ -844,28 +850,20 @@ class SemanticAnalyzer(
         for symbol in tuple(records.values()):
             records[symbol.codegen_name or symbol.name] = symbol
 
-        finite: set[SemanticType] = set()
+        finite: set[tuple[SemanticType, bool]] = set()
 
-        def class_name(semantic_type: SemanticType) -> str | None:
-            if isinstance(semantic_type, ClassType):
-                return semantic_type.name
-            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
-                return semantic_type.base.name
-            return None
-
-        def visit_class(class_type: SemanticType, path: tuple[SemanticType, ...]) -> None:
+        def visit_class(class_type: SemanticType, path: tuple[tuple[SemanticType, bool], ...], frozen: bool) -> None:
             if isinstance(class_type, ClassType):
                 name = class_type.name
             else:
                 assert isinstance(class_type, GenericType) and isinstance(class_type.base, ClassType)
                 name = class_type.base.name
-            ancestors = [ancestor for ancestor in path if class_name(ancestor) == name]
-            if class_type in ancestors or too_deep_to_specialize(class_type):
+            if (frozen and (class_type, True) in path) or too_deep_to_specialize(class_type):
                 self._raise_error(f"Recursive class field involving '{name}'", node, code="E0379")
             symbol = classes.get(name)
-            if symbol is None or class_type in finite:
+            if symbol is None or (class_type, frozen) in finite or (class_type, frozen) in path:
                 return
-            next_path = (*path, class_type)
+            next_path = (*path, (class_type, frozen))
             for owner_name in (name, *symbol.mro[1:]):
                 owner = classes.get(owner_name)
                 if owner is None:
@@ -881,10 +879,12 @@ class SemanticAnalyzer(
                 )
                 for attribute in owner.attributes.values():
                     field_type = self._substitute_type(attribute.type, bindings)
-                    visit_type(field_type, next_path)
-            finite.add(class_type)
+                    visit_type(field_type, next_path, frozen)
+            finite.add((class_type, frozen))
 
-        def visit_record(name: str, bindings: dict[str, SemanticType], path: tuple[SemanticType, ...]) -> None:
+        def visit_record(
+            name: str, bindings: dict[str, SemanticType], path: tuple[tuple[SemanticType, bool], ...]
+        ) -> None:
             symbol = records.get(name)
             if symbol is None:
                 return
@@ -893,29 +893,20 @@ class SemanticAnalyzer(
                 if bindings
                 else RecordType(name)
             )
-            ancestors = [
-                ancestor
-                for ancestor in path
-                if isinstance(ancestor, RecordType)
-                and ancestor.name == name
-                or isinstance(ancestor, GenericType)
-                and isinstance(ancestor.base, RecordType)
-                and ancestor.base.name == name
-            ]
-            if record_type in ancestors or too_deep_to_specialize(record_type):
+            if (record_type, True) in path or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
-            next_path = (*path, record_type)
+            next_path = (*path, (record_type, True))
             for field in symbol.fields.values():
                 field_type = self._substitute_type(field.type, bindings)
-                visit_type(field_type, next_path)
+                visit_type(field_type, next_path, True)
 
-        def visit_type(semantic_type: SemanticType, path: tuple[SemanticType, ...]) -> None:
+        def visit_type(semantic_type: SemanticType, path: tuple[tuple[SemanticType, bool], ...], frozen: bool) -> None:
             if isinstance(semantic_type, ClassType):
-                visit_class(semantic_type, path)
+                visit_class(semantic_type, path, frozen)
                 return
             if isinstance(semantic_type, GenericType):
                 if isinstance(semantic_type.base, ClassType):
-                    visit_class(semantic_type, path)
+                    visit_class(semantic_type, path, frozen)
                     return
                 if isinstance(semantic_type.base, RecordType):
                     symbol = records.get(semantic_type.base.name)
@@ -931,22 +922,22 @@ class SemanticAnalyzer(
                 return
             if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
                 nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
-                visit_type(nested, path)
+                visit_type(nested, path, frozen)
             elif isinstance(semantic_type, ResultType):
-                visit_type(semantic_type.success, path)
-                visit_type(semantic_type.error, path)
+                visit_type(semantic_type.success, path, frozen)
+                visit_type(semantic_type.error, path, frozen)
             elif isinstance(semantic_type, MapType):
-                visit_type(semantic_type.key, path)
-                visit_type(semantic_type.value, path)
+                visit_type(semantic_type.key, path, frozen)
+                visit_type(semantic_type.value, path, frozen)
             elif isinstance(semantic_type, TupleType):
                 for element in semantic_type.elements:
-                    visit_type(element, path)
+                    visit_type(element, path, True)
             elif isinstance(semantic_type, UnionType):
                 for member in semantic_type.members:
-                    visit_type(member, path)
+                    visit_type(member, path, frozen)
 
         for root in roots:
-            visit_type(root, ())
+            visit_type(root, (), False)
 
     def _validate_abstract_classes(self) -> None:
         """Reject concrete classes that retain abstract methods."""
