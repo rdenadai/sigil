@@ -153,8 +153,7 @@ file, skipping hidden folders and symlinks.
 shebang, and preserves the normal compiler diagnostic format. Compiler options
 go before the file; every argument after the file goes to the program, and a
 single `--` right after the file is dropped. Unlike `sigilc --run`, it does not
-stop the program after 10 seconds. Caching artifacts by source hash, compiler
-version, and dependency hash is still to come.
+stop the program after 10 seconds.
 
 Workspaces and remote `sigil exec` are later layers.
 
@@ -162,6 +161,38 @@ Credentials are never stored in `sigil.toml`, `sigil.lock`, or index files.
 Every fetch, of a package or of an index, goes through the system `git`, so
 git's credential helpers and ssh keys authenticate; sigil has no credential
 file of its own.
+
+### Build cache
+
+`build`, `run`, and `test` keep the object file of each program in
+`.sigil-cache` in the build folder, and a build whose inputs did not change
+skips analysis, code generation, `opt`, and `llc`. The key of an entry is a
+SHA-256 of everything that decides the object file:
+
+- each module of the program, in initialization order: its name, the file name
+  that diagnostics and assertions print, and the hash of the bytes that were
+  parsed; this covers the modules of packages and of `std`;
+- the state (path, size, inode, and times) of every source file of the compiler
+  and of the llvmlite library, with the Python version and the machine;
+- the state of `llc` (and `opt` with `--optimize`), of the LLVM libraries beside
+  it, and of the dynamic linker's cache, with `LD_LIBRARY_PATH` and
+  `LD_PRELOAD`;
+- the options that change the code: `--optimize`, a test build, and a `main` in
+  a C object.
+
+Sources are always read and parsed, since an added file or an edited manifest
+can change what an import means; errors are never cached. The link always runs
+too: its result depends on C libraries, linker scripts, and variables that no
+key covers. It takes about 0.1 seconds. The objects of the C runtime have a
+cache of their own, keyed by the C compiler and the preprocessed sources.
+
+An entry is one file with its own checksum, replaced atomically. Concurrent
+builds need no lock, and a damaged entry is built again. A build folder keeps
+at most 64 MiB, dropping the entries used least recently; deleting the build
+folder clears it. Builds with `--verbose` or another `--emit` than `exe` do not
+use the cache, and nothing is saved when a file of the compiler changed since
+it started. A wrapper script named `llc` is identified by its own file, not by
+the tool it calls.
 
 ### Import mapping
 
@@ -409,13 +440,12 @@ Partial. Implemented:
   uses it, and offline `--check`.
 - `sigil new`, `lint` (SEP-036), `fetch`, `add`, `remove`, `update`, and
   `tree`; `build`, `run`, and `test` fetch before they compile.
+- The build cache.
 - Script dependency blocks, and entry files without `main`.
 
 Not implemented yet:
 
 - Workspaces.
-- Caching build artifacts by source hash, compiler version, and dependency
-  hash.
 
 ## See also
 

@@ -172,8 +172,10 @@ it is not the `origin` remote, and `--test` runs the tests first. See
 | `--verbose` | print the tokens, the syntax tree, the analysis, and the LLVM IR; not for `test` |
 
 The three `--link` options can be repeated. The build folder holds the program,
-its LLVM IR (`main.ll`, and `main_opt.ll` with `--optimize`), and the compiled C
-runtime, which later builds reuse.
+its LLVM IR (`main.ll`, and `main_opt.ll` with `--optimize`), and what later
+builds reuse: the compiled C runtime, and the object files of programs that did not
+change. A build of an unchanged program only parses and links. Delete the folder to
+start again from nothing.
 
 ## `sigilc`
 

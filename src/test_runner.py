@@ -15,10 +15,12 @@ import signal
 import subprocess
 import sys
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, TextIO
 
 from src import diagnostics
+from src.build_cache import BuildCache, CachedBuild, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project, source_files
 from src.cli.toolchain import LinkOptions
@@ -109,7 +111,10 @@ def _build(
     except (OSError, UnicodeError) as error:
         print(f"Error reading file '{path}': {error}", file=sys.stderr)
         return None
+    build_dir = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
+    build_cache = BuildCache(build_dir)
     errors: list[BaseException] = []
+    cached: CachedBuild | None = None
     try:
         lines = source.splitlines()
         ast = Parser(Lexer(filename=display, lines=lines).tokenize(), lines).parse()
@@ -120,12 +125,16 @@ def _build(
             ast,
             main.MAX_INPUT_BYTES,
             entry_size=len(source_bytes),
+            entry_digest=sha256(source_bytes).hexdigest(),
             root=root,
             entry_filename=display,
             display=display_path,
             packages=load_packages(source_path, project, source),
         )
-        analyses = analyze_module_graph(graph)
+        key = cache_key(graph, optimize=optimize, test_mode=True)
+        cached = build_cache.load(key)
+        if cached is None:
+            analyses = analyze_module_graph(graph)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
     if errors:
@@ -134,12 +143,14 @@ def _build(
         else:
             sys.stderr.write(diagnostics.render_text(errors, file=display, source=source))
         return None
-    names = [str(node.value) for node in analyses[graph.root_name]["body"] if node.type == ASTType.TEST_DECLARATION]
+    names = [
+        str(node.value) for node in graph.modules[graph.root_name].ast["body"] if node.type == ASTType.TEST_DECLARATION
+    ]
 
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(graph, analyses, test_mode=True)
+        llvm_ir = compile_module_graph(graph, analyses, test_mode=True) if cached is None else ""
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return None
@@ -147,7 +158,6 @@ def _build(
         # Any other exception is a compiler bug: report it as a diagnostic, not a traceback.
         print(f"Error: internal compiler error in code generation: {error!r}", file=sys.stderr)
         return None
-    build_dir = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
     if build_dir.is_symlink():
         print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
         return None
@@ -171,12 +181,17 @@ def _build(
             return None
         artifact.unlink(missing_ok=True)
     ll_path, opt_path, obj_path, executable = artifacts
-    ll_path.write_text(llvm_ir)
-    if optimize:
-        main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)], timeout=120)
-        ll_path = opt_path
-    main.run_command(["llc", str(ll_path), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    runtime_options = main.runtime_link_options(analyses, graph.root_name, llvm_ir, test_mode=True)
+    if cached is None:
+        ll_path.write_text(llvm_ir)
+        if optimize:
+            main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)], timeout=120)
+        compiled = opt_path if optimize else ll_path
+        main.run_command(["llc", str(compiled), "-filetype=obj", "-o", str(obj_path)], timeout=60)
+        runtime_options = main.runtime_link_options(analyses, graph.root_name, llvm_ir, test_mode=True)
+        build_cache.save(key, ll_path, opt_path, obj_path, runtime_options)
+    else:
+        cached.write(ll_path, opt_path, obj_path)
+        runtime_options = cached.runtime_options
     if not main.link_program(obj_path, executable, build_dir, link, **runtime_options):
         return None
     return TestBinary(path, executable, names, display)

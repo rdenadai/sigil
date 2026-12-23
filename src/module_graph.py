@@ -6,6 +6,7 @@ import os
 import stat
 from dataclasses import dataclass
 from collections.abc import Callable
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -85,6 +86,7 @@ class ModuleUnit:
     ast: dict[str, Any]
     dependencies: tuple[str, ...]
     filename: str
+    digest: str = ""  # of the bytes that were parsed; empty for an entry whose caller does not give one
 
 
 @dataclass(slots=True)
@@ -226,6 +228,7 @@ def load_module_graph(
     max_modules: int = MAX_MODULE_COUNT,
     *,
     entry_size: int | None = None,
+    entry_digest: str = "",
     root: Path | None = None,
     entry_filename: str | None = None,
     display: Callable[[Path], str] | None = None,
@@ -478,7 +481,7 @@ def load_module_graph(
 
     def parse_module(
         name: str, path: Path, size_limit: int, *, graph_limited: bool = False
-    ) -> tuple[dict[str, Any], int]:
+    ) -> tuple[dict[str, Any], int, str]:
         filename = relative_name(name, path)
         try:
             contents = read_module_bytes(source_root(name), path, size_limit)
@@ -500,12 +503,12 @@ def load_module_graph(
             attach_filename(error, filename)
             raise
         try:
-            return Parser(tokens, lines).parse(), len(contents)
+            return Parser(tokens, lines).parse(), len(contents), sha256(contents).hexdigest()
         except ExceptionGroup as error:
             attach_filename(error, filename)
             raise
 
-    def load(name: str, path: Path, ast: dict[str, Any]) -> None:
+    def load(name: str, path: Path, ast: dict[str, Any], digest: str) -> None:
         nonlocal total_source_bytes
         if name in modules:
             return
@@ -526,7 +529,7 @@ def load_module_graph(
                     help="Put it in a function; the program starts at `fn main()`",
                 )
         dependencies = imports_in(ast, filename)
-        unit = ModuleUnit(name, path, ast, dependencies, filename)
+        unit = ModuleUnit(name, path, ast, dependencies, filename, digest)
         modules[name] = unit
         for dependency in dependencies:
             dependency_path = resolve_path(dependency, unit, find_import(ast, dependency))
@@ -557,16 +560,16 @@ def load_module_graph(
                     unit.filename,
                     find_import(ast, dependency),
                 )
-            dependency_ast, dependency_size = parse_module(
+            dependency_ast, dependency_size, dependency_digest = parse_module(
                 dependency_name,
                 dependency_path,
                 min(max_bytes, remaining_bytes),
                 graph_limited=remaining_bytes < max_bytes,
             )
             total_source_bytes += dependency_size
-            load(dependency_name, dependency_path, dependency_ast)
+            load(dependency_name, dependency_path, dependency_ast, dependency_digest)
 
-    load(root_name, entry, entry_ast)
+    load(root_name, entry, entry_ast, entry_digest)
 
     order: list[str] = []
     active: list[str] = []

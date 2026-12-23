@@ -25,11 +25,13 @@ import sys
 import traceback
 from argparse import ArgumentParser, Namespace
 from dataclasses import fields, is_dataclass
+from hashlib import sha256
 from pathlib import Path
 from pprint import pformat, pprint
 from reprlib import Repr
 
 from src import diagnostics
+from src.build_cache import BuildCache, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
@@ -642,6 +644,7 @@ def run_pipeline(args: Namespace) -> int:
                 ast,
                 MAX_INPUT_BYTES,
                 entry_size=size,
+                entry_digest=sha256(source_bytes).hexdigest(),
                 root=project.root if project is not None else None,
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
@@ -657,6 +660,18 @@ def run_pipeline(args: Namespace) -> int:
     )
     if not args.check and not errors and ast is not None and "exe" in emit and not has_c_main:
         nothing_to_run = complete_entry(ast["body"], filename)
+
+    build_cache = BuildCache(build_dir)
+    key = None
+    if not args.check and not errors and nothing_to_run is None and emit == {"exe"} and not args.verbose:
+        assert module_graph is not None
+        key = cache_key(module_graph, optimize=args.optimize, has_c_main=has_c_main)
+    cached = build_cache.load(key)
+    if cached is not None:
+        cached.write(ll_path, opt_ll_path, obj_path)
+        if not link_program(obj_path, exec_path, build_dir, link_options(args), **cached.runtime_options):
+            return 1
+        return _run_program(exec_path, args)
 
     analysis = None
     module_analyses = None
@@ -735,6 +750,7 @@ def run_pipeline(args: Namespace) -> int:
     relocation = ["-relocation-model=pic"] if library else []
     run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
     runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir)
+    build_cache.save(key, ll_path, opt_ll_path, obj_path, runtime_options)
     if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
         return 1
     if "shared" in emit:
@@ -743,13 +759,15 @@ def run_pipeline(args: Namespace) -> int:
             return 1
     if "exe" in emit and not link_program(obj_path, exec_path, build_dir, link_options(args), **runtime_options):
         return 1
+    return _run_program(exec_path, args)
 
-    if args.run:
-        command = [str(exec_path), *getattr(args, "program_args", [])]
-        result = run_command(command, timeout=10, check=False, capture_output=False)
-        return result.returncode
 
-    return 0
+def _run_program(exec_path: Path, args: Namespace) -> int:
+    """With `--run`, start the program that was built and return its exit status."""
+    if not args.run:
+        return 0
+    command = [str(exec_path), *getattr(args, "program_args", [])]
+    return run_command(command, timeout=10, check=False, capture_output=False).returncode
 
 
 if __name__ == "__main__":
