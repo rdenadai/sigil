@@ -248,7 +248,12 @@ name retains the effective effects of the returned Callable, which may differ
 from the original function's effects; later calls must check that set
 (SEP-014). A decorator whose parameter type does not declare `Blocking`
 does not know that it wraps a blocking function, so the decorated name
-keeps that effect. The original parameter defaults remain attached to the decorated
+keeps that effect. A user effect needs a handler, and the wrapper that such a
+decorator returns does not ask its caller for one, so a parameter type that
+lacks a user effect of the function is rejected (`E0384`). The decorator declares the effect in its
+parameter type, and in its result type unless it handles the effect. Keeping
+the effect on the name instead was considered; code generation could not call
+the function through the decorator's type. The original parameter defaults remain attached to the decorated
 name separately from the returned Callable's effects. When a decorated call
 omits an argument, its default's immediate effects still run and must be
 checked, even if the replacement Callable is pure; an explicit argument skips

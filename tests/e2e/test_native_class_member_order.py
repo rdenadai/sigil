@@ -457,3 +457,51 @@ fn main() -> None:
 
     assert result.stderr == ""
     assert result.stdout.splitlines() == ["a one 1", "loud: c two"]
+
+
+def test_code_uses_a_protocol_declared_after_it(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/16-protocols.sl
+    run_with_asan(
+        tmp_path,
+        """class Tag:
+    pub label: string
+
+    fn new(label: string):
+        self.label = label
+
+    fn name(self) -> string:
+        return `tag {self.label}`
+
+class Shelf[T: Named]:
+    pub inner: Named
+    pub item: T
+
+    fn new(inner: Named, item: T):
+        self.inner = inner
+        self.item = item
+
+    fn show(self) -> string:
+        return `{self.inner.name()}, {self.item.name()}`
+
+fn build(shelf: Shelf[Tag]) -> Linked:
+    print(shelf.show())
+    return Link()
+
+class Link:
+    fn next(self) -> Named:
+        return Tag('linked')
+
+fn main() -> None:
+    let link = build(Shelf(Tag('a'), Tag('b')))
+    print(link.next().name())
+
+protocol Linked:
+    fn next(self) -> Named:
+        ...
+
+protocol Named:
+    fn name(self) -> string:
+        ...
+""",
+        "tag a, tag b\ntag linked\n",
+    )

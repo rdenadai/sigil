@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.classes import ReceiverCaptureAnalyzerMixin, StaticFieldAnalyzerMixin, hoist_static_fields
 from src.analyzer.collections import CollectionAnalyzerMixin
 from src.analyzer.conversions import ConversionAnalyzerMixin
 from src.analyzer.decorators import DecoratorAnalyzerMixin
@@ -92,6 +93,8 @@ class SemanticAnalyzer(
     RecordAnalyzerMixin,
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
+    ReceiverCaptureAnalyzerMixin,
+    StaticFieldAnalyzerMixin,
     ExpressionAnalyzerMixin,
     StatementAnalyzerMixin,
     AnalyzerBase,
@@ -121,6 +124,7 @@ class SemanticAnalyzer(
                 declaration = node.children[0]
                 declaration.metadata["is_exported"] = True
                 ast["body"][index] = declaration
+        hoist_static_fields(ast.get("body", []))
 
     @staticmethod
     def _decorated_declaration(node: ASTNode) -> ASTNode:
@@ -530,6 +534,7 @@ class SemanticAnalyzer(
             return self._finish()
         self._analyze_bodies()
         self._validate_numeric_literal_templates()
+        self._check_static_field_order()
         if self.diagnostics:
             return self._finish()
         self._validate_record_cycles()

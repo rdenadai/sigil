@@ -90,6 +90,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
 
     if TYPE_CHECKING:
 
+        def _declare_protocols(self, body: list[ASTNode]) -> None: ...
+
         def _declare_classes(self, body: list[ASTNode]) -> None: ...
 
         def _effect_facts(self) -> dict[tuple, frozenset[str]]: ...
@@ -121,7 +123,10 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._constructor_assigned_fields: set[str] | None = None
         self._constructor_explicit_fields: set[str] | None = None
         self._receiver_aliases: dict[int, VariableSymbol] = {}
+        # The source name of each local that a try, catch or finally block renamed.
+        self._renamed_locals: dict[str, str] = {}
         self._checking_assignment_target = False
+        self._field_target_count = 0
         self._loop_depth = 0
         self._class_stack: list[Any] = []
         self._error_nodes: set[int] = set()
@@ -156,6 +161,10 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._method_effects: dict[int, tuple[frozenset[str], tuple[frozenset[str], ...]]] = {}
         # Methods whose signature is settled before their class is visited, by id().
         self._declared_methods: set[int] = set()
+        self._declared_protocols: set[int] = set()
+        # Bounds that the declarations name, and the type parameters in scope there.
+        self._deferred_bound_checks: list[tuple[Callable[[], None], list[dict[str, TypeParameterType]]]] = []
+        self._members_declared = False
         # The effects of the signatures before the first body, and those that an earlier analysis found in the bodies.
         self._assumed_effects: dict[tuple, frozenset[str]] | None = None
         self._known_effects: dict[tuple, frozenset[str]] = {}
@@ -194,6 +203,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         help: str | None = None,
     ) -> NoReturn:
         token = node.token if node else None
+        for unique, name in self._renamed_locals.items():
+            message = message.replace(unique, name)
+            help = help and help.replace(unique, name)
         raise error_class(
             message,
             line=token.line if token else None,
@@ -243,6 +255,13 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             )
             self.current_scope.define(name, symbol)
             self._failed_symbols[id(symbol)] = symbol
+
+    def _check_when_declared(self, check: Callable[[], None]) -> None:
+        """Run a conformance check now, or once every protocol, class and record has its members."""
+        if self._members_declared:
+            check()
+        else:
+            self._deferred_bound_checks.append((check, self._type_parameters.copy()))
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
         return self._record_copied_type(node, semantic_type)
@@ -650,11 +669,20 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
 
     def _analyze_bodies(self) -> AnalysisResult:
         body = self._ast.get("body", [])
+        self._declare_protocols(body)
         self._declare_classes(body)
+        self._members_declared = True
         self._assumed_effects = self._effect_facts()
         for node in record_dependency_order(body):
             self._safe_visit(node)
         self._check_large_literals()
+        for check, type_parameters in self._deferred_bound_checks:
+            self._type_parameters = type_parameters
+            try:
+                check()
+            except SemanticError as error:
+                self.diagnostics.append(error)
+        self._type_parameters = []
         constructed = {
             (id(symbol), tuple(bindings.values())) for symbol, bindings, _ in self._deferred_generic_class_checks
         }

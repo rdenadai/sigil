@@ -58,7 +58,9 @@ declaration executes, not when the decorated function is later called. A local
 decorator with `Blocking` is therefore rejected inside an async function;
 module-level application runs before the async executor starts. The decorated
 name adopts the effective effects of the returned Callable, even if they
-differ from those of the original function. Parameter and result types still
+differ from those of the original function. The parameter type of the decorator
+must declare every user effect of the function (`E0384`); a function that
+blocks keeps `Blocking` whatever the decorator declares. Parameter and result types still
 follow the rule above; later calls cannot erase effects added by a wrapper.
 Original parameter defaults also remain bound to the decorated name with their
 own call-time effects. Omitting an argument evaluates its default and checks

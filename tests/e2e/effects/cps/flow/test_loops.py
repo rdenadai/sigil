@@ -1163,8 +1163,8 @@ def test_multistage_finally_reads_owned_local_live_before_perform(tmp_path: Path
         ...
 
 fn choose() -> int32 & {Choice}:
+    let label: string = 'owned'
     try:
-        let label: string = 'owned'
         let first: int32 = perform Choice.first()
         let second: int32 = perform Choice.second()
         return first + second
