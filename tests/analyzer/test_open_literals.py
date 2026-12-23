@@ -6,6 +6,7 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.open_types import common_types
+from src.analyzer.schema import SemanticError
 from src.analyzer.types import FLOAT32, FLOAT64, INT32, INT64, NONE, STRING, OptionType, SemanticType, UnionType
 from src.lexer.lexer import Lexer
 from src.parser import Parser
@@ -225,7 +226,9 @@ def test_a_value_without_a_type_never_reaches_code_generation() -> None:
     ("kinds", "common"),
     [
         ((STRING, INT32, INT64), "Union[int64, string]"),
-        ((STRING, INT32, FLOAT64, INT64), "Union[float64, string]"),
+        ((STRING, INT32, FLOAT64, INT64), "Union[float64, int64, string]"),
+        ((STRING, INT32, FLOAT64), "Union[float64, string]"),
+        ((STRING, INT32, FLOAT32), "Union[float32, int32, string]"),
         ((STRING, FLOAT32, INT64), "Union[float32, int64, string]"),
         ((INT32, FLOAT32, INT64), "float32"),
         ((STRING, NONE, OptionType(INT32)), "Union[Option[int32], string]"),
@@ -250,3 +253,25 @@ def test_common_type_has_no_order(kinds: tuple[SemanticType, ...], common: str) 
 def test_empty_literal_of_another_kind_is_an_error(declared: str, value: str, kind: str) -> None:
     _, errors = _analyze(f"    let a: {declared} = {value}")
     assert [error.message for error in errors] == [f"Cannot assign {kind} to {declared}"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "n == 1 ? [words, items, []] : [[[7]]]",
+        "[[words, items, n == 1 ? None : []], [[[7]]]]",
+        "[...[words, items, []], [[7]]]",
+    ],
+)
+def test_an_empty_literal_beside_two_lists_keeps_what_is_known(value: str) -> None:
+    source = f"""class C:
+    pub n: int32 = 3
+
+fn main() -> None:
+    let n = 1
+    let words = ['a']
+    let items = [C()]
+    let z = {value}
+"""
+    with pytest.raises((ExceptionGroup, SemanticError)):
+        SemanticAnalyzer(Parser(Lexer("open.sl", source.splitlines()).tokenize()).parse()).analyze()

@@ -343,3 +343,39 @@ fn main() -> None:
 """,
         "false\ntrue\n3\na\ni5\ni7\n9\ns\n0\n4\ntrue\ntrue\ntrue\ntrue\n3\na1\nderived1\nbase1\n",
     )
+
+
+def test_a_spread_of_a_choice_builds_its_list_with_the_joined_type(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+fn show(values: list[Union[int32, string]]) -> None:
+    for each in values:
+        match each:
+            n: int32 => print(n)
+            s: string => print(s)
+
+fn build(n: int32) -> None:
+    let word = `w{n}`
+    show([...(n == 1 ? [1] : [word]), 'k'])
+    let declared: list[Union[int32, string]] = [...(n == 1 ? [1, 2] : n == 2 ? [word] : []), 'k']
+    show(declared)
+    show([...(n == 2 ? [word] : []), 4])
+    let parts = [...(n == 3 ? [word] : n == 1 ? [] : [2]), 5]
+    show(parts)
+    let some: list[Option[int64]] = [...(n == 2 ? [7] : [None]), 5]
+    print(some.get(0) ?? -1)
+
+fn main() -> None:
+    for n in range(1, 4):
+        build(n)
+    let big: int64 = 9007199254740993
+    let half: float64 = 0.5
+    for each in ['x', big, half]:
+        match each:
+            i: int64 => print(i)
+            f: float64 => print(f)
+            s: string => print(s)
+""",
+        "1\nk\n1\n2\nk\n4\n5\n-1\nw2\nk\nw2\nk\nw2\n4\n2\n5\n7\nw3\nk\nk\n4\nw3\n5\n-1\nx\n9007199254740993\n0.5\n",
+    )

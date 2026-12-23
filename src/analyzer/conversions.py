@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from itertools import cycle
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     BYTE,
     FLOAT32,
@@ -237,6 +238,12 @@ def written_list(node: ASTNode) -> bool:
     return node.type == ASTType.LIST_LITERAL or any(map(written_list, _arms(node)))
 
 
+def only_written_lists(node: ASTNode) -> bool:
+    """Report whether every value that this one can be is a list literal."""
+    arms = _arms(node)
+    return all(map(only_written_lists, arms)) if arms else node.type == ASTType.LIST_LITERAL
+
+
 def _operator(node: ASTNode) -> object:
     """Return a binary operator; an analyzed expression holds it between the values of its operands."""
     return node.value[1] if isinstance(node.value, list) else node.value
@@ -382,8 +389,9 @@ class ConversionAnalyzerMixin(AnalyzerBase):
                         self._record_type(child, self._node_type(child.children[0]))
                 else:
                     self._convert_storage(child, kind, element=True, key=is_key or key)
-            if slots and not self._contains_unknown(literal_target):
-                # The literal is built in its declared type, so it never needs a copy.
+            if not self._contains_unknown(literal_target) and (slots or not is_open(self._node_type(node))):
+                # The literal is built in its declared type, so it never needs a copy. An empty one that is still
+                # open has no single type to take.
                 self._record_type(node, literal_target)
             return
         source = self._node_type(node)
@@ -426,6 +434,15 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         if self._node_type(node) != target:
             self._wrap_conversion(node, self._node_type(node))
             self._record_type(node, target)
+
+    def _leave_union(self, node: ASTNode) -> None:
+        """Give each arm of a choice its own type again, before the arms are built as parts of a wider list."""
+        for arm in _arms(node):
+            if arm.metadata.get("implicit_conversion") and isinstance(self._node_type(arm), UnionType):
+                original = self._node_type(arm.children[0])
+                self._restore_converted_operand(arm)
+                self._record_type(arm, original)
+            self._leave_union(arm)
 
     def _undo_conversion_before_union(self, node: ASTNode, target: SemanticType) -> None:
         """Let a value beside others of a wider type keep its own type when a union can hold it."""

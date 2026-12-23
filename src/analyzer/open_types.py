@@ -7,6 +7,10 @@ from functools import reduce
 
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
+    FLOAT32,
+    FLOAT64,
+    INT32,
+    INT64,
     UNKNOWN,
     ArrayType,
     CollectionType,
@@ -95,6 +99,23 @@ def common_types(kinds: Sequence[SemanticType]) -> SemanticType:
     return reduce(common_type, waiting, _join_closed(closed)) if closed else reduce(common_type, waiting)
 
 
+# A float does not hold every value of these integers, so a union keeps both.
+_ROUNDED = {(INT32, FLOAT32), (INT64, FLOAT64)}
+
+
+def _converts(kind: SemanticType, others: Sequence[SemanticType]) -> bool:
+    """Tell whether a value of ``kind`` can become one of ``others``, and still be the same value."""
+    known = [part for other in others for part in (other.members if isinstance(other, UnionType) else (other,))]
+    # Any list converts to the list of an empty literal, which would lose what is known about its elements.
+    known = [part for part in known if not is_open(part)]
+    if is_open(kind):
+        return sum(can_assign(part, close_type(kind, part)) for part in known) == 1
+    if isinstance(kind, UnionType):
+        return all(_converts(member, known) for member in kind.members)
+    known = [part for part in known if (kind, part) not in _ROUNDED]
+    return bool(known) and can_assign(UnionType(tuple(known)), kind)
+
+
 def _join_closed(kinds: Sequence[SemanticType]) -> SemanticType:
     """Join numbers into the widest one; otherwise drop each kind that converts to another, and unite the rest."""
     unknown = next((kind for kind in kinds if isinstance(kind, UnknownType)), None)
@@ -115,7 +136,7 @@ def _join_closed(kinds: Sequence[SemanticType]) -> SemanticType:
     unions = sorted((kind for kind in joined if isinstance(kind, UnionType)), key=str)
     for kind in (*unions, *(kind for kind in reversed(joined) if not isinstance(kind, UnionType))):
         others = [other for other in joined if other is not kind]
-        if others and can_assign(UnionType(tuple(others)), kind):
+        if _converts(kind, others):
             joined = others
     return joined[0] if len(joined) == 1 else UnionType(tuple(joined))
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.conversions import written_list
+from src.analyzer.conversions import only_written_lists, written_list
 from src.analyzer.open_types import OpenType, common_type, common_types
 from src.analyzer.types import (
     ArrayType,
@@ -62,14 +62,21 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return tuple(self._node_type(self._visit_declared(node, kind)) for node, kind in zip(nodes, kinds, strict=True))
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
-        elements = []
+        elements: list[SemanticType] = []
         expected = self._expected_expression_type
         while isinstance(expected, OptionType):
             expected = expected.inner
         declared = expected if isinstance(expected, CollectionType) and expected.name.startswith("list[") else None
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
+                written = only_written_lists(child.children[0])
                 source = self._node_type(self._visit_declared(child.children[0], declared))
+                if isinstance(source, UnionType) and written:
+                    # Each arm is still to be built, so its elements join those of the list around it.
+                    self._leave_union(child.children[0])  # type: ignore[attr-defined]
+                    self._record_type(child, source)
+                    elements.extend(member.element for member in source.members if isinstance(member, CollectionType))
+                    continue
                 if not isinstance(source, CollectionType) or not source.name.startswith("list["):
                     self._require_known(source)
                     self._raise_error("List spread requires a list source", child, TypeMismatchError, code="E0300")

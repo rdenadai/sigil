@@ -514,8 +514,11 @@ Arms and elements of several types get one type, in the same way for every order
    beside an `int64` or an `Option[int32]`, a class beside its base class, or a union whose members all
    convert to the other types.
 3. The types that remain form a union. A union among them adds its members as
-   they are. An `int64` does not convert to a `float32`, so with a string both
-   stay members.
+   they are. A float does not hold every value of an integer of the same size or
+   more, so `'a'`, an `int64`, and a `float64` give `Union[float64, int64, string]`.
+
+This is the rule for the values of one literal, one `match`, or one ternary. A
+ternary inside another one has a type of its own first, which then takes part.
 
 So `'a'`, `5`, and an `int64` give `Union[int64, string]`, and `'a'`, `None`, and
 an `Option[int32]` give `Union[Option[int32], string]`. A declared type decides
