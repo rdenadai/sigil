@@ -91,7 +91,7 @@ class CoreCodegenMixin:
 
     def _upcast_class(self, value: ir.Value, expected_type: object | None) -> ir.Value:
         """Point a subclass instance at the base class layout that receives it."""
-        if not isinstance(expected_type, ClassType) or not isinstance(value.type, ir.PointerType):
+        if not isinstance(expected_type, (ClassType, GenericType)) or not isinstance(value.type, ir.PointerType):
             return value
         target = self._llvm_type(expected_type)  # type: ignore[attr-defined]
         if value.type == target or not isinstance(target, ir.PointerType):
@@ -262,7 +262,9 @@ class CoreCodegenMixin:
             )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
-            return emit_identifier(self, node, semantic_type)
+            value = emit_identifier(self, node, semantic_type)
+            # An inherited generic method is emitted again for each subclass, where `self` is the subclass.
+            return self._upcast_class(value, actual_type) if node.value == "self" else value
         if node.type == ASTType.CALL_EXPRESSION and "task_builtin" in node.metadata:
             return self._emit_task_builtin(node)  # type: ignore[attr-defined]
         if node.type == ASTType.CALL_EXPRESSION:
