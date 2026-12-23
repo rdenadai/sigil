@@ -17,6 +17,7 @@ class ParserError(Exception):
         line: 1-based line number, if available.
         column: 1-based column number, if available.
         end_line, end_column: exclusive end of the offending token, if known.
+        code, help: diagnostic code and advice; text output shows the source line of an error with a code.
     """
 
     message: str
@@ -34,6 +35,9 @@ class ParserError(Exception):
         value: Any | None = None,
         line: int | None = None,
         column: int | None = None,
+        *,
+        code: str | None = None,
+        help: str | None = None,
     ):
         super().__init__(message)
         self.message = message
@@ -41,6 +45,8 @@ class ParserError(Exception):
         self.value = value
         self.line = line
         self.column = column
+        self.code = code
+        self.help = help
 
     def __str__(self) -> str:
         location = f" at line {self.line}, column {self.column}" if self.line and self.column else ""

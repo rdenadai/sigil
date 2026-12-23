@@ -126,6 +126,7 @@ class DeclarationStatementParserMixin(ParserBase):
                 )
             else:
                 members.append(self._class_attribute_definition(is_static, is_pub, is_const))
+                self._expect_line_end(members[-1])
 
         self._match({TokenIndentation.DEDENT})
         return ASTNode(

@@ -156,6 +156,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
                 body.extend(stmt.children)
             elif stmt:
                 body.append(stmt)
+            self._expect_line_end(stmt)
 
         # Consume trailing DEDENT/EOF but do not emit it.
         token = self._current_token()
