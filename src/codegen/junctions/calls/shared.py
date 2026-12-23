@@ -74,9 +74,15 @@ class JunctionCallSupportCodegenMixin:
 
     @staticmethod
     def _junction_member_expression_owned(node: ASTNode) -> bool:
-        return node.type == ASTType.CLASS_MEMBER_ACCESS and bool(
-            node.metadata.get("junction_member_plan") or node.metadata.get("junction_scalar_receiver_distributed")
-        )
+        access = node
+        while access.type == ASTType.CLASS_MEMBER_ACCESS:
+            metadata = access.metadata
+            if metadata.get("junction_member_plan") or metadata.get("junction_scalar_receiver_distributed"):
+                return True
+            if not access.children:
+                break
+            access = access.children[0]  # A field of the receiver can hold the junction.
+        return False
 
     def _junction_member_write_result_owned(self, node: ASTNode) -> bool:
         if node.type != ASTType.ASSIGNMENT_EXPRESSION or not node.metadata.get("junction_member_write_plan"):
