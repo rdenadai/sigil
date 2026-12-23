@@ -396,15 +396,19 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         ):
             self._reject_merged_keys(node, target, source)
         # A union keeps the type of each arm, which the common type of the arms may have widened.
-        by_arm = node.type == ASTType.TERNARY_EXPRESSION and isinstance(_without_options(target), UnionType)
+        arms = _arms(node)
+        in_union = isinstance(_without_options(target), UnionType)
+        # An int64 arm beside a float32 one has to become a float32 before a union can hold it.
+        whole = in_union and not all(can_assign(target, self._node_type(arm)) for arm in arms)
+        by_arm = in_union and not whole and node.type == ASTType.TERNARY_EXPRESSION
         if (
             not by_arm
+            and not whole
             and not requires_storage_conversion(target, source)
             and not (element and _widens_scalar(target, source) and node.type not in _NUMBER_LITERALS)
         ):
             return
-        arms = _arms(node)
-        if arms:
+        if arms and not whole:
             # Arms may have different types, such as ``None`` and a list, so each one is converted.
             for arm in arms:
                 self._convert_storage(arm, target, element=element, key=key)
@@ -413,6 +417,8 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             self._record_type(node, target)
             return
         self._wrap_conversion(node, source)
+        if whole:
+            node.metadata["whole_choice"] = True
         self._record_type(node, target)
 
     def _enter_union(self, node: ASTNode, target: SemanticType) -> None:
@@ -427,7 +433,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         if not isinstance(target, UnionType) or not node.metadata.get("implicit_conversion"):
             return
         original = self._node_type(node.children[0])
-        if original in target.members:
+        if original in target.members or node.metadata.get("whole_choice"):
             self._restore_converted_operand(node)
             self._record_type(node, original)
 
