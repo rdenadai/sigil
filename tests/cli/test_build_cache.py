@@ -1,6 +1,7 @@
 """The cache of object files in the build folder."""
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from threading import Thread
 
@@ -88,6 +89,15 @@ def test_the_oldest_entries_go_first(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert {path.name for path in (tmp_path / CACHE_FOLDER).iterdir()} == {KEY, "c" * 64}
 
 
+def test_an_entry_larger_than_the_cache_is_not_stored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = BuildCache(tmp_path)
+    cache.store(KEY, BUILD)
+    monkeypatch.setattr(build_cache, "MAX_CACHE_BYTES", 1000)
+    cache.store("b" * 64, replace(BUILD, object_file=b"x" * 1000))
+    assert cache.load(KEY) == BUILD
+    assert [path.name for path in (tmp_path / CACHE_FOLDER).iterdir()] == [KEY]
+
+
 def test_builds_at_the_same_time_leave_whole_entries(tmp_path: Path) -> None:
     cache = BuildCache(tmp_path)
     seen: list[CachedBuild | None] = []
@@ -134,9 +144,15 @@ def test_the_key_covers_the_llvm_tools(tmp_path: Path, tools: Path, monkeypatch:
     (tools.parent / "lib").mkdir()
     (tools.parent / "lib/libLLVM.so.21").write_text("library")
     keys.append(cache_key(graph, optimize=False))
-    monkeypatch.setenv("LD_LIBRARY_PATH", "/elsewhere")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setenv("LD_LIBRARY_PATH", str(elsewhere))
     keys.append(cache_key(graph, optimize=False))
-    assert None not in keys and len(set(keys)) == 4
+    (elsewhere / "libLLVM.so.21").write_text("another library")
+    keys.append(cache_key(graph, optimize=False))
+    monkeypatch.setenv("LD_PRELOAD", str(elsewhere / "libLLVM.so.21"))
+    keys.append(cache_key(graph, optimize=False))
+    assert None not in keys and len(set(keys)) == 6
     (tools / "llc").unlink()
     assert cache_key(graph, optimize=False) is None
 
@@ -145,7 +161,8 @@ def test_the_key_covers_the_compiler(tmp_path: Path, tools: Path, monkeypatch: p
     graph = _graph(tmp_path / "app", "print(1)\n")
     key = cache_key(graph, optimize=False)
     states = build_cache._compiler_states()
-    assert any(state[0].endswith("codegen/base.py") for state in states)
+    for part in ("codegen/base.py", "llvmlite/ir/builder.py"):
+        assert any(state[0].endswith(part) for state in states)
     monkeypatch.setattr(build_cache, "_compiler_states", lambda: states[1:])
     assert cache_key(graph, optimize=False) != key
 

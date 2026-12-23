@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +24,8 @@ def write_program(path: Path) -> Path:
 def patch_toolchain(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]] | None = None) -> None:
     def fake_run_command(command: list[str], **_: object) -> SimpleNamespace:
         if calls is not None:
-            calls.append(command)
+            # Each build works in a private folder, whose name is random.
+            calls.append([re.sub(r"/\.build-[^/]+", "", part) for part in command])
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)

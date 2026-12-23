@@ -104,3 +104,30 @@ def test_builds_at_the_same_time_share_one_build_folder(tmp_path: Path) -> None:
     ]
     results = [(process.communicate(timeout=170), process.returncode) for process in running]
     assert [(out, code) for (out, _), code in results] == [(f"{name}\n", 0) for name in names * 2], results
+
+
+@pytest.mark.parametrize("mode", ["--run", "--test"])
+def test_programs_with_one_name_in_one_build_folder_keep_apart(tmp_path: Path, mode: str) -> None:
+    names = ["one", "two", "three"]
+    for name in names:
+        (tmp_path / name).mkdir()
+        source = f"fn main() -> None:\n    print('{name}')\ntest '{name}':\n    print('{name}')\n"
+        (tmp_path / name / "m.sl").write_text(source)
+
+    def command(name: str) -> list[str]:
+        options = [mode, "--build-dir", str(tmp_path / "shared"), *(["--no-capture"] if mode == "--test" else [])]
+        return [sys.executable, "-m", "src.main", str(tmp_path / name / "m.sl"), *options]
+
+    def start(name: str) -> subprocess.Popen[str]:
+        return subprocess.Popen(command(name), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    for _ in range(3):
+        running = [(name, start(name)) for name in names * 2]
+        for name, process in running:
+            output = process.communicate(timeout=170)[0]
+            assert process.returncode == 0 and name in output.splitlines(), output
+    # An entry that holds the object of another program would show up in every later build.
+    for name in names:
+        output = start(name).communicate(timeout=60)[0]
+        assert name in output.splitlines() and not set(output.splitlines()) & (set(names) - {name}), output
+    assert not list((tmp_path / "shared").glob(".build-*"))

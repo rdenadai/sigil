@@ -36,7 +36,8 @@ def toolchain_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     calls: list[list[str]] = []
 
     def fake_run_command(command: list[str], **_: object) -> SimpleNamespace:
-        calls.append(command)
+        # Each build works in a private folder, whose name is random.
+        calls.append([re.sub(r"/\.build-[^/]+", "", part) for part in command])
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)

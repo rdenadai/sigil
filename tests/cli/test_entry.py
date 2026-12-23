@@ -1,9 +1,11 @@
 """Entry files without `main`: docs/examples/01-basics/11-script-without-main.sl."""
 
+import os
 from pathlib import Path
 
 import pytest
 
+from src.cli.command import main as sigil
 from src.cli.entry import complete_entry
 from src.lexer import Lexer
 from src.main import main
@@ -49,6 +51,20 @@ def test_a_library_module_checks_but_does_not_build(tmp_path: Path, capsys: pyte
     assert main([str(source), "--check"]) == 0
     assert main([str(source)]) == 1
     assert "Error: 'lib.sl' has nothing to run" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a folder that cannot be written")
+@pytest.mark.parametrize("command", [["build"], ["run"], ["test"], None])
+def test_a_build_folder_that_cannot_be_written_is_an_error(
+    tmp_path: Path, command: list[str] | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text("print(1)\ntest 'one':\n    assert 1 == 1\n")
+    build = tmp_path / "build"
+    build.mkdir(mode=0o555)
+    status = main([str(source)]) if command is None else sigil([*command, str(source)])
+    assert status == 1
+    assert f"Error: cannot write to build dir '{build}': Permission denied" in capsys.readouterr().err
 
 
 def test_its_own_errors_come_before_nothing_to_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

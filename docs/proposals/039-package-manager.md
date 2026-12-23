@@ -174,10 +174,11 @@ SHA-256 of everything that decides the object file:
   that diagnostics and assertions print, and the hash of the bytes that were
   parsed; this covers the modules of packages and of `std`;
 - the state (path, size, inode, and times) of every source file of the compiler
-  and of the llvmlite library, with the Python version and the machine;
+  and of llvmlite, and of its LLVM library, with the Python version and the
+  machine;
 - the state of `llc` (and `opt` with `--optimize`), of the LLVM libraries beside
-  it, and of the dynamic linker's cache, with `LD_LIBRARY_PATH` and
-  `LD_PRELOAD`;
+  it and in the folders of `LD_LIBRARY_PATH`, of the libraries that `LD_PRELOAD`
+  names, and of the dynamic linker's cache, with the two variables;
 - the options that change the code: `--optimize`, a test build, and a `main` in
   a C object.
 
@@ -187,9 +188,15 @@ too: its result depends on C libraries, linker scripts, and variables that no
 key covers. It takes about 0.1 seconds. The objects of the C runtime have a
 cache of their own, keyed by the C compiler and the preprocessed sources.
 
-An entry is one file with its own checksum, replaced atomically. Concurrent
-builds need no lock, and a damaged entry is built again. A build folder keeps
-at most 64 MiB, dropping the entries used least recently; deleting the build
+Every build writes its files in a private folder inside the build folder, saves
+the entry from there, and then moves the files to their public names. The
+compiler never reads the public files back, so builds that run at the same time
+cannot mix, even when two programs of one name share a build folder; the public
+files then hold what the last one wrote. `--run` and `test` start the program
+from the private folder. An entry is one file with its own checksum, replaced
+atomically, and a damaged one is built again. A build folder keeps at most
+64 MiB, dropping the entries used least recently, and an object larger than
+that is not kept; deleting the build
 folder clears it. Builds with `--verbose` or another `--emit` than `exe` do not
 use the cache, and nothing is saved when a file of the compiler changed since
 it started. A wrapper script named `llc` is identified by its own file, not by

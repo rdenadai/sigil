@@ -5,7 +5,8 @@ because its result also depends on C libraries, linker scripts, and environment 
 is a small part of a build, and `src/runtime_build.py` caches the objects of the C runtime. The sources are always
 parsed: only the module graph knows which files a program imports, and an added file can change that.
 
-An entry is one file, replaced atomically and read whole, so builds that run at the same time need no lock. It
+An entry is one file, replaced atomically and read whole, and it is saved from the private folder of its build
+(`src/build_files.py`), so builds that run at the same time need no lock. It
 starts with the digest of its contents; one that does not match is a miss, and the build writes it again.
 """
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -59,10 +61,11 @@ def file_state(path: Path) -> tuple[str, int, int, int, int, int]:
 
 @cache
 def _compiler_states() -> tuple[tuple[str, int, int, int, int, int], ...]:
-    """The source files of this compiler and the LLVM library that prints the IR."""
+    """The source files of this compiler and of llvmlite, with the LLVM library that prints the IR."""
     files = sorted(Path(__file__).resolve().parent.rglob("*.py"))
     llvmlite = find_spec("llvmlite")
     for folder in llvmlite.submodule_search_locations or () if llvmlite is not None else ():
+        files += sorted(Path(folder).rglob("*.py"))
         files += sorted(path for path in (Path(folder) / "binding").glob("*llvmlite*") if path.is_file())
     return tuple(map(file_state, files))
 
@@ -73,11 +76,14 @@ def _tool_states(name: str) -> list[object] | None:
     if found is None:
         return None
     tool = Path(found).resolve()
-    libraries = [path for path in sorted((tool.parent.parent / "lib").glob("libLLVM*")) if path.is_file()]
+    search = [os.environ.get(variable, "") for variable in ("LD_LIBRARY_PATH", "LD_PRELOAD")]
+    folders = [tool.parent.parent / "lib", *map(Path, filter(None, search[0].split(":")))]
+    libraries = [path for folder in folders for path in sorted(folder.glob("libLLVM*")) if path.is_file()]
+    libraries += [path for path in map(Path, re.split(r"[ :]", search[1])) if path.is_file()]
     # The dynamic linker rebuilds its cache whenever a system library is installed.
     linker_cache = [path for path in (Path("/etc/ld.so.cache"),) if path.is_file()]
     states = [file_state(path) for path in (tool, *libraries, *linker_cache)]
-    return [found, states, [os.environ.get(variable) for variable in ("LD_LIBRARY_PATH", "LD_PRELOAD")]]
+    return [found, states, search]
 
 
 def cache_key(graph: ModuleGraph, *, optimize: bool, **options: bool) -> str | None:
@@ -137,6 +143,8 @@ class BuildCache:
             return  # Someone is editing the compiler: the running code may be older than the files of the key.
         fields = {"ir": len(build.llvm_ir), "optimized": len(build.optimized_ir), "runtime": build.runtime_options}
         body = json.dumps(fields).encode() + b"\n" + build.llvm_ir + build.optimized_ir + build.object_file
+        if len(body) > MAX_CACHE_BYTES:
+            return  # It would push out every other entry, and then itself.
         temporary = None
         try:
             self._folder.mkdir(exist_ok=True)
