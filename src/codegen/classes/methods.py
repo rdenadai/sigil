@@ -242,21 +242,22 @@ class ClassMethodMixin:
 
     def _emit_other_base_defaults(
         self,
-        concrete_name: str,
+        layout_name: str,
         initialized: set[str],
     ) -> None:
         """Initialize defaults owned by uninitialized base classes."""
-        for field_name, field_type in self._class_field_types[concrete_name].items():
-            if field_name in self._analysis["symbols"][concrete_name].attributes or field_name in initialized:
+        own_attributes = self._analysis["symbols"][self._class_source_name(layout_name)].attributes
+        for field_name, field_type in self._class_field_types[layout_name].items():
+            if field_name in own_attributes or field_name in initialized:
                 continue
-            default = self._class_defaults.get(concrete_name, {}).get(field_name)
+            default = self._class_defaults.get(layout_name, {}).get(field_name)
             if default is None and not isinstance(field_type, OptionType):
                 continue
             field_pointer = self._builder.gep(
                 self._builder.load(self._locals["self"], name="self"),
                 [
                     ir.Constant(ir.IntType(32), 0),
-                    ir.Constant(ir.IntType(32), self._class_fields[concrete_name][field_name] + 3),
+                    ir.Constant(ir.IntType(32), self._class_fields[layout_name][field_name] + 3),
                 ],
                 inbounds=True,
             )
@@ -281,11 +282,14 @@ class ClassMethodMixin:
         self._constructor_executed.add(owner_index)
         owner_name = mro[owner_index]
         owner = self._analysis["symbols"][owner_name]
-        owner_substitutions = self._mro_substitutions(source_name, self._type_substitutions).get(owner_name, {})
+        # Each `super` call runs with the type arguments of its own class, so start from the class being built.
+        layout_name = self._local_semantic_types["self"].name
+        concrete_bindings = self._class_type_substitutions[layout_name]
+        owner_substitutions = self._mro_substitutions(source_name, concrete_bindings).get(owner_name, {})
         constructor = owner.methods.get("new") if hasattr(owner, "methods") else None
         if constructor is None:
             initialized = self._constructor_initialized_fields
-            self._emit_other_base_defaults(concrete_name, initialized)
+            self._emit_other_base_defaults(layout_name, initialized)
             return
 
         declaration = constructor.declaration.value.fn

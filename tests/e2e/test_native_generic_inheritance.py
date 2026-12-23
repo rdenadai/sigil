@@ -151,3 +151,95 @@ async fn main() -> None:
 """,
         "a1 named\nnamed\nnamed\n",
     )
+
+
+def test_generic_super_calls_pass_their_type_arguments_down(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: each class names its type parameters in its own way.
+    run_with_asan(
+        tmp_path,
+        """class Box[A]:
+    pub value: A
+    pub n: int32 = 3
+
+    fn new(value: A):
+        self.value = value
+
+    pub fn get(self) -> A:
+        return self.value
+
+class Mid[A, B](Box[B]):
+    pub extra: list[A]
+    fn new(extra: list[A], value: B):
+        super(value)
+        self.extra = extra
+
+class Low[B, A](Mid[B, tuple[A, B]]):
+    fn new(b: B, a: A):
+        super([b, b], (a, b))
+
+class Named[T](Low[T, string]):
+    pub t: T
+    fn new(t: T):
+        super(t, `s{1}`)
+        self.t = t
+
+class Last(Named[string]):
+    fn new():
+        super(`z{2}`)
+
+fn main() -> None:
+    let n = Named[int32](4)
+    print(n.value)
+    print(n.get())
+    print(n.extra)
+    print(n.t)
+    let l = Last()
+    print(l.value)
+    print(l.extra)
+    print(l.t)
+    print(l.n)
+""",
+        "(s1, 4)\n(s1, 4)\n[4, 4]\n4\n(s1, z2)\n[z2, z2]\nz2\n3\n",
+    )
+
+
+def test_generic_bases_without_a_constructor_get_their_defaults(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: fields with defaults need no constructor in a generic base.
+    run_with_asan(
+        tmp_path,
+        """class Box[A]:
+    pub items: list[A] = []
+    pub first: Option[A]
+
+    fn add(self, a: A) -> None:
+        self.items.append(a)
+        self.first := a
+
+class Mid[A](Box[A]):
+    pub m: int32 = 2
+
+class Named[T](Mid[T]):
+    pub k: T
+    fn new(k: T):
+        self.k = k
+
+class Deep[T](Named[T]):
+    fn new(k: T):
+        super(k)
+
+fn main() -> None:
+    let n = Named[string](`k{1}`)
+    n.add('a')
+    n.add(`b{2}`)
+    print(n.items)
+    print(n.first ?? 'x')
+    print(n.m)
+    print(n.k)
+    let d = Deep[int32](7)
+    d.add(3)
+    print(d.items)
+    print(d.k)
+    print(d.m)
+""",
+        "[a, b2]\nb2\n2\nk1\n[3]\n7\n2\n",
+    )
