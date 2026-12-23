@@ -32,6 +32,7 @@ from src.analyzer.types import (
     STRING,
     SemanticType,
     CollectionType,
+    EnumType,
     ClassType,
     FunctionType,
     GenericType,
@@ -561,7 +562,9 @@ class AnalyzerBase(
         return None
 
     def _selects_generic_class(self, kind: object) -> bool:
-        """Report whether a declared type names a generic class specialization."""
+        """Report whether a declared type names a generic class specialization, or an enum with type arguments."""
+        if isinstance(kind, EnumType):
+            return bool(kind.arguments)
         if isinstance(kind, GenericType):
             return isinstance(kind.base, ClassType)
         nested = [getattr(kind, name, None) for name in ("inner", "success", "error", "element", "key", "value")]

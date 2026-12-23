@@ -5,16 +5,19 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from functools import reduce
 
+from src.analyzer.base import INSTANCE_MARK
 from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     UNKNOWN,
     ArrayType,
     CollectionType,
+    EnumType,
     JunctionType,
     MapType,
     OptionType,
     SemanticType,
     TupleType,
+    TypeParameterType,
     UnionType,
     UnknownType,
     can_assign,
@@ -53,6 +56,8 @@ def close_type(kind: SemanticType, other: SemanticType) -> SemanticType:
         elements = other.elements[:1] * len(kind.elements) if other.variadic else other.elements
         if len(elements) == len(kind.elements):
             return TupleType(tuple(close_type(*pair) for pair in zip(kind.elements, elements, strict=True)))
+    if isinstance(kind, EnumType) and isinstance(other, EnumType) and kind.symbol is other.symbol:
+        return kind.symbol.applied(tuple(close_type(*pair) for pair in zip(kind.arguments, other.arguments)))
     if isinstance(kind, OptionType):
         return OptionType(close_type(kind.inner, other.inner if isinstance(other, OptionType) else other))
     return kind
@@ -61,6 +66,16 @@ def close_type(kind: SemanticType, other: SemanticType) -> SemanticType:
 def open_parameters(kind: SemanticType, names: Iterable[str]) -> SemanticType:
     """Return ``kind`` with the type parameters ``names`` left open."""
     return substitute_type(kind, {name: OpenType("empty literal requires context") for name in names})
+
+
+def without_call_parameters(kind: SemanticType) -> SemanticType:
+    """Open the parts of ``kind`` that name a type parameter of a call, which the call infers later."""
+    names = [
+        part.name
+        for part in component_types(kind)
+        if isinstance(part, TypeParameterType) and INSTANCE_MARK in part.name
+    ]
+    return open_parameters(kind, names) if names else kind
 
 
 def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
@@ -104,4 +119,12 @@ def common_types(kinds: Sequence[SemanticType]) -> SemanticType:
     return reduce(common_type, (*closed, *waiting))
 
 
-__all__ = ["OpenType", "close_type", "common_type", "common_types", "is_open", "open_parameters"]
+__all__ = [
+    "OpenType",
+    "close_type",
+    "common_type",
+    "common_types",
+    "is_open",
+    "open_parameters",
+    "without_call_parameters",
+]

@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.analyzer.types import FunctionType, SemanticType, UnknownType
+from src.analyzer.types import EnumType, FunctionType, SemanticType, UnknownType
 
 
 @dataclass(slots=True)
@@ -157,6 +157,25 @@ class RecordSymbol(Symbol):
     # Protocols that only some specializations have: `Box[string]` can satisfy one that `Box[int32]` does not.
     partial_protocols: set[str] = field(default_factory=set)
     declaration: Any = None
+    # The enum whose variant this record holds.
+    enum: EnumSymbol | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def noun(self) -> str:
+        return "Variant" if self.enum else "Record"
+
+
+@dataclass(slots=True)
+class EnumSymbol(Symbol):
+    """A closed set of variants, in declaration order: the position of a variant is its tag."""
+
+    variants: dict[str, RecordSymbol] = field(default_factory=dict)
+    type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | Any | None, ...] = ()
+    declaration: Any = None
+
+    def applied(self, arguments: tuple[SemanticType, ...]) -> EnumType:
+        return EnumType(self.codegen_name or self.name, self, arguments)
 
 
 @dataclass(slots=True)
@@ -262,11 +281,14 @@ class SymbolTable:
             return symbol
         if name is None or "." not in name:  # a header outside a function has no current name to look up
             return None
-        # A qualified type such as `fs.File` names a member of an imported module.
+        # `fs.File` names a member of an imported module, and `Shape.Circle` a variant of an enum.
         module, *path = name.split(".")
         member = self._symbols.get(module)
         for part in path:
-            member = member.members.get(part) if isinstance(member, ModuleSymbol) else None
+            if isinstance(member, EnumSymbol):
+                member = member.variants.get(part)
+            else:
+                member = member.members.get(part) if isinstance(member, ModuleSymbol) else None
         return member
 
     def captures(self, name: str) -> bool:
@@ -290,6 +312,7 @@ __all__ = [
     "ClassSymbol",
     "EffectSymbol",
     "FunctionSymbol",
+    "EnumSymbol",
     "HandleSymbol",
     "ModuleSymbol",
     "NumericLiteralSymbol",

@@ -1,0 +1,193 @@
+"""What the analyzer rejects around enums, for docs/examples/03-advanced/15g-enums.sl."""
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer, SemanticError
+from src.lexer import Lexer
+from src.parser import Parser
+
+DECLARATIONS = """enum Shape:
+    Circle { radius: float64 }
+    Rect { width: float64, height: float64 = 1.0 }
+    Empty
+
+enum Tree[T]:
+    Leaf
+    Node { left: Tree[T], value: T, right: Tree[T] }
+
+enum Other:
+    Circle
+    Fast { speed: float64 }
+
+"""
+
+
+def analyze(source: str) -> None:
+    SemanticAnalyzer(Parser(Lexer("enums.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+
+def assert_error(source: str, code: str, *texts: str) -> None:
+    # A failed declaration is raised alone, and the errors of the statements together.
+    with pytest.raises((SemanticError, ExceptionGroup)) as raised:
+        analyze(source)
+    errors = raised.value.exceptions if isinstance(raised.value, ExceptionGroup) else [raised.value]
+    found = [(error.code, f"{error} {error.note} {error.help}") for error in errors]
+    assert len(found) == 1, found
+    assert found[0][0] == code, found
+    for text in texts:
+        assert text in found[0][1], found
+
+
+def in_main(*lines: str) -> str:
+    return DECLARATIONS + "fn main() -> None:\n" + "".join(f"    {line}\n" for line in lines)
+
+
+def matching(subject: str, *arms: str) -> str:
+    return in_main(f"let s: {subject}", "let r = match s:", *(f"    {arm}" for arm in arms))
+
+
+@pytest.mark.parametrize(
+    ("statement", "code", "texts"),
+    [
+        ("let s = Shape.Square", "E0362", ["Enum 'Shape' has no variant 'Square'", "Circle, Rect, Empty"]),
+        ("let s = Shape.Square { a: 1 }", "E0362", ["Enum 'Shape' has no variant 'Square'"]),
+        ("let s = Shape.Circle", "E0302", ["Variant 'Shape.Circle' has fields", "Shape.Circle { radius }"]),
+        ("let s = Shape.Circle(1.0)", "E0302", ["is built with braces", "Shape.Circle { radius }"]),
+        ("let s = Shape.Empty()", "E0308", ["Variant 'Shape.Empty' has no fields", "Write `Shape.Empty` alone"]),
+        ("let s = Shape.Empty {}", "E0308", ["Variant 'Shape.Empty' has no fields"]),
+        ("let s = Shape.Rect { height: 2.0 }", "E0302", ["Missing required field 'width'", "Variant 'Shape.Rect'"]),
+        ("let s = Shape.Circle { radius: 1.0, b: 2 }", "E0308", ["Unknown field 'b'"]),
+        ("let s = Shape.Circle { radius: 1.0, radius: 2.0 }", "E0360", ["Duplicate field 'radius'"]),
+        ("let s = Shape.Circle { radius: 'x' }", "E0303", ["Cannot assign string to float64", "Variant field"]),
+        ("let s = Shape.Circle { ...Shape.Empty }", "E0300", ["takes no spread", "Write each field"]),
+        ("let s = Shape { radius: 1.0 }", "E0300", ["a value needs one of its variants"]),
+        ("let s = Circle { radius: 1.0 }", "E0361", ["Unknown record 'Circle'"]),
+        ("let s = Empty", "E0361", ["Undefined variable 'Empty'"]),
+        ("let s = Shape", "E0300", ["'Shape' names a type, not a value"]),
+        ("let s: Shape.Circle = Shape.Circle { radius: 1.0 }", "E0300", ["is a variant, not a type", "type `Shape`"]),
+        ("let s: list[Shape.Circle] = []", "E0300", ["is a variant, not a type"]),
+        ("let f = lambda s: Shape.Circle -> int32 => 1", "E0300", ["is a variant, not a type"]),
+        ("let s: Shape = 3", "E0300", ["Cannot assign int32 to Shape"]),
+        ("let s: Shape = Other.Circle", "E0300", ["Cannot assign Other to Shape"]),
+        ("let s: int32 = Shape.Empty", "E0300", ["Cannot assign Shape to int32"]),
+        ("let s = int32(Shape.Empty)", "E0300", ["Cannot cast Shape to int32"]),
+        ("print(Shape.Empty == Other.Circle)", "E0300", ["Cannot compare Shape with Other"]),
+        ("print(Shape.Empty < Shape.Empty)", "E0300", ["Cannot compare Shape with Shape"]),
+        ("print(Shape.Circle { radius: 1.0 }.radius)", "E0362", ["has no members", "Use `match`"]),
+        ("let Circle { radius } = Shape.Circle { radius: 1.0 }", "E0376", ["Use `match`"]),
+        ("print(Shape.Empty is Shape)", "E0323", ["Compare with `==`"]),
+        ("let s: Stringable = Shape.Empty", "E0305", ["as a bound only"]),
+        ("let s = Tree.Leaf", "E0373", ["Cannot infer the type of 's'", "Tree[int32] = Tree.Leaf"]),
+        ("print(Tree.Leaf)", "E0373", ["Cannot infer the type of 'Tree.Leaf'"]),
+        ("let s = Tree[int32, string].Leaf", "E0372", ["expects 1 type argument(s), got 2"]),
+        ("let s = Shape[int32].Empty", "E0372", ["expects 0 type argument(s), got 1"]),
+        ("let s: map[Tree[list[int32]], int32] = {}", "E0305", ["'list[int32]' is not hashable"]),
+    ],
+)
+def test_values(statement: str, code: str, texts: list[str]) -> None:
+    assert_error(in_main(statement), code, *texts)
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "texts"),
+    [
+        (
+            matching("Shape = Shape.Empty", "Circle => 1"),
+            "E0320",
+            ["match does not cover every variant of Shape", "missing variants: Rect, Empty", "`Rect { width, height }"],
+        ),
+        (
+            matching("Shape = Shape.Empty", "Circle { radius: 1.0 } => 1", "Rect => 2", "Empty => 3"),
+            "E0320",
+            ["missing variant: Circle"],
+        ),
+        (
+            matching("Shape = Shape.Empty", "Circle if 1 > 2 => 1", "Rect => 2", "Empty => 3"),
+            "E0320",
+            ["missing variant: Circle"],
+        ),
+        (
+            matching("Option[Shape] = None", "Circle => 1", "Rect => 2"),
+            "E0320",
+            ["missing members: None, Shape.Empty"],
+        ),
+        (
+            matching("Union[Shape, int32] = 3", "Circle => 1", "n: int32 => 2"),
+            "E0320",
+            ["missing members: Shape.Rect, Shape.Empty"],
+        ),
+        (
+            matching("Shape = Shape.Empty", "Circle => 1", "Circle { radius } => 2", "_ => 3"),
+            "E0321",
+            ["earlier arms cover every variant it selects"],
+        ),
+        (
+            matching("Shape = Shape.Empty", "Circle => 1", "Rect => 2", "Empty => 3", "_ => 4"),
+            "E0321",
+            ["earlier arms cover every variant it selects"],
+        ),
+        (
+            matching("Shape = Shape.Empty", "Circel => 1", "Empty => 2"),
+            "E0321",
+            ["`Circel` is not a variant, so it names every value"],
+        ),
+        (
+            matching("Shape = Shape.Empty", "Circle { radius } or Empty => 1", "_ => 4"),
+            "E0376",
+            ["must define the same bindings"],
+        ),
+        (matching("Shape = Shape.Empty", "Shape.Square => 1", "_ => 2"), "E0362", ["no variant 'Square'"]),
+        (matching("Shape = Shape.Empty", "Square { a } => 1", "_ => 2"), "E0362", ["no variant 'Square'"]),
+        (matching("Shape = Shape.Empty", "Other.Circle => 1", "_ => 2"), "E0300", ["and the subject is Shape"]),
+        (matching("int32 = 3", "Shape.Empty => 1", "_ => 2"), "E0300", ["and the subject is int32"]),
+        (matching("Shape = Shape.Empty", "Circle { r } => 1", "_ => 2"), "E0308", ["Unknown variant field 'r'"]),
+        (
+            matching("Shape = Shape.Empty", "Circle { radius: 'x' } => 1", "_ => 2"),
+            "E0300",
+            ["Match pattern type does not match subject"],
+        ),
+    ],
+)
+def test_matches(source: str, code: str, texts: list[str]) -> None:
+    assert_error(source, code, *texts)
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "texts"),
+    [
+        ("enum A:\n    X\n    X\n", "E0360", ["Variant 'A.X' already declared"]),
+        ("enum A:\n    X { a: int32, a: int32 }\n", "E0360", ["Duplicate variant field 'a'"]),
+        ("enum A:\n    X\nenum A:\n    Y\n", "E0360", ["Enum 'A' already declared"]),
+        ("record A:\n    x: int32\nenum A:\n    X\n", "E0360", ["Enum 'A' already declared"]),
+        ("class K:\n    pub a: int32 = 0\nenum A:\n    X { k: K }\n", "E0381", ["Variant field cannot store 'K'"]),
+        ("enum A:\n    X { k: Foo }\n", "E0361", ["Unknown type 'Foo'"]),
+        ("enum A:\n    X { k: int32 = 'a' }\n", "E0303", ["Variant field 'k' is declared as int32"]),
+        ("enum A:\n    X\nenum B:\n    Y { a: A.X }\n", "E0300", ["'A.X' is a variant, not a type"]),
+        ("enum A[T]:\n    X { k: A[list[T]] }\n    Y\n", "E0379", ["The type of field 'k' of 'A.X' has no end"]),
+        ("fn main() -> None:\n    enum A:\n        X\n", "E0371", ["Enum declarations require module scope"]),
+        (
+            "record R:\n    a: S\nrecord S:\n    b: R\nenum A:\n    X { r: R }\n    Y\n",
+            "E0379",
+            ["Recursive record field involving 'R'"],
+        ),
+    ],
+)
+def test_declarations(source: str, code: str, texts: list[str]) -> None:
+    assert_error(source, code, *texts)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # Records and enums may contain each other: the enum is the indirection.
+        "record R:\n    a: A\nenum A:\n    X { r: R }\n    Y\n",
+        "enum A[T]:\n    X { b: B[T] }\n    N\nenum B[T]:\n    Y { a: A[T] }\n    M\n",
+        # A variant is a pattern only for the enum of its subject: elsewhere the name is free.
+        "enum A:\n    X\nfn f(X: int32) -> int32:\n    return match X:\n        X if X > 1 => X\n        _ => 0\n",
+        matching("Shape = Shape.Empty", "Circle { radius: a } or Rect { width: a } => a", "Empty => 4.0"),
+        matching("Shape = Shape.Empty", "Circle or Rect => 1", "Empty => 2"),
+        matching("Option[Shape] = None", "None => 0", "Circle => 1", "Rect => 2", "Empty => 3"),
+    ],
+)
+def test_accepted(source: str) -> None:
+    analyze(source)

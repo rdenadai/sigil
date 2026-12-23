@@ -62,6 +62,7 @@ from src.analyzer.types import (
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.core_protocols import CoreProtocolMixin
+from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
@@ -75,6 +76,7 @@ DEFINITIONS = {
     ASTType.MAIN_DECLARATION,
     ASTType.CLASS_DECLARATION,
     ASTType.RECORD_DECLARATION,
+    ASTType.ENUM_DECLARATION,
     ASTType.PROTOCOL_DECLARATION,
     ASTType.EFFECT_DECLARATION,
 }
@@ -91,6 +93,7 @@ class SemanticAnalyzer(
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
     TaskAnalyzerMixin,
+    EnumPatternAnalyzerMixin,
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,
     OpenLiteralAnalyzerMixin,
@@ -101,6 +104,7 @@ class SemanticAnalyzer(
     DecoratorAnalyzerMixin,
     CollectionAnalyzerMixin,
     ConversionAnalyzerMixin,
+    EnumAnalyzerMixin,
     RecordAnalyzerMixin,
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
@@ -137,6 +141,7 @@ class SemanticAnalyzer(
                 declaration.metadata["is_exported"] = True
                 ast["body"][index] = declaration
         hoist_static_fields(ast.get("body", []))
+        hoist_variants(ast.get("body", []))
 
     @staticmethod
     def _decorated_declaration(node: ASTNode) -> ASTNode:
@@ -365,18 +370,19 @@ class SemanticAnalyzer(
             if node.type != ASTType.RECORD_DECLARATION:
                 continue
             if self.current_scope.contains_local(node.value):
-                self._raise_error(f"Record '{node.value}' already declared", node, code="E0360")
+                noun = "Variant" if "enum" in node.metadata else "Record"
+                self._raise_error(f"{noun} '{node.value}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
             record_symbol = RecordSymbol(
                 node.value,
-                RecordType(qualified_codegen_name(self._module_namespace, node.value)),
+                RecordType(self._record_codegen_name(node)),
                 type_parameters=type_parameters,
                 type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
                 declaration=node,
             )
             if node.metadata.get("repr_c"):
                 record_symbol.type = CRecordType(record_symbol.type.name, node.value, record_symbol.fields)
-            record_symbol.codegen_name = qualified_codegen_name(self._module_namespace, node.value)
+            record_symbol.codegen_name = record_symbol.type.name
             self.current_scope.define(node.value, record_symbol)
         for node in self._ast.get("body", []):
             if node.type == ASTType.RECORD_DECLARATION:
@@ -556,6 +562,7 @@ class SemanticAnalyzer(
         self._predeclare_effect_names()
         self._predeclare_protocols()
         self._predeclare_records()
+        self._predeclare_enums()
         self._predeclare_classes()
         self._lower_row_tails()
         self._predeclare_effects()

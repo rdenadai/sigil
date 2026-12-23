@@ -18,6 +18,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     JunctionType,
@@ -117,6 +118,12 @@ class TextAnalyzerMixin:
             for name, field in symbol.fields.items():
                 if problem := self._text_problem(self._substitute_type(field.type, bindings), seen | {kind}):
                     return f"Field '{base}.{name}': {problem}"
+            return None
+        if isinstance(kind, EnumType):
+            for name, variant in kind.symbol.variants.items():
+                for field_name, field_type in kind.fields(name).items():
+                    if problem := self._text_problem(field_type, seen | {kind}):
+                        return f"Field '{variant.name}.{field_name}': {problem}"
             return None
         parts = text_parts(kind)
         if isinstance(kind, JunctionType) and self._junction_printable(kind):

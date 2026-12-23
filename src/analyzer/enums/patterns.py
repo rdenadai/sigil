@@ -1,0 +1,109 @@
+"""Match patterns that select a variant, and coverage of the variants of an enum."""
+
+from __future__ import annotations
+
+from src.analyzer.base import AnalyzerBase
+from src.analyzer.enums.declarations import has_fields
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.symbols import EnumSymbol, RecordSymbol
+from src.analyzer.types import EnumType, SemanticType
+from src.analyzer.unions.members import subject_members
+from src.parser.schema import ASTNode, ASTType
+
+
+def coverage_units(members: tuple[SemanticType, ...]) -> tuple[SemanticType, ...]:
+    """Replace each enum with its variants, which arms cover one by one."""
+    return tuple(
+        unit
+        for member in members
+        for unit in (
+            [member.variant(name) for name in member.symbol.variants] if isinstance(member, EnumType) else [member]
+        )
+    )
+
+
+def unit_labels(members: tuple[SemanticType, ...], *, qualified: bool) -> dict[SemanticType, tuple[str, str]]:
+    """How messages write each variant, and a pattern for it."""
+    labels: dict[SemanticType, tuple[str, str]] = {}
+    for member in members:
+        if not isinstance(member, EnumType):
+            continue
+        for name, record in member.symbol.variants.items():
+            written = f"{member.symbol.name}.{name}" if qualified else name
+            fields = f" {{ {', '.join(record.fields)} }}" if record.fields else ""
+            labels[member.variant(name)] = (written, written + fields)
+    return labels
+
+
+class EnumPatternAnalyzerMixin(AnalyzerBase):
+    """Resolves the names of variants before other patterns see them as bindings, records, or classes."""
+
+    def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
+        if pattern.type not in {ASTType.IDENTIFIER_PATTERN, ASTType.STRUCT_PATTERN}:
+            return super()._analyze_pattern(pattern, subject_type)  # type: ignore[misc]
+        members = subject_members(subject_type) or (subject_type,)
+        enums = [member for member in members if isinstance(member, EnumType)]
+        selected = self._pattern_variant(pattern, enums, subject_type)
+        if selected is None:
+            return super()._analyze_pattern(pattern, subject_type)  # type: ignore[misc]
+        enum, name = selected
+        variant = enum.symbol.variants[name]
+        if pattern.type == ASTType.IDENTIFIER_PATTERN:
+            pattern.type = ASTType.STRUCT_PATTERN
+        elif not has_fields(variant) and "without_fields" not in pattern.metadata:
+            self._raise_error(
+                f"Variant '{variant.name}' has no fields", pattern, code="E0308", help=f"Write `{pattern.value}` alone"
+            )
+        for field in pattern.children:
+            if field.type == ASTType.REST_PATTERN and field.value != "_":
+                self._raise_error(
+                    "A variant pattern cannot name the rest of the fields", field, code="E0376", help="Name each field"
+                )
+        pattern.metadata["enum_variant"] = name
+        if subject_type != enum:
+            pattern.metadata["union_select"] = enum
+        self._record_type(pattern, enum)
+        return self._analyze_record_pattern(pattern, enum.variant(name), variant)  # type: ignore[attr-defined]
+
+    def _pattern_variant(
+        self, pattern: ASTNode, enums: list[EnumType], subject_type: SemanticType
+    ) -> tuple[EnumType, str] | None:
+        """Return the enum and the variant that a pattern names, or None when it is another kind of pattern."""
+        written = str(pattern.value)
+        owner, _, name = written.rpartition(".")
+        if owner:
+            symbol = self.current_scope.lookup(written)
+            if not isinstance(symbol, RecordSymbol) or symbol.enum is None:
+                if isinstance(enum := self.current_scope.lookup(owner), EnumSymbol):
+                    self._reject_unknown_variant(enum, name, pattern)  # type: ignore[attr-defined]
+                self._raise_error(f"Unknown variant '{written}'", pattern, code="E0361")
+            named = symbol.enum  # type: ignore[union-attr]
+            candidates = [enum for enum in enums if enum.symbol is named]
+            if not candidates:
+                self._raise_error(
+                    f"'{written}' is a variant of {named.name}, and the subject is {subject_type}",  # type: ignore[union-attr]
+                    pattern,
+                    TypeMismatchError,
+                    code="E0300",
+                )
+        else:
+            candidates = [enum for enum in enums if name in enum.symbol.variants]
+            if not candidates:
+                if enums == [subject_type] and pattern.type == ASTType.STRUCT_PATTERN:
+                    self._reject_unknown_variant(enums[0].symbol, name, pattern)  # type: ignore[attr-defined]
+                return None
+        if len(candidates) > 1:
+            self._raise_error(
+                f"{written} could match more than one member of {subject_type}",
+                pattern,
+                TypeMismatchError,
+                code="E0324",
+                note=f"candidates are {', '.join(map(str, candidates))}",
+                help=f"Annotate the pattern with the member, such as `...: {candidates[0]}`"
+                if owner
+                else f"Write `{candidates[0].symbol.name}.{name}`",
+            )
+        return candidates[0], name
+
+
+__all__ = ["EnumPatternAnalyzerMixin", "coverage_units", "unit_labels"]

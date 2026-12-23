@@ -19,6 +19,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     MapType,
@@ -36,6 +37,9 @@ from src.analyzer.types import (
 from src.analyzer.tasks import _mentions_type_parameter
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
+
+
+_LAYOUTS = {ASTType.RECORD_DECLARATION, ASTType.ENUM_DECLARATION}
 
 
 def _named_records(node: ASTNode, records: dict[str, ASTNode]) -> list[str]:
@@ -64,20 +68,29 @@ def record_dependency_order(body: list[ASTNode]) -> list[ASTNode]:
     (in a value, a function, or another record's field default) must be visited first. Records that are only
     used after their declaration keep their position, so their defaults can still read earlier values.
     """
-    records = {str(node.value): node for node in body if node.type == ASTType.RECORD_DECLARATION}
+    records = {str(node.value): node for node in body if node.type in _LAYOUTS}
     if not records:
         return list(body)
-    last = max(index for index, node in enumerate(body) if node.type == ASTType.RECORD_DECLARATION)
+    last = max(index for index, node in enumerate(body) if node.type in _LAYOUTS)
     ordered: list[ASTNode] = []
     placed: set[int] = set()
+    # An enum and its variants keep together: the enum comes last, when the types of all its fields are known.
+    groups = {
+        variant: [*(records[name] for name in node.metadata["variants"]), node]
+        for node in records.values()
+        if node.type == ASTType.ENUM_DECLARATION
+        for variant in (*node.metadata["variants"], node.value)
+    }
 
     def place(node: ASTNode) -> None:
         if id(node) in placed:
             return
-        placed.add(id(node))
-        for name in _named_records(node, records):
-            place(records[name])
-        ordered.append(node)
+        group = groups.get(str(node.value), [node]) if node.type in _LAYOUTS else [node]
+        placed.update(map(id, group))
+        for member in group:
+            for name in _named_records(member, records):
+                place(records[name])
+        ordered.extend(group)
 
     for node in body[:last]:
         place(node)
@@ -93,7 +106,7 @@ class RecordAnalyzerMixin:
             or isinstance(member, MapType)
             or isinstance(member, CollectionType)
             and member.name.startswith(("list[", "set["))
-            or isinstance(member, (OptionType, RecordType, TupleType))
+            or isinstance(member, (EnumType, OptionType, RecordType, TupleType))
             or isinstance(member, GenericType)
             and isinstance(member.base, RecordType)
             for member in semantic_type.members
@@ -135,8 +148,8 @@ class RecordAnalyzerMixin:
                     and declaration.attr_type == TokenAnnotationTypes.NONE
                     and not member.children
                 ):
-                    self._raise_error(
-                        f"Record field '{declaration.name}' requires a type or default value",
+                    self._raise_error(  # type: ignore[attr-defined]
+                        f"{record.noun} field '{declaration.name}' requires a type or default value",
                         member,
                         TypeMismatchError,
                         code="E0373",
@@ -144,10 +157,14 @@ class RecordAnalyzerMixin:
                 field_type = (
                     self._type_from_ast(declaration.declared_type)
                     if declaration.declared_type is not None
+                    else self._validate_named_type(declaration.type_name, member)  # type: ignore[attr-defined]
+                    if declaration.type_name
                     else self._annotation_type(declaration.attr_type, declaration.type_name)
                 )
                 if declaration.name in record.fields:
-                    self._raise_error(f"Duplicate record field '{declaration.name}'", member, code="E0360")
+                    self._raise_error(
+                        f"Duplicate {record.noun.lower()} field '{declaration.name}'", member, code="E0360"
+                    )
                 default = member.children[0] if member.children else None
                 initializer_effects = frozenset()
                 if default is not None:
@@ -161,7 +178,7 @@ class RecordAnalyzerMixin:
                     self._contextualize_literal(value, field_type)  # type: ignore[attr-defined]
                     if self._contains_type_parameter(field_type):
                         self._raise_error(
-                            f"Generic record field default for '{declaration.name}' cannot depend on a type parameter",
+                            f"Generic {record.noun.lower()} field default for '{declaration.name}' cannot depend on a type parameter",
                             member,
                             TypeMismatchError,
                             code="E0372",
@@ -180,7 +197,7 @@ class RecordAnalyzerMixin:
                             member,
                             TypeMismatchError,
                             code="E0303",
-                            note=f"Record field '{declaration.name}' is declared as {field_type}",
+                            note=f"{record.noun} field '{declaration.name}' is declared as {field_type}",
                             help=f"Provide a value of type {field_type}",
                         )
                     self._convert_storage(value, field_type)
@@ -193,18 +210,18 @@ class RecordAnalyzerMixin:
                     is_initialized=default is not None,
                     initializer_effects=initializer_effects,
                 )
-                self._validate_record_storage(field_type, member)
+                self._validate_record_storage(field_type, member, record.noun)
         finally:
             self._pop_type_parameters()
         self._record_type(node, record.type)
 
-    def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode) -> None:
+    def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode, noun: str = "Record") -> None:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
-            self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
+            self._raise_error(f"{noun} field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
-            self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
+            self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, (ClassType, ProtocolType)):
-            self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
+            self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
         nested = ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
             nested = (semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner,)
@@ -216,20 +233,33 @@ class RecordAnalyzerMixin:
             nested = semantic_type.elements
         elif isinstance(semantic_type, UnionType):
             nested = semantic_type.members
-        elif isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+        elif isinstance(semantic_type, EnumType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
             nested = semantic_type.arguments
         for child in nested:
-            self._validate_record_storage(child, node)
+            self._validate_record_storage(child, node, noun)
 
     def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
         record = self.current_scope.lookup(str(node.value))
         if not isinstance(record, RecordSymbol):
             self._reject_handle_type_value(record, node)  # type: ignore[attr-defined]
+            self._reject_record_literal_name(record, node)  # type: ignore[attr-defined]
             self._raise_error(f"Unknown record '{node.value}'", node, code="E0361")
+        enum = record.enum
+        if enum:
+            self._check_variant_literal(record, node)  # type: ignore[attr-defined]
+        elif "." in str(node.value):
+            self._raise_error(
+                f"'{node.value}' is not a plain name",
+                node,
+                code="E0388",
+                help=f"A record literal takes a plain name: import '{record.name}' by name to build it",
+            )
         explicit_nodes = node.metadata.get("type_arguments", ())
         if explicit_nodes and len(explicit_nodes) != len(record.type_parameters):
             self._raise_error(
-                f"Record '{node.value}' expects {len(record.type_parameters)} type argument(s), got {len(explicit_nodes)}",
+                f"{record.noun} '{node.value}' expects {len(record.type_parameters)} type argument(s), got {len(explicit_nodes)}",
                 node,
                 code="E0372",
             )
@@ -244,14 +274,14 @@ class RecordAnalyzerMixin:
         # Explicit type arguments win: field values only infer the remaining parameters.
         fixed = dict(bindings)
         expected = self._expected_expression_type
-        if not explicit_nodes and isinstance(expected, GenericType) and expected.base == record.type:
-            bindings.update(dict(zip(record.type_parameters, expected.arguments, strict=True)))
-            # A concrete expected argument wins too; one that names a type parameter is only a hint.
-            fixed.update(
-                (name, argument)
-                for name, argument in zip(record.type_parameters, expected.arguments, strict=True)
-                if not _mentions_type_parameter(argument)
-            )
+        hints: dict[str, SemanticType] = {}
+        if not explicit_nodes and enum:
+            hints = self._expected_variant_arguments(expected, enum)  # type: ignore[attr-defined]
+        elif not explicit_nodes and isinstance(expected, GenericType) and expected.base == record.type:
+            hints = dict(zip(record.type_parameters, expected.arguments, strict=True))
+        bindings.update(hints)
+        # A concrete expected argument wins too; one that names a type parameter is only a hint.
+        fixed.update((name, argument) for name, argument in hints.items() if not _mentions_type_parameter(argument))
         seen: set[str] = set()
         has_spread = any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children)
         supplied = {str(field.value): field for field in node.children if field.type != ASTType.SPREAD_EXPRESSION}
@@ -265,7 +295,7 @@ class RecordAnalyzerMixin:
                             f"Missing required field '{field.value.name}'",
                             node,
                             code="E0302",
-                            note=f"Record '{record.name}' declares '{field.value.name}' without a default",
+                            note=f"{record.noun} '{record.name}' declares '{field.value.name}' without a default",
                             help=f"Provide a value for '{field.value.name}'",
                         )
         for field_node in node.children:
@@ -303,8 +333,8 @@ class RecordAnalyzerMixin:
                     f"Unknown field '{name}'",
                     field_node,
                     code="E0308",
-                    note=f"Record '{record.name}' does not declare a field named '{name}'",
-                    help="Use one of the record's declared fields",
+                    note=f"{record.noun} '{record.name}' does not declare a field named '{name}'",
+                    help=f"Use one of the {record.noun.lower()}'s declared fields",
                 )
             unbound = [name for name in record.type_parameters if name not in bindings]
             kind = self._expected_literal(  # type: ignore[attr-defined]
@@ -327,16 +357,21 @@ class RecordAnalyzerMixin:
                     f"Missing required field '{name}'",
                     node,
                     code="E0302",
-                    note=f"Record '{record.name}' declares '{name}' without a default",
+                    note=f"{record.noun} '{record.name}' declares '{name}' without a default",
                     help=f"Provide a value for '{name}'",
                 )
-        for name in record.type_parameters:
+        opened = enum is not None and self._open_variant_parameters(record, bindings, node)  # type: ignore[attr-defined]
+        for name in record.type_parameters if not opened else ():
             if name not in bindings or isinstance(bindings[name], UnknownType):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
-        self._validate_type_parameter_bounds(record, bindings, node)
+        if not opened:
+            self._validate_type_parameter_bounds(record, bindings, node)
         resolved = tuple(bindings[name] for name in record.type_parameters)
-        result = GenericType(record.type, resolved) if resolved else record.type
+        if enum:
+            result = enum.applied(resolved)
+        else:
+            result = GenericType(record.type, resolved) if resolved else record.type
         for field_node in node.children:
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 if self._node_type(field_node) != result:  # type: ignore[attr-defined]
@@ -355,10 +390,11 @@ class RecordAnalyzerMixin:
                     field_node,
                     TypeMismatchError,
                     code="E0303",
-                    note=f"Record field '{field.name}' is declared as {expected}",
+                    note=f"{record.noun} field '{field.name}' is declared as {expected}",
                     help=f"Pass a value of type {expected}",
                 )
             self._convert_storage(field_node.children[0], expected)
-        node.metadata["resolved_type_arguments"] = resolved
+        if not enum:  # the type of an enum has them, and may still be open here
+            node.metadata["resolved_type_arguments"] = resolved
         self._record_type(node, result)
         return node

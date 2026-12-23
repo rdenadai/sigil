@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, EnumSymbol, FunctionSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
     AssociatedType,
@@ -94,14 +94,18 @@ class TypeResolutionMixin:
                         code="E0372",
                     )
                 return symbol.type
-            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+            if isinstance(symbol, RecordSymbol) and symbol.enum:
+                return UnknownType("variant")  # The declaration of the name reports it, where its place is known.
+            if isinstance(symbol, (EnumSymbol, RecordSymbol)) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
                     node=None,
                     code="E0372",
                 )
             return (
-                symbol.type if isinstance(symbol, (ClassSymbol, HandleSymbol, RecordSymbol)) else ClassType(type_name)
+                symbol.type
+                if isinstance(symbol, (ClassSymbol, EnumSymbol, HandleSymbol, RecordSymbol))
+                else ClassType(type_name)
             )
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
@@ -205,6 +209,7 @@ class TypeResolutionMixin:
             self._raise_error("Task requires a result type: Task[T]", node, code="E0374")
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node, code="E0361")
+        self._reject_variant_type(symbol, node)
         self._reject_static_protocol_value(symbol, node)
         return symbol.type
 
@@ -246,7 +251,8 @@ class TypeResolutionMixin:
             if str(value) in self._protocol_associated_types:
                 return AssociatedType(str(value))
             symbol = self.current_scope.lookup(str(value))
-            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+            self._reject_variant_type(symbol, node)
+            if isinstance(symbol, (EnumSymbol, RecordSymbol)) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0",
                     node,
@@ -341,7 +347,8 @@ class TypeResolutionMixin:
                 "callable", args[:-1], args[-1], effects=self._canonical_effects(node.metadata.get("effects", ()))
             )
         symbol = self.current_scope.lookup(str(value))
-        if isinstance(symbol, RecordSymbol):
+        self._reject_variant_type(symbol, node)
+        if isinstance(symbol, (EnumSymbol, RecordSymbol)):
             expected = len(symbol.type_parameters)
             if len(args) != expected:
                 self._raise_error(
@@ -351,7 +358,7 @@ class TypeResolutionMixin:
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
                     self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
             self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
-            result = GenericType(symbol.type, args)
+            result = symbol.applied(args) if isinstance(symbol, EnumSymbol) else GenericType(symbol.type, args)
             self._validate_record_application_type(result, node)
             return result
         if isinstance(symbol, ClassSymbol) and symbol.type_parameters:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.analyzer.enums.patterns import coverage_units, unit_labels
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, RecordSymbol
 from src.analyzer.types import (
@@ -10,6 +11,7 @@ from src.analyzer.types import (
     INT64,
     NONE,
     CollectionType,
+    EnumType,
     GenericType,
     ResultType,
     SemanticType,
@@ -196,11 +198,22 @@ class UnionPatternAnalyzerMixin(UnionMemberMixin):
             return selects, covers
         if pattern.metadata.get("option_absent"):
             return frozenset({NONE}), frozenset({NONE})
+        variant = pattern.metadata.get("enum_variant")
+        if variant is not None:
+            unit = frozenset({self._node_type(pattern).variant(variant)})  # type: ignore[attr-defined]
+            whole = all(
+                field.type == ASTType.REST_PATTERN
+                or self._is_irrefutable_pattern(field.children[0], nested_record=True)  # type: ignore[attr-defined]
+                for field in pattern.children
+            )
+            return unit, unit if whole else frozenset()
         selected = pattern.metadata.get("union_select")
         if selected is None:
             return frozenset(), frozenset()
-        chosen = frozenset(selected_members(selected))
+        chosen = frozenset(coverage_units(selected_members(selected)))
         head = pattern.children[0] if pattern.type == ASTType.TYPE_PATTERN else pattern
+        if "enum_variant" in head.metadata:
+            return self._pattern_coverage(head, members)
         irrefutable = head.type in {ASTType.STRUCT_PATTERN, ASTType.TUPLE_PATTERN, ASTType.LIST_PATTERN} or (
             pattern.type == ASTType.TYPE_PATTERN
         )
@@ -211,39 +224,53 @@ class UnionPatternAnalyzerMixin(UnionMemberMixin):
     def _start_member_coverage(self, subject_type: SemanticType) -> dict | None:
         members = subject_members(subject_type)
         if members is None:
-            return None
-        return {"members": members, "covered": frozenset()}
+            if not isinstance(subject_type, EnumType):
+                return None
+            members = (subject_type,)
+        labels = unit_labels(members, qualified=members[0] != subject_type)
+        return {"members": coverage_units(members), "covered": frozenset(), "labels": labels}
 
     def _cover_match_arm(self, coverage: dict, arm: ASTNode) -> None:
         pattern = arm.children[0]
         selects, covers = self._pattern_coverage(pattern, coverage["members"])
         if selects and selects <= coverage["covered"]:
+            kind = "variant" if selects <= coverage["labels"].keys() else "member"
             try:
                 self._raise_error(
-                    "Match arm can never match: earlier arms cover every member it selects",
+                    f"Match arm can never match: earlier arms cover every {kind} it selects",
                     pattern,
                     TypeMismatchError,
                     code="E0321",
-                    help="Remove the arm, or move it before the arms that cover its members",
+                    help=f"`{coverage['name']}` is not a variant, so it names every value: check its spelling"
+                    if "name" in coverage and "enum_variant" in pattern.metadata
+                    else f"Remove the arm, or move it before the arms that cover its {kind}s",
                 )
             except SemanticError as error:
                 # Keep analyzing the arm so its own errors are reported too.
                 self._record_semantic_error(pattern, error)
         if len(arm.children) == 2:
             coverage["covered"] = coverage["covered"] | covers
+            if pattern.type == ASTType.IDENTIFIER_PATTERN:
+                coverage["name"] = pattern.value
 
     def _finish_member_coverage(self, coverage: dict, node: ASTNode, subject_type: SemanticType) -> None:
         missing = [member for member in coverage["members"] if member not in coverage["covered"]]
         if not missing:
             node.metadata["covers_all_members"] = True
             return
-        example = "None" if missing[0] == NONE else f"{_binding_hint(missing[0])}: {missing[0]}"
+        labels = coverage["labels"]
+        if missing[0] in labels:
+            example = labels[missing[0]][1]
+        else:
+            example = "None" if missing[0] == NONE else f"{_binding_hint(missing[0])}: {missing[0]}"
+        kind = "variant" if isinstance(subject_type, EnumType) else "member"
+        written = [labels[member][0] if member in labels else display_member(member) for member in missing]
         self._raise_error(
-            f"match does not cover every member of {subject_type}",
+            f"match does not cover every {kind} of {subject_type}",
             node,
             TypeMismatchError,
             code="E0320",
-            note=f"missing member{'s' if len(missing) > 1 else ''}: {', '.join(map(display_member, missing))}",
+            note=f"missing {kind}{'s' if len(missing) > 1 else ''}: {', '.join(written)}",
             help=f"Add an arm such as `{example} => ...`, or a final `_` arm",
         )
 
