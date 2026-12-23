@@ -43,6 +43,17 @@ fn main() -> None:
 Without the `commit`, the error is at the end of `main`: "`tx` is not consumed;
 call `commit` or `rollback`".
 
+The words also go on a variable, for a value of an ordinary type. The code that
+uses the value then asks for the check:
+
+```sigil
+fn save(path: string, text: string) -> Result[None, IoError]:
+    affine let file = try fs.create(path)
+    try file.write(text)
+    try file.close()
+    return file.write('more')    # error: `file` was consumed by `close` above
+```
+
 - A **linear** value is consumed **exactly once**.
 - An **affine** value is consumed **at most once**. It may be forgotten.
 
@@ -75,17 +86,66 @@ not about leaks of ordinary values. It covers what counting cannot:
 
 Rust applies its rule to all values, and pays with lifetimes and a hard first
 month. This SEP takes the Swift way: ordinary values stay as they are, and only
-a class that asks for the rule gets it.
+a class or a variable that asks for the rule gets it.
 
 ## Semantics
 
-### The type has the rule, not the variable
+### On a class and on a variable
 
-An earlier version of this SEP put the word on the variable:
-`linear let file = open(...)`. The author of `Transaction` could then force
-nobody to finish it, and the rule was lost when the value went to a function with
-an ordinary parameter. On the class, the rule goes wherever the value goes, and
-the code that uses it needs no new word.
+| | On the class | On the variable |
+|---|---|---|
+| Written by | the author of the type | the code that uses the value |
+| Applies to | every value of the class | this one variable |
+| Protects | the value, wherever it goes | the name, in this function |
+| For | transactions, replies, memory from C | a `File`, a socket, a large list |
+
+**On a class**, nobody can forget the rule, and the code that uses it needs no new
+word:
+
+```sigil
+linear class Reply:
+    pub fn send(consume self, text: string) -> None:
+        ...
+
+affine class Ticket:
+    pub fn redeem(consume self) -> int64:
+        ...
+
+fn answer(reply: Reply, ticket: Ticket) -> None:
+    ...
+```
+
+**On a variable**, any type can be used:
+
+```sigil
+fn copy_all(source: string, target: string) -> Result[None, IoError]:
+    let text = try fs.read_text(source)
+    linear let output = try fs.create(target)
+    let written = output.write(text)               # borrows
+    return finish(output, written)                 # gives it away
+
+fn finish(consume file: File, written: Result[None, IoError]) -> Result[None, IoError]:
+    let closed = file.close()
+    return match written:
+        Ok(_) => closed
+        Err(error) => Err(error)
+```
+
+`linear let` makes the function close the file and see the error of `close()`,
+which an implicit close cannot report. `affine let` only forbids using the file
+after `close()`.
+
+Rules for a variable:
+
+- `linear` and `affine` go before `let` or `const`: `affine const token = ...`.
+- Moving the value to another variable needs a word there too:
+  `linear let b = a`. With a plain `let b = a` the rule would be lost, so it is an
+  error. A linear value cannot move to an affine variable.
+- An ordinary value may already have other names. The check follows this name and
+  not the others: it finds mistakes in this function, and does not prove that
+  nobody else has the value. Only a class can promise that.
+- On a value of a linear class the word is allowed and changes nothing. `affine let`
+  on a linear class is an error, because it would weaken the rule.
 
 ### Borrowing and consuming
 
@@ -105,6 +165,10 @@ The same holds for `self`. A method with `consume self` ends the value: inside i
 the fields are free to be used, and leaving the method is the end. That is the only
 place where a linear value stops existing.
 
+`consume` works in ordinary classes and for ordinary types too. It matters only to a
+value under the rule: `File.close` becomes `close(consume self)`, which changes
+nothing for `let file`, and lets `linear let file` know that `close` finishes it.
+
 A call looks the same in both cases. The declaration and the error message say
 which one it is, and the editor can show it.
 
@@ -112,12 +176,14 @@ which one it is, and the editor can show it.
 
 - passing it to a `consume` parameter, or calling a `consume self` method;
 - returning it;
-- giving it to another variable: `let b = a` moves it, and `a` is finished;
+- giving it to another variable: `let b = a` moves a value of a linear class, and
+  `linear let b = a` moves one from a linear variable; `a` is finished;
 - storing it in a field of a linear class, in the constructor.
 
 ### Every path
 
-The compiler follows each path from the creation of the value:
+The compiler follows each path from the creation of the value, the same way for a
+class and for a variable:
 
 ```sigil
 if ready:
@@ -215,13 +281,15 @@ only the second use is (a token that works once, a buffer given away). Both shar
 one checker: affine skips the question at the end of each path.
 
 The types of `std` stay ordinary. A `File` can be shared, kept in a list, and
-forgotten, which is the right choice for most programs.
+forgotten, which is the right choice for most programs. A program that wants more
+writes `linear let` or `affine let`.
 
 ## Implementation
 
-- **Parser:** `linear` or `affine` before `class`, and `consume` before a parameter
-  or `self`. `consume` is a word only in that place, so it stays free as a name. The
-  reserved forms on `let` and on types are removed from the grammar.
+- **Parser:** `linear` or `affine` before `class`, `let`, and `const`, and `consume`
+  before a parameter or `self`. `consume` is a word only in that place, so it stays
+  free as a name. The reserved form inside a type (`x: linear File`) is removed from
+  the grammar.
 - **Analyzer:** one pass per function follows the state of each linear variable
   (alive, consumed, or different per path) through branches, loops, `match`, `try`,
   and `finally`. It is local: the declarations of the called functions are enough.
@@ -231,13 +299,14 @@ forgotten, which is the right choice for most programs.
   consumed, and the methods that can finish it.
   [SEP-034](034-structured-diagnostics.md) reserves the place of the codes.
 
-A program without these classes is not affected.
+A program without these words is not affected.
 
 ## Phasing
 
-1. `linear` and `affine` classes, `consume` parameters, the check on every path,
-   `Option` and `Result`.
-2. Fields of linear classes, and memory from C as the first example of the guide.
+1. `linear` and `affine` on variables and classes, `consume` parameters, the check
+   on every path, `Option` and `Result`, and `consume self` in the `close` methods
+   of `std`.
+2. Fields of linear classes, and memory from C as an example of the guide.
 3. Lists and other collections that move their elements in and out, and type
    parameters that accept linear types.
 4. Moves without counting, and moves to a worker without a copy
@@ -245,8 +314,11 @@ A program without these classes is not affected.
 
 ## Alternatives considered
 
-- **The word on the variable** (the earlier version). Rejected for the reasons
-  above.
+- **Only on the variable** (the earlier version). The author of `Transaction` could
+  force nobody to finish it, and the rule was lost in the first function with an
+  ordinary parameter.
+- **Only on the class.** Then `File` would have to be linear for everybody or for
+  nobody.
 - **Only a warning for an ignored value**, like `#[must_use]`. Much cheaper, and
   catches `begin()` alone on a line, but neither a second use nor a forgotten path.
 - **Affine by default for everything**, as in Rust. Rejected: it changes every
@@ -259,9 +331,12 @@ A program without these classes is not affected.
 - **Doing nothing.** Reasonable: files, sockets, and memory already release
   themselves. The gain is for libraries of databases, protocols, and C.
 
+## Decisions
+
+- `linear` and `affine` exist on classes and on variables, from the first phase.
+
 ## Open questions
 
-- Is `affine` worth its place in the first phase, or should `linear` come alone?
 - Is `consume` the right word? `take` is a pipeline function, `move` is familiar
   from C++ and Rust, and `linear self` would need no new word.
 - Should a `try` with a linear value alive be an error, as proposed, or should the

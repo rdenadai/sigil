@@ -37,10 +37,18 @@ linear class Transaction:
         ...
 ```
 
+The words also go on a variable, for a value of an ordinary type:
+
+```sigil
+affine let file = try fs.create('out.txt')
+try file.close()
+file.write('more')     # error: `file` was consumed by `close`
+```
+
 The design is in [SEP-025](../../proposals/025-linear-types.md), and
 is waiting for approval. The example
-[`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl) still has the
-earlier form, with the word on the variable.
+[`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl) shows the
+form on a variable.
 
 ## Hot Reload
 
