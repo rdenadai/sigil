@@ -445,6 +445,27 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
         ):
             return self._factor()
 
+        # `|> Box[int32].of` -> Box[int32].of(value)
+        if (
+            current.type == TokenIdentifier.IDENTIFIER
+            and (next_token := self._next_token()) is not None
+            and next_token.type == TokenDelimiter.LBRACKET
+        ):
+            stage = self._postfix_expression()
+            # `Box[Item].of` still reads as a member of an index; any other receiver follows a call, as in `a.f().g`.
+            receiver = stage.metadata.get("junction_receiver_expression")
+            if stage.type == ASTType.CLASS_MEMBER_ACCESS and (
+                receiver is None or receiver.type == ASTType.INDEX_EXPRESSION
+            ):
+                return stage
+            raise ParserError(
+                "Type arguments in a pipe stage must belong to a class whose static method is the stage",
+                next_token.type,
+                next_token.value,
+                next_token.line,
+                next_token.column,
+            )
+
         # `|> _ op rhs`  -> value op rhs
         if current.type == TokenIdentifier.PLACEHOLDER:
             return self._placeholder_expression()

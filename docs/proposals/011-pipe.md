@@ -29,6 +29,8 @@ The simple form names a callable. The call form supplies explicit arguments.
 Both forms may be qualified: `value |> math.sqrt` is `math.sqrt(value)`, and
 `value |> obj.scale(2)` is `obj.scale(value, 2)`. The piped value goes into
 the last member of the chain, so the stage resolves like the plain call.
+A static method of a generic class is a stage too: `3 |> Box[int32].of`. A
+function stage takes no type arguments.
 The placeholder form uses `_` where the piped value is intended to participate
 in an expression.
 

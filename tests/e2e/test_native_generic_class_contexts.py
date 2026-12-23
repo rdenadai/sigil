@@ -227,8 +227,11 @@ class Box[T]:
     print(Box[Item].zero(9))
     print(Box[string].pair('a', 1))
     print(Box[int32].pair[string](1, 'b'))
+    let piped = Item() |> Box[Item].make
+    print(piped.value.n)
+    8 |> Box[int32].pair('c') |> print
 """,
-            "3\n3\n7\nin\n[1, 2]\n4\n9\n(a, 1)\n(1, b)\n",
+            "3\n3\n7\nin\n[1, 2]\n4\n9\n(a, 1)\n(1, b)\n7\n(8, c)\n",
             id="type_arguments",
         ),
         pytest.param(
