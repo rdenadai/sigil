@@ -32,33 +32,36 @@ class OpenType(UnknownType):
 
 def is_open(kind: SemanticType) -> bool:
     """Tell whether an empty literal still has to get a type inside ``kind``."""
-    return any(isinstance(part, OpenType) for part in component_types(kind))
+    # Most types are closed, and the name of a type holds the names of its parts.
+    return UNKNOWN.name in kind.name and any(isinstance(part, OpenType) for part in component_types(kind))
 
 
 def close_type(kind: SemanticType, other: SemanticType) -> SemanticType:
     """Return ``kind`` with its open parts taken from ``other``, where the two have the same shape."""
-    if not is_open(kind):
-        return kind
+    return _close_parts(kind, other) if is_open(kind) else kind
+
+
+def _close_parts(kind: SemanticType, other: SemanticType) -> SemanticType:
     if isinstance(kind, OpenType):
         return other
     if isinstance(kind, CollectionType) and isinstance(other, CollectionType):
         name, other_name = kind.name.split("[", 1)[0], other.name.split("[", 1)[0]
-        return CollectionType(name, close_type(kind.element, other.element)) if name == other_name else kind
+        return CollectionType(name, _close_parts(kind.element, other.element)) if name == other_name else kind
     if isinstance(kind, CollectionType) and isinstance(kind.element, OpenType) and isinstance(other, MapType):
         return other if kind.name.startswith("set[") else kind  # `{}` is written like an empty set
     if isinstance(kind, ArrayType) and isinstance(other, ArrayType):
-        return ArrayType(close_type(kind.element, other.element), kind.length)
+        return ArrayType(_close_parts(kind.element, other.element), kind.length)
     if isinstance(kind, MapType) and isinstance(other, MapType):
-        return MapType(close_type(kind.key, other.key), close_type(kind.value, other.value))
+        return MapType(_close_parts(kind.key, other.key), _close_parts(kind.value, other.value))
     if isinstance(kind, TupleType) and isinstance(other, TupleType) and not kind.variadic:
         elements = other.elements[:1] * len(kind.elements) if other.variadic else other.elements
         if len(elements) == len(kind.elements):
-            return TupleType(tuple(close_type(*pair) for pair in zip(kind.elements, elements, strict=True)))
+            return TupleType(tuple(_close_parts(*pair) for pair in zip(kind.elements, elements, strict=True)))
     if isinstance(kind, GenericType) and isinstance(other, GenericType) and kind.base == other.base:
         pairs = zip(kind.arguments, other.arguments, strict=True)
-        return GenericType(kind.base, tuple(close_type(*pair) for pair in pairs))
+        return GenericType(kind.base, tuple(_close_parts(*pair) for pair in pairs))
     if isinstance(kind, OptionType):
-        return OptionType(close_type(kind.inner, other.inner if isinstance(other, OptionType) else other))
+        return OptionType(_close_parts(kind.inner, other.inner if isinstance(other, OptionType) else other))
     return kind
 
 

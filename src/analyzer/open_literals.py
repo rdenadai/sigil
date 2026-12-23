@@ -61,7 +61,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
     def _close_literal(self, node: ASTNode, target: SemanticType) -> None:
         """Write the type that `target` gives to the open literals inside a value."""
         kind = self._node_type(node)
-        if not is_open(kind):
+        if not is_open(kind) or target == kind:
             return
         target = _without_call_parameters(target)
         while isinstance(target, OptionType):
