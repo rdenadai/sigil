@@ -1,0 +1,29 @@
+"""Classes that specialized bodies build, as in docs/examples/03-advanced/20-generics.sl."""
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+pytestmark = [
+    pytest.mark.e2e,
+    E2E_SKIP,
+]
+
+
+def test_a_record_literal_keeps_the_type_parameters_of_its_body_apart(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: both the record and the function name a parameter T.
+    run_with_asan(
+        tmp_path,
+        """record R[T]:
+    v: T
+    n: Option[T]
+fn g[T, U](v: T, u: U) -> tuple[R[list[T]], R[U]]:
+    return (R[list[T]] { v: [v], n: [v] }, R[U] { v: u, n: None })
+fn main() -> None:
+    let t = g(1, `x{1}`)
+    let (a, b) = t
+    print(a.v)
+    print(b.v)
+""",
+        "[1]\nx1\n",
+    )

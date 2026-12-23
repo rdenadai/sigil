@@ -279,7 +279,6 @@ class RecordCodegenMixin:
                 raise self._error(f"Missing record symbol '{semantic_type.base.name}'")
             substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
         previous = self._type_substitutions
-        self._type_substitutions = substitutions
         temporary_start = len(getattr(self, "_expression_temporaries", ()))
         owned_fields = []
         try:
@@ -290,6 +289,8 @@ class RecordCodegenMixin:
                 if field_node is None:
                     raise self._error(f"Record '{layout_name}' has required field '{field_name}'")
                 field_node.metadata.pop("tuple_transferred", None)
+                # A written value belongs to the enclosing body, and a default to the record.
+                self._type_substitutions = previous if field_name in supplied else substitutions
                 field_value = self._emit_expression(field_node, field_types[field_name])
                 field_value, retyped = self._retype_junction_value(field_node, field_value, field_types[field_name])
                 source_value = field_value
