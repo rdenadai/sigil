@@ -42,7 +42,7 @@ def _program(body: str, handler: str = " => resume 5") -> str:
         if item == 100:
             total := total + perform Choice.pick()
         else:
-            total := total + len(label) - len(label) + 1
+            total := total + int32(len(label)) - int32(len(label)) + 1
     return total
 """,
             ITERATIONS + 4,
@@ -58,7 +58,7 @@ def _program(body: str, handler: str = " => resume 5") -> str:
         else:
             total := total + 1
         let label: string = `label {item}`
-        total := total + len(label) - len(label)
+        total := total + int32(len(label)) - int32(len(label))
         item := item + 1
     return total
 """,
@@ -209,7 +209,7 @@ def test_abort_after_quiet_iterations(tmp_path: Path) -> None:
         if item == ITERATIONS - 1:
             total := total + perform Choice.pick()
         else:
-            total := total + len(label) - 3
+            total := total + int32(len(label)) - 3
     return total
 """
     run_with_asan(tmp_path, _program(body, handler=" => abort 9"), "9\n")

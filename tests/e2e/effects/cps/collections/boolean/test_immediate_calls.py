@@ -68,7 +68,7 @@ fn route(flags: list[bool], text: string) -> int32 & {Choice}:
             for flag in flags:
                 if flag:
                     let value: string = immediate(text)
-                    resume len(value)
+                    resume int32(len(value))
             return 9
 
 fn main() -> None:
@@ -108,7 +108,7 @@ fn route(flags: list[bool], text: string) -> int32 & {Choice}:
                 if flag:
                     let value: string = immediate(text)
                     print(value)
-                    resume len(value)
+                    resume int32(len(value))
                     EXIT
             return 9
 

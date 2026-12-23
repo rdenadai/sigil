@@ -289,7 +289,7 @@ fn route(callback: Callable[int32] & {Choice}, values: list[string]) -> int32 & 
     return handle callback():
         effect Choice.first():
             for value in values:
-                resume len(value)
+                resume int32(len(value))
             return 9
 
 fn main() -> None:

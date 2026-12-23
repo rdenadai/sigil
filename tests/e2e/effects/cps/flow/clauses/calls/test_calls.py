@@ -278,7 +278,7 @@ fn route(callback: Callable[int32] & {Choice}, label: string) -> int32 & {Choice
         effect Choice.first():
             let picked: string = read()
             print(label)
-            return resume len(picked)
+            return resume int32(len(picked))
 
 fn main() -> None:
     let label: string = 'outer'
@@ -792,7 +792,7 @@ fn route(callback: Callable[int32] & {Choice}, box: Box) -> int32 & {Choice}:
     return handle callback():
         effect Choice.first():
             box.value := read()
-            return resume len(box.value)
+            return resume int32(len(box.value))
 
 fn main() -> None:
     let box: Box = Box()
@@ -924,7 +924,7 @@ fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
             let label: string = 'before'
             label := read()
             print(label)
-            return resume len(label)
+            return resume int32(len(label))
 
 fn main() -> None:
     let result: int32 = handle route(choose):
