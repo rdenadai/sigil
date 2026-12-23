@@ -294,8 +294,12 @@ class BodyWalker(CallMixin):
 
     def _chained_comparison_expression(self, node: ASTNode, position: Position = USE) -> None:
         self.together(node.children[:2])
-        for operand in node.children[2:]:
+        for before, operand in zip(node.children[1:], node.children[2:], strict=False):
+            held = [] if self.state is None else [(name, self.state.get(name)) for name in self.passed(before)]
             self.maybe(operand, USE, "when the comparison before it is false")
+            for variable, mark in held:
+                if self.state is not None and self.state.get(variable) is not mark:
+                    self.use(variable, before)
 
     # Loops.
 

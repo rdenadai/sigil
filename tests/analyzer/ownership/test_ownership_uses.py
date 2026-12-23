@@ -426,6 +426,15 @@ return g(t) + g(t)
         id="lambda called finishes",
     ),
     pytest.param(
+        "(c: bool) -> bool",
+        """\
+affine let size = 5
+return 1 < size < spent(size)
+""",
+        (2, "E0395", "`size` was finished by `spent` above"),
+        id="chained comparison ends the value before",
+    ),
+    pytest.param(
         "(c: bool) -> int32",
         """\
 linear let t = Tx()

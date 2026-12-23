@@ -3,7 +3,7 @@
 from random import Random
 
 from tests.analyzer.ownership.programs import DECLARATIONS, errors
-from tests.analyzer.ownership.random_programs import SIGNATURE, Generator, problem, source
+from tests.analyzer.ownership.random_programs import SIGNATURE, Generator, problem, small_programs, source
 
 
 def test_random_programs_agree_with_a_model_that_runs_every_path() -> None:
@@ -23,3 +23,17 @@ def test_random_programs_agree_with_a_model_that_runs_every_path() -> None:
     # Both kinds of program have to be common, or the test shows little.
     assert accepted > 50
     assert rejected > 100
+
+
+def test_every_small_program_agrees_with_the_model() -> None:
+    lines = DECLARATIONS.splitlines()
+    programs = []
+    for index, program in enumerate(small_programs()):
+        start = len(lines)
+        lines += [f"fn f{index}{SIGNATURE}:", *(f"    {line}" for line in source(program).splitlines())]
+        programs.append((range(start + 1, len(lines) + 1), program))
+    found = {error.line for error in errors("\n".join(lines) + "\n")}
+    accepted = [program for place, program in programs if found.isdisjoint(place)]
+    assert len(accepted) > 80
+    for program in accepted:
+        assert (wrong := problem(program, 1000)) is None, f"{wrong}\n{source(program)}"

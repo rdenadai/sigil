@@ -7,7 +7,7 @@ often each object was finished.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from random import Random
 from typing import Any
 
@@ -119,6 +119,35 @@ class Generator:
         if kind == "positive":
             return ("positive", self.expression(alive, 0))
         return (kind, self.condition(alive, depth - 1), self.condition(alive, depth - 1))
+
+
+def small_programs() -> Iterator[list[Node]]:
+    """Every program that opens `t`, runs one short statement, and returns, with `t` finished before that or not.
+
+    A rule that is the only one to reject a program is rare in the random programs, and has to be here.
+    """
+    parts: list[Node] = [("number",), ("field", "t"), ("commit", "t"), ("perform",)]
+    values = [*parts, *(("add", first, second) for first in parts for second in parts)]
+    values += [("two", "t", part) for part in parts]
+    simple: list[Node] = [("unknown",), *(("positive", part) for part in parts)]
+    conditions = [*simple, *((name, first, second) for name in ("and", "or") for first in simple for second in simple)]
+    clauses = [(resumes, performs) for resumes in range(3) for performs in (False, True)]
+    statements: list[Node] = [("value", value) for value in values]
+    statements += [
+        ("value", ("choose", condition, first, second)) for condition in simple for first in parts for second in parts
+    ]
+    statements += [
+        ("match", pattern, guard, first, second)
+        for pattern in ("0", "k")
+        for guard in simple
+        for first in parts[:3]
+        for second in parts[:3]
+    ]
+    statements += [("if", condition, [("value", ("number",))], None) for condition in conditions]
+    statements += [("handle", part, clause, None) for part in (("number",), ("perform",)) for clause in clauses]
+    for statement in statements:
+        for end in ([], [("finish", "t")]):
+            yield [("open", "t"), statement, *end, ("return",)]
 
 
 # The program as text.

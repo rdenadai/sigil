@@ -49,6 +49,10 @@ fn ended(tx: Tx) -> Tx:
 fn boxed(tx: Tx) -> Box:
     return Box(tx)
 
+@finishes(size)
+fn spent(size: int32) -> int32:
+    return size
+
 @finishes(items)
 fn clear(items: list[int32]) -> int32:
     return 0
