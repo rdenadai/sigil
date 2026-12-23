@@ -379,3 +379,35 @@ fn main() -> None:
 """,
         "1\nk\n1\n2\nk\n4\n5\n-1\nw2\nk\nw2\nk\nw2\n4\n2\n5\n7\nw3\nk\nk\n4\nw3\n5\n-1\nx\n9007199254740993\n0.5\n",
     )
+
+
+def test_arms_and_elements_take_the_declared_type_of_the_whole_value(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+fn pick(n: int32) -> list[Option[string]]:
+    return n == 1 ? [None] : [`s{n}`]
+
+fn main() -> None:
+    for n in range(1, 3):
+        let word = `w{n}`
+        let declared: list[Option[string]] = n == 1 ? [None] : [word]
+        print(declared.get(0) ?? 'none')
+        print(pick(n).get(0) ?? 'none')
+        let table: map[string, Option[string]] = n == 1 ? {'a': None} : {'a': word}
+        print(table.get('a', 'b') ?? 'none')
+        let spread: list[Option[string]] = [...(n == 1 ? (n == 1 ? [word] : [None]) : []), None]
+        print(spread.len())
+        let wide: int64 = 7
+        let mixed = [...[2.5, wide], 'k']
+        let choice = [...(n == 1 ? ['s'] : [2.5, wide])]
+        for each in [...mixed, ...choice]:
+            match each:
+                f: float32 => print(f)
+                s: string => print(s)
+        let f: float32 = 0.5
+        let c: list[Union[float32, string]] = n == 1 ? [word] : [f, wide]
+        print(c.len())
+""",
+        "none\nnone\nnone\n2\n2.5\n7\nk\ns\n1\nw2\ns2\nw2\n1\n2.5\n7\nk\n2.5\n7\n2\n",
+    )

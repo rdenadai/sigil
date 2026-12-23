@@ -7,7 +7,7 @@ the expression into an explicit conversion and code generation copies it.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from itertools import cycle
 
 from src.analyzer.base import AnalyzerBase
@@ -381,6 +381,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         literal_target = _literal_target(target, self._node_type(node))
         slots = self._literal_slots(node, literal_target)
         if slots is not None:
+            self._keep_floats(slots, self._literal_slots(node, self._node_type(node)) or ())
             for child, kind, is_key in slots:
                 if child.type == ASTType.SPREAD_EXPRESSION:
                     self._reject_merged_spread(child, kind)
@@ -405,6 +406,11 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             self._reject_merged_keys(node, target, source)
         # A union keeps the type of each arm, which the common type of the arms may have widened.
         arms = _arms(node)
+        held = _without_options(target)
+        members = held.members if isinstance(held, UnionType) else ()
+        if arms and isinstance(source, UnionType) and not set(source.members) <= set(members):
+            # The arms entered a union of their own types, which is not the one that the declaration asks for.
+            self._leave_union(node)
         in_union = isinstance(_without_options(target), UnionType)
         # An int64 arm beside a float32 one has to become a float32 before a union can hold it.
         whole = in_union and not all(can_assign(target, self._node_type(arm)) for arm in arms)
@@ -434,6 +440,22 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         if self._node_type(node) != target:
             self._wrap_conversion(node, self._node_type(node))
             self._record_type(node, target)
+
+    def _keep_floats(
+        self, slots: list[tuple[ASTNode, SemanticType, bool]], joined: Sequence[tuple[ASTNode, SemanticType, bool]]
+    ) -> None:
+        """Convert the integers of a list of floats before its elements enter a union that has no such integer."""
+        for (child, kind, _), (_, own, _) in zip(slots, joined, strict=False):
+            source = self._node_type(child)
+            if (
+                child.type != ASTType.SPREAD_EXPRESSION
+                and own in {FLOAT32, FLOAT64}
+                and source != own
+                and isinstance(_without_options(kind), UnionType)
+                and not can_assign(kind, source)
+            ):
+                self._wrap_conversion(child, source)
+                self._record_type(child, own)
 
     def _leave_union(self, node: ASTNode) -> None:
         """Give each arm of a choice its own type again, before the arms are built as parts of a wider list."""

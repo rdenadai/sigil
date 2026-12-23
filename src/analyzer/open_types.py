@@ -103,6 +103,20 @@ def common_types(kinds: Sequence[SemanticType]) -> SemanticType:
 _ROUNDED = {(INT32, FLOAT32), (INT64, FLOAT64)}
 
 
+def _rounds(kind: SemanticType, other: SemanticType) -> bool:
+    """Tell whether an integer in ``kind`` can lose digits in the place that ``other`` has for it."""
+    if isinstance(other, OptionType):
+        return _rounds(kind.inner if isinstance(kind, OptionType) else kind, other.inner)
+    if isinstance(kind, (CollectionType, ArrayType)) and isinstance(other, (CollectionType, ArrayType)):
+        return _rounds(kind.element, other.element)
+    if isinstance(kind, MapType) and isinstance(other, MapType):
+        return _rounds(kind.key, other.key) or _rounds(kind.value, other.value)
+    if isinstance(kind, TupleType) and isinstance(other, TupleType):
+        places = other.elements * len(kind.elements) if other.variadic else other.elements
+        return any(map(_rounds, kind.elements, places))
+    return (kind, other) in _ROUNDED
+
+
 def _converts(kind: SemanticType, others: Sequence[SemanticType]) -> bool:
     """Tell whether a value of ``kind`` can become one of ``others``, and still be the same value."""
     known = [part for other in others for part in (other.members if isinstance(other, UnionType) else (other,))]
@@ -112,7 +126,7 @@ def _converts(kind: SemanticType, others: Sequence[SemanticType]) -> bool:
         return sum(can_assign(part, close_type(kind, part)) for part in known) == 1
     if isinstance(kind, UnionType):
         return all(_converts(member, known) for member in kind.members)
-    known = [part for part in known if (kind, part) not in _ROUNDED]
+    known = [part for part in known if not _rounds(kind, part)]
     return bool(known) and can_assign(UnionType(tuple(known)), kind)
 
 

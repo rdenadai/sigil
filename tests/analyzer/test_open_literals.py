@@ -7,7 +7,19 @@ import pytest
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.open_types import common_types
 from src.analyzer.schema import SemanticError
-from src.analyzer.types import FLOAT32, FLOAT64, INT32, INT64, NONE, STRING, OptionType, SemanticType, UnionType
+from src.analyzer.types import (
+    FLOAT32,
+    FLOAT64,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    CollectionType,
+    OptionType,
+    SemanticType,
+    TupleType,
+    UnionType,
+)
 from src.lexer.lexer import Lexer
 from src.parser import Parser
 
@@ -230,6 +242,16 @@ def test_a_value_without_a_type_never_reaches_code_generation() -> None:
         ((STRING, INT32, FLOAT64), "Union[float64, string]"),
         ((STRING, INT32, FLOAT32), "Union[float32, int32, string]"),
         ((STRING, FLOAT32, INT64), "Union[float32, int64, string]"),
+        ((STRING, INT64, OptionType(FLOAT64)), "Union[Option[float64], int64, string]"),
+        ((STRING, INT32, OptionType(FLOAT64)), "Union[Option[float64], string]"),
+        (
+            (STRING, CollectionType("list", INT64), CollectionType("list", FLOAT64)),
+            "Union[list[float64], list[int64], string]",
+        ),
+        (
+            (STRING, TupleType((INT32, STRING)), TupleType((FLOAT32, STRING))),
+            "Union[string, tuple[float32, string], tuple[int32, string]]",
+        ),
         ((INT32, FLOAT32, INT64), "float32"),
         ((STRING, NONE, OptionType(INT32)), "Union[Option[int32], string]"),
         ((STRING, INT64, UnionType((INT32, STRING))), "Union[int64, string]"),

@@ -19,7 +19,8 @@ A literal that mixes types infers a union of them: `[1, 'two', true]` has
 type `list[Union[bool, int32, string]]`. Union values in the literal add their
 members to that one union instead of nesting it. The order of the elements does
 not matter, and a type that converts to another one is left out: `['a', 5, wide]`
-with an `int64` is a `list[Union[int64, string]]`
+with an `int64` is a `list[Union[int64, string]]`. An integer stays beside a float
+that could round it, such as an `int64` beside a `float64`
 ([SEP-009](../../proposals/009-collections.md) has the rule). A union cannot hold
 `None`, so `[1, None]` needs a declared type such as `list[Option[int32]]`.
 

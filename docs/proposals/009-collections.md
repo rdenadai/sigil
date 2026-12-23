@@ -517,7 +517,8 @@ Arms and elements of several types get one type, in the same way for every order
    convert to the other types.
 3. The types that remain form a union. A union among them adds its members as
    they are. A float does not hold every value of an integer of the same size or
-   more, so `'a'`, an `int64`, and a `float64` give `Union[float64, int64, string]`.
+   more, so `'a'`, an `int64`, and a `float64` give `Union[float64, int64, string]`. The same
+   holds for the parts of an `Option`, a tuple, or a collection.
 
 This is the rule for the values of one literal, one `match`, or one ternary. A
 ternary inside another one has a type of its own first, which then takes part.
