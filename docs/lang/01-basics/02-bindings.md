@@ -30,6 +30,8 @@ that must not be reassigned. Scalar `:=` is an expression; destructuring `:=`
 is a statement. Reassigning a value with an incompatible type is rejected
 during semantic analysis.
 
+## Destructuring
+
 Tuple, record, and class values can be destructured with `let` or `const`. A final `...rest`
 captures the remaining elements of a fixed tuple as another fixed tuple:
 

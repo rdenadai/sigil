@@ -33,6 +33,9 @@ dead code; see [Linting Source Code](linting.md). When the compiler rejects a
 program, it prints a code such as `E0300`; see
 [Reading Compiler Errors](errors.md).
 
+The [feature index](features.md) lists every feature with its page, SEP, example,
+and status.
+
 ## Build a Small Project
 
 Follow the [temperature monitor tutorial](temperature-monitor.md) to turn one

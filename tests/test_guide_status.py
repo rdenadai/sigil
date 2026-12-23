@@ -11,7 +11,7 @@ PROPOSALS = ROOT / "docs" / "proposals"
 EXAMPLES = ROOT / "docs" / "examples"
 SEPS = {path.name[:3]: path for path in sorted(PROPOSALS.glob("[0-9][0-9][0-9]-*.md"))}
 # Pages that lead to feature pages and specify nothing themselves.
-UNSPECIFIED = {GUIDE / "getting-started.md"}
+UNSPECIFIED = {GUIDE / "getting-started.md", GUIDE / "features.md"}
 GUIDE_PAGES = sorted(path for path in GUIDE.rglob("*.md") if path.name != "README.md" and path not in UNSPECIFIED)
 # These SEPs describe commands, which no example program shows.
 WITHOUT_EXAMPLE = {"034", "035", "036"}
@@ -39,10 +39,11 @@ def linked(page: Path, text: str) -> set[Path]:
     return {(page.parent / target.split("#")[0]).resolve() for target in link_targets(text)}
 
 
-def sep_status(number: str) -> str:
-    match = re.search(r"^status: (\w+)$", SEPS[number].read_text(), re.MULTILINE)
-    assert match, SEPS[number]
-    return match[1]
+def frontmatter(number: str) -> dict[str, str]:
+    return dict(re.findall(r"^([a-z-]+):[ \t]*(.*?)[ \t]*$", SEPS[number].read_text().split("---\n")[1], re.MULTILINE))
+
+
+AVAILABLE = [number for number in SEPS if frontmatter(number)["status"] in {"implemented", "partial"}]
 
 
 def test_guide_chapter_status_matches_index():
@@ -78,7 +79,7 @@ def test_guide_page_ends_with_its_seps(page: Path):
     assert linked(page, last) and linked(page, last) <= set(SEPS.values()), page
 
 
-@pytest.mark.parametrize("number", [n for n in SEPS if sep_status(n) in {"implemented", "partial"}])
+@pytest.mark.parametrize("number", AVAILABLE)
 def test_available_sep_links_its_guide_page_and_example(number: str):
     page = SEPS[number]
     match = re.search(r"^> \*\*Status:\*\*.*\n(?:>.*\n)*\n(\*\*Guide:\*\* .*)$", page.read_text(), re.MULTILINE)
@@ -90,3 +91,34 @@ def test_available_sep_links_its_guide_page_and_example(number: str):
         assert page in linked(target, last), f"{target} does not name SEP-{number}"
     assert number in WITHOUT_EXAMPLE or linked(page, example), page
     assert all(target.is_relative_to(EXAMPLES) for target in linked(page, example)), page
+
+
+def test_feature_index_matches_the_seps():
+    index = GUIDE / "features.md"
+    rows = re.findall(
+        r"^\| (\[.+\]\(.+?\)) \| (\[(\d{3})\]\(.+?\)) \| (.*?) ?\| (\w+) \|$", index.read_text(), re.MULTILINE
+    )
+    assert len(rows) == sum(line.startswith("| [") for line in index.read_text().splitlines())
+    for feature, sep, number, example, status in rows:
+        assert linked(index, sep) == {SEPS[number]}, feature
+        assert status == frontmatter(number)["status"], feature
+        assert all(target.is_relative_to(EXAMPLES) for target in linked(index, example)), feature
+        [page] = linked(index, feature)
+        assert SEPS[number] in linked(page, page.read_text().rstrip("\n").splitlines()[-1]), feature
+    assert set(AVAILABLE) <= {row[2] for row in rows}
+
+
+def test_proposal_index_matches_the_frontmatter():
+    index = (PROPOSALS / "README.md").read_text()
+    rows = {
+        row[0]: row[1:]
+        for row in re.findall(r"^\| \[(\d{3})\]\((.+?)\) \|" + r" *(.*?) *\|" * 6 + "$", index, re.MULTILINE)
+    }
+    assert rows.keys() == SEPS.keys()
+    for number, (filename, title, *fields) in rows.items():
+        data = frontmatter(number)
+        assert filename == SEPS[number].name
+        assert re.search(rf"^# {re.escape(title)}$", SEPS[number].read_text(), re.MULTILINE), number
+        assert fields == [data[key] for key in ("status", "proposed", "approved", "implemented", "superseded-by")], (
+            number
+        )
