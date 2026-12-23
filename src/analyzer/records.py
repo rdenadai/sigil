@@ -329,6 +329,7 @@ class RecordAnalyzerMixin:
                 )
         for name in record.type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
+                self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(record, bindings, node)
         resolved = tuple(bindings[name] for name in record.type_parameters)

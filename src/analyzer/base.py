@@ -162,6 +162,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._uses_async = False
         # Literals that do not fit in every floating type; an operand visited later can still give them a wider one.
         self._large_literals: list[ASTNode] = []
+        # Names whose declaration failed, by symbol id.
+        self._failed_symbols: dict[int, VariableSymbol] = {}
         # Pipe stages, by node id, that the stage after them already analyzed as its piped value.
         self._analyzed_pipes: set[int] = set()
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
@@ -204,6 +206,18 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 self._require_known(self.node_types[id(part)])
             pending.extend(part.children)
 
+    def _require_declared(self, node: ASTNode) -> None:
+        """Stop when an expression reads a name whose declaration failed, so its value is not known."""
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            symbol = self.current_scope.lookup(part.value) if part.type == ASTType.IDENTIFIER else None
+            if isinstance(symbol, VariableSymbol):
+                self._require_known(symbol.type)
+                if id(symbol) in self._failed_symbols:
+                    raise FollowOnError("The declaration has an error of its own")
+            pending.extend(part.children)
+
     def _declare_failed(self, name: str, semantic_type: SemanticType, *, is_mutable: bool) -> None:
         """Declare a name whose declaration failed, so that its uses do not report the name as undefined."""
         if self.current_scope.contains_local(name):
@@ -215,6 +229,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 name, semantic_type, is_mutable=is_mutable, is_const=not is_mutable, is_initialized=True
             )
             self.current_scope.define(name, symbol)
+            self._failed_symbols[id(symbol)] = symbol
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
         return self._record_copied_type(node, semantic_type)

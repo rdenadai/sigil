@@ -70,6 +70,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             if child.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._visit_declared(child.children[0], declared))
                 if not isinstance(source, CollectionType) or not source.name.startswith("list["):
+                    self._require_known(source)
                     self._raise_error("List spread requires a list source", child, TypeMismatchError, code="E0300")
                     source = CollectionType("list", UnknownType())
                 self._record_type(child, source)

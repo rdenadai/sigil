@@ -5,6 +5,23 @@ import pytest
 from src.analyzer import SemanticAnalyzer
 
 UNDEFINED = "Undefined variable 'missing'"
+GENERICS = """fn same[T](value: T) -> T:
+    return value
+
+fn first[T](values: list[T]) -> T:
+    return values.get(0)
+
+record Box[T]:
+    value: T
+
+class Cell[T]:
+    pub value: T
+
+    fn new(value: T) -> Cell[T]:
+        self.value = value
+        return self
+
+"""
 
 
 def _errors(parse, body: str, declarations: str = "") -> list[str]:
@@ -47,6 +64,11 @@ def test_failed_declaration_keeps_its_annotated_type(parse):
     ]
 
 
+def test_array_length_from_a_failed_constant_is_not_another_error(parse):
+    body = "const size: int32 = 'a'\nlet x: array[int32, size] = ![1]\nprint(x)"
+    assert _errors(parse, body) == ["Cannot assign string to int32"]
+
+
 def test_failed_constant_stays_constant(parse):
     assert _errors(parse, "const x: int32 = 'a'\nx := 3") == [
         "Cannot assign string to int32",
@@ -69,6 +91,13 @@ def test_failed_constant_stays_constant(parse):
         "print(abs(x))",
         "print(max(x, 1))",
         "print(x ?? 1)",
+        "print(same(x))",
+        "print(first(x))",
+        "let y = Box { value: x }",
+        "let y = Cell(x)",
+        "let y = [...x, 1]",
+        "print(any(x, 1))",
+        "let y: array[int32, x] = ![1]",
         "print(x?.size)",
         "print(1 in [x])",
         "assert(x)",
@@ -83,7 +112,7 @@ def test_failed_constant_stays_constant(parse):
     ],
 )
 def test_value_without_a_type_reports_no_other_error(parse, use):
-    assert _errors(parse, f"let x = missing\n{use}") == [UNDEFINED]
+    assert _errors(parse, f"let x = missing\n{use}", GENERICS) == [UNDEFINED]
 
 
 @pytest.mark.parametrize(
@@ -92,6 +121,8 @@ def test_value_without_a_type_reports_no_other_error(parse, use):
         ("for item in x:\n    print(1 + 'a')", "Cannot perform operation '+' between int32 and string"),
         ("print(x + other)", "Undefined variable 'other'"),
         ("let y = []", "Inferred value has no concrete type (Unknown)"),
+        ("let y: array[int32, other] = ![1]", "Array length must be a non-negative compile-time integer"),
+        ("print(same())", "Could not infer type parameter 'T'"),
         ("let y = Ok(1)", "Inferred value has no concrete type (Unknown)"),
         ("print(two(x, 'a'))", "Argument 2 expects int32, got string"),
         ("print(two(x, 1, 2))", "'two' expects 2 arguments, got 3"),
@@ -99,5 +130,5 @@ def test_value_without_a_type_reports_no_other_error(parse, use):
     ],
 )
 def test_other_errors_are_still_reported(parse, use, message):
-    two = "fn two(a: int32, b: int32) -> int32:\n    return a\n\n"
+    two = GENERICS + "fn two(a: int32, b: int32) -> int32:\n    return a\n\n"
     assert _errors(parse, f"let x = missing\n{use}", two) == [UNDEFINED, message]

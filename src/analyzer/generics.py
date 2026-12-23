@@ -251,6 +251,7 @@ class GenericAnalyzerMixin:
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
+                self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
         specialized = self._substitute_type(signature, bindings)
@@ -328,6 +329,7 @@ class GenericAnalyzerMixin:
                 or isinstance(bound, UnknownType)
                 or (not generic_body and self._contains_type_parameter(bound))  # type: ignore[attr-defined]
             ):
+                self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
         self._validate_type_parameter_bounds(symbol, bindings, node)
         resolved = tuple(bindings[name] for name in type_parameters)
