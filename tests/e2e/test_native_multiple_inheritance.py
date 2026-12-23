@@ -428,3 +428,32 @@ fn main() -> None:
 """,
         "5\n5\n5\n[n1, new]\n[n1, new]\nmn1\nn1\ntrue\nany(5, 5)\n",
     )
+
+
+def test_two_imported_bases_with_one_generic_method(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: `Both` fills the slot of `Right.name` with `Left.name`.
+    (tmp_path / "sides.sl").write_text(
+        """export class Left:
+    pub l: int32 = 1
+    pub fn name[W](self, w: W) -> string:
+        return `left {self.l}`
+export class Right:
+    pub r: int32 = 2
+    pub fn name[W](self, w: W) -> string:
+        return `right {self.r}`
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from sides import Left, Right
+class Both(Left, Right):
+    pub b: int32 = 3
+fn main() -> None:
+    let right: Right = Both()
+    print(right.name(1))
+    let left: Left = Both()
+    print(left.name('x'))
+    print(Right().name(true))
+""",
+        "left 1\nleft 1\nright 2\n",
+    )
