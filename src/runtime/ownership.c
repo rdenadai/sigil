@@ -10,10 +10,16 @@ const uint8_t sigil_vtable_marker = 0;
 
 void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index) {
     if (vtable[1] != &sigil_vtable_marker) return vtable[legacy_index];
-    for (size_t index = 2; vtable[index] != NULL; index += 2) {
+    for (size_t index = 3; vtable[index] != NULL; index += 2) {
         if (strcmp((const char *)vtable[index], name) == 0) return vtable[index + 1];
     }
     abort();
+}
+
+uint64_t sigil_class_field_offset(const void *object, uint64_t entry, uint64_t base_offset) {
+    void *const *vtable = ((void *const *const *)object)[1];
+    if (vtable[1] != &sigil_vtable_marker || vtable[2] == NULL) return base_offset;
+    return ((const uint64_t *)vtable[2])[entry];
 }
 
 typedef struct sigil_snapshot_frame {

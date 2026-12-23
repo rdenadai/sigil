@@ -91,23 +91,17 @@ class Program:
                 return None
         return found
 
-    def reference(self, module: int, index: int, arguments: list[Kind], *, base: bool = False) -> str:
-        """Name a class in a module, and import it there the first time in one of the three ways.
-
-        Without `several`, no base class is written through its module.
-        """
+    def reference(self, module: int, index: int, arguments: list[Kind]) -> str:
+        """Name a class in a module, and import it there the first time in one of the three ways."""
         target = self.classes[index]
         written = f"[{', '.join(map(text, arguments))}]" if arguments else ""
         if target.module == module:
             return target.name + written
         known = self.imports[module]
         key = f"{target.module}.{index}"
-        if base and not self.several and "." in known.get(key, ""):
-            key += ".base"
         if key not in known:
             taken = {other.name for other in self.classes if other.module == module} | set(known.values())
-            ways = ["plain", "alias"] if base and not self.several else ["plain", "alias", "qualified"]
-            way = self.chooser.choice(ways)
+            way = self.chooser.choice(["plain", "alias", "qualified"])
             if way == "qualified":
                 known[key] = f"m{target.module}.{target.name}"
             elif way == "plain" and target.name not in taken and not self.reserved(module, target.name):
@@ -150,7 +144,7 @@ class Program:
     def write_class(self, item: Class) -> None:
         index = item.index
         head = f"[{', '.join(item.parameters)}]" if item.parameters else ""
-        bases = ", ".join(self.reference(item.module, base, kinds, base=True) for base, kinds in item.bases)
+        bases = ", ".join(self.reference(item.module, base, kinds) for base, kinds in item.bases)
         source = f"export class {item.name}{head}{f'({bases})' if bases else ''}:\n"
         model = f"class K{index}({', '.join(f'K{base}' for base, _ in item.bases)}):\n"
         first: Kind = item.parameters[0] if item.parameters else "string"
@@ -310,7 +304,7 @@ class Program:
                     owner = self.classes[int(key[2:])].module
                     head += f"from m{owner} import {name}\n"
                     continue
-                owner, index = map(int, key.split(".")[:2])
+                owner, index = map(int, key.split("."))
                 real = self.classes[index].name
                 if "." in name:
                     head += f"import m{owner}\n" if f"import m{owner}\n" not in head else ""

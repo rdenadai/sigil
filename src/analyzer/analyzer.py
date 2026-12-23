@@ -339,8 +339,22 @@ class SemanticAnalyzer(
                 class_symbol = self.current_scope.lookup(node.value)
                 assert isinstance(class_symbol, ClassSymbol)
                 self._validate_type_parameter_bound_names(class_symbol, node)
+        self._import_qualified_bases()
         self._resolve_class_bases()
         self._validate_class_mro()
+
+    def _import_qualified_bases(self) -> None:
+        """Define `shapes.Box` in `class Sub(shapes.Box)` as a name of its own, as `from shapes import Box` would."""
+        for node in map(self._decorated_declaration, self._ast.get("body", [])):
+            for name in node.metadata.get("bases", ()) if node.type == ASTType.CLASS_DECLARATION else ():
+                if "." not in name or self.current_scope.contains_local(name):
+                    continue
+                first, *members = name.split(".")
+                symbol = self.current_scope.lookup(first)
+                for member in members:
+                    symbol = symbol.members.get(member) if isinstance(symbol, ModuleSymbol) else None
+                if isinstance(symbol, ClassSymbol):
+                    self.current_scope.define(name, symbol)
 
     def _predeclare_records(self) -> None:
         for node in self._ast.get("body", []):

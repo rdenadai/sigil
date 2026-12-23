@@ -11,9 +11,10 @@ pytestmark = [
 ]
 
 
+@pytest.mark.parametrize("several", [False, True], ids=["one_base", "several_bases"])
 @pytest.mark.parametrize("seed", range(12))
-def test_random_program_matches_its_model(tmp_path, seed: int) -> None:
-    files, expected = program(seed)
+def test_random_program_matches_its_model(tmp_path, seed: int, several: bool) -> None:
+    files, expected = program(seed, several=several)
     main = files.pop("main.sl")
     for name, source in files.items():
         (tmp_path / name).write_text(source)
