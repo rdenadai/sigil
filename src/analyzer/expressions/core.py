@@ -19,6 +19,7 @@ from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixi
 from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
+from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
@@ -48,7 +49,6 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     AssociatedType,
-    CHAR,
     ClassType,
     JunctionType,
     MapType,
@@ -74,18 +74,11 @@ def _is_unicode_scalar(value: int) -> bool:
     return 0 <= value <= 0x10FFFF and not 0xD800 <= value <= 0xDFFF
 
 
-def _stringable_signature(method: FunctionSymbol | None) -> FunctionType | None:
-    if method is None or method.is_static or not isinstance(method.type, FunctionType):
-        return None
-    # An instance method may leave `self` implicit; its signature then has no parameters.
-    signature = method.type
-    return signature if signature.parameter_names in {(), ("self",)} and signature.returns == STRING else None
-
-
 class ExpressionAnalyzerMixin(
     LiteralOperandAnalyzerMixin,
     NumericLiteralAnalyzerMixin,
     MemberExpressionAnalyzerMixin,
+    StringTemplateAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
     AnalyzerBase,
@@ -773,32 +766,6 @@ class ExpressionAnalyzerMixin(
             return self._record_type(node, value_type.success) and node
         self._require_known(value_type)
         self._raise_error("try expression requires Result value", node, TypeMismatchError, code="E0300")
-
-    def _visit_StringTemplate(self, node: ASTNode) -> ASTNode:
-        for child in node.children:
-            visited = self._safe_visit(child)
-            value_type = self._node_type(visited)
-            self._require_known(value_type)
-            if value_type in {STRING, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
-                continue
-            if isinstance(value_type, ClassType):
-                if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                    self._raise_error("string interpolation requires a class identifier", child, code="E0300")
-                symbol = self.current_scope.lookup(value_type.name)
-                method = self._find_method(symbol, "to_string") if isinstance(symbol, ClassSymbol) else None
-                signature = _stringable_signature(method)
-                if signature is None:
-                    self._raise_error(
-                        f"class '{value_type.name}' must implement Stringable.to_string() for interpolation",
-                        child,
-                        code="E0305",
-                        help=f"Add 'fn to_string(self) -> string' to class '{value_type.name}'",
-                    )
-                self._check_effects(signature.effects, child)
-                continue
-            self._raise_error(f"string interpolation does not support value type {value_type}", child, code="E0300")
-        self._record_type(node, STRING)
-        return node
 
     def _visit_lambda_default(self, param, parameter_type: SemanticType) -> frozenset[str]:
         if param.default is None:

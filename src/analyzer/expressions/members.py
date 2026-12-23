@@ -33,6 +33,8 @@ from src.analyzer.type_system.rows import is_row_type
 class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
     """Resolve module, protocol, record, class, collection, and map members."""
 
+    _called_methods: dict[int, Any]
+
     def _visit_ClassMemberAccess(self, node: ASTNode) -> ASTNode:
         """Analyze member access, calls, and super dispatch."""
         if node.value == "super" and self._class_stack:
@@ -47,6 +49,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 self._raise_error(f"Unknown super member '{member.value}'", member, code="E0362")
             self._validate_class_member_visibility(base, str(member.value), method, member, "method")
             member.metadata["resolved_method_owner"] = self._method_owner(base, str(member.value))
+            self._called_methods[id(member)] = method
             self._check_call(member, method.type, bound=not method.is_static)
             self._check_effects(method.type.effects, member)
             self._record_type(member, method.type.returns)
@@ -419,6 +422,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             method_owner = self._method_owner(class_symbol, member_name)
             member.metadata["resolved_method_owner"] = method_owner
             member.metadata["receiver_class"] = class_name
+            self._called_methods[id(member)] = method
             member.metadata["receiver_type"] = receiver_type
             if isinstance(receiver, ClassSymbol) and isinstance(receiver_type, GenericType):
                 member.metadata["static_receiver"] = receiver_type

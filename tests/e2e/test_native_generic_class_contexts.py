@@ -188,6 +188,101 @@ def test_declared_type_selects_the_constructed_class(tmp_path, source, expected)
     run_with_asan(tmp_path, source, expected)
 
 
+def test_a_specialized_class_interpolates(tmp_path):
+    # docs/examples/01-basics/05-strings-and-interpolation.sl
+    run_with_asan(
+        tmp_path,
+        """class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn show(self) -> string:
+        return `<{self}>`
+
+    fn to_string() -> string:
+        return 'box'
+
+class Named[T](Box[T]):
+    fn new(value: T):
+        super(value)
+
+class Loud(Box[string]):
+    fn new():
+        super('x')
+
+    override fn to_string() -> string:
+        return `loud {super.to_string()} {self.value}`
+
+class Pair[T]:
+    left: Box[T]
+    right: Box[Box[T]]
+
+    fn new(left: Box[T], right: Box[Box[T]]):
+        self.left = left
+        self.right = right
+
+    fn to_string(self) -> string:
+        return `({self.left}, {self.right}, {self.right.value})`
+
+fn wrap[T](value: Box[T]) -> string:
+    return `[{value}]`
+
+fn main() -> None:
+    let box = Box[int32](1)
+    print(`{box} {box.show()} {wrap(box)}`)
+    let named = Named[string]('n')
+    print(`{named} {named.show()}`)
+    let loud = Loud()
+    print(`{loud} {loud.show()}`)
+    let nested = Box[Box[int32]](box)
+    print(`{nested} {nested.value}`)
+    let pair = Pair[int32](box, nested)
+    print(`{pair} {pair.left}`)
+    for item in [Box[int32](1), Box[int32](2)]:
+        print(`{item}`)
+""",
+        "box <box> [box]\nbox <box>\nloud box x <loud box x>\nbox box\n(box, box, box) box\nbox\nbox\n",
+    )
+
+
+def test_a_specialized_class_interpolates_with_an_effect(tmp_path):
+    # docs/examples/04-expert/20-effects.sl
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> string:
+        ...
+
+class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn to_string(self) -> string & {Choice}:
+        return perform Choice.pick()
+
+fn render[T](box: Box[T]) -> string & {Choice}:
+    return `[{box}]`
+
+fn main() -> None:
+    let box = Box[int32](1)
+    let once = handle render(box):
+        effect Choice.pick() => resume 'picked'
+    print(once)
+    let twice = handle `<{box}>`:
+        effect Choice.pick():
+            let first: string = resume 'a'
+            let second: string = resume 'b'
+            return `{first}{second}`
+    print(twice)
+""",
+        "[picked]\n<a><b>\n",
+    )
+
+
 _BOX = """class Item:
     pub n: int32 = 7
 

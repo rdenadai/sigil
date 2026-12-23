@@ -3,7 +3,7 @@
 from llvmlite import ir
 
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
-from src.analyzer.types import NONE, STRING, ClassType, FunctionType, GenericType, IteratorType, RecordType, ResultType
+from src.analyzer.types import NONE, STRING, FunctionType, GenericType, IteratorType, RecordType, ResultType
 from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 from .statements import StatementCPSCodegenMixin
@@ -410,10 +410,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         selected = []
         for index, child in enumerate(template.children):
             child_type = self._node_semantic_type(child)
-            if not isinstance(child_type, ClassType) or child.type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-            }:
+            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                 continue
             owner, method = self._stringable_owner(child_type)
             if method is not None and method.type.effects - {"Blocking"}:
@@ -455,7 +452,11 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             position = len(parameters)
             receiver_name = f"{name}.receiver.{position}"
             result_name = f"{name}.piece.{position}"
-            method_call = ASTNode(ASTType.CALL_EXPRESSION, "to_string", metadata={"resolved_method_owner": owner.name})
+            method_call = ASTNode(
+                ASTType.CALL_EXPRESSION,
+                "to_string",
+                metadata={"resolved_method_owner": owner.name, "receiver_type": receiver_type},
+            )
             member = ASTNode(ASTType.CLASS_MEMBER_ACCESS, receiver_name, [method_call])
             piece = ASTNode(ASTType.IDENTIFIER, result_name)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(result_name, None), [member])

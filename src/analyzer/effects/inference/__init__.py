@@ -41,6 +41,7 @@ class BlockingEffectInference:
         self.prepass_symbols: dict = {}
         self.declaration_symbols: dict = {}
         self.class_methods: dict = {}
+        self.declared_methods: dict[int, FunctionSymbol] = {}
         self.method_owners: dict = {}
         self.classes: dict = {}
         self.protocol_requirements: dict[str, dict[str, FunctionSymbol]] = {}
@@ -59,6 +60,7 @@ class BlockingEffectInference:
         self.infer_blocking()
         self.infer_user_effects()
         self.apply_function_effects()
+        self.apply_method_effects()
         self.apply_constructor_signatures()
 
     # Collection of every callable the prepass tracks.
@@ -132,7 +134,17 @@ class BlockingEffectInference:
                 self.functions[method_name] = source
                 self.prepass_symbols[method_name] = symbol
                 self.class_methods[(owner.name, method.name)] = symbol
+                self.declared_methods[id(member)] = symbol
                 self.method_owners[method_name] = owner
+
+    def called_method(self, call):
+        """The method that an earlier analysis of the module found for a call, if there was one."""
+        method = self.analyzer._called_methods.get(id(call))
+        return self.declared_methods.get(id(method.declaration), method) if method is not None else None
+
+    def known_effects(self, kind):
+        """Yield the facts of one kind whose effects an earlier analysis found, with those effects."""
+        return [(fact[1:], effects) for fact, effects in self.analyzer._known_effects.items() if fact[0] == kind]
 
     def class_method(self, owner, ancestor, method_name):
         method = self.class_methods.get((ancestor, method_name))
@@ -456,9 +468,9 @@ class BlockingEffectInference:
     def infer_blocking(self):
         input_symbol = self.analyzer.current_scope.lookup("input")
         self.builtin_input = isinstance(input_symbol, FunctionSymbol) and input_symbol.is_builtin
-        self.blocking: set[str] = set()
-        self.blocking_defaults: set[tuple[str, int]] = set()
-        self.blocking_classes: set[str] = set()
+        self.blocking = {name for (name,), effects in self.known_effects("body") if "Blocking" in effects}
+        self.blocking_defaults = {key for key, effects in self.known_effects("default") if "Blocking" in effects}
+        self.blocking_classes = {name for (name,), effects in self.known_effects("class") if "Blocking" in effects}
         self.method_names = {symbol.name for symbol in self.class_methods.values()}
         operations_by_fact: dict[tuple, list] = {
             **{("body", name): operations for name, operations in self.body_calls.items()},
@@ -569,6 +581,10 @@ class BlockingEffectInference:
             name: {effect for initializer in initializers for effect in self.performs(initializer)}
             for name, initializers in self.class_initializer_values.items()
         }
+        for (name,), effects in self.known_effects("class"):
+            self.class_user_effects[name] |= effects - {"Blocking"}
+        for key, effects in self.known_effects("default"):
+            self.user_defaults.setdefault(key, set()).update(effects - {"Blocking"})
         user_facts = {("default", *key) for key in self.user_defaults} | {
             ("class", name) for name in self.class_user_effects
         }
@@ -597,7 +613,9 @@ class BlockingEffectInference:
 
     def apply_function_effects(self):
         for name, class_symbol in self.classes.items():
-            class_symbol.initializer_effects = frozenset(self.class_user_effects.get(name, ()))
+            class_symbol.initializer_effects = frozenset(self.class_user_effects.get(name, ())) | (
+                {"Blocking"} if name in self.blocking_classes else set()
+            )
         for name, node in self.functions.items():
             symbol = self.analyzer.current_scope.lookup(name)
             if not isinstance(symbol, FunctionSymbol) or not isinstance(symbol.type, FunctionType):
@@ -620,6 +638,21 @@ class BlockingEffectInference:
             )
             symbol.type = effective
             symbol.signature = effective
+
+    def default_effects(self, name, function):
+        return tuple(
+            frozenset({"Blocking"} if (name, index) in self.blocking_defaults else ())
+            | frozenset(self.user_defaults.get((name, index), ()))
+            for index in range(len(function.params))
+        )
+
+    def apply_method_effects(self):
+        for symbol in self.class_methods.values():
+            function = self.functions[symbol.name].value
+            self.analyzer._method_effects[id(function)] = (
+                frozenset({"Blocking"} if symbol.name in self.blocking else ()),
+                self.default_effects(symbol.name, function),
+            )
 
     def apply_constructor_signatures(self):
         analyzer = self.analyzer
@@ -659,11 +692,7 @@ class BlockingEffectInference:
                 tuple(param.default for param in node.value.params),
                 analyzer._canonical_effects(node.value.effects)
                 | ({"Blocking"} if symbol.name in self.blocking else set()),
-                tuple(
-                    frozenset({"Blocking"} if (symbol.name, index) in self.blocking_defaults else ())
-                    | frozenset(self.user_defaults.get((symbol.name, index), ()))
-                    for index in range(len(node.value.params))
-                ),
+                self.default_effects(symbol.name, node.value),
             )
             owner.methods["new"] = FunctionSymbol(
                 "new",

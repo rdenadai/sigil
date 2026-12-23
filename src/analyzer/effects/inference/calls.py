@@ -168,6 +168,9 @@ class CallScanner:
 
     def template_calls(self, expression, scope, handlers):
         for child in expression.children:
+            if (method := self.inference.called_method(child)) is not None:
+                yield child, method, handlers
+                continue
             for target in self.callable_targets(child, scope):
                 kind = target.type.base if isinstance(target.type, GenericType) else target.type
                 if not isinstance(kind, ClassType):
@@ -228,17 +231,25 @@ class CallScanner:
         """Yield calls of `owner.member...`; return True when a field chain consumed the access."""
         member = expression.children[0]
         name = str(expression.value)
-        index = expression.metadata.get("junction_receiver_expression")
+        receiver = expression.metadata.get("junction_receiver_expression")
         if (
-            index is not None
-            and index.type == ASTType.INDEX_EXPRESSION
-            and index.children[0].type == ASTType.IDENTIFIER
+            isinstance(receiver, ASTNode)
+            and receiver.type == ASTType.INDEX_EXPRESSION
+            and receiver.children[0].type == ASTType.IDENTIFIER
+            and (indexed := str(receiver.children[0].value)) not in scope
+            and isinstance(self.analyzer.current_scope.lookup(indexed), ClassSymbol)
         ):
             # `Box[Item].make()` still reads as an index here; a class cannot be indexed, so Item is its argument.
-            indexed = str(index.children[0].value)
-            if indexed not in scope and isinstance(self.analyzer.current_scope.lookup(indexed), ClassSymbol):
-                name = indexed
-        if member.type == ASTType.CALL_EXPRESSION:
+            name = indexed
+        elif isinstance(receiver, ASTNode):
+            # The receiver of `make().read()` is an expression; its access has no name to look up.
+            yield from self.expression_calls(receiver, scope, handlers=handlers)
+            scope = {**scope, name: self.callable_targets(receiver, scope)}
+        if member.type == ASTType.CALL_EXPRESSION and (method := self.inference.called_method(member)) is not None:
+            if not method.is_static:
+                self.inference.bound_method_calls.add(id(member))
+            yield member, method, handlers
+        elif member.type == ASTType.CALL_EXPRESSION:
             for target, bound in self.member_call_targets(name, str(member.value), scope):
                 if bound:
                     self.inference.bound_method_calls.add(id(member))
@@ -308,6 +319,14 @@ class CallScanner:
                 target = owner.members.get(str(member.value))
                 if isinstance(target, (FunctionSymbol, VariableSymbol)):
                     return (target,)
+            if member.type == ASTType.CLASS_MEMBER_ACCESS and not member.children:
+                owners = map(self.member_owner, scope.get(owner_name, ()))
+                fields = [
+                    self.inference.class_field(owner, str(member.value))
+                    for owner in owners
+                    if isinstance(owner, ClassSymbol)
+                ]
+                return tuple(field for field in fields if field is not None)
         if expression.type == ASTType.TERNARY_EXPRESSION:
             candidates = {}
             for branch in expression.children[1:]:

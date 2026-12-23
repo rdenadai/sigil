@@ -64,9 +64,9 @@ TASK_SOURCES = frozenset(
 
 
 class TaskAnalyzerMixin:
-    def analyze(self: Any) -> Any:
+    def _analyze_bodies(self: Any) -> Any:
         _tag_expression_statements(self._ast.get("body", []))
-        return super().analyze()  # type: ignore[misc]
+        return super()._analyze_bodies()  # type: ignore[misc]
 
     def visit(self: Any, node: ASTNode) -> Any:
         result = super().visit(node)  # type: ignore[misc]

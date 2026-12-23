@@ -508,7 +508,7 @@ class SemanticAnalyzer(
         for name in classes:
             linearize(name)
 
-    def analyze(self):
+    def _analyze_module(self):
         self._register_builtins()
         for symbol in self._native_symbols:
             self.current_scope.define(symbol.name, symbol)
@@ -528,7 +528,7 @@ class SemanticAnalyzer(
         self._predeclare_numeric_literals()
         if self.diagnostics:
             return self._finish()
-        super().analyze()
+        self._analyze_bodies()
         self._validate_numeric_literal_templates()
         if self.diagnostics:
             return self._finish()
