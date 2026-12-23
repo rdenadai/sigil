@@ -1,6 +1,6 @@
 # Linting Source Code
 
-> **Status:** implemented. See [SEP-036](../proposals/036-linter.md).
+**Status: implemented.** See [SEP-036](../../proposals/036-linter.md).
 
 `sigil lint` reports code that compiles but is probably a mistake: a variable
 nothing reads, an import nothing uses, a statement that can never run, a name
@@ -88,4 +88,6 @@ becomes `from util import double`.
 envelope with `"stage": "lint"`, the `L` code in `code`, and the rule name in
 `rule`.
 
-Designed in: [SEP-036: Built-in Linter](../proposals/036-linter.md).
+[Tools](README.md)
+
+Designed in: [SEP-036: Built-in Linter](../../proposals/036-linter.md).

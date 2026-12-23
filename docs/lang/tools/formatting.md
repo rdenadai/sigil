@@ -1,6 +1,6 @@
 # Formatting Source Code
 
-> **Status:** implemented. See [SEP-035](../proposals/035-formatter.md).
+**Status: implemented.** See [SEP-035](../../proposals/035-formatter.md).
 
 `sigil fmt` rewrites Sigil files in one fixed style. It has no options for the
 style itself.
@@ -73,4 +73,6 @@ let weights   =   [10,  200,  3]
 `--format=json`, a syntax error is printed as the `sigilc.diagnostics/1`
 envelope instead, and the command exits 1.
 
-Designed in: [SEP-035: Built-in Formatter](../proposals/035-formatter.md).
+[Tools](README.md)
+
+Designed in: [SEP-035: Built-in Formatter](../../proposals/035-formatter.md).

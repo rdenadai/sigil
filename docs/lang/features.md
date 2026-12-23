@@ -99,7 +99,8 @@ Designs without a guide page are in the
 
 | Feature | SEP | Example | Status |
 |---|---|---|---|
+| [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | partial |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
-| [Error messages and JSON diagnostics](errors.md) | [034](../proposals/034-structured-diagnostics.md) |  | implemented |
-| [Formatter, `sigil fmt`](formatting.md) | [035](../proposals/035-formatter.md) |  | implemented |
-| [Linter, `sigil lint`](linting.md) | [036](../proposals/036-linter.md) |  | implemented |
+| [Error messages and JSON diagnostics](tools/errors.md) | [034](../proposals/034-structured-diagnostics.md) |  | implemented |
+| [Formatter, `sigil fmt`](tools/formatting.md) | [035](../proposals/035-formatter.md) |  | implemented |
+| [Linter, `sigil lint`](tools/linting.md) | [036](../proposals/036-linter.md) |  | implemented |

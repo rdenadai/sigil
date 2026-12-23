@@ -14,7 +14,7 @@ superseded-by:
 > end, including async test bodies. Fixtures, snapshot tests, documentation
 > tests, and coverage are follow-ups for new SEPs.
 
-**Guide:** [Testing](../lang/02-intermediate/09-testing.md). **Example:** [`20-tests.sl`](../examples/02-intermediate/20-tests.sl).
+**Guide:** [Testing](../lang/02-intermediate/09-testing.md), [`sigil test`](../lang/tools/README.md#sigil-test). **Example:** [`20-tests.sl`](../examples/02-intermediate/20-tests.sl).
 
 ## Motivation
 

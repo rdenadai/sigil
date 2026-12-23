@@ -27,11 +27,9 @@ rejected, and superseded designs. The matching SEP in
 [Getting started](getting-started.md) installs Sigil, runs a program, and makes a
 small project with a test. It also has a table for Python programmers.
 
-`sigil fmt` rewrites files in the one canonical style; see
-[Formatting Source Code](formatting.md). `sigil lint` reports unused names and
-dead code; see [Linting Source Code](linting.md). When the compiler rejects a
-program, it prints a code such as `E0300`; see
-[Reading Compiler Errors](errors.md).
+[Tools](tools/README.md) describes the `sigil` command: run, check, test, format,
+and lint. When the compiler rejects a program, it prints a code such as `E0300`;
+see [Reading Compiler Errors](tools/errors.md).
 
 The [feature index](features.md) lists every feature with its page, SEP, example,
 and status.

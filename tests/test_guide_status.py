@@ -1,11 +1,15 @@
 """Keep the guide, the SEPs, and the examples linked to each other, with matching status labels."""
 
 import re
+from argparse import ArgumentParser, _SubParsersAction
 from pathlib import Path
 
 import pytest
 
 from src.analyzer.standard import standard_functions
+from src.cli.command import COMMANDS
+from src.cli.command import _parser as sigil_parser
+from src.main import build_parser as sigilc_parser
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "lang"
@@ -176,3 +180,20 @@ def test_chapter_pages_link_in_the_order_of_their_index():
             assert re.search(
                 rf"^\[Previous: [^\]]+\]\({re.escape(page)}\) \|", (index.parent / following).read_text(), re.M
             )
+
+
+def options(parser: ArgumentParser) -> set[str]:
+    return {name for action in parser._actions for name in action.option_strings} - {"-h", "--help"}
+
+
+def test_tools_page_names_every_command_and_option():
+    text = (GUIDE / "tools" / "README.md").read_text()
+    sections = dict(re.findall(r"^## `?(.+?)`?\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL))
+    [commands] = [action for action in sigil_parser()._actions if isinstance(action, _SubParsersAction)]
+    assert set(commands.choices) == set(COMMANDS)
+    for name, parser in [*commands.choices.items(), ("sigilc", sigilc_parser())]:
+        section = sections.get(name) or sections.get(f"sigil {name}") or sections["Dependencies"]
+        assert name in section, name
+        if "(#build-options)" in section:
+            section += sections["Build options"]
+        assert options(parser) <= set(re.findall(r"--[a-z-]+", section)), name

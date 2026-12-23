@@ -65,7 +65,7 @@ error[E0361]: Undefined variable 'nome'
    |                    ^^^^
 ```
 
-[Reading Compiler Errors](errors.md) explains the parts of this message.
+[Reading Compiler Errors](tools/errors.md) explains the parts of this message.
 
 ## Start a project
 

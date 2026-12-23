@@ -119,9 +119,9 @@ sigil new app               # create a project
 
 [`bin/sigil`](bin/sigil) and [`bin/sigilc`](bin/sigilc) run the compiler of this
 checkout from any folder. `sigilc` is the older entry point, which the VS Code
-extension calls. See
-[Formatting](docs/lang/formatting.md), [Linting](docs/lang/linting.md), and
-[Packages](docs/lang/02-intermediate/10-packages.md).
+extension calls. [Tools](docs/lang/tools/README.md) describes every command and
+flag, and [Packages](docs/lang/02-intermediate/10-packages.md) the dependencies in
+`sigil.toml`.
 
 ## Architecture
 

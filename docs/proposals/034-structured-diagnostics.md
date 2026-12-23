@@ -12,7 +12,7 @@ superseded-by:
 > with codes, notes, help, and end spans, and human-readable type errors.
 > Structured fix edits wait for a v2 schema.
 
-**Guide:** [Reading Compiler Errors](../lang/errors.md).
+**Guide:** [Reading Compiler Errors](../lang/tools/errors.md).
 
 ## Motivation
 
