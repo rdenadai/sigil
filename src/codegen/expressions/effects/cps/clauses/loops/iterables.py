@@ -16,6 +16,7 @@ from src.analyzer.types import (
     IteratorType,
     RangeType,
 )
+from src.analyzer.walk import assigns
 from src.parser.schema import ASTType
 
 from .body import ClauseLoopBodyCPSCodegenMixin
@@ -75,15 +76,19 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
             self._builder.store(inclusive, inclusive_slot)
             self._locals[inclusive_key] = inclusive_slot
             self._local_semantic_types[inclusive_key] = BOOL
-        if string:
-            source_key = f".sigil.effect.string.source.{len(self.module.globals)}"
+        source_name = iterable.value
+        # The loop keeps the value that it starts with. A string is always held, as its cursor points into it.
+        held = string or iterable.type == ASTType.IDENTIFIER and assigns(loop_body, str(iterable.value))
+        held = held and not isinstance(iterable_type, RangeType)
+        if held:
+            source_name = source_key = f".sigil.effect.string.source.{len(self.module.globals)}"
             source = self._builder.load(self._locals[iterable.value])
-            source_slot = self._entry_alloca(pointer, source_key)
+            source_slot = self._entry_alloca(source.type, source_key)
             self._builder.store(source, source_slot)
             self._locals[source_key] = source_slot
-            self._local_semantic_types[source_key] = STRING
+            self._local_semantic_types[source_key] = iterable_type
             managed_names = managed_names | {source_key}
-            self._retain_managed(source, STRING)
+            self._retain_managed(source, iterable_type)
         captures = [
             (name, self._builder.load(slot), kind)
             for name, slot in self._locals.items()
@@ -290,7 +295,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     self._builder.position_at_end(condition)
                     cursor = self._builder.load(self._locals[cursor_key])
                 if collection or array or string:
-                    collection_ptr = self._builder.load(self._locals[source_key if string else iterable.value])
+                    collection_ptr = self._builder.load(self._locals[source_name])
                     if array:
                         length_value = ir.Constant(integer, iterable_type.length)
                     else:
@@ -321,7 +326,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                 body = function.append_basic_block("body")
                 done = function.append_basic_block("done")
                 if iterator_loop:
-                    iterator_ptr = self._builder.load(self._locals[iterable.value])
+                    iterator_ptr = self._builder.load(self._locals[source_name])
                     output = self._entry_alloca(ir.IntType(32), "iterator_value")
                     next_fn = self.module.globals.get("sigil_iterator_next") or ir.Function(
                         self.module, ir.FunctionType(ir.IntType(8), (pointer, pointer)), name="sigil_iterator_next"
@@ -641,8 +646,8 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
         if not owns_request:
             for local in sorted(owned_names):
                 self._cps_clause_release(self._builder.load(self._locals[local]), self._local_semantic_types[local])
-        if string:
-            self._release_managed(source, STRING)
+        if held:
+            self._release_managed(source, iterable_type)
             self._locals.pop(source_key)
             self._local_semantic_types.pop(source_key)
         if inclusive_key is not None:

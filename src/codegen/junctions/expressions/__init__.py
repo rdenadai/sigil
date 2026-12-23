@@ -36,9 +36,11 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
                 else:
                     self._release_managed(value, semantic_type)
             return self._builder.trunc(result, ir.IntType(1), name="junction_condition")
-        if node.type == ASTType.JUNCTION_LITERAL:
-            if isinstance(expected_type, OptionType):
+        if isinstance(expected_type, (OptionType, UnionType)) and semantic_type is not None:
+            if self._substitute_type(semantic_type, self._type_substitutions) != expected_type:  # type: ignore[attr-defined]
+                # The conversion emits this node again with the type of the payload.
                 return super()._emit_expression(node, expected_type)
+        if node.type == ASTType.JUNCTION_LITERAL:
             return self._emit_junction_literal(node)
         if node.type == ASTType.INDEX_EXPRESSION:
             return self._widen_scalar(node, self._emit_junction_index(node), expected_type)

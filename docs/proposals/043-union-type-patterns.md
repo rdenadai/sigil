@@ -372,6 +372,8 @@ member it could also fit. So:
   option.
 - **Base and derived classes.** In `Union[Base, string]`, a `Derived` object
   is stored under `Base`, and `b: Base` matches it with static type `Base`.
+  This holds at any distance and for a generic base: with
+  `class Names(Box[string])`, a `Names` is stored under `Box[string]`.
   A union with two class members related by inheritance, such as
   `Union[Base, Derived]`, is error `E0325` wherever the type is written or
   inferred: annotations, parameters, return types, fields, type arguments,
