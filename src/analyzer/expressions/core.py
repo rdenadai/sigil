@@ -961,8 +961,9 @@ class ExpressionAnalyzerMixin(
         return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
-        left = self._safe_visit(node.children[0])
-        rhs = node.children[1]
+        # Visiting a binary expression returns a copy, but code generation emits the node in the tree.
+        left, rhs = node.children
+        self._safe_visit(left)
         from src.analyzer.types import CollectionType
 
         left_type = self._node_type(left)

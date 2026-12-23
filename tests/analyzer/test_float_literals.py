@@ -78,6 +78,7 @@ record Pair:
         "let x: float64 = 1\n    let y: float64 = 2\n    (x, y) := (1.5, 2.5 / 1.5)",
         "let x: float64 = match 1:\n        1 => 1.5 / 2.5\n        _ => 1.5",
         "let x: float64 = 1\n    print(1.5 |> _ * x)",
+        "print((1.5 / 2.5) |> same)",
         "let x: list[float64] = [1]\n    print(1.5 in x)",
         "let x: map[float64, int32] = {1: 1}\n    print(-1.5 not in x)",
         "let x: Callable[float64] = lambda -> float64 => 1.5 / 2.5",

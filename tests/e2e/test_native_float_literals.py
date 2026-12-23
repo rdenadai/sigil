@@ -112,3 +112,20 @@ def test_arithmetic_that_overflows_gives_infinity(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["inf", "-inf", "inf", "inf", "1.7976931348623157e+308", "inf", "inf"]
+
+
+def test_a_piped_quotient_has_the_precision_its_use_expects(tmp_path):
+    result = run_program(
+        tmp_path,
+        """fn same(value: float64) -> float64:
+    return value
+
+fn main() -> None:
+    let narrow: float32 = 1.0
+    print((7 / 3) |> same)
+    print((7.0 / 3.0) |> same)
+    print((7 / 2) |> _ * narrow)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["2.3333333333333335", "2.3333333333333335", "3.5"]
