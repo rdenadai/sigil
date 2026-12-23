@@ -566,3 +566,30 @@ def test_self_names_the_specialized_class() -> None:
 
     declaration = result["body"][-1].children[0]
     assert str(result["node_types"][id(declaration.children[0])]) == "Box[int32]"
+
+
+def test_inherited_field_takes_the_arguments_of_every_generic_base() -> None:
+    # docs/examples/03-advanced/20-generics.sl: `value` is a `B` of `Box`, two classes up.
+    result = analyze(
+        """
+        class Box[B]:
+            pub value: B
+
+            fn new(value: B):
+                self.value = value
+
+        class Middle[A, B](Box[A]):
+            fn new(value: A):
+                super(value)
+
+        class Low[A, B](Middle[tuple[B, A], A]):
+            fn new(value: tuple[B, A]):
+                super(value)
+
+        fn main() -> None:
+            let value = Low[int32, string](('x', 1)).value
+        """
+    )
+
+    declaration = result["body"][-1].children[0]
+    assert str(result["node_types"][id(declaration.children[0])]) == "tuple[string, int32]"

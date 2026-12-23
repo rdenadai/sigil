@@ -585,18 +585,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         attribute = class_symbol.attributes.get(name)
         if attribute is not None:
             return self._substitute_type(attribute.type, bindings)
-        for index, base_name in enumerate(class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases):
+        for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
             base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
-            if not isinstance(base, ClassSymbol):
-                continue
-            base_bindings = dict(bindings)
-            if index < len(class_symbol.base_types):
-                base_type = self._substitute_type(class_symbol.base_types[index], bindings)
-                if isinstance(base_type, GenericType):
-                    base_bindings.update(dict(zip(base.type_parameters, base_type.arguments, strict=True)))
-            attribute = self._find_attribute(base, name)
-            if attribute is not None:
-                return self._substitute_type(attribute.type, base_bindings)
+            if isinstance(base, ClassSymbol) and name in base.attributes:
+                base_bindings = self._base_type_bindings(class_symbol, base_name, receiver_type)  # type: ignore[attr-defined]
+                return self._substitute_type(base.attributes[name].type, base_bindings)
         return UnknownType(f"unknown member: {name}")
 
     def _find_method(self, class_symbol: ClassSymbol, name: str) -> FunctionSymbol | None:
