@@ -145,6 +145,10 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
         handle = codegen._emit_expression(node)
         if node.metadata.get("owned_typeops_result"):
             owned_handle = handle
+        elif codegen._type_ops_contains_complex(semantic_type) and not codegen._junction_expression_is_borrowed(node):  # type: ignore[attr-defined]
+            # The code that receives a union with a complex part copies it, so the source needs its own release.
+            node.metadata["owned_typeops_result"] = True
+            owned_handle = handle
         if source_type != actual_type:
             handle = codegen._coerce_option_payload(handle, actual_type, source_type=source_type)
         payload = codegen._builder.ptrtoint(handle, ir.IntType(64), name="union_handle_payload")
