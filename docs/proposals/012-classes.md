@@ -340,7 +340,9 @@ let tagged = Tagged('a')
 
 - With one base, the parameters are those of its constructor, declared or
   implicit. With several bases, they are those of every declared constructor
-  in the C3 order, in that order.
+  in the C3 order, in that order. As in an explicit `super(...)`, this
+  includes a value that one of these constructors passes to another itself;
+  that inner value is the one used.
 - A parameter with a default is not one of them: the base uses its default.
   Declare `new` to pass another value. Taking the optional parameters as well
   was considered; the default expression belongs to the module of the base and
