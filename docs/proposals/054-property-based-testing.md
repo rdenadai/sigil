@@ -1,6 +1,6 @@
 ---
 sep: 054
-status: accepted
+status: partial
 proposed: 2026-12-19
 approved: 2026-12-23
 implemented:
@@ -9,9 +9,12 @@ superseded-by:
 
 # Property-Based Testing
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
-> Extends the test runner of
-> [SEP-037](037-test-runner.md).
+> **Status:** partial. Tests with parameters, builtin and explicit generators,
+> shrinking, reports, and saved counterexamples work on Linux. Generators for
+> refinement types wait for [SEP-048](048-refinement-types.md). Extends the test
+> runner of [SEP-037](037-test-runner.md).
+
+**Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.testing`](../lang/std/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
 
 ## Motivation
 
@@ -54,7 +57,7 @@ A test may declare parameters after its name:
 ```sigil
 test 'sorted output is ordered'(items: list[int32]):
     items.sort()
-    for i in range(1, len(items)):
+    for i in range(1, items.len()):
         assert items.get(i - 1) <= items.get(i)
 
 test 'parse inverts format'(n: int64, width: int32 from widths):
@@ -64,13 +67,15 @@ test 'parse inverts format'(n: int64, width: int32 from widths):
 The grammar extends SEP-037's contextual `test` declaration:
 
 ```ebnf
-test_declaration = "test", string, [ lparen, test_parameter,
-                   { comma, test_parameter }, rparen ], colon, block;
+test_declaration = "test", string, [ lparen, [ test_parameter,
+                   { comma, test_parameter } ], rparen ], colon, block;
 test_parameter = identifier, colon, type, [ "from", expression ];
 ```
 
 `from expr` names an explicit generator for that parameter. Without it, the
-type's builtin generator is used.
+type's builtin generator is used. The expression sees the names of the module,
+not the other parameters. A parameter has no default. Empty parentheses make an
+ordinary test.
 
 Runner options, accepted by `sigil test` and `sigilc --test`:
 
@@ -81,6 +86,9 @@ Runner options, accepted by `sigil test` and `sigilc --test`:
 ```
 
 A test without parameters runs once, as today.
+
+An effect operation may have the name of a builtin type, because `perform` and
+handler clauses always write it after the effect: `Draw.int32`.
 
 ## Semantics
 
@@ -93,7 +101,10 @@ generable members. Integer generators favor small values and the edges
 (`0`, `-1`, minimum, maximum). Float generators include `0.0`, `-0.0`, and
 infinities, but not NaN: it is not equal to itself, so it would break every
 property that uses `==`. An explicit generator can return it. Collection sizes
-grow with the case index, as in QuickCheck.
+grow with the case index, as in QuickCheck: case `i` has at most `i mod 100`
+elements, and a collection inside another one a quarter of that. Strings are
+mostly ASCII, with some control, combining, and wide characters. A parameter of
+any other type without `from` is error `E0396`.
 
 **Explicit generators** cover records, classes, enums
 ([SEP-049](049-sum-types.md)), and any type the
@@ -115,10 +126,14 @@ test 'distance is symmetric'(a: Point from points(), b: Point from points()):
 
 `Draw` is an ordinary effect ([SEP-022](022-effects.md)) with monomorphic
 operations (`int32(low, high)`, `int64(low, high)`, `float64(low, high)`,
-`bool()`, `size()`, `choice(n)`). `std.testing` also exports Sigil helpers
-built on it: `list_of`, `one_of`, `frequency`. In test mode the compiler
-wraps each case in a handler for `Draw` that reads from the case's choice
-sequence. No new mocking or generator syntax is needed: this is the same
+`bool()`, `size()`, `choice(n)`). Both ends of a range are included, `choice(n)`
+is an index below `n`, and `size()` follows the growth above. An empty range or
+choice ends the test with an error. `std.testing` also exports Sigil helpers
+built on it: `list_of(element)`, `one_of(generators)`, and
+`frequency(weights, generators)`, which take generator functions. The compiler
+puts the expression after `from` in a function of its own, with a handler for
+`Draw` that reads from the case's choice sequence. The file need not import
+`Draw` for that. No new mocking or generator syntax is needed: this is the same
 mechanism SEP-037 uses for mocks.
 
 Generators for records, classes, and enums are not derived
@@ -130,8 +145,17 @@ Every draw, including draws inside builtin generators, reads the next number
 of a **choice sequence**. A case is fully determined by its sequence. The
 sequence for case `i` comes from a PRNG seeded with `(seed, i)`.
 
+A choice is an unsigned 64-bit number with an upper limit, and a smaller number
+means a simpler value: for an integer 0, 1, -1, 2, -2, and so on, or the same
+order from the end of the range nearest to 0. A collection draws whether to go on
+before each element, so removing the choices of one element leaves a valid
+sequence.
+
 Shrinking edits the sequence, not the generated value: it deletes blocks,
-replaces numbers with smaller ones, and sorts runs. Each candidate is
+replaces numbers with smaller ones, alone, together with equal ones, or against a
+later one that grows, and swaps numbers that are out of order. A shorter sequence
+is simpler, then the one that is smaller number by number. Only a simpler one
+is kept, so shrinking always ends. Each candidate is
 replayed through the same generators, so a shrunk input is always one the
 generators could produce. Explicit generators and refinement constraints
 therefore hold for shrunk values without a hand-written shrinker. A
@@ -147,8 +171,10 @@ or failed assertion aborts the process. Property tests keep that isolation:
 
 1. The runner starts the binary for the property with the seed and case
    count. The binary runs cases in a loop, in process, and writes the index
-   of each case to the runner before starting it.
-2. If the process exits normally, every case passed.
+   of each case to a status file before starting it. The file is separate from
+   the output of the program, and survives a crash.
+2. If the process exits normally and says in the file that all cases ran, every
+   case passed. A case that ends the program with exit status 0 has failed.
 3. If it aborts, the runner knows the failing case index. It reruns that
    case alone to record its choice sequence, then shrinks: each candidate
    sequence is one process run, until no candidate fails or
@@ -156,7 +182,16 @@ or failed assertion aborts the process. Property tests keep that isolation:
 4. A case that fails once and passes on replay is reported as **flaky**.
 
 The per-test timeout of SEP-037 applies to the case loop; shrinking has its
-own budget.
+own budget of 60 seconds. One case may take 10 seconds, so an endless loop is found
+and shrunk like any other failure. During shrinking a candidate that ends in time
+does not count as endless.
+
+All cases of a property run in one process, so a case can see global state that an
+earlier one changed. Such a failure passes on replay, and the flaky report says so.
+
+A counterexample is saved in the build folder, beside the test binary, as its
+sequence and the seed that found it. The next run without `--seed` replays it
+first and forgets it once it passes. With `--seed` a run depends on the seed alone.
 
 ### Reporting
 
@@ -164,17 +199,24 @@ own budget.
 test reverse twice is the identity ... FAILED
   property failed after 37 cases, shrunk 12 times
   counterexample: items = [0, 1]
-  reproduce: sigil test lists_test.sl --filter='reverse twice' --seed 42
+  reproduce: sigil test lists_test.sl --filter='reverse twice is the identity' --seed 42
   assertion failed: assert_eq(reverse(reverse(items)), items)
     --> lists_test.sl:2:5
 ```
 
-Each argument prints in its `print` form. A type without a `print` form
-prints its type name and the choice sequence.
+Each argument prints as Sigil source, such as `['a\n', '']` or
+`Point { x: 1, y: 0 }`. The `print` form would show an empty string as nothing and a
+record not at all. An object of a class, a function, or a handle prints as its type
+name; a `print` in the test shows more, because the report holds the output of the
+shrunk case. `reproduce` adds `--cases` when the default would not reach the case.
+A passing property prints `ok (100 cases)`, and the first line of a file names the
+seed.
 
 With `--format=json`, the `sigilc.tests/1` envelope (SEP-037) gains an
 optional `property` object on the result of a parameterized test. An added
-optional field keeps the schema id, as in SEP-034:
+optional field keeps the schema id, as in SEP-034. `counterexample` is `null` for a
+property that passes or is flaky. `stdout` and `stderr` hold the last 64 KB of the case
+loop, or of the shrunk case:
 
 ```json
 {"file": "lists_test.sl", "name": "reverse twice is the identity",
@@ -186,9 +228,10 @@ optional field keeps the schema id, as in SEP-034:
 
 ### Runtime PRNG
 
-The runtime gains a small seeded PRNG (for example SplitMix64 to seed and
-xoshiro256** to draw) in a C helper under `src/runtime/`, used only in test
-mode. It is not a general random-number API. A future `std.random` should use
+The runtime has a small seeded PRNG (SplitMix64 to seed and xoshiro256** to
+draw) in `src/runtime/testing/choices.c`, linked only into test binaries with a
+property. It uses integer arithmetic alone, so a seed gives the same cases on every
+machine. It is not a general random-number API. A future `std.random` should use
 the same generator, so that a seed means one thing in Sigil.
 
 ### Refinements, contracts, purity
@@ -200,7 +243,7 @@ the same generator, so that a seed means one thing in Sigil.
   step.
 - A contract violation inside a property is a failure like an assertion.
 - Generators may perform `Draw` only. Other effects in a generator are
-  rejected, so a case depends only on its sequence.
+  rejected, `Blocking` too, so a case depends only on its sequence.
 
 ## Dependencies
 
@@ -225,6 +268,8 @@ seed cases. Property testing is complete without it.
 3. Refinement-type generators; seeding from SEP-055 counterexamples.
 4. A saved failure database, so a fixed counterexample is replayed first on
    the next run.
+
+Phases 1, 2, and 4 are implemented.
 
 This SEP can start early and in parallel with the rest of the series; it
 needs no new type-system feature.
@@ -256,7 +301,21 @@ Settled when the SEP was accepted (2026-12-23):
 
 ## Status
 
-Accepted. No compiler stage implements parameterized tests.
+Partial, 2026-12-23. Implemented on Linux:
+
+- the grammar, the generator functions (`src/parser/properties.py`), and `E0396`;
+- `std.testing` (`src/std/testing.sl`);
+- the case loop, the PRNG, and the builtin generators in `src/runtime/testing/`,
+  driven by one constant per type that describes its values
+  (`src/codegen/properties.py`);
+- the runner, shrinking, and saved counterexamples in `src/properties/`;
+- text and JSON reports, `--cases`, `--seed`, and `--max-shrinks`.
+
+`tests/properties/` holds property tests of the builtin types and the standard
+library, written in Sigil.
+
+Missing: generators for refinement types, which need SEP-048, and seeding from
+SEP-055 counterexamples. A generator for enums comes with SEP-049.
 
 ## See also
 

@@ -2,7 +2,8 @@
 
 **Status: implemented.** Test declarations, `assert_eq`, `assert_ne`,
 `assert_matches`, and the `sigil test` runner with `--fail-fast` and JSON
-results work, including test bodies that use `await` or `spawn`. Fixtures,
+results work, including test bodies that use `await` or `spawn`, and so do
+[property tests](#property-tests). Fixtures,
 snapshot tests, documentation tests, and coverage are not available yet. See
 [SEP-037](../../proposals/037-test-runner.md).
 
@@ -116,6 +117,88 @@ test 'a handler mocks the clock':
 
 See [Effects](../04-expert/01-effects.md) for handlers.
 
+## Property tests
+
+A test with parameters states a fact about every value. The runner calls it with
+100 generated ones:
+
+```sigil
+fn sorted_copy(items: list[int32]) -> list[int32]:
+    let seen: set[int32] = {}
+    let out: list[int32] = []
+    for item in items:
+        if seen.add(item):
+            out.append(item)
+    out.sort()
+    return out
+
+test 'sorting keeps every number'(items: list[int32]):
+    assert_eq(sorted_copy(items).len(), items.len())
+```
+
+`sorted_copy` loses repeated numbers. The runner finds a list that shows it, then
+looks for the simplest one:
+
+```text
+---- sorting keeps every number (sort_test.sl) ----
+property failed after 11 cases, shrunk 5 times
+counterexample: items = [0, 0]
+reproduce: sigil test sort_test.sl --filter='sorting keeps every number' --seed 42
+--- stderr ---
+assertion failed: assert_eq(sorted_copy(items).len(), items.len())
+  --> sort_test.sl:11:5
+  left:  1
+  right: 2
+killed by signal SIGABRT
+```
+
+The output is that of the simplest case, so a `print` in the test shows more about
+it. A trap or a crash fails like an assertion, and so does a case that takes more
+than 10 seconds.
+
+Good properties compare two ways to get one answer, or undo what was done:
+`parse(format(value))` is `value`, sorting twice changes nothing, a fast function
+agrees with a slow and simple one. Avoid repeating the code under test.
+
+### Where the values come from
+
+| Type | Values |
+|---|---|
+| integers, `byte` | small numbers, both ends of the range, and any others |
+| `float32`, `float64` | whole numbers, fractions, `-0`, infinities, very large and small ones; never NaN |
+| `bool`, `char`, `string` | mostly ASCII, with some line ends, accents, emoji, and NUL characters |
+| `list`, `set`, `map`, `tuple[T, ...]` | empty at first, up to 99 elements in later cases |
+| `array`, `tuple`, `Option`, `Result`, `Union` | made of the types above |
+
+Any other type needs a generator after `from`. That is an expression, usually a call
+of a function that performs `Draw` from [`std.testing`](../std/testing.md):
+
+```sigil
+from std.testing import Draw
+
+fn dice() -> int32 & {Draw}:
+    return perform Draw.int32(1, 6)
+
+test 'a throw is never 0'(first: int32 from dice(), second: int32 from dice()):
+    assert first * second > 0
+```
+
+Without a generator, such a parameter is error `E0396`. Run
+[`20b-property-tests.sl`](../../examples/02-intermediate/20b-property-tests.sl) for a
+complete program.
+
+### Run a case again
+
+The first line of the report names the seed. With `--seed`, the same cases come up
+again, on any machine. `--cases 10000` tries more of them.
+
+A failing case is also saved beside the test binary in the build folder. The next run
+without `--seed` starts with it, until it passes.
+
+A case that fails, and then passes when it runs again on its own, is reported as
+**flaky**. All cases run in one process, so it may depend on a global variable that an
+earlier case changed, or on something outside the test, such as a file.
+
 ## Running tests
 
 ```sh
@@ -179,7 +262,9 @@ Each test that ran has one result. `status` is `pass` or `fail`. `exit` is the
 exit status, a negative signal number when a signal killed the test, and
 `null` after a timeout. `message` says how a failing test ended, such as
 `timed out after 60s`, and is `null` for a pass. Captured output is kept for
-every test. A compile error goes in `diagnostics`, in the same shape as
+every test. A property test also has a `property` object with its `seed`, its
+number of `cases` and `shrinks`, its `counterexample` as a map from parameter to value
+or `null`, and `flaky`. Its captured output is the last 64 KB. A compile error goes in `diagnostics`, in the same shape as
 `--check --format=json` diagnostics, and no test runs. Other errors, such as a
 missing file or a failed link, go to stderr, and stdout still holds an
 envelope with empty `results`. `--no-capture` cannot be combined with `--format=json`.
@@ -203,4 +288,4 @@ are checked but not run; run those files themselves, or their folder.
 
 [Previous: Files](08-files.md) | [Intermediate](README.md) | Next: [Packages](10-packages.md)
 
-Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md).
+Designed in: [SEP-037: Built-in Test Runner](../../proposals/037-test-runner.md), [SEP-054: Property-Based Testing](../../proposals/054-property-based-testing.md).

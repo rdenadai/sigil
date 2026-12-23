@@ -41,6 +41,7 @@ src/
   diagnostics.py structured JSON envelope (schema sigilc.diagnostics/1)
 tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
+  properties/       tests of the language in Sigil, run by e2e/properties
   test_examples.py  example pipeline gate; known gaps are strict xfails
 docs/
   lang/        user-facing language guide; current and proposed language behavior
