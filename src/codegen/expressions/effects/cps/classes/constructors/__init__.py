@@ -146,6 +146,20 @@ class ConstructorCPSCodegenMixin:
             self._current_class = previous_class
         self._emit_constructor_factory(class_name, class_type, function, ())
 
+    def _cps_specialize_constructor(self, constructor, bindings):
+        """Copy the constructor of a generic base with its type arguments, to lower it as a part of a subclass."""
+        return replace(
+            constructor,
+            type=replace(
+                self._substitute_type(constructor.type, bindings),
+                defaults=tuple(
+                    default and self._cps_specialize_method_default(default, bindings)
+                    for default in constructor.type.defaults
+                ),
+            ),
+            declaration=self._cps_specialize_method_default(constructor.declaration, bindings),
+        )
+
     def _emit_cps_constructor_entry(self, node, function, signature, class_name, layout_name):
         declaration = node.value.fn
         class_symbol = self._analysis["symbols"][self._class_source_name(class_name)]
@@ -191,9 +205,12 @@ class ConstructorCPSCodegenMixin:
         staged_parent_arguments = {}
         inlined_owners = set()
         renamed = {}
+        base_bindings = self._mro_substitutions(layout_name, self._class_type_substitutions.get(layout_name, {}))
         for owner_index, owner in enumerate(class_symbol.mro[1:], start=1):
             base = self._class_mro_symbol(class_symbol, owner)
             constructor = base.methods.get("new") if base is not None else None
+            if constructor is not None and (bindings := base_bindings.get(owner)):
+                constructor = self._cps_specialize_constructor(constructor, bindings)
             if parent_constructor is None:
                 parent_constructor = constructor
             if constructor is None:

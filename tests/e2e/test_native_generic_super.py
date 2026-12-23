@@ -228,3 +228,166 @@ fn main() -> None:
 """,
         "[c1, c1]\n[true, true]\n[[4]]\n",
     )
+
+
+def test_effectful_constructor_of_a_generic_base(tmp_path):
+    # docs/examples/04-expert/20-effects.sl: a subclass runs the constructor of a generic base that performs.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask(q: string) -> int32:
+        ...
+class Box[T]:
+    pub v: T
+    fn new(v: T) -> Self & {Ask}:
+        self.v = v
+        let n = perform Ask.ask('q')
+class Mid(Box[string]):
+    fn new() -> Self & {Ask}:
+        super('x')
+class Gen[U](Box[list[U]]):
+    pub u: U
+    fn new(u: U) -> Self & {Ask}:
+        super([u])
+        self.u = u
+class Low[A](Gen[A]):
+    fn new(a: A) -> Self & {Ask}:
+        super(a)
+fn go() -> string & {Ask}:
+    let b = Mid()
+    return b.v
+fn two() -> list[int32] & {Ask}:
+    let b = Gen[int32](4)
+    return b.v
+fn three[Z](z: Z) -> list[Z] & {Ask}:
+    let b = Low[Z](z)
+    return b.v
+fn main() -> None:
+    let r = handle go():
+        effect Ask.ask(q) => resume 1
+    print(r)
+    let s = handle two():
+        effect Ask.ask(q) => resume 1
+    print(s)
+    let t = handle three(`l{1}`):
+        effect Ask.ask(q) => resume 1
+    print(t)
+""",
+        "x\n[4]\n[l1]\n",
+    )
+
+
+def test_effectful_constructors_of_several_generic_bases(tmp_path):
+    # docs/examples/04-expert/20-effects.sl: each constructor has its own type arguments and defaults.
+    (tmp_path / "m.sl").write_text(
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+
+export Ask
+export class Base[T, U]:
+    pub t: list[T]
+    pub u: Option[U]
+    pub n: int32 = 1
+    fn new(t: list[T], u: Option[U] = None, k: int32 = 7) -> Self & {Ask}:
+        let more: list[T] = [...t, ...t]
+        let a = perform Ask.ask()
+        self.t = more
+        self.u = u
+        self.n := a + k
+    pub fn size(self) -> int32:
+        return int32(len(self.t)) + self.n
+export class Mid[V](Base[list[V], V]):
+    pub v: V
+    fn new(v: V, k: int32 = 100) -> Self & {Ask}:
+        super([[v]], v)
+        let b = perform Ask.ask()
+        self.v = v
+        self.n := self.n + b + k
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m import Ask, Base, Mid
+class T(Mid[string]):
+    pub z: string
+    fn new(z: string, k: int32 = 1000) -> Self & {Ask}:
+        super(`<{z}>`)
+        self.z = z
+class Low[T](Mid[list[T]]):
+    pub w: T
+    fn new(w: T) -> Self & {Ask}:
+        super([w], 5)
+        let q = perform Ask.ask()
+        self.w = w
+        self.n := self.n + q
+fn main() -> None:
+    let t = handle T('x'):
+        effect Ask.ask() => resume 2
+    print(t.t)
+    print(t.u ?? '')
+    print(t.n)
+    print(t.size())
+    let l = handle Low[int32](4):
+        effect Ask.ask() => resume 3
+    print(l.t)
+    print(l.n)
+    let b: Base[list[list[int32]], list[int32]] = l
+    print(b.size())
+""",
+        "[[<x>], [<x>]]\n<x>\n111\n113\n[[[4]], [[4]]]\n21\n23\n",
+    )
+
+
+def test_effectful_constructor_shares_a_type_parameter_name(tmp_path):
+    # docs/examples/04-expert/20-effects.sl: both classes call their type parameter `T`.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+class Base[T]:
+    pub t: list[T]
+    fn new(t: list[T]) -> Self & {Ask}:
+        let more: list[T] = [...t, ...t]
+        let a = perform Ask.ask()
+        self.t = more
+class Low[T](Base[list[T]]):
+    fn new(w: T) -> Self & {Ask}:
+        super([[w]])
+fn main() -> None:
+    let l = handle Low[int32](4):
+        effect Ask.ask() => resume 3
+    print(l.t)
+""",
+        "[[4], [4]]\n",
+    )
+
+
+def test_effectful_defaults_share_a_type_parameter_name(tmp_path):
+    # docs/examples/04-expert/20-effects.sl: caller and callee call their type parameter `T`.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+fn g[T](v: T, l: list[T] = [], m: list[list[T]] = [[...l]]) -> int32 & {Ask}:
+    let a = perform Ask.ask()
+    return a + int32(len(l) + len(m))
+class A[T]:
+    pub t: Option[T]
+    pub fn d(self, v: T, m: list[list[T]] = [[], []]) -> int32 & {Ask}:
+        let a = perform Ask.ask()
+        return a + int32(len(m))
+fn f[T](v: T) -> int32 & {Ask}:
+    let a = A[list[T]]()
+    let x = a.d([v])
+    let y = g([v])
+    return x + y
+fn main() -> None:
+    let l = handle f(4):
+        effect Ask.ask() => resume 3
+    print(l)
+""",
+        "9\n",
+    )
