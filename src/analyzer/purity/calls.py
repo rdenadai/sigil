@@ -27,6 +27,7 @@ from src.analyzer.purity.facts import (
     signature_of,
 )
 from src.analyzer.purity.frames import Frame, LocalCall, Specialized, ValueCall
+from src.analyzer.purity.texts import OPEN_TYPES, TO_STRING
 from src.analyzer.standard import PURE_NATIVES, changes_its_argument
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -134,7 +135,7 @@ class CallScannerMixin:
             elif kind == LEAK:
                 self.apply_leak(fact, arguments, node, bindings, text)
             elif kind in {BOUND_CALL, PROMISE}:
-                self.bound_call(fact, bindings.get(fact[1]), node, text, unit)
+                self.bound_call(fact, self.type_argument(fact[1], bindings), node, text, unit)
             elif kind == EFFECT:
                 # The type of a function already lists its effects. An initializer has no type.
                 if self.program.is_unit(unit):
@@ -154,7 +155,7 @@ class CallScannerMixin:
     ) -> None:
         condition = fact[3:]
         if condition:
-            kind = bindings.get(condition[0])
+            kind = self.type_argument(condition[0], bindings)
             if isinstance(kind, TypeParameterType) or kind is None:
                 condition = (kind.name if kind is not None else condition[0], condition[1])
             elif self.changes_nothing(kind, condition[1]):
@@ -171,16 +172,19 @@ class CallScannerMixin:
 
     def changes_nothing(self: Any, kind: SemanticType, name: str) -> bool:
         """Whether the method that a type argument brings changes none of its arguments."""
+        if name == TO_STRING:
+            targets = self.bound_text_methods(kind)
+            return all(target is not None and self.writes_nothing(target) for target, _ in targets)
         base = kind.base if isinstance(kind, GenericType) else kind
         owner = self.program.type_symbol(base, self.home)
         method = self.home._find_method(owner, name) if isinstance(owner, ClassSymbol) else None
         if method is None:
             return not isinstance(base, (ClassType, ProtocolType, UnknownType)) and name not in MUTATING_METHODS
-        return not any(
-            fact[0] in {PARAMETER_WRITE, LEAK, UNKNOWN, BOUND_CALL}
-            for target in self.program.implementations(owner, method)
-            for fact in self.program.facts(self.program.unit(target)).found
-        )
+        return all(map(self.writes_nothing, self.program.implementations(owner, method)))
+
+    def writes_nothing(self: Any, method: FunctionSymbol) -> bool:
+        facts = self.program.facts(self.program.unit(method))
+        return not any(fact[0] in {PARAMETER_WRITE, LEAK, UNKNOWN, BOUND_CALL} for fact in facts.found)
 
     def apply_structure(self: Any, facts: Facts, arguments: Arguments, result: Cell | None = None) -> Cell:
         """Join the arguments of a call as its callee joins them, and build what it gives."""
@@ -208,10 +212,34 @@ class CallScannerMixin:
         cell = arguments[root.owner]
         return cell.walk(root.path) if cell is not None else None
 
+    def type_argument(self: Any, name: str, bindings: dict[str, SemanticType]) -> SemanticType | None:
+        """The type that a call gives to a type parameter; None for a parameter of the code around the call.
+
+        The name can also be an associated type of a protocol, which the class for its type parameter tells.
+        """
+        if (kind := bindings.get(name)) is not None:
+            return kind
+        found = set()
+        for value in bindings.values():
+            symbol = self.program.type_symbol(value, self.home)
+            for known in (value, *getattr(symbol, "protocol_implementations", {}).values()):
+                found |= {kind for item, kind in getattr(known, "associated_bindings", ()) if item == name}
+        is_open = any(isinstance(value, OPEN_TYPES) for value in bindings.values())
+        if len(found) == 1 and not is_open and not self.home._contains_type_parameter(kind := found.pop()):
+            return kind
+        return UnknownType() if found or not is_open and name not in self.own_types() else None
+
+    def own_types(self: Any) -> set[str]:
+        """The type parameters of the code that is read."""
+        functions = [frame.function for frame in self.stack if frame.function is not None]
+        owner = self.program.owner_of_function(self.unit.function) if self.unit is not None else None
+        return {name for item in (*functions, owner) for name in getattr(item, "type_parameters", ())}
+
     def bound_call(self: Any, fact: Fact, kind: Any, node: ASTNode, text: str, unit: Any) -> None:
         """Decide a call through a type parameter by the type that the caller gives it."""
         promise = fact[0] == PROMISE
         if isinstance(kind, UnknownType):
+            self.break_promise(promise, "?", node, unit, fact)
             self.add((UNKNOWN,), node, text)
             return
         if kind is None or isinstance(kind, TypeParameterType):
@@ -220,6 +248,12 @@ class CallScannerMixin:
         base = kind.base if isinstance(kind, GenericType) else kind
         owner = self.program.type_symbol(base, self.home)
         text = f"{text} with {kind}"
+        if fact[2] == TO_STRING:
+            for part, _ in self.text_objects(kind):
+                if isinstance(part, OPEN_TYPES):
+                    self.add((fact[0], part.name, TO_STRING), node, text, unit, fact)
+            self.bound_methods(self.bound_text_methods(kind), fact, kind, node, text, unit)
+            return
         if isinstance(owner, ProtocolSymbol):
             method = owner.methods.get(fact[2])
             if method is None or not signature_of(method).pure:
@@ -231,21 +265,41 @@ class CallScannerMixin:
             if isinstance(base, (ClassType, ProtocolType)) or fact[2] in MUTATING_METHODS:
                 self.add((UNKNOWN,), node, text)
             return
-        broken = False
-        for target in self.program.implementations(owner, method):
+        targets = [method] if method.is_static else self.program.implementations(owner, method)
+        found = []
+        for target in targets:
+            holder = self.program.owner_of(target)
+            types = {**self.unknown_types(owner, holder), **self.class_bindings(owner, holder, kind)}
+            found.append((target, types))
+        self.bound_methods(found, fact, kind, node, text, unit)
+
+    def bound_text_methods(self: Any, kind: SemanticType) -> list[tuple[FunctionSymbol | None, dict]]:
+        """The methods that give the text of a type argument; None for one that is not known."""
+        objects = [part for part, _ in self.text_objects(kind) if not isinstance(part, OPEN_TYPES)]
+        return [found for part in objects for found in self.text_methods(part)]
+
+    def bound_methods(
+        self: Any, targets: Iterable[tuple[Any, dict]], fact: Fact, kind: Any, node: ASTNode, text: str, unit: Any
+    ) -> None:
+        """Add what the methods that a type argument brings do."""
+        promise, broken = fact[0] == PROMISE, False
+        for target, types in targets:
+            if target is None:
+                broken = True
+                self.add((UNKNOWN,), node, text)
+                continue
             facts = self.program.facts(self.program.unit(target))
-            types = self.class_bindings(owner, self.program.owner_of(target), kind)
             for effect in (facts.promised(target.name) if signature_of(target).pure else facts).found:
                 if effect[0] in {BOUND_CALL, PROMISE}:
                     # The type argument is generic, and has a type argument of its own.
-                    self.bound_call(effect, types.get(effect[1]), node, text, target)
+                    self.bound_call(effect, self.type_argument(effect[1], types), node, text, target)
                 elif effect[0] == PARAMETER_WRITE:
                     broken = True
                     if not promise:
-                        self.add((UNKNOWN,), node, text, method, effect)
+                        self.add((UNKNOWN,), node, text, target, effect)
                 elif effect[0] not in NOT_EFFECTS:
                     broken = True
-                    self.add(effect, node, text, method, effect)
+                    self.add(effect, node, text, target, effect)
         self.break_promise(promise and broken, kind, node, unit, fact)
 
     def break_promise(self: Any, broken: bool, kind: Any, node: ASTNode, unit: Any, fact: Fact) -> None:
@@ -288,8 +342,9 @@ class CallScannerMixin:
 
     def call(self: Any, node: ASTNode, name: str, children: Sequence[ASTNode]) -> Cell | None:
         if "assert_comparison" in node.metadata or "assert_pattern" in node.metadata:
+            # The message of a failure shows the values.
             for child in children:
-                self.expression(child)
+                self.text(self.expression(child), self.type_of(child), child)
             return None
         if "junction_callable_receiver_expression" in node.metadata:
             return self.call_indexed(node, children)
@@ -513,6 +568,8 @@ class CallScannerMixin:
             self.values[id(child)] = value
         if name == "print":
             self.add((CONSOLE,), node, "prints")
+            for child, value in zip(children, values, strict=True):
+                self.text(value, self.type_of(child), child)
             return None
         if name == "input":
             self.add((BLOCKING,), node, "calls 'input', which reads the keyboard")

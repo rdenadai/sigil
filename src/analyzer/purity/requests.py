@@ -22,7 +22,9 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    TypeParameterType,
     UnionType,
+    UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -67,9 +69,10 @@ class PureTarget:
 
 @dataclass(frozen=True, slots=True)
 class PureWitness:
-    """A class whose method stands for a pure method of a protocol."""
+    """A type whose method stands for a pure method of a protocol."""
 
-    owner: ClassSymbol
+    # The class, or None for a type whose methods the compiler writes.
+    owner: ClassSymbol | None
     # The class with its type arguments, whose methods the class calls.
     kind: SemanticType
     protocol: ProtocolSymbol
@@ -128,21 +131,21 @@ class PurityRequestMixin:
         super()._validate_type_parameter_bounds(symbol, bindings, node)  # type: ignore[misc]
         parameters = getattr(symbol, "type_parameters", ())
         for name, bound in zip(parameters, getattr(symbol, "type_parameter_bounds", ()), strict=False):
-            if bound is not None and isinstance(bindings.get(name), (ClassType, GenericType)):
+            if bound is not None and name in bindings:
                 protocol = protocol_base(self._bound_protocol(bound, node, symbol))
                 self._request_witness(protocol, bindings[name], node)
 
     def _request_witness(self: Any, target: ProtocolType, value: SemanticType, node: ASTNode) -> None:
         kind = value.base if isinstance(value, GenericType) else value
-        if not isinstance(kind, ClassType):
+        if isinstance(kind, (TypeParameterType, UnknownType)):
             return
         protocol = self.current_scope.lookup(target.name) or self._lookup_symbol_by_codegen_name(target.name)
         if isinstance(protocol, ProtocolSymbol) and any(
             signature_of(method).pure for method in protocol.methods.values()
         ):
-            owner = self.current_scope.lookup(kind.name) or self._lookup_symbol_by_codegen_name(kind.name)
-            if isinstance(owner, ClassSymbol):
-                self._pure_witnesses.append(PureWitness(owner, value, protocol, node))
+            symbol = self._type_symbol(kind) if isinstance(kind, ClassType) else None
+            owner = symbol if isinstance(symbol, ClassSymbol) else None
+            self._pure_witnesses.append(PureWitness(owner, value, protocol, node))
 
     def _request_pure_target(self: Any, target: ASTNode, wrapper: ASTNode, *, innermost: bool) -> None:
         if not innermost:

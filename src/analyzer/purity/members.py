@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
+from src.analyzer.expressions.text import stringable_signature
 from src.analyzer.purity.calls import Arguments
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, Cell, join
 from src.analyzer.purity.facts import (
@@ -16,11 +17,13 @@ from src.analyzer.purity.facts import (
     UNKNOWN,
     signature_of,
 )
+from src.analyzer.purity.texts import TO_STRING
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     ClassType,
     GenericType,
     JunctionType,
+    ProtocolType,
     SemanticType,
     TypeParameterType,
 )
@@ -49,6 +52,8 @@ class MemberScannerMixin:
         if not node.children:
             return self.receiver(node)
         member = node.children[0]
+        if (requirement := data.get("static_requirement")) is not None:
+            return self.call_requirement(member, None, self.arguments(member, member.children), requirement)
         if "module_member_call" in data or "module_class_static_call" in data:
             while member.type != ASTType.CALL_EXPRESSION:
                 member = member.children[0]
@@ -107,11 +112,7 @@ class MemberScannerMixin:
 
     def _string_template(self: Any, node: ASTNode) -> None:
         for child in node.children:
-            value = self.expression(child)
-            method = self.home._called_methods.get(id(child))
-            if method is not None:
-                kind = self.type_of(child)
-                self.call_class_method(method, kind, {"self": value}, child)
+            self.text(self.expression(child), self.type_of(child), child)
 
     def call_method(self: Any, member: ASTNode, receiver: Cell | None, node: ASTNode) -> Cell | None:
         name = str(member.value)
@@ -119,6 +120,10 @@ class MemberScannerMixin:
         data = member.metadata
         if "builtin_member" in data:
             return self.call_builtin_method(name, data["builtin_member"], receiver, arguments, node)
+        if "provided_method" in data:
+            if name == TO_STRING:
+                self.text(receiver, data["provided_method"], member)
+            return None
         method = self.home._called_methods.get(id(member))
         if method is None:
             return self.call_requirement(member, receiver, arguments)
@@ -156,7 +161,11 @@ class MemberScannerMixin:
         result = None
         for target in targets:
             holder = self.program.owner_of(target)
-            types = {**(bindings or {}), **self.class_bindings(owner, holder, kind)}
+            types = {
+                **self.unknown_types(owner, holder),
+                **(bindings or {}),
+                **self.class_bindings(owner, holder, kind),
+            }
             self.verb = "calls" if target is method else "can call the override"
             name = holder.name if holder is not None else ""
             called = self.call_function(target, dict(arguments), node, types, name, promised=promised)
@@ -170,9 +179,11 @@ class MemberScannerMixin:
         name = owner.name_of_base(holder)
         return self.home._base_type_bindings(owner, name, kind) if name is not None else {}
 
-    def call_requirement(self: Any, member: ASTNode, receiver: Cell | None, arguments: Arguments) -> Cell:
+    def call_requirement(
+        self: Any, member: ASTNode, receiver: Cell | None, arguments: Arguments, method: FunctionSymbol | None = None
+    ) -> Cell:
         """Call a method of a protocol, through a protocol value or a bounded type parameter."""
-        data = member.metadata
+        data, name = member.metadata, str(member.value)
         kind = data.get("default_type_substitutions", {}).get("Self")
         text = self.calls(f"{kind}.{member.value}" if kind is not None else str(member.value))
         given = {**arguments, "self": receiver}
@@ -180,7 +191,12 @@ class MemberScannerMixin:
         if not isinstance(protocol, ProtocolSymbol) and kind is not None:
             bound = self.home._lookup_symbol_by_codegen_name(str(data.get("resolved_method_owner")))
             protocol = bound or self.program.type_symbol(kind, self.home)
-        method = protocol.methods.get(str(member.value)) if isinstance(protocol, ProtocolSymbol) else None
+        if method is None and isinstance(protocol, ProtocolSymbol):
+            method = protocol.methods.get(name)
+        is_text = method is not None and name == TO_STRING and stringable_signature(method) is not None
+        if is_text and isinstance(kind, (ProtocolType, GenericType)):
+            self.text(receiver, kind, member)
+            return Cell()
         leak: tuple[str, ...] | None = ()
         if method is None or BLOCKING in signature_of(method).effects:
             self.add((UNKNOWN,) if method is None else (BLOCKING,), member, text)
@@ -273,7 +289,7 @@ class MemberScannerMixin:
                 types = self.class_bindings(symbol, self.program.owner_of(method), kind)
                 for fact in self.program.facts(unit).promised(name).found:
                     if fact[0] == PROMISE:
-                        self.bound_call(fact, types.get(fact[1]), node, self.calls(symbol.name), unit)
+                        self.bound_call(fact, self.type_argument(fact[1], types), node, self.calls(symbol.name), unit)
 
     def call_super(self: Any, node: ASTNode, children: Sequence[ASTNode]) -> None:
         """Call the constructors that can come next. A named argument can be for any of them."""

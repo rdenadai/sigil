@@ -19,6 +19,7 @@ from src.analyzer.purity.facts import (
 )
 from src.analyzer.purity.program import Impurity, PurityAnalysis
 from src.analyzer.purity.requests import PureFunction, PureTarget, PureValue, PureWitness
+from src.analyzer.purity.texts import TO_STRING
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import FunctionSymbol
 from src.parser.schema import ASTNode, ASTType
@@ -183,19 +184,34 @@ class PurityCheck:
     def witness_errors(self, item: PureWitness) -> Iterator[SemanticError | None]:
         home = next(home for home in self.homes if item in home._pure_witnesses)
         for name, required in item.protocol.methods.items():
-            method = home._find_method(item.owner, name) if signature_of(required).pure else None
-            for target in self.program.implementations(item.owner, method) if method is not None else ():
-                impurity = self.program.method_impurity(target, item.owner, item.kind, home)
+            if not signature_of(required).pure:
+                continue
+            fitting = item.owner
+            method = home._find_method(fitting, name) if fitting is not None else None
+            if fitting is None or method is None:
+                if name == TO_STRING:
+                    yield self.text_error(home, item)
+                continue
+            for target in [method] if method.is_static else self.program.implementations(fitting, method):
+                impurity = self.program.method_impurity(target, fitting, item.kind, home)
                 if impurity is not None:
-                    owner = self.program.owner_of(target) or item.owner
+                    owner = self.program.owner_of(target) or fitting
                     yield self.not_pure(
                         home,
                         item.node,
-                        f"'{item.owner.name}' does not fit '{item.protocol.name}': '{owner.name}.{name}' is not pure",
+                        f"'{fitting.name}' does not fit '{item.protocol.name}': '{owner.name}.{name}' is not pure",
                         impurity,
                         f"the protocol declares '{name}' pure",
                     )
                     break
+
+    def text_error(self, home: Any, item: PureWitness) -> SemanticError | None:
+        """The compiler writes the text of the type, and calls the `to_string` of the objects in it."""
+        impurity = self.program.text_impurity(item.kind, item.node, home)
+        if impurity is None:
+            return None
+        start = f"'{item.kind}' does not fit '{item.protocol.name}': its text is not pure"
+        return self.not_pure(home, item.node, start, impurity, f"the protocol declares '{TO_STRING}' pure")
 
     def override_errors(self, home: Any) -> Iterator[SemanticError | None]:
         for owner in self.program.classes(home):

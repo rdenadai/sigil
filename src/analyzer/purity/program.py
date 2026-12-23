@@ -28,6 +28,7 @@ from src.analyzer.purity.facts import (
     signature_of,
 )
 from src.analyzer.purity.frames import Frame, Specialized
+from src.analyzer.purity.texts import TO_STRING
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     FunctionType,
@@ -57,6 +58,8 @@ class Unit:
     parameters: tuple[str, ...] = ()
     # A generic function and the types of its parameters: the unit does what their methods do.
     given: tuple[Any, dict[str, SemanticType]] | None = None
+    # The unit makes the text of `self`, which has this type.
+    shown: SemanticType | None = None
 
 
 def _never(fact: Fact) -> bool:
@@ -137,6 +140,10 @@ class PurityAnalysis:
             self.solved(around)
             self._callees.update(self._scanners[id(around)].called)
         return self.first_impurity(Unit("", home, (call,)))
+
+    def text_impurity(self, kind: SemanticType, node: ASTNode, home: Any) -> Impurity | None:
+        """Why making the text of a value of this type can have an effect, or None."""
+        return self.first_impurity(Unit(TO_STRING, home, (node,), shown=kind), _is_open)
 
     def _code_around(self, call: ASTNode) -> Any:
         if not self._around:
@@ -240,7 +247,11 @@ class PurityAnalysis:
         if isinstance(unit, Unit):
             scanner = BodyScanner(self, unit.home)
             self._scanners[id(unit)] = scanner
-            found = scanner.scan_statements(unit.nodes, unit.parameters, unit.given)
+            found = (
+                scanner.scan_text(unit.shown, unit.nodes[0])
+                if unit.shown is not None
+                else scanner.scan_statements(unit.nodes, unit.parameters, unit.given)
+            )
         else:
             home, children, kind = self._functions[id(unit)]
             scanner = BodyScanner(self, home)
@@ -400,6 +411,12 @@ class PurityAnalysis:
 
     def with_subclasses(self, owner: ClassSymbol) -> tuple[ClassSymbol, ...]:
         return (owner, *self._subclasses.get(owner.type.name, ()))
+
+    def conforming_classes(self, protocol: ProtocolSymbol, home: Any) -> list[ClassSymbol]:
+        """The classes that an object with the type of a protocol can have, by the names of their methods."""
+        names = protocol.methods.keys() - {TO_STRING}  # Every class has a text.
+        classes = (symbol for symbol in self._types.values() if isinstance(symbol, ClassSymbol))
+        return [symbol for symbol in classes if all(home._find_method(symbol, name) for name in names)]
 
     def implementations(self, owner: ClassSymbol, method: FunctionSymbol) -> list[FunctionSymbol]:
         """The methods that a call through a class can run: what each subclass finds in its own order."""

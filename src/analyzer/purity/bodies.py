@@ -31,8 +31,9 @@ from src.analyzer.purity.facts import (
 from src.analyzer.purity.frames import Frame, FrameMixin, Specialized, ValueCall
 from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.purity.statements import StatementScannerMixin
+from src.analyzer.purity.texts import TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
-from src.analyzer.types import IteratorType, MapType, SemanticType
+from src.analyzer.types import STRING, IteratorType, MapType, SemanticType
 from src.parser.schema import ASTNode, ASTType
 
 # The value of these nodes is a value of their children.
@@ -41,7 +42,6 @@ TRANSPARENT = frozenset(
         ASTType.TERNARY_EXPRESSION,
         ASTType.AWAIT_EXPRESSION,
         ASTType.COALESCE_EXPRESSION,
-        ASTType.CAST_EXPRESSION,
         ASTType.NAMED_ARGUMENT,
     }
 )
@@ -140,7 +140,9 @@ def method_name(node: ASTNode) -> str:
     return ASTType(node.type).name.lower()
 
 
-class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, StatementScannerMixin, FrameMixin):
+class BodyScanner(
+    CallScannerMixin, MemberScannerMixin, TextScannerMixin, BindingScannerMixin, StatementScannerMixin, FrameMixin
+):
     def __init__(self, program: Any, home: Any) -> None:
         self.program = program
         self.home = home
@@ -210,6 +212,12 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
             self.apply_open(self.program.facts(function), function, bindings)
         self.frames.append(frame)
         return self.finished(frame)
+
+    def scan_text(self, kind: SemanticType, node: ASTNode) -> Facts:
+        """Scan the text of a value that a caller gives."""
+        self.text(self.parameter(self.frame, "self", kind), kind, node)
+        self.frames.append(self.frame)
+        return self.finished(self.frame)
 
     def scan_value(self, node: ASTNode) -> Cell | None:
         self.scopes.append((self.frame, {}))
@@ -394,7 +402,9 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         for fact, cause in facts.found.items():
             if fact[0] in {BOUND_CALL, PROMISE}:
                 kind = PROMISE if node is not None and getattr(unit, "is_pure", False) else BOUND_CALL
-                self.bound_call((kind, *fact[1:]), bindings.get(fact[1]), node or cause.node, cause.text, unit)
+                self.bound_call(
+                    (kind, *fact[1:]), self.type_argument(fact[1], bindings), node or cause.node, cause.text, unit
+                )
 
     def type_of(self, node: ASTNode) -> SemanticType | None:
         return self.home.node_types.get(id(node))
@@ -509,6 +519,14 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
                 name = str(position) if by_position else ELEMENT
                 join(result.field(name), value.field(ELEMENT) if spread else value)
         return result
+
+    def _cast_expression(self, node: ASTNode) -> Cell | None:
+        value: Cell | None = None
+        for child in node.children:
+            value = join(value, self.expression(child))
+            if self.type_of(node) == STRING:
+                self.text(value, self.type_of(child), node)
+        return value
 
     def element(self, value: Cell | None, source: ASTNode) -> Cell | None:
         """What an iterator over a value gives. For a map it is a new entry, which holds a key and a value."""
