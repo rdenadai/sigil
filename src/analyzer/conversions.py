@@ -200,13 +200,44 @@ def merges_keys(target: SemanticType, source: SemanticType) -> bool:
     return bool(pairs) and has_keys and _merges_values(*pairs[0]) or any(merges_keys(*pair) for pair in pairs)
 
 
+def _operands(node: ASTNode) -> list[ASTNode]:
+    """Return the nodes that give an expression its value; the condition of a ternary does not."""
+    return node.children[1:] if node.type == ASTType.TERNARY_EXPRESSION else node.children
+
+
+def _operator(node: ASTNode) -> object:
+    """Return a binary operator; an analyzed expression holds it between the values of its operands."""
+    return node.value[1] if isinstance(node.value, list) else node.value
+
+
+def _is_floating(node: ASTNode) -> bool:
+    """Tell whether a value made only of numeric literals is a floating value."""
+    return (
+        node.type == ASTType.FLOAT_LITERAL
+        or node.type == ASTType.BINARY_EXPRESSION
+        and _operator(node) == TokenOperator.DIVIDE
+        or any(_is_floating(operand) for operand in _operands(node))
+    )
+
+
 def _literal_only(node: ASTNode) -> bool:
-    """Tell whether arithmetic is made only of signed numeric literals, so no operand gives it a type."""
-    while node.type == ASTType.UNARY_EXPRESSION:
-        node = node.children[0]
+    """Tell whether a value is made only of signed numeric literals, so no operand gives it a type."""
     if node.type == ASTType.BINARY_EXPRESSION:
-        return node.value in _ARITHMETIC and all(_literal_only(child) for child in node.children)
-    return node.type in _NUMBER_LITERALS
+        if _operator(node) not in _ARITHMETIC:
+            return False
+    elif node.type not in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION}:
+        return node.type in _NUMBER_LITERALS
+    return all(_literal_only(operand) for operand in _operands(node))
+
+
+def _literal_target(target: SemanticType, source: SemanticType) -> SemanticType:
+    """Return the type that a literal of type ``source`` takes inside an optional or a union."""
+    while isinstance(target, (OptionType, UnionType)):
+        inner = target.inner if isinstance(target, OptionType) else _union_member(target, source)
+        if inner is None:
+            break
+        target = inner
+    return target
 
 
 class ConversionAnalyzerMixin(AnalyzerBase):
@@ -220,22 +251,42 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         """
         while isinstance(kind, OptionType):
             kind = kind.inner
+        if isinstance(kind, UnionType) and _literal_only(node) and _is_floating(node):
+            kind = _literal_target(kind, FLOAT32)
+        if kind == COMPLEX:
+            # A complex value stores its components as float64.
+            kind = FLOAT64
         if node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
             self._declare_wide_literal(node.children[0], kind)
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
                 self._declare_wide_literal(branch, kind)
+        elif node.type == ASTType.MATCH_EXPRESSION:
+            for arm in node.children:
+                self._declare_wide_literal(arm.children[-1], kind)
         elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)
-        elif kind in {FLOAT32, FLOAT64} and node.type == ASTType.BINARY_EXPRESSION and _literal_only(node):
+        elif kind in {FLOAT32, FLOAT64} and _literal_only(node):
+            node.metadata["declared_literal_type"] = kind
             for operand in node.children:
                 self._declare_wide_literal(operand, kind)
-        elif kind in {FLOAT32, FLOAT64}:
-            while node.type == ASTType.UNARY_EXPRESSION:
-                node.metadata["declared_literal_type"] = kind
-                node = node.children[0]
-            node.metadata["declared_literal_type"] = kind
+
+    def _widen_literals(self, node: ASTNode, target: SemanticType) -> bool:
+        """Give the literals of a float32 value the float64 precision that its use turns out to need."""
+        if (
+            self._node_type(node) != FLOAT32
+            or _literal_target(target, FLOAT32) not in {FLOAT64, COMPLEX}
+            or not _literal_only(node)
+        ):
+            return False
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            if self._node_type(part) == FLOAT32:
+                self._record_type(part, FLOAT64)
+            pending.extend(_operands(part))
+        return True
 
     def _convert_storage(
         self, node: ASTNode, target: SemanticType, *, element: bool = False, key: bool = False
@@ -246,16 +297,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         there too, because no later stage does it. ``key`` marks a map key or a set
         element, whose conversion must keep different values different.
         """
-        literal_target = target
-        while isinstance(literal_target, (OptionType, UnionType)):
-            inner = (
-                literal_target.inner
-                if isinstance(literal_target, OptionType)
-                else _union_member(literal_target, self._node_type(node))
-            )
-            if inner is None:
-                break
-            literal_target = inner
+        literal_target = _literal_target(target, self._node_type(node))
         slots = self._literal_slots(node, literal_target)
         if slots is not None:
             for child, kind, is_key in slots:
@@ -269,6 +311,8 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             return
         source = self._node_type(node)
         if source == target or self._contains_unknown(source) or self._contains_unknown(target):
+            return
+        if self._widen_literals(node, target):
             return
         if merges_keys(target, source) or (
             key and signed_integer_literal(node) is None and _merges_values(target, source)

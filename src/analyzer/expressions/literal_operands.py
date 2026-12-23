@@ -6,7 +6,7 @@ import struct
 from math import isfinite
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.types import FLOAT32, FLOAT64, INT8, INT32, INT64, JunctionType, SemanticType
+from src.analyzer.types import COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, JunctionType, SemanticType
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
@@ -74,6 +74,10 @@ class LiteralOperandAnalyzerMixin(AnalyzerBase):
         if self._writes_junction_field(node) or any(
             isinstance(self._node_type(child), JunctionType) for child in node.children
         ):
+            return left, right
+        if COMPLEX in {left, right}:
+            for child in node.children:
+                self._widen_literals(child, COMPLEX)
             return left, right
         if self._node_type(second) == right and self._adopt_operand_type(second, left):
             return left, left

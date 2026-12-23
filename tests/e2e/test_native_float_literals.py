@@ -10,6 +10,64 @@ pytestmark = [
 ]
 
 
+def test_a_literal_has_the_precision_its_use_expects(tmp_path):
+    result = run_program(
+        tmp_path,
+        """literal s: float64 = $value
+literal t: float64 = $value * 1.1
+
+fn quotient(value: float64 = 1 / 3, other: Union[float64, string] = 1 / 3) -> float64:
+    print(other == 1.0 / 3.0)
+    return value
+
+fn main() -> None:
+    let third: float64 = 1.0 / 3.0
+    print(float64(3.14))
+    print(float64(-3.14))
+    print(float64((3.14)))
+    print(float64(-1.0 / 3.0))
+    print(float64(1 / 3) == third)
+    print(quotient() == third)
+    print(complex(3.14, -1.0 / 3.0))
+    print(3.14 + 2.7i)
+    print(3.14s)
+    print(-3.14t)
+    print(third > 1.0 ? third : 3.14)
+    print([third, 2.0 / 3.0])
+    print(2.0 / 3.0 in [third, 2.0 / 3.0])
+    let either: Union[float64, string] = 3.14
+    print(either == 3.14)
+    let first: float64 = 0
+    let last: float64 = 0
+    (first, last) := (3.14, 2.0 / 3.0)
+    print(first)
+    print(last)
+    print(float64(9223372036854775808))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "3.14",
+        "-3.14",
+        "3.14",
+        "-0.3333333333333333",
+        "true",
+        "true",
+        "true",
+        "3.14-0.3333333333333333i",
+        "3.14+2.7i",
+        "3.14",
+        "-3.4540000000000006",
+        "3.14",
+        "[0.3333333333333333, 0.6666666666666666]",
+        "true",
+        "true",
+        "3.14",
+        "0.6666666666666666",
+        "9.223372036854776e+18",
+    ]
+
+
 def test_a_literal_equals_a_union_that_holds_it(tmp_path):
     result = run_program(
         tmp_path,

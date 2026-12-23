@@ -357,6 +357,10 @@ class DestructuringAnalyzerMixin:
                 self._record_type(value, INT64)
                 if value.type == ASTType.UNARY_EXPRESSION:
                     self._record_type(value.children[0], INT64)
+        elif pattern.type == ASTType.IDENTIFIER_PATTERN:
+            symbol = self.current_scope.lookup(str(pattern.value))
+            if isinstance(symbol, VariableSymbol):
+                self._widen_literals(value, symbol.type)
 
     def _destructuring_literal_values(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if pattern.type == ASTType.IDENTIFIER_PATTERN:

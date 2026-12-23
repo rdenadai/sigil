@@ -52,6 +52,15 @@ parameter, a returned value, a default, a field, or a collection element. A
 an `int64` variable to an `int32` binding is an error, even when its current
 value would fit.
 
+A floating-point literal takes the floating type its use expects, by the same
+rule: a declared type, or the target of a `float64(...)` or `complex(...)`
+cast. A complex value expects `float64` components. The literal keeps that
+precision behind a sign, in arithmetic made only of literals, in the branches of
+a ternary, and next to an operand of the wider type (`x * 2.5`, `[x, 2.5]`,
+`2.5 in xs`). In a union it takes the member type that would store it. A
+quotient of integer literals is a floating value, so `float64(1 / 3)` is the
+`float64` nearest to one third. Everywhere else the literal is a `float32`.
+
 The parser can infer a declaration annotation from a literal when no explicit
 annotation is present. It also creates a default AST value for some annotated
 declarations without an initializer. Type compatibility and const enforcement

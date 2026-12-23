@@ -367,10 +367,16 @@ class ExpressionAnalyzerMixin(
                 and comparison_union(left, right) is None
             ):
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
+            if (union := comparison_union(left, right)) is not None:
+                for operand in node.children:
+                    self._widen_literals(operand, union)
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:
             self._check_handle_comparison(operator, left, right, node)  # type: ignore[attr-defined]
-            if not membership_targets(left, right):
+            targets = membership_targets(left, right)
+            if targets and not isinstance(self._node_type(node.children[1]), JunctionType):
+                self._widen_literals(node.children[0], targets[0][1])
+            if not targets:
                 bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else None
                 needle = protocol_membership_element(left, right, bound)
                 if needle is None:
@@ -429,7 +435,8 @@ class ExpressionAnalyzerMixin(
             )
         if operator == "/":
             if left in {BYTE, INT8, INT32}:
-                return FLOAT32
+                # A quotient of integer literals takes the declared floating type, as its literals cannot.
+                return node.metadata.get("declared_literal_type", FLOAT32)
             if left == INT64:
                 return FLOAT64
         return left
@@ -696,10 +703,11 @@ class ExpressionAnalyzerMixin(
         if node.metadata.get("implicit_conversion"):
             self._restore_converted_operand(node)
             return self._safe_visit(node)
+        target = self._annotation_type(node.value)
         for child in node.children:
+            self._declare_wide_literal(child, target)
             self._safe_visit(child)
         operands = [self._node_type(child) for child in node.children]
-        target = self._annotation_type(node.value)
         for source in operands:
             if target == COMPLEX and source == COMPLEX:
                 self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError, code="E0300")
@@ -1006,6 +1014,14 @@ class ExpressionAnalyzerMixin(
         result = self._safe_visit(lowered_rhs)
         if isinstance(result, ASTNode):
             self._copy_pipe_analysis(result, rhs)
+        placeholders = {
+            self._node_type(part)
+            for part in self._run_nodes([rhs])
+            if part.type == ASTType.IDENTIFIER and part.value == "_"
+        }
+        if placeholders == {FLOAT64}:
+            # The placeholders are copies of the piped value, so a literal takes the type they found.
+            self._widen_literals(left, FLOAT64)
         self._record_type(node, self._node_type(result))
         return result
 

@@ -2,7 +2,10 @@
 
 import pytest
 
+from conftest import find_all
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.types import FLOAT32, FLOAT64, INT64
+from src.parser import ASTType
 
 
 def _analyze(parse, body: str):
@@ -38,3 +41,75 @@ def test_the_largest_finite_value_is_accepted(parse, body):
 )
 def test_a_value_that_rounds_to_infinity_is_out_of_range(parse, body, message):
     assert _errors(parse, f"{body}\n    print(x)") == [message]
+
+
+DECLARATIONS = """fn same(value: float64, other: complex = 1.5) -> float64:
+    return value
+
+fn quotient(value: float64 = 1 / 3) -> float64:
+    return -1.5 / 2.5
+
+record Pair:
+    left: complex
+    right: Union[float64, string] = 1.5
+
+"""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "print(float64(1.5))",
+        "print(float64(-(1.5)))",
+        "print(float64(-1.5 / 3))",
+        "print(float64(true ? 1.5 : 2.5))",
+        "print(complex(1.5, -1.0 / 3.0))",
+        "print(complex(imag=1.5))",
+        "let x: complex = 1.5",
+        "print(1.5 + 2i)",
+        "print(2i == 1.5 / 2.5)",
+        "print(same(1.5, 1.0 / 3.0))",
+        "let x: Union[float64, string] = 1.5 / 2.5",
+        "let x: Union[float64, string] = 'a'\n    print(1.5 == x)",
+        "let x: float64 = 1\n    print(true ? x : 1.5 / 2.5)",
+        "let x: float64 = 1\n    print(true ? x : false ? 1.5 : 2.5)",
+        "let x: float64 = 1\n    print([x, 1.5 / 2.5])",
+        "let x: float64 = 1\n    let y = match 1:\n        1 => x\n        _ => 1.5",
+        "let x: float64 = 1\n    let y: float64 = 2\n    (x, y) := (1.5, 2.5 / 1.5)",
+        "let x: float64 = match 1:\n        1 => 1.5 / 2.5\n        _ => 1.5",
+        "let x: float64 = 1\n    print(1.5 |> _ * x)",
+        "let x: list[float64] = [1]\n    print(1.5 in x)",
+        "let x: map[float64, int32] = {1: 1}\n    print(-1.5 not in x)",
+        "let x: Callable[float64] = lambda -> float64 => 1.5 / 2.5",
+    ],
+)
+def test_a_literal_takes_the_float64_its_use_expects(parse, body):
+    ast = parse(f"{DECLARATIONS}fn main() -> None:\n    {body}\n")
+    node_types = SemanticAnalyzer(ast).analyze()["node_types"]
+    literals = [node for node in find_all(ast, ASTType.FLOAT_LITERAL) if id(node) in node_types]
+    assert literals
+    assert {node_types[id(node)] for node in literals} == {FLOAT64}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let x = 1.5",
+        "print(1.5)",
+        "print(string(1.5))",
+        "print(float32(1.5))",
+        "print(int64(1.5))",
+        "let x: Union[float32, float64] = 1.5",
+        "let x: float32 = 1\n    print(x * 1.5)",
+    ],
+)
+def test_a_literal_is_float32_where_no_float64_is_expected(parse, body):
+    ast = parse(f"fn main() -> None:\n    {body}\n")
+    node_types = SemanticAnalyzer(ast).analyze()["node_types"]
+    assert {node_types[id(node)] for node in find_all(ast, ASTType.FLOAT_LITERAL)} == {FLOAT32}
+
+
+def test_an_integer_literal_keeps_its_union_member(parse):
+    ast = parse("fn main() -> None:\n    let x: Union[float64, int64] = 3000000000 * 1\n")
+    node_types = SemanticAnalyzer(ast).analyze()["node_types"]
+    assert {node_types[id(node)] for node in find_all(ast, ASTType.INTEGER_LITERAL)} == {INT64}
