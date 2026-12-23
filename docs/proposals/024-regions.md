@@ -54,6 +54,8 @@ statements are reserved by the grammar.
 - `defer` and `errdefer` take expressions, not statement blocks.
 - `to_heap` and `to_region` each take one expression.
 - Returning a region-owned value requires an explicit valid escape strategy.
+- `defer` and `errdefer` have to count as a way to finish a `linear` variable
+  ([SEP-025](025-linear-types.md)).
 
 ## See also
 

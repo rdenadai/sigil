@@ -109,7 +109,7 @@ Record spread is initially limited to named record literals; anonymous record
 construction requires a separate structural-record decision. Later fields
 override earlier fields. Call spread must have statically compatible tuple
 arity in the first implementation. Implemented spread follows the ordinary copy
-rules. Consumption of linear values remains pending [SEP-025](025-linear-types.md).
+rules. Spreading a `linear` or `affine` variable only uses it ([SEP-025](025-linear-types.md)).
 
 For `Option[T]`, `value?.member` has type `Option[U]` when `member` has type
 `U`, unless `U` is already an option, in which case the result is `U`.

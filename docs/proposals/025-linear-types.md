@@ -1,15 +1,18 @@
 ---
 sep: 025
-status: accepted
+status: implemented
 proposed: 2026-09-11
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-23
 superseded-by:
 ---
 # Linear and Affine Values
 
-> **Status:** accepted. Nothing on this page is implemented. The words `linear`
-> and `affine` are reserved.
+> **Status:** implemented. The compiler checks `linear` and `affine` variables on
+> every path; `defer` and `errdefer` wait for [SEP-024](024-regions.md). See
+> [Status](#status).
+
+**Guide:** [Linear and Affine Variables](../lang/04-expert/13-linear-and-affine.md). **Example:** [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl).
 
 ## Overview
 
@@ -217,6 +220,76 @@ The rule belongs to the **variable**, not to the value:
 
 So this finds mistakes inside a function. It is not a proof about the program.
 
+## Rules in detail
+
+The compiler rejects a program when it cannot follow a path. These rules say where.
+
+### The declaration
+
+- One name and a value: no destructuring, no `_`, no declaration without a value.
+- The variable never gets another value: no `:=`, `+=`, or `++`.
+- A module variable is an error ([E0371](034-structured-diagnostics.md)).
+
+### `@finishes`
+
+- It is the only `@` of its function. It names one parameter of the function, and a
+  method takes no name: it always ends `self`. So a decorator cannot have the name
+  `finishes`.
+- It goes on functions, `async` functions, `extern 'C'` functions, methods, and
+  methods of a protocol. It does not go on classes, `new`, or static methods.
+- An override keeps the mark of the method that it replaces. An override that adds a
+  mark is an error (E0377), since code that knows only the base class would not see it.
+- The type of the variable decides. With a protocol, the method counts when the
+  protocol marks it.
+- A function value carries no mark: calling it only uses the variable.
+- The call takes the variable itself. `(c ? a : b).close()` is an error, because
+  it is not known which variable ended.
+- An `async` call ends the variable when it runs, so it stands under `await` or
+  `spawn`. A Task kept for later is an error.
+
+### Giving the value away
+
+| Code | What happens |
+|---|---|
+| `return tx`, `return Ok(tx)` | given to the caller |
+| `self.tx := tx`, `[tx]`, `(tx, 1)`, `Name { tx: tx }` | stored |
+| `items.append(tx)`, `insert`, `set`, `add` | stored |
+| `Box(tx)`, `work(tx)` | only used: a constructor is a call like any other |
+| `let b = tx`, `yield tx`, `resume tx`, `any(tx, x)`, a pattern that names the whole value | error: a second name |
+
+A ternary, `??`, `match`, a conversion, `try`, `min`, `max`, `abs`, and `spawn` give
+one of their values on, so `let b = c ? tx : other` is a second name too.
+
+### Paths
+
+- The right side of `and`, `or`, and `??`, and the later parts of a chained
+  comparison, may not run. A `linear` variable that ends there is an error.
+  `value?.close()` ends the variable on both paths, since `None` has nothing to end.
+- A loop is an error when it can run again after a turn that ended a variable from
+  outside.
+- `finally` runs from every place that leaves its `try`, and it can end the variable
+  for all of them.
+- `process.exit` ends every obligation, like `assert`.
+- A pipeline that a `for` reads can fail and leave the function, as `try` does.
+- The consumer of a generator can stop at any `yield`, so a `linear` variable cannot be
+  open there.
+
+### Effects
+
+- Before a call that performs an effect, a `linear` variable must be finished. An
+  `affine` one cannot be used after it.
+- When a `handle` in the same function answers the effect, the variable is free again
+  after the `handle`.
+- A handler clause, a lambda, and a local function are separate functions: they check
+  their own variables, and cannot use the ones outside. `linear` variables of a clause
+  must be finished before `resume`.
+
+### Errors
+
+`E0394` is a path that leaves a `linear` variable open, and `E0395` is every other
+misuse. The compiler reports the first error of each variable, since the next ones
+follow from it.
+
 ## Linear or affine
 
 | Write | When | Example |
@@ -328,16 +401,17 @@ leave it early, because `transfer` is the function that has to end the transacti
 
 - **Parser:** `linear` or `affine` before `let` and `const`. The reserved form inside
   a type (`x: linear File`) is removed from the grammar. `@finishes` is an
-  attribute of the compiler, like `@repr(C)` ([SEP-038](038-ffi.md)). A method
-  takes no `@` today ([SEP-014](014-decorators.md)), so the grammar has to accept
-  this one there.
+  attribute of the compiler, like `@repr(C)` ([SEP-038](038-ffi.md)), and the only
+  `@` that a method takes ([SEP-014](014-decorators.md)).
 - **Analyzer:** one pass per function follows the state of each such variable
   (alive, finished, or different per path) through branches, loops, `match`, `try`,
   and `finally`. The declarations of the called functions are enough.
 - **Code generation:** no change.
+  A function without these words is not read again, and the cost for the others
+  follows their size.
 - **Diagnostics:** each error shows the declaration, the place that finished the
-  variable, and the methods that can finish it.
-  [SEP-034](034-structured-diagnostics.md) reserves the place of the codes.
+  variable, and the methods that can finish it, with the codes E0394 and E0395
+  ([SEP-034](034-structured-diagnostics.md)).
 
 ## Phasing
 
@@ -381,7 +455,9 @@ Optional: [SEP-024](024-regions.md) for `errdefer`.
 
 ## Status
 
-Accepted. The checker and the syntax are not implemented.
+Phase 1 is implemented: the syntax, `@finishes`, and the check on every path. In
+`std`, `File.close`, `net.close`, and `process.close` have the mark. Phase 2 comes
+with `defer` and `errdefer` ([SEP-024](024-regions.md)).
 
 ## See also
 
