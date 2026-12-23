@@ -25,28 +25,9 @@ def explicit_parameters(signature: FunctionType) -> tuple:
 
 class ClassLayoutMixin:
     def _collect_generic_method_specializations(self) -> None:
-        """Register global calls made by concrete generic method bodies before lowering methods."""
-        junction_specializations = self._analysis.setdefault("module_class_method_specializations", {})
-        junction_slot_roots = self._analysis.setdefault("module_class_method_slot_roots", {})
-        for call in self._nodes(self._ast):
-            for receiver_name, method_name, arguments, _method_owner, slot_root in call.metadata.get(
-                "junction_member_method_specializations", ()
-            ):
-                receiver_symbol = self._class_symbol_by_name(receiver_name) if receiver_name is not None else None
-                receiver_class = getattr(receiver_symbol, "name", None) or receiver_name
-                if receiver_class is None:
-                    continue
-                if receiver_symbol is not None and self._analysis["symbols"].get(receiver_class) is not receiver_symbol:
-                    receiver_class = receiver_symbol.codegen_name or receiver_class
-                method_arguments = tuple(arguments)
-                if self._has_type_parameter(method_arguments):
-                    continue
-                junction_specializations.setdefault(receiver_class, {}).setdefault(method_name, set()).add(
-                    method_arguments
-                )
-                junction_slot_roots.setdefault(receiver_class, {}).setdefault(method_name, {})[method_arguments] = (
-                    slot_root or receiver_class
-                )
+        """Register the calls in concrete generic methods, for a module that is compiled without a module graph."""
+        if "generic_method_arguments" in self._analysis:
+            return
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue

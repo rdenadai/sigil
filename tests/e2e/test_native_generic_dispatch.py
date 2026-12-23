@@ -10,6 +10,62 @@ pytestmark = [
 ]
 
 
+def test_an_imported_override_of_a_generic_method_keeps_its_slot(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: each module sees other calls of the generic methods of `B`.
+    (tmp_path / "m0.sl").write_text(
+        """export class A:
+    pub a: int32 = 1
+    pub fn f[V](self, v: V) -> string:
+        return 'Af'
+export class B(A):
+    pub fn g[V](self, v: V) -> int32:
+        return 7
+    pub override fn f[V](self, v: V) -> string:
+        return 'Bf'
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m0 import A, B
+fn main() -> None:
+    let b = B()
+    print(b.g[int32](1))
+    print(b.f[string]('x'))
+    let a: A = b
+    print(a.f[bool](true))
+""",
+        "7\nBf\nBf\n",
+    )
+
+
+def test_a_class_known_only_as_a_result_keeps_its_slots(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: the program never imports `K`.
+    (tmp_path / "base.sl").write_text(
+        """export class K:
+    pub k: int32
+    fn new(k: int32):
+        self.k = k
+    pub fn a[V](self, v: V) -> string:
+        return 'a'
+    pub fn b[V](self, v: V) -> string:
+        return 'b'
+export fn mk() -> K:
+    return K(2)
+export fn other() -> string:
+    return K(1).a[string]('x')
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from base import mk, other
+fn main() -> None:
+    print(mk().b[int32](1))
+    print(other())
+""",
+        "b\na\n",
+    )
+
+
 def test_super_methods_take_the_arguments_of_the_base(tmp_path):
     # docs/examples/03-advanced/20-generics.sl: `super.f()` of `Box[list[T]]` gives a `list[T]`.
     run_with_asan(

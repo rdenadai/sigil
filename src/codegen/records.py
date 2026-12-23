@@ -75,10 +75,9 @@ class RecordCodegenMixin:
                             child_type = self._analysis["node_types"].get(id(child))  # type: ignore[attr-defined]
                             if isinstance(child_type, SemanticType):
                                 self._collect_record_layouts(child_type, substitutions, layouts, pending)
-                    method_specializations = self._analysis.get("module_class_method_specializations", {})  # type: ignore[attr-defined]
-                    for method_arguments in sorted(
-                        method_specializations.get(alias, {}).get(method.name, ()), key=type_arguments_key
-                    ):
+                    if not method.type_parameters:
+                        continue
+                    for method_arguments in self._generic_method_arguments(symbol, method.name):  # type: ignore[attr-defined]
                         method_bindings = {
                             **substitutions,
                             **dict(zip(method.type_parameters, method_arguments, strict=True)),

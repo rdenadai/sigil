@@ -11,11 +11,12 @@ from src.analyzer.type_parts import component_types, too_deep_to_specialize
 from src.analyzer.types import ClassType, FunctionType, GenericType, RecordType, SemanticType, substitute_type
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser import ASTNode, ASTType
-from src.specialization.nodes import _walk_ast_nodes, _walk_default_nodes
+from src.specialization.nodes import _walk_ast_nodes, _walk_default_nodes, method_slot
 from src.specialization.types import _contains_type_parameter
 
 _CALLABLE_NODES = {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
 type Arguments = tuple[SemanticType, ...]
+type Bindings = dict[str, SemanticType]
 
 
 @dataclass(slots=True)
@@ -56,13 +57,17 @@ class SpecializationClosure:
         # Declarations with their decorators.
         self._declarations: dict[str, ASTNode] = {}
         self._bodies: dict[tuple[str, str | None], _Body] = {}
-        self._pending: list[tuple[str, str | None, dict[str, SemanticType]]] = []
+        self._pending: list[tuple[str, _Body, Bindings]] = []
         self._functions: set[tuple[str, Arguments]] = set()
         # Insertion order decides the order of the generated code, so sets of types would change it between runs.
         self._classes: dict[str, dict[Arguments, None]] = {}
         self._methods: dict[str, dict[tuple[str, Arguments], None]] = {}
         self._records: set[tuple[str, Arguments]] = set()
-        self._method_slots: dict[str, dict[str, dict[Arguments, str]]] = {}
+        # By slot: the type arguments of a generic method in the whole program. Every module gets the same table, so
+        # that all of them give a method the same index in a vtable.
+        self._method_arguments: dict[str, dict[Arguments, None]] = {}
+        for analysis in analyses.values():
+            analysis["generic_method_arguments"] = self._method_arguments
         for module_name, unit in graph.modules.items():
             symbols = analyses[module_name]["symbols"]
             for node in unit.ast.get("body", []):
@@ -108,7 +113,7 @@ class SpecializationClosure:
         specializations = self.analyses[owner].setdefault("module_class_specializations", {})
         specializations.setdefault(source_name, set()).add(arguments)
         bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
-        self._pending.append((name, None, bindings))
+        self._pending.append((owner, self._body(name, None), bindings))
         for method_name, method_arguments in self._methods.get(name, ()):
             self._push_method(name, symbol, method_name, method_arguments, bindings)
 
@@ -148,7 +153,8 @@ class SpecializationClosure:
         self._show_classes(owner, arguments)
         specializations = self.analyses[owner].setdefault("module_generic_specializations", {})
         specializations.setdefault(source_name, {})[arguments] = signature
-        self._pending.append((codegen_name, None, dict(zip(symbol.type_parameters, arguments, strict=True))))
+        bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
+        self._pending.append((owner, self._body(codegen_name, None), bindings))
 
     def _show_classes(self, module: str, arguments: Arguments) -> None:
         """Let a module use the classes it gets as type arguments: a bounded `T` calls their methods."""
@@ -175,7 +181,7 @@ class SpecializationClosure:
         attach_filename(error, self._graph.modules[module].filename)
         raise error
 
-    def request_call(self, module: str, call: ASTNode, bindings: dict[str, SemanticType]) -> None:
+    def request_call(self, module: str, call: ASTNode, bindings: Bindings) -> None:
         """Request what one call, or one function used as a value, needs with these type arguments."""
         self._request_methods(module, call, bindings)
         if "static_receiver" in call.metadata:
@@ -207,7 +213,7 @@ class SpecializationClosure:
         concrete = tuple(substitute_type(argument, bindings) for argument in arguments)
         self.request_function(module, name, concrete, substitute_type(signature, bindings), origin)
 
-    def _request_methods(self, module: str, call: ASTNode, bindings: dict[str, SemanticType]) -> None:
+    def _request_methods(self, module: str, call: ASTNode, bindings: Bindings) -> None:
         for receiver, method, arguments, owner, slot_root in call.metadata.get(
             "junction_member_method_specializations", ()
         ):
@@ -244,7 +250,7 @@ class SpecializationClosure:
         receiver_target = self._class_target(receiver_name)
         if receiver_target is None or not isinstance(receiver_target[2], ClassSymbol):
             return
-        receiver_module, receiver_source, receiver = receiver_target
+        receiver = receiver_target[2]
         method_owner = owner_name or receiver.name
         owner = next(
             (
@@ -256,60 +262,32 @@ class SpecializationClosure:
         )
         if owner is None or method_name not in owner.methods:
             return
-        owner_target = self._class_target(owner.codegen_name or owner.name)
-        if owner_target is None:
+        root = slot_root or owner.method_roots(method_name)[0].unique_name
+        requested = self._method_arguments.setdefault(method_slot(root, method_name), {})
+        if arguments in requested:
             return
-        root = slot_root or owner.name
-        self._record_method_slot(receiver_module, receiver_source, method_name, arguments, root)
-        self._record_method_slot(owner_target[0], owner_target[1], method_name, arguments, root)
-        local = self.analyses[module]["symbols"].get(receiver_source) is receiver
-        caller_class = receiver_source if local else receiver.codegen_name or receiver_source
-        self._record_method_slot(module, caller_class, method_name, arguments, root)
-        owner_key = owner.codegen_name or owner.name
-        for name, (candidate_module, candidate_name, candidate) in self.owners.items():
-            if not isinstance(candidate, ClassSymbol):
+        requested[arguments] = None
+        # The object may be of any subclass, so every override is compiled for these arguments.
+        for key, (_, _, candidate) in self.owners.items():
+            if not isinstance(candidate, ClassSymbol) or method_name not in candidate.methods:
                 continue
-            if owner_key not in {
-                base.codegen_name or base.name for base in (candidate, *candidate.base_symbols.values())
-            }:
+            if all(introduced.unique_name != root for introduced in candidate.method_roots(method_name)):
                 continue
-            self._method_slots.setdefault(name, {}).setdefault(method_name, {})[arguments] = root
-            self._record_method_slot(candidate_module, candidate_name, method_name, arguments, root)
-            if candidate_module != module:
-                self._record_method_slot(module, name, method_name, arguments, root)
-        requested = self._methods.setdefault(owner_key, {})
-        if (method_name, arguments) in requested:
-            return
-        requested[method_name, arguments] = None
-        class_arguments = self._classes.get(owner_key, ()) if owner.type_parameters else ((),)
-        for concrete in tuple(class_arguments):
-            bindings = dict(zip(owner.type_parameters, concrete, strict=True))
-            self._push_method(owner_key, owner, method_name, arguments, bindings)
+            self._methods.setdefault(key, {})[method_name, arguments] = None
+            for concrete in tuple(self._classes.get(key, ())) if candidate.type_parameters else ((),):
+                bindings = dict(zip(candidate.type_parameters, concrete, strict=True))
+                self._push_method(key, candidate, method_name, arguments, bindings)
 
-    def _record_method_slot(
-        self, module: str, class_name: str, method_name: str, arguments: Arguments, root: str
-    ) -> None:
-        analysis = self.analyses[module]
-        specializations = analysis.setdefault("module_class_method_specializations", {})
-        specializations.setdefault(class_name, {}).setdefault(method_name, set()).add(arguments)
-        roots = analysis.setdefault("module_class_method_slot_roots", {})
-        roots.setdefault(class_name, {}).setdefault(method_name, {})[arguments] = root
-
-    def _push_method(
-        self, key: str, symbol: ClassSymbol, name: str, arguments: Arguments, bindings: dict[str, SemanticType]
-    ) -> None:
+    def _push_method(self, key: str, symbol: ClassSymbol, name: str, arguments: Arguments, bindings: Bindings) -> None:
         names = symbol.methods[name].type_parameters
-        self._pending.append((key, name, {**bindings, **dict(zip(names, arguments, strict=True))}))
+        bindings = {**bindings, **dict(zip(names, arguments, strict=True))}
+        self._pending.append((self.owners[key][0], self._body(key, name), bindings))
 
     def run(self) -> None:
         """Process every requested body, and every body those request."""
         while self._pending:
             # The newest request comes first, so types that grow reach the limit before other work piles up.
-            key, method_name, bindings = self._pending.pop()
-            module = self.owners[key][0]
-            body = self._bodies.get((key, method_name))
-            if body is None:
-                body = self._bodies[key, method_name] = self._body(key, method_name)
+            module, body, bindings = self._pending.pop()
             for kind, origin in body.types:
                 self.request_type(module, substitute_type(kind, bindings), origin)
             for call in body.calls:
@@ -317,6 +295,8 @@ class SpecializationClosure:
 
     def _body(self, key: str, method_name: str | None) -> _Body:
         """Collect what a function, a class without its generic methods, or one generic method uses."""
+        if (key, method_name) in self._bodies:
+            return self._bodies[key, method_name]
         module, _, symbol = self.owners[key]
         node = self._declarations[key]
         signatures: list[tuple[SemanticType, ASTNode]] = []
@@ -356,25 +336,3 @@ class SpecializationClosure:
                 ):
                     types[part] = item
         return _Body(list(types.items()), calls)
-
-    def record_visible_method_slots(self) -> None:
-        """Give each module the slots of the classes it can reach through its imports."""
-        for analysis in self.analyses.values():
-            pending = list(analysis["symbols"].values())
-            seen: set[int] = set()
-            while pending:
-                symbol = pending.pop()
-                if id(symbol) in seen:
-                    continue
-                seen.add(id(symbol))
-                if isinstance(symbol, ClassSymbol):
-                    local = analysis["symbols"].get(symbol.name) is symbol
-                    class_name = symbol.name if local else symbol.codegen_name or symbol.name
-                    for method_name, roots in self._method_slots.get(symbol.codegen_name or symbol.name, {}).items():
-                        specializations = analysis.setdefault("module_class_method_specializations", {})
-                        specializations.setdefault(class_name, {}).setdefault(method_name, set()).update(roots)
-                        slot_roots = analysis.setdefault("module_class_method_slot_roots", {})
-                        slot_roots.setdefault(class_name, {}).setdefault(method_name, {}).update(roots)
-                    pending.extend(symbol.base_symbols.values())
-                elif members := getattr(symbol, "members", None):
-                    pending.extend(members.values())

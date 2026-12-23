@@ -433,7 +433,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 if method_owner is not None and method_owner != class_symbol.name:
                     bindings = self._base_type_bindings(class_symbol, method_owner, receiver_type)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)
-                member.metadata["virtual_slot_root"] = self._virtual_method_root(class_symbol, member_name)
+                member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)
             self._check_effects(signature.effects, member)
             self._record_type(member, signature.returns)
@@ -573,13 +573,6 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return None
-
-    def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
-        for owner in reversed(class_symbol.mro or (class_symbol.name,)):
-            symbol = self._mro_symbol(class_symbol, owner)
-            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
-                return symbol.name  # modules may name this base in different ways, but share the slot
-        return class_symbol.name
 
     def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:
         bindings = self._class_type_bindings(receiver_type, class_symbol)

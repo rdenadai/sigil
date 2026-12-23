@@ -118,7 +118,6 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                 closure.request_function(module_name, codegen_name, arguments, signature)  # type: ignore[arg-type]
 
     closure.run()
-    closure.record_visible_method_slots()
 
 
 def _decorated_declaration(node: ASTNode) -> ASTNode:

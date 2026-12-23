@@ -171,31 +171,13 @@ class ClassMethodMixin:
                     continue
                 if self._method_owner(source_name, method.name) != owner_name:
                     continue
-                method_specializations: set[tuple[SemanticType, ...]] = set()
-                for call in self._nodes(self._ast):
-                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-                    receiver_class = call.metadata.get("receiver_class")
-                    if (
-                        call.type != ASTType.CALL_EXPRESSION
-                        or call.value != method.name
-                        or receiver_class not in (getattr(symbol, "mro", ()) or (source_name,))
-                        or not arguments
-                    ):
-                        continue
-                    if self._has_type_parameter(arguments):  # type: ignore[attr-defined]
-                        continue
-                    method_specializations.add(arguments)
-                method_specializations.update(
-                    self._analysis.get("module_class_method_specializations", {})
-                    .get(source_name, {})
-                    .get(method.name, ())
-                )
-                for arguments in sorted(method_specializations, key=self._specialized_function_suffix):
+                for arguments in self._generic_method_arguments(symbol, method.name):  # type: ignore[attr-defined]
                     method_substitutions = {
                         **owner_bindings,
                         **dict(zip(method_symbol.type_parameters, arguments, strict=True)),
                     }
-                    for nested_call in self._nodes(member):
+                    # The module graph already has these requests, by module and not only by name.
+                    for nested_call in () if "generic_method_arguments" in self._analysis else self._nodes(member):
                         nested_arguments = tuple(nested_call.metadata.get("resolved_type_arguments", ()))
                         nested_signature = nested_call.metadata.get("specialized_signature")
                         if (

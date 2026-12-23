@@ -6,6 +6,11 @@ from src.analyzer.types import substitute_type
 from src.parser import ASTNode, ASTType
 
 
+def method_slot(root: str, method_name: str) -> str:
+    """Name the slot of a generic method, which has one entry in the vtable for each list of type arguments."""
+    return f"{root}::{method_name}"
+
+
 def walk_nodes(value: object):
     pending = [value]
     while pending:
