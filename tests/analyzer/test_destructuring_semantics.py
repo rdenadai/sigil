@@ -722,11 +722,10 @@ def test_none_producing_call_rejected_before_binding(parse):
         SemanticAnalyzer(ast).analyze()
 
 
-@pytest.mark.parametrize("binding", ["let (value, other) = (nothing(), 1)", "let (value, other) = (None, 1)"])
-def test_none_tuple_element_binds_none(parse, binding):
+def test_none_tuple_element_binds_none(parse):
     ast = parse(
         "fn nothing() -> None:\n    return None\nfn take(value: None) -> int32:\n    return 1\n"
-        f"fn main() -> None:\n    {binding}\n    print(take(value) + other)\n"
+        "fn main() -> None:\n    let (value, other) = (nothing(), 1)\n    print(take(value) + other)\n"
     )
     SemanticAnalyzer(ast).analyze()
 

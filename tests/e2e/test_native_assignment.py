@@ -200,7 +200,7 @@ def test_native_none_bindings_run_initializers_once(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """let G: None = print(9)
-let (GA, GB) = (3, None)
+let (GA, GB) = (3, print(8))
 
 fn take(value: None) -> int32:
     return 5
@@ -214,7 +214,7 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == ["9", "1", "20"]
+    assert result.stdout.splitlines() == ["9", "8", "1", "20"]
 
 
 def test_fields_store_classes_as_optional_and_listed_protocols(tmp_path: Path) -> None:

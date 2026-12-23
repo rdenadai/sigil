@@ -87,6 +87,9 @@ def emit_option(
             codegen._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
             codegen._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
         return result
+    if source_type == NONE and semantic_type.inner != NONE:
+        codegen._emit_expression(node)
+        return ir.Constant(llvm_type, None)
     payload = codegen._emit_expression(node, semantic_type.inner)
     tracked_payload = payload
     if source_type == NONE and isinstance(payload.type, ir.VoidType):
