@@ -37,7 +37,18 @@ def _owned_equality_type(kind: object) -> bool:
     """Report values whose equality operands are owned and released by the comparison itself."""
     # Collections compare by content; ``is`` keeps reference identity.
     return isinstance(
-        kind, (TupleType, RecordType, ClassType, OptionType, ArrayType, CollectionType, MapType, ProtocolType)
+        kind,
+        (
+            TupleType,
+            RecordType,
+            ClassType,
+            OptionType,
+            ResultType,
+            ArrayType,
+            CollectionType,
+            MapType,
+            ProtocolType,
+        ),
     ) or (isinstance(kind, GenericType) and isinstance(kind.base, (RecordType, ClassType, ProtocolType)))
 
 
