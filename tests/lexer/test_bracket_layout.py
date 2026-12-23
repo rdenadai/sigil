@@ -57,6 +57,8 @@ def test_a_bracket_may_span_lines_at_any_indentation(broken: str, joined: str | 
         "print([\n  match p:\n\n     1 => 2\n     _ => match q:\n       1 => 2\n       _ => 3\n , 4])\n",
         "print({match (\np):\n    1 => f(\n2)\n    _ => 3\n:\n4})\n",
         "print(match a ? b :\nc:\n    1 => 2\n    _ => 3\n)\n",
+        "print(match a ? match b:\n    _ => 1\n: 2:\n    _ => 3\n)\n",
+        "print(match a ? match b ? 1 : 2:\n    _ => 1\n: match c:\n    _ => 1\n:\n    _ => 3)\n",
         "print(handle f(\n1):\n    effect E.a() => resume 1\n    effect E.b():\n        let x = 1\n"
         "        if x:\n            print(1)\n        return resume x)\n",
     ],

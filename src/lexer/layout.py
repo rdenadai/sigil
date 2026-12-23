@@ -53,8 +53,8 @@ STATEMENT_KEYWORDS = frozenset(
 
 @dataclass(slots=True)
 class _Bracket:
-    headers: list[int] = field(default_factory=list)  # Line indentation of each `match`/`handle` before its colon.
-    ternaries: int = 0  # Ternaries open in the last header: their `:` does not end it.
+    # Each `match`/`handle` before its colon: its line's indentation, and its open ternaries, whose `:` does not end it.
+    headers: list[list[int]] = field(default_factory=list)
 
 
 class Layout:
@@ -139,17 +139,17 @@ class Layout:
                     self._emit(TokenIndentation.DEDENT, "", line, index + 1, index + 1)
         elif isinstance(current, _Bracket) and current.headers:
             if kind == TokenOperator.QUESTION:
-                current.ternaries += 1
-            elif current.ternaries:
-                current.ternaries -= 1
+                current.headers[-1][1] += 1
+            elif current.headers[-1][1]:
+                current.headers[-1][1] -= 1
             else:
-                self._header = len(self._tokens) + 1, current.headers.pop()
+                self._header = len(self._tokens) + 1, current.headers.pop()[0]
 
     def block_expression(self, indentation: int) -> None:
         """Note a `match` or `handle` on a line with this indentation."""
         current = self._open[-1]
         if isinstance(current, _Bracket):
-            current.headers.append(indentation)
+            current.headers.append([indentation, 0])
 
     def isolate(self) -> list[list[int] | _Bracket]:
         """Start the tokens of a string template, whose brackets do not pair with those around it."""
