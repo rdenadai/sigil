@@ -34,7 +34,11 @@ def _returned_elements(returns: SemanticType) -> tuple[SemanticType, ...]:
 
 
 def emit_native_intrinsic(
-    codegen: Any, builder: ir.IRBuilder, symbol: FunctionSymbol, arguments: list[ir.Value]
+    codegen: Any,
+    builder: ir.IRBuilder,
+    symbol: FunctionSymbol,
+    arguments: list[ir.Value],
+    type_argument: SemanticType | None = None,
 ) -> ir.Value:
     """Call the LLVM intrinsic of a native function, or its C function when the name has no ``llvm.`` prefix.
 
@@ -42,11 +46,16 @@ def emit_native_intrinsic(
     one that returns a map takes those of its keys and of its values.
     One that returns a Result or an Option directly writes it through a pointer, after the other arguments: C has no
     type for the `i1` tag of an Option.
+    A native with a type parameter takes only values of that type. Its C function takes the type-ops descriptor of
+    the type argument, and then the address of each value.
     """
     name, returns = symbol.native_intrinsic, symbol.signature.returns
     assert name is not None
     if name.startswith("llvm."):
         return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
+    if type_argument is not None:
+        values = [codegen._store_member_operand(argument, type_argument, "native_value") for argument in arguments]
+        arguments = [codegen._void_pointer(value) for value in (codegen._type_ops_descriptor(type_argument), *values)]
     for element in _returned_elements(returns):
         descriptor = codegen._type_ops_descriptor(element)
         arguments = [*arguments, builder.bitcast(descriptor, ir.IntType(8).as_pointer())]

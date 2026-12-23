@@ -1,0 +1,60 @@
+"""An update of a persistent collection copies one path of its tree, not the tree.
+
+Coverage program: docs/examples/02-intermediate/23-persistent-collections.sl.
+"""
+
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, compile_program
+
+pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
+
+
+VECTOR = """
+    let items: list[int64] = []
+    for i in range(int64(100000)):
+        items.append(i)
+    let value = PersistentVector[int64](items)"""
+MAP = """
+    let items: map[int64, int64] = {}
+    for i in range(int64(100000)):
+        items.set(i, i)
+    let value = PersistentMap[int64, int64](items)"""
+
+
+@pytest.mark.parametrize(
+    ("start", "update"),
+    [
+        (VECTOR, "value.set(i * 7919 % 100000, i)"),
+        (VECTOR, "value.append(i)"),
+        (VECTOR, "value.append(i).pop()"),
+        (MAP, "value.set(i * 7919 % 100000, i)"),
+        (MAP, "value.set(-1 - i, i)"),
+        (MAP, "value.remove(i)"),
+    ],
+    ids=["vector-set", "vector-append", "vector-pop", "map-replace", "map-add", "map-remove"],
+)
+def test_updates_of_a_large_collection_share_its_tree(tmp_path: Path, start: str, update: str) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text(f"""from std.collections import PersistentMap, PersistentVector
+
+fn main() -> None:{start}
+    for i in range(int64(20000)):
+        value := {update}
+    print(value.len() >= 80000)
+""")
+    compilation = compile_program(program, tmp_path / "build")
+    assert compilation.returncode == 0, compilation.stderr
+
+    started = time.perf_counter()
+    result = subprocess.run([str(tmp_path / "build/program")], capture_output=True, text=True, check=False, timeout=60)
+    elapsed = time.perf_counter() - started
+
+    assert (result.returncode, result.stdout) == (0, "true\n"), result.stderr
+    # 20,000 copies of 100,000 elements take 40 s or more; path copies take about one second, and up to 5 s on a busy machine.
+    assert elapsed < 15.0, f"20,000 updates took {elapsed:.2f}s"
+    print(f"20,000 updates: {elapsed:.2f}s")

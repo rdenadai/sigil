@@ -271,7 +271,8 @@ class CodegenBase:
         self._declare_record_types()
         self._declare_protocol_types()
         for symbol in self._analysis.get("native_functions", ()):
-            emit_native_function(self, symbol)
+            if not symbol.type_parameters:  # Every call of a generic native is lowered in place.
+                emit_native_function(self, symbol)
         self._collect_generic_method_specializations()
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:

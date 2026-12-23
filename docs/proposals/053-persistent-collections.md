@@ -1,6 +1,6 @@
 ---
 sep: 053
-status: accepted
+status: partial
 proposed: 2026-12-19
 approved: 2026-12-23
 implemented:
@@ -9,9 +9,11 @@ superseded-by:
 
 # Persistent Collections
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
-> Extends [SEP-042](042-standard-library-modules.md)
-> with a new module, `std.collections`.
+> **Status:** partial. `PersistentVector`, `PersistentMap`, and `PersistentSet`
+> are implemented; batch building and `==` by the compiler are not. Extends
+> [SEP-042](042-standard-library-modules.md) with a new module, `std.collections`.
+
+**Guide:** [`std.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
 
 ## Motivation
 
@@ -75,7 +77,7 @@ PersistentVector[T]
 PersistentMap[K, V]
   new(items: map[K, V])       len() -> int64        get(k, fallback) -> V
   set(k, v) -> PersistentMap[K, V]                  remove(k) -> PersistentMap[K, V]
-  contains(k) -> bool         to_map() -> map[K, V] iter() -> Iterator[tuple[K, V]]
+  contains(k) -> bool         to_map() -> map[K, V] iter() -> Iterator[Entry[K, V]]
 
 PersistentSet[T]
   new(items: set[T])          len() -> int64        contains(x) -> bool
@@ -84,14 +86,17 @@ PersistentSet[T]
 ```
 
 `pop` drops the last element and returns the shorter version; read the element
-with `last` first. `pop` on an empty vector returns an empty vector. Since the
+with `last` first. `pop` on an empty vector returns an empty vector. `remove` of a
+missing key and `add` of a present value return the receiver. A map and a set
+iterate in the order of the hashes, which is not part of the contract. Since the
 types have `len(self)`, `len(v)` works too.
 
-An invalid index traps, as for lists. Every method is pure (SEP-046): it
+An invalid index traps, as for lists: `Runtime error: PersistentVector.get: index
+3 out of range for length 3`, with exit status 1. Every method is pure (SEP-046): it
 reads its receiver and returns a new value.
 
 `iter()` is a generator ([SEP-041](041-generators-and-yield.md)), so the
-types work with `for`, `transform`, and `|>` like other iterable values.
+types work with `for`, `transform`, and `|>` through `v.iter()`.
 Because a version never changes, iteration never reports `source_mutated`.
 
 ### Structural sharing and ownership
@@ -111,13 +116,26 @@ is visible in every version that contains it. Elements are not frozen or
 copied. Use records, strings, scalars, or other persistent collections as
 elements for full immutability.
 
+A tuple cannot hold a persistent collection (E0379). A tuple keeps a frozen copy
+of what it holds, so it would copy the whole tree, and the analyzer rejects a
+class that can reach itself, as a tree node can. When the type hides the
+collection, as in a tuple of protocol values whose object has a field with one,
+the tuple holds a frozen copy of the tree and of its elements. Neither freezes the
+nodes that the program still holds, and an update of the frozen copy works, since
+it builds new nodes.
+
 ### Equality and printing
 
 Classes compare by identity in Sigil ([SEP-017](017-protocols.md)), and user
 types cannot define operators. In v1 the types are ordinary classes, so
 `a == b` compares identity. They provide `equals(other) -> bool` (structural,
-element `==`), `hash() -> int64`, and `to_string()`, which also makes them
-printable in string interpolation.
+element `==`). An element that is itself a persistent collection is therefore
+compared by identity.
+
+There is no `to_string()`: a specialized class compiles all its methods
+([SEP-021](021-generics.md)), so a vector of records, which have no text, would
+not compile. Print `to_list()` instead. `hash()` has the same problem, since not
+every element is hashable, and waits for the compiler step below.
 
 Structural `==` and hashing by the compiler, so that they can be map keys and
 set elements, is a later step (see Phasing).
@@ -127,20 +145,25 @@ set elements, is a later step (see Phasing).
 Following SEP-042's rule "prefer Sigil code", the algorithms are written in
 `src/std/collections.sl` as generic classes ([SEP-021](021-generics.md)):
 trie descent, path copying, and HAMT bitmap indexing. Each
-node holds its children in a frozen list.
+node holds its children in a list that no code changes after the node is built.
 
-They need three natives:
+`PersistentVector` needs one private native, `index_error`, which stops the
+program with the message of an invalid list index. The other types need three:
 
 | Native | Lowering | Why |
 |---|---|---|
-| `popcount(bits: int32) -> int32` | `llvm.ctpop.i32` | HAMT child index from a bitmap |
+| `popcount(bits: int64) -> int64` | `llvm.ctpop.i64` | HAMT child index from a bitmap; `int64` keeps bit 31 away from the sign |
 | `hash_of[T](value: T) -> int64` | runtime type-ops hash | HAMT needs the hash that `map` and `set` already use |
 | `values_equal[T](a: T, b: T) -> bool` | runtime type-ops equality | key comparison inside a generic body without a protocol bound |
 
 `hash_of` and `values_equal` take type parameters. SEP-042 forbids that for
 natives; SEP-045 made an exception for `std.worker`, whose lowering receives
 the type-ops descriptor of each type argument. This SEP asks for the same
-exception for these two natives.
+exception for these two natives. All natives of the module are private to it.
+
+Five bits of the hash choose a child at each level. Keys whose hashes are equal
+in all 64 bits share one node at level 13, which is searched from start to end.
+`PersistentSet[T]` wraps a `PersistentMap[T, bool]`.
 
 If benchmarks show that class nodes in Sigil are too slow, nodes can move to
 a C helper in `src/runtime/` later without changing the API.
@@ -206,18 +229,29 @@ Settled when the SEP was accepted (2026-12-23):
   come later, with the first phases as evidence that they are needed.
 - **No literal.** `PersistentVector[int32]([1, 2])` is long but clear, and rare
   next to updates.
-- **Nodes keep their children in frozen lists.** A node has up to 32 children,
-  and a fixed `array` would reserve all of them.
+- **Nodes keep their children in lists.** A node has up to 32 children, and a
+  fixed `array` would reserve all of them. The lists are not frozen at run time:
+  freezing copies the value into a snapshot ([SEP-009](009-collections.md)), which
+  would copy the subtrees and freeze the elements. The node class is private, so
+  only `std.collections` can reach them.
 - **No `PersistentList`.** `PersistentVector` covers its uses, and a cons list
   can be added later without a change to the others.
 - **`set` and `get(k, fallback)` on maps**, not `put` and an `Option`: the
   names and signatures are those of `map`.
+- **`iter` of a map gives `Entry[K, V]`**, as `map` does. A tuple would hold a
+  frozen copy of the value ([SEP-009](009-collections.md)), so a list in the map
+  could not be changed through it, and a map of persistent vectors would not
+  compile, because their nodes refer to nodes.
 - **No set algebra in v1.** The builtin `set` has none; both should gain it
   together.
 
 ## Status
 
-Accepted. `std.collections` does not exist.
+Phases 1 and 2 are complete, in `src/std/collections.sl`.
+Sharing of nodes relies on lists that hold objects themselves, not copies
+(SEP-009).
+
+Remaining: transient building (phase 3), if benchmarks need it, and structural `==` and hashing by the compiler (phase 4).
 
 ## See also
 

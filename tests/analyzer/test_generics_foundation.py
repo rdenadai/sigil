@@ -610,3 +610,25 @@ def test_inherited_field_takes_the_arguments_of_every_generic_base() -> None:
 
     declaration = result["body"][-1].children[0]
     assert str(result["node_types"][id(declaration.children[0])]) == "tuple[string, int32]"
+
+
+@pytest.mark.parametrize("call", ["count([1])", "Bag[list[int32]]({}).items.len()"])
+def test_type_argument_of_a_map_key_must_be_hashable(call: str) -> None:
+    # docs/examples/03-advanced/20-generics.sl
+    with pytest.raises((ExceptionGroup, TypeMismatchError)) as error:
+        analyze(f"""
+        class Bag[K]:
+            pub items: map[K, int32]
+
+            fn new(items: map[K, int32]):
+                self.items = items
+
+        fn count[K](key: K) -> int64:
+            let items: map[K, int32] = {{key: 1}}
+            return items.len()
+
+        fn main() -> None:
+            print({call})
+        """)
+    errors = getattr(error.value, "exceptions", (error.value,))
+    assert any("Map key type 'list[int32]' is not hashable" in str(item) for item in errors)
