@@ -67,6 +67,9 @@ class MatchParserMixin(ParserBase):
                 payload = self._match_pattern()
                 self._match({TokenDelimiter.RPAREN})
                 return ASTNode(type=ASTType.RESULT_PATTERN, value=token.value, children=[payload], token=token)
+            path = [token.value]
+            while token.type == TokenIdentifier.IDENTIFIER and self._accept({TokenDelimiter.DOT}):
+                path.append(self._match({TokenIdentifier.IDENTIFIER}).value)
             if self._accept({TokenDelimiter.LBRACE}):
                 fields: list[ASTNode] = []
                 while (field := self._current_token()) and field.type != TokenDelimiter.RBRACE:
@@ -83,7 +86,12 @@ class MatchParserMixin(ParserBase):
                     if not self._accept({TokenDelimiter.COMMA}):
                         break
                 self._match({TokenDelimiter.RBRACE})
-                return ASTNode(type=ASTType.STRUCT_PATTERN, value=token.value, children=fields, token=token)
+                return ASTNode(type=ASTType.STRUCT_PATTERN, value=".".join(path), children=fields, token=token)
+            if len(path) > 1:
+                # A qualified name without braces matches an enum variant whatever its fields hold.
+                return ASTNode(
+                    type=ASTType.STRUCT_PATTERN, value=".".join(path), token=token, metadata={"without_fields": True}
+                )
             return ASTNode(type=ASTType.IDENTIFIER_PATTERN, value=token.value, token=token)
 
         return self._unary()

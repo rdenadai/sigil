@@ -83,11 +83,11 @@ declaration = variable_declaration
             | function_declaration
             | class_declaration
             | record_declaration
+            | enum_declaration
             | literal_declaration
             | protocol_declaration
             | import_statement
             | decorator_statement
-            | enum_declaration        (* reserved: SEP-049 *)
             | struct_declaration      (* reserved *)
             | macro_declaration       (* reserved: SEP-027 *)
             | migration_declaration;  (* reserved: SEP-026 *)
@@ -171,7 +171,7 @@ abstract_stub = newline, indent, ( "pass" | ellipsis | "return" ), newline, dede
 record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;
 record_block = indent, { record_field }, dedent;
-record_field = identifier, [ colon, type ], [ equal, expression ], newline;
+record_field = record_field_inline, newline;
 (* The parents of a protocol are protocols whose members it also requires. *)
 protocol_declaration = "protocol", identifier, [ type_parameters ], [ protocol_parents ], colon,
                       protocol_block;
@@ -186,9 +186,9 @@ associated_type = "type", identifier, newline;
 protocol_field = identifier, colon, type, newline;
 enum_declaration = "enum", identifier, [ type_parameters ], colon, enum_block;
 enum_block = indent, enum_variant, { enum_variant }, dedent;
-enum_variant = identifier, [ lbrace, [ record_field_inline,
-               { comma, record_field_inline } ], rbrace ], newline;
-record_field_inline = identifier, colon, type, [ equal, expression ];
+enum_variant = identifier, [ lbrace, record_field_inline,
+               { comma, record_field_inline }, [ comma ], rbrace ], newline;
+record_field_inline = identifier, [ colon, type ], [ equal, expression ];
 struct_declaration = "struct", identifier, [ type_parameters ], colon,
                     record_block;
 
@@ -203,7 +203,7 @@ export_declaration = "export", ( exportable_declaration
 (* `variable_declaration` covers `let` and `const`, with a name or a
    destructuring pattern: `export let (a, b) = pair`. *)
 exportable_declaration = variable_declaration | function_declaration
-                       | class_declaration | record_declaration
+                       | class_declaration | record_declaration | enum_declaration
                        | protocol_declaration | literal_declaration
                        | extern_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration;
@@ -266,8 +266,10 @@ tuple_pattern = lparen, [ pattern, comma,
                        | binding_rest, comma ], rparen;
 list_pattern = lbracket, [ pattern, { comma, pattern }, [ comma, binding_rest ], [ comma ]
                          | binding_rest, [ comma ] ], rbracket;
-struct_pattern = identifier, lbrace, [ field_pattern, { comma, field_pattern },
-                 [ comma, record_rest ], [ comma ] | record_rest, [ comma ] ], rbrace;
+(* The second form, `Enum.Variant` without braces, matches the variant whatever its fields hold (SEP-049). *)
+struct_pattern = identifier, { dot, identifier }, lbrace, [ field_pattern, { comma, field_pattern },
+                 [ comma, record_rest ], [ comma ] | record_rest, [ comma ] ], rbrace
+               | identifier, dot, identifier, { dot, identifier };
 field_pattern = identifier, [ colon, pattern ];
 literal_pattern = literal;
 identifier_pattern = identifier;
@@ -396,8 +398,9 @@ call_expression = ( explicit_generic_application | identifier | "super" | member
   explicit_generic_application = identifier, lbracket, type_argument,
                                  { comma, type_argument }, rbracket;
   explicit_generic_function_value = explicit_generic_application;
-  record_literal = identifier, [ lbracket, type_argument,
-                                { comma, type_argument }, rbracket ],
+  (* A name with dots builds an enum variant, such as `Shape.Circle` or `shapes.Tree[int32].Node` (SEP-049). *)
+  record_literal = identifier, { dot, identifier },
+                   [ lbracket, type_argument, { comma, type_argument }, rbracket, { dot, identifier } ],
                    lbrace, [ record_contribution, { comma, record_contribution }, [ comma ] ], rbrace;
   record_contribution = field_initializer | ellipsis, expression;
   field_initializer = identifier, colon, expression;
