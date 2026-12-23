@@ -99,7 +99,6 @@ fn work(p: string) -> string & {Ask}:
             Err(w) => print(perform Ask.next(w))
     finally:
         print(`f {v}`)
-    print(w)
     for i in 0..2:
         if i == 0:
             let e: int32 = i
@@ -123,6 +122,70 @@ fn main() -> None:
 """
 
 
+TRY = """effect Ask:
+    fn next(a: string) -> string:
+        ...
+fn parse(x: string) -> Result[string, string]:
+    return x.contains('z') ? Err(`bad {x}`) : Ok(`{x}!`)
+fn loops(p: string) -> Result[string, string] & {Ask}:
+    for x in ['a']:
+        perform Ask.next(x)
+    for i in 0..1:
+        perform Ask.next(`{i}`)
+    try:
+        let x: list[string] = [perform Ask.next('l'), 'm']
+        let i: string = `{x.len()}`
+        print(`{i}{try parse(perform Ask.next(p))}`)
+    catch e:
+        print(e)
+    return Ok('loops')
+fn after(p: string) -> Result[string, string] & {Ask}:
+    let d: string = 'outer'
+    let g: string = 'around'
+    if p != 'q':
+        try:
+            let d: string = 'try'
+            print(perform Ask.next(d))
+        finally:
+            print(`f {d}`)
+        print(d)
+        try:
+            let g: string = try parse(perform Ask.next(p))
+            print(g)
+        catch e:
+            print(`{e} {g}`)
+        if p == 'a':
+            let g: string = 'block'
+            perform Ask.next(g)
+        print(g)
+    return Ok(`{d}{g}`)
+fn arms(p: string) -> Result[string, string] & {Ask}:
+    let v: string = 'outer'
+    try:
+        for v in ['i', p]:
+            let w: string = match parse(v):
+                Ok(v) => try parse(perform Ask.next(`{v}{p}`))
+                Err(v) => perform Ask.next(v)
+            print(w)
+            v := try parse(`{v}{p}`)
+        print(v)
+    catch e:
+        print(`{e} {v}`)
+    match parse(p):
+        Ok(v) => print(v)
+        Err(e) => v := perform Ask.next(e)
+    return Ok(v)
+fn main() -> None:
+    for p in ['a', 'z']:
+        for work in [loops, after, arms]:
+            let r: Result[string, string] = handle work(p):
+                effect Ask.next(a) => resume a
+            match r:
+                Ok(v) => print(v)
+                Err(e) => print(e)
+"""
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
@@ -134,8 +197,16 @@ fn main() -> None:
         ),
         pytest.param(
             BRANCHES,
-            "a!\no1e\na!\nf o1\nw\na!\nf o1\nf o1\no1++e\nbad\no1e\nbad\nf o1\nw\nbad\nf o1\nf o1\no1e\n",
+            "a!\no1e\na!\nf o1\na!\nf o1\nf o1\no1++e\nbad\no1e\nbad\nf o1\nbad\nf o1\nf o1\no1e\n",
             id="branches",
+        ),
+        pytest.param(
+            TRY,
+            "2a!\nloops\ntry\nf outer\nouter\na!\naround\nf outer\nouteraround\n"
+            "i!a!\na!a!\nouter\na!\nouter\n"
+            "bad z\nloops\ntry\nf outer\nouter\nbad z around\naround\nf outer\nouteraround\n"
+            "bad i!z outer\nbad z\n",
+            id="try",
         ),
     ],
 )

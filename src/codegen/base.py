@@ -9,6 +9,7 @@ from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, qualified_codegen_name
+from src.codegen.expressions.effects.cps.flow.normalize.names import name_locals_apart
 from src.codegen.expressions.lowering.intrinsics import emit_native_function
 from src.analyzer.types import (
     BOOL,
@@ -236,6 +237,7 @@ class CodegenBase:
                 self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
             body.append(declaration)
         self._ast["body"] = body
+        name_locals_apart(body, self._analysis["symbols"])
         self._cps_hoist_clause_resumes(body)  # type: ignore[attr-defined]
         self._generic_specialization_index = None
         self._effect_function_sources = {

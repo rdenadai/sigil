@@ -182,10 +182,10 @@ fn route(callback: Callable[Result[int32, string]] & {Choice}) -> Result[int32, 
         effect Choice.pick():
             try:
                 let before: string = read()
+                print(before)
                 let value: int32 = try Err('failed')
                 return resume value
             catch _:
-                print(before)
                 return Ok(7)
             finally:
                 print('cleanup')
@@ -968,8 +968,8 @@ fn choose() -> Result[int32, string] & {Choice}:
 fn route(callback: Callable[Result[int32, string]] & {Choice}, label: string) -> Result[int32, string] & {Choice}:
     return handle callback():
         effect Choice.pick():
+            let prefix: string = `prefix:{label}`
             try:
-                let prefix: string = `prefix:{label}`
                 let value: int32 = try perform Choice.read()
                 return resume value
             catch _:
