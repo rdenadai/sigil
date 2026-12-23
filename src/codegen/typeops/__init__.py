@@ -389,7 +389,7 @@ class TypeOpsCodegenMixin(
             return 1
         if semantic_type == NONE:
             return 1
-        if semantic_type in {INT32, FLOAT32}:
+        if semantic_type in {INT32, CHAR, FLOAT32}:
             return 4
         return 8
 
