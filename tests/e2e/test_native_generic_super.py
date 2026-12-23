@@ -161,3 +161,70 @@ fn main() -> None:
 """,
         "[e, e]\n",
     )
+
+
+def test_generic_method_calls_an_abstract_generic_method(tmp_path):
+    # docs/examples/02-intermediate/11c-generic-abstract-classes.sl: the override gets the type arguments of the call.
+    run_with_asan(
+        tmp_path,
+        """abstract class S:
+    fn w[V](self, v: V) -> list[V]:
+        pass
+    fn two[V](self, v: V) -> list[V]:
+        return self.w[V](v)
+    fn three[V](self, v: V) -> list[list[V]]:
+        return self.w(self.two(v))
+class C(S):
+    override fn w[V](self, v: V) -> list[V]:
+        return [v, v]
+class E(C):
+    override fn w[V](self, v: V) -> list[V]:
+        return [...super.w(v), v]
+fn main() -> None:
+    let s: S = C()
+    print(s.two[string]('z'))
+    print(s.three(1))
+    let e: S = E()
+    print(e.two(true))
+""",
+        "[z, z]\n[[1, 1], [1, 1]]\n[true, true, true]\n",
+    )
+
+
+def test_generic_class_calls_its_abstract_generic_method(tmp_path):
+    # docs/examples/02-intermediate/11c-generic-abstract-classes.sl: the class itself is generic.
+    (tmp_path / "m.sl").write_text(
+        """export abstract class S[T]:
+    pub t: T
+    fn new(t: T):
+        self.t = t
+    pub fn w[V](self, v: V) -> list[V]:
+        pass
+    pub fn n(self) -> list[T]:
+        return self.w(self.t)
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m import S
+class C(S[string]):
+    fn new():
+        super(`c{1}`)
+    pub override fn w[V](self, v: V) -> list[V]:
+        return [v, v]
+class G[Q](S[list[Q]]):
+    fn new(q: Q):
+        super([q])
+    pub override fn w[V](self, v: V) -> list[V]:
+        return [v]
+fn use(s: S[string]) -> list[bool]:
+    return s.w(true)
+fn main() -> None:
+    let s: S[string] = C()
+    print(s.n())
+    print(use(s))
+    let g: S[list[int32]] = G[int32](4)
+    print(g.n())
+""",
+        "[c1, c1]\n[true, true]\n[[4]]\n",
+    )
