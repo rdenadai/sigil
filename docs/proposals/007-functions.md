@@ -57,7 +57,10 @@ add(left=40)
 ```
 
 Defaults are evaluated at each call, only when omitted, and may reference
-earlier parameters. Later parameters are not visible. Semantic analysis
+earlier parameters. Later parameters are not visible. The default of a function
+declared in a body may also read the locals around that function. A name in it
+always means the one visible where the function is declared, also when the call
+is made where a parameter or local with the same name exists. Semantic analysis
 rejects unknown or duplicate names, positional arguments after named ones,
 and missing required arguments. A bare `return` is valid in a function that
 returns `None`, and in a generator, where it ends the iterator
@@ -92,7 +95,9 @@ code may define `main`.
 Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that
 block and may capture external values by value. A captured variable cannot be
-assigned inside the function, because the assignment would change only its copy:
+assigned inside the function, because the assignment would change only its copy.
+A field of a captured object can be assigned, as in `counter.value := 3`: the
+copy and the original refer to the same object.
 
 ```sigil
 fn main() -> int32:

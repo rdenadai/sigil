@@ -213,9 +213,9 @@ class ClassLayoutMixin:
             else class_type.as_pointer()
         )
         if constructor is not None:
-            parameters = tuple(
-                self._substitute_type(parameter, substitutions) for parameter in constructor.type.parameters
-            )
+            # The factory makes the object, so it does not take a `self` that the constructor writes.
+            written = explicit_parameters(constructor.type)  # type: ignore[arg-type]
+            parameters = tuple(self._substitute_type(parameter, substitutions) for parameter in written)
             ir.Function(
                 self.module,
                 ir.FunctionType(
