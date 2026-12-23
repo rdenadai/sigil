@@ -123,17 +123,22 @@ class OwnershipCodegenMixin:
                 index = self._record_fields[layout][name]  # type: ignore[attr-defined]
                 field = builder.extract_value(result, index)
                 result = builder.insert_value(result, self._acquire_value(field, field_type, builder), index)
-        elif (
-            semantic_type == COMPLEX
-            or isinstance(semantic_type, UnionType)
-            and self._type_ops_contains_complex(semantic_type)
-            or (
-                isinstance(semantic_type, TupleType)
-                and semantic_type.variadic
-                and self._type_ops_contains_complex(semantic_type)  # type: ignore[attr-defined]
-            )
+        elif semantic_type == COMPLEX or (
+            isinstance(semantic_type, TupleType)
+            and semantic_type.variadic
+            and self._type_ops_contains_complex(semantic_type)  # type: ignore[attr-defined]
         ):
             result = self._snapshot_typeops_value(value, semantic_type, builder)  # type: ignore[attr-defined]
+        elif isinstance(semantic_type, UnionType) and self._type_ops_contains_complex(semantic_type):  # type: ignore[attr-defined]
+            slot = (
+                self._entry_alloca(value.type, "acquired_union")  # type: ignore[attr-defined]
+                if builder is self._builder
+                else builder.alloca(value.type, name="acquired_union")
+            )
+            builder.store(value, slot)
+            retain = self._emit_type_ops_callbacks(semantic_type)[1]  # type: ignore[attr-defined]
+            builder.call(retain, (builder.bitcast(slot, retain.args[0].type),))
+            result = builder.load(slot)
         else:
             self._retain_managed(value, semantic_type, builder)
             result = value
