@@ -629,7 +629,8 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         previous_targets = list(self._loop_targets)
         self._loop_targets.append((condition_block, exit_block, body_snapshot))
         try:
-            body_terminated = self._emit_function_block(node.children, function_name, is_main)
+            with self._handler_scope(body_snapshot):
+                body_terminated = self._emit_function_block(node.children, function_name, is_main)
         finally:
             self._loop_targets.pop()
             self._loop_targets[:] = previous_targets
@@ -704,12 +705,13 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
                     self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=False)
                     self._release_managed(mask, mask_type)
                     self._release_managed(narrowing_source, source_type)
-                terminated = self._emit_function_block(branch.children, function_name, is_main)
+                with self._handler_scope(snapshot):
+                    terminated = self._emit_function_block(branch.children, function_name, is_main)
                 self._restore_local_scope(saved_scope)
                 self._junction_branch_view_slots = previous_views
                 branch_terminations.append(terminated)
                 if not terminated:
-                    self._release_tracked_since(snapshot)
+                    self._release_branch_locals(snapshot)
                     self._builder.branch(merge_block)
                 self._discard_tracked_since(snapshot)
                 setattr(self, "_expression_temporaries", saved_temporaries)
@@ -730,12 +732,13 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
                 self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=True)
                 self._release_managed(mask, mask_type)
                 self._release_managed(narrowing_source, source_type)
-            terminated = self._emit_function_block(branch.children, function_name, is_main)
+            with self._handler_scope(snapshot):
+                terminated = self._emit_function_block(branch.children, function_name, is_main)
             self._restore_local_scope(saved_scope)
             self._junction_branch_view_slots = previous_views
             branch_terminations.append(terminated)
             if not terminated:
-                self._release_tracked_since(snapshot)
+                self._release_branch_locals(snapshot)
                 self._builder.branch(merge_block)
             self._discard_tracked_since(snapshot)
             setattr(self, "_expression_temporaries", saved_temporaries)
