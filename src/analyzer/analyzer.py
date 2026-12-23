@@ -583,6 +583,9 @@ class SemanticAnalyzer(
             node = pending.pop()
             pending.extend(node.children)
             semantic_type = self.node_types.get(id(node))
+            if isinstance(semantic_type, TupleType) and (direct := node.metadata.get("direct_elements")):
+                # No tuple keeps these elements, so nothing copies them.
+                semantic_type = TupleType(semantic_type.elements[direct:])
             if (
                 isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType))
                 and semantic_type not in checked_types
