@@ -118,3 +118,32 @@ fn main() -> None:
 """,
         "none\ntrue\nfalse\ni1\ntrue\nfalse\nf2.5\ntrue\nfalse\n",
     )
+
+
+def test_spread_literals_keep_the_type_of_each_element(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn show(us: list[Union[int32, float64]]) -> string:
+    let out = ''
+    for u in us:
+        out := `{out}{u is int32 ? 'i' : 'f'}`
+    return out
+fn main() -> None:
+    let a: int32 = 1
+    for n in [1, 2]:
+        let plain: list[Union[int32, float64]] = [...[a, 2.5], 3]
+        print(show(plain))
+        let chosen: list[Union[int32, float64]] = [...(n == 1 ? [a, 2.5] : [2.5, a, a]), 3]
+        print(show(chosen))
+        let missing: Option[list[Union[int32, float64]]] = None
+        let fallback: list[Union[int32, float64]] = [...(missing ?? [a, 2.5]), 3]
+        print(show(fallback))
+        let nested: list[Union[int32, float64]] = [...[...[a, 2.5], 1], 3]
+        print(show(nested))
+        print(show([...[a, 2.5], 3]))
+        let floats: list[float64] = [2.5]
+        let widened: list[float64] = [...[a, 2.5], ...floats, 3]
+        print(widened)
+""",
+        "ifi\nifi\nifi\nifii\nifi\n[1, 2.5, 2.5, 3]\nifi\nfiii\nifi\nifii\nifi\n[1, 2.5, 2.5, 3]\n",
+    )
