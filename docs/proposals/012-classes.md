@@ -321,6 +321,40 @@ class C(A, B):
     self.c = c
 ```
 
+A class that declares no `new` still runs the constructors of its bases. It
+behaves as if it declared a `new` with the parameters that they require and
+passed each value on by name:
+
+```sigil
+class Named:
+  name: string
+
+  fn new(name: string, times: int32 = 1):
+    self.name = name
+
+class Tagged(Named):       # fn new(name: string): super(name=name)
+  tag: string = 'none'
+
+let tagged = Tagged('a')
+```
+
+- With one base, the parameters are those of its constructor, declared or
+  implicit. With several bases, they are those of every declared constructor
+  in the C3 order, in that order. As in an explicit `super(...)`, this
+  includes a value that one of these constructors passes to another itself;
+  that inner value is the one used.
+- A parameter with a default is not one of them: the base uses its default.
+  Declare `new` to pass another value. Taking the optional parameters as well
+  was considered; the default expression belongs to the module of the base and
+  may use names that the subclass cannot see.
+- Two constructors that take the same name cannot be combined when a value is
+  required (`E0378` at the class), as in an explicit `super(...)`.
+- The call must supply the required values (`E0306`). Constructing a class is
+  an error when a field without an initializer belongs to a class without a
+  constructor (`E0378` at the call).
+- The effects of these constructors and of their defaults are effects of the
+  construction. The fields of the subclass are initialized first.
+
 **Effect typing (SEP-022; synchronous partial, async pending SEP-023):** defaults
 evaluated for omitted parent constructor arguments contribute their effects to
 the derived construction call, whether `super(...)` is explicit or implicit.

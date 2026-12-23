@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir
 
 from src.analyzer.types import BOOL, BYTE, NONE, JunctionType, OptionType, ResultType, SemanticType, UnionType
@@ -43,6 +45,8 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         if node.type == ASTType.INDEX_EXPRESSION:
             return self._widen_scalar(node, self._emit_junction_index(node), expected_type)
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("scalar_temporary_receiver"):
+            if self._emits_member_unconverted(node, expected_type):
+                return super()._emit_expression(node, expected_type)
             return self._widen_scalar(
                 node, self._emit_scalar_temporary_member_access(node, expected_type), expected_type
             )
@@ -105,6 +109,21 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         if not self._junction_expression_is_borrowed(source_node):
             self._release_managed(source, source_type)
         return result
+
+    def _emits_member_unconverted(self: Any, node: ASTNode, expected_type: object) -> bool:
+        """Tell whether the conversion to the expected type emits this node again; that pass evaluates the receiver."""
+        if self._protocol_value_type(expected_type):
+            return True
+        if not isinstance(expected_type, (OptionType, ResultType, UnionType)):
+            return False
+        actual_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
+        if isinstance(expected_type, ResultType):
+            return (
+                isinstance(actual_type, ResultType)
+                and actual_type != expected_type
+                and not self._has_unknown(actual_type)
+            )
+        return actual_type != expected_type
 
     def _emit_scalar_temporary_member_access(self, node: ASTNode, expected_type: object) -> ir.Value:
         source_node = node.metadata["junction_receiver_expression"]
