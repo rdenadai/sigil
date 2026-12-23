@@ -166,7 +166,10 @@ class CallsCodegenMixin:
             function_name = node.metadata["codegen_name"]
             function = self.module.globals.get(function_name)
             symbol = member.metadata.get("resolved_symbol")
-            type_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
+            type_arguments = tuple(
+                self._substitute_type(argument, self._type_substitutions)  # type: ignore[attr-defined]
+                for argument in member.metadata.get("resolved_type_arguments", ())
+            )
             if isinstance(getattr(symbol, "type", None), FunctionType) and type_arguments:
                 function_name = self._specialized_function_name(function_name, type_arguments)
                 function = self.module.globals.get(function_name)
@@ -219,6 +222,7 @@ class CallsCodegenMixin:
                 if not isinstance(getattr(symbol, "type", None), FunctionType):
                     raise self._error(f"Cannot lower unresolved module function '{member.value}'")
                 signature = member.metadata.get("specialized_signature", symbol.type)
+                signature = self._substitute_type(signature, self._type_substitutions)  # type: ignore[attr-defined]
                 function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
             arguments, temporaries = self._emit_call_arguments(
                 member.children,

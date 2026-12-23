@@ -10,6 +10,26 @@ pytestmark = [
 ]
 
 
+def test_a_generic_function_calls_one_of_another_module(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: `plain.twice[T]` takes the type argument of the caller.
+    (tmp_path / "plain.sl").write_text(
+        """export fn twice[T](v: T) -> list[T]:
+    return [v, v]
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """import plain
+fn use[T](v: T) -> list[T]:
+    return plain.twice[T](v)
+fn main() -> None:
+    print(use(3))
+    print(use(`x{1}`))
+""",
+        "[3, 3]\n[x1, x1]\n",
+    )
+
+
 def test_a_record_literal_keeps_the_type_parameters_of_its_body_apart(tmp_path):
     # docs/examples/03-advanced/20-generics.sl: both the record and the function name a parameter T.
     run_with_asan(
