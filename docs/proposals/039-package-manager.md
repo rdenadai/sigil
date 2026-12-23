@@ -100,7 +100,7 @@ shebang script needs no `.sl` extension; a file named like a subcommand
 script into its own folder, where the executable would replace the source.
 `sigilc` still requires the `.sl` extension.
 
-Scripts may use a shebang and receive arguments after `--`:
+Scripts may leave out `main` ([SEP-007](007-functions.md)), use a shebang, and receive arguments after `--`:
 
 ```sigil
 #!/usr/bin/env sigil
@@ -409,13 +409,11 @@ Partial. Implemented:
   uses it, and offline `--check`.
 - `sigil new`, `lint` (SEP-036), `fetch`, `add`, `remove`, `update`, and
   `tree`; `build`, `run`, and `test` fetch before they compile.
-- Script dependency blocks.
+- Script dependency blocks, and entry files without `main`.
 
 Not implemented yet:
 
 - Workspaces.
-- An entry file without `main` that runs its top-level statements; today it
-  passes `--check` and fails at link time.
 - Caching build artifacts by source hash, compiler version, and dependency
   hash.
 

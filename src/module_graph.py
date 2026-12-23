@@ -523,6 +523,7 @@ def load_module_graph(
                     f"Top-level {statement.type.value} is not supported during module initialization",
                     filename,
                     statement,
+                    help="Put it in a function; the program starts at `fn main()`",
                 )
         dependencies = imports_in(ast, filename)
         unit = ModuleUnit(name, path, ast, dependencies, filename)

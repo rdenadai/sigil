@@ -33,6 +33,7 @@ from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
+from src.cli.entry import complete_entry
 from src.cli.toolchain import (
     LinkOptions,
     add_emit_argument,
@@ -649,6 +650,14 @@ def run_pipeline(args: Namespace) -> int:
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
 
+    nothing_to_run = None
+    # With C exports, the main can be in a C object that `--link-arg` names.
+    has_c_main = bool(getattr(args, "link_arg", [])) and any(
+        node.metadata.get("c_export") for node in (ast or {}).get("body", [])
+    )
+    if not args.check and not errors and ast is not None and "exe" in emit and not has_c_main:
+        nothing_to_run = complete_entry(ast["body"], filename)
+
     analysis = None
     module_analyses = None
     if not errors and ast is not None:
@@ -675,6 +684,10 @@ def run_pipeline(args: Namespace) -> int:
 
     if errors:
         sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
+        return 1
+
+    if nothing_to_run is not None:
+        print(f"Error: {nothing_to_run}", file=sys.stderr)
         return 1
 
     if module_graph is None or module_analyses is None:

@@ -34,6 +34,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/08-builtins-and-casts.sl`](01-basics/08-builtins-and-casts.sl) | Built-ins, primitive casts, and complex values | passing |
 | [`01-basics/09-chained-comparisons.sl`](01-basics/09-chained-comparisons.sl) | Ordered comparison chains with single evaluation and short-circuiting | passing |
 | [`01-basics/10-temperature-alert.sl`](01-basics/10-temperature-alert.sl) | Monitor stage 1: function, conditional, and interpolation | passing |
+| [`01-basics/11-script-without-main.sl`](01-basics/11-script-without-main.sl) | A script whose top-level statements run without `main` | passing |
 | [`02-intermediate/08-collections.sl`](02-intermediate/08-collections.sl) | Lists, arrays, tuples, sets, maps | passing |
 | [`02-intermediate/08a-collection-operations.sl`](02-intermediate/08a-collection-operations.sl) | Current array, list, set, and map operations | passing |
 | [`02-intermediate/08b-collection-iteration-and-control-flow.sl`](02-intermediate/08b-collection-iteration-and-control-flow.sl) | Collection and tuple iteration with `for`, `break`, `continue` | passing |

@@ -32,6 +32,9 @@ sigil run main.sl Ana -v     # Ana and -v go to the program
 Options go before the file, and everything after the file goes to the program. A
 single `--` right after the file is dropped.
 
+A file needs `fn main()` or [top-level statements](../01-basics/07-functions.md#a-script-without-main).
+Otherwise `run` and `build` print that it has nothing to run, and exit 1.
+
 `sigil run` exits with the status of the program, or with 128 + N when signal N
 ends it, as a shell does.
 
