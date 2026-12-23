@@ -149,6 +149,8 @@ class TestingAnalyzerMixin:
         if result != BOOL and not isinstance(result, UnknownType):
             self._raise_error(f"{node.value} requires operands that compare to bool, got {result}", node, code="E0300")
         node.metadata["assert_comparison"] = comparison
+        for operand in node.children:
+            self._text_problem(self._node_type(operand))  # A failed assertion shows the operands that have a text.
         self._record_type(node, NONE)
         return node
 
@@ -163,6 +165,7 @@ class TestingAnalyzerMixin:
         previous_scope = self.current_scope
         self._enter_scope()
         try:
+            self._text_problem(self._node_type(value))  # A failed assertion shows the value if it has a text.
             self._analyze_pattern(node.metadata["assert_pattern"], self._node_type(value))
         finally:
             self._leave_scope(previous_scope)

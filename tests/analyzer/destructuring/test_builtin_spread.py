@@ -59,11 +59,11 @@ def test_print_rejects_concrete_unsupported_types(parse, argument, value, expect
 
 
 def test_print_rejects_unsupported_result_of_expression_containing_junction(parse):
-    ast = parse("fn main() -> None:\n    print([any(1, 2)])\n")
+    ast = parse("fn main() -> None:\n    print([any([1], [2])])\n")
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(ast).analyze()
     assert any(
-        "print does not support argument type 'list[any[int32, int32]]'" in str(item) for item in error.value.exceptions
+        "print does not support argument type 'list[any[list[int32], list[int32]]]'" in str(item) for item in error.value.exceptions
     )
 
 

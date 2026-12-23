@@ -148,12 +148,30 @@ class TextCodegenMixin:
         adapter = ir.Function(self.module, ir.FunctionType(_POINTER, (_POINTER,)), name=name)
         adapter.linkage = "internal"
         builder = ir.IRBuilder(adapter.append_basic_block("entry"))
-        address = adapter.args[0]
-        if isinstance(base_type(kind), RecordType):
-            box = builder.bitcast(address, self._record_box_types[layout].as_pointer())
-            address = builder.bitcast(self._part(builder, box, 2), _POINTER)
-        builder.ret(self._collect_text(builder, self._text_printer(kind), address))
+        builder.ret(self._collect_text(builder, self._object_text_writer(layout, kind), adapter.args[0]))
         return adapter.bitcast(_POINTER)
+
+    def _object_text_writer(self: Any, layout: str, kind: SemanticType) -> ir.Function:
+        """Return the function that writes the text of what a protocol value points to: an object or a boxed record."""
+        name = f".sigil.text.object.{layout}"
+        writer = self.module.globals.get(name)
+        if isinstance(writer, ir.Function):
+            return writer
+        writer = ir.Function(self.module, ir.FunctionType(ir.VoidType(), (_POINTER,)), name=name)
+        writer.linkage = "private"
+        builder = ir.IRBuilder(writer.append_basic_block("entry"))
+        if isinstance(base_type(kind), RecordType):
+            if self._has_text(kind):
+                box = builder.bitcast(writer.args[0], self._record_box_types[layout].as_pointer())
+                self._write_part(builder, kind, self._part(builder, box, 2))
+            else:
+                self._put_text(builder, self._source_type_name(kind))
+        else:
+            slot = builder.alloca(_POINTER)
+            builder.store(writer.args[0], slot)
+            self._write_part(builder, ClassType(layout), slot)
+        builder.ret_void()
+        return writer
 
     def _text_printer(self: Any, kind: SemanticType) -> ir.Function:
         """Return the function that writes the value at an address."""
@@ -217,21 +235,70 @@ class TextCodegenMixin:
         self._put_text(builder, " }" if self._record_fields[layout] else f"{opening}}}")
 
     def _write_class_text(self: Any, builder: ir.IRBuilder, kind: SemanticType, address: ir.Value) -> None:
-        if not self._has_text_method(kind):
-            self._put_text(builder, self._source_type_name(kind))
-            return
-        witness = self._junction_protocol_witness(kind, STRINGABLE)
+        """Write the text of the class that the object has, which can be a subclass of the static one."""
         value = builder.load(builder.bitcast(address, _POINTER.as_pointer()))
-        self._write_method_text(builder, value, witness, 0)
+        layout, candidates = self._class_layout_candidates(kind)
+        if (witness := self._text_witness(layout)) is not None:
+            self._write_method_text(builder, value, witness, 0)  # A subclass overrides it.
+            return
+        own = self._source_type_name(kind)
+        others = [
+            (name, self._text_witness(name), self._source_type_name(ClassType(name)))
+            for name in candidates
+            # `Box.string` is a layout of the class, but no object of type `Box[int32]` has it.
+            if name.split(".", 1)[0] != layout.split(".", 1)[0]
+        ]
+        others = [other for other in others if other[1] is not None or other[2] != own]
+        if not others:
+            self._put_text(builder, own)
+            return
+        item = builder.bitcast(value, self._class_types[layout].as_pointer())
+        vtable = builder.bitcast(builder.load(self._part(builder, item, 1)), _POINTER)
+        done = builder.append_basic_block("done")
+        for name, witness, text in others:
+            found = builder.append_basic_block("class_found")
+            following = builder.append_basic_block("class_next")
+            builder.cbranch(
+                builder.icmp_unsigned("==", vtable, self._vtable_globals[name].bitcast(_POINTER)), found, following
+            )
+            builder.position_at_end(found)
+            if witness is None:
+                self._put_text(builder, text)
+            else:
+                self._write_method_text(builder, value, witness, 0)
+            builder.branch(done)
+            builder.position_at_end(following)
+        self._put_text(builder, own)
+        builder.branch(done)
+        builder.position_at_end(done)
+
+    def _text_witness(self: Any, layout: str) -> ir.GlobalVariable | None:
+        """Return the witness of the `to_string` of a class, or None when the name of the class is its text.
+
+        A `to_string` that performs an effect, blocks, or has another signature does not conform to `Stringable`.
+        """
+        if not self._has_text_method(ClassType(layout)):
+            return None
+        return self._protocol_witness_globals.get((STRINGABLE.name, layout, self._protocol_instance_key(STRINGABLE)))
 
     def _write_protocol_text(self: Any, builder: ir.IRBuilder, kind: SemanticType, address: ir.Value) -> None:
-        name = self._protocol_global_name(kind)
-        slot = self._protocol_slots[name].get("to_string") if "to_string" in self._protocols[name].methods else None
-        if slot is None:
-            self._put_text(builder, self._source_type_name(kind))
-            return
+        protocol = self._protocols[self._protocol_global_name(kind)]
         value = builder.load(builder.bitcast(address, self._protocol_llvm_type(kind).as_pointer()))
-        self._write_method_text(builder, builder.extract_value(value, 0), builder.extract_value(value, 1), slot)
+        data, witness = builder.extract_value(value, 0), builder.extract_value(value, 1)
+        if "to_string" in protocol.methods:
+            self._write_method_text(builder, data, witness, self._protocol_slots[protocol.type.name]["to_string"])
+        elif self._shows_text(protocol):
+            write = builder.load(self._part(builder, witness, self._text_slot(protocol)))
+            builder.call(builder.bitcast(write, ir.FunctionType(ir.VoidType(), (_POINTER,)).as_pointer()), (data,))
+        else:
+            self._put_text(builder, self._source_type_name(kind))
+
+    def _shows_text(self: Any, protocol: ProtocolSymbol) -> bool:
+        return protocol.type.name in self._analysis.get("shown_protocols", ())
+
+    def _text_slot(self: Any, protocol: ProtocolSymbol) -> int:
+        """Return the witness slot of the text writer: it follows the members and the parents."""
+        return len(protocol.methods) + 2 * len(protocol.attributes) + len(self._protocol_ancestors(protocol.type))
 
     def _write_method_text(self: Any, builder: ir.IRBuilder, receiver: ir.Value, witness: ir.Value, slot: int) -> None:
         """Write what `to_string` returns. Whatever the method itself prints goes to the output."""

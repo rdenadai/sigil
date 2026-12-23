@@ -20,6 +20,15 @@ class Version:
 class Session:
     token: string = 'secret'
 
+class AdminSession(Session):
+    user: string
+
+    fn new(user: string):
+        self.user = user
+
+    pub fn to_string(self) -> string:
+        return `admin {self.user}`
+
 fn half(number: int32) -> Result[int32, string]:
     if number % 2 == 1:
         return Err(`{number} is odd`)
@@ -40,6 +49,11 @@ fn main() -> None:
     print(origin)
     print([Version(1, 9), Version(2, 1)])
     print(Session())
+
+    # An object shows the text of its own class, also through the base class.
+    let sessions: list[Session] = [Session(), AdminSession('ana')]
+    print(sessions)
+    print(string(any(1, 2)))
 
     print(half(8))
     print(half(7))

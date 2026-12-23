@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.core_protocols import STRINGABLE
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import FollowOnError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     INT64,
@@ -20,6 +20,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    JunctionType,
     MapType,
     OptionType,
     ProtocolType,
@@ -70,6 +71,9 @@ def text_parts(kind: SemanticType) -> tuple[SemanticType, ...] | None:
     return (kind.element,) if isinstance(kind, (ArrayType, CollectionType)) else None
 
 
+_ONLY_VARIABLE = "only a variable of that type has a text"
+
+
 class TextAnalyzerMixin:
     """Decide which values have a text, and where it comes from."""
 
@@ -94,14 +98,14 @@ class TextAnalyzerMixin:
         if isinstance(base, (ClassType, ProtocolType)):
             method = self._text_method(kind)
             if method is None:
+                if isinstance(base, ProtocolType):
+                    self._shown_protocols.add(base.name)
                 return None
             signature = stringable_signature(method)
             if signature is None:
                 return f"'{base}.to_string' does not have the signature of a text method"
             effects = ", ".join(sorted(signature.effects))
-            return (
-                f"'{base}.to_string' performs {effects}: only a variable of that type has a text" if effects else None
-            )
+            return f"'{base}.to_string' performs {effects}: {_ONLY_VARIABLE}" if effects else None
         if isinstance(base, RecordType):
             symbol = self._type_symbol(base)
             if not isinstance(symbol, RecordSymbol):
@@ -112,6 +116,8 @@ class TextAnalyzerMixin:
                     return f"Field '{base}.{name}': {problem}"
             return None
         parts = text_parts(kind)
+        if isinstance(kind, JunctionType) and self._junction_printable(kind):
+            return None
         if isinstance(kind, FunctionType):
             return "A function has no text"
         if parts is None:
@@ -180,6 +186,17 @@ class TextAnalyzerMixin:
 
     def _check_specialized_text(self: Any, body_node: ASTNode, kind: SemanticType, call_node: ASTNode) -> None:
         """Check a value of a generic body once the call that specializes it gives its type."""
+        try:
+            self._check_text_of_specialization(body_node, kind, call_node)
+        except TypeMismatchError as error:
+            note = error.note and error.note.replace(_ONLY_VARIABLE, "a generic body cannot perform it")
+            position = (note, call_node.token.line, call_node.token.column)
+            if any((known.note, known.line, known.column) == position for known in self.diagnostics):
+                raise FollowOnError("The call has this error already") from error
+            error.note = note
+            raise
+
+    def _check_text_of_specialization(self: Any, body_node: ASTNode, kind: SemanticType, call_node: ASTNode) -> None:
         if body_node.type == ASTType.CAST_EXPRESSION:
             if not self._depends_on_type_parameter(kind):
                 self._require_text(kind, call_node, f"Cannot cast {kind} to string", "E0300")

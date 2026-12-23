@@ -75,6 +75,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         for symbol in analysis["symbols"].values()
         if isinstance(symbol, ProtocolSymbol)
     }
+    shown_protocols = {name for analysis in analyses.values() for name in analysis["shown_protocols"]}
     class_symbols = {
         symbol.codegen_name or symbol.name: symbol
         for analysis in analyses.values()
@@ -107,6 +108,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         analysis["displaced_fields"] = displaced
         analysis["module_record_symbols"] = record_symbols
         analysis["module_protocol_symbols"] = protocol_symbols
+        analysis["shown_protocols"] = shown_protocols
         analysis["module_class_symbols"] = {
             name: symbol
             for name, symbol in class_symbols.items()

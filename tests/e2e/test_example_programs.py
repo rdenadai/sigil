@@ -107,7 +107,7 @@ EXPECTED_OUTPUTS = {
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/16d-protocol-parents.sl": "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",
     "03-advanced/16e-text-of-values.sl": (
-        "Point { x: 0, y: 0 }\n[1.9, 2.1]\nSession\nOk(4)\nErr(7 is odd)\nNone\n{home: [Point { x: 0, y: 0 }]}\n"
+        "Point { x: 0, y: 0 }\n[1.9, 2.1]\nSession\n[Session, admin ana]\nany(1, 2)\nOk(4)\nErr(7 is odd)\nNone\n{home: [Point { x: 0, y: 0 }]}\n"
         "(Point { x: 0, y: 0 }, 3.0) 27\n<5>\n<[1.5, 2.5]>\n<4.2>\nabc has 3\n{1, 2} has 2\n"
         "Point { x: 0, y: 0 } Session\n"
     ),

@@ -198,6 +198,8 @@ class AnalyzerBase(
         # Per function or lambda body: its generator element type, None, or a lambda marker.
         self._yield_contexts: list[Any] = []
         self._uses_generators = False
+        # Protocols without `to_string` whose values the module shows as text. Their witnesses have to give it.
+        self._shown_protocols: set[str] = set()
         # One entry per function, lambda, or test body: True while it is async.
         self._async_contexts: list[bool] = []
         # Handle expressions around the current point of the innermost function body.
@@ -646,6 +648,7 @@ class AnalyzerBase(
         result.local_generic_functions = self._local_generic_functions
         result.has_local_defaults = self._has_local_defaults
         result["uses_generators"] = self._uses_generators
+        result["shown_protocols"] = self._shown_protocols
         result["uses_async"] = self._uses_async
         return result
 

@@ -47,7 +47,8 @@ fn main() -> None:
 | union | the value that it holds |
 | class with `to_string(self) -> string` | what the method returns |
 | any other class | its name, such as `Session` |
-| junction | `any(1, 2)` |
+| protocol value | the text of the object or record that it holds |
+| junction of numbers, `bool`, strings, or tuples of them | `any(1, 'x')` |
 
 ```sigil
 record Point:
@@ -62,7 +63,15 @@ fn main() -> None:
 ```
 
 The same text comes from `string(value)`, from `` `{value}` ``, and from
-`value.to_string()`. Functions, iterators, ranges, tasks, and handles such as an
+`value.to_string()`. A method called on a junction runs on its members, so a
+junction has only the first two.
+
+An object has one text, whatever type the program sees it through. A `Dog` in a
+variable of its base class `Animal` prints as a `Dog`. If its `to_string`
+performs an effect, only code that knows it is a `Dog` can run that method, and
+the others show the name `Dog`.
+
+Functions, iterators, ranges, tasks, and handles such as an
 open file have no text: using one, also inside another value, is error E0307 or
 E0300. The full program is
 [`16e-text-of-values.sl`](../../examples/03-advanced/16e-text-of-values.sl). See

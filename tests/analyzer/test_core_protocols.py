@@ -229,3 +229,22 @@ def test_a_program_can_use_the_names_of_the_core_protocols() -> None:
 
 def test_a_program_that_does_not_name_sized_does_not_carry_it() -> None:
     assert not [name for name in analyze("fn main() -> None:\n    print(1)\n")["symbols"] if "Sized" in name]
+
+
+def test_a_generic_body_cannot_perform_the_effect_of_a_text() -> None:
+    source = f"""{NOISY}
+class Box[T]:
+    value: T
+    fn new(value: T):
+        self.value = value
+    pub fn show(self) -> None:
+        print(self.value)
+        print(self.value)
+    pub fn text(self) -> string:
+        return `{{self.value}}`
+fn main() -> None:
+    Box(Noisy()).show()
+"""
+    note = "'Noisy.to_string' performs Log: a generic body cannot perform it"
+    error = failure(source)  # One error, for all the places of the class that show the value.
+    assert (error.code, error.line, error.note) == ("E0307", 19, note)

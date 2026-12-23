@@ -295,9 +295,9 @@ fn main() -> None:
 shape 4
 [shape 4]
 shape 4
-[Q]
-Q
-Q
+[R]
+R
+R
 """,
     ),
     "subclasses": (
@@ -316,9 +316,9 @@ fn main() -> None:
     print(s)
 """,
         """\
-A
-[A]
-A b1
+b1
+[b1]
+b1 b1
 b1
 """,
     ),
@@ -526,9 +526,9 @@ Plain
 Plain
 [Plain]
 <Plain> Plain Plain
-Plain
-[Plain]
-<Plain> Plain Plain
+Sub
+[Sub]
+<Sub> Sub Sub
 Crate
 [Crate]
 <Crate> Crate Crate

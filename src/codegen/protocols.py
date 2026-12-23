@@ -45,9 +45,10 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
             if witness_type.is_opaque:
-                # Members, then the parents, then freeze, type tag, equal, snapshot and hash; see _emit_protocol_type_ops.
+                # Members, the parents, the text writer if the program shows the values, then freeze, type tag,
+                # equal, snapshot and hash; see _emit_protocol_type_ops.
                 parents = len(self._protocol_ancestors(symbol.type)) if symbol.parents else 0
-                witness_type.set_body(*([byte_pointer] * (len(members) + parents + 5)))
+                witness_type.set_body(*([byte_pointer] * (len(members) + parents + self._shows_text(symbol) + 5)))  # type: ignore[attr-defined]
             if protocol_type.is_opaque:
                 protocol_type.set_body(byte_pointer, witness_type.as_pointer())
             self._protocol_types[protocol_name] = protocol_type
@@ -228,6 +229,9 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                         )
                     )
             values.extend(self._parent_witnesses(protocol, implementation_type, class_name))
+            if self._shows_text(protocol):  # type: ignore[attr-defined]
+                writer = self._object_text_writer(class_name, class_symbol.type)  # type: ignore[attr-defined]
+                values.append(writer.bitcast(ir.IntType(8).as_pointer()))
             class_freeze = self._emit_type_ops_callbacks(ClassType(class_name))[3]  # type: ignore[attr-defined]
             values.append(class_freeze.bitcast(ir.IntType(8).as_pointer()))
             values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
@@ -293,11 +297,15 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     values.extend((unchanged.bitcast(ir.IntType(8).as_pointer()), tag, equal))
                     values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
                     values.append(hash_function)
-                    extended.append((protocol, implementation, layout_name, global_value, values))
+                    extended.append((protocol, implementation, layout_name, record_type, global_value, values))
                     self._protocol_witness_globals[(protocol_name, layout_name, instance_key)] = global_value
-        for protocol, implementation, layout_name, global_value, values in extended:
+        for protocol, implementation, layout_name, record_type, global_value, values in extended:
             members = len(protocol.methods) + 2 * len(protocol.attributes)
-            values[members:members] = self._parent_witnesses(protocol, implementation, layout_name)
+            inserted = self._parent_witnesses(protocol, implementation, layout_name)
+            if self._shows_text(protocol):  # type: ignore[attr-defined]
+                writer = self._object_text_writer(layout_name, record_type)  # type: ignore[attr-defined]
+                inserted.append(writer.bitcast(ir.IntType(8).as_pointer()))
+            values[members:members] = inserted
             global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_field_adapter(

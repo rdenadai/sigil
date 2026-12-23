@@ -439,8 +439,15 @@ compare values.
 - **A built-in value is not a protocol value.** `let x: Stringable = 1` is an
   error: a protocol value points to an object or a boxed record. `[T: Stringable]`
   takes the number without a box. A record can be a `Stringable` value.
-- **The name is that of the declared type.** A variable of class `Shape` prints
-  `Shape` whatever it holds, as long as `Shape` has no `to_string`.
+- **The text is that of the object, not of the type it is seen through.** An
+  object of class `Dog` held as its base class `Animal`, or as a protocol value,
+  shows the `to_string` of `Dog`, or `Dog` when it has none. A record held as a
+  protocol value shows its fields.
+- **Through a base class or another protocol, only a `Stringable` method runs.**
+  When the `to_string` of a subclass performs an effect, blocks, or has another
+  signature, an object seen as its base shows the name of its own class. The code
+  that prints cannot know of the effect, and an error there would make a new
+  subclass break programs that print the base.
 - **The name of a class satisfies only `Stringable`.** Another protocol that
   requires `to_string` asks for a method that the author wrote.
 - **A `to_string` that performs an effect or blocks works on a variable or a

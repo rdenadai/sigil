@@ -29,7 +29,6 @@ from src.analyzer.types import (
     TupleType,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.codegen.ffi import compiler_c_function
 
 
 class JunctionCallSupportCodegenMixin:
@@ -111,20 +110,16 @@ class JunctionCallSupportCodegenMixin:
                 name=self._module_symbol_name(f".sigil.junction.tuple.print.{index}"),
             )
             builder = ir.IRBuilder(callback.append_basic_block("entry"))
-            putchar = compiler_c_function(self.module, "putchar")
-            builder.call(putchar, (ir.Constant(ir.IntType(32), ord("(")),))
+            self._put_text(builder, "(")  # type: ignore[attr-defined]
             tuple_value = builder.bitcast(callback.args[0], self._llvm_type(semantic_type).as_pointer())
             for member_index, printer in enumerate(printers):
                 if member_index:
-                    for character in ", ":
-                        builder.call(putchar, (ir.Constant(ir.IntType(32), ord(character)),))
+                    self._put_text(builder, ", ")  # type: ignore[attr-defined]
                 member = builder.gep(
                     tuple_value, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), member_index)]
                 )
                 builder.call(printer, (builder.bitcast(member, pointer),))
-            closing = ",)" if len(printers) == 1 else ")"
-            for character in closing:
-                builder.call(putchar, (ir.Constant(ir.IntType(32), ord(character)),))
+            self._put_text(builder, ",)" if len(printers) == 1 else ")")  # type: ignore[attr-defined]
             builder.ret_void()
             return callback
         suffixes = {
@@ -195,7 +190,7 @@ class JunctionCallSupportCodegenMixin:
             )
             return builder.trunc(builder.call(runtime, (value,)), ir.IntType(1), name="junction_condition")
         target_llvm_type = self._llvm_type(target_type)
-        if self._protocol_value_type(target_type) and (
+        if self._protocol_value_type(target_type) and (  # type: ignore[attr-defined]
             isinstance(source_type, ClassType)
             or isinstance(source_type, GenericType)
             and isinstance(source_type.base, ClassType)
