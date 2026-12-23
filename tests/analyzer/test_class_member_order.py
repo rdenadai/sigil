@@ -270,3 +270,18 @@ fn main() -> None:
     print('ok')
 """
     ) == ["E0362"]
+
+
+def test_a_class_cannot_declare_a_method_twice() -> None:
+    assert codes(
+        """class Holder:
+    fn size(self) -> int32:
+        return 1
+
+    fn size(self, scale: int32) -> int32:
+        return scale
+
+fn main() -> None:
+    print('ok')
+"""
+    ) == ["E0360"]

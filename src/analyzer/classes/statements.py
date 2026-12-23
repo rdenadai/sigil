@@ -50,6 +50,11 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             for member in node.children:
                 if member.type == ASTType.CLASS_ATTRIBUTE:
                     self._visit_ClassAttribute(member, class_symbol)
+            names = set()
+            for member in methods:
+                if member.value.fn.name in names:
+                    self._raise_error(f"Method '{member.value.fn.name}' already declared", member, code="E0360")
+                names.add(member.value.fn.name)
             # A method body may call any method of the class, so every signature comes before the first body.
             for member in methods:
                 if id(member) not in self._declared_methods:
