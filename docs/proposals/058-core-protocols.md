@@ -1,6 +1,6 @@
 ---
 sep: 058
-status: accepted
+status: partial
 proposed: 2026-12-23
 approved: 2026-12-23
 implemented:
@@ -9,8 +9,11 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** accepted. Design only; nothing on this page is implemented, except
-> where [Current state](#current-state) says so.
+> **Status:** partial. Phase 1 of the [phasing](#phasing) is implemented:
+> protocols that extend others, several bounds, and static requirements. The
+> built-in functions and operators do not use the core protocols yet.
+
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl).
 
 ## Overview
 
@@ -356,7 +359,10 @@ generate the same code as today.
 
 ## Current state
 
-Implemented today: `Stringable` for classes in interpolation, `len(self)` in
+Phase 1 is implemented; [SEP-017](017-protocols.md#protocols-that-extend-others)
+and [SEP-021](021-generics.md#bounds) have the rules.
+
+Implemented before it: `Stringable` for classes in interpolation, `len(self)` in
 `len(x)` and `T: Sized` as a user protocol, content equality and hashing of
 records, iterators as the value of `iter`.
 
@@ -374,6 +380,7 @@ compare values.
 ## Phasing
 
 1. Protocols that extend others, several bounds, and static requirements.
+   **Implemented.**
 2. `Stringable` and `Sized` everywhere: `print`, `string`, records, `Option`,
    `Result`, and the built-in types as bounds.
 3. `Equatable` and `Hashable`, with `hash(x)`.
@@ -411,10 +418,19 @@ compare values.
 - **`sort` with a function (`items.sort(by=...)`) is a separate change** to
   [SEP-009](009-collections.md). It does not depend on a protocol.
 - **Arithmetic is included**, with operands of one type and never for text.
+- **A child protocol can repeat a requirement of its parent**, with the same
+  signature, so that a protocol can be read alone.
+- **`pass` is the body of a protocol that only joins its parents**, as in a
+  function without statements.
+- **Bounds of a type parameter are compared by name.** `T: A & B` does not
+  satisfy a bound `Both`, even when `Both` only joins `A` and `B`: a requirement
+  added to `Both` later would break the caller.
+- **A static requirement cannot perform user effects**, like the other methods of
+  the core protocols.
 
 ## Status
 
-Accepted. See [Current state](#current-state).
+Partial. See [Current state](#current-state).
 
 ## See also
 

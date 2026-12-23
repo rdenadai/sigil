@@ -155,6 +155,30 @@ Not supported in v1:
 - Runtime reflection over type arguments.
 - Record methods, inheritance, and recursive layouts remain deferred.
 
+## Bounds
+
+A bound names a protocol that the type argument must satisfy. `&` joins several,
+as it joins effects:
+
+```sigil
+fn show[T: Named & Source[string]](value: T) -> string:
+    return `{value.name()}: {value.get()}`
+```
+
+`T` has the members of all of them, and a value of `T` converts to each, and to
+the parents of each ([SEP-017](017-protocols.md#protocols-that-extend-others)).
+
+- A bound can use the other type parameters of the same declaration:
+  `fn first[T, S: Source[T]](source: S) -> T`.
+- A static requirement is called on the parameter: `T.default()`.
+- A type parameter that is passed on needs the same protocols by name. With
+  `protocol Both(A, B)`, a `T: A & B` does not satisfy `U: Both`. A class with the
+  members of `A` and `B` satisfies both.
+- The bounds of an overriding method are those of the overridden one, in the same
+  order.
+- A bound that is not a protocol is `E0372`; a repeated one, or two bounds that
+  require one name with different signatures, is `E0386`.
+
 ## Generic protocols
 
 A protocol may declare an associated type via `type Item`, and the type

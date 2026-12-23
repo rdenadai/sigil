@@ -16,6 +16,53 @@ fn show[T: Display](value: T) -> string:
     return value.display()
 ```
 
+## Extending protocols
+
+A protocol can extend others. It then requires their members as well as its own:
+
+```sigil
+protocol Named:
+    fn name(self) -> string
+
+protocol Priced:
+    fn cents(self) -> int64
+
+protocol Product(Named, Priced):
+    fn stock(self) -> int32
+```
+
+A `Product` is accepted where a `Named` or a `Priced` is expected. When it only
+joins its parents, the body is `pass`.
+
+To ask for several protocols in one place, no new name is needed. Join them with
+`&` in the bound:
+
+```sigil
+fn tag[T: Named & Priced](item: T) -> string:
+    return `{item.name()}: {item.cents()}`
+```
+
+## Static requirements
+
+A `static fn` in a protocol is called on the type. Generic code uses it to create
+values:
+
+```sigil
+protocol Empty:
+    static fn empty() -> Self
+
+fn first_or_empty[T: Empty](items: list[T]) -> T:
+    if len(items) == 0:
+        return T.empty()
+    return items.get(0)
+```
+
+Such a protocol is only a bound. `let item: Empty = ...` is an error, because a
+value cannot tell which type to call `empty` on.
+
+[`16d-protocol-parents.sl`](../../examples/03-advanced/16d-protocol-parents.sl)
+shows all three.
+
 ## Migrating older declarations
 
 A protocol method may still be written as a bare signature, but the preferred
@@ -49,6 +96,8 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
   [`15b-generic-records-as-protocol-values.sl`](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
   shows a field-only protocol, and [Row types](07-row-types.md) write one
   inline.
+- Two parents that require the same name must agree on it. A cycle of parents is
+  an error.
 - A generic bound such as `T: Display` lets a function call the required
   operations on `T`.
 - A protocol value can use a generic record or class as its witness when the
@@ -72,4 +121,4 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
 
 [Previous: Records](01-records.md) | [Advanced](README.md) | Next: [Result](03-result.md)
 
-Designed in: [SEP-017: Protocols](../../proposals/017-protocols.md).
+Designed in: [SEP-017: Protocols](../../proposals/017-protocols.md), [SEP-058: Core Protocols](../../proposals/058-core-protocols.md).
