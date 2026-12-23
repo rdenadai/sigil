@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.types import BOOL, NONE, JunctionType, SemanticType, UnionType, UnknownType, common_type
+from src.analyzer.types import BOOL, NONE, JunctionType, SemanticType, UnionType, UnknownType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -95,7 +95,7 @@ class JunctionStatementAnalyzerMixin:
                 code="E0382",
             )
         else:
-            result_type = common_type(true_type, false_type)
+            result_type = self._join_arms(node.children[1:], [true_type, false_type])
         if result_type == NONE:
             self._raise_error("Ternary result cannot be none", node, TypeMismatchError, code="E0373")
         if isinstance(result_type, UnionType):

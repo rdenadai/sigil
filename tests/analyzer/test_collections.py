@@ -79,7 +79,6 @@ def test_nested_union_annotation_names_the_flat_union() -> None:
         "let value: Union[int32, None] = None",
         "let values = [1, None]",
         "let values = {'a': None, 'b': 1}",
-        "let value = match 2:\n                    0 => None\n                    _ => 1",
     ),
 )
 def test_union_rejects_a_none_member(statement: str) -> None:

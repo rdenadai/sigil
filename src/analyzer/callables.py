@@ -136,10 +136,15 @@ class CallableAnalyzerMixin:
                 )
             ):
                 self._raise_error("Call spread on builtins is not yet supported", node, code="E0381")
-            argument_nodes = [
-                argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
-                for argument in node.children
-            ]
+            for argument in node.children:
+                if argument.type == ASTType.NAMED_ARGUMENT and node.value != "input":
+                    self._raise_error(  # type: ignore[attr-defined]
+                        f"'{node.value}' takes no named arguments",
+                        argument,
+                        code="E0306",
+                        help="Pass the values by position",
+                    )
+            argument_nodes = list(node.children)
             if is_builtin_call and node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
                 expected_payload = expected_result.success if node.value == "Ok" else expected_result.error
                 for spread in spreads:

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BYTE
+from src.analyzer.types import BYTE, STRING
+from src.codegen.expressions.comparisons import compare_strings
 from src.parser.schema import ASTNode
 
 
@@ -64,17 +65,26 @@ class NumericBuiltinsCodegenMixin:
                 source_indices=list(range(len(arguments))),
             )
             left, right = values
+            if self._node_semantic_type(arguments[0]) == STRING:  # type: ignore[attr-defined]
+                for value in values:
+                    self._retain_managed(value, STRING)  # type: ignore[attr-defined]
             self._release_call_temporaries(temporaries)
         elif len(node.children) != 2:
             raise self._error("min/max require exactly two arguments")
         else:
             arguments = node.children
-            left = self._emit_expression(arguments[0])
-            right = self._emit_expression(arguments[1])
+            left, right = (self._emit_compared_operand(argument) for argument in arguments)  # type: ignore[attr-defined]
+            for value in (left, right):
+                self._forget_expression_temporary(value)  # type: ignore[attr-defined]
         if left.type != right.type:
             raise self._error("min/max arguments must share a type")
         llvm_type = left.type
         predicate = "<" if take_min else ">"
+        if self._node_semantic_type(arguments[0]) == STRING:  # type: ignore[attr-defined]
+            # The call owns both strings and returns one of them.
+            first = compare_strings(self, left, right, predicate + "=")  # type: ignore[arg-type]
+            self._release_managed(self._builder.select(first, right, left), STRING)  # type: ignore[attr-defined]
+            return self._builder.select(first, left, right, name="minmax")  # type: ignore[attr-defined]
         if isinstance(llvm_type, ir.IntType):
             is_byte = self._node_semantic_type(arguments[0]) == BYTE  # type: ignore[attr-defined]
             compare = self._builder.icmp_unsigned if is_byte else self._builder.icmp_signed

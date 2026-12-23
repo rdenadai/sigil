@@ -553,7 +553,7 @@ _SUPER_CALL = (
         ("fn main() -> None:\n    print(len(5))\n", "E0307"),
         ("fn main() -> None:\n    let values = range('a')\n", "E0307"),
         ("fn main() -> None:\n    print(abs('bad'))\n", "E0307"),
-        ("fn main() -> None:\n    print(min('a', 'b'))\n", "E0307"),
+        ("fn main() -> None:\n    print(min(true, false))\n", "E0307"),
         ("fn main() -> None:\n    let wide: int64 = 1\n    print(max(1, wide))\n", "E0307"),
         ("record Point:\n    x: int32\nfn main() -> None:\n    let Point { z } = Point { x: 1 }\n", "E0308"),
         (
