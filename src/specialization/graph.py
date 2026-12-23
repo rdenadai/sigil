@@ -55,6 +55,27 @@ def _generic_class_types(semantic_type: SemanticType):
         yield from _generic_class_types(member)
 
 
+def _share_constructor_types(analyses: dict[str, Any], owners: dict[str, tuple[str, str, Any]]) -> None:
+    """Give each module the types in the constructors of its imported bases: a subclass emits those bodies again."""
+    constructor_types: dict[int, dict[int, SemanticType]] = {}
+    for module_name, analysis in analyses.items():
+        for symbol in list(analysis["symbols"].values()):
+            for base in symbol.base_symbols.values() if isinstance(symbol, ClassSymbol) else ():
+                constructor = base.methods.get("new")
+                provider = owners.get(base.codegen_name or "")
+                if constructor is None or provider is None or provider[0] == module_name:
+                    continue
+                if id(constructor) not in constructor_types:
+                    provider_types = analyses[provider[0]]["node_types"]
+                    constructor_types[id(constructor)] = {
+                        id(item): provider_types[id(item)]
+                        for node in _walk_ast_nodes({"body": [constructor.declaration]})
+                        for item in (node, *node.metadata.get("bound_arguments", ()))  # may be a copy of the child
+                        if id(item) in provider_types
+                    }
+                analysis["node_types"].update(constructor_types[id(constructor)])
+
+
 def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any]) -> None:
     owners: dict[str, tuple[str, str, FunctionSymbol | ClassSymbol]] = {}
     record_owners: dict[str, tuple[str, RecordSymbol]] = {}
@@ -524,6 +545,7 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
         all_record_metadata.update(metadata)
     for analysis in analyses.values():
         analysis["node_types"].update(all_record_metadata)
+    _share_constructor_types(analyses, owners)
 
     for module_name, unit in graph.modules.items():
         analysis = analyses[module_name]

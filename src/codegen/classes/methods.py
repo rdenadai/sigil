@@ -275,12 +275,13 @@ class ClassMethodMixin:
     ) -> None:
         """Emit one owner constructor in a concrete class chain."""
         source_name = self._class_source_name(concrete_name)
-        mro = self._analysis["symbols"][source_name].mro
+        source_symbol = self._analysis["symbols"][source_name]
+        mro = source_symbol.mro
         if owner_index in self._constructor_executed:
             return
         self._constructor_executed.add(owner_index)
         owner_name = mro[owner_index]
-        owner = self._analysis["symbols"][owner_name]
+        owner = self._class_mro_symbol(source_symbol, owner_name)  # type: ignore[attr-defined]
         owner_substitutions = self._mro_substitutions(source_name, self._type_substitutions).get(owner_name, {})
         constructor = owner.methods.get("new") if hasattr(owner, "methods") else None
         if constructor is None:
