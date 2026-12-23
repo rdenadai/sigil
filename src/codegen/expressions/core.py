@@ -725,7 +725,13 @@ class CoreCodegenMixin:
                     self._analysis["node_types"].pop(id(placeholder), None)  # type: ignore[attr-defined]
             self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
             return receiver
-        values = dict(zip(names, node.metadata.get("bound_arguments", ()), strict=False))
+        # An omitted argument is left to the constructor that declares its default.
+        omitted = node.metadata.get("bound_argument_defaults", [False] * len(names))
+        values = {
+            name: value
+            for name, value, default in zip(names, node.metadata.get("bound_arguments", ()), omitted, strict=False)
+            if not default
+        }
         values = {**self._constructor_values, **values}
         self._emit_constructor_chain(self._current_class, next_index, values)
         return receiver

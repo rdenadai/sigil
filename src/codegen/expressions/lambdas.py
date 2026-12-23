@@ -418,8 +418,6 @@ class LambdasCodegenMixin:
             if not self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
                 self._retain_managed(self._builder.load(slot, name="lambda_parameter"), parameter_type)
             self._active_lambda_parameters.append((slot, parameter_type))
-        if len(node.children) != 1:
-            raise self._error("Only expression-bodied lambdas are lowered")
         body = node.children[0]
         called = body.metadata.get("resolved_symbol") if body.type == ASTType.CALL_EXPRESSION else None
         called_signature = body.metadata.get("specialized_signature") or getattr(called, "type", None)

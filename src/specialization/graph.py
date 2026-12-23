@@ -7,9 +7,8 @@ from src.analyzer.types import FunctionType, SemanticType
 from src.module_graph import ModuleGraph
 from src.parser import ASTNode, ASTType
 from src.specialization.base_fields import calls_super, has_several_bases
-from src.specialization.closure import SpecializationClosure, requests_specialization
-from src.specialization.discovery import SpecializationDiscovery
-from src.specialization.nodes import _walk_ast_nodes, _walk_default_nodes
+from src.specialization.closure import SpecializationClosure, constructor_defaults, requests_specialization
+from src.specialization.nodes import _walk_ast_nodes
 
 
 def _share_inherited_bodies(closure: SpecializationClosure) -> None:
@@ -33,7 +32,7 @@ def _share_inherited_bodies(closure: SpecializationClosure) -> None:
                     if method.name == "new" or several_bases and calls_super(method)
                 ]
                 fields = [node for node in base.declaration.children if node.type == ASTType.CLASS_ATTRIBUTE]
-                for body in (*fields, *methods):
+                for body in (*fields, *methods, *constructor_defaults(base)):
                     if id(body) not in shared:
                         provider_types = closure.analyses[provider[0]]["node_types"]
                         shared[id(body)] = {
@@ -44,6 +43,25 @@ def _share_inherited_bodies(closure: SpecializationClosure) -> None:
                         }
                     analysis["node_types"].update(shared[id(body)])
                     closure.show_classes(module_name, tuple(dict.fromkeys(shared[id(body)].values())))
+
+
+def _share_default_types(call: ASTNode, caller: dict[str, Any], analyses: dict[str, Any]) -> None:
+    """Give a caller the types in the defaults of the arguments it omits: it evaluates them itself."""
+    pending = [call]
+    seen: set[int] = set()
+    while pending:
+        metadata = pending.pop().metadata
+        for default, omitted in zip(
+            metadata.get("bound_arguments", ()), metadata.get("bound_argument_defaults", ()), strict=False
+        ):
+            if not omitted or id(default) in seen:
+                continue
+            seen.add(id(default))
+            for nested in _walk_ast_nodes({"body": [default]}):
+                kinds = (provider["node_types"].get(id(nested)) for provider in analyses.values())
+                if (kind := next((kind for kind in kinds if kind is not None), None)) is not None:
+                    caller["node_types"].setdefault(id(nested), kind)
+                pending.append(nested)
 
 
 def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any]) -> None:
@@ -62,27 +80,17 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
         for node in _walk_ast_nodes(unit.ast):
             if not requests_specialization(node):
                 continue
-            substitutions = node.metadata.get("default_type_substitutions", {})
-            for default, omitted in zip(
-                node.metadata.get("bound_arguments", ()),
-                node.metadata.get("bound_argument_defaults", ()),
-                strict=False,
-            ):
-                if not omitted:
-                    continue
-                for nested, _ in _walk_default_nodes(default, substitutions):
-                    for provider in analyses.values():
-                        kind = provider["node_types"].get(id(nested))
-                        if kind is not None:
-                            caller_analysis["node_types"].setdefault(id(nested), kind)
-                            break
+            _share_default_types(node, caller_analysis, analyses)
             closure.request_call(caller_name, node, {})
         for semantic_type in dict.fromkeys(caller_analysis["node_types"].values()):
             closure.request_type(caller_name, semantic_type)
         for symbol in caller_analysis["symbols"].values():
             if isinstance(symbol, ClassSymbol):
-                for base_type in symbol.base_types:
-                    closure.request_type(caller_name, base_type)
+                members = (*symbol.attributes.values(), *symbol.methods.values())
+                for kind in (*symbol.base_types, *(member.type for member in members)):
+                    closure.request_type(caller_name, kind)
+                if not symbol.type_parameters:
+                    closure.request_constructor(caller_name, symbol)
             elif isinstance(signature := getattr(symbol, "type", None), FunctionType):
                 closure.request_type(caller_name, signature)
         pending = list(caller_analysis["symbols"].values())
@@ -107,34 +115,4 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
         analysis["node_types"].update(all_record_metadata)
     _share_inherited_bodies(closure)
 
-    for module_name, unit in graph.modules.items():
-        analysis = analyses[module_name]
-        if not any(
-            declaration.type == ASTType.FUNCTION_DECLARATION and declaration.value.type_parameters
-            for declaration in map(_decorated_declaration, unit.ast.get("body", []))
-        ):
-            continue
-        discovery = SpecializationDiscovery(
-            analysis,
-            analysis,
-            {},
-            {
-                name: dict(specializations)
-                for name, specializations in analysis.get("module_generic_specializations", {}).items()
-            },
-            {name: set(arguments) for name, arguments in analysis.get("module_class_specializations", {}).items()},
-        )
-        for name, specializations in discovery.collect_generic_function_specializations().items():
-            symbol = analysis["symbols"].get(name)
-            codegen_name = getattr(symbol, "codegen_name", None) or name
-            for arguments, signature in specializations.items():
-                closure.request_function(module_name, codegen_name, arguments, signature)  # type: ignore[arg-type]
-
     closure.run()
-    closure.record_visible_method_slots()
-
-
-def _decorated_declaration(node: ASTNode) -> ASTNode:
-    while node.type == ASTType.DECORATOR:
-        node = node.children[0]
-    return node

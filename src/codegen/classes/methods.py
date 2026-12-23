@@ -161,31 +161,13 @@ class ClassMethodMixin:
                     continue
                 if self._method_owner(source_name, method.name) != owner_name:
                     continue
-                method_specializations: set[tuple[SemanticType, ...]] = set()
-                for call in self._nodes(self._ast):
-                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-                    receiver_class = call.metadata.get("receiver_class")
-                    if (
-                        call.type != ASTType.CALL_EXPRESSION
-                        or call.value != method.name
-                        or receiver_class not in (getattr(symbol, "mro", ()) or (source_name,))
-                        or not arguments
-                    ):
-                        continue
-                    if self._has_type_parameter(arguments):  # type: ignore[attr-defined]
-                        continue
-                    method_specializations.add(arguments)
-                method_specializations.update(
-                    self._analysis.get("module_class_method_specializations", {})
-                    .get(source_name, {})
-                    .get(method.name, ())
-                )
-                for arguments in sorted(method_specializations, key=self._specialized_function_suffix):
+                for arguments in self._generic_method_arguments(symbol, method.name):  # type: ignore[attr-defined]
                     method_substitutions = {
                         **owner_bindings,
                         **dict(zip(method_symbol.type_parameters, arguments, strict=True)),
                     }
-                    for nested_call in self._nodes(member):
+                    # The module graph already has these requests, by module and not only by name.
+                    for nested_call in () if "generic_method_arguments" in self._analysis else self._nodes(member):
                         nested_arguments = tuple(nested_call.metadata.get("resolved_type_arguments", ()))
                         nested_signature = nested_call.metadata.get("specialized_signature")
                         if (
@@ -320,6 +302,9 @@ class ClassMethodMixin:
         parameter_slots = []
         for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
             value = values.get((owner_name, parameter.name)) or values.get(parameter.name)
+            previous_substitutions = self._type_substitutions
+            if value is None:
+                self._type_substitutions = owner_substitutions
             # A supplied argument belongs to the caller, whose names the parameters must not hide.
             self._locals = parameter_locals if value is None else previous_locals
             value = value or parameter.default or self._class_defaults.get(owner_name, {}).get(parameter.name)
@@ -327,6 +312,7 @@ class ClassMethodMixin:
                 value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
             argument = self._widen_scalar(value, self._emit_expression(value, parameter_type), parameter_type)
             argument = self._own_expression_result(value, argument, parameter_type)
+            self._type_substitutions = previous_substitutions
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
             parameter_slots.append((slot, parameter_type))

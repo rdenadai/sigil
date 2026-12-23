@@ -110,7 +110,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
     def _class_initializer_effects(self, symbol: ClassSymbol) -> frozenset[str]:
         selected = {}
         for owner_name in reversed(symbol.mro or (symbol.name,)):
-            owner = symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
+            owner = symbol.owner(owner_name)
             if isinstance(owner, ClassSymbol):
                 for field in owner.declaration.children if isinstance(owner.declaration, ASTNode) else ():
                     if field.type == ASTType.CLASS_ATTRIBUTE and field.value.name not in owner.attributes:
@@ -125,7 +125,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
     def _implicit_super_effects(self, symbol: ClassSymbol) -> frozenset[str]:
         effects = set()
         for owner_name in symbol.mro[1:]:
-            owner = symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
+            owner = symbol.owner(owner_name)
             if isinstance(owner, ClassSymbol) and (constructor := owner.methods.get("new")) is not None:
                 effects.update(constructor.type.effects)
                 effects.update(frozenset().union(*constructor.type.default_effects))
@@ -138,7 +138,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             self._validate_shared_layout(class_symbol)
             methods: dict[str, tuple[str, FunctionSymbol]] = {}
             for owner_name in class_symbol.mro:
-                owner = class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
+                owner = class_symbol.owner(owner_name)
                 if not isinstance(owner, ClassSymbol):
                     continue
                 for name, method in owner.methods.items():
@@ -186,7 +186,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         fields: dict[str, tuple[str, SemanticType]] = {}
         bases: dict[str, SemanticType] = {}
         for owner_name in class_symbol.mro:
-            owner = class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
+            owner = class_symbol.owner(owner_name)
             if not isinstance(owner, ClassSymbol):
                 continue
             bindings = self._base_type_bindings(class_symbol, owner_name)

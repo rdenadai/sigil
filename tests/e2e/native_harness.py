@@ -10,6 +10,7 @@ import sys
 import tempfile
 from functools import lru_cache
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 
@@ -177,7 +178,7 @@ def run_program(
 ) -> subprocess.CompletedProcess[str]:
     program = tmp_path / "program.sl"
     build_dir = tmp_path / "build"
-    program.write_text(source)
+    program.write_text(dedent(source))
     options = ("--optimize",) if optimize else ()
     if not capture_native_output:
         options += ("--run",)

@@ -174,7 +174,7 @@ class GenericAnalyzerMixin:
         if name in class_symbol.methods:
             return self._substitute_type(method, bindings)
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+            base = class_symbol.owner(base_name)
             if isinstance(base, ClassSymbol) and name in base.methods:
                 return self._substitute_type(method, self._base_type_bindings(class_symbol, base_name, receiver_type))
         return self._substitute_type(method, bindings)
@@ -246,6 +246,8 @@ class GenericAnalyzerMixin:
             self._validate_complex_collection_types(parameter, node)
         self._validate_complex_collection_types(specialized.returns, node)
         declaration = getattr(symbol, "declaration", None)
+        if any(signature.defaults):
+            node.metadata["default_type_substitutions"] = {**(receiver_bindings or {}), **bindings}
         if isinstance(declaration, ASTNode):
             body_bindings = {**(receiver_bindings or {}), **bindings}
             self._deferred_generic_collection_checks.append((declaration, body_bindings, node))
@@ -329,6 +331,8 @@ class GenericAnalyzerMixin:
             specialized.effects,
             specialized.default_effects,
         )
+        if any(signature.defaults):
+            node.metadata["default_type_substitutions"] = class_bindings
         node.metadata["resolved_type_arguments"] = resolved
         node.metadata["specialized_signature"] = specialized
         return specialized

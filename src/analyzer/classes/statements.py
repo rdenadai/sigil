@@ -349,22 +349,14 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
 
     def _class_member(self, class_symbol: ClassSymbol, name: str, kind: str):
         for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
-            owner = (
-                class_symbol
-                if owner_name == class_symbol.name
-                else class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
-            )
+            owner = class_symbol if owner_name == class_symbol.name else class_symbol.owner(owner_name)
             if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
                 return getattr(owner, kind)[name]
         return None
 
     def _member_owner(self, class_symbol: ClassSymbol, name: str, kind: str) -> str:
         for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
-            owner = (
-                class_symbol
-                if owner_name == class_symbol.name
-                else class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
-            )
+            owner = class_symbol if owner_name == class_symbol.name else class_symbol.owner(owner_name)
             if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
                 return owner_name
         return class_symbol.name
@@ -425,19 +417,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             ):
                 self._record_type(value, attr_type)
             self._convert_storage(value, attr_type)
+        bases = class_symbol.base_symbols.values()
         inherited = next(
-            (
-                (class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)).attributes[
-                    declaration.name
-                ]
-                for base_name in class_symbol.mro[1:]
-                if isinstance(
-                    class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name), ClassSymbol
-                )
-                and declaration.name
-                in (class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)).attributes
-            ),
-            None,
+            (base.attributes[declaration.name] for base in bases if declaration.name in base.attributes), None
         )
         if inherited is not None and inherited.type != attr_type:
             self._raise_error(f"Class field '{declaration.name}' changes inherited field type", node, code="E0377")
@@ -580,7 +562,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
     def _inherited_methods(self, class_symbol: ClassSymbol, name: str) -> list[tuple[str, FunctionSymbol]]:
         """Return each base class, nearest first, that declares the method ``name``."""
         bases = (
-            (base_name, class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name))
+            (base_name, class_symbol.owner(base_name))
             for base_name in (class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases)
         )
         return [

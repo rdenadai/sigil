@@ -107,7 +107,7 @@ class AssignabilityMixin:
                 return any(
                     base is expected or expected.codegen_name is not None and base.codegen_name == expected.codegen_name
                     for name in actual.mro[1:]
-                    if (base := actual.base_symbols.get(name) or self.current_scope.lookup(name)) is not None
+                    if (base := actual.owner(name)) is not None
                 )
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)

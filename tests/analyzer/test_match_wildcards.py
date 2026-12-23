@@ -1,0 +1,65 @@
+"""A `_` inside a pattern covers what a name covers there (docs/examples/02-intermediate/14-match.sl)."""
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.lexer import Lexer
+from src.parser import Parser
+
+
+def _errors(subject: str, arms: list[str]) -> list[str | None]:
+    lines = [
+        "record Point:",
+        "    x: int32",
+        "    y: string",
+        f"fn inspect(value: {subject}) -> int32:",
+        "    return match value:",
+        *(f"        {arm} => {index}" for index, arm in enumerate(arms)),
+    ]
+    try:
+        SemanticAnalyzer(Parser(Lexer("match.sl", lines).tokenize(), lines).parse()).analyze()
+    except ExceptionGroup as group:
+        return [error.code for error in group.exceptions]  # type: ignore[attr-defined]
+    return []
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms"),
+    [
+        ("Result[int32, string]", ["Ok(_)", "Err(_)"]),
+        ("Result[int32, string]", ["Err(_)", "Ok(n)"]),
+        ("Result[int32, string]", ["Ok(_) if 1 > 2", "Ok(_)", "Err(e)"]),
+        ("Result[int32, string]", ["Ok(1)", "Ok(_)", "Err(_)"]),
+        ("Result[int32, string]", ["Ok(_)", "_"]),
+        ("Result[tuple[int32, string], int32]", ["Ok((1, _))", "Ok(_)", "Err(_)"]),
+        ("Option[Result[int32, string]]", ["None", "Ok(_)", "_"]),
+        ("tuple[int32, string]", ["(1, _)", "(_, 'a')", "(_, _)"]),
+        ("Point", ["Point { x: 1, y: _ }", "Point { x: _, y }", "_"]),
+        ("list[int32]", ["[_]", "[_, 2]", "[_, ..._]", "_"]),
+        ("Union[int32, string]", ["_: int32", "_: string"]),
+        ("int32", ["_ if value > 1", "1", "_"]),
+    ],
+)
+def test_nested_wildcards_are_accepted_in_any_arm(subject: str, arms: list[str]) -> None:
+    assert _errors(subject, arms) == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms", "code"),
+    [
+        ("Result[int32, string]", ["Ok(_)"], "E0376"),
+        ("Result[int32, string]", ["Ok(_) if 1 > 2", "Err(_)"], "E0376"),
+        ("Result[int32, string]", ["Ok(_)", "Err(_) if 1 > 2"], "E0376"),
+        ("Result[tuple[int32, string], int32]", ["Ok((1, _))", "Err(_)"], "E0376"),
+        ("Result[int32, string]", ["Ok(_)", "Err('a')"], "E0376"),
+        ("tuple[int32, string]", ["(1, _)", "(2, _)"], "E0376"),
+        ("int32", ["1", "_ if value > 1"], "E0376"),
+        # An arm after a tuple that matches everything can never run.
+        ("tuple[int32, string]", ["(_, _)", "_"], "E0321"),
+        ("tuple[int32, string]", ["(n, _)", "(1, _)", "_"], "E0321"),
+        ("Union[int32, string]", ["_: int32", "_: int32", "_: string"], "E0321"),
+        ("Union[int32, string]", ["_: int32", "_ if 1 > 2"], "E0320"),
+    ],
+)
+def test_nested_wildcards_do_not_hide_a_missing_or_dead_arm(subject: str, arms: list[str], code: str) -> None:
+    assert _errors(subject, arms) == [code]

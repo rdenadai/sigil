@@ -6,7 +6,6 @@ from src.lexer import (
     TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenKeywordSpecial,
     TokenLiteral,
@@ -141,11 +140,7 @@ class CallableParserMixin:
                 return_type_token, return_type_name = self._define_attribute_type()
         effects = self._effect_clause()
         self._match({TokenOperator.DOUBLE_ARROW})
-        body = (
-            self._get_wrapped_block()
-            if (token_n := self._next_token()) and token_n.type == TokenIndentation.INDENT
-            else [self._expression()]
-        )
+        body = [] if self._skip_lambda_block() else [self._expression()]  # type: ignore[attr-defined]
         return ASTNode(
             type=ASTType.LAMBDA_EXPRESSION,
             value=ASTFunctionDeclaration(

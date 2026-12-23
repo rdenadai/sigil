@@ -151,6 +151,7 @@ class CallsCodegenMixin:
                 call.metadata.get("bound_argument_defaults"),
                 argument_types=call.metadata.get("bound_argument_types"),
                 source_indices=call.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=call.metadata.get("default_type_substitutions"),
             )
             result = self._builder.call(function, arguments, name="module_static_call")
             self._release_call_temporaries(temporaries)
@@ -187,6 +188,7 @@ class CallsCodegenMixin:
                         member.metadata.get("bound_argument_defaults"),
                         argument_types=member.metadata.get("bound_argument_types"),
                         source_indices=member.metadata.get("bound_argument_source_indices"),
+                        default_type_substitutions=member.metadata.get("default_type_substitutions"),
                     )
                     result = self._builder.call(constructor, arguments, name="module_constructor")
                     self._release_call_temporaries(temporaries)
@@ -210,6 +212,7 @@ class CallsCodegenMixin:
                     member.metadata.get("bound_argument_defaults"),
                     argument_types=member.metadata.get("bound_argument_types"),
                     source_indices=member.metadata.get("bound_argument_source_indices"),
+                    default_type_substitutions=member.metadata.get("default_type_substitutions"),
                 )
                 function_type = self._callable_function_type(symbol.type)
                 callable_function = self._builder.bitcast(function, function_type.as_pointer())
@@ -230,6 +233,7 @@ class CallsCodegenMixin:
                 member.metadata.get("bound_argument_defaults"),
                 argument_types=member.metadata.get("bound_argument_types"),
                 source_indices=member.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=member.metadata.get("default_type_substitutions"),
             )
             if native_intrinsic is not None:
                 result = emit_native_intrinsic(self, self._builder, symbol, arguments)
@@ -288,6 +292,7 @@ class CallsCodegenMixin:
                     member.metadata.get("bound_argument_defaults"),
                     argument_types=member.metadata.get("bound_argument_types"),
                     source_indices=member.metadata.get("bound_argument_source_indices"),
+                    default_type_substitutions=member.metadata.get("default_type_substitutions"),
                 )
                 result = self._builder.call(function, arguments, name="static_call")
                 self._release_call_temporaries(temporaries)
@@ -349,6 +354,7 @@ class CallsCodegenMixin:
                 member.metadata.get("bound_argument_defaults"),
                 argument_types=member.metadata.get("bound_argument_types"),
                 source_indices=member.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=member.metadata.get("default_type_substitutions"),
             )
             types = member.metadata["bound_argument_types"]
             synthetic = []
@@ -524,7 +530,10 @@ class CallsCodegenMixin:
                     node.metadata.pop("owned_typeops_result", None)
                 return result
             return field_value
-        receiver_class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
+        # `self` has the type of its layout, whose name also holds the type arguments.
+        receiver_class_name = (
+            receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name.split(".", 1)[0]
+        )
         owner = (
             self._method_owner(self._current_class, str(member.value))
             if node.value == "super" and self._current_class
@@ -586,7 +595,7 @@ class CallsCodegenMixin:
                 class_substitutions = (
                     dict(zip(dispatch_class_symbol.type_parameters, receiver_type.arguments, strict=True))
                     if isinstance(receiver_type, GenericType)
-                    else self._type_substitutions
+                    else self._class_type_substitutions.get(receiver_type.name, {})  # type: ignore[attr-defined]
                 )
                 owner_substitutions = self._mro_substitutions(  # type: ignore[attr-defined]
                     dispatch_class_symbol.unique_name, class_substitutions

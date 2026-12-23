@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from functools import cached_property
 from typing import Any
 
 from llvmlite import ir
@@ -12,10 +13,11 @@ from src.analyzer.types import GenericType, SemanticType
 from src.codegen.classes.layout import explicit_parameters
 from src.parser.schema import ASTType
 from src.specialization.base_fields import class_owners, has_several_bases
+from src.specialization.nodes import method_slot
 
 
 class ClassVtableMixin:
-    def _class_method_order(self, symbol: object) -> list[str]:
+    def _class_method_order(self, symbol: ClassSymbol) -> list[str]:
         """Return unique method names in concrete MRO order."""
         methods: list[str] = []
         for owner in reversed(getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)):
@@ -29,42 +31,13 @@ class ClassVtableMixin:
                     if method_name not in methods:
                         methods.append(method_name)
                     continue
-                method_specializations: set[tuple[SemanticType, ...]] = set()
-                slot_roots: dict[tuple[SemanticType, ...], str] = {}
-                for call in self._nodes(self._ast):
-                    if call.type != ASTType.CALL_EXPRESSION or call.value != method_name:
-                        continue
-                    receiver_class = call.metadata.get("receiver_class")
-                    if receiver_class not in (
-                        *(getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)),
-                        getattr(symbol, "codegen_name", None),
-                    ):
-                        continue
-                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-                    if arguments and not self._has_type_parameter(arguments):  # type: ignore[attr-defined]
-                        method_specializations.add(arguments)
-                        slot_roots.setdefault(arguments, call.metadata.get("virtual_slot_root", owner))
-                owner_name = getattr(owner_symbol, "name", "")
-                owner_codegen_name = getattr(owner_symbol, "codegen_name", None)
-                specialization_key = (
-                    owner_name if self._analysis["symbols"].get(owner_name) is owner_symbol else owner_codegen_name
+                if all(root is not owner_symbol for root in symbol.method_roots(method_name)):
+                    continue
+                slot = method_slot(owner_symbol.unique_name, method_name)
+                methods.extend(
+                    f"{slot}.{suffix}"
+                    for suffix in sorted(map(self._specialized_function_suffix, self._method_arguments.get(slot, ())))
                 )
-                external_specializations = (
-                    self._analysis.get("module_class_method_specializations", {})
-                    .get(specialization_key, {})
-                    .get(method_name, ())
-                )
-                method_specializations.update(external_specializations)
-                external_roots = (
-                    self._analysis.get("module_class_method_slot_roots", {})
-                    .get(specialization_key, {})
-                    .get(method_name, {})
-                )
-                for arguments in sorted(method_specializations, key=self._specialized_function_suffix):
-                    root = external_roots.get(arguments, slot_roots.get(arguments, owner))
-                    slot = f"{root}::{method_name}.{self._specialized_function_suffix(arguments)}"
-                    if slot not in methods:
-                        methods.append(slot)
         effectful = any(
             method.type.effects - {"Blocking"}
             for owner in getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)
@@ -74,13 +47,44 @@ class ClassVtableMixin:
         )
         return [slot for method in methods for slot in (method, f"{method}$effect")] if effectful else methods
 
-    def _class_mro_symbol(self, class_symbol: object, owner_name: str):
-        if getattr(class_symbol, "name", None) == owner_name:
-            return class_symbol
-        base_symbols = getattr(class_symbol, "base_symbols", {})
-        if owner_name in base_symbols:
-            return base_symbols[owner_name]
-        return self._analysis["symbols"].get(owner_name)
+    @cached_property
+    def _method_arguments(self: Any) -> dict[str, dict[tuple[SemanticType, ...], None]]:
+        """The type arguments of every generic method, by its slot; a module compiled alone finds its own calls."""
+        if "generic_method_arguments" in self._analysis:
+            return self._analysis["generic_method_arguments"]
+        found: dict[str, dict[tuple[SemanticType, ...], None]] = {}
+        for call in self._nodes(self._ast):
+            requests = [
+                (receiver, name, arguments, root)
+                for receiver, name, arguments, _, root in call.metadata.get(
+                    "junction_member_method_specializations", ()
+                )
+            ]
+            if call.type == ASTType.CALL_EXPRESSION and call.metadata.get("resolved_method_owner"):
+                arguments = call.metadata.get("resolved_type_arguments", ())
+                root = call.metadata.get("virtual_slot_root")
+                requests.append((call.metadata.get("receiver_class"), str(call.value), arguments, root))
+            for receiver, name, arguments, root in requests:
+                symbol = self._class_symbol_by_name(receiver) if receiver is not None else None
+                if not arguments or self._has_type_parameter(arguments) or symbol is None:
+                    continue
+                roots = symbol.method_roots(name)
+                if root or roots:
+                    found.setdefault(method_slot(root or roots[0].unique_name, name), {})[tuple(arguments)] = None
+        return found
+
+    def _generic_method_arguments(self, symbol: ClassSymbol, method_name: str) -> list[tuple[SemanticType, ...]]:
+        """Return the type arguments that a class compiles a generic method for: those of all its slots."""
+        slots = (method_slot(root.unique_name, method_name) for root in symbol.method_roots(method_name))
+        found = dict.fromkeys(arguments for slot in slots for arguments in self._method_arguments.get(slot, ()))
+        return sorted(found, key=self._specialized_function_suffix)  # type: ignore[attr-defined]
+
+    def _suffixed_arguments(self: Any, class_name: str, method_name: str, suffix: str) -> tuple[SemanticType, ...]:
+        candidates = self._generic_method_arguments(self._class_symbol_by_name(class_name), method_name)
+        return next((item for item in candidates if self._specialized_function_suffix(item) == suffix), ())
+
+    def _class_mro_symbol(self, class_symbol: ClassSymbol, owner_name: str) -> Any:
+        return class_symbol.owner(owner_name)
 
     def _vtable_method_key(self, name: str):
         data = bytearray(name.encode("utf-8")) + b"\0"
@@ -226,16 +230,7 @@ class ClassVtableMixin:
                 function = self.module.globals.get(inherited_name)
                 if function is None and owner_symbol is not None:
                     method = owner_symbol.methods.get(method_name)
-                    method_arguments = next(
-                        (
-                            arguments
-                            for arguments in self._analysis.get("module_class_method_specializations", {})
-                            .get(source_name, {})
-                            .get(method_name, ())
-                            if self._specialized_function_suffix(arguments) == method_suffix
-                        ),
-                        (),
-                    )
+                    method_arguments = self._suffixed_arguments(source_name, method_name, method_suffix)
                     if method is not None and method_arguments:
                         substitutions = {
                             **owner_bindings,
@@ -280,27 +275,7 @@ class ClassVtableMixin:
                     )
                     substitutions = self._mro_substitutions(source_name, class_bindings).get(contract_owner, {})
                     if method_suffix and inherited.type_parameters:
-                        arguments = next(
-                            (
-                                tuple(call.metadata["resolved_type_arguments"])
-                                for call in self._nodes(self._ast)
-                                if call.type == ASTType.CALL_EXPRESSION
-                                and call.value == method_name
-                                and call.metadata.get("resolved_type_arguments")
-                                and self._specialized_function_suffix(tuple(call.metadata["resolved_type_arguments"]))
-                                == method_suffix
-                            ),
-                            next(
-                                (
-                                    arguments
-                                    for arguments in self._analysis.get("module_class_method_specializations", {})
-                                    .get(source_name, {})
-                                    .get(method_name, ())
-                                    if self._specialized_function_suffix(arguments) == method_suffix
-                                ),
-                                (),
-                            ),
-                        )
+                        arguments = self._suffixed_arguments(source_name, method_name, method_suffix)
                         if arguments:
                             substitutions = {
                                 **substitutions,

@@ -57,7 +57,7 @@ class CallableAnalyzerMixin:
             if not self._function_return_types or self._current_function_name != "new":
                 self._raise_error("super is only valid in a constructor", node, code="E0371")
             parent_name = self._class_stack[-1].mro[1]
-            parent = self._class_stack[-1].base_symbols.get(parent_name) or self.current_scope.lookup(parent_name)
+            parent = self._class_stack[-1].owner(parent_name)
             constructor = parent.methods.get("new") if isinstance(parent, ClassSymbol) else None
             if constructor is None and len(self._class_stack[-1].bases) == 1:
                 self._raise_error("Parent class has no constructor", node, code="E0378")
@@ -561,7 +561,7 @@ class CallableAnalyzerMixin:
         required: set[str] = set()
         default_effects: dict[str, frozenset[str]] = {}
         for base_name in current.mro[1:]:
-            base = current.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+            base = current.owner(base_name)
             constructor = base.methods.get("new") if isinstance(base, ClassSymbol) else None
             if constructor is None:
                 continue

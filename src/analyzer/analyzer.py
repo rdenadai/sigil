@@ -54,6 +54,7 @@ from src.analyzer.types import (
     UnknownType,
     UnionType,
 )
+from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
@@ -464,7 +465,6 @@ class SemanticAnalyzer(
                     resolved_base_symbol = self.current_scope.lookup(base_name)
                     if isinstance(resolved_base_symbol, ClassSymbol):
                         symbol.base_symbols[base_name] = resolved_base_symbol
-                        symbol.base_symbols.update(resolved_base_symbol.base_symbols)
             finally:
                 self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
@@ -758,22 +758,6 @@ class SemanticAnalyzer(
             if symbol.codegen_name and symbol.declaration is not None:
                 nodes[symbol.codegen_name] = symbol.declaration
 
-        def type_depth(semantic_type: SemanticType) -> int:
-            if isinstance(semantic_type, GenericType):
-                return 1 + sum(type_depth(argument) for argument in semantic_type.arguments)
-            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
-                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
-                return 1 + type_depth(nested)
-            if isinstance(semantic_type, ResultType):
-                return 1 + type_depth(semantic_type.success) + type_depth(semantic_type.error)
-            if isinstance(semantic_type, MapType):
-                return 1 + type_depth(semantic_type.key) + type_depth(semantic_type.value)
-            if isinstance(semantic_type, TupleType):
-                return 1 + sum(type_depth(element) for element in semantic_type.elements)
-            if isinstance(semantic_type, UnionType):
-                return 1 + sum(type_depth(member) for member in semantic_type.members)
-            return 1
-
         def record_name(semantic_type: SemanticType) -> str | None:
             if isinstance(semantic_type, RecordType):
                 return semantic_type.name
@@ -786,9 +770,7 @@ class SemanticAnalyzer(
             if name is None:
                 return
             ancestors = [ancestor for ancestor in path if record_name(ancestor) == name]
-            if any(
-                record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
-            ):
+            if record_type in ancestors or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             symbol = records.get(name)
             if symbol is None:
@@ -838,28 +820,14 @@ class SemanticAnalyzer(
         for symbol in tuple(records.values()):
             records[symbol.codegen_name or symbol.name] = symbol
 
+        finite: set[SemanticType] = set()
+
         def class_name(semantic_type: SemanticType) -> str | None:
             if isinstance(semantic_type, ClassType):
                 return semantic_type.name
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
                 return semantic_type.base.name
             return None
-
-        def type_depth(semantic_type: SemanticType) -> int:
-            if isinstance(semantic_type, GenericType):
-                return 1 + sum(type_depth(argument) for argument in semantic_type.arguments)
-            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
-                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
-                return 1 + type_depth(nested)
-            if isinstance(semantic_type, ResultType):
-                return 1 + type_depth(semantic_type.success) + type_depth(semantic_type.error)
-            if isinstance(semantic_type, MapType):
-                return 1 + type_depth(semantic_type.key) + type_depth(semantic_type.value)
-            if isinstance(semantic_type, TupleType):
-                return 1 + sum(type_depth(element) for element in semantic_type.elements)
-            if isinstance(semantic_type, UnionType):
-                return 1 + sum(type_depth(member) for member in semantic_type.members)
-            return 1
 
         def visit_class(class_type: SemanticType, path: tuple[SemanticType, ...]) -> None:
             if isinstance(class_type, ClassType):
@@ -868,10 +836,10 @@ class SemanticAnalyzer(
                 assert isinstance(class_type, GenericType) and isinstance(class_type.base, ClassType)
                 name = class_type.base.name
             ancestors = [ancestor for ancestor in path if class_name(ancestor) == name]
-            if any(class_type == ancestor or type_depth(class_type) >= type_depth(ancestor) for ancestor in ancestors):
+            if class_type in ancestors or too_deep_to_specialize(class_type):
                 self._raise_error(f"Recursive class field involving '{name}'", node, code="E0379")
             symbol = classes.get(name)
-            if symbol is None:
+            if symbol is None or class_type in finite:
                 return
             next_path = (*path, class_type)
             for owner_name in (name, *symbol.mro[1:]):
@@ -890,6 +858,7 @@ class SemanticAnalyzer(
                 for attribute in owner.attributes.values():
                     field_type = self._substitute_type(attribute.type, bindings)
                     visit_type(field_type, next_path)
+            finite.add(class_type)
 
         def visit_record(name: str, bindings: dict[str, SemanticType], path: tuple[SemanticType, ...]) -> None:
             symbol = records.get(name)
@@ -909,9 +878,7 @@ class SemanticAnalyzer(
                 and isinstance(ancestor.base, RecordType)
                 and ancestor.base.name == name
             ]
-            if any(
-                record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
-            ):
+            if record_type in ancestors or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             next_path = (*path, record_type)
             for field in symbol.fields.values():

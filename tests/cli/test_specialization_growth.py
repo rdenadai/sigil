@@ -25,7 +25,7 @@ def growth_error(tmp_path: Path, files: dict[str, str]) -> TypeMismatchError:
         check(tmp_path, files)
     [error] = getattr(raised.value, "exceptions", [raised.value])
     assert error.code == "E0379"
-    assert "recursively expands type arguments" in error.message
+    assert "recursively expands type arguments" in error.message or "Recursive class field" in error.message
     return error
 
 
@@ -233,6 +233,100 @@ fn main() -> None:
             11,
             id="constructor_in_function",
         ),
+        pytest.param(
+            {
+                "main.sl": """fn f[T](v: T, n: int32) -> int32:
+    return f[Callable[T, T]](lambda x: T => x, n - 1)
+fn main() -> None:
+    print(f(1, 2))
+""",
+            },
+            "main.sl",
+            2,
+            id="callable_in_function",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class A[T]:
+    pub n: int32 = 1
+    fn go(self) -> int32:
+        return A[Callable[T, T]]().go()
+fn main() -> None:
+    print(A[int32]().go())
+""",
+            },
+            "main.sl",
+            4,
+            id="callable_in_class",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class A:
+    fn go[T](self, n: int32) -> int32:
+        return self.go[Callable[Callable[T, T], T]](n)
+fn main() -> None:
+    print(A().go[int32](1))
+""",
+            },
+            "main.sl",
+            3,
+            id="callable_in_method",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class A[T]:
+    pub n: int32 = 1
+    fn go(self) -> int32:
+        return A[tuple[T, T, T]]().go() + A[map[string, T]]().go()
+fn main() -> None:
+    print(A[int32]().go())
+""",
+            },
+            "main.sl",
+            4,
+            id="wide_types",
+        ),
+        pytest.param(
+            {
+                "main.sl": """fn g[T](n: int32 = g[list[T]]()) -> int32:
+    return n
+fn main() -> None:
+    print(g[int32]())
+""",
+            },
+            "main.sl",
+            1,
+            id="default_argument",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Box[T]:
+    pub v: list[T] = []
+    fn n(self, k: int32 = h[Box[T]](1)) -> int32:
+        return k
+fn h[T](n: int32) -> int32:
+    return Box[T]().n()
+fn main() -> None:
+    print(h[int32](1))
+""",
+            },
+            "main.sl",
+            3,
+            id="default_argument_of_method",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Node[T]:
+    pub n: list[Node[list[T]]] = []
+fn main() -> None:
+    let a: list[Node[int32]] = []
+    print(1)
+""",
+            },
+            "main.sl",
+            4,
+            id="nested_field",
+        ),
     ],
 )
 def test_growing_class_types_end_with_a_position(tmp_path: Path, files, filename: str, line: int) -> None:
@@ -273,3 +367,32 @@ def test_a_long_chain_of_generic_calls_does_not_overflow_the_stack(tmp_path: Pat
     [analysis] = check(tmp_path, {"main.sl": source}).values()
 
     assert len(analysis["module_generic_specializations"]) == length + 1
+
+
+def test_nested_applications_of_one_class_are_not_growth(tmp_path: Path) -> None:
+    # `Outt` holds a `Box[Inn]`, and `Inn` a `Box[list[int32]]`: a deeper type inside a field comes to an end.
+    check(
+        tmp_path,
+        {
+            "main.sl": """class Box[T]:
+    pub v: list[T] = []
+class Inn:
+    pub b: Box[list[int32]] = Box[list[int32]]()
+    pub m: list[Box[list[int32]]] = []
+class Outt:
+    pub b: list[Box[Inn]] = []
+record R[T]:
+    v: T
+record R1:
+    a: R[list[int32]]
+record R2:
+    b: R[R1]
+fn main() -> None:
+    let o = Outt()
+    o.b.append(Box[Inn]())
+    print(len(o.b))
+    let r = R2 { b: R[R1] { v: R1 { a: R[list[int32]] { v: [1] } } } }
+    print(r.b.v.a.v)
+"""
+        },
+    )

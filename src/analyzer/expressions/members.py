@@ -12,7 +12,6 @@ from src.analyzer.symbols import (
     ModuleSymbol,
     ProtocolSymbol,
     RecordSymbol,
-    Symbol,
     VariableSymbol,
     qualified_codegen_name,
 )
@@ -47,7 +46,10 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if not inherited or member.type != ASTType.CALL_EXPRESSION:
                 self._raise_error(f"Unknown super member '{member.value}'", member, code="E0362")
             owner, method = inherited[0]
-            signature = self._substitute_type(method.type, self._base_type_bindings(current, owner))  # type: ignore[attr-defined]
+            bindings = self._base_type_bindings(current, owner)  # type: ignore[attr-defined]
+            signature = self._substitute_type(method.type, bindings)
+            if bindings and any(signature.defaults):
+                member.metadata["default_type_substitutions"] = bindings
             self._validate_class_member_visibility(current, str(member.value), method, member, "method")  # type: ignore[arg-type]
             member.metadata["resolved_method_owner"] = owner
             self._called_methods[id(member)] = method
@@ -427,13 +429,15 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member.metadata["receiver_type"] = receiver_type
             if isinstance(receiver, ClassSymbol) and isinstance(receiver_type, GenericType):
                 member.metadata["static_receiver"] = receiver_type
+            if method_owner is not None and method_owner != class_symbol.name:
+                bindings = self._base_type_bindings(class_symbol, method_owner, receiver_type)  # type: ignore[attr-defined]
+            if bindings and any(signature.defaults):
+                member.metadata["default_type_substitutions"] = bindings
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
-                if method_owner is not None and method_owner != class_symbol.name:
-                    bindings = self._base_type_bindings(class_symbol, method_owner, receiver_type)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)
-                member.metadata["virtual_slot_root"] = self._virtual_method_root(class_symbol, member_name)
+                member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)
             self._check_effects(signature.effects, member)
             self._record_type(member, signature.returns)
@@ -549,7 +553,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         member_table = "methods" if isinstance(member_symbol, FunctionSymbol) else "attributes"
         if getattr(class_symbol, member_table).get(member_name) is not member_symbol:
             for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-                base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+                base = class_symbol.owner(base_name)
                 if isinstance(base, ClassSymbol) and getattr(base, member_table).get(member_name) is member_symbol:
                     owner = base
                     break
@@ -561,25 +565,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return {}
         return dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
 
-    def _mro_symbol(self, class_symbol: ClassSymbol, owner: str) -> Symbol | None:
-        # A class imported through its module is not in scope under its own name.
-        if owner == class_symbol.name:
-            return class_symbol
-        return class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
-
     def _method_owner(self, class_symbol: ClassSymbol, name: str) -> str | None:
         for owner in class_symbol.mro or (class_symbol.name,):
-            symbol = self._mro_symbol(class_symbol, owner)
+            symbol = class_symbol.owner(owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return None
-
-    def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
-        for owner in reversed(class_symbol.mro or (class_symbol.name,)):
-            symbol = self._mro_symbol(class_symbol, owner)
-            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
-                return symbol.name  # modules may name this base in different ways, but share the slot
-        return class_symbol.name
 
     def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:
         bindings = self._class_type_bindings(receiver_type, class_symbol)
@@ -587,7 +578,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if attribute is not None:
             return self._substitute_type(attribute.type, bindings)
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+            base = class_symbol.owner(base_name)
             if isinstance(base, ClassSymbol) and name in base.attributes:
                 base_bindings = self._base_type_bindings(class_symbol, base_name, receiver_type)  # type: ignore[attr-defined]
                 return self._substitute_type(base.attributes[name].type, base_bindings)
@@ -598,7 +589,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if method is not None:
             return method
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+            base = class_symbol.owner(base_name)
             if isinstance(base, ClassSymbol) and name in base.methods:
                 return base.methods[name]
         return None
@@ -608,7 +599,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if attribute is not None:
             return attribute
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+            base = class_symbol.owner(base_name)
             if isinstance(base, ClassSymbol) and name in base.attributes:
                 return base.attributes[name]
         return None
