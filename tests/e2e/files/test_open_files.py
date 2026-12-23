@@ -403,11 +403,14 @@ def test_opened_descriptors_are_not_inherited(tmp_path: Path) -> None:
     # The program opens the file as its first descriptor after the standard three.
     out, _ = run(
         tmp_path,
-        "let file = try fs.open(`{box}/file`)\nprint(try fs.read_text('/proc/self/fdinfo/3'))",
+        # Only the flags: the inode number also shown there differs between the two builds.
+        "let file = try fs.open(`{box}/file`)\n"
+        "for line in (try fs.read_text('/proc/self/fdinfo/3')).split('\\n'):\n"
+        "    if line.starts_with('flags:'):\n"
+        "        print(line)",
         setup=two_lines,
     )
-    [flags] = [line.split()[1] for line in out.splitlines() if line.startswith("flags:")]
-    assert int(flags, 8) & os.O_CLOEXEC
+    assert int(out.split()[1], 8) & os.O_CLOEXEC
 
 
 @pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
