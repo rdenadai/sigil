@@ -470,7 +470,8 @@ The order does not matter, and the rule reaches into nested literals:
 | Operands of `==` and `!=` | `values == []` | the type of `values` |
 | Arguments of one generic call, fields of one generic record | `pick({}, {'a': 1})` for `fn pick[A](a: A, b: A)` | `map[string, int32]` |
 
-`{}` becomes a map or a set to match the other value. When the other arms have
+A literal of a generic record takes part too: `n == 1 ? G { v: [] } : G { v: [1] }`
+is a `G[int32]`. `{}` becomes a map or a set to match the other value. When the other arms have
 several list types, as in `['a']`, `[1]`, and `[]`, none is a better guess.
 
 An arm that is the literal `None` makes the result an `Option` of the other

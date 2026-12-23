@@ -10,6 +10,7 @@ from src.analyzer.types import (
     UNKNOWN,
     ArrayType,
     CollectionType,
+    GenericType,
     JunctionType,
     MapType,
     OptionType,
@@ -53,6 +54,9 @@ def close_type(kind: SemanticType, other: SemanticType) -> SemanticType:
         elements = other.elements[:1] * len(kind.elements) if other.variadic else other.elements
         if len(elements) == len(kind.elements):
             return TupleType(tuple(close_type(*pair) for pair in zip(kind.elements, elements, strict=True)))
+    if isinstance(kind, GenericType) and isinstance(other, GenericType) and kind.base == other.base:
+        pairs = zip(kind.arguments, other.arguments, strict=True)
+        return GenericType(kind.base, tuple(close_type(*pair) for pair in pairs))
     if isinstance(kind, OptionType):
         return OptionType(close_type(kind.inner, other.inner if isinstance(other, OptionType) else other))
     return kind

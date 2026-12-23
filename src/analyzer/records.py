@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol
+from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -245,13 +246,14 @@ class RecordAnalyzerMixin:
         fixed = dict(bindings)
         expected = self._expected_expression_type
         if not explicit_nodes and isinstance(expected, GenericType) and expected.base == record.type:
-            bindings.update(dict(zip(record.type_parameters, expected.arguments, strict=True)))
-            # A concrete expected argument wins too; one that names a type parameter is only a hint.
-            fixed.update(
-                (name, argument)
+            hints = {
+                name: argument
                 for name, argument in zip(record.type_parameters, expected.arguments, strict=True)
-                if not _mentions_type_parameter(argument)
-            )
+                if not is_open(argument)
+            }
+            bindings.update(hints)
+            # A concrete expected argument wins too; one that names a type parameter is only a hint.
+            fixed.update({name: hint for name, hint in hints.items() if not _mentions_type_parameter(hint)})
         seen: set[str] = set()
         has_spread = any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children)
         supplied = {str(field.value): field for field in node.children if field.type != ASTType.SPREAD_EXPRESSION}
@@ -331,9 +333,22 @@ class RecordAnalyzerMixin:
                     help=f"Provide a value for '{name}'",
                 )
         for name in record.type_parameters:
-            if name not in bindings or isinstance(bindings[name], UnknownType):
+            if name not in bindings or isinstance(bindings[name], UnknownType) and not is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
+        self._type_record_literal(node, record, bindings)
+        return node
+
+    def _type_record_literal(self, node: ASTNode, record: RecordSymbol, bindings: dict[str, SemanticType]) -> None:
+        """Convert the fields of a record literal to the type that ``bindings`` give it.
+
+        An empty literal in a field can leave that type open. The fields then wait for the values beside the record.
+        """
+        if any(is_open(bindings[name]) for name in record.type_parameters):
+            node.metadata["open_record"] = record
+            arguments = tuple(bindings[name] for name in record.type_parameters)
+            self._record_type(node, GenericType(record.type, arguments))  # type: ignore[attr-defined]
+            return
         self._validate_type_parameter_bounds(record, bindings, node)
         resolved = tuple(bindings[name] for name in record.type_parameters)
         result = GenericType(record.type, resolved) if resolved else record.type
@@ -361,4 +376,3 @@ class RecordAnalyzerMixin:
             self._convert_storage(field_node.children[0], expected)
         node.metadata["resolved_type_arguments"] = resolved
         self._record_type(node, result)
-        return node

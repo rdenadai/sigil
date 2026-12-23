@@ -237,3 +237,50 @@ fn main() -> None:
 """,
         "[[]]\n[[6]]\n[[], []]\n{a: []}\n([], 1)\n1\n[[]]\n",
     )
+
+
+def test_empty_fields_of_generic_records(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record G[T]:
+    v: list[T]
+record Q[T]:
+    xs: list[G[T]]
+    v: T
+record Two[A, B]:
+    a: list[A]
+    b: map[string, B]
+fn pick[A](a: A, b: A) -> A:
+    return a
+fn main() -> None:
+    let n = 1
+    let q = Q { v: 1, xs: [] }
+    print(q.v)
+    let q2 = Q { xs: [G { v: [] }], v: `s{n}` }
+    print(q2.xs.get(0).v)
+    let w = [Two { a: [], b: {} }, Two { a: [1], b: {} }, Two { a: [], b: {'k': `w{n}`} }]
+    print(w.get(0).b)
+    print(w.get(2).b)
+    let g = n == 1 ? G { v: [] } : G { v: [`a{n}`] }
+    print(g.v)
+    let g2 = n == 1 ? G { v: [`a{n}`] } : G { v: [] }
+    print(g2.v)
+    let h = match n:
+        1 => Two { a: [], b: {'x': `b{n}`} }
+        _ => Two { a: [1], b: {} }
+    print(h.a)
+    print(h.b)
+    let l = [G { v: [] }, G { v: [2.5] }]
+    print(l.get(0).v)
+    let p = pick(G { v: [] }, G { v: [`p{n}`] })
+    print(p.v)
+    let r = (n == 2 ? None : G { v: [] }) ?? G { v: [`o{n}`] }
+    print(r.v)
+    print(G { v: [] } == G { v: [1] })
+    let m: map[string, G[int64]] = {'a': G { v: [] }}
+    print(m.get('a', G { v: [1] }).v)
+    let nn = n == 1 ? Q { xs: [], v: [] } : Q { xs: [], v: [`z{n}`] }
+    print(nn.v)
+""",
+        "1\n[]\n{}\n{k: w1}\n[]\n[a1]\n[]\n{x: b1}\n[]\n[]\n[]\nfalse\n[]\n[]\n",
+    )

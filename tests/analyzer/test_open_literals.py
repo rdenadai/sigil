@@ -13,6 +13,8 @@ def _analyze(body: str) -> tuple[dict, list[Exception]]:
     source = f"""record Pair[A]:
     first: A
     second: A
+record Bag[A]:
+    items: list[A]
 class Box[A]:
     item: A
     fn new(item: A):
@@ -75,7 +77,7 @@ def test_empty_arm_takes_the_type_of_the_others(arms: tuple[str, ...], expected:
     for value in values:
         result, errors = _analyze(f"    let found = {value}")
         assert not errors, value
-        declaration = result["body"][5].children[-1].children[0]
+        declaration = result["body"][6].children[-1].children[0]
         assert str(result["node_types"][id(declaration)]) == expected
         # Codegen reads the type of the literal itself.
         assert not [kind for kind in result["node_types"].values() if "Unknown" in str(kind)]
@@ -92,6 +94,7 @@ def test_empty_arm_takes_the_type_of_the_others(arms: tuple[str, ...], expected:
         (("n == 1 ? {} : {}", "{'a': 1}"), ("pick(*)", "joined(*)", "[*]")),
         (("some ?? []", "[]"), ("pick(*)", "[*]")),
         (("(n == 1 ? None : {}) ?? {}", "{'a': 1}"), ("pick(*)", "joined(*)", "[*]")),
+        (("Bag { items: [] }", "Bag { items: [1] }"), ("pick(*)", "[*]", "Pair { * }", "[(1, *)]")),
         (("[]", "5", "['a']"), ("[*]",)),
         (("[]", "true", "['a']", "[[]]"), ("[*]",)),
     ],
@@ -177,6 +180,7 @@ _NO_LIST = "Cannot infer the type of '[]'"
         ("let a = Box([])", "Cannot infer the type of 'a' from an empty literal"),
         ("let a = Pair { first: [], second: [] }", "Cannot infer the type of 'a' from an empty literal"),
         ("print(`{[]}`)", _NO_LIST),
+        ("let a = Bag { items: [] }", "Cannot infer the type of 'a' from an empty literal"),
         ("print([])", _NO_LIST),
         ("print({})", "Cannot infer the type of '{}'"),
         ("print(same([]))", _NO_LIST),

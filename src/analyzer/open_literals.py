@@ -15,6 +15,7 @@ from src.analyzer.types import (
     ArrayType,
     NONE,
     CollectionType,
+    GenericType,
     MapType,
     OptionType,
     SemanticType,
@@ -72,6 +73,11 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
                 return
             target = fitting[0]
         closed = close_type(kind, target)
+        record = node.metadata.get("open_record")
+        if record is not None and isinstance(closed, GenericType):
+            bindings = dict(zip(record.type_parameters, closed.arguments, strict=True))
+            self._type_record_literal(node, record, bindings)  # type: ignore[attr-defined]
+            return
         for child, slot in self._open_slots(node, closed):
             self._close_literal(child, slot)
         self._record_type(node, closed)
