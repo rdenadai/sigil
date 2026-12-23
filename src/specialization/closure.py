@@ -74,12 +74,19 @@ class SpecializationClosure:
         self._classes: dict[str, dict[Arguments, None]] = {}
         self._methods: dict[str, dict[tuple[str, Arguments], None]] = {}
         self._records: set[tuple[str, Arguments]] = set()
+        self._local_functions: dict[int, tuple[str, ASTNode]] = {}
+        self._local_bodies: dict[int, _Body] = {}
+        # The type arguments of each generic local function, by its id() and the types of the enclosing parameters.
+        self._local_arguments: dict[int, dict[tuple[tuple[str, SemanticType], ...], dict[Arguments, None]]] = {}
         # By slot: the type arguments of a generic method in the whole program. Every module gets the same table, so
         # that all of them give a method the same index in a vtable.
         self._method_arguments: dict[str, dict[Arguments, None]] = {}
         for analysis in analyses.values():
             analysis["generic_method_arguments"] = self._method_arguments
+            analysis["local_generic_specializations"] = self._local_arguments
         for module_name, unit in graph.modules.items():
+            for node_id, node in analyses[module_name].local_generic_functions.items():
+                self._local_functions[node_id] = module_name, node
             symbols = analyses[module_name]["symbols"]
             for node in unit.ast.get("body", []):
                 declaration = node
@@ -230,10 +237,36 @@ class SpecializationClosure:
         arguments = node.metadata.get("resolved_type_arguments")
         signature = node.metadata.get("specialized_signature")
         name = node.metadata.get("codegen_name")
-        if not arguments or signature is None or name is None:
+        if not arguments or signature is None:
             return
         concrete = tuple(substitute_type(argument, bindings) for argument in arguments)
+        if node.metadata.get("local_function"):
+            self._request_local(node.metadata["function_declaration_id"], concrete, bindings, origin)
+        if name is None:
+            return
         self.request_function(module, name, concrete, substitute_type(signature, bindings), origin)
+
+    def _request_local(self, declaration: int, arguments: Arguments, bindings: Bindings, origin: ASTNode) -> None:
+        """Request a generic local function for its arguments and those of the bodies around it."""
+        module, declared = self._local_functions[declaration]
+        node = declared
+        while node.type == ASTType.DECORATOR:
+            node = node.children[0]
+        names = node.metadata["enclosing_type_parameters"]
+        if any(name not in bindings for name in names):
+            return  # The body around it is generic, and asks again for each of its own specializations.
+        self._reject_growth(module, node.value.name, arguments, origin)
+        enclosing = tuple((name, bindings[name]) for name in names)
+        requested = self._local_arguments.setdefault(declaration, {}).setdefault(enclosing, {})
+        if arguments in requested or any(map(_contains_type_parameter, arguments)):
+            return
+        requested[arguments] = None
+        body = self._local_bodies.get(declaration)
+        if body is None:
+            signature = self.analyses[module]["node_types"][declaration]
+            body = self._local_bodies[declaration] = self._collect(module, [declared], [(signature, node)])
+        own = zip(node.value.type_parameters, arguments, strict=True)
+        self._pending.append((module, body, {**dict(enclosing), **dict(own)}))
 
     def _request_methods(self, module: str, call: ASTNode, bindings: Bindings) -> None:
         for receiver, method, arguments, owner, slot_root in call.metadata.get(

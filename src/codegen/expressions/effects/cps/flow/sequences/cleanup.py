@@ -85,7 +85,10 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                     elif leaf.value not in available_types:
                         return False
         elif statement.type == ASTType.FUNCTION_DECLARATION:
-            if statement.value.type_parameters:
+            # A handler in another generic function lowers this block without the types of the body it is from.
+            if any(
+                name not in self._type_substitutions for name in statement.metadata.get("enclosing_type_parameters", ())
+            ):
                 return False
             available_types[statement.value.name] = self._node_semantic_type(statement)
         elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
