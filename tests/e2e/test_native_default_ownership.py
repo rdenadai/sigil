@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -244,3 +244,26 @@ fn main() -> None:
         "[a]\n",
     )
 
+
+@pytest.mark.parametrize("head", ["Box[T]", "Box"])
+def test_an_imported_class_can_write_self_in_its_constructor(tmp_path: Path, head: str) -> None:
+    # docs/examples/02-intermediate/12-modules-and-imports.sl
+    item = "T" if head == "Box[T]" else "string"
+    (tmp_path / "lib.sl").write_text(
+        f"""export class {head}:
+    pub item: {item}
+
+    pub fn new(self, item: {item}):
+        self.item = item
+"""
+    )
+    result = run_program(
+        tmp_path,
+        """from lib import Box
+
+fn main() -> None:
+    let box = Box('x')
+    print(box.item)
+""",
+    )
+    assert (result.returncode, result.stdout) == (0, "x\n"), result.stderr
