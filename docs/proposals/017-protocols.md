@@ -103,7 +103,9 @@ named associated-type bindings at protocol use sites, generic protocol bounds,
 dynamic witness dispatch, field read/write dispatch, `Self`
 identity checks, and protocol-value ownership are implemented. Bounds and
 conformance are checked at declarations and uses, and bounded type parameters
-provide protocol member lookup inside generic bodies.
+provide protocol member lookup inside generic bodies. Declaration order does
+not matter: functions, classes and other protocols can use a protocol declared
+below them, and its conformance is checked there as well.
 
 Custom iteration through a protocol is out of scope for v2. Range, collection,
 and other existing `for` forms are unrelated to protocol conformance.

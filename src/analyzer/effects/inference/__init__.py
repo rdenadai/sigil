@@ -647,7 +647,8 @@ class BlockingEffectInference:
         )
 
     def apply_method_effects(self):
-        for symbol in self.class_methods.values():
+        requirements = [method for methods in self.protocol_requirements.values() for method in methods.values()]
+        for symbol in (*self.class_methods.values(), *requirements):
             function = self.functions[symbol.name].value
             self.analyzer._method_effects[id(function)] = (
                 frozenset({"Blocking"} if symbol.name in self.blocking else ()),
