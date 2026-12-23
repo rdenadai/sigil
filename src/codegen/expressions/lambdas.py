@@ -12,12 +12,14 @@ from src.analyzer.types import (
     ResultType,
 )
 from src.analyzer.generators import GENERATOR_BODY_RESULT
+from src.codegen.expressions.local_generics import LocalGenericsCodegenMixin
 from src.codegen.statements.generators import ENVIRONMENT
 from src.parser.schema import ASTNode, ASTType
 
 
-class LambdasCodegenMixin:
+class LambdasCodegenMixin(LocalGenericsCodegenMixin):
     _in_task_body: bool
+    _constructor_inline: bool
 
     def _emit_local_function(
         self,
@@ -69,6 +71,7 @@ class LambdasCodegenMixin:
             and leaf.value not in parameter_names
             and (leaf.value in self._local_semantic_types or leaf.value in self._active_captures)  # type: ignore[has-type]
         )
+        captures.update(self._generic_local_captures(body_nodes, id(node)))
         name = function_name or self._module_symbol_name(f"local.{self._lambda_counter}")  # type: ignore[attr-defined]
         self._lambda_counter += 1
         capture_names = sorted(captures)
@@ -123,7 +126,9 @@ class LambdasCodegenMixin:
                 else:
                     self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
-        function = ir.Function(self.module, self._callable_function_type(signature), name=name)
+        function = self.module.globals.get(name) or ir.Function(  # type: ignore[attr-defined]
+            self.module, self._callable_function_type(signature), name=name
+        )
         public = function
         element = self._generator_element(node, self._type_substitutions)  # type: ignore[attr-defined]
         if element is not None:
@@ -148,7 +153,6 @@ class LambdasCodegenMixin:
             self._class_locals,
             self._option_locals,
             self._closure_locals,
-            self._generic_local_slots,
             getattr(self, "_current_return_type", None),
             getattr(self, "_current_effect_signature", None),
             getattr(self, "_recursive_functions", {}),
@@ -164,7 +168,6 @@ class LambdasCodegenMixin:
         self._active_captures = {}
         self._list_locals, self._set_locals, self._map_locals = [], [], []
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
-        self._generic_local_slots = {}
         self._expression_temporaries = []
         setattr(self, "_active_try_handler", None)
         setattr(self, "_pending_finally_values", [])
@@ -185,7 +188,9 @@ class LambdasCodegenMixin:
         self._recursive_functions = {
             declaration.name: (task_factory or public, function.args[0], signature),
         }
+        self._bind_own_closure(node, body_nodes, function.args[0], task_factory or public)
         self._in_task_body = task_factory is not None
+        saved_inline, self._constructor_inline = self._constructor_inline, False
         offset = 1
         for parameter, argument, parameter_type in zip(
             declaration.params, function.args[offset:], signature.parameters, strict=True
@@ -238,6 +243,7 @@ class LambdasCodegenMixin:
                     self._builder.ret_void()
             else:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
+        self._constructor_inline = saved_inline
         (
             self._builder,
             self._locals,
@@ -249,7 +255,6 @@ class LambdasCodegenMixin:
             self._class_locals,
             self._option_locals,
             self._closure_locals,
-            self._generic_local_slots,
             self._current_return_type,
             self._current_effect_signature,
             self._recursive_functions,
@@ -287,6 +292,7 @@ class LambdasCodegenMixin:
             for access in body_nodes
             if access.type == ASTType.CLASS_MEMBER_ACCESS and access.value in self._local_semantic_types
         )
+        captures.update(self._generic_local_captures(body_nodes))
         captures = {
             capture
             for capture in captures

@@ -95,27 +95,15 @@ class DecoratorCodegenMixin:
             raise self._error("Local decorators currently support function declarations only")
         self._emit_local_function_declaration(declaration)
         if declaration.value.type_parameters:
-            calls = {
-                (tuple(call.metadata["resolved_type_arguments"]), call.metadata["specialized_signature"])
-                for call in self._nodes(self._ast)
-                if call.type in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
-                and call.metadata.get("function_declaration_id") == id(declaration)
-                and "resolved_type_arguments" in call.metadata
-                and "specialized_signature" in call.metadata
-            }
-            for type_arguments, signature in calls:
-                resolved = tuple(
-                    self._substitute_decorator_type(argument, self._type_substitutions) for argument in type_arguments
-                )
-                slot = self._generic_local_slots[(id(declaration), resolved)]
+            for resolved in self._local_generic_arguments(declaration):  # type: ignore[attr-defined]
+                name, target_type = self._generic_local_names[id(declaration), resolved]  # type: ignore[attr-defined]
                 previous_substitutions = self._type_substitutions
                 try:
                     self._type_substitutions = {
                         **previous_substitutions,
                         **dict(zip(declaration.value.type_parameters, resolved, strict=True)),
                     }
-                    target_type = self._substitute_decorator_type(signature, self._type_substitutions)
-                    self._apply_decorators_to_local_slot(slot, target_type, decorators)
+                    self._apply_decorators_to_local_slot(self._locals[name], target_type, decorators)  # type: ignore[attr-defined]
                 finally:
                     self._type_substitutions = previous_substitutions
             return

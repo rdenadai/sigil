@@ -184,7 +184,8 @@ parentheses: `(1, a)`, a one-element tuple as `(1,)`, and the empty tuple as
 `()`. A collection of records,
 classes, options or results does not compile in a `print`.
 A tuple can hold `complex` values. A list, set, array, or map cannot: it is a
-compile-time error (`E0381`).
+compile-time error (`E0381`). A `tuple[complex, ...]` cannot be the source of a
+loop, `iter`, or a pipeline stage, which gives the same error.
 
 Arrays, lists, sets, and variadic tuples can be consumed by `for`. Ranges and
 strings have their own iteration rules; maps support `iter(map)` and yield

@@ -16,6 +16,7 @@ from src.analyzer.symbols import (
     VariableSymbol,
     linkable_codegen_name,
 )
+from src.analyzer.type_system.resolution import spelled
 from src.analyzer.shadowing import rename_hidden_names
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
@@ -411,6 +412,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if self.current_scope.contains_local(name):
             self._raise_error(f"Function '{name}' already declared", node, code="E0360")
         type_parameters = self._type_parameter_names(node.value.type_parameters, node)
+        if type_parameters:
+            enclosing = tuple(dict.fromkeys(kind.name for scope in self._type_parameters for kind in scope.values()))
+            type_parameters = self._distinct_type_parameters(type_parameters, enclosing)
+            node.value.type_parameters = type_parameters
+            node.metadata["enclosing_type_parameters"] = enclosing
+            self._local_generic_functions[id(node)] = node
         self._push_type_parameters(type_parameters)
         try:
             parameters = tuple(
@@ -540,14 +547,16 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         previous_explicit = self._constructor_explicit_fields
         previous_loop_depth = self._loop_depth
         self._loop_depth = 0
-        class_parameters = tuple(self._class_stack[-1].type_parameters) if self._class_stack else ()
+        # A local function sees them through the method around it, where a closer parameter can hide them.
+        in_method = self._class_stack and len(self._function_body_stack) == 1
+        class_parameters = tuple(self._class_stack[-1].type_parameters) if in_method else ()
         type_parameters = self._type_parameter_names(node.value.type_parameters, node)
         self._enter_scope().is_function = True
         self._push_type_parameters(class_parameters + type_parameters)
         for name in class_parameters + type_parameters:
-            parameter = self._lookup_type_parameter(name)
+            parameter = self._lookup_type_parameter(spelled(name))
             if parameter is not None:
-                self.current_scope.define(name, VariableSymbol(name, parameter))
+                self.current_scope.define(spelled(name), VariableSymbol(spelled(name), parameter))
         self._current_function_name = node.value.name
         self._main_returns_status = node.type == ASTType.MAIN_DECLARATION and (
             node.value.return_type_name is not None
@@ -578,10 +587,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if self._class_stack[-1].type_parameters:
                 class_type = GenericType(
                     class_type,
-                    tuple(
-                        self._lookup_type_parameter(name) or TypeParameterType(name)
-                        for name in self._class_stack[-1].type_parameters
-                    ),
+                    tuple(TypeParameterType(name) for name in self._class_stack[-1].type_parameters),
                 )
             if (
                 node.value.return_type_node is None
@@ -625,9 +631,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if class_parameters:
                     parameter_type = GenericType(
                         parameter_type,
-                        tuple(
-                            self._lookup_type_parameter(name) or TypeParameterType(name) for name in class_parameters
-                        ),
+                        tuple(TypeParameterType(name) for name in class_parameters),
                     )
             if self.current_scope.contains_local(param.name):
                 self._raise_error(f"Parameter '{param.name}' already declared", node, code="E0360")

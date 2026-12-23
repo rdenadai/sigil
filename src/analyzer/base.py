@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
 from src.analyzer.records import record_dependency_order
@@ -56,6 +57,8 @@ from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 
 
+INSTANCE_MARK = "\x1f"  # Before the number of a call, in the name of a type parameter that the call infers.
+_CALL_INSTANCE = re.compile(rf"{INSTANCE_MARK}\d+")
 COLLECTION_LITERALS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
 LITERAL_TYPES = {
     ASTType.BOOLEAN_LITERAL: BOOL,
@@ -125,11 +128,13 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._constructor_explicit_fields: set[str] | None = None
         self._receiver_aliases: dict[int, VariableSymbol] = {}
         # The source name of each local that a try, catch or finally block renamed.
+        self._call_instances = 0
         self._renamed_locals: dict[str, str] = {}
         self._checking_assignment_target = False
         self._field_target_count = 0
         self._loop_depth = 0
         self._class_stack: list[Any] = []
+        self._local_generic_functions: dict[int, ASTNode] = {}  # By id(), with their decorators.
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
         self._predeclared_imports: set[int] = set()
@@ -212,6 +217,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         help: str | None = None,
     ) -> NoReturn:
         token = node.token if node else None
+        if INSTANCE_MARK in f"{message}{note}{help}":
+            message = _CALL_INSTANCE.sub("", message)
+            note, help = (text and _CALL_INSTANCE.sub("", text) for text in (note, help))
         for unique, name in self._renamed_locals.items():
             message = message.replace(unique, name)
             help = help and help.replace(unique, name)
@@ -369,6 +377,14 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 code="E0381",
             )
 
+    def _reject_complex_iteration(self, consumer: ASTNode, source_type: SemanticType) -> None:
+        """Reject reading the complex values of a tuple one by one; other collections cannot hold them."""
+        if isinstance(source_type, TupleType) and source_type.variadic:
+            element = source_type.elements[0]
+            self._reject_complex_collection_element(element, consumer)
+            if self._contains_type_parameter(element):  # type: ignore[attr-defined]
+                consumer.metadata["deferred_iteration_element"] = element
+
     def _validate_complex_collection_types(self, semantic_type: SemanticType, node: ASTNode) -> None:
         if isinstance(semantic_type, (ArrayType, CollectionType)):
             self._reject_complex_collection_element(semantic_type.element, node)
@@ -448,6 +464,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 if not isinstance(element, TypeParameterType):
                     self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
             self._check_specialized_handle_rules(body_node, body_type, bindings, call_node)  # type: ignore[attr-defined]
+            if (element := body_node.metadata.get("deferred_iteration_element")) is not None:
+                self._reject_complex_collection_element(self._substitute_type(element, bindings), call_node)  # type: ignore[attr-defined]
             print_type = body_node.metadata.get("deferred_print_argument_type")
             if print_type is not None:
                 self._validate_print_argument_type(self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]
@@ -616,6 +634,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             scopes=self.scopes,
             diagnostics=self.diagnostics,
         )
+        result.local_generic_functions = self._local_generic_functions
         result["uses_generators"] = self._uses_generators
         result["uses_async"] = self._uses_async
         return result

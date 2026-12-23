@@ -31,6 +31,24 @@ fn main() -> None:
             id="parameters_do_not_hide_the_callers_names",
         ),
         pytest.param(
+            """class Named:
+    pub name: string
+    fn new(name: string):
+        fn checked(text: string) -> string:
+            return text
+        self.name = checked(name)
+
+class Child(Named):
+    fn new():
+        super(`c{1}`)
+
+fn main() -> None:
+    print(Child().name)
+""",
+            "c1\n",
+            id="a_local_function_of_the_parent_returns",
+        ),
+        pytest.param(
             """class Store:
     pub values: list[int64]
     pub name: string

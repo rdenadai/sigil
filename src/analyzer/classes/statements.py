@@ -116,10 +116,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self_type = (
                 GenericType(
                     class_symbol.type,
-                    tuple(
-                        self._lookup_type_parameter(name) or TypeParameterType(name)
-                        for name in class_symbol.type_parameters
-                    ),
+                    tuple(TypeParameterType(name) for name in class_symbol.type_parameters),
                 )
                 if class_symbol.type_parameters
                 else class_symbol.type
@@ -335,10 +332,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         receiver_type = (
             GenericType(
                 class_symbol.type,
-                tuple(
-                    self._lookup_type_parameter(name) or TypeParameterType(name)
-                    for name in class_symbol.type_parameters
-                ),
+                tuple(TypeParameterType(name) for name in class_symbol.type_parameters),
             )
             if class_symbol.type_parameters
             else class_symbol.type
@@ -466,15 +460,15 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         self._validate_effect_names(node, function.effects)
         if function.name == "new" and node.value.is_static:
             self._raise_error("Constructor 'new' cannot be static", node, code="E0378")
-        method_parameters = self._type_parameter_names(function.type_parameters, node)
+        method_parameters = self._distinct_type_parameters(
+            self._type_parameter_names(function.type_parameters, node), class_symbol.type_parameters
+        )
+        function.type_parameters = method_parameters
         self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
         class_self_type = (
             GenericType(
                 class_symbol.type,
-                tuple(
-                    self._lookup_type_parameter(name) or TypeParameterType(name)
-                    for name in class_symbol.type_parameters
-                ),
+                tuple(TypeParameterType(name) for name in class_symbol.type_parameters),
             )
             if class_symbol.type_parameters
             else class_symbol.type
@@ -554,9 +548,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         for base_name, inherited in inherited_methods:
             if inherited.is_static != symbol.is_static:
                 self._raise_error(f"Override '{function.name}' changes static dispatch", node, code="E0377")
-            inherited_signature = self._substitute_type(
-                inherited.type, self._base_type_bindings(class_symbol, base_name)
-            )
+            inherited_signature = self._inherited_signature(class_symbol, base_name, inherited, symbol)
             if function.name != "new" and not symbol.type.effects <= inherited_signature.effects:
                 self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
             inherited_parameters = (
@@ -584,6 +576,15 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         if not symbol.is_abstract:
             self._declared_methods.add(id(node))
         self._pop_type_parameters()
+
+    def _inherited_signature(
+        self, class_symbol: ClassSymbol, base_name: str, inherited: FunctionSymbol, method: FunctionSymbol
+    ) -> FunctionType:
+        """Return the type of an inherited method as the class sees it, with the type parameters of its own method."""
+        names = zip(inherited.type_parameters, map(TypeParameterType, method.type_parameters), strict=False)
+        return self._substitute_type(
+            inherited.type, {**self._base_type_bindings(class_symbol, base_name), **dict(names)}
+        )
 
     def _inherited_methods(self, class_symbol: ClassSymbol, name: str) -> list[tuple[str, FunctionSymbol]]:
         """Return each base class, nearest first, that declares the method ``name``."""

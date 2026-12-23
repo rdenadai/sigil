@@ -63,6 +63,11 @@ ANNOTATION_TYPES = {
 }
 
 
+def spelled(parameter: str) -> str:
+    """Return a type parameter as the source spells it; see `_distinct_type_parameters`."""
+    return parameter.rstrip("'")
+
+
 class TypeResolutionMixin:
     """Turn declared types into semantic types."""
 
@@ -103,7 +108,7 @@ class TypeResolutionMixin:
         return UnknownType(f"unknown annotation: {annotation}")
 
     def _push_type_parameters(self: Any, names: tuple[str, ...]) -> None:
-        self._type_parameters.append({name: TypeParameterType(name) for name in names})
+        self._type_parameters.append({spelled(name): TypeParameterType(name) for name in names})
 
     def _pop_type_parameters(self: Any) -> None:
         self._type_parameters.pop()
@@ -115,6 +120,20 @@ class TypeResolutionMixin:
                 self._raise_error(f"Duplicate type parameter '{name}'", node, code="E0360")
             seen.add(name)
         return names
+
+    @staticmethod
+    def _distinct_type_parameters(names: tuple[str, ...], enclosing: tuple[str, ...]) -> tuple[str, ...]:
+        """Return the names of the type parameters of a method or a local function inside the compiler.
+
+        A type names a parameter by its text, and a body can use values of both. So a `T` that hides another `T` is
+        named `T'`, which no source can spell.
+        """
+        distinct = []
+        for name in names:
+            while name in enclosing:
+                name += "'"
+            distinct.append(name)
+        return tuple(distinct)
 
     def _lookup_type_parameter(self: Any, name: str) -> TypeParameterType | None:
         for parameters in reversed(self._type_parameters):
@@ -153,7 +172,9 @@ class TypeResolutionMixin:
                 self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
             )
             return candidate if isinstance(candidate, ProtocolSymbol) else None
-        return None
+        bound = self._enclosing_type_parameter_bound(name)
+        candidate = self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+        return candidate if isinstance(candidate, ProtocolSymbol) else None
 
     def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
         """Resolve the full protocol bound, including its type arguments."""
@@ -174,6 +195,16 @@ class TypeResolutionMixin:
             index = symbol.type_parameters.index(name)
             bound = symbol.type_parameter_bounds[index]
             return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+        bound = self._enclosing_type_parameter_bound(name)
+        if bound is None:
+            return None
+        return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+
+    def _enclosing_type_parameter_bound(self: Any, name: str) -> ASTNode | str | None:
+        """Return the bound that a function around a local function declares for its type parameter."""
+        for body in reversed(self._function_body_stack[:-1]):
+            if name in body.value.type_parameters:
+                return body.value.type_parameter_bounds[body.value.type_parameters.index(name)]
         return None
 
     def _declaring_class_type(self: Any) -> SemanticType:
@@ -181,9 +212,7 @@ class TypeResolutionMixin:
         class_symbol = self._class_stack[-1]
         if not class_symbol.type_parameters:
             return class_symbol.type
-        arguments = (
-            self._lookup_type_parameter(name) or TypeParameterType(name) for name in class_symbol.type_parameters
-        )
+        arguments = (TypeParameterType(name) for name in class_symbol.type_parameters)
         return GenericType(class_symbol.type, tuple(arguments))
 
     def _validate_named_type(self: Any, type_name: str, node: ASTNode) -> SemanticType:
