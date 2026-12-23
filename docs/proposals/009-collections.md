@@ -236,7 +236,8 @@ the program with `cannot change a frozen object`. This is also true when the obj
 is seen through a protocol, or is put in another list.
 
 A junction copies its members too, so it does not follow later changes to the
-originals. Its copies are its own and can change through the junction
+originals. Its copies are its own: their fields can change through the junction, but
+a list, set, map or array in such a field is frozen
 ([SEP-019](019-junctions.md)).
 
 A junction accepts a class that can reach itself, such as a class with a

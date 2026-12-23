@@ -382,12 +382,12 @@ class Keeper:
         self.each = each
 
 fn main() -> None:
-    let each: any[Box] = any(Box(0), Box(1))
+    let each: any[Box] = any(Big(0), Big(1))
     let direct = (each, 1)
     let listed = ([each], 1)
     let many: tuple[any[Box], ...] = (each, each)
     let kept = (Keeper(each), 1)
-    let views: any[Bumper] = any(Box(5))
+    let views: any[Bumper] = any(Big(5))
     let shown = ([views], 1)
     each.bump()
     each.n := 7
@@ -401,7 +401,8 @@ fn main() -> None:
     let first = b.get(0)
     print(first.n)
     print(c.n)
-    print(d.each.n)
+    let held = d.each
+    print(held.n)
 """,
         "any(7, 7)\n" + "any(0, 1)\n" * 4,
     ),
