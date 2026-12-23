@@ -289,3 +289,30 @@ pure fn longest(xs: list[int32]) -> Result[list[int32], PipelineError]:
 )
 def test_a_later_change_of_a_new_object_stays_pure(purity_errors, source: str) -> None:
     assert purity_errors(source) == []
+
+
+def test_a_store_in_a_collapsed_part_of_a_generator_is_changed_later(tmp_path) -> None:
+    """The caller stores in the same collapsed part that the generator changes after the next `next`."""
+    source = """class Leaf:
+    pub xs: list[int32] = [0]
+class Tree:
+    pub leaf: Leaf = Leaf()
+    pub kids: list[Tree] = []
+fn last(t: Tree) -> Tree:
+    let found = t
+    for kid in t.kids:
+        found := kid
+    return found
+fn leaves() -> Iterator[Leaf]:
+    let tree = Tree()
+    yield tree.leaf
+    last(tree).leaf.xs.append(1)
+    yield tree.leaf
+pure fn bad(values: list[int32]) -> Result[None, PipelineError]:
+    let source = leaves()
+    let first = (try next(source)) ?? Leaf()
+    first.xs := values
+    let second = (try next(source)) ?? Leaf()
+    return Ok(None)
+"""
+    assert [code for code, *_ in programs.errors(tmp_path, source)] == ["E0391"]

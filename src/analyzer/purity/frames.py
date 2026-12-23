@@ -286,7 +286,9 @@ class FrameMixin:
                     owners += self.classify(frame, change, captured)
             for change in frame.writes:
                 if change.holders is not None:
-                    reached = (*change.holders, *(change.parts() if change.below else ()))
+                    # A cell that stands for everything below it holds its own parts.
+                    holds = change.below or change.cell.find().whole
+                    reached = (*change.holders, *(change.parts() if holds else ()))
                     counts = any(id(cell.find()) in frame.changed for cell in reached)
                     owners += self.classify(frame, change, captured, None if counts else tuple(reached))
             self.export_late_changes(frame)
