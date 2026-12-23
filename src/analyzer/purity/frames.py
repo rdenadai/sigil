@@ -112,6 +112,8 @@ class Frame:
         self.node = node
         self.facts = Facts()
         self.parameters: dict[str, Cell | None] = {}
+        # The names of the parameters, and of what the body declares outside of its blocks.
+        self.scope: dict[str, Cell | None] = {}
         # The cells that stand for a parameter or a part of one.
         self.rooted: list[Cell] = []
         self.defaults: dict[str, Frame] = {}

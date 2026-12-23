@@ -21,7 +21,9 @@ from src.analyzer.purity.cells import (
 )
 from src.analyzer.purity.facts import (
     BOUND_CALL,
+    FINISHES_IT,
     MODULE_READ,
+    PARAMETER_WRITE,
     PROMISE,
     UNKNOWN,
     Cause,
@@ -185,6 +187,10 @@ class BodyScanner(
 
     def scan_function(self, function: Any, children: Iterable[ASTNode], kind: Any) -> Facts:
         frame = self.function_frame(function, children, kind)
+        if (finishing := self.program.finishing(function)) is not None:
+            # Ending a value is a change of it, whatever the body does: its owner cannot use it any more.
+            node, name = finishing
+            frame.facts.record((PARAMETER_WRITE, name, ()), Cause(node, self.home, FINISHES_IT))
         return self.finished(frame)
 
     def finished(self, frame: Frame) -> Facts:
@@ -293,6 +299,7 @@ class BodyScanner(
         # The code around a local function can give what it captured another value before a call.
         self.step, self.repeats = object(), len(self.stack) > 2
         self.scopes.append((frame, scope))
+        frame.scope = scope
         frame.around = self.handled, self.handles, self.caught
         self.handled, self.handles, self.caught = [], [], []
 

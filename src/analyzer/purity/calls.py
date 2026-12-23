@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
+from src.analyzer.ownership.marks import finished_parameter
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, REACHABLE, Cell, Root, join
 from src.analyzer.purity.facts import (
     BLOCKING,
@@ -128,6 +129,8 @@ class CallScannerMixin:
             if kind in {PARAMETER_WRITE, LATE_WRITE}:
                 if created and fact[1:] == ("self", ()):
                     continue  # No one else has the object yet.
+                if kind == PARAMETER_WRITE and not fact[2]:
+                    self.finish_argument(fact[1], arguments, node, text, unit, fact)
                 for cell, path in self.written(arguments, fact):
                     self.write(cell, node, text, unit, fact, path=path, given=kind == PARAMETER_WRITE)
             elif kind == RESULT_WRITE:
@@ -142,6 +145,18 @@ class CallScannerMixin:
                     self.performs((fact[1],), node, name)
             elif kind not in {CAPTURE_WRITE, ESCAPE}:
                 self.add(fact, node, text, unit, fact)
+
+    def finish_argument(
+        self: Any, name: str, arguments: Arguments, node: ASTNode, text: str, unit: Any, fact: Fact
+    ) -> None:
+        """End a value that nothing can change, such as a record: it has no cell, and the parameter still ends."""
+        names, nodes = (node.metadata.get(key, ()) for key in ("bound_argument_names", "bound_arguments"))
+        given = dict(zip(names, nodes, strict=False)).get(name)
+        if arguments.get(name) is not None or not isinstance(given, ASTNode) or given.type != ASTType.IDENTIFIER:
+            return
+        frame, scope = next((item for item in reversed(self.scopes) if given.value in item[1]), (None, {}))
+        if frame is self.frame and scope is frame.scope and given.value in frame.parameters:
+            self.add((PARAMETER_WRITE, str(given.value), ()), node, text, unit, fact)
 
     def written(self: Any, arguments: Arguments, fact: Fact) -> list[tuple[Cell | None, tuple[str, ...]]]:
         """The values that a write to a part of a parameter can change, and which part of them."""
@@ -403,6 +418,9 @@ class CallScannerMixin:
         reason = ""
         unit = self.program.unit(symbol)
         if symbol.c_function is not None and not symbol.c_function.export:
+            if (finished := finished_parameter(symbol)) is not None:
+                self.write(arguments.get(finished), node, f"{text}, which finishes it")
+                self.finish_argument(finished, arguments, node, f"{text}, which finishes it", None, ())
             if BLOCKING in signature.effects:
                 self.add((BLOCKING,), node, f"{text}, a C function that can block")
             elif not signature.pure:

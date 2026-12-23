@@ -43,6 +43,9 @@ ESCAPE = "escape"
 RESULT_WRITE = "result"
 # The same for a part of a parameter. When the function also changes it before, there is a PARAMETER_WRITE, too.
 LATE_WRITE = "late"
+# What a function with `@finishes` does to the value that it ends.
+FINISHES_IT = "finishes it"
+
 # Which fact of one statement explains it best, first.
 _ORDER = (BLOCKING, CONSOLE, EXTERNAL, EFFECT, UNKNOWN, GLOBAL_WRITE, PARAMETER_WRITE, CAPTURE_WRITE, HANDLER_WRITE)
 NOT_EFFECTS = frozenset({LEAK, ESCAPE, RESULT_WRITE, LATE_WRITE})

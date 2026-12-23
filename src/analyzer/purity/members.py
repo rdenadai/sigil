@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
+from src.analyzer.ownership.marks import finished_parameter
 from src.analyzer.expressions.text import stringable_signature
 from src.analyzer.purity.calls import Arguments
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, Cell, join
@@ -208,6 +209,8 @@ class MemberScannerMixin:
         else:
             help = f"Declare '{member.value}' with `pure fn` in the protocol '{kind}'"
             self.add((UNKNOWN,), member, f"{text}, which the protocol does not declare pure", help=help)
+        if finished_parameter(method) is not None:
+            self.write(receiver, member, f"{text}, which finishes it")
         if method is not None:
             self.performs(signature_of(method).effects, member, str(member.value))
         if leak is not None:

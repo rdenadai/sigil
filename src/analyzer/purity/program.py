@@ -10,6 +10,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from src.analyzer.ownership.marks import finishes_object
 from src.analyzer.purity.bodies import BodyScanner
 from src.analyzer.purity.cells import MODULE, Cell
 from src.analyzer.purity.facts import (
@@ -45,6 +46,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.analyzer.walk import executed_nodes
+from src.parser.decorators.statements import FINISHES
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -279,6 +281,8 @@ class PurityAnalysis:
         self._initializers: dict[int, tuple[Any, ASTNode]] = {}
         self._module_units: dict[int, Unit] = {}
         self._initial: dict[int, tuple[Any, ...]] = {}
+        # The declarations with `@finishes`, and the parameter that each ends.
+        self._finishing: dict[int, tuple[ASTNode, str]] = {}
         for home in self.homes:
             body = home._ast.get("body", [])
             symbols = home.current_scope.symbols.values()
@@ -288,6 +292,8 @@ class PurityAnalysis:
                 node = home._decorated_declaration(item)
                 if node.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                     self._add_function(node.value, node.children, home, home.node_types.get(id(node)))
+                    if (name := node.metadata.get(FINISHES)) is not None:
+                        self._finishing[id(node.value)] = node, name
                     if item is not node:
                         self.decorated.add(id(node.value))
                 elif node.type == ASTType.TEST_DECLARATION:
@@ -326,6 +332,8 @@ class PurityAnalysis:
                 own = symbol.methods.get(member.value.fn.name)
                 self._add_function(member.value.fn, member.children, home, own.type if own is not None else None)
                 self._owners[id(member.value.fn)] = symbol
+                if finishes_object(symbol, member.value.fn.name):
+                    self._finishing[id(member.value.fn)] = member, "self"
         for base in symbol.base_symbols.values():
             self._subclasses.setdefault(base.type.name, []).append(symbol)
 
@@ -361,6 +369,10 @@ class PurityAnalysis:
         function = getattr(declaration, "value", None)
         function = getattr(function, "fn", function)
         return function if id(function) in self._functions else None
+
+    def finishing(self, function: Any) -> tuple[ASTNode, str] | None:
+        """The declaration of a function with `@finishes`, and the parameter that it ends."""
+        return self._finishing.get(id(function))
 
     def is_pure(self, unit: Any) -> bool:
         """Whether a function is declared pure."""
