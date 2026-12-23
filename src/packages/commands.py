@@ -60,6 +60,9 @@ def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
     )
     publish.add_argument("--git", help="Package URL written in the index (default: the origin remote)")
     publish.add_argument("--test", action="store_true", help="Run the package's tests first")
+    withdraw = publish.add_mutually_exclusive_group()
+    withdraw.add_argument("--yank", metavar="VERSION", help="Withdraw a published version instead")
+    withdraw.add_argument("--unyank", metavar="VERSION", help="Offer a withdrawn version again")
 
 
 def run_package_command(args: Namespace) -> int:

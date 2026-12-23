@@ -1,9 +1,6 @@
 # Packages
 
-**Status: partial.** Path, git, and registry dependencies, `sigil.lock`, the
-package cache, script blocks, and the `sigil new`, `fetch`, `add`, `remove`,
-`update`, `tree`, and `publish` commands, and workspaces work.
-See [SEP-039](../../proposals/039-package-manager.md).
+**Status: implemented.** See [SEP-039](../../proposals/039-package-manager.md).
 
 A package is a folder with a `sigil.toml`. `sigil new hello_app` creates one,
 with a `main.sl` to start from. A project lists the packages it uses under
@@ -116,6 +113,17 @@ repository. It does not push: you push, with your own git credentials.
 sigil then keeps its own clone and prints where it is. The package URL written
 to the index is your `origin` remote, or `--git URL`. A version cannot be
 published twice.
+
+A version with a serious mistake can be withdrawn:
+
+```sh
+sigil publish --index ../sigil-index --yank 0.3.0
+git -C ../sigil-index push
+```
+
+New projects, and `sigil update`, then skip it. A project whose `sigil.lock` already
+names it still builds, and `sigil fetch` prints a warning. `--unyank 0.3.0` offers it
+again.
 
 A program has one version of each package. Two requirements that no single
 version satisfies are an error.

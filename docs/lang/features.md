@@ -85,7 +85,7 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [Modules and imports](02-intermediate/05-modules.md) | [013](../proposals/013-modules.md) | [`12-modules-and-imports.sl`](../examples/02-intermediate/12-modules-and-imports.sl) | implemented |
-| [Packages and `sigil.toml`](02-intermediate/10-packages.md) | [039](../proposals/039-package-manager.md) | [`21-packages/`](../examples/02-intermediate/21-packages/main.sl) | partial |
+| [Packages and `sigil.toml`](02-intermediate/10-packages.md) | [039](../proposals/039-package-manager.md) | [`21-packages/`](../examples/02-intermediate/21-packages/main.sl) | implemented |
 | [Standard library modules](std/README.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
 | [Math functions](std/math.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
 | [Files and directories](02-intermediate/08-files.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22-files.sl`](../examples/02-intermediate/22-files.sl) | implemented |
@@ -101,8 +101,8 @@ Designs without a guide page are in the
 
 | Feature | SEP | Example | Status |
 |---|---|---|---|
-| [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | partial |
-| [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | partial |
+| [Workspaces](02-intermediate/10-packages.md#workspaces) | [039](../proposals/039-package-manager.md) | [`21b-workspace/`](../examples/02-intermediate/21b-workspace/app/main.sl) | implemented |
+| [The `sigil` command](tools/README.md) | [039](../proposals/039-package-manager.md) |  | implemented |
 | [Tests, `sigil test`](02-intermediate/09-testing.md) | [037](../proposals/037-test-runner.md) | [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) | implemented |
 | [Error messages and JSON diagnostics](tools/errors.md) | [034](../proposals/034-structured-diagnostics.md) |  | implemented |
 | [Formatter, `sigil fmt`](tools/formatting.md) | [035](../proposals/035-formatter.md) |  | implemented |

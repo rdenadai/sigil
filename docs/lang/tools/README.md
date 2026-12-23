@@ -157,7 +157,8 @@ sigil publish --index ../sigil-index
 
 Adds the tagged version of a project to a registry index. `--index` takes a clone
 of the index or the name of a registry, `--git URL` the address of the package when
-it is not the `origin` remote, and `--test` runs the tests first. See
+it is not the `origin` remote, and `--test` runs the tests first. `--yank VERSION`
+withdraws a published version, and `--unyank VERSION` offers it again. See
 [Publishing](../02-intermediate/10-packages.md#publishing).
 
 ## Build options

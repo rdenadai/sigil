@@ -1,14 +1,14 @@
 ---
 sep: 039
-status: partial
+status: implemented
 proposed: 2026-09-22
 approved: 2026-12-18
-implemented:
+implemented: 2026-12-23
 superseded-by:
 ---
 # Package Manager and Single-File Scripts
 
-> **Status:** partial
+> **Status:** implemented
 
 **Guide:** [Packages](../lang/02-intermediate/10-packages.md), [`sigil` commands](../lang/tools/README.md). **Example:** [`main.sl`](../examples/02-intermediate/21-packages/main.sl).
 
@@ -73,6 +73,7 @@ sigil lint [path]                 SEP-036 (implemented)
 sigil new <folder>
 sigil add <name> [--path DIR | --git URL [--tag T | --rev R] | --registry NAME] [--version RANGE]
 sigil publish [project] [--index PATH-OR-NAME] [--git URL] [--test]
+sigil publish [project] [--index PATH-OR-NAME] --yank VERSION | --unyank VERSION
 sigil remove <name>
 sigil fetch [project-or-script]
 sigil update [package...] [--target project-or-script]
@@ -313,6 +314,14 @@ a git package; the index only says which commit, and with which files.
   not name a local repository; a bad entry fails the whole file.
 - A fetched tree whose checksum differs from the index entry fails the command.
 - A version is immutable: `sigil publish` refuses a version already listed.
+- A version can be yanked: its entry gets `yanked = true`, and nothing else
+  changes. A new resolution skips it, also for an exact requirement, and when
+  only yanked versions match, the error (E0340) names them. A lock file that
+  names it keeps working, since its commit and checksum stay in the index.
+  `sigil fetch`, and any command that has to fetch the package, reads the
+  current index and warns; without the network, or when everything is cached,
+  `build`, `run`, and `check` say nothing. `sigil update` moves to another
+  version.
 - `sigil tree` names the index of each registry package, as
   `json 1.2.0 (index <url>)`.
 
@@ -331,6 +340,14 @@ publish clones into the cache folder `index/` (or fast-forwards) first. The
 package's git URL is its `origin` remote unless `--git URL` names another; it
 follows the git URL rules and may not be local, for any index, since other
 machines cannot fetch it.
+
+`sigil publish --yank VERSION` marks a listed version as yanked in the same way:
+it commits to the clone and prints the push to run. It needs only the project's
+name and index, not a clean or tagged repository. `--unyank VERSION` takes the
+mark away. A version that is not listed, or already has the wanted state, is an
+error. The key is written only when it is `true`, so index files without yanked
+versions keep their bytes; a compiler older than this key refuses a file that
+has it.
 
 ### Lock file
 
@@ -453,14 +470,14 @@ is a runnable project with a path dependency. `sigil add json --version
   static-file index with `.tar.gz` archives. A git index needs no server, keeps
   history and review in git, and reuses the git fetching and checksum of git
   dependencies, so no archive format is needed.
-- Open: yanking a published version; today a version is removed by editing the
-  index by hand.
+- Resolved: a published version is yanked with a mark in the index (see
+  Registry), never removed, so lock files that name it keep working.
 - Resolved: lock files are TOML written by a compiler-owned emitter.
 - Resolved: the first part of an import names a package (see Import mapping).
 
 ## Status
 
-Partial. Implemented:
+Implemented:
 
 - The `sigil` command with `run`, `build`, `check`, and `test`; `sigil.toml`
   discovery and the project module root.
@@ -470,7 +487,7 @@ Partial. Implemented:
 - Registry dependencies through git indexes: the default index from the user
   configuration, `[registries]`, and `registry = "name"`, locked with the index
   commit, package commit, and checksum.
-- `sigil publish` into a local clone of an index.
+- `sigil publish` into a local clone of an index, with `--yank` and `--unyank`.
 - `sigil.lock`, the content-addressed cache, verified when online resolution
   uses it, and offline `--check`.
 - `sigil new`, `lint` (SEP-036), `fetch`, `add`, `remove`, `update`, and
@@ -479,8 +496,8 @@ Partial. Implemented:
 - Workspaces.
 - Script dependency blocks, and entry files without `main`.
 
-Not implemented yet:
-
+Left for proposals of their own: remote `sigil exec`, and publishing a package
+that is not at the top of its repository.
 
 ## See also
 
