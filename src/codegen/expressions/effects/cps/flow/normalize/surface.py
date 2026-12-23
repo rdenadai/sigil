@@ -385,7 +385,12 @@ class SurfaceCPSCodegenMixin:
             if any(not self._handle_computation_is_pure(child) for child in statement.children[start:index]):
                 # An earlier operand performs too; moving this template ahead of it would reorder the effects.
                 return
-            impure = [i for i, part in enumerate(template.children) if not self._handle_computation_is_pure(part)]
+            rendered = {i: self._cps_surface_stringable(part) for i, part in enumerate(template.children)}
+            impure = [
+                i
+                for i, part in enumerate(template.children)
+                if rendered[i] is not None or not self._handle_computation_is_pure(part)
+            ]
             if not impure:
                 continue
             # A suspension from a handler clause cannot assign the clause's locals, unless a nested `handle` does.
@@ -393,12 +398,32 @@ class SurfaceCPSCodegenMixin:
                 {ASTType.IDENTIFIER} if self._cps_surface_clause_depth and not _contains_handle(template) else set()
             )
             parts = [
-                part if i > impure[-1] or part.type in stable else self._cps_surface_bind(part, prefix)
+                self._cps_surface_bind_stringable(part, rendered[i], prefix)
+                if rendered[i] is not None
+                else part
+                if i > impure[-1] or part.type in stable
+                else self._cps_surface_bind(part, prefix)
                 for i, part in enumerate(template.children)
             ]
             rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))
             self._cps_surface_type(rebuilt, STRING)
             statement.children[index] = rebuilt
+
+    def _cps_surface_stringable(self, part):
+        """Return the class whose `to_string` renders an interpolated value when that method performs, or None."""
+        owner, method = self._stringable_owner(self._node_semantic_type(part))
+        return owner if method is not None and method.type.effects - {"Blocking"} else None
+
+    def _cps_surface_bind_stringable(self, part, owner, prefix):
+        """Bind the text of a class value whose `to_string` performs, as an explicit call of it would."""
+        receiver = self._cps_surface_bind(part, prefix)
+        call = ASTNode(
+            ASTType.CALL_EXPRESSION, "to_string", token=part.token, metadata={"resolved_method_owner": owner.name}
+        )
+        member = ASTNode(ASTType.CLASS_MEMBER_ACCESS, receiver.value, [call], part.token)
+        for item in (call, member):
+            self._cps_surface_type(item, STRING)
+        return self._cps_surface_bind(member, prefix)
 
     def _cps_surface_bind(self, expression, prefix):
         kind = self._node_semantic_type(expression)

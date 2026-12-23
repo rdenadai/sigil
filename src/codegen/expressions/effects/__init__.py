@@ -945,6 +945,14 @@ class EffectsCodegenMixin(
             return False
         return all(self._handle_computation_is_pure(argument) for argument in member.children)
 
+    def _interpolation_is_pure(self, node: ASTNode) -> bool:
+        """Report whether a template renders a value without performing: a primitive, or a pure `to_string`."""
+        kind = self._node_semantic_type(node)
+        if isinstance(kind, PrimitiveType):
+            return True
+        _, method = self._stringable_owner(kind)
+        return method is not None and not method.type.effects - {"Blocking"}
+
     def _handle_computation_is_pure(self, node: ASTNode) -> bool:
         while node.type == ASTType.COALESCE_EXPRESSION:
             left, node = node.children
@@ -966,7 +974,7 @@ class EffectsCodegenMixin(
                 return False
         if node.type == ASTType.STRING_TEMPLATE:
             return all(
-                isinstance(self._node_semantic_type(child), PrimitiveType) and self._handle_computation_is_pure(child)
+                self._interpolation_is_pure(child) and self._handle_computation_is_pure(child)
                 for child in node.children
             )
         if node.type == ASTType.RECORD_LITERAL:
@@ -1034,8 +1042,7 @@ class EffectsCodegenMixin(
             return self._cps_pure_record_literal(node)
         if node.type == ASTType.STRING_TEMPLATE:
             return all(
-                isinstance(self._node_semantic_type(child), PrimitiveType)
-                and self._cps_cleanup_expression_is_synchronous(child)
+                self._interpolation_is_pure(child) and self._cps_cleanup_expression_is_synchronous(child)
                 for child in node.children
             )
         if node.type == ASTType.CALL_EXPRESSION:
