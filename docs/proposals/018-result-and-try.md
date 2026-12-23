@@ -114,7 +114,8 @@ finally:
 Successful computation carries an `Ok` value; failed computation carries an
 `Err` value. `try expression` evaluates its operand once, continues with the
 unwrapped `Ok` payload, or returns the first compatible `Err` from the current
-function. Managed payloads are retained or released according to ownership.
+function. An error that is a member of the function's error union is converted to
+that union. Managed payloads are retained or released according to ownership.
 Handler statements select matching `Err` payloads, and `finally` executes once
 on normal, handled, unhandled, and terminal exits.
 `return` and handler-clause `abort` inside `finally` are rejected: cleanup
