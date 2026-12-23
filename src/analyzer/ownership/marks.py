@@ -37,14 +37,18 @@ def type_symbol(home: Any, kind: SemanticType | None) -> object:
     return home.current_scope.lookup(name) or home._lookup_symbol_by_codegen_name(name)
 
 
+def finishing_methods(home: Any, kind: SemanticType) -> list[str]:
+    owner = type_symbol(home, kind)
+    if not isinstance(owner, (ClassSymbol, ProtocolSymbol)):
+        return []
+    bases = owner.base_symbols.values() if isinstance(owner, ClassSymbol) else ()
+    names = (name for base in (owner, *bases) for name, method in base.methods.items() if finished_parameter(method))
+    return list(dict.fromkeys(names))
+
+
 def finishers(home: Any, kind: SemanticType) -> list[str]:
     """The methods and functions in reach that end a value of a type."""
-    names: dict[str, None] = {}
-    owner = type_symbol(home, kind)
-    if isinstance(owner, (ClassSymbol, ProtocolSymbol)):
-        bases = owner.base_symbols.values() if isinstance(owner, ClassSymbol) else ()
-        for base in (owner, *bases):
-            names.update(dict.fromkeys(name for name, method in base.methods.items() if finished_parameter(method)))
+    names = dict.fromkeys(finishing_methods(home, kind))
     for name, function in _functions(home):
         parameter = finished_parameter(function)
         if parameter is None or not isinstance(function.type, FunctionType):

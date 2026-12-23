@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from src.analyzer.ownership.facts import STORE, USE, Position, Variable
+from src.analyzer.ownership.facts import PART, STORE, USE, Position, Variable
 from src.analyzer.ownership.marks import finished_parameter, finishes_object, type_symbol
 from src.analyzer.ownership.paths import MISUSED, PathMixin
-from src.analyzer.symbols import FunctionSymbol, ProtocolSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
 from src.analyzer.types import TaskType
 from src.parser.schema import ASTNode, ASTType
 
@@ -17,6 +17,21 @@ _SAME_VALUE = frozenset({"min", "max", "abs", "spawn"})
 _WRAPPERS = frozenset({"Ok", "Err"})
 _STORING_METHODS = frozenset({"list.append", "list.insert", "list.set", "set.add", "map.set", "array.set"})
 _EXIT = "sigil_process_exit"
+LITERALS = frozenset(
+    {
+        ASTType.ARRAY_LITERAL,
+        ASTType.LIST_LITERAL,
+        ASTType.TUPLE_LITERAL,
+        ASTType.SET_LITERAL,
+        ASTType.MAP_LITERAL,
+        ASTType.MAP_ENTRY,
+        ASTType.RECORD_LITERAL,
+    }
+)
+# Expressions that give on the value of each of their parts.
+_SAME_PARTS = frozenset(
+    {ASTType.COALESCE_EXPRESSION, ASTType.CAST_EXPRESSION, ASTType.TRY_EXPRESSION, ASTType.NAMED_ARGUMENT}
+)
 
 
 class CallMixin(PathMixin):
@@ -34,19 +49,37 @@ class CallMixin(PathMixin):
             self.use(called, node)
         symbol = data.get("resolved_symbol") or self.home.current_scope.lookup(str(node.value))
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
-            given = STORE if symbol.name in _WRAPPERS else position if symbol.name in _SAME_VALUE else USE
+            given = position if symbol.name in _SAME_VALUE else USE
+            if symbol.name in _WRAPPERS:
+                given = PART if position == PART else STORE
             if symbol.name == "spawn":
                 self.running = children[0] if children else None
-            for child in children:
-                self.expression(child, given)
+            self.together(children, given)
             return
-        for child in children:
-            self.expression(child)
+        self.together(children)
+        if isinstance(symbol, ClassSymbol):
+            for variable in (variable for child in children for variable in self.passed(child)):
+                variable.given_to = symbol.name
         if (parameter := finished_parameter(symbol)) is not None:
             for argument in self.arguments_of(node, children, symbol, parameter):
                 self.end_value(argument, node, str(symbol.name))
         if isinstance(symbol, FunctionSymbol) and symbol.native_intrinsic == _EXIT:
             self.state = None  # The program stops here.
+
+    def together(self: Any, values: Sequence[ASTNode], position: Position = USE, first: Variable | None = None) -> None:
+        """Follow values that the code around them uses together, after the last one is ready.
+
+        So a later value must not end one that comes before it, nor `first`, the object of a method.
+        """
+        ready: list[tuple[Variable, object, ASTNode | None]]
+        ready = [] if first is None or self.state is None else [(first, self.state.get(first), None)]
+        for value in values:
+            self.expression(value, position)
+            if self.state is not None:
+                ready.extend((variable, self.state.get(variable), value) for variable in self.passed(value))
+        for variable, mark, place in ready:
+            if self.state is not None and self.state.get(variable) is not mark:
+                self.use(variable, place or values[-1])
 
     def arguments_of(
         self: Any, node: ASTNode, children: Sequence[ASTNode], symbol: FunctionSymbol, parameter: str
@@ -79,20 +112,34 @@ class CallMixin(PathMixin):
 
     def passed(self: Any, node: ASTNode) -> list[Variable]:
         """The variables whose value an expression can give."""
-        found, pending = [], [node]
+        return [variable for variable, inside in self.contents(node) if not inside]
+
+    def contents(self: Any, node: ASTNode) -> list[tuple[Variable, bool]]:
+        """The variables that the value of an expression can be, or can have inside of it."""
+        found: list[tuple[Variable, bool]] = []
+        pending = [(node, False)]
         while pending:
-            part = pending.pop()
+            part, inside = pending.pop()
+            parts: Sequence[ASTNode] = ()
             if part.type == ASTType.IDENTIFIER:
                 if (variable := self.lookup(str(part.value))) is not None:
-                    found.append(variable)
+                    found.append((variable, inside))
             elif part.type == ASTType.TERNARY_EXPRESSION:
-                pending.extend(part.children[1:])
+                parts = part.children[1:]
             elif part.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT}:
-                pending.extend(arm.children[-1] for arm in part.children)
-            elif part.type in {ASTType.COALESCE_EXPRESSION, ASTType.CAST_EXPRESSION, ASTType.TRY_EXPRESSION}:
-                pending.extend(part.children)
-            elif part.type == ASTType.CALL_EXPRESSION and part.value in _SAME_VALUE:
-                pending.extend(part.children)
+                parts = [arm.children[-1] for arm in part.children]
+            elif part.type == ASTType.HANDLE_EXPRESSION:
+                parts = part.children[:1]
+            elif part.type in _SAME_PARTS:
+                parts = part.children
+            elif part.type in LITERALS:
+                parts, inside = part.children, True
+            elif part.type in {ASTType.CALL_EXPRESSION, ASTType.PIPE_EXPRESSION}:
+                call = part.children[-1] if part.type == ASTType.PIPE_EXPRESSION else part
+                if call.value in _SAME_VALUE or call.value in _WRAPPERS:
+                    parts = [*part.children[:-1], *call.children] if call is not part else part.children
+                    inside = inside or call.value in _WRAPPERS
+            pending.extend((item, inside) for item in parts)
         return found
 
     # Members.
@@ -111,7 +158,7 @@ class CallMixin(PathMixin):
             if "module_member_call" in data:
                 self.call(member, position)
             else:
-                self.method_arguments(member)
+                self.together(member.children)
             self.performed(member)
             return
         variable = self.receiver(node)
@@ -120,7 +167,8 @@ class CallMixin(PathMixin):
             if not member.children:
                 return
             member, direct = member.children[0], False
-        self.method_arguments(member)
+        storing = member.metadata.get("builtin_member") in _STORING_METHODS
+        self.together(member.children, STORE if storing else USE, variable)
         if direct and "builtin_member" not in member.metadata and self.ends_object(member):
             if running:
                 self.running = member
@@ -140,11 +188,6 @@ class CallMixin(PathMixin):
         if (variable := self.lookup(str(node.value))) is not None:
             self.use(variable, node)
         return variable
-
-    def method_arguments(self: Any, member: ASTNode) -> None:
-        storing = member.metadata.get("builtin_member") in _STORING_METHODS
-        for child in member.children:
-            self.expression(child, STORE if storing else USE)
 
     def ends_object(self: Any, member: ASTNode) -> bool:
         name, data = str(member.value), member.metadata
@@ -208,16 +251,16 @@ class CallMixin(PathMixin):
     def performed(self: Any, node: ASTNode) -> None:
         """A handler of an effect that this call performs can resume twice, and runs the code after the call again."""
         for effect in sorted(node.metadata.get("performed_effects", ())):
-            self.hold_for(node, effect, None)
+            operations = frozenset(self.home._effect_operations.get(effect, ()))
+            self.hold_for(node, f"a call that performs `{effect}`", effect, operations)
 
-    def hold_for(self: Any, node: ASTNode, effect: str, operation: str | None) -> None:
-        operations = {operation} if operation else set(self.home._effect_operations.get(effect, ()))
-        text = f"a call that performs `{effect}`" if operation is None else f"`perform {effect}.{operation}`"
-        for handler in reversed(self.handlers):
-            operations -= handler.get(effect, set())
+    def hold_for(self: Any, node: ASTNode, text: str, effect: str, operations: frozenset[str]) -> None:
+        for depth in reversed(range(len(self.handlers))):
+            operations -= self.handlers[depth].get(effect, set())
             if not operations:
-                self.hold(node, text, handler)
+                self.hold(node, text, depth)
                 return
+        self.outward.setdefault((effect, operations), (node, text))
         self.hold(node, text)
 
 

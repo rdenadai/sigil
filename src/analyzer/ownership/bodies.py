@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from src.analyzer.ownership.calls import CallMixin
+from src.analyzer.ownership.calls import LITERALS, CallMixin
 from src.analyzer.ownership.facts import (
     ALIAS,
+    PART,
     RETURN,
     STORE,
     USE,
@@ -21,6 +22,7 @@ from src.analyzer.ownership.facts import (
     Position,
     State,
     Try,
+    Variable,
     binds_whole,
     bound_names,
     pattern_text,
@@ -31,18 +33,9 @@ from src.analyzer.schema import SemanticError
 from src.analyzer.types import IteratorType
 from src.parser.schema import ASTNode, ASTType
 
+# One of these in a tuple stands for any number of places.
+_SEVERAL = frozenset({ASTType.REST_PATTERN, ASTType.SPREAD_EXPRESSION})
 _SHORT_CIRCUIT = frozenset({"and", "or"})
-_LITERALS = frozenset(
-    {
-        ASTType.ARRAY_LITERAL,
-        ASTType.LIST_LITERAL,
-        ASTType.TUPLE_LITERAL,
-        ASTType.SET_LITERAL,
-        ASTType.MAP_LITERAL,
-        ASTType.MAP_ENTRY,
-        ASTType.RECORD_LITERAL,
-    }
-)
 
 
 class BodyWalker(CallMixin):
@@ -50,6 +43,8 @@ class BodyWalker(CallMixin):
         super().__init__(home)
         # What each `handle` around the current point takes.
         self.handlers: list[dict[str, set[str]]] = []
+        # The operations that the current function performs and does not handle, and the first place of each.
+        self.outward: dict[tuple[str, frozenset[str]], tuple[ASTNode, str]] = {}
 
     def run(self, node: ASTNode) -> list[SemanticError]:
         self.function(node.value.name, node.value.params, node.children, node)
@@ -63,10 +58,16 @@ class BodyWalker(CallMixin):
 
     # Functions.
 
-    def function(self, name: str, parameters: Iterable[Any], statements: Iterable[ASTNode], node: ASTNode) -> None:
-        """Follow a function. One inside of another starts with nothing, and cannot use the variables around it."""
-        outer = self.state, self.body, self.frames, self.handlers
-        self.state, self.body, self.frames, self.handlers = {}, Body(name, len(self.variables)), [], []
+    def function(
+        self, name: str, parameters: Iterable[Any], statements: Iterable[ASTNode], node: ASTNode
+    ) -> dict[tuple[str, frozenset[str]], tuple[ASTNode, str]]:
+        """Follow a function, and return what it performs for a handler around it.
+
+        One inside of another starts with nothing, and cannot use the variables around it.
+        """
+        outer = self.state, self.body, self.frames, self.handlers, self.outward
+        self.state, self.body, self.frames = {}, Body(name, len(self.variables)), []
+        self.handlers, self.outward = [], {}
         self.scopes.append({})
         for parameter in parameters:
             if parameter.default is not None:
@@ -75,7 +76,9 @@ class BodyWalker(CallMixin):
         end = "at the end of this function" if name == "<handler>" else f"at the end of `{name}`"
         self.block(statements, node, end)
         self.scopes.pop()
-        self.state, self.body, self.frames, self.handlers = outer
+        outward = self.outward
+        self.state, self.body, self.frames, self.handlers, self.outward = outer
+        return outward
 
     def _function_declaration(self, node: ASTNode) -> None:
         self.scopes[-1][node.value.name] = None
@@ -125,19 +128,40 @@ class BodyWalker(CallMixin):
 
     def _destructuring_declaration(self, node: ASTNode) -> None:
         source, pattern = node.children[0], node.children[1]
-        self.taken_apart(source)
+        self.taken_apart(source, pattern)
         self.scopes[-1].update(dict.fromkeys(bound_names([pattern])))
 
     def _destructuring_assignment(self, node: ASTNode) -> None:
         source, pattern = node.children[0], node.children[1]
-        self.taken_apart(source)
+        self.taken_apart(source, pattern)
         for name in bound_names([pattern]):
             self.assign_name(name, node)
 
-    def taken_apart(self, source: ASTNode) -> None:
+    def taken_apart(self, source: ASTNode, pattern: ASTNode) -> None:
         """Each name of the pattern gets a part of the source, so a tuple written here does not keep anything."""
-        for part in source.children if source.type == ASTType.TUPLE_LITERAL else [source]:
-            self.expression(part, ALIAS)
+        if (parts := side_by_side(source, pattern)) is not None:
+            for part, name in parts:
+                self.taken_apart(part, name)
+        elif binds_whole(pattern):
+            self.expression(source, ALIAS)  # The name gets all of it, and a new tuple keeps what it has.
+        else:
+            self.expression(source, PART)
+            if bound_names([pattern]):
+                self.second_names([variable for variable, _ in self.contents(source)], source)
+
+    def captured(self, value: ASTNode, pattern: ASTNode) -> list[Variable]:
+        """The variables that get another name when a pattern matches a value."""
+        if (parts := side_by_side(value, pattern)) is not None:
+            return [variable for part, inner in parts for variable in self.captured(part, inner)]
+        whole = binds_whole(pattern)
+        if not whole and not bound_names([pattern]):
+            return []
+        return [variable for variable, inside in self.contents(value) if whole or inside]
+
+    def second_names(self, variables: Iterable[Variable], node: ASTNode) -> None:
+        for variable in variables:
+            if self.use(variable, node):
+                self.second_name(variable, node)
 
     def assign_name(self, name: str, node: ASTNode) -> None:
         variable = self.lookup(name)
@@ -213,24 +237,26 @@ class BodyWalker(CallMixin):
 
     def _match_statement(self, node: ASTNode, position: Position = USE) -> None:
         subject = node.value
-        self.expression(subject)
+        self.expression(subject, PART)
         paths = []
         for arm in node.children:
             pattern, *guard, result = arm.children
-            for variable in self.passed(subject) if binds_whole(pattern) else ():
-                if self.use(variable, pattern):
-                    self.second_name(variable, pattern)
+            self.second_names(self.captured(subject, pattern), pattern)
             self.scopes.append(dict.fromkeys(bound_names([pattern])))
+            text = pattern_text(pattern)
+            taken = f"`{text}`" if text else "this arm"
+            unmatched = self.snapshot()
             for condition in guard:
                 self.expression(condition)
-            # When a guard is false, the next arm starts with what the guard did.
             before = self.snapshot()
             self.expression(result, position)
             self.scopes.pop()
-            text = pattern_text(pattern)
-            taken = f"`{text}`" if text else "this arm"
             paths.append((self.state, arm, f"when the match takes {taken}"))
             self.state = before
+            if guard and not self.home._is_irrefutable_pattern(pattern):
+                # The next arm runs after a false guard, or without the guard when the pattern does not match.
+                skipped = "when the value does not match " + (f"`{text}`" if text else "the pattern")
+                self.meet((before, guard[0], "when the guard is false"), (unmatched, guard[0], skipped))
         self.meet(*paths)
 
     _match_expression = _match_statement
@@ -258,20 +284,18 @@ class BodyWalker(CallMixin):
 
     def _logical_expression(self, node: ASTNode, position: Position = USE) -> None:
         operator = operator_of(node)
+        if operator not in _SHORT_CIRCUIT:
+            self.together(node.children)
+            return
         first, *rest = node.children
         self.expression(first)
         for operand in rest:
-            if operator in _SHORT_CIRCUIT:
-                self.maybe(operand, USE, f"when the `{operator}` does not need this operand")
-            else:
-                self.expression(operand)
+            self.maybe(operand, USE, f"when the `{operator}` does not need this operand")
 
     def _chained_comparison_expression(self, node: ASTNode, position: Position = USE) -> None:
-        for index, operand in enumerate(node.children):
-            if index < 2:
-                self.expression(operand)
-            else:
-                self.maybe(operand, USE, "when the comparison before it is false")
+        self.together(node.children[:2])
+        for operand in node.children[2:]:
+            self.maybe(operand, USE, "when the comparison before it is false")
 
     # Loops.
 
@@ -281,14 +305,16 @@ class BodyWalker(CallMixin):
     def _for_statement(self, node: ASTNode) -> None:
         count = len(node.value)
         source = node.children[count]
-        self.expression(source)
+        self.expression(source, PART)
+        names = [str(target.value) for target in node.value]
+        if any(name != "_" for name in names):
+            self.second_names([variable for variable, inside in self.contents(source) if inside], source)
         if self.state is None:
             return
         if isinstance(self.home.node_types.get(id(source)), IteratorType):
             # An error of the iterator returns from the function, whatever is around the loop.
             self.fail(node, "the iterator of this loop")
             self.leave(self.body, node, "when the iterator of this loop fails")
-        names = [str(target.value) for target in node.value]
         self.loop(node, None, node.children[count + 1 :], names, ends=True)
 
     def loop(
@@ -392,18 +418,22 @@ class BodyWalker(CallMixin):
         self.handlers.append(handler)
         self.expression(computation, position)
         self.handlers.pop()
-        self.release(handler)
+        self.release(len(self.handlers))
         for clause in clauses:
             # A clause runs once for each operation, or never, like a function inside this one.
             self.scopes.append(dict.fromkeys(clause.value[2]))
-            self.function("<handler>", (), clause.children, clause)
+            outward = self.function("<handler>", (), clause.children, clause)
             self.scopes.pop()
+            for (effect, operations), (place, text) in outward.items():
+                # A handler around this one can run the clause twice, and with it the code after the `handle`.
+                self.hold_for(place, text, effect, operations)
 
     def _perform_expression(self, node: ASTNode, position: Position = USE) -> None:
         for child in node.children:
             self.expression(child)
         effect, operation = node.value
-        self.hold_for(node, node.metadata.get("resolved_effect", effect), operation)
+        text = f"`perform {effect}.{operation}`"
+        self.hold_for(node, text, node.metadata.get("resolved_effect", effect), frozenset({operation}))
 
     def _resume_expression(self, node: ASTNode, position: Position = USE) -> None:
         for child in node.children:
@@ -420,12 +450,14 @@ class BodyWalker(CallMixin):
             self.identifier(node, position)
         elif kind == ASTType.CALL_EXPRESSION:
             self.call(node, position)
-        elif kind in _LITERALS:
+        elif kind in LITERALS:
             for child in node.children:
-                self.expression(child, STORE)
+                self.expression(child, PART if position == PART else STORE)
         elif kind in {ASTType.CAST_EXPRESSION, ASTType.NAMED_ARGUMENT}:
             for child in node.children:
                 self.expression(child, position)
+        elif kind == ASTType.BINARY_EXPRESSION:
+            self.together(node.children)
         elif kind == ASTType.JUNCTION_LITERAL:
             for child in node.children:
                 self.expression(child, ALIAS)
@@ -482,6 +514,18 @@ _VALUES = frozenset(
 def operator_of(node: ASTNode) -> str:
     operator = node.value[1] if isinstance(node.value, list) else node.value
     return str(getattr(operator, "value", operator)).lower()
+
+
+def side_by_side(value: ASTNode, pattern: ASTNode) -> list[tuple[ASTNode, ASTNode]] | None:
+    """The parts of a tuple literal with the pattern of each, when they have the same places."""
+    while pattern.type == ASTType.TYPE_PATTERN:
+        pattern = pattern.children[0]
+    if value.type != ASTType.TUPLE_LITERAL or pattern.type != ASTType.TUPLE_PATTERN:
+        return None
+    parts = [*value.children, *pattern.children]
+    if len(value.children) != len(pattern.children) or any(part.type in _SEVERAL for part in parts):
+        return None
+    return list(zip(value.children, pattern.children, strict=True))
 
 
 def catches_all(pattern: ASTNode | None) -> bool:

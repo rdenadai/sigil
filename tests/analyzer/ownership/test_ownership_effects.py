@@ -124,6 +124,101 @@ return handle asks():
         (4, "E0394", "`t` is not finished when this `abort` leaves the handler"),
         id="clause abort",
     ),
+    pytest.param(
+        "() -> int32 & {Ask}",
+        """\
+linear let t = Tx()
+let r = handle asks():
+    effect Ask.ask(q):
+        let k = asks()
+        return resume k
+return t.commit()
+""",
+        (4, "E0394", "`t` is not finished before a call that performs `Ask`"),
+        id="clause performs outward",
+    ),
+    pytest.param(
+        "() -> int32 & {Ask}",
+        """\
+affine let t = Tx()
+let r = handle asks():
+    effect Ask.ask(q) => resume perform Ask.ask(q)
+return t.commit()
+""",
+        (4, "E0395", "`t` cannot be used after `perform Ask.ask`"),
+        id="affine clause performs outward",
+    ),
+    pytest.param(
+        "() -> int32 & {Ask}",
+        """\
+linear let t = Tx()
+t.commit()
+let r = handle asks():
+    effect Ask.ask(q) => resume asks()
+return r
+""",
+        None,
+        id="clause performs after the end",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+let r = handle (handle asks():
+    effect Ask.ask(q) => resume asks()):
+    effect Ask.ask(q) => resume 1
+return t.commit()
+""",
+        None,
+        id="outer handler takes the clause",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+let r = handle (handle asks():
+    effect Ask.ask(q) => resume asks()) + t.n:
+    effect Ask.ask(q) => resume 1
+return t.commit()
+""",
+        (3, "E0395", "`t` cannot be used after a call that performs `Ask`"),
+        id="outer handler still holds",
+    ),
+    pytest.param(
+        "() -> int32 & {Ask}",
+        """\
+affine let t = Tx()
+let r = handle asks():
+    effect Ask.ask(q):
+        let k = handle asks():
+            effect Ask.ask(q) => resume asks()
+        return resume k
+return t.commit()
+""",
+        (7, "E0395", "`t` cannot be used after a call that performs `Ask`"),
+        id="clause performs in a nested clause",
+    ),
+    pytest.param(
+        "() -> int32 & {Tell}",
+        """\
+affine let t = Tx()
+let r = handle asks() + perform Tell.tell():
+    effect Ask.ask(q) => resume 1
+return t.commit()
+""",
+        (4, "E0395", "`t` cannot be used after `perform Tell.tell`"),
+        id="inner hold does not hide an outer one",
+    ),
+    pytest.param(
+        "() -> int32 & {Ask}",
+        """\
+affine let t = Tx()
+let r = two(t, asks())
+return r
+""",
+        (2, "E0395", "`t` cannot be used after a call that performs `Ask`"),
+        id="argument performs",
+    ),
 ]
 
 

@@ -20,6 +20,8 @@ class Variable:
     index: int
     # False once its scope ends, or after its first error, so that one mistake gives one message.
     live: bool = True
+    # A class whose constructor got it, which does not finish it.
+    given_to: str | None = None
 
 
 # Two marks are the same only when they come from the same place, so they compare by identity.
@@ -37,8 +39,9 @@ class Hold:
 
     node: ASTNode
     text: str
-    # The `handle` of this function that takes the effect, after which the variable is free again.
-    handler: object = None
+    # How many `handle` of this function are around the one that takes the effect, after which the variable is free
+    # again. Outside of all of them, it stays held.
+    depth: int = -1
 
 
 # A variable without an entry is alive. `None` in place of a state is a point that no path reaches.
@@ -92,6 +95,8 @@ class Leaving:
 # Positions: what the code around an expression does with its value.
 USE = "use"
 ALIAS = "alias"
+# Written in a value that a pattern takes apart, and that nothing keeps.
+PART = "part"
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +133,8 @@ def pattern_text(pattern: ASTNode) -> str | None:
         return "_"
     if pattern.type == ASTType.IDENTIFIER_PATTERN:
         return str(pattern.value)
+    if pattern.type == ASTType.INTEGER_LITERAL:
+        return str(pattern.value)
     if pattern.type == ASTType.NONE_LITERAL:
         return "None"
     if pattern.type == ASTType.BOOLEAN_LITERAL:
@@ -158,6 +165,8 @@ def bound_names(patterns: Iterable[object]) -> list[str]:
 
 def binds_whole(pattern: ASTNode) -> bool:
     """Whether a pattern gives a second name to the value that it matches."""
+    if pattern.type == ASTType.TYPE_PATTERN:
+        return binds_whole(pattern.children[0])
     if pattern.type in {ASTType.IDENTIFIER, ASTType.IDENTIFIER_PATTERN, ASTType.BINDING_PATTERN}:
         return pattern.value != "_"
     return pattern.type == ASTType.OR_PATTERN and any(binds_whole(part) for part in pattern.children)

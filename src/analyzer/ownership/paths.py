@@ -6,9 +6,9 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.analyzer.ownership.facts import Body, End, Hold, Leaving, Loop, Path, State, Try, Variable
-from src.analyzer.ownership.marks import finishers
+from src.analyzer.ownership.marks import finishers, finishing_methods
 from src.analyzer.schema import SemanticError
-from src.analyzer.types import TypeParameterType
+from src.analyzer.types import OptionType, TypeParameterType, UnionType
 from src.parser.schema import ASTNode
 
 NOT_FINISHED = "E0394"
@@ -83,22 +83,23 @@ class PathMixin:
         if self.use(variable, node) and self.state is not None:
             self.state[variable] = End(node, text)
 
-    def hold(self, node: ASTNode, text: str, handler: object = None) -> None:
-        """The code after this point can run twice, or never."""
+    def hold(self, node: ASTNode, text: str, depth: int = -1) -> None:
+        """The code after this point can run twice, or never. The outermost `handle` that can do so counts."""
         if self.state is None:
             return
         for variable in self.variables[self.body.base :]:
-            if not variable.live or variable in self.state:
+            mark = self.state.get(variable)
+            if not variable.live or isinstance(mark, End) or (isinstance(mark, Hold) and mark.depth <= depth):
                 continue
-            if variable.word == "linear" and handler is None:
+            if variable.word == "linear" and depth < 0:
                 self.report(variable, node, NOT_FINISHED, f"is not finished before {text}", Hold(node, text))
             else:
-                self.state[variable] = Hold(node, text, handler)
+                self.state[variable] = Hold(node, text, depth)
 
-    def release(self, handler: object) -> None:
+    def release(self, depth: int) -> None:
         """A `handle` took the effect: the code after it runs once."""
         if self.state is not None:
-            held = [item for item, mark in self.state.items() if isinstance(mark, Hold) and mark.handler is handler]
+            held = [item for item, mark in self.state.items() if isinstance(mark, Hold) and mark.depth == depth]
             for variable in held:
                 del self.state[variable]
 
@@ -182,15 +183,21 @@ class PathMixin:
     def advice(self, variable: Variable, code: str) -> str | None:
         if code != NOT_FINISHED:
             return None
-        names = [f"`{name}`" for name in finishers(self.home, variable.symbol.type)]
-        if names:
-            listed = " or ".join(filter(None, (", ".join(names[:-1]), names[-1])))
-            return f"Call {listed}, return it, or store it in another value"
-        if isinstance(variable.symbol.type, TypeParameterType):
-            return "Call a method or a function with @finishes, return it, or store it in another value"
-        return (
-            f"{variable.symbol.type} has no method marked with @finishes: return the value or store it in another value"
-        )
+        kind = variable.symbol.type
+        if names := finishers(self.home, kind):
+            text = f"Call {_listed(names)}, return it, or store it in another value"
+        elif isinstance(kind, TypeParameterType):
+            text = "Call a method or a function with @finishes, return it, or store it in another value"
+        elif isinstance(kind, (OptionType, UnionType)):
+            text = "Use a plain `let`, and a `match` that passes the value to a function which declares it `linear`"
+            if isinstance(kind, OptionType) and (names := finishing_methods(self.home, kind.inner)):
+                text = f"Call {_listed([f'?.{name}' for name in names])}. Or u{text[1:]}"
+        else:
+            text = f"Nothing with @finishes ends a value of {kind}, so a plain `let` fits; or return it or store it"
+        if variable.given_to is not None:
+            made = f"{variable.given_to}({variable.name})"
+            text += f". To give it to {variable.given_to}, call a function with @finishes({variable.name}) that returns `{made}`"
+        return text
 
     def error(self, node: ASTNode, code: str, message: str, note: str | None = None, help: str | None = None) -> None:
         try:
@@ -207,7 +214,7 @@ def merged(states: Iterable[State | None]) -> State | None:
     result = dict(reached[0])
     for variable in differences(reached):
         marks = [state[variable] for state in reached if variable in state]
-        result[variable] = next((mark for mark in marks if isinstance(mark, End)), marks[0])
+        result[variable] = min(marks, key=lambda mark: -2 if isinstance(mark, End) else mark.depth)
     return result
 
 
@@ -219,6 +226,11 @@ def differences(states: Sequence[State]) -> dict[Variable, None]:
     first = states[0].items() if states else ()
     changed = {variable for state in states[1:] for variable, _ in first ^ state.items()}  # type: ignore[operator]
     return dict.fromkeys(sorted(changed, key=lambda variable: variable.index))
+
+
+def _listed(names: Sequence[str]) -> str:
+    *first, last = [f"`{name}`" for name in names]
+    return f"{', '.join(first)} or {last}" if first else last
 
 
 def _line(node: ASTNode) -> str:

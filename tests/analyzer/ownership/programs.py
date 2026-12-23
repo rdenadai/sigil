@@ -18,6 +18,9 @@ class Tx:
         self.n += k
         return Ok(None)
 
+    pub fn rolled(self, k: int32) -> int32:
+        return k
+
     @finishes
     pub fn commit(self) -> int32:
         return self.n
@@ -35,12 +38,31 @@ class Box:
 fn look(tx: Tx) -> int32:
     return tx.n
 
+fn two(tx: Tx, n: int32) -> int32:
+    return tx.n + n
+
+@finishes(tx)
+fn ended(tx: Tx) -> Tx:
+    return Tx()
+
+@finishes(tx)
+fn boxed(tx: Tx) -> Box:
+    return Box(tx)
+
+@finishes(items)
+fn clear(items: list[int32]) -> int32:
+    return 0
+
 @finishes(tx)
 fn drop(tx: Tx, why: string = '') -> None:
     print(why)
 
 effect Ask:
     fn ask(q: string) -> int32:
+        ...
+
+effect Tell:
+    fn tell() -> int32:
         ...
 
 fn asks() -> int32 & {Ask}:

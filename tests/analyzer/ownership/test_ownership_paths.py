@@ -141,7 +141,7 @@ return 2
         """\
 linear let t = Tx()
 return match t.n:
-    0 if t.commit() > 0 => 1
+    k if t.commit() > 0 => 1
     _ => t.rollback()
 """,
         (4, "E0395", "`t` was finished by `commit` above"),
@@ -260,6 +260,28 @@ return 1
 """,
         (2, "E0394", "`t` is not finished at the end of its block"),
         id="inner block",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+return match 1:
+    0 if t.commit() > 5 => 1
+    _ => 2
+""",
+        (3, "E0394", "`t` is not finished when the value does not match `0`"),
+        id="guard of a pattern that can fail",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+return match 1:
+    k if t.commit() > 5 => 1
+    _ => 2
+""",
+        None,
+        id="guard of a pattern that cannot fail",
     ),
 ]
 

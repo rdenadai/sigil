@@ -109,6 +109,55 @@ def test_a_c_function_ends_a_pointer() -> None:
     assert messages(source + "    free(a)\n    free(a)\n") == ["`a` was finished by `free` above"]
 
 
+@pytest.mark.parametrize(
+    ("kind", "value", "expected"),
+    [
+        (
+            "string",
+            "'a'",
+            "Nothing with @finishes ends a value of string, so a plain `let` fits; or return it or store it",
+        ),
+        (
+            "Union[Child, int32]",
+            "1",
+            "Use a plain `let`, and a `match` that passes the value to a function which declares it `linear`",
+        ),
+        (
+            "Option[Child]",
+            "None",
+            "Call `?.end`. Or use a plain `let`, and a `match` that passes the value to a function which declares it "
+            "`linear`",
+        ),
+    ],
+)
+def test_the_help_for_a_value_that_no_method_ends(kind: str, value: str, expected: str) -> None:
+    (error,) = errors(f"{CLASSES}fn f() -> None:\n    linear let a: {kind} = {value}\n")
+    assert error.help == expected
+
+
+def test_an_option_follows_the_help() -> None:
+    source = (
+        f"{CLASSES}fn end(given: Child) -> None:\n    linear let a = given\n    a.end()\n\n"
+        "fn f(found: Option[Child]) -> None:\n    match found:\n        None => print(0)\n        a: Child => end(a)\n\n"
+        "fn g(found: Option[Child]) -> None:\n    linear let a = found\n    a?.end()\n"
+    )
+    assert messages(source) == []
+
+
+def test_a_class_gets_the_value_from_a_function() -> None:
+    source = (
+        f"{CLASSES}class Log:\n    child: Child\n\n    fn new(child: Child):\n        self.child = child\n\n"
+        "@finishes(child)\nfn logged(child: Child) -> Log:\n    return Log(child)\n\n"
+        "fn f() -> None:\n    linear let a = Child()\n    let log = "
+    )
+    (error,) = errors(source + "Log(a)\n")
+    assert error.help == (
+        "Call `end` or `logged`, return it, or store it in another value. "
+        "To give it to Log, call a function with @finishes(a) that returns `Log(a)`"
+    )
+    assert messages(source + "logged(a)\n") == []
+
+
 def test_an_async_method_ends_the_object_when_it_runs() -> None:
     source = (
         "class T:\n    @finishes\n    pub async fn end(self) -> None:\n        print(1)\n\n"

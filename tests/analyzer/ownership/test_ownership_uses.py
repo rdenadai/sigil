@@ -425,6 +425,203 @@ return g(t) + g(t)
         None,
         id="lambda called finishes",
     ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+return two(t, t.commit())
+""",
+        (2, "E0395", "`t` was finished by `commit` above"),
+        id="argument ends one before it",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+return two(n = t.commit(), tx = t)
+""",
+        (2, "E0395", "`t` was finished by `commit` above"),
+        id="named argument ends another",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+return two(c ? t : Tx(), t.commit())
+""",
+        (2, "E0395", "`t` was finished by `commit` above"),
+        id="argument ends one of a ternary",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+affine let t = Tx()
+let r = t.rolled(t.commit())
+return 1
+""",
+        (2, "E0395", "`t` was finished by `commit` above"),
+        id="argument ends the object",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+affine let t = [1]
+t.insert(clear(t), 3)
+return 1
+""",
+        (2, "E0395", "`t` was finished by `clear` above"),
+        id="argument ends the list",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+affine let t = Tx()
+return (t == ended(t)) ? 1 : 0
+""",
+        (2, "E0395", "`t` was finished by `ended` above"),
+        id="operand ends one before it",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+let ((a, _), _) = ((t, 1), 2)
+return a.commit()
+""",
+        (2, "E0395", "`t` is linear and cannot have a second name"),
+        id="nested destructuring",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+let d = 0
+let b = Tx()
+linear let t = Tx()
+(d, (b, _)) := (1, (t, 2))
+return b.commit()
+""",
+        (4, "E0395", "`t` is linear and cannot have a second name"),
+        id="nested destructuring assignment",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+let (a, _) = ((t, 1), 2)
+return 1
+""",
+        None,
+        id="destructuring keeps a tuple",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+let (_, a) = (t, 2)
+return t.commit()
+""",
+        None,
+        id="destructuring drops it",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+return match (t, 1):
+    (x, 1) => x.n
+    _ => 1
+""",
+        (3, "E0395", "`t` is linear and cannot have a second name"),
+        id="match on a tuple binds it",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+let r = match (t, 1):
+    (_, x) if c => x
+    _ => 1
+return t.commit()
+""",
+        None,
+        id="match on a tuple binds another",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+return match (t, 1):
+    (_, 1) => 7
+    _ => 1
+""",
+        (2, "E0394", "`t` is not finished when this `return` leaves the function"),
+        id="match on a tuple does not end it",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+affine let t = Tx()
+return match [t]:
+    [x] => x.n
+    _ => 1
+""",
+        (3, "E0395", "`t` is affine and cannot have a second name"),
+        id="match on a list",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+affine let t = Tx()
+return match (t, 1):
+    x if c => 1
+    _ => 1
+""",
+        (3, "E0395", "`t` is affine and cannot have a second name"),
+        id="match on a tuple binds all of it",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+affine let t: Union[Tx, int32] = 1
+return match t:
+    x: Tx => x.commit()
+    x: int32 => x
+""",
+        (3, "E0395", "`t` is affine and cannot have a second name"),
+        id="match on a union",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+for x in [t]:
+    print(x.n)
+return 1
+""",
+        (2, "E0395", "`t` is linear and cannot have a second name"),
+        id="for over a literal",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+for _ in [t]:
+    print(1)
+return t.commit()
+""",
+        None,
+        id="for over a literal without a name",
+    ),
+    pytest.param(
+        "(c: bool) -> int32",
+        """\
+linear let t = Tx()
+let b = boxed(t)
+return b.tx.n
+""",
+        None,
+        id="wrapper function",
+    ),
 ]
 
 
