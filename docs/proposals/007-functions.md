@@ -35,7 +35,8 @@ break has no meaning, so there the expression may start on the next line.
 
 The body of a lambda must fit its return type, as the value of a `return` must.
 Without a written return type, the lambda takes the one expected where it is
-used (`Callable[int32, int32]`), or else the type of its body. A lambda that
+used (`Callable[int32, int32]`, or the callback of a pipeline stage,
+[SEP-029](029-lazy-pipeline-operations.md)), or else the type of its body. A lambda that
 returns `None` drops the value of its body.
 
 ## Semantics
@@ -201,7 +202,8 @@ fn main() -> int32:
 
 A local function is a value of its declared type. Generics bind the
 same way as top-level generic functions; the specialization is keyed
-by the concrete type arguments at the call site.
+by the concrete type arguments at the call site. Bounds are checked at the
+declaration and at each call ([SEP-021](021-generics.md)).
 
 A local function declaration does not leak outside its block. A local
 function declared inside an `if` branch is unavailable after the branch

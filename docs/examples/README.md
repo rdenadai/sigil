@@ -33,7 +33,7 @@ docs/examples/
 | `01-basics/06-control-flow.sl` | `if`, `loop`, `break`, `continue`, ternary | passing |
 | `01-basics/07-functions.sl` | `fn`, `function`, lambdas and the types they take from their context | passing |
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
-| `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls | passing |
+| `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls, and bounds | passing |
 | `01-basics/08-builtins-and-casts.sl` | Built-ins, primitive casts, and complex values | passing |
 | `01-basics/09-chained-comparisons.sl` | Ordered comparison chains with single evaluation and short-circuiting | passing |
 | [`01-basics/10-temperature-alert.sl`](01-basics/10-temperature-alert.sl) | Monitor stage 1: function, conditional, and interpolation | passing |
@@ -44,7 +44,7 @@ docs/examples/
 | `02-intermediate/08e-list-methods.sl` | List methods that replace, remove, search, and sort elements | passing |
 | `02-intermediate/08f-set-methods.sl` | Set methods that report whether they changed the set | passing |
 | `02-intermediate/08g-map-methods.sl` | Map methods that query and remove entries | passing |
-| `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
+| `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection and tuple iteration with `for`, `break`, `continue` | passing |
 | `02-intermediate/09-ranges.sl` | `..`, `..=`, indexed `for` | passing |
 | `02-intermediate/10-pipe-operator.sl` | `\|>`, `f`, `f(a)`, `_` | passing |
 | `02-intermediate/11-classes.sl` | Classes, methods, `self`, inheritance | passing |

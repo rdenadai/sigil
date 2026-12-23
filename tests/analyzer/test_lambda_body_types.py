@@ -52,3 +52,16 @@ def test_a_lambda_body_must_fit_the_return_type(body: str, expected: str) -> Non
 )
 def test_a_fitting_or_dropped_lambda_body_is_accepted(body: str) -> None:
     assert messages(body) == []
+
+
+def test_an_error_in_a_lambda_body_stays_in_the_lambda() -> None:
+    # docs/examples/01-basics/07-functions.sl
+    lines = [
+        "fn main() -> Result[None, PipelineError]:",
+        "    let f = lambda v: int32 -> bool => v",
+        "    return Ok(None)",
+    ]
+    with pytest.raises(ExceptionGroup) as raised:
+        SemanticAnalyzer(Parser(Lexer("lambda.sl", lines).tokenize(), lines).parse()).analyze()
+
+    assert [error.line for error in raised.value.exceptions] == [2]  # type: ignore[attr-defined]
