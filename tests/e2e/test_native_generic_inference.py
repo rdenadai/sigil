@@ -68,3 +68,56 @@ fn main() -> None:
 """,
         "1\na1\ntext\n3\nz1\nz1\nz1\n",
     )
+
+
+def test_plain_values_decide_the_type_of_an_option(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record R[T]:
+    a: list[T]
+    b: Option[T]
+record D[T]:
+    b: Option[T]
+    c: map[string, Option[T]]
+fn first[T](a: T, b: Option[T]) -> T:
+    return b ?? a
+fn map_[T, U](b: Option[T], f: Callable[T, U]) -> U:
+    return f(b ?? unreachable_[T]())
+fn unreachable_[T]() -> T:
+    let xs: list[T] = []
+    return xs.get(0)
+fn f[T](a: list[Option[T]]) -> int64:
+    return a.len()
+fn both[T](a: Option[T], b: Option[T]) -> int32:
+    return a is None ? 0 : b is None ? 1 : 2
+fn tup[T](a: tuple[int32, Option[T]]) -> bool:
+    let (_, b) = a
+    return b is None
+class B[T]:
+    pub b: Option[T]
+    fn new(b: Option[T]):
+        self.b = b
+    pub fn other[U](u: Option[U], f: Callable[T, U, U]) -> Option[U]:
+        return u
+fn main() -> None:
+    let v = `v{1}`
+    let r = R { a: [], b: v }
+    let ra = r.a
+    print(r.a)
+    print(D { b: None, c: {'a': `x{2}`} }.b ?? 'none')
+    print(first([`a{1}`], []))
+    print(map_(5, lambda x => x + 1))
+    print(map_(`s{1}`, lambda x => [x]))
+    print(f([`q{1}`, None]))
+    print(both(5, None))
+    print(both(None, `k{1}`))
+    print(both(`k{1}`, `j{1}`))
+    print(tup((1, `t{1}`)))
+    let b = B([`c{1}`])
+    print(b.b ?? [])
+    print(b.other(4, lambda x, y => y) ?? 0)
+    print(both([], [1]))
+    print(both(...(5, 6)))
+""",
+        "[]\nnone\n[]\n6\n[s1]\n2\n1\n0\n2\nfalse\n[c1]\n4\n2\n2\n",
+    )

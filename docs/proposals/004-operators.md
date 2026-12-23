@@ -9,7 +9,7 @@ superseded-by:
 # Operators and Assignment
 
 > **Status:** implemented. This covers every operator below, unary expressions,
-> and ternaries whose branches have one type.
+> and ternaries.
 
 **Guide:** [Operators](../lang/01-basics/05-operators.md). **Example:** [`04-operators.sl`](../examples/01-basics/04-operators.sl).
 
@@ -116,10 +116,13 @@ as in `value is Point`, `is` tests the member that a union or an `Option` holds
 ([SEP-043](043-union-type-patterns.md)). Other identity comparisons are rejected
 during analysis.
 
-Ternaries evaluate only their selected branch. Branches must produce one
-representable result type after existing numeric promotion; `None` and
-`Union[...]` results are rejected (`E0381`). Use `match` or `if` for branches of
-different types.
+Ternaries evaluate only their selected branch. The result type follows the rule
+for the arms of a `match`: numbers promote to one type, an empty literal takes
+the type of the other branch, a `None` literal makes an `Option`
+([SEP-009](009-collections.md#empty-and-ambiguous-literals)), and other
+different types make a union. `condition ? 1 : 'a'` is a
+`Union[int32, string]`, declared or not. Two `None` branches are error `E0373`,
+and a call that returns None beside a value is error `E0300`.
 
 ### Quotient, remainder, and power
 
