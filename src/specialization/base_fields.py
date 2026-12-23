@@ -37,7 +37,7 @@ def has_several_bases(symbol: ClassSymbol) -> bool:
 
 def calls_super(method: FunctionSymbol) -> bool:
     """Tell whether a method that is dispatched on its object continues with `super`."""
-    if method.name == "new" or method.is_static or method.is_abstract or method.type_parameters:
+    if method.name == "new" or method.is_static or method.is_abstract:
         return False
     return method.declaration is not None and any(
         node.type == ASTType.CLASS_MEMBER_ACCESS and node.value == "super"

@@ -686,7 +686,7 @@ class GenericAnalyzerMixin:
         if isinstance(expected, TypeParameterType) and isinstance(actual, JunctionType):
             if not actual.members or any(member != actual.members[0] for member in actual.members[1:]):
                 self._raise_error(
-                    f"Cannot infer type parameter '{expected.name}' from heterogeneous junction",
+                    f"Cannot infer type parameter '{expected.name.removeprefix('$')}' from heterogeneous junction",
                     node,
                     TypeMismatchError,
                     code=error_code,
@@ -708,7 +708,7 @@ class GenericAnalyzerMixin:
                         code=error_code,
                     )
                 self._raise_error(
-                    f"Conflicting inference for type parameter '{expected.name}': {previous} and {actual}",
+                    f"Conflicting inference for type parameter '{expected.name.removeprefix('$')}': {previous} and {actual}",
                     node,
                     code=error_code,
                 )
@@ -733,7 +733,7 @@ class GenericAnalyzerMixin:
                     member != actual.members[0] for member in actual.members[1:]
                 ):
                     self._raise_error(
-                        f"Cannot infer type parameter '{expected_member.name}' from heterogeneous junction",
+                        f"Cannot infer type parameter '{expected_member.name.removeprefix('$')}' from heterogeneous junction",
                         node,
                         TypeMismatchError,
                         code=error_code,

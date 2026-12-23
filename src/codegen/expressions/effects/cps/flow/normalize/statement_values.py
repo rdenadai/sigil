@@ -59,7 +59,15 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
                 self._analysis["node_types"][self._keep_synthetic_node(result)] = kind
             return result
 
-        return clone(node, substitutions)
+        # The function being emitted may have a type parameter with the name of one of the callee, and it applies to
+        # every type that is read. The bindings alone say what the names in the copied nodes mean.
+        previous = self._type_substitutions
+        bindings = {name: self._substitute_type(kind, previous) for name, kind in substitutions.items()}
+        self._type_substitutions = {}
+        try:
+            return clone(node, bindings)
+        finally:
+            self._type_substitutions = previous
 
     def _cps_normalize_method_defaults(self, statement, expression, position):
         if expression.type != ASTType.CLASS_MEMBER_ACCESS or len(expression.children) != 1:
