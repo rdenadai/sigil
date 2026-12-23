@@ -167,3 +167,11 @@ def test_lines_around_a_block_in_brackets_keep_its_limits(source: str, formatted
     # docs/examples/02-intermediate/14-match.sl
     assert format_source(source) == formatted
     assert format_source(formatted) == formatted
+
+
+@pytest.mark.parametrize("operator", ["+", "-", "*", "**"])
+@pytest.mark.parametrize("left", ["a", "f(1)", "`a`", "2"])
+def test_an_operator_that_starts_a_bracket_line_stays_binary(operator: str, left: str) -> None:
+    # docs/examples/01-basics/04-operators.sl
+    source = f"let x = (\n    {left}\n    {operator} b,\n    -b,\n    f(\n        g(-c,\n            d=1), e=2,\n        h=3))\n-x\n"
+    assert format_source(source) == source

@@ -134,10 +134,17 @@ def line_units(line: str, tokens: list[Token]) -> list[Unit]:
     return units
 
 
-def join_units(units: list[Unit]) -> str:
-    """Return the code of one line with canonical spacing."""
+def ends_operand(token: Token) -> bool:
+    """Whether `+`, `-`, `*` or `**` after this token is binary; a string template ends with its backtick."""
+    return token.type in _OPERAND_END or token.type == TokenDelimiter.BACKSTICK
+
+
+def join_units(units: list[Unit], depth: int, before: Token | None) -> str:
+    """Return the code of one line with canonical spacing.
+
+    A line that continues a bracket starts at the ``depth`` of its open brackets, after the token ``before``.
+    """
     parts: list[str] = []
-    depth = 0
     ternaries: dict[int, int] = {}  # Pending `?` per bracket depth; the matching `:` is spaced.
     previous: Unit | None = None
     previous_binary = False
@@ -145,7 +152,8 @@ def join_units(units: list[Unit]) -> str:
         kind = unit.token.type
         binary = kind in _BINARY or (kind == TokenOperator.EQUAL and depth == 0)
         if kind in _CONTEXTUAL:
-            binary = previous is not None and previous.token.type in _OPERAND_END
+            last = before if previous is None else previous.token
+            binary = last is not None and ends_operand(last)
         if kind == TokenOperator.QUESTION:
             ternaries[depth] = ternaries.get(depth, 0) + 1
         elif kind == TokenDelimiter.COLON and ternaries.get(depth, 0):

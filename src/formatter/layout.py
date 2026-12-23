@@ -82,8 +82,9 @@ class _Level:
     brackets: int | None  # Brackets open where a block starts; None for the lines of a bracket.
 
 
-def _levels(tokens: list[Token], widths: dict[int, int]) -> dict[int, int]:
-    """The indentation level of every code line.
+def _levels(tokens: list[Token], widths: dict[int, int]) -> tuple[dict[int, int], dict[int, tuple[int, Token]]]:
+    """The indentation level of every code line; for a line that continues a bracket, also its open brackets and the
+    token before it.
 
     The lexer gives the level of a block. The lines of a bracket have no layout tokens, so theirs comes from the
     source: one level for each deeper width, and never left of the statement. The lexer compares widths where a
@@ -91,6 +92,8 @@ def _levels(tokens: list[Token], widths: dict[int, int]) -> dict[int, int]:
     deeper than the line of its keyword, and the line after the block is not as deep as the block.
     """
     levels: dict[int, int] = {}
+    continued: dict[int, tuple[int, Token]] = {}
+    previous: Token | None = None
     stack = [_Level(0, 0, 0)]
     brackets = 0
     headers: list[tuple[int, int]] = []  # Open brackets and line level of each `match`/`handle` before its block.
@@ -119,17 +122,20 @@ def _levels(tokens: list[Token], widths: dict[int, int]) -> dict[int, int]:
                     level = stack[-1].level + 1
                     stack.append(_Level(width, level if limit is None else min(level, limit), None))
                 levels[token.line] = stack[-1].level
+                if brackets > block and previous is not None:
+                    continued[token.line] = brackets - block, previous
                 limit = None
             if token.type in BLOCK_EXPRESSIONS:
                 headers.append((brackets, levels[token.line]))
             brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
-    return levels
+            previous = token
+    return levels, continued
 
 
-def _code(line: str, tokens: list[Token]) -> str:
+def _code(line: str, tokens: list[Token], depth: int = 0, before: Token | None = None) -> str:
     """The canonical text of a code line, its comment two spaces after the code."""
     start, end = tokens[0].column - 1, (tokens[-1].end_column or 1) - 1
-    code = join_units(line_units(line, tokens))
+    code = join_units(line_units(line, tokens), depth, before)
     if not same_tokens(code, tokens):
         code = line[start:end]  # Joining two tokens would make one: keep the line as written.
     comment = line[end:].strip()
@@ -147,7 +153,7 @@ def _comment_level(column: int, stack: list[int], following: tuple[int, int] | N
 def _format_lines(lines: list[str], tokens: list[Token]) -> str:
     by_line = _by_line(tokens)
     widths = {number: len(lines[number - 1]) - len(lines[number - 1].lstrip(" ")) for number in by_line}
-    levels = _levels(tokens, widths)
+    levels, continued = _levels(tokens, widths)
     following: dict[int, tuple[int, int] | None] = {}
     after: tuple[int, int] | None = None
     for number in range(len(lines), 0, -1):
@@ -170,7 +176,7 @@ def _format_lines(lines: list[str], tokens: list[Token]) -> str:
         if number in by_line:
             level = levels[number]
             stack = stack[:level] + [widths[number]]
-            text = line[widths[number] :] if off else _code(line, by_line[number])
+            text = line[widths[number] :] if off else _code(line, by_line[number], *continued.get(number, ()))
         else:
             level = _comment_level(len(line) - len(line.lstrip()), stack, following[number])
             off = off and stripped != ON
