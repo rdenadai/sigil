@@ -84,7 +84,16 @@ class LocalGenericsCodegenMixin:
 
     def _closure_body_nodes(self: Any, node: ASTNode) -> list[ASTNode]:
         """The nodes of the body of a closure, with the defaults that its calls omit: it evaluates them too."""
-        nodes = list(self._nodes(node.children))
+        nodes: list[ASTNode] = []
+        pending: list[object] = [node.children]
+        while pending:
+            for inner in self._nodes(pending.pop()):
+                nodes.append(inner)
+                # The condition of an `if` or a loop and the body of a `try` are values; a match gives its own.
+                if inner.type not in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT} and isinstance(
+                    inner.value, (ASTNode, list, tuple)
+                ):
+                    pending.append(inner.value)
         seen: set[int] = set()
         for call in nodes:
             for default in self._omitted_defaults(call):
