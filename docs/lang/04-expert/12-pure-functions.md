@@ -145,6 +145,6 @@ see [`pure-candidate`](../tools/linting.md#rules).
 Run [`29-pure-functions.sl`](../../examples/04-expert/29-pure-functions.sl) for a
 complete program.
 
-[Previous: Shared memory](11-shared-memory.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Shared memory](11-shared-memory.md) | [Expert](README.md) | Next: [Linear and affine variables](13-linear-and-affine.md)
 
 Designed in: [SEP-046: Pure Functions](../../proposals/046-pure-functions.md).

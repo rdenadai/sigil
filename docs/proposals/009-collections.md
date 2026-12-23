@@ -184,7 +184,9 @@ mutate or thaw the original tuple. A field update on its person or a mutation of
 a nested collection is rejected by semantic analysis.
 
 The tuple stores a frozen copy, so the program can still change the original
-object, and the tuple does not see the change.
+object, and the tuple does not see the change. A tuple literal that a pattern takes
+apart at once, as in `(a, b) := (b, a)`, is never stored and makes no copies; see
+[SEP-033](033-surface-ergonomics.md#tuple-literals-as-the-source).
 
 A class that reaches itself through its fields cannot be stored in a tuple
 (E0379), because the copy could have no end. It can be stored in every other
@@ -498,7 +500,8 @@ The order does not matter, and the rule reaches into nested literals:
 | Operands of `==` and `!=` | `values == []` | the type of `values` |
 | Arguments of one generic call, fields of one generic record | `pick({}, {'a': 1})` for `fn pick[A](a: A, b: A)` | `map[string, int32]` |
 
-`{}` becomes a map or a set to match the other value. When the other arms have
+A literal of a generic record takes part too: `n == 1 ? G { v: [] } : G { v: [1] }`
+is a `G[int32]`. `{}` becomes a map or a set to match the other value. When the other arms have
 several list types, as in `['a']`, `[1]`, and `[]`, none is a better guess.
 
 An arm that is the literal `None` makes the result an `Option` of the other
@@ -506,7 +509,25 @@ arms: `n == 1 ? None : 5` is an `Option[int32]`. This holds for arms only.
 When one of them is an `Option` already, `None` is an empty value of that one:
 `'a'`, a value of type `Option[int32]`, and `None` give
 `Union[Option[int32], string]`. `None` as an element of a list, set, or map
-still needs a declared type.
+needs a declared type, unless another element is an `Option`.
+
+Arms and elements of several types get one type, in the same way for every order:
+
+1. When all of them are numbers, they become the widest one.
+2. Otherwise, a type that converts to another one of them is left out: an `int32`
+   beside an `int64` or an `Option[int32]`, a class beside its base class, or a union whose members all
+   convert to the other types.
+3. The types that remain form a union. A union among them adds its members as
+   they are. A float does not hold every value of an integer of the same size or
+   more, so `'a'`, an `int64`, and a `float64` give `Union[float64, int64, string]`. The same
+   holds for the parts of an `Option`, a tuple, or a collection.
+
+This is the rule for the values of one literal, one `match`, or one ternary. A
+ternary inside another one has a type of its own first, which then takes part.
+
+So `'a'`, `5`, and an `int64` give `Union[int64, string]`, and `'a'`, `None`, and
+an `Option[int32]` give `Union[Option[int32], string]`. A declared type decides
+first: in a `list[Union[int32, int64, string]]`, the `5` stays an `int32`.
 
 A literal that gets no type this way is error `E0373`:
 

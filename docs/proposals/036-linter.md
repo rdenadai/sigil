@@ -69,7 +69,7 @@ a finding to reporting a false one.
 ### Rules
 
 Rule codes use ranges: `L00xx` dead or unused code, `L01xx` style, `L02xx`
-effects, `L03xx` regions and linear values (reserved), and `L04xx`
+effects, `L03xx` regions (reserved), and `L04xx`
 performance. The kebab-case name is the identifier in `sigil.toml` and in
 suppression comments; the `L` code is the diagnostic code.
 

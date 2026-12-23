@@ -99,6 +99,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
+        if "ownership" in node.metadata:
+            self._follow_ownership(node)  # type: ignore[attr-defined]
         name = node.value.name
         if self.current_scope.contains_local(name):
             existing = self.current_scope.lookup(name)
@@ -151,13 +153,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
         if node.value.declared_type is not None and self._contains_unknown(declared):
             self._raise_error(f"Unknown type in declaration '{name}'", node, code="E0361")
-        if (
-            value.type in {ASTType.SET_LITERAL, ASTType.LIST_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
-            and not value.children
-            and isinstance(declared, (ArrayType, CollectionType, MapType))
-        ):
-            self._record_type(value, declared)
-            value_type = declared
         if isinstance(declared, OptionType) or value.type in {
             ASTType.TUPLE_LITERAL,
             ASTType.SET_LITERAL,

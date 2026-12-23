@@ -230,7 +230,7 @@ def test_ambiguous_shapes_need_an_annotation() -> None:
     [
         "fn f(v: Union[Base, Derived]) -> None:\n    return\n",
         "fn f() -> None:\n    let v: Union[string, Derived, Base] = 'a'\n",
-        "fn f(flag: bool) -> None:\n    let v = flag ? Derived() : Base()\n    let items = ['a', Derived(), Base()]\n",
+        "fn f(flag: bool) -> None:\n    let v: Union[Derived, Base] = flag ? Derived() : Base()\n",
         "fn f(v: Union[Holder[int32], Special[int32]]) -> None:\n    return\n",
     ],
 )

@@ -76,17 +76,17 @@ def membership_targets(item: SemanticType, container: SemanticType) -> tuple[tup
 
 
 def protocol_membership_element(
-    item: SemanticType, container: SemanticType, bound: SemanticType | None = None
+    item: SemanticType, container: SemanticType, provided: tuple[SemanticType, ...] = ()
 ) -> SemanticType | None:
     """Return the protocol element type a needle converts to, as `contains` converts its argument.
 
-    The needle is a record or class, or a type parameter whose ``bound`` is the element protocol.
+    The needle is a record or class, or has the element protocol in ``provided``: those of its bound or of its type.
     """
     if membership_targets(item, container):
         return None
     candidates = [element for _, element in _membership_candidates(container) if is_protocol_value(element)]
-    if isinstance(item, TypeParameterType):
-        return next((element for element in candidates if element == bound), None)
+    if isinstance(item, TypeParameterType) or is_protocol_value(item):
+        return next((element for element in candidates if element in provided), None)
     base = item.base if isinstance(item, GenericType) else item
     return candidates[0] if candidates and isinstance(base, (RecordType, ClassType)) else None
 

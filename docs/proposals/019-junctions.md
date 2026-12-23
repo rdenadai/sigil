@@ -168,7 +168,7 @@ arbitrary call expressions.
 
 ### Printing and failure behavior
 
-`print` formats junctions as `any(1, 'x')` or `all(1, 2)`, preserving member
+`print`, `string()`, and interpolation format junctions as `any(1, 'x')` or `all(1, 2)`, preserving member
 order and nested junctions. Strings use quoted, escaped form. Every member type
 must have a supported print representation; unsupported member types are a
 compile-time error.

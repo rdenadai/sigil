@@ -83,8 +83,11 @@ Every call infers type parameters of its own. They are never the ones of the
 caller, not even in a recursive call: in `fn two[T](v: T) -> list[T]`, the call
 `id(v)` of `fn id[T](v: T) -> T` returns the `T` of `two`, also where a `list[T]`
 is expected. An argument that leaves a parameter open, as `[]` does, takes it
-from the other arguments, then from the expected type. A written type argument
-that names no type is `E0361`.
+from the other arguments, then from the expected type. A plain value given for an
+`Option[T]` decides `T` last, because it would also fit an `Option` of a wider
+type: with `fn first[T](a: T, b: Option[T])`, `first(w, 1)` takes `T` from `w`, and
+with `fn only[T](b: Option[T])`, `only(1)` has `T` as `int32`. A written type
+argument that names no type is `E0361`.
 
 A type parameter of a method hides one of its class with the same name; they stay
 different types. An override may name the type parameters of the method
@@ -154,6 +157,30 @@ Not supported in v1:
 - Overloads or higher-kinded types.
 - Runtime reflection over type arguments.
 - Record methods, inheritance, and recursive layouts remain deferred.
+
+## Bounds
+
+A bound names a protocol that the type argument must satisfy. `&` joins several,
+as it joins effects:
+
+```sigil
+fn show[T: Named & Source[string]](value: T) -> string:
+    return `{value.name()}: {value.get()}`
+```
+
+`T` has the members of all of them, and a value of `T` converts to each, and to
+the parents of each ([SEP-017](017-protocols.md#protocols-that-extend-others)).
+
+- A bound can use the other type parameters of the same declaration:
+  `fn first[T, S: Source[T]](source: S) -> T`.
+- A static requirement is called on the parameter: `T.default()`.
+- A type parameter that is passed on needs the same protocols by name. With
+  `protocol Both(A, B)`, a `T: A & B` does not satisfy `U: Both`. A class with the
+  members of `A` and `B` satisfies both.
+- The bounds of an overriding method are those of the overridden one, in the same
+  order.
+- A bound that is not a protocol is `E0372`; a repeated one, or two bounds that
+  require one name with different signatures, is `E0386`.
 
 ## Generic protocols
 

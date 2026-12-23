@@ -15,7 +15,7 @@ for an executable example.
 | `byte` | Unsigned value from `0` through `255`; invalid values trap. |
 | `int32`, `int64`, `byte` from `char` | The Unicode code point; `byte` traps above `255`. |
 | `bool` | Numeric zero and NaN are false; every other number is true. |
-| `string` | Formats supported numeric and boolean values; identity for strings. |
+| `string` | Gives the text that `print` writes, for every value with a text; identity for strings. |
 | `complex` | Builds a complex value from real and imaginary components. |
 
 ## Numeric Conversions

@@ -211,6 +211,8 @@ class ParserBase:
         if token is None or not isinstance(token.type, TokenKeyword) or token.value not in reserved:
             return None
         message = f"Keyword '{token.value}' is reserved"
+        if token.value in {"linear", "affine"}:
+            message = f"'{token.value}' goes only before 'let' or 'const'"
         if token.value == "var":
             message += ". Use 'let' to declare a variable and ':=' to reassign it"
         return ParserError(message, token.type, token.value, token.line, token.column)

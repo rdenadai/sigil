@@ -73,6 +73,7 @@ RUNTIME_SOURCES = (
     "maps.c",
     "iterator.c",
     "print.c",
+    "text.c",
     "input.c",
     "cast.c",
     "float_digits.c",

@@ -284,15 +284,15 @@ export fn relay[T](value: T) -> None:
     source = tmp_path / "main.sl"
     source.write_text("""import library
 fn main() -> None:
-    let value: Option[int32] = 5
-    library.relay[Option[int32]](value)
+    let value = iter([5])
+    library.relay[Iterator[int32]](value)
 """)
     build_dir = tmp_path / "build"
 
     payload = check_program(monkeypatch, capsys, source, build_dir)
     [diagnostic] = payload["diagnostics"]
     assert diagnostic["stage"] == "analyzer"
-    assert diagnostic["message"] == "print does not support argument type 'Option[int32]'"
+    assert diagnostic["message"] == "print does not support argument type 'Iterator[int32]'"
     assert (diagnostic["file"], diagnostic["line"]) == ("main.sl", 4)
     assert not build_dir.exists()
 

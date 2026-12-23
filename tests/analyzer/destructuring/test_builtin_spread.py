@@ -38,10 +38,10 @@ def test_print_spread_rejects_wrong_argument_count(parse, arguments):
 @pytest.mark.parametrize(
     ("value", "expected_type"),
     [
-        (": Option[int32] = None", "Option[int32]"),
-        (": list[Option[int32]] = [1]", "list[Option[int32]]"),
+        (": Option[Callable[int32, int32]] = None", "Option[callable]"),
+        (": list[Iterator[int32]] = []", "list[Iterator[int32]]"),
         (" = iter(range(1, 3))", "Iterator[int32]"),
-        (": map[string, Option[int32]] = {'a': 1}", "map[string, Option[int32]]"),
+        (": map[string, Iterator[int32]] = {}", "map[string, Iterator[int32]]"),
         (" = range(1, 3)", "range[int32]"),
         (" = (1, range(1, 3))", "tuple[int32, range[int32]]"),
     ],
@@ -59,11 +59,11 @@ def test_print_rejects_concrete_unsupported_types(parse, argument, value, expect
 
 
 def test_print_rejects_unsupported_result_of_expression_containing_junction(parse):
-    ast = parse("fn main() -> None:\n    print([any(1, 2)])\n")
+    ast = parse("fn main() -> None:\n    print([any([1], [2])])\n")
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(ast).analyze()
     assert any(
-        "print does not support argument type 'list[any[int32, int32]]'" in str(item) for item in error.value.exceptions
+        "print does not support argument type 'list[any[list[int32], list[int32]]]'" in str(item) for item in error.value.exceptions
     )
 
 

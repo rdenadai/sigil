@@ -68,6 +68,7 @@ Control over when and how a program runs.
 - [Child processes](04-expert/10-processes.md)
 - [Shared memory](04-expert/11-shared-memory.md)
 - [Pure functions](04-expert/12-pure-functions.md)
+- [Linear and affine variables](04-expert/13-linear-and-affine.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up

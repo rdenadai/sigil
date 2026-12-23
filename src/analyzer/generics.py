@@ -35,6 +35,7 @@ from src.analyzer.types import (
 from src.analyzer.base import INSTANCE_MARK
 from src.analyzer.open_types import close_type
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.type_system.bounds import bound_text, protocol_base
 from src.analyzer.type_system.rows import ROW_KIND
 
 
@@ -55,42 +56,39 @@ class GenericAnalyzerMixin:
                     return protocol
         return self.current_scope.lookup(name)
 
-    def _bound_protocol(
-        self, bound: object, node: ASTNode, owner: object = None
-    ) -> tuple[object, tuple[SemanticType, ...]]:
+    def _bound_protocol(self, bound: object, node: ASTNode, owner: object = None) -> SemanticType:
+        """Return the protocol type of a bound, or raise at a bound that is not one."""
         if isinstance(bound, ASTNode):
-            bound_type = self._type_from_ast(bound)
-            protocol = self._bound_protocol_symbol(str(bound.value), owner)
-            arguments = bound_type.arguments if isinstance(bound_type, GenericType) else ()
-        else:
-            protocol = self._bound_protocol_symbol(str(bound), owner) if bound else None
-            arguments = ()
-        if protocol is None:
+            bound_type = self._bound_type(bound)  # type: ignore[attr-defined]
+            if protocol_base(bound_type) is None:
+                self._raise_error(f"Type bound '{bound_text(bound)}' is not a protocol", node, code="E0372")
+            return bound_type
+        protocol = self._bound_protocol_symbol(str(bound), owner)
+        if protocol is None or not isinstance(protocol.type, ProtocolType):
             self._raise_error(f"Unknown protocol bound '{bound}'", node, code="E0361")
-        if not isinstance(protocol.type, ProtocolType):
-            name = bound.value if isinstance(bound, ASTNode) else bound
-            self._raise_error(f"Type bound '{name}' is not a protocol", node, code="E0372")
-        if protocol.type.type_parameters and not arguments:
+        if protocol.type.type_parameters:
             self._raise_error(
                 f"Generic protocol bound '{protocol.name}' expects {len(protocol.type_parameters)} argument(s), got 0",
                 node,
                 code="E0372",
             )
-        return protocol, arguments
+        return protocol.type
 
     def _validate_type_parameter_bound_names(self, symbol: object, node: ASTNode) -> None:
-        for bound in getattr(symbol, "type_parameter_bounds", ()):
-            if bound is None:
-                continue
-            if bound == ROW_KIND:
-                self._raise_error(  # type: ignore[attr-defined]
-                    "Row tail parameters ('R: row') are only valid on functions and methods", node, code="E0314"
-                )
-            if not isinstance(bound, ASTNode):
-                protocol = self._bound_protocol_symbol(str(bound), symbol)
-                if protocol is None or not isinstance(protocol.type, ProtocolType):
-                    self._raise_error(f"Unknown protocol bound '{bound}'", node, code="E0361")
-            self._bound_protocol(bound, node, symbol)
+        bounds = [bound for bound in getattr(symbol, "type_parameter_bounds", ()) if bound is not None]
+        if not bounds:
+            return
+        # A bound can name the other type parameters of its declaration.
+        self._push_type_parameters(getattr(symbol, "type_parameters", ()))  # type: ignore[attr-defined]
+        try:
+            for bound in bounds:
+                if bound == ROW_KIND:
+                    self._raise_error(  # type: ignore[attr-defined]
+                        "Row tail parameters ('R: row') are only valid on functions and methods", node, code="E0314"
+                    )
+                self._bound_protocol(bound, node, symbol)
+        finally:
+            self._pop_type_parameters()  # type: ignore[attr-defined]
 
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
         self._reject_c_pointer_type_arguments(symbol, bindings, node)  # type: ignore[attr-defined]
@@ -100,39 +98,34 @@ class GenericAnalyzerMixin:
         ):
             if bound is None:
                 continue
-            protocol, arguments = self._bound_protocol(bound, node, symbol)
             value = bindings[name]
-            if isinstance(value, TypeParameterType):
-                source = self._type_parameter_bound_type(value.name)
-                if source is None:
-                    forwarded = getattr(self, "_forwarded_type_parameter_bounds", {}).get(value.name)
-                    if forwarded is not None:
-                        source = (
-                            self._type_from_ast(forwarded)
-                            if isinstance(forwarded, ASTNode)
-                            else self._annotation_type(None, forwarded)
+            target = self._substitute_type(self._bound_protocol(bound, node, symbol), bindings)
+            for required in self._required_protocols(target):  # type: ignore[attr-defined]
+                required = self._substitute_type(required, bindings)
+                protocol = protocol_base(required)
+                assert protocol is not None
+                if isinstance(value, TypeParameterType):
+                    source = self._type_parameter_bound_type(value.name)
+                    if source is None:
+                        forwarded = getattr(self, "_forwarded_type_parameter_bounds", {}).get(value.name)
+                        source = self._bound_type(forwarded) if forwarded is not None else None  # type: ignore[attr-defined]
+                    if not self._bound_covers(source, required):  # type: ignore[attr-defined]
+                        shown = self._protocol_symbol(protocol.name)  # type: ignore[attr-defined]
+                        label = shown.name if shown is not None else protocol.name
+                        self._raise_error(
+                            f"Type '{value}' does not conform to protocol '{label}'",
+                            node,
+                            code="E0304",
+                            help=f"Use a type that satisfies protocol '{label}'",
                         )
-                target = GenericType(protocol.type, arguments) if arguments else protocol.type
-                if source is None or source != target:
-                    self._raise_error(
-                        f"Type '{value}' does not conform to protocol '{protocol.name}'",
-                        node,
-                        code="E0304",
-                        help=f"Use a type that satisfies protocol '{protocol.name}'",
-                    )
-            else:
-                associated_bindings = {}
-                if isinstance(bound, ASTNode):
-                    bound_type = self._type_from_ast(bound)
-                    if isinstance(bound_type, GenericType):
-                        associated_bindings = dict(bound_type.associated_bindings)
+                    continue
                 check = partial(
                     self._validate_protocol_conformance,
-                    protocol.type,
+                    protocol,
                     value,
                     node,
-                    arguments,
-                    associated_bindings,
+                    required.arguments if isinstance(required, GenericType) else (),
+                    dict(required.associated_bindings) if isinstance(required, GenericType) else {},
                     error_code="E0304",
                 )
                 self._check_when_declared(check)  # type: ignore[attr-defined]
@@ -261,12 +254,18 @@ class GenericAnalyzerMixin:
                 inferred.update(
                     {name: wanted[name] for name in open_names if name in wanted and not self._is_open(wanted[name])}
                 )
+            values = [
+                (parameter, self._node_type(argument))  # type: ignore[attr-defined]
+                for parameter, argument in zip(parameters, argument_nodes, strict=True)
+                if argument is not None
+            ]
+            self._infer_from_present_values(values, own.values(), inferred, node)  # type: ignore[attr-defined]
             bindings = {name: inferred[unique] for name, unique in own.items() if unique in inferred}
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType) or self._is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
-        self._validate_type_parameter_bounds(symbol, bindings, node)
+        self._validate_type_parameter_bounds(symbol, {**(receiver_bindings or {}), **bindings}, node)
         specialized = self._substitute_type(signature, {own[name]: kind for name, kind in bindings.items()})
         for parameter in specialized.parameters:
             self._validate_complex_collection_types(parameter, node)
@@ -329,13 +328,18 @@ class GenericAnalyzerMixin:
         finally:
             self._expected_expression_type = previous_expected
         inferred: dict[str, SemanticType] = {}
-        for parameter, argument in zip(
-            parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
-        ):
-            if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
-                self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
+        values = [
+            (parameter, self._node_type(argument))
+            for parameter, argument in zip(
+                parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
+            )
+            if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children)
+        ]
+        for parameter, kind in values:
+            self._infer_type_arguments(parameter, kind, inferred, node)
         if not explicit_nodes:
             inferred.update(selected)
+            self._infer_from_present_values(values, type_parameters, inferred, node)  # type: ignore[attr-defined]
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         resolved: tuple[Any, ...] = tuple(bindings.get(name) for name in type_parameters)
         open_arguments = self._accepts_open_arguments(symbol, resolved, written=bool(explicit_nodes))
@@ -491,6 +495,7 @@ class GenericAnalyzerMixin:
         # arguments have bound it, so an unannotated lambda parameter gets the concrete type.
         hints: dict[str, SemanticType] = {}
         lambdas: list[tuple[int, ASTNode, SemanticType]] = []
+        seen: list[tuple[SemanticType, SemanticType]] = []
         for argument in node.children:
             if argument.type == ASTType.SPREAD_EXPRESSION:
                 previous = self._expected_expression_type
@@ -520,10 +525,16 @@ class GenericAnalyzerMixin:
                 continue
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
+                seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]
                 try:
                     self._infer_type_arguments(generic, self._node_type(value), hints, value)  # type: ignore[attr-defined]
                 except SemanticError:
                     pass
+        if lambdas and seen:
+            open_names = {
+                part.name for kind, _ in seen for part in component_types(kind) if isinstance(part, TypeParameterType)
+            }
+            self._infer_hints_from_present_values(seen, open_names, hints, node)  # type: ignore[attr-defined]
         for slot, value, generic in lambdas:
             result[slot] = self._visit_expecting(value, self._substitute_type(generic, hints))  # type: ignore[attr-defined]
         return result

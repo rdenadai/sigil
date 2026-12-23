@@ -15,6 +15,21 @@ from src.parser.constants import TYPE_ANNOTATIONS
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
+def type_text(node: ASTNode) -> str:
+    """Write a type back as the source has it, with one spacing."""
+    if node.type == ASTType.NAMED_ARGUMENT:
+        return f"{node.value}={type_text(node.children[0])}"
+    arguments = ", ".join(map(type_text, node.children))
+    if node.type == ASTType.ROW_TYPE:
+        tail = f"...{node.metadata['tail'] or ''}" if node.metadata["open"] else ""
+        return "{" + ", ".join(filter(None, (arguments, tail))) + "}"
+    if node.type == ASTType.ROW_FIELD:
+        return f"{node.value}: {arguments}"
+    # A built-in type has the name of its token kind as its value.
+    name = node.token.value if node.token is not None and node.value == node.token.type else node.value
+    return f"{name}[{arguments}]" if arguments else str(name)
+
+
 class GenericParserMixin:
     """Generic type annotation grammar."""
 
@@ -45,14 +60,14 @@ class GenericParserMixin:
         return self._parse_type()
 
     def _parse_type_parameters(self) -> tuple[tuple[str, ...], tuple[str | ASTNode | None, ...]]:
-        """Parse declaration type parameters such as ``[T, E: Sized]``."""
+        """Parse declaration type parameters such as ``[T, E: Sized, K: Hashable & Comparable]``."""
         self._match({TokenDelimiter.LBRACKET})
         parameters = []
         bounds: list[str | ASTNode | None] = []
         while True:
             parameters.append(self._match({TokenIdentifier.IDENTIFIER}).value)
             if self._accept({TokenDelimiter.COLON}):
-                bound = self._parse_type()
+                bound = self._parse_bound()
                 if bound.type == ASTType.IDENTIFIER:
                     bounds.append(bound.value)
                 else:
@@ -63,6 +78,17 @@ class GenericParserMixin:
                 break
         self._match({TokenDelimiter.RBRACKET})
         return tuple(parameters), tuple(bounds)
+
+    def _parse_bound(self) -> ASTNode:
+        """Parse one bound, or ``A & B`` as a ``BOUND_LIST`` whose value is its text."""
+        bound = self._parse_type()
+        bounds = [bound]
+        while self._accept({TokenOperator.AMPERSAND}):  # type: ignore[attr-defined]
+            bounds.append(self._parse_type())
+        if len(bounds) == 1:
+            return bound
+        text = " & ".join(map(type_text, bounds))
+        return ASTNode(type=ASTType.BOUND_LIST, value=text, children=bounds, token=bound.token)
 
     def _looks_like_explicit_application(self) -> bool:
         """Return whether ``name[...]`` is followed by a call parenthesis."""
@@ -283,4 +309,4 @@ class GenericParserMixin:
         )
 
 
-__all__ = ["GenericParserMixin"]
+__all__ = ["GenericParserMixin", "type_text"]

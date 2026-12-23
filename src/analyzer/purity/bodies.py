@@ -129,6 +129,7 @@ PARTS = frozenset(
         ASTType.EFFECT_OPERATION,
         ASTType.GENERIC_TYPE,
         ASTType.JUNCTION_TYPE,
+        ASTType.BOUND_LIST,
         ASTType.ROW_TYPE,
         ASTType.ROW_FIELD,
     }

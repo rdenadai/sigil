@@ -163,6 +163,8 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0391` | A function declared `pure` changes a value that its caller can see ([SEP-046](046-pure-functions.md)) |
 | `E0392` | A function declared `pure` reads a module variable that can change ([SEP-046](046-pure-functions.md)) |
 | `E0393` | A function, override or method is not pure where a pure one is required ([SEP-046](046-pure-functions.md)) |
+| `E0394` | A `linear` variable is not finished on a path ([SEP-025](025-linear-types.md)) |
+| `E0395` | Wrong use of a `linear` or `affine` variable: after its end, by a second name, or where no path can be followed ([SEP-025](025-linear-types.md)) |
 | `E0396` | Test parameter without a builtin generator ([SEP-054](054-property-based-testing.md#generators)) |
 
 The first mention of a type is fully printed. Repeated long types may be
@@ -177,8 +179,10 @@ Row types use `E0301` for a value that is not a record, `E0302` and `E0303`
 for missing and mismatched fields, `E0308` for reading a field the row does
 not list, and `E0310`-`E0314` for the row-specific errors.
 
-Effect errors use `E0375`. Linear-type diagnostics wait for SEP 025; this SEP
-does not prematurely specify behavior for reserved features.
+Effect errors use `E0375`. `linear` and `affine` variables use `E0394` for a
+path that leaves the value open, and `E0395` for every other misuse. The note
+names the declaration and the place that finished the variable, and the help
+names the methods and functions that can finish it.
 
 ## Alternatives considered
 
@@ -201,8 +205,8 @@ The JSON envelope carries the same text in its `note` and `help` keys.
 
 - A diagnostic without a source span must remain serializable in JSON.
 - Stable codes must not depend on the wording of the human message.
-- Row, effect, and linear codes must not be reported as implemented before
-  their underlying language features exist.
+- Row and effect codes must not be reported as implemented before their
+  underlying language features exist.
 
 ## Open questions
 
@@ -224,7 +228,8 @@ Coded errors include:
   values that are not iterable.
 - E0302 and E0308 for record fields in every path: literals, field reads,
   field writes, destructuring, and match patterns.
-- E0305 for interpolating a class without `to_string()`.
+- E0300 for interpolating or casting to `string` a value without a text, and
+  E0307 for printing one.
 - E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
   `min`, `max`, builtin methods) and `super(...)` arguments.
 - E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).
@@ -239,6 +244,7 @@ Coded errors include:
 - E0388 for text after the end of a statement, the first parser error with a code.
 - E0389 for indented lines where no block can start.
 - E0390-E0393 for `pure` functions and `& {}` types (SEP 046).
+- E0394 and E0395 for `linear` and `affine` variables (SEP 025).
 - E0396 for a test parameter without a builtin generator (SEP 054).
 
 Every analyzer error now has a code, so text output always uses the
@@ -248,8 +254,7 @@ without a code, which the compiler no longer does; text output renders such an
 error in the same `error[...]` form. Errors of `sigil publish` have no code and
 keep the `Error: ...` line. A call with too few arguments names the callee and
 the missing parameters: `'get' expects 2 arguments, got 1: missing 'default'`.
-Deferred by design: linear codes wait for SEP 025, and structured fix edits
-wait for `sigilc.diagnostics/2`.
+Deferred by design: structured fix edits wait for `sigilc.diagnostics/2`.
 
 ## See also
 

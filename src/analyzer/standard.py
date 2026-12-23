@@ -282,6 +282,9 @@ _PRIVATE_NATIVES = frozenset(
 )
 
 
+# Natives that end the value of a `linear` or `affine` variable, which is their first argument.
+FINISHING_NATIVES = frozenset({"sigil_stream_close"})
+
 # Natives whose result depends only on their arguments. A buffer of std.io is memory, so it counts as a value.
 PURE_NATIVES = frozenset(
     qualified_codegen_name(module_name, name)

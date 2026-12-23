@@ -23,6 +23,7 @@ from src.analyzer.ffi import ForeignFunctionAnalyzerMixin
 from src.analyzer.generators import GeneratorAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
+from src.analyzer.ownership import OwnershipAnalyzerMixin
 from src.analyzer.purity.requests import PurityRequestMixin
 from src.analyzer.schema import SemanticError
 from src.analyzer.statements import StatementAnalyzerMixin
@@ -45,7 +46,6 @@ from src.analyzer.types import (
     INT32,
     INT64,
     NONE,
-    STRING,
     ClassType,
     FunctionType,
     GenericType,
@@ -58,16 +58,17 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
-    TypeParameterType,
     UnknownType,
     UnionType,
 )
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
 from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
+from src.analyzer.present_values import PresentValueAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
 from src.analyzer.unions import UnionAnalyzerMixin
 
@@ -90,12 +91,15 @@ CALLS = {
 
 class SemanticAnalyzer(
     PurityRequestMixin,
+    CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
     TaskAnalyzerMixin,
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,
     OpenLiteralAnalyzerMixin,
+    OwnershipAnalyzerMixin,
+    PresentValueAnalyzerMixin,
     DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
     EffectsAnalyzerMixin,
@@ -147,14 +151,7 @@ class SemanticAnalyzer(
         return node
 
     def _register_builtins(self) -> None:
-        stringable = ProtocolSymbol("Stringable", ProtocolType("Stringable"))
-        stringable.methods["to_string"] = FunctionSymbol(
-            "to_string",
-            FunctionType(
-                "to_string", parameters=(TypeParameterType("Self"),), returns=STRING, parameter_names=("self",)
-            ),
-        )
-        self.current_scope.define("Stringable", stringable)
+        self._declare_core_protocols()
         self.current_scope.define(
             "print",
             FunctionSymbol("print", FunctionType("print", parameters=(CALLABLE,), returns=NONE), is_builtin=True),
@@ -586,6 +583,9 @@ class SemanticAnalyzer(
             node = pending.pop()
             pending.extend(node.children)
             semantic_type = self.node_types.get(id(node))
+            if isinstance(semantic_type, TupleType) and (direct := node.metadata.get("direct_elements")):
+                # No tuple keeps these elements, so nothing copies them.
+                semantic_type = TupleType(semantic_type.elements[direct:])
             if (
                 isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType))
                 and semantic_type not in checked_types
@@ -602,6 +602,7 @@ class SemanticAnalyzer(
         self._validate_effect_mro_contracts()
         self._validate_abstract_classes()
         self._validate_c_boundary()
+        self._check_ownership()
         pending_nodes = list(self._ast.get("body", []))
         while pending_nodes:
             node = pending_nodes.pop()

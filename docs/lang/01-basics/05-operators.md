@@ -72,6 +72,23 @@ does not take integer literals: `b + 1` works because byte arithmetic promotes
 to `int32` (see [casts](09-casts.md)), but a comparison needs a byte literal or a
 cast, as in `b == b'\x05'` or `int32(b) == 5`.
 
+## Choose between two values
+
+`condition ? first : second` evaluates only the branch that it selects:
+
+```sigil
+fn main() -> None:
+    let count = 3
+    print(count == 1 ? 'one' : 'many')
+    let setting = count > 2 ? count : 'none'
+    print(setting is int32)
+```
+
+This prints `many` and `true`. Branches of different types make a
+[union](../02-intermediate/07-match.md#match-a-union-member), so `setting` is a
+`Union[int32, string]`. Numbers promote to one type, as in arithmetic, and a
+`None` branch makes an `Option`.
+
 ## Optional access and fallback
 
 **Status: implemented.** See [SEP-033](../../proposals/033-surface-ergonomics.md).

@@ -27,14 +27,18 @@ from src.analyzer.types import (
     RangeType,
     STRING,
     builtin_print_suffix,
+    is_printable,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.expressions.numeric import NumericBuiltinsCodegenMixin
 from src.codegen.expressions.pipelines import PipelineTerminalsCodegenMixin
 from src.codegen.expressions.printing import CollectionPrintingCodegenMixin
+from src.codegen.expressions.text import TextCodegenMixin
 
 
-class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodegenMixin, PipelineTerminalsCodegenMixin):
+class BuiltinsCodegenMixin(
+    TextCodegenMixin, CollectionPrintingCodegenMixin, NumericBuiltinsCodegenMixin, PipelineTerminalsCodegenMixin
+):
     def _emit_builtin_iter(self, node: ASTNode) -> ir.Value:
         source_type = self._analysis["node_types"].get(id(node.children[0]))
         valid_array = isinstance(source_type, ArrayType)
@@ -505,6 +509,8 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
             raise self._error("print requires exactly one argument")
         argument = node.children[0]
         semantic_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)  # type: ignore[attr-defined]
+        if not is_printable(semantic_type):
+            return self._emit_text_print(argument, semantic_type)  # type: ignore[attr-defined]
         if isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType)):
             return self._emit_collection_print(argument, semantic_type)
         suffix = builtin_print_suffix(semantic_type)

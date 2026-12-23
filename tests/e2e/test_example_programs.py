@@ -95,6 +95,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
+    "02-intermediate/18b-swap-objects.sl": "[9, 10]\n[1, 2]\nvisits: 3\n([9, 10], visits)\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
     "02-intermediate/20b-property-tests.sl": "200 pad\n",
@@ -102,9 +103,15 @@ EXPECTED_OUTPUTS = {
     "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
-        "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\n"
+        "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\ntrue\n"
     ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
+    "03-advanced/16d-protocol-parents.sl": "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",
+    "03-advanced/16e-text-of-values.sl": (
+        "Point { x: 0, y: 0 }\n[1.9, 2.1]\nSession\n[Session, admin ana]\nany(1, 2)\nOk(4)\nErr(7 is odd)\nNone\n{home: [Point { x: 0, y: 0 }]}\n"
+        "(Point { x: 0, y: 0 }, 3.0) 27\n<5>\n<[1.5, 2.5]>\n<4.2>\nabc has 3\n{1, 2} has 2\n"
+        "Point { x: 0, y: 0 } Session\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -146,6 +153,9 @@ EXPECTED_OUTPUTS = {
         "guarded cleanup\nguarded cleanup\nguarded cleanup\n-2\n"
     ),
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
+    "04-expert/23-linear-types.sl": (
+        "[done, cancelled: ana has only 30]\n{ana: 30, bia: 90}\ndone\ncancelled: ana has only 30\n\n3 names\n"
+    ),
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",

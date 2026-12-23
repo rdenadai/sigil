@@ -244,6 +244,7 @@ def emit_tuple_literal(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: 
     value = ir.Constant(llvm_type, None)
     temporary_start = len(getattr(codegen, "_expression_temporaries", ()))
     owned_elements = []
+    direct = node.metadata.get("direct_elements", 0)
     pending_tuples: dict[int, list[tuple[ASTNode, ir.Value, object]]] = getattr(codegen, "_pending_tuple_owners", {})
     setattr(codegen, "_pending_tuple_owners", pending_tuples)
     for index, (child, child_type) in enumerate(zip(node.children, semantic_type.elements, strict=True)):
@@ -281,12 +282,15 @@ def emit_tuple_literal(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: 
             owned_elements.append((child, element, child_type))
         if copied:
             source = element
-            element = codegen._copy_frozen_record_field(
-                element,
-                child_type,
-                retain_borrowed=True,
-            )
-            if codegen._type_ops_contains_complex(child_type):  # type: ignore[attr-defined]
+            if index < direct:
+                element = codegen._acquire_value(element, child_type)  # type: ignore[attr-defined]
+            else:
+                element = codegen._copy_frozen_record_field(
+                    element,
+                    child_type,
+                    retain_borrowed=True,
+                )
+            if index >= direct and codegen._type_ops_contains_complex(child_type):  # type: ignore[attr-defined]
                 snapshot = element
                 element = codegen._acquire_value(snapshot, child_type)  # type: ignore[attr-defined]
                 codegen._release_managed(snapshot, child_type)  # type: ignore[attr-defined]

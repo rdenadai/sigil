@@ -92,10 +92,12 @@ declaration = variable_declaration
             | macro_declaration       (* reserved: SEP-027 *)
             | migration_declaration;  (* reserved: SEP-026 *)
 
-(* `ownership_qualifier` (SEP-025) and `live` (SEP-026) are reserved. *)
-variable_declaration = [ ownership_qualifier ], [ "live" ],
-                       ( "let" | "const" ), identifier,
+(* `linear` and `affine` (SEP-025) need a value, and the name is not `_`.
+   `live` (SEP-026) is reserved. *)
+variable_declaration = [ "live" ], ( "let" | "const" ), identifier,
                        [ colon, type ], [ equal, expression ]
+                     | ownership_qualifier, ( "let" | "const" ), identifier,
+                       [ colon, type ], equal, expression
                      | ( "let" | "const" ), ( binding_group | binding_tuple | binding_record ), equal, expression;
 declaration_pattern = identifier | placeholder | binding_group | binding_tuple | binding_record;
 binding_group = lparen, declaration_pattern, rparen;
@@ -148,7 +150,12 @@ type_argument = [ identifier, equal ], type;
    rejects duplicate/cyclic/inconsistent hierarchies, and resolves `super`
    through the active MRO rather than a hard-coded direct parent. *)
 class_block = indent, { class_member }, dedent;
-class_member = { member_modifier }, ( class_attribute | method_declaration );
+class_member = { member_modifier }, class_attribute
+             | [ finishes_method ], { member_modifier }, method_declaration;
+(* A method takes no decorator. `@finishes` is a compiler attribute: the call
+   ends the object, for a `linear` or `affine` variable (SEP-025). It does not
+   go on `new` or a static method. *)
+finishes_method = "@", "finishes", newline;
 (* Modifiers come in any order, each at most once: `pub static fn` and
    `static pub fn` are the same. `override` applies only to methods and
    `const` only to attributes; the parser rejects them elsewhere. Class
@@ -175,11 +182,13 @@ record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;
 record_block = indent, { record_field }, dedent;
 record_field = identifier, [ colon, type ], [ equal, expression ], newline;
-protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
+(* The parents of a protocol are protocols whose members it also requires. *)
+protocol_declaration = "protocol", identifier, [ type_parameters ], [ protocol_parents ], colon,
                       protocol_block;
+protocol_parents = lparen, type, { comma, type }, rparen;
 protocol_block = indent, { protocol_member }, dedent;
-protocol_member = protocol_method_signature | associated_type | protocol_field;
-protocol_method_signature = [ "pure" ], [ "async" ], function_keyword, method_name, lparen,
+protocol_member = [ finishes_method ], protocol_method_signature | associated_type | protocol_field | ( ellipsis | "pass" ), newline;
+protocol_method_signature = [ "static" ], [ "pure" ], [ "async" ], function_keyword, method_name, lparen,
                      [ method_parameter, { comma, method_parameter } ], rparen,
                      [ arrow, function_return_type ], [ effect_clause ], ( newline | colon, signature_stub );
 signature_stub = newline, indent, ( ellipsis | "pass" ), newline, dedent;
@@ -207,7 +216,12 @@ exportable_declaration = variable_declaration | function_declaration
                        | class_declaration | record_declaration
                        | protocol_declaration | literal_declaration
                        | extern_declaration;
-decorator_statement = "@", expression, newline, decorated_declaration;
+decorator_statement = "@", expression, newline, decorated_declaration
+                    | finishing_function;
+(* `@finishes(name)` is a compiler attribute that names a parameter of the
+   function (SEP-025). It is the only `@` of the function. *)
+finishing_function = "@", "finishes", lparen, identifier, rparen, newline,
+                     [ "export" ], ( function_declaration | extern_declaration );
 (* A record takes no decorator. `@repr(C)` before a top-level record is a
    compiler attribute that gives it C struct layout (SEP-038). *)
 c_record_declaration = "@", "repr", lparen, "C", rparen, newline,
@@ -441,8 +455,8 @@ map_entry_or_expression = expression, [ colon, expression ];
 type = plain_type | effectful_type;
 plain_type = [ type_qualifier ], base_type;
 effectful_type = ( function_type | task_type ), effect_clause;
-(* Type qualifiers are reserved (SEP-025). *)
-type_qualifier = "linear" | "affine" | "count" | "at_least";
+(* Type qualifiers are reserved. *)
+type_qualifier = "count" | "at_least";
 base_type = row_type | junction_type | task_type | generic_type | function_type | primitive_type | custom_type;
 (* A row lists at least one field. A `...` tail, when present, is the last
    item; `...R` names a type parameter declared as `R: row`. A `{` in a type
@@ -474,7 +488,7 @@ qualified_name = identifier, { dot, identifier };
 effect_type = identifier;
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;
-bounded_type_parameter = identifier, colon, type;
+bounded_type_parameter = identifier, colon, type, { ampersand, type };
 (* As a bound, the identifier `row` is a contextual kind keyword: `R: row`
    declares a row tail parameter. Elsewhere `row` is an ordinary name. *)
 

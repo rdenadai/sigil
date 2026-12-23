@@ -1,0 +1,14 @@
+# The protocols that every program sees without an import.
+#
+# The compiler connects them with its built-in functions. The built-in types
+# conform to them as docs/proposals/058-core-protocols.md says.
+module std.core
+
+# string(x), print(x), and `{x}` give the text of a value. A type without this
+# method has a text too, which the compiler writes.
+export protocol Stringable:
+    fn to_string(self) -> string
+
+# len(x) gives the number of elements.
+export protocol Sized:
+    fn len(self) -> int64

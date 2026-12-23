@@ -13,6 +13,7 @@ from src.analyzer.symbols import (
     VariableSymbol,
     qualified_codegen_name,
 )
+from src.analyzer.type_system.bounds import bound_text
 from src.analyzer.types import (
     STRING,
     FunctionType,
@@ -160,7 +161,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                     if (
                         selected.is_static != method.is_static
                         or len(selected.type_parameters) != len(method.type_parameters)
-                        or selected.type_parameter_bounds != method.type_parameter_bounds
+                        or tuple(map(bound_text, selected.type_parameter_bounds))
+                        != tuple(map(bound_text, method.type_parameter_bounds))
                         or selected_type.parameters[selected_offset:] != expected_type.parameters[expected_offset:]
                         or selected_type.parameter_names[selected_offset:]
                         != expected_type.parameter_names[expected_offset:]
@@ -272,6 +274,9 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
     def _check_effects(self, effects: frozenset[str], node: ASTNode) -> None:
         for effect in effects:
             effect = self._effect_name(effect)
+            if effect != "Blocking":
+                # For the check of `linear` variables, which must know every call that can suspend.
+                node.metadata["performed_effects"] = node.metadata.get("performed_effects", frozenset()) | {effect}
             if self._in_finally and effect != "Blocking":
                 self._raise_error("finally cannot suspend", node, code="E0375")
             covered = {operation for handler in self._effect_handlers for operation in handler.get(effect, ())}

@@ -289,6 +289,7 @@ class DestructuringCodegenMixin:
             else:
                 self._release_expression_temporary(value, source_type)
         if assignment:
+            replaced = []
             for name, leaf in targets:
                 symbol = leaf.metadata["resolved_symbol"]
                 target_type = self._substitute_type(symbol.type, self._type_substitutions)
@@ -304,12 +305,13 @@ class DestructuringCodegenMixin:
                         target = ir.GlobalVariable(self.module, self._llvm_type(target_type), name=symbol.codegen_name)
                 if target is None:
                     raise self._error(f"Cannot assign unresolved identifier '{name}'")
-                old = self._builder.load(target, name="destructuring_old_value")
+                replaced.append((self._builder.load(target, name="destructuring_old_value"), target_type))
+                self._builder.store(self._builder.load(slots[name]), target)
+            for old, target_type in replaced:
                 if self._type_ops_contains_complex(target_type):
                     self._release_typeops_value(old, target_type)
                 else:
                     self._release_managed(old, target_type)
-                self._builder.store(self._builder.load(slots[name]), target)
 
     def _value_conversion_allocates(self, source_type: object, target_type: object) -> bool:
         """Report conversions that build new storage, so a pointer cast cannot express them."""
@@ -354,6 +356,8 @@ class DestructuringCodegenMixin:
             isinstance(source_type, RecordType)
             or isinstance(source_type, GenericType)
             and isinstance(source_type.base, RecordType)
+            or self._protocol_value_type(source_type)
+            and source_type != target_type
         ):
             source_slot = self._entry_alloca(value.type, "assignment_record_source")
             target_slot = self._entry_alloca(self._llvm_type(target_type), "assignment_protocol_target")

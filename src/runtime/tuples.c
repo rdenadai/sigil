@@ -1,6 +1,5 @@
 #include "lists_internal.h"
 
-#include <stdio.h>
 
 /* Variadic tuples reuse list storage internally, but expose only tuple symbols
  * to the compiler. Tuple lowering never emits mutable list operations. */
@@ -50,5 +49,5 @@ void sigil_print_tuple(const sigil_tuple *tuple, sigil_value_printer print) {
     /* A one-element tuple keeps its trailing comma, as in `(1,)`. */
     sigil_print_items('(', length == 1 ? ',' : ')', list == NULL ? NULL : list->data, length,
                       list == NULL ? 0 : list->ops.size, print);
-    if (length == 1) putchar(')');
+    if (length == 1) sigil_put_char(')');
 }

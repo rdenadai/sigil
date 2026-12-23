@@ -1,6 +1,6 @@
 ---
 sep: 058
-status: accepted
+status: partial
 proposed: 2026-12-23
 approved: 2026-12-23
 implemented:
@@ -9,8 +9,11 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** accepted. Design only; nothing on this page is implemented, except
-> where [Current state](#current-state) says so.
+> **Status:** partial. Phases 1 and 2 of the [phasing](#phasing) are implemented:
+> protocols that extend others, several bounds, static requirements, the text of
+> every value, and `Stringable` and `Sized`. The other core protocols are not.
+
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl).
 
 ## Overview
 
@@ -356,9 +359,18 @@ generate the same code as today.
 
 ## Current state
 
-Implemented today: `Stringable` for classes in interpolation, `len(self)` in
-`len(x)` and `T: Sized` as a user protocol, content equality and hashing of
-records, iterators as the value of `iter`.
+Phases 1 and 2 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
+
+- `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
+  `Sized` declares it.
+- Each type has one function that writes its text (`src/codegen/expressions/text.py`).
+  They write to a sink (`src/runtime/text.c`): standard output for `print` of a
+  collection, one string for the rest. The parts of a value allocate nothing.
+- `assert_eq` and `assert_matches` show every value that has a text.
+
+Implemented before them: content equality and hashing of records, iterators as
+the value of `iter`.
 
 ## Dependencies
 
@@ -374,8 +386,9 @@ compare values.
 ## Phasing
 
 1. Protocols that extend others, several bounds, and static requirements.
+   **Implemented.**
 2. `Stringable` and `Sized` everywhere: `print`, `string`, records, `Option`,
-   `Result`, and the built-in types as bounds.
+   `Result`, and the built-in types as bounds. **Implemented.**
 3. `Equatable` and `Hashable`, with `hash(x)`.
 4. `Comparable`: operators, `min`, `max`, and a stable `sort`.
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
@@ -411,10 +424,49 @@ compare values.
 - **`sort` with a function (`items.sort(by=...)`) is a separate change** to
   [SEP-009](009-collections.md). It does not depend on a protocol.
 - **Arithmetic is included**, with operands of one type and never for text.
+- **A child protocol can repeat a requirement of its parent**, with the same
+  signature, so that a protocol can be read alone.
+- **`pass` is the body of a protocol that only joins its parents**, as in a
+  function without statements.
+- **Bounds of a type parameter are compared by name.** `T: A & B` does not
+  satisfy a bound `Both`, even when `Both` only joins `A` and `B`: a requirement
+  added to `Both` later would break the caller.
+- **A static requirement cannot perform user effects**, like the other methods of
+  the core protocols.
+- **A built-in type satisfies by the shape of the protocol, not by its name.** A
+  protocol of the program that requires only `to_string` or `len` accepts the
+  same built-in types as a bound, as it accepts classes.
+- **A built-in value is not a protocol value.** `let x: Stringable = 1` is an
+  error: a protocol value points to an object or a boxed record. `[T: Stringable]`
+  takes the number without a box. A record can be a `Stringable` value.
+- **The text is that of the object, not of the type it is seen through.** An
+  object of class `Dog` held as its base class `Animal`, or as a protocol value,
+  shows the `to_string` of `Dog`, or `Dog` when it has none. A record held as a
+  protocol value shows its fields.
+- **Through a base class or another protocol, only a `Stringable` method runs.**
+  When the `to_string` of a subclass performs an effect, blocks, or has another
+  signature, an object seen as its base shows the name of its own class. The code
+  that prints cannot know of the effect, and an error there would make a new
+  subclass break programs that print the base.
+- **A protocol value satisfies the bounds of its own protocol and of its
+  parents**, so `[T: Named]` takes a value of type `Named`. The exception is a
+  protocol where a method takes another `Self`, because two such values can have
+  different types. A protocol with associated types is also excluded.
+- **The name of a class satisfies only `Stringable`.** Another protocol that
+  requires `to_string` asks for a method that the author wrote.
+- **A `to_string` that performs an effect or blocks works on a variable or a
+  field**: `print(x)`, `string(x)`, `` `{x}` ``. Inside a list or another value the
+  runtime calls it, where no handler can run, so that is an error. So is an
+  unnamed value such as `print(make())`.
+- **What `to_string` itself prints goes to standard output**, before the text
+  that it is part of.
+- **A core name can be declared or imported again.** The new one hides the core
+  protocol in that module, so that later phases do not break programs.
+- **`std.core` cannot be imported**, because every module has its protocols.
 
 ## Status
 
-Accepted. See [Current state](#current-state).
+Partial. See [Current state](#current-state).
 
 ## See also
 

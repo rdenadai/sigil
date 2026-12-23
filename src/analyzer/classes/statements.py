@@ -5,8 +5,10 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.ownership import finished_parameter
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.type_system.bounds import bound_text
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
     ArrayType,
@@ -157,6 +159,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
     @contextmanager
     def _protocol_scope(self, node: ASTNode) -> Iterator[None]:
         """Resolve types as the members of a protocol see them: `Self`, its parameters and its associated types."""
+        previous = self._protocol_self_type, self._protocol_associated_types
         self._protocol_self_type = TypeParameterType("Self")
         self._protocol_associated_types = tuple(
             member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
@@ -166,8 +169,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             yield
         finally:
             self._pop_type_parameters()
-            self._protocol_self_type = None
-            self._protocol_associated_types = ()
+            self._protocol_self_type, self._protocol_associated_types = previous
 
     def _declare_protocols(self, body: list[ASTNode]) -> None:
         """Declare the members of every protocol, so that code can use a protocol that follows it.
@@ -195,6 +197,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     node,
                     code="E0360",
                 )
+            protocol.attributes, protocol.methods = {}, {}
+            self._inherit_protocol_members(protocol, node)  # type: ignore[attr-defined]
+            self._protocol_associated_types = protocol.associated_types
             for member in node.children:
                 if member.type == ASTType.PROTOCOL_FIELD:
                     declaration = member.value
@@ -206,9 +211,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     self._validate_protocol_self_type(
                         protocol.name, "field", declaration.name, field_type, allow_direct_self=False, node=member
                     )
-                    protocol.attributes[declaration.name] = VariableSymbol(
-                        declaration.name, field_type, is_mutable=True
-                    )
+                    self._reject_static_protocol_types((field_type,), member)  # type: ignore[attr-defined]
+                    field = VariableSymbol(declaration.name, field_type, is_mutable=True)
+                    self._check_same_requirement(protocol, declaration.name, field, member, "its own body")  # type: ignore[attr-defined]
+                    protocol.attributes[declaration.name] = field
                 elif member.type == ASTType.PROTOCOL_METHOD:
                     self._declare_protocol_method(member, protocol)
         self._declared_protocols.add(id(node))
@@ -243,8 +249,19 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._method_effects.get(id(function), (frozenset(), ()))[1],
             function.is_pure,
         )
-        self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
-        protocol.methods[function.name] = FunctionSymbol(function.name, signature, declaration=member)
+        self._reject_static_protocol_types((*parameters, returns), member)  # type: ignore[attr-defined]
+        if member.value.is_static and function.effects:
+            self._raise_error(
+                f"Static requirement '{function.name}' cannot perform effects",
+                member,
+                code="E0386",
+                help="Require an instance method, or pass the value in",
+            )
+        if not member.value.is_static:
+            self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
+        method = FunctionSymbol(function.name, signature, declaration=member, is_static=member.value.is_static)
+        self._check_same_requirement(protocol, function.name, method, member, "its own body")  # type: ignore[attr-defined]
+        protocol.methods[function.name] = method
 
     def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
         protocol = self.current_scope.lookup(node.value.name)
@@ -299,8 +316,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
     def _record_implicit_protocol_implementations(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         scope = self.current_scope.enclosing_scope or self.current_scope
         for protocol in scope.symbols.values():
-            if not isinstance(protocol, ProtocolSymbol) or protocol.type_parameters:
+            if not isinstance(protocol, ProtocolSymbol) or protocol.type_parameters or protocol.is_bound_only:
                 continue
+            if "to_string" in protocol.methods and self._uses_default_text(protocol, "to_string", class_symbol):  # type: ignore[attr-defined]
+                continue  # A conversion to the protocol asks for the witness.
             bindings: dict[str, SemanticType] = {}
             if protocol.associated_types:
                 try:
@@ -559,7 +578,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             overriding_parameters = symbol.type.parameters if symbol.is_static else symbol.type.parameters[1:]
             if function.name != "new" and (
                 len(inherited.type_parameters) != len(symbol.type_parameters)
-                or inherited.type_parameter_bounds != symbol.type_parameter_bounds
+                or tuple(map(bound_text, inherited.type_parameter_bounds))
+                != tuple(map(bound_text, symbol.type_parameter_bounds))
                 or inherited_parameters != overriding_parameters
                 or inherited_signature.returns != symbol.type.returns
                 or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
@@ -573,6 +593,14 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 else f"'override' is only valid on a method that overrides an inherited method; '{function.name}' does not"
             )
             self._raise_error(message, node, code="E0377")
+        if finished_parameter(symbol) and inherited_methods:
+            if not any(finished_parameter(inherited) for _, inherited in inherited_methods):
+                self._raise_error(
+                    f"Override '{function.name}' has @finishes, and the method that it replaces does not",
+                    node,
+                    code="E0377",
+                    help=f"Mark '{function.name}' in the base class; every override then ends the object",
+                )
         class_symbol.methods[function.name] = symbol
         # An abstract method has no body whose visit would check its types again.
         if not symbol.is_abstract:

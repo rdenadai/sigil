@@ -126,5 +126,11 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0391", "A function declared `pure` changes a value that its caller can see", "046-pure-functions.md"),
     ("E0392", "A function declared `pure` reads a module variable that can change", "046-pure-functions.md"),
     ("E0393", "A function, override or method is not pure where a pure one is required", "046-pure-functions.md"),
+    ("E0394", "A `linear` variable is not finished on a path", "025-linear-types.md"),
+    (
+        "E0395",
+        "Wrong use of a `linear` or `affine` variable: after its end, by a second name, or where no path can be followed",
+        "025-linear-types.md",
+    ),
     ("E0396", "Test parameter without a builtin generator", "054-property-based-testing.md#generators"),
 )

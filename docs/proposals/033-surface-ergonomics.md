@@ -72,7 +72,36 @@ record, and class patterns may contain initialized mutable names and `_`; duplic
 destinations, including aliases of the same binding, are errors. The right side
 is evaluated once, and every selected value is prepared before destinations are
 written from left to right. If evaluating the right side fails, no destination
-is written. Field and index targets and compound assignment are not supported.
+is written. The old values are released after every destination has its new one.
+Field and index targets and compound assignment are not supported.
+
+### Tuple literals as the source
+
+When the source is a tuple literal, the pattern takes it apart before anything can
+hold it. Each name then takes its value directly, as a declaration or assignment of
+its own would, and not the frozen copy that a tuple keeps
+([SEP-009](009-collections.md#deep-immutability)):
+
+```sigil
+(left, right) := (right, left)   # the same two lists, and both can still change
+let (same, _) = (counter, 1)
+same.count := 2                  # changes `counter`
+```
+
+- The values are evaluated from left to right, and all of them before any name is
+  bound or written.
+- The rule applies to nested literals under nested patterns. A name for a nested
+  literal, as in `let (pair, x) = ((a, b), c)`, holds a tuple, so `a` and `b` are
+  copied.
+- `...rest` is a tuple: the values that it takes are frozen copies.
+- A `match` on a tuple literal follows the same rule, unless an arm names the whole
+  tuple, as in `(a, b) as pair`.
+- A tuple from a variable, a call, or another expression such as `? :` keeps frozen
+  copies, and its names get those.
+- An object of a class that contains itself can be in such a literal, since nothing
+  copies it.
+
+See [`18b-swap-objects.sl`](../examples/02-intermediate/18b-swap-objects.sl).
 
 ### Spread
 
@@ -109,7 +138,7 @@ Record spread is initially limited to named record literals; anonymous record
 construction requires a separate structural-record decision. Later fields
 override earlier fields. Call spread must have statically compatible tuple
 arity in the first implementation. Implemented spread follows the ordinary copy
-rules. Consumption of linear values remains pending [SEP-025](025-linear-types.md).
+rules. Spreading a `linear` or `affine` variable only uses it ([SEP-025](025-linear-types.md)).
 
 For `Option[T]`, `value?.member` has type `Option[U]` when `member` has type
 `U`, unless `U` is already an option, in which case the result is `U`.

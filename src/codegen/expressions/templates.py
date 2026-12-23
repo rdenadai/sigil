@@ -99,5 +99,11 @@ class StringTemplateCodegenMixin:
         call = ASTNode(type=ASTType.CALL_EXPRESSION, value="to_string", children=[], token=node.token)
         member = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=node.value, children=[call], token=node.token)
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
-            return self._emit_member_access(member, self._emit_expression(node), semantic_type)
+            receiver = self._emit_expression(node)
+            if self._junction_expression_is_borrowed(node) and not self._member_access_returns_call(node):  # type: ignore[attr-defined]
+                return self._emit_member_access(member, receiver, semantic_type)  # type: ignore[attr-defined]
+            self._track_expression_temporary(receiver, semantic_type)  # type: ignore[attr-defined]
+            result = self._emit_member_access(member, receiver, semantic_type)
+            self._release_expression_temporary(receiver, semantic_type)  # type: ignore[attr-defined]
+            return result
         return self._emit_member_access(member)

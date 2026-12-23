@@ -85,7 +85,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [022](022-effects.md) | Algebraic Effects | implemented | 2026-09-11 | 2026-10-08 | 2026-12-17 | |
 | [023](023-async-await.md) | Async and Await | implemented | 2026-09-11 | 2026-10-08 | 2026-12-22 | |
 | [024](024-regions.md) | Regions and Cleanup | reserved | 2026-09-11 |  |  | |
-| [025](025-linear-types.md) | Linear and Affine Values | accepted | 2026-09-11 | 2026-12-23 |  | |
+| [025](025-linear-types.md) | Linear and Affine Values | implemented | 2026-09-11 | 2026-12-23 | 2026-12-23 | |
 | [026](026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
 | [027](027-macros.md) | Hygienic Macros | proposed | 2026-09-11 |  |  | |
 | [028](028-iterator-values-and-consumption.md) | Iterator Values and Consumption | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
@@ -118,7 +118,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [055](055-static-verification.md) | Static Verification | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
-| [058](058-core-protocols.md) | Core Protocols | accepted | 2026-12-23 | 2026-12-23 |  | |
+| [058](058-core-protocols.md) | Core Protocols | partial | 2026-12-23 | 2026-12-23 |  | |
 
 ## Platforms
 

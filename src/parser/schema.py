@@ -107,6 +107,7 @@ class ASTType(StrEnum):
     GENERIC_TYPE = "GenericType"
     JUNCTION_TYPE = "JunctionType"
     ROW_TYPE = "RowType"
+    BOUND_LIST = "BoundList"
     ROW_FIELD = "RowField"
     ARRAY_LITERAL = "ArrayLiteral"
     LIST_LITERAL = "ListLiteral"
@@ -304,6 +305,7 @@ class ASTProtocolDeclaration:
     name: str
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | ASTNode | None, ...] = ()
+    parents: tuple[ASTNode, ...] = ()
 
 
 @dataclass(slots=True)
@@ -328,6 +330,7 @@ class ASTProtocolMethod:
     """Bodyless protocol method signature metadata."""
 
     fn: ASTFunctionDeclaration
+    is_static: bool = False
 
 
 @dataclass(slots=True)

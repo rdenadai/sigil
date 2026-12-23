@@ -47,6 +47,7 @@ from src.analyzer.types import (
 from src.analyzer.type_system import (
     ANNOTATION_TYPES,
     AssignabilityMixin,
+    ProtocolBoundMixin,
     ProtocolConformanceMixin,
     RowTypeMixin,
     TypeResolutionMixin,
@@ -91,7 +92,14 @@ class NodeVisitor:
         self._raise_error(f"No semantic visitor for {node.type}", node, code="E0381")
 
 
-class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceMixin, RowTypeMixin, NodeVisitor):
+class AnalyzerBase(
+    TypeResolutionMixin,
+    AssignabilityMixin,
+    ProtocolBoundMixin,
+    ProtocolConformanceMixin,
+    RowTypeMixin,
+    NodeVisitor,
+):
     """State shared by the analyzer's expression and statement mixins."""
 
     if TYPE_CHECKING:
@@ -176,6 +184,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._declared_protocols: set[int] = set()
         # Bounds that the declarations name, and the type parameters in scope there.
         self._deferred_bound_checks: list[tuple[Callable[[], None], list[dict[str, TypeParameterType]]]] = []
+        self._protocols_declared = False
         self._members_declared = False
         # The effects of the signatures before the first body, and those that an earlier analysis found in the bodies.
         self._assumed_effects: dict[tuple, frozenset[str]] | None = None
@@ -188,6 +197,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._pure_targets: list[Any] = []
         self._pure_witnesses: list[Any] = []
         self._declares_pure_methods = False
+        # The outermost functions with a `linear` or `affine` variable, by id().
+        self._owning_bodies: dict[int, ASTNode] = {}
         self._collecting_default_effects = False
         self._collecting_initializer_effects = False
         self._in_finally = False
@@ -195,6 +206,10 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         # Per function or lambda body: its generator element type, None, or a lambda marker.
         self._yield_contexts: list[Any] = []
         self._uses_generators = False
+        # Protocols without `to_string` whose values the module shows as text. Their witnesses have to give it.
+        self._shown_protocols: set[str] = set()
+        # Whether a generic body shows a value whose type its specialization gives, so any protocol can be shown.
+        self._shows_type_parameters = False
         # One entry per function, lambda, or test body: True while it is async.
         self._async_contexts: list[bool] = []
         # Handle expressions around the current point of the innermost function body.
@@ -226,7 +241,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             note, help = (text and _CALL_INSTANCE.sub("", text) for text in (note, help))
         for unique, name in self._renamed_locals.items():
             message = message.replace(unique, name)
-            help = help and help.replace(unique, name)
+            note, help = (text and text.replace(unique, name) for text in (note, help))
         raise error_class(
             message,
             line=token.line if token else None,
@@ -476,7 +491,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 self._reject_complex_collection_element(self._substitute_type(element, bindings), call_node)  # type: ignore[attr-defined]
             print_type = body_node.metadata.get("deferred_print_argument_type")
             if print_type is not None:
-                self._validate_print_argument_type(self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]
+                self._check_specialized_text(body_node, self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]
             if body_node.type == ASTType.CALL_EXPRESSION or (
                 body_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                 and isinstance(body_node.metadata.get("resolved_symbol"), FunctionSymbol)
@@ -575,6 +590,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             self._selects_generic_class(kind)
             or node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
+            or node.type == ASTType.TUPLE_LITERAL
             or self._nested_result_context(kind) is not None  # type: ignore[attr-defined]
         ):
             return self._visit_expecting(node, kind)
@@ -646,6 +662,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         result.local_generic_functions = self._local_generic_functions
         result.has_local_defaults = self._has_local_defaults
         result["uses_generators"] = self._uses_generators
+        result["shown_protocols"] = self._shown_protocols
+        result["shows_type_parameters"] = self._shows_type_parameters
         result["uses_async"] = self._uses_async
         return result
 
@@ -674,6 +692,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _analyze_bodies(self) -> AnalysisResult:
         body = self._ast.get("body", [])
         self._declare_protocols(body)
+        self._declare_bound_lists()
         self._declare_classes(body)
         self._members_declared = True
         self._assumed_effects = self._effect_facts()

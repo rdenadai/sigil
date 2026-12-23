@@ -9,6 +9,7 @@ from src.analyzer.conversions import COLLECTION_LITERALS
 from src.analyzer.purity.facts import signature_of
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
+from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -128,8 +129,8 @@ class PurityRequestMixin:
         parameters = getattr(symbol, "type_parameters", ())
         for name, bound in zip(parameters, getattr(symbol, "type_parameter_bounds", ()), strict=False):
             if bound is not None and isinstance(bindings.get(name), (ClassType, GenericType)):
-                protocol, _ = self._bound_protocol(bound, node, symbol)
-                self._request_witness(protocol.type, bindings[name], node)
+                protocol = protocol_base(self._bound_protocol(bound, node, symbol))
+                self._request_witness(protocol, bindings[name], node)
 
     def _request_witness(self: Any, target: ProtocolType, value: SemanticType, node: ASTNode) -> None:
         kind = value.base if isinstance(value, GenericType) else value

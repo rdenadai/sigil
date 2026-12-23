@@ -127,10 +127,10 @@ def test_specialized_generic_print_rejects_unsupported_type(statement: str) -> N
     {statement}
 
 fn main() -> None:
-    let value: Option[int32] = 5
-    show[Option[int32]](value)
+    let value = iter([5])
+    show[Iterator[int32]](value)
 """,
-        "print does not support argument type 'Option[int32]'",
+        "print does not support argument type 'Iterator[int32]'",
     )
 
 
@@ -140,11 +140,11 @@ def test_specialized_generic_function_value_rejects_unprintable_argument() -> No
     print(value)
 
 fn main() -> None:
-    let values: list[Option[int32]] = [1]
-    let display = show[list[Option[int32]]]
+    let values = iter([1])
+    let display = show[Iterator[int32]]
     display(values)
 """,
-        "print does not support argument type 'list[Option[int32]]'",
+        "print does not support argument type 'Iterator[int32]'",
     )
 
 
@@ -169,21 +169,21 @@ fn main() -> None:
     fn new(value: T):
         print(value)
 """,
-            "Display[Option[int32]](value)",
+            "Display[Iterator[int32]](value)",
         ),
         (
             """class Display:
     pub fn show[T](self, value: T) -> None:
         print(...(value,))
 """,
-            "Display().show[Option[int32]](value)",
+            "Display().show[Iterator[int32]](value)",
         ),
         (
             """class Display[T]:
     pub fn show[U](self, first: T, second: U) -> None:
         print((first, second))
 """,
-            "Display[Option[int32]]().show[int32](value, 5)",
+            "Display[Iterator[int32]]().show[int32](value, 5)",
         ),
         (
             """class Display:
@@ -193,7 +193,7 @@ fn main() -> None:
 fn relay[T](value: T) -> None:
     Display().show[T](value)
 """,
-            "relay[Option[int32]](value)",
+            "relay[Iterator[int32]](value)",
         ),
     ],
     ids=["class", "method", "generic-class-method", "nested-method"],
@@ -202,7 +202,7 @@ def test_specialized_generic_method_print_rejects_unsupported_type(definition: s
     rejects(
         f"""{definition}
 fn main() -> None:
-    let value: Option[int32] = 5
+    let value = iter([5])
     {call}
 """,
         "print does not support argument type",
@@ -217,10 +217,10 @@ def test_print_specialization_uses_receiver_type_without_class_construction() ->
     pub fn relay(self, value: T) -> None:
         self.show(value)
 
-fn relay(receiver: Display[Option[int32]], value: Option[int32]) -> None:
+fn relay(receiver: Display[Iterator[int32]], value: Iterator[int32]) -> None:
     receiver.relay(value)
 """,
-        "print does not support argument type 'Option[int32]'",
+        "print does not support argument type 'Iterator[int32]'",
     )
 
 
@@ -230,10 +230,10 @@ def test_concrete_class_annotation_specializes_print_without_method_call() -> No
     pub fn show(self, value: T) -> None:
         print(value)
 
-fn relay(receiver: Display[Option[int32]]) -> None:
+fn relay(receiver: Display[Iterator[int32]]) -> None:
     return None
 """,
-        "print does not support argument type 'Option[int32]'",
+        "print does not support argument type 'Iterator[int32]'",
     )
 
 
@@ -589,22 +589,10 @@ def test_ternary_rejects_none_result() -> None:
     rejects("let value = true ? None : None", "Ternary result cannot be none")
 
 
-def test_ternary_rejects_union_result() -> None:
-    rejects(
-        "let value: Union[int32, string] = true ? 1 : 'text'",
-        "Union-valued ternaries require generic Union support",
-    )
-
-
-def test_ternary_rejects_same_union_type() -> None:
-    rejects(
-        """
-        let first: Union[int32, string] = 1
-        let second: Union[int32, string] = 'text'
-        let value = true ? first : second
-        """,
-        "Union-valued ternaries require generic Union support",
-    )
+def test_ternary_forms_the_union_of_its_branches() -> None:
+    analyze("let value: Union[int32, string] = true ? 1 : 'text'")
+    analyze("let value: Union[int32, string] = true ? 1 : 'text'\nlet same = true ? value : 'text'")
+    rejects("let value: int32 = true ? 1 : 'text'", "Cannot assign Union[int32, string] to int32")
 
 
 def test_ternary_accepts_same_option_type() -> None:
