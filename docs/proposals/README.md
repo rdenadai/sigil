@@ -99,7 +99,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [036](036-linter.md) | Built-in Linter | implemented | 2026-09-22 | 2026-12-18 | 2026-12-18 | |
 | [037](037-test-runner.md) | Built-in Test Runner | implemented | 2026-09-22 | 2026-12-18 | 2026-12-18 | |
 | [038](038-ffi.md) | Foreign Function Interface | implemented | 2026-09-22 | 2026-12-18 | 2026-12-22 | |
-| [039](039-package-manager.md) | Package Manager and Single-File Scripts | partial | 2026-09-22 | 2026-12-18 |  | |
+| [039](039-package-manager.md) | Package Manager and Single-File Scripts | implemented | 2026-09-22 | 2026-12-18 | 2026-12-23 | |
 | [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | implemented | 2026-10-08 | 2026-12-18 | 2026-12-22 | |
 | [041](041-generators-and-yield.md) | Generators and Yield | implemented | 2026-10-08 | 2026-12-18 | 2026-12-18 | |
 | [042](042-standard-library-modules.md) | Standard Library Modules | implemented | 2026-12-16 | 2026-12-17 | 2026-12-18 | |

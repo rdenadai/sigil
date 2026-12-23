@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -121,6 +122,52 @@ def test_lock_is_kept_until_update(tmp_path: Path, mathx: Path, index: Path, cac
     assert (folder / "sigil.lock").read_bytes() == first
     assert sigil(["update", "--target", str(folder)]) == 0
     assert locked(folder)["mathx"][0] == "1.3.0"
+
+
+def yank(index: Path, version: str) -> None:
+    entries = parse_index((index / "mathx.toml").read_text(), "mathx", "mathx.toml")
+    publish(index, "mathx", [replace(item, yanked=item.version == version or item.yanked) for item in entries])
+
+
+def test_a_new_resolution_skips_a_yanked_version(tmp_path: Path, index: Path, capsys) -> None:
+    configure(tmp_path, str(index))
+    folder = app(tmp_path, 'mathx = "^1.0"\n')
+    yank(index, "1.2.0")
+    assert sigil(["fetch", str(folder)]) == 0
+    assert locked(folder)["mathx"][0] == "1.0.0"
+    yank(index, "1.0.0")
+    assert sigil(["update", "--target", str(folder)]) == 1
+    error = capsys.readouterr().err
+    assert "E0340" in error and "that matches '^1.0' is yanked: 1.0.0, 1.2.0" in error
+
+
+def test_a_locked_version_survives_its_yank_with_a_warning(tmp_path: Path, index: Path, cache: Path, capsys) -> None:
+    configure(tmp_path, str(index))
+    folder = app(tmp_path, 'mathx = "^1.0"\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    before = (folder / "sigil.lock").read_bytes()
+    yank(index, "1.2.0")
+    shutil.rmtree(cache)  # Another machine fetches from the same lock file.
+    capsys.readouterr()
+    assert sigil(["fetch", str(folder)]) == 0
+    warning = f"warning: 'mathx' 1.2.0 was yanked from the index {index}; run `sigil update mathx`"
+    assert capsys.readouterr().err.count(warning) == 1
+    assert (folder / "sigil.lock").read_bytes() == before
+    assert check(folder / "main.sl", capsys) == []
+    assert sigil(["update", "mathx", "--target", str(folder)]) == 0
+    assert locked(folder)["mathx"][0] == "1.0.0"
+    capsys.readouterr()
+    assert sigil(["fetch", str(folder)]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_a_common_version_is_never_a_yanked_one(tmp_path: Path, index: Path) -> None:
+    configure(tmp_path, str(index))
+    write_files(tmp_path / "lib", {"sigil.toml": '[package]\nname = "lib"\n[dependencies]\nmathx = "<2.0"\n'})
+    folder = app(tmp_path, 'mathx = ">=1.0"\nlib = { path = "../lib" }\n')
+    yank(index, "1.2.0")
+    assert sigil(["fetch", str(folder)]) == 0
+    assert locked(folder)["mathx"][0] == "1.0.0"
 
 
 def test_index_checksum_mismatch_fails_the_fetch(tmp_path: Path, mathx: Path, cache: Path, capsys) -> None:

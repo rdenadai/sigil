@@ -1,0 +1,3 @@
+# One repository with two packages. They share the sigil.lock beside this file.
+[workspace]
+members = ["app", "libs/text"]

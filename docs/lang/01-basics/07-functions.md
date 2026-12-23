@@ -5,6 +5,22 @@
 Use a function to name a calculation and call it with different inputs. `fn`
 introduces the function; `-> int32` below says that callers receive an integer.
 
+## A script without `main`
+
+A program starts at `fn main()`. A short script can leave it out: its top-level
+statements then run from top to bottom.
+
+```sigil
+let name = 'Ana'
+print(`Hello, {name}!`)
+```
+
+Only declarations, assignments, and calls can stand at the top level. An `if`, a
+loop, `match`, `assert`, `try`, or `await` needs a function, so write `fn main()`
+when you need one. A file with only declarations is a module for other files to
+import: `sigil run` says that it has nothing to run. See
+[`11-script-without-main.sl`](../../examples/01-basics/11-script-without-main.sl).
+
 ## Defaults and Named Arguments
 
 Defaults keep the common call short. Names make it clear which setting a
