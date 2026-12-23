@@ -47,3 +47,18 @@ fn main() -> None:
 """,
         "[1]\nx1\n",
     )
+
+
+def test_a_recursive_call_with_a_fixed_deeper_type_ends(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: `deep[list[string]]` calls itself with the same type.
+    run_with_asan(
+        tmp_path,
+        """fn deep[T](v: T, n: int32) -> int32:
+    if n == 0:
+        return 0
+    return 1 + deep[list[string]](['a'], n - 1)
+fn main() -> None:
+    print(deep(1, 3))
+""",
+        "3\n",
+    )
