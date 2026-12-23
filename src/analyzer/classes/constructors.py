@@ -41,9 +41,9 @@ class ConstructorAnalyzerMixin(AnalyzerBase):
         """Return the constructors that `super(...)` passes values to: of the one base, or of the whole order."""
         found = []
         for name in symbol.mro[1:]:
-            owner = self._mro_symbol(symbol, name)  # type: ignore[attr-defined]
-            constructor = _declared_constructor(owner) if isinstance(owner, ClassSymbol) else None
-            if constructor is None:
+            owner = symbol.owner(name)
+            constructor = _declared_constructor(owner) if owner is not None else None
+            if owner is None or constructor is None:
                 continue
             if len(symbol.bases) == 1:
                 return [(name, owner, constructor)]
@@ -56,7 +56,7 @@ class ConstructorAnalyzerMixin(AnalyzerBase):
         """Return a field that no initializer and no constructor sets, if the class has one."""
         seen = set()
         for name in symbol.mro or (symbol.name,):
-            owner = self._mro_symbol(symbol, name)  # type: ignore[attr-defined]
+            owner = symbol.owner(name)
             if not isinstance(owner, ClassSymbol):
                 continue
             for member in getattr(owner.declaration, "children", ()):

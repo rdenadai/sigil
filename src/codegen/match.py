@@ -320,8 +320,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                     continue
                 field_name = str(field.value)
                 field_type = self._class_field_types[layout][field_name]
-                index = self._class_fields[layout][field_name] + 3
-                pointer = self._builder.gep(value, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)])
+                pointer = self._object_field_pointer(value, layout, field_name)
                 return self._owned_match_binding(field.children[0], name, self._builder.load(pointer), field_type)
         raise self._error(f"Cannot determine match binding value for '{name}'")
 
@@ -447,13 +446,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
             layout_name = semantic_type.name
             for field in pattern.children:
                 field_type = self._class_field_types[layout_name][str(field.value)]
-                field_index = self._class_fields[layout_name][str(field.value)] + 3
-                field_pointer = self._builder.gep(
-                    value,
-                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
-                    inbounds=True,
-                    name="match_field_pointer",
-                )
+                field_pointer = self._object_field_pointer(value, layout_name, str(field.value))  # type: ignore[attr-defined]
                 field_value = self._builder.load(field_pointer, name="match_field_value")
                 result = self._builder.and_(
                     result,
@@ -605,13 +598,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         for field in pattern.children:
             field_name = str(field.value)
             field_type = self._class_field_types[layout_name][field_name]
-            field_index = self._class_fields[layout_name][field_name] + 3
-            field_pointer = self._builder.gep(
-                value,
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
-                inbounds=True,
-                name="match_binding_field_pointer",
-            )
+            field_pointer = self._object_field_pointer(value, layout_name, field_name)  # type: ignore[attr-defined]
             field_value = self._builder.load(field_pointer, name="match_binding_field")
             self._emit_match_bindings(field.children[0], field_value, field_type)
 
@@ -681,13 +668,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
             for field in pattern.children:
                 field_name = str(field.value)
                 field_type = self._class_field_types[layout_name][field_name]
-                field_index = self._class_fields[layout_name][field_name] + 3
-                field_pointer = self._builder.gep(
-                    value,
-                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
-                    inbounds=True,
-                    name="match_binding_field_pointer",
-                )
+                field_pointer = self._object_field_pointer(value, layout_name, field_name)  # type: ignore[attr-defined]
                 field_value = self._builder.load(field_pointer, name="match_binding_field")
                 result = self._match_binding_value(field.children[0], name, field_value, field_type)
                 if result is not None:

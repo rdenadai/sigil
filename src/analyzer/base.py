@@ -52,6 +52,7 @@ from src.analyzer.type_system import (
 )
 from src.analyzer.float_range import fits_float
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
+from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -134,6 +135,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._predeclared_imports: set[int] = set()
         self._type_parameters: list[dict[str, TypeParameterType]] = []
         self._expected_expression_type: SemanticType | None = None
+        # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
+        self._open_results: list[ASTNode] = []
         self._option_inference_nodes: dict[int, set[int]] = {}
         # Declarations whose only value so far is None, by symbol id; an assignment gives them a type.
         self.open_option_declarations: dict[int, ASTNode] = {}
@@ -390,129 +393,90 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         declaration: ASTNode,
         bindings: dict[str, SemanticType],
         call_node: ASTNode,
-        seen_specializations: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] | None = None,
-        active_depths: dict[int, list[int]] | None = None,
+        valid: set[tuple[int, tuple[tuple[str, SemanticType], ...]]],
     ) -> None:
-        seen_specializations = set() if seen_specializations is None else seen_specializations
-        active_depths = {} if active_depths is None else active_depths
-        key = id(declaration), tuple(sorted(bindings.items()))
-        declaration_id = id(declaration)
-        specialization_depth = max((self._semantic_type_depth(value) for value in bindings.values()), default=0)
-        active = active_depths.get(declaration_id, [])
-        if active and specialization_depth > active[-1]:
-            function = getattr(declaration.value, "fn", declaration.value)
-            function_name = getattr(function, "name", "<anonymous>")
-            self._raise_error(
-                f"Generic specialization of '{function_name}' recursively expands type arguments",
-                call_node,
-                TypeMismatchError,
-                code="E0379",
-            )
-        if key in seen_specializations:
-            return
-        active = active_depths.setdefault(declaration_id, [])
-        active.append(specialization_depth)
-        seen_specializations.add(key)
-        try:
-            pending_nodes = [(declaration, bindings)]
-            body_types = declaration.metadata.get("specialization_node_types", {})
-            while pending_nodes:
-                body_node, body_bindings = pending_nodes.pop()
-                if body_node.type == ASTType.MAIN_DECLARATION:
-                    continue
-                if body_node is not declaration and body_node.type == ASTType.FUNCTION_DECLARATION:
-                    if body_node.value.type_parameters:
-                        continue
-                body_type = body_types.get(id(body_node), self.node_types.get(id(body_node)))
-                if body_type is not None:
-                    self._validate_complex_collection_types(self._substitute_type(body_type, body_bindings), call_node)
-                if (check := body_node.metadata.get("deferred_element_check")) is not None:
-                    method, element = check
-                    element = self._substitute_type(element, body_bindings)  # type: ignore[attr-defined]
-                    if not isinstance(element, TypeParameterType):
-                        self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
-                self._check_specialized_handle_rules(body_node, body_type, body_bindings, call_node)  # type: ignore[attr-defined]
-                print_type = body_node.metadata.get("deferred_print_argument_type")
-                if print_type is not None:
-                    self._validate_print_argument_type(self._substitute_type(print_type, body_bindings), call_node)  # type: ignore[attr-defined]
-                if body_node.type == ASTType.CALL_EXPRESSION or (
-                    body_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-                    and isinstance(body_node.metadata.get("resolved_symbol"), FunctionSymbol)
-                ):
-                    target = body_node.metadata.get("resolved_symbol")
-                    type_arguments = tuple(body_node.metadata.get("resolved_type_arguments", ()))
-                    target_declaration = getattr(target, "declaration", None)
-                    target_parameters = getattr(target, "type_parameters", ())
-                    nested_bindings = None
-                    method_body = body_node.metadata.get("specialized_method_body")
-                    if method_body is not None:
-                        target_declaration, method_bindings = method_body
-                        nested_bindings = {
-                            name: self._substitute_type(kind, body_bindings)  # type: ignore[attr-defined]
-                            for name, kind in method_bindings.items()
-                        }
-                    elif isinstance(target_declaration, ASTNode) and type_arguments:
-                        nested_bindings = {
-                            name: value for name, value in body_bindings.items() if name not in target_parameters
-                        }
-                        concrete_arguments = tuple(
-                            self._substitute_type(argument, body_bindings) for argument in type_arguments
-                        )
-                        nested_bindings.update(zip(target_parameters, concrete_arguments, strict=True))
-                    if nested_bindings is not None and isinstance(target_declaration, ASTNode):
-                        signature = body_node.metadata.get("specialized_signature")
-                        if isinstance(signature, FunctionType):
-                            specialized_signature = self._substitute_type(signature, body_bindings)
-                            for parameter in specialized_signature.parameters:
-                                self._validate_complex_collection_types(parameter, call_node)
-                            self._validate_complex_collection_types(specialized_signature.returns, call_node)
-                        self._validate_specialized_generic_body(
-                            target_declaration, nested_bindings, call_node, seen_specializations, active_depths
-                        )
-                pending_nodes.extend((child, body_bindings) for child in body_node.children)
-                if isinstance(body_node.value, ASTNode):
-                    pending_nodes.append((body_node.value, body_bindings))
-        finally:
-            active.pop()
-            if not active:
-                del active_depths[declaration_id]
+        """Check a generic body with concrete types, and every specialization that it calls.
 
-    def _semantic_type_depth(self, semantic_type: SemanticType) -> int:
-        depth = 0
-        for attribute in (
-            "inner",
-            "success",
-            "error",
-            "element",
-            "key",
-            "value",
-            "members",
-            "elements",
-            "arguments",
-            "associated_bindings",
-            "parameters",
-            "returns",
-        ):
-            value = getattr(semantic_type, attribute, None)
-            if isinstance(value, SemanticType):
-                depth = max(depth, self._semantic_type_depth(value))
-            elif isinstance(value, tuple):
-                for item in value:
-                    if isinstance(item, SemanticType):
-                        depth = max(depth, self._semantic_type_depth(item))
-                    elif isinstance(item, tuple):
-                        depth = max(
-                            depth,
-                            max(
-                                (
-                                    self._semantic_type_depth(nested)
-                                    for nested in item
-                                    if isinstance(nested, SemanticType)
-                                ),
-                                default=0,
-                            ),
-                        )
-        return depth + 1
+        `valid` holds the specializations that earlier calls checked, and gets the ones found here.
+        """
+        seen: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] = set()
+        pending = [(declaration, bindings)]
+        while pending:
+            declaration, bindings = pending.pop()
+            key = id(declaration), tuple(sorted(bindings.items()))
+            if key in seen or key in valid:
+                continue
+            seen.add(key)
+            if any(too_deep_to_specialize(value) for value in bindings.values()):
+                function = getattr(declaration.value, "fn", declaration.value)
+                function_name = getattr(function, "name", str(declaration.value))
+                self._raise_error(
+                    f"Generic specialization of '{function_name}' recursively expands type arguments",
+                    call_node,
+                    TypeMismatchError,
+                    code="E0379",
+                )
+            pending.extend(self._check_specialized_body(declaration, bindings, call_node))
+        valid |= seen
+
+    def _check_specialized_body(
+        self, declaration: ASTNode, bindings: dict[str, SemanticType], call_node: ASTNode
+    ) -> list[tuple[ASTNode, dict[str, SemanticType]]]:
+        """Check one body and return the specializations that it calls."""
+        called: list[tuple[ASTNode, dict[str, SemanticType]]] = []
+        pending_nodes = [declaration]
+        body_types = declaration.metadata.get("specialization_node_types", {})
+        while pending_nodes:
+            body_node = pending_nodes.pop()
+            if body_node.type == ASTType.MAIN_DECLARATION:
+                continue
+            if body_node is not declaration and body_node.type == ASTType.FUNCTION_DECLARATION:
+                if body_node.value.type_parameters:
+                    continue
+            body_type = body_types.get(id(body_node), self.node_types.get(id(body_node)))
+            if body_type is not None:
+                self._validate_complex_collection_types(self._substitute_type(body_type, bindings), call_node)
+            if (check := body_node.metadata.get("deferred_element_check")) is not None:
+                method, element = check
+                element = self._substitute_type(element, bindings)  # type: ignore[attr-defined]
+                if not isinstance(element, TypeParameterType):
+                    self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
+            self._check_specialized_handle_rules(body_node, body_type, bindings, call_node)  # type: ignore[attr-defined]
+            print_type = body_node.metadata.get("deferred_print_argument_type")
+            if print_type is not None:
+                self._validate_print_argument_type(self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]
+            if body_node.type == ASTType.CALL_EXPRESSION or (
+                body_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                and isinstance(body_node.metadata.get("resolved_symbol"), FunctionSymbol)
+            ):
+                target = body_node.metadata.get("resolved_symbol")
+                type_arguments = tuple(body_node.metadata.get("resolved_type_arguments", ()))
+                target_declaration = getattr(target, "declaration", None)
+                target_parameters = getattr(target, "type_parameters", ())
+                nested_bindings = None
+                method_body = body_node.metadata.get("specialized_method_body")
+                if method_body is not None:
+                    target_declaration, method_bindings = method_body
+                    nested_bindings = {
+                        name: self._substitute_type(kind, bindings)  # type: ignore[attr-defined]
+                        for name, kind in method_bindings.items()
+                    }
+                elif isinstance(target_declaration, ASTNode) and type_arguments:
+                    nested_bindings = {name: value for name, value in bindings.items() if name not in target_parameters}
+                    concrete_arguments = tuple(self._substitute_type(argument, bindings) for argument in type_arguments)
+                    nested_bindings.update(zip(target_parameters, concrete_arguments, strict=True))
+                if nested_bindings is not None and isinstance(target_declaration, ASTNode):
+                    signature = body_node.metadata.get("specialized_signature")
+                    if isinstance(signature, FunctionType):
+                        specialized_signature = self._substitute_type(signature, bindings)
+                        for parameter in specialized_signature.parameters:
+                            self._validate_complex_collection_types(parameter, call_node)
+                        self._validate_complex_collection_types(specialized_signature.returns, call_node)
+                    called.append((target_declaration, nested_bindings))
+            pending_nodes.extend(body_node.children)
+            if isinstance(body_node.value, ASTNode):
+                pending_nodes.append(body_node.value)
+        return called
 
     def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, TypeParameterType):
@@ -571,10 +535,15 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _visit_declared(self, node: ASTNode, kind: SemanticType | None) -> Any:
         """Visit a value whose declared type may select the generic class it constructs.
 
-        A collection literal takes the declared type when empty, and converts None to a declared Option.
+        A collection literal takes the declared type when empty, and converts None to a declared Option. `Ok` and
+        `Err` take the type of the variant they do not hold.
         """
         self._declare_wide_literal(node, kind)
-        if self._selects_generic_class(kind) or node.type in COLLECTION_LITERALS:
+        if (
+            self._selects_generic_class(kind)
+            or node.type in COLLECTION_LITERALS
+            or self._nested_result_context(kind) is not None  # type: ignore[attr-defined]
+        ):
             return self._visit_expecting(node, kind)
         return self._safe_visit(node)
 
@@ -694,11 +663,14 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                 self._validate_specialized_generic_class(symbol, bindings, call_node)
             except SemanticError as error:
                 self.diagnostics.append(error)
+        valid: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] = set()
         for declaration, bindings, call_node in self._deferred_generic_collection_checks:
             try:
-                self._validate_specialized_generic_body(declaration, bindings, call_node)
+                self._validate_specialized_generic_body(declaration, bindings, call_node, valid)
             except SemanticError as error:
                 self.diagnostics.append(error)
+                if error.code == "E0379":
+                    break  # every other call into this growth would follow it to the same limit
         return self._finish()
 
 

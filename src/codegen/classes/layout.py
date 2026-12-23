@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import overload
+from typing import Any, overload
 
 from llvmlite import ir
 
@@ -13,7 +13,6 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     SemanticType,
-    TypeParameterType,
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -26,28 +25,9 @@ def explicit_parameters(signature: FunctionType) -> tuple:
 
 class ClassLayoutMixin:
     def _collect_generic_method_specializations(self) -> None:
-        """Register global calls made by concrete generic method bodies before lowering methods."""
-        junction_specializations = self._analysis.setdefault("module_class_method_specializations", {})
-        junction_slot_roots = self._analysis.setdefault("module_class_method_slot_roots", {})
-        for call in self._nodes(self._ast):
-            for receiver_name, method_name, arguments, _method_owner, slot_root in call.metadata.get(
-                "junction_member_method_specializations", ()
-            ):
-                receiver_symbol = self._class_symbol_by_name(receiver_name) if receiver_name is not None else None
-                receiver_class = getattr(receiver_symbol, "name", None) or receiver_name
-                if receiver_class is None:
-                    continue
-                if receiver_symbol is not None and self._analysis["symbols"].get(receiver_class) is not receiver_symbol:
-                    receiver_class = receiver_symbol.codegen_name or receiver_class
-                method_arguments = tuple(arguments)
-                if self._has_type_parameter(method_arguments):
-                    continue
-                junction_specializations.setdefault(receiver_class, {}).setdefault(method_name, set()).add(
-                    method_arguments
-                )
-                junction_slot_roots.setdefault(receiver_class, {}).setdefault(method_name, {})[method_arguments] = (
-                    slot_root or receiver_class
-                )
+        """Register the calls in concrete generic methods, for a module that is compiled without a module graph."""
+        if "generic_method_arguments" in self._analysis:
+            return
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
@@ -66,7 +46,7 @@ class ClassLayoutMixin:
                 substitutions = dict(zip(getattr(symbol, "type_parameters", ()), type_arguments, strict=True))
                 mro_substitutions = self._mro_substitutions(source_name, substitutions)
                 for owner_name in getattr(symbol, "mro", ()) or (source_name,):
-                    owner_symbol = self._analysis["symbols"].get(owner_name)
+                    owner_symbol = self._local_owner(symbol, owner_name)
                     if owner_symbol is None:
                         continue
                     owner_bindings = mro_substitutions.get(owner_name, {})
@@ -115,7 +95,7 @@ class ClassLayoutMixin:
                                     self._substitute_type(argument, method_substitutions)
                                     for argument in nested_arguments
                                 )
-                                if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
+                                if self._has_type_parameter(concrete_arguments):  # type: ignore[attr-defined]
                                     continue
                                 self._register_generic_specialization(  # type: ignore[attr-defined]
                                     str(nested_call.value),
@@ -141,10 +121,7 @@ class ClassLayoutMixin:
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         methods = self._class_method_order(symbol)
         if vtable_type.is_opaque:
-            named = any(method.endswith("$effect") for method in methods)
-            vtable_type.set_body(
-                *([ir.IntType(8).as_pointer()] * (2 * len(methods) + 3 if named else len(methods) + 1))
-            )
+            vtable_type.set_body(*[ir.IntType(8).as_pointer()] * self._vtable_length(symbol, methods))  # type: ignore[attr-defined]
         if class_type.is_opaque:
             class_type.set_body(
                 ir.IntType(64),
@@ -226,10 +203,7 @@ class ClassLayoutMixin:
         methods = self._class_method_order(symbol)
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         if vtable_type.is_opaque:
-            named = any(method.endswith("$effect") for method in methods)
-            vtable_type.set_body(
-                *([ir.IntType(8).as_pointer()] * (2 * len(methods) + 3 if named else len(methods) + 1))
-            )
+            vtable_type.set_body(*[ir.IntType(8).as_pointer()] * self._vtable_length(symbol, methods))  # type: ignore[attr-defined]
         if class_type.is_opaque:
             class_type.set_body(
                 ir.IntType(64),
@@ -411,11 +385,34 @@ class ClassLayoutMixin:
                     continue
                 base_type = self._substitute_type(owner_symbol.base_types[index], owner_bindings)
                 base_symbol = self._class_mro_symbol(owner_symbol, base_name)
+                base_name = symbol.name_of_base(base_symbol) if base_symbol is not None else base_name
                 if isinstance(base_type, GenericType) and base_symbol is not None:
                     result[base_name] = dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True))
                 else:
                     result.setdefault(base_name, {})
         return result
+
+    def _local_owner(self: Any, symbol: Any, owner_name: str) -> ClassSymbol | None:
+        """Return a base that this module declares; an imported base may have the name of an unrelated local class."""
+        owner = self._class_mro_symbol(symbol, owner_name)
+        return owner if owner is not None and self._analysis["symbols"].get(owner_name) is owner else None
+
+    def _owner_layout_name(self: Any, class_name: str, owner_name: str, owner: ClassSymbol) -> str:
+        """Name the layout of a base of a concrete class; an import may give the base another name there."""
+        name = owner.codegen_name or owner.name
+        bindings = self._mro_substitutions(class_name, self._class_type_substitutions.get(class_name, {}))
+        arguments = tuple(bindings.get(owner_name, {}).get(parameter) for parameter in owner.type_parameters)
+        return self._specialized_class_name(name, arguments) if arguments else name
+
+    def _default_bindings(self: Any, layout_name: str, field_name: str) -> dict[str, SemanticType]:
+        """Return the type arguments of the class that declares a field, for its default value."""
+        symbol = self._class_symbol_by_name(layout_name.split(".", 1)[0])
+        own = self._class_type_substitutions.get(layout_name, {})
+        for owner_name in getattr(symbol, "mro", ()):
+            owner = self._class_mro_symbol(symbol, owner_name)
+            if owner is not None and field_name in owner.attributes:
+                return self._mro_substitutions(layout_name, own).get(owner_name, {})
+        return own
 
     def _class_source_name(self, class_name: str) -> str:
         base_name = class_name.split("[", 1)[0]
@@ -432,7 +429,8 @@ class ClassLayoutMixin:
         }
         for owner in reversed(mro):
             owner_symbol = self._class_mro_symbol(symbol, owner)
-            class_node = declarations.get(owner) or getattr(owner_symbol, "declaration", None)
+            local = declarations.get(owner) if self._local_owner(symbol, owner) is not None else None
+            class_node = local or getattr(owner_symbol, "declaration", None)
             if class_node is None:
                 continue
             for member in class_node.children:
@@ -460,8 +458,9 @@ class ClassLayoutMixin:
 
     def _method_owner(self, class_name: str, method_name: str) -> str | None:
         """Find the first MRO owner defining a method."""
-        source_name = self._class_source_name(class_name)
-        symbol = self._analysis["symbols"].get(source_name) or self._symbol_by_codegen_name(class_name)
+        symbol = self._symbol_by_codegen_name(class_name) or self._analysis["symbols"].get(
+            self._class_source_name(class_name)
+        )
         if symbol is None:
             return None
         for owner in symbol.mro or (class_name, *symbol.bases):

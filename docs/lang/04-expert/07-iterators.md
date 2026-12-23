@@ -39,6 +39,49 @@ pulls items until the pipeline stops. `take(2)` stops before requesting `3`
 or `4`, so `scale` runs only twice and no intermediate list of four items is
 needed.
 
+## Stages
+
+| Stage | Gives | Reads |
+|---|---|---|
+| `transform(f)` | `f(value)` for each value | one value at a time |
+| `filter(test)` | the values for which `test` is true | one value at a time |
+| `skip(n)` / `take(n)` | the values after the first `n` / only the first `n` | one value at a time |
+| `to_list()` | `Result[list[T], PipelineError]` | everything |
+| `reduce(start, f)` | `Result[A, PipelineError]`: `f(total, value)` repeated from `start` | everything |
+| `each(f)` | `Result[None, PipelineError]`: calls `f` for each value | everything |
+
+A source is a list, set, array, map, range, string, variadic tuple, or another
+iterator. A string gives `char` values, and a map gives entries with `key` and
+`value`:
+
+```sigil
+fn is_adult(entry: Entry[string, int32]) -> bool:
+    return entry.value >= 18
+
+fn add(total: int32, value: int32) -> int32:
+    return total + value
+
+fn main() -> Result[None, PipelineError]:
+    let ages: map[string, int32] = {'Ana': 31, 'Bia': 12, 'Caio': 40}
+    let names = try (
+        ages
+        |> filter(is_adult)
+        |> transform(lambda entry: Entry[string, int32] => entry.key)
+        |> to_list()
+    )
+    print(names)
+    let sum = try range(1, 5) |> reduce(0, add)
+    print(sum)
+    return Ok(None)
+```
+
+This prints `[Ana, Caio]` and `10`. Run
+[`27b-pipeline-stages.sl`](../../examples/04-expert/27b-pipeline-stages.sl) for
+every stage. A lambda passed to a stage writes its parameter types.
+
+`next(iterator)` takes one value: `Ok` with the value, `Ok(None)` at the end, or
+`Err`.
+
 ## Reuse a Source or Continue a Cursor
 
 Iterators are shared, single-pass cursors. If two variables refer to one

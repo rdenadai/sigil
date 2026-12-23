@@ -15,6 +15,7 @@ from src.analyzer.types import (
     PrimitiveType,
     RecordType,
 )
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTNode, ASTType
 
 from .control_flow import EffectConditionalCodegenMixin
@@ -126,6 +127,7 @@ class EffectsCodegenMixin(
             function = ir.Function(self.module, self._callable_function_type(signature), name=name)
         if function.blocks:
             return
+        self._cps_checked_statement: ASTNode | None = node
         body = [self._rewrite_omitted_default_calls(statement) for statement in node.children]
         if any(rewritten is not original for rewritten, original in zip(body, node.children, strict=True)):
             source = ASTNode(ASTType.FUNCTION_DECLARATION, node.value, body, node.token)
@@ -142,7 +144,24 @@ class EffectsCodegenMixin(
             return
         if self._emit_simple_effect_entry(node, function, signature):
             return
-        raise self._error(f"Continuation lowering is required for effectful function '{node.value.name}'")
+        # The check stops at the statement that it rejects. A statement that the lowering made may have no line.
+        rejected = self._cps_checked_statement
+        raise self._unsupported_effect_code(
+            f"Continuation lowering is required for effectful function '{node.value.name}'",
+            rejected if rejected is not None and rejected.token is not None else node,
+        )
+
+    def _unsupported_effect_code(self, message: str, node: ASTNode):
+        """Return the error for code that the check accepts and the lowering does not, with its line and a way out."""
+        line = f" at line {node.token.line}" if node.token is not None else ""
+        return self._error(f"{message}{line}; moving part of the code into a function of its own can avoid it")  # type: ignore[attr-defined]
+
+    def _locate_effect_error(self, error: Exception, node: ASTNode) -> Exception:
+        """Add the line of `node` to an error for code that the lowering does not support, unless it has one."""
+        message = str(error)
+        if not message.startswith("Continuation lowering") or " at line " in message:
+            return error
+        return self._unsupported_effect_code(message, node)
 
     def _effect_source(self, call: ASTNode) -> ASTNode | None:
         if call.type != ASTType.CALL_EXPRESSION:
@@ -507,11 +526,11 @@ class EffectsCodegenMixin(
         self._locals = dict(previous_locals)
         self._local_semantic_types = dict(previous_types)
         owned = []
+        tracked = self._cleanup_snapshot()  # type: ignore[attr-defined]
         try:
             for statement in statements:
                 if statement.type == ASTType.FUNCTION_DECLARATION:
                     self._emit_local_function_declaration(statement)
-                    owned.append((self._locals[statement.value.name], self._local_semantic_types[statement.value.name]))
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     semantic_type = self._analysis["node_types"][id(statement)]
                     if self._type_substitutions:
@@ -526,8 +545,10 @@ class EffectsCodegenMixin(
                     self._locals[statement.value.name] = slot
                     self._local_semantic_types[statement.value.name] = semantic_type
                     owned.append((slot, semantic_type))
-                elif statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
+                elif statement.type == ASTType.CALL_EXPRESSION or statement.type in DISCARDED_EXPRESSIONS:
                     self._emit_effect_discarded(statement)
+                elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+                    self._emit_destructuring(statement)  # type: ignore[attr-defined]
                 elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                     arms = self._cps_conditional_arms(statement)
                     taken = self._builder.function.append_basic_block("effect_cleanup_then")
@@ -561,9 +582,11 @@ class EffectsCodegenMixin(
                     self._emit_assignment(statement)
                 else:
                     raise self._error("Continuation lowering does not support this finally statement")
+            self._release_tracked_since(tracked)  # type: ignore[attr-defined]
             for slot, semantic_type in reversed(owned):
                 self._release_managed(self._builder.load(slot), semantic_type)
         finally:
+            self._discard_tracked_since(tracked)  # type: ignore[attr-defined]
             self._locals = previous_locals
             self._local_semantic_types = previous_types
             self._closure_locals = previous_closures
@@ -900,7 +923,9 @@ class EffectsCodegenMixin(
                                 raise EffectAbort(result)
                             return result
                         else:
-                            raise self._error("Continuation lowering does not support this handler statement")
+                            raise self._unsupported_effect_code(
+                                "Continuation lowering does not support this handler statement", statement
+                            )
                 finally:
                     for slot, semantic_type in reversed(handler_owned):
                         self._release_managed(self._builder.load(slot), semantic_type)
@@ -940,6 +965,14 @@ class EffectsCodegenMixin(
             return False
         return all(self._handle_computation_is_pure(argument) for argument in member.children)
 
+    def _interpolation_is_pure(self, node: ASTNode) -> bool:
+        """Report whether a template renders a value without performing: a primitive, or a pure `to_string`."""
+        kind = self._node_semantic_type(node)
+        if isinstance(kind, PrimitiveType):
+            return True
+        _, method = self._stringable_owner(kind)
+        return method is not None and not method.type.effects - {"Blocking"}
+
     def _handle_computation_is_pure(self, node: ASTNode) -> bool:
         while node.type == ASTType.COALESCE_EXPRESSION:
             left, node = node.children
@@ -961,7 +994,7 @@ class EffectsCodegenMixin(
                 return False
         if node.type == ASTType.STRING_TEMPLATE:
             return all(
-                isinstance(self._node_semantic_type(child), PrimitiveType) and self._handle_computation_is_pure(child)
+                self._interpolation_is_pure(child) and self._handle_computation_is_pure(child)
                 for child in node.children
             )
         if node.type == ASTType.RECORD_LITERAL:
@@ -1029,8 +1062,7 @@ class EffectsCodegenMixin(
             return self._cps_pure_record_literal(node)
         if node.type == ASTType.STRING_TEMPLATE:
             return all(
-                isinstance(self._node_semantic_type(child), PrimitiveType)
-                and self._cps_cleanup_expression_is_synchronous(child)
+                self._interpolation_is_pure(child) and self._cps_cleanup_expression_is_synchronous(child)
                 for child in node.children
             )
         if node.type == ASTType.CALL_EXPRESSION:

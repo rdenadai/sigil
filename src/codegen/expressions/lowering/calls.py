@@ -8,7 +8,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import FunctionSymbol, Symbol, VariableSymbol
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
-from src.analyzer.types import NONE, FunctionType, GenericType, ResultType
+from src.analyzer.types import NONE, FunctionType, ResultType
 from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
@@ -269,6 +269,7 @@ def emit_named_call(
                 node.metadata.get("bound_argument_defaults"),
                 argument_types=node.metadata.get("bound_argument_types"),
                 source_indices=node.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=node.metadata.get("default_type_substitutions"),
             )
             result = codegen._builder.call(constructor, arguments, name="constructor_call")
             codegen._release_call_temporaries(temporaries)
@@ -285,13 +286,10 @@ def emit_named_call(
                 node.metadata.get("bound_arguments"),
                 argument_types=node.metadata.get("bound_argument_types"),
                 source_indices=node.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=node.metadata.get("default_type_substitutions"),
             )
             codegen._release_call_temporaries(temporaries)
-        substitutions = {}
-        if isinstance(semantic_type, GenericType):
-            symbol = codegen._analysis["symbols"].get(semantic_type.base.name)
-            substitutions = dict(zip(getattr(symbol, "type_parameters", ()), semantic_type.arguments, strict=True))
-        result = codegen._emit_empty_class_instance(constructor_name, codegen._llvm_type(semantic_type), substitutions)
+        result = codegen._emit_empty_class_instance(constructor_name, codegen._llvm_type(semantic_type))
         if (
             result.type != llvm_type
             and isinstance(result.type, ir.PointerType)
@@ -333,6 +331,7 @@ def emit_named_call(
         node.metadata.get("bound_argument_defaults"),
         argument_types=node.metadata.get("bound_argument_types"),
         source_indices=node.metadata.get("bound_argument_source_indices"),
+        default_type_substitutions=node.metadata.get("default_type_substitutions"),
     )
     if str(node.value) in codegen._default_values and isinstance(
         codegen._default_types.get(str(node.value)),  # type: ignore[attr-defined]

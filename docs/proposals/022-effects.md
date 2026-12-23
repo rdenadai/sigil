@@ -291,6 +291,12 @@ including generic protocol witnesses. Synchronous `try/catch` inside a loop in
 One-shot frame park/wake hooks are available for
 SEP-023. A `try/catch` around a performed `Result` in an effectful function
 is covered by [`20b-effects-result-catch.sl`](../examples/04-expert/20b-effects-result-catch.sl).
+A `try` may be an operand beside a `perform`, and may appear in a branch, a loop,
+or a condition; its error reaches the enclosing `catch`. In a handler clause, a
+`match` may read any value, and an arm may use the value of a `resume`. A
+`try/catch` there runs in place when it neither resumes nor suspends and its last
+`catch` takes every error; otherwise each of its paths must return. A `try` in a
+clause needs such a `catch`: match on the `Result` to end the clause with an error.
 The synchronous effects gate covers types with a supported clone-safe native
 value ABI; a value type without one is rejected at compile time. A clause may use the value of a `resume`
 inside a larger expression, such as `total := total + resume k`, a call
@@ -325,6 +331,17 @@ and returns support `complex` and unions, including nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
 A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
+
+The check accepts these forms, but the compiler does not lower them yet. The
+error names the line; moving part of the code into its own function avoids it:
+
+- a `??` whose right side is a string template that performs, or a `perform`
+  with an argument that performs;
+- a local `fn` declared in a function with effects;
+- in a handler clause, a `try/catch` that resumes or performs in its `try` block
+  and does not end each path with a `return`;
+- in a loop of a handler clause, `break` or `continue` inside a `catch`, a
+  `match` arm that resumes, and an assignment that follows a discarded `perform`.
 
 ## Edge Cases
 

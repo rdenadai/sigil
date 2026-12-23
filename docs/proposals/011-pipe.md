@@ -36,10 +36,10 @@ in an expression.
 
 ## Semantics
 
-The language design treats `value |> function` as forwarding `value` to the
-function and `value |> function(arg)` as adding it to the call. The current
-parser does not perform either transformation. It records the left expression
-and right-hand AST separately. It also rejects an implicit rebind where a
+`value |> function` calls the function with `value`, and
+`value |> function(arg)` puts it before the other arguments. The parser records
+the left expression and the right-hand AST separately, and the analyzer resolves
+the call. The parser rejects an implicit rebind where a
 simple RHS identifier has the same name as the left identifier; `_` is required
 for that intent.
 
@@ -56,14 +56,18 @@ fn double(x: int32) -> int32:
 
 let result = 10 |> double
 let adjusted = 10 |> _ + 5 |> _ * 2
-let called = 10 |> double(2)
 
-let rows = records
+let rows = (
+  records
   |> filter(is_active)
   |> transform(normalize)
   |> take(100)
   |> to_list()
+)
 ```
+
+A stage on its own line needs the parentheses: outside brackets a statement ends
+at its line break ([SEP-001](001-comments-and-layout.md)).
 
 ## Edge cases
 
@@ -78,11 +82,8 @@ let rows = records
 - Lazy collection stages are not part of this scalar SEP. Use the explicit
   `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, and `each`
   operations from SEP 029; `map` remains the `map[K, V]` collection type name.
-- The previous analyzer-only behavior that treated `collection |> callable` as
-  implicit mapping is not the future contract. Once SEP 029 is accepted,
-  `values |> double` must be rewritten as `values |> transform(double)` and
-  `|> collect` as `|> to_list()`. Scalar values continue to use ordinary
-  forwarding.
+- A pipe never maps a function over a collection. `values |> double` is an error
+  (`E0385`) that says to write `values |> transform(double)`.
 
 ## See also
 

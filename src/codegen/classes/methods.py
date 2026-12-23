@@ -16,17 +16,19 @@ from src.analyzer.types import (
     OptionType,
     SemanticType,
     TaskType,
-    TypeParameterType,
 )
 from src.codegen.ffi import compiler_c_function
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.base_fields import calls_super, has_several_bases
 
 
 @dataclass(slots=True)
 class DeclaredMethod:
     """A class method whose LLVM functions exist, but not yet their bodies."""
 
+    # The name of the declaring class in the method resolution order of the layout.
     class_name: str
+    owner: Any
     node: ASTNode
     layout_name: str
     substitutions: dict[str, SemanticType]
@@ -75,32 +77,23 @@ class ClassMethodMixin:
         )
         emitted_methods = {member.value.fn.name for member in node.children if member.type == ASTType.CLASS_METHOD}
         methods: list[DeclaredMethod] = []
-        if len(symbol.bases) > 1 and not specialized_inheritance:
-            for owner_name in reversed(symbol.mro[1:]):
-                owner_node = next(
-                    (
-                        candidate
-                        for candidate in self._ast.get("body", [])
-                        if candidate.type == ASTType.CLASS_DECLARATION and candidate.value == owner_name
-                    ),
-                    None,
-                )
-                if owner_node is None:
-                    continue
-                for member in owner_node.children:
-                    if (
-                        member.type == ASTType.CLASS_METHOD
-                        and member.value.fn.name != "new"
-                        and not member.value.is_abstract
-                    ):
-                        methods.append(
-                            self._declare_class_method(
-                                owner_name,
-                                member,
-                                layout_name=class_name,
-                                function_name=f"{class_name}.__{owner_name}.{member.value.fn.name}",
-                            )
+        several_bases = has_several_bases(symbol)
+        for owner_name in symbol.mro[1:] if several_bases else ():
+            owner = self._class_mro_symbol(symbol, owner_name)  # type: ignore[attr-defined]
+            bindings = self._mro_substitutions(class_name, substitutions).get(owner_name, {})  # type: ignore[attr-defined]
+            for method in owner.methods.values() if owner is not None else ():
+                # The next method of a `super` call depends on the class of the object.
+                if calls_super(method):
+                    methods.append(
+                        self._declare_class_method(
+                            owner_name,
+                            method.declaration,
+                            owner=owner,
+                            layout_name=class_name,
+                            function_name=self._cooperative_method_name(class_name, owner_name, method.name),  # type: ignore[attr-defined]
+                            substitutions=bindings,
                         )
+                    )
         for method_name in self._class_method_order(symbol):
             owner_name = self._method_owner(source_name, method_name)
             if owner_name is None or owner_name == source_name or method_name in emitted_methods:
@@ -113,7 +106,9 @@ class ClassMethodMixin:
                 ),
                 None,
             )
-            if owner_node is None or not specialized_inheritance:
+            if several_bases or not specialized_inheritance or self._local_owner(symbol, owner_name) is None:  # type: ignore[attr-defined]
+                continue
+            if owner_node is None:
                 continue
             member = next(
                 (
@@ -132,11 +127,7 @@ class ClassMethodMixin:
                     owner_name,
                     member,
                     layout_name=class_name,
-                    function_name=(
-                        f"{class_name}.{method_name}"
-                        if specialized_inheritance
-                        else f"{class_name}.__{owner_name}.{method_name}"
-                    ),
+                    function_name=f"{class_name}.{method_name}",
                     substitutions=self._mro_substitutions(source_name, substitutions).get(owner_name, {}),
                 )
             )
@@ -146,7 +137,7 @@ class ClassMethodMixin:
             if candidate.type == ASTType.CLASS_DECLARATION
         }
         for owner_name in getattr(symbol, "mro", ()) or (source_name,):
-            owner_symbol = self._analysis["symbols"].get(owner_name)
+            owner_symbol = self._local_owner(symbol, owner_name)  # type: ignore[attr-defined]
             owner_node = declarations.get(owner_name)
             if owner_symbol is None or owner_node is None:
                 continue
@@ -170,31 +161,13 @@ class ClassMethodMixin:
                     continue
                 if self._method_owner(source_name, method.name) != owner_name:
                     continue
-                method_specializations: set[tuple[SemanticType, ...]] = set()
-                for call in self._nodes(self._ast):
-                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-                    receiver_class = call.metadata.get("receiver_class")
-                    if (
-                        call.type != ASTType.CALL_EXPRESSION
-                        or call.value != method.name
-                        or receiver_class not in (getattr(symbol, "mro", ()) or (source_name,))
-                        or not arguments
-                    ):
-                        continue
-                    if any(isinstance(argument, TypeParameterType) for argument in arguments):
-                        continue
-                    method_specializations.add(arguments)
-                method_specializations.update(
-                    self._analysis.get("module_class_method_specializations", {})
-                    .get(source_name, {})
-                    .get(method.name, ())
-                )
-                for arguments in sorted(method_specializations, key=self._specialized_function_suffix):
+                for arguments in self._generic_method_arguments(symbol, method.name):  # type: ignore[attr-defined]
                     method_substitutions = {
                         **owner_bindings,
                         **dict(zip(method_symbol.type_parameters, arguments, strict=True)),
                     }
-                    for nested_call in self._nodes(member):
+                    # The module graph already has these requests, by module and not only by name.
+                    for nested_call in () if "generic_method_arguments" in self._analysis else self._nodes(member):
                         nested_arguments = tuple(nested_call.metadata.get("resolved_type_arguments", ()))
                         nested_signature = nested_call.metadata.get("specialized_signature")
                         if (
@@ -206,7 +179,7 @@ class ClassMethodMixin:
                         concrete_arguments = tuple(
                             self._substitute_type(argument, method_substitutions) for argument in nested_arguments
                         )
-                        if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
+                        if self._has_type_parameter(concrete_arguments):  # type: ignore[attr-defined]
                             continue
                         concrete_signature = self._substitute_type(nested_signature, method_substitutions)
                         self._register_generic_specialization(  # type: ignore[attr-defined]
@@ -242,30 +215,34 @@ class ClassMethodMixin:
 
     def _emit_other_base_defaults(
         self,
-        concrete_name: str,
+        layout_name: str,
         initialized: set[str],
     ) -> None:
         """Initialize defaults owned by uninitialized base classes."""
-        for field_name, field_type in self._class_field_types[concrete_name].items():
-            if field_name in self._analysis["symbols"][concrete_name].attributes or field_name in initialized:
+        own_attributes = self._analysis["symbols"][self._class_source_name(layout_name)].attributes  # type: ignore[attr-defined]
+        for field_name, field_type in self._class_field_types[layout_name].items():
+            if field_name in own_attributes or field_name in initialized:
                 continue
-            default = self._class_defaults.get(concrete_name, {}).get(field_name)
+            default = self._class_defaults.get(layout_name, {}).get(field_name)
             if default is None and not isinstance(field_type, OptionType):
                 continue
             field_pointer = self._builder.gep(
                 self._builder.load(self._locals["self"], name="self"),
                 [
                     ir.Constant(ir.IntType(32), 0),
-                    ir.Constant(ir.IntType(32), self._class_fields[concrete_name][field_name] + 3),
+                    ir.Constant(ir.IntType(32), self._class_fields[layout_name][field_name] + 3),
                 ],
                 inbounds=True,
             )
+            previous_substitutions = self._type_substitutions
+            self._type_substitutions = self._default_bindings(layout_name, field_name)  # type: ignore[attr-defined]
             self._builder.store(
                 self._emit_expression(
                     default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None), field_type
                 ),
                 field_pointer,
             )
+            self._type_substitutions = previous_substitutions
 
     def _emit_constructor_owner(
         self,
@@ -282,11 +259,14 @@ class ClassMethodMixin:
         self._constructor_executed.add(owner_index)
         owner_name = mro[owner_index]
         owner = self._class_mro_symbol(source_symbol, owner_name)  # type: ignore[attr-defined]
-        owner_substitutions = self._mro_substitutions(source_name, self._type_substitutions).get(owner_name, {})
+        # Each `super` call runs with the type arguments of its own class, so start from the class being built.
+        layout_name = self._local_semantic_types["self"].name  # type: ignore[has-type]
+        concrete_bindings = self._class_type_substitutions[layout_name]  # type: ignore[attr-defined]
+        owner_substitutions = self._mro_substitutions(source_name, concrete_bindings).get(owner_name, {})
         constructor = owner.methods.get("new") if hasattr(owner, "methods") else None
         if constructor is None:
             initialized = self._constructor_initialized_fields
-            self._emit_other_base_defaults(concrete_name, initialized)
+            self._emit_other_base_defaults(layout_name, initialized)
             return
 
         declaration = constructor.declaration.value.fn
@@ -322,6 +302,9 @@ class ClassMethodMixin:
         parameter_slots = []
         for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
             value = values.get((owner_name, parameter.name)) or values.get(parameter.name)
+            previous_substitutions = self._type_substitutions
+            if value is None:
+                self._type_substitutions = owner_substitutions
             # A supplied argument belongs to the caller, whose names the parameters must not hide.
             self._locals = parameter_locals if value is None else previous_locals
             value = value or parameter.default or self._class_defaults.get(owner_name, {}).get(parameter.name)
@@ -329,6 +312,7 @@ class ClassMethodMixin:
                 value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
             argument = self._widen_scalar(value, self._emit_expression(value, parameter_type), parameter_type)
             argument = self._own_expression_result(value, argument, parameter_type)
+            self._type_substitutions = previous_substitutions
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
             parameter_slots.append((slot, parameter_type))
@@ -368,18 +352,19 @@ class ClassMethodMixin:
         node: ASTNode,
         *,
         layout_name: str,
+        owner: Any = None,
         function_name: str | None = None,
         substitutions: dict[str, SemanticType] | None = None,
     ) -> DeclaredMethod:
-        """Declare the LLVM functions of a class method or constructor."""
+        """Declare the LLVM functions of a class method or constructor; an imported class is given as its owner."""
         declaration = node.value.fn
         substitutions = substitutions or {}
         class_type = self._class_types[layout_name]
         is_static = node.value.is_static
         is_constructor = declaration.name == "new"
         has_receiver = not is_static and bool(declaration.params) and declaration.params[0].name == "self"
-        symbol_name = self._class_source_name(class_name)
-        symbol = self._analysis["symbols"][symbol_name].methods[declaration.name]
+        owner = owner or self._analysis["symbols"][self._class_source_name(class_name)]
+        symbol = owner.methods[declaration.name]
         method_types = tuple(
             self._substitute_type(parameter, substitutions) for parameter in symbol.type.parameters[int(has_receiver) :]
         )
@@ -394,7 +379,7 @@ class ClassMethodMixin:
         constructor_signature = (
             replace(
                 self._substitute_type(symbol.type, substitutions),
-                effects=self._constructor_effects(self._analysis["symbols"][symbol_name]),
+                effects=self._constructor_effects(owner),
             )
             if is_constructor
             else None
@@ -424,6 +409,7 @@ class ClassMethodMixin:
             self._declared_factory(layout_name, return_type, method_types)
         return DeclaredMethod(
             class_name,
+            owner,
             node,
             layout_name,
             substitutions,
@@ -449,8 +435,7 @@ class ClassMethodMixin:
             if not is_static and declaration.params and declaration.params[0].name == "self"
             else declaration.params
         )
-        symbol_name = self._class_source_name(class_name)
-        symbol = self._analysis["symbols"][symbol_name].methods[declaration.name]
+        symbol = method.owner.methods[declaration.name]
         if constructor_signature is not None and constructor_signature.effects - {"Blocking"}:
             previous_substitutions = self._type_substitutions
             self._type_substitutions = substitutions
@@ -481,7 +466,7 @@ class ClassMethodMixin:
             previous_substitutions = self._type_substitutions
             previous_owner_index = self._method_owner_index
             layout_source = self._class_source_name(layout_name)
-            self._method_owner_index = self._analysis["symbols"][layout_source].mro.index(class_name.split(".", 1)[0])
+            self._method_owner_index = self._analysis["symbols"][layout_source].mro.index(class_name)  # type: ignore[attr-defined]
             self._type_substitutions = substitutions
             try:
                 references = list(self._nodes(node.children))
@@ -539,7 +524,7 @@ class ClassMethodMixin:
         self.__dict__["_current_return_type"] = GENERATOR_BODY_RESULT if element is not None else semantic_return
         layout_source = self._class_source_name(layout_name)
         layout_mro = self._analysis["symbols"][layout_source].mro
-        self._method_owner_index = layout_mro.index(class_name.split(".", 1)[0])
+        self._method_owner_index = layout_mro.index(class_name)
         self._constructor_executed = {0} if is_constructor else set()
         self._constructor_initialized_fields = {
             name
@@ -564,7 +549,10 @@ class ClassMethodMixin:
                     inbounds=True,
                 )
                 default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+                previous_substitutions = self._type_substitutions
+                self._type_substitutions = self._default_bindings(layout_name, field_name)  # type: ignore[attr-defined]
                 value = self._emit_expression(default_node, field_type)
+                self._type_substitutions = previous_substitutions
                 value, _ = self._retype_junction_value(default_node, value, field_type)
                 if self._type_ops_contains_complex(field_type):
                     source = value
@@ -578,7 +566,7 @@ class ClassMethodMixin:
             has_explicit_super = bool(
                 effective and effective[0].type == ASTType.CALL_EXPRESSION and effective[0].value == "super"
             )
-            if len(self._analysis["symbols"][symbol_name].mro) > 1 and not has_explicit_super:
+            if len(method.owner.mro) > 1 and not has_explicit_super:
                 self._emit_constructor_chain(class_name, 1, {})
         elif not is_static:
             self_slot = self._builder.alloca(class_type.as_pointer(), name="self")

@@ -31,11 +31,51 @@ A declared type also selects it: `let box: Box[int64] = Box(3)` builds a
 `Box[int64]`. Generic classes are invariant, so `Box[int32]` is not assignable
 to `Box[int64]`.
 
-A generic function can name its own type parameter in a class it builds:
-`fn wrap[T](value: T) -> Box[T]: return Box[T](value)` builds a `Box[int32]`
-for `wrap(1)`. A top-level generic function can do this with any class. A
-method can only build its own class with its own parameters, as `Box[T](value)`
-inside `Box[T]`; anything else gets "Could not infer type parameter".
+A generic function, or a method of a generic class, can name its own type
+parameters in a class it builds. The class may come from another module:
+
+```sigil
+class Pair[A, B]:
+    first: A
+    second: B
+
+    fn new(first: A, second: B):
+        self.first = first
+        self.second = second
+
+    fn swap(self) -> Pair[B, A]:
+        return Pair[B, A](self.second, self.first)
+
+fn twin[T](value: T) -> Pair[T, T]:
+    return Pair[T, T](value, value)
+```
+
+Write the type arguments there: `Pair(value, value)` gets "Could not infer type
+parameter". Only `Box(value)` inside `Box[T]` may leave them out. A generic
+function declared inside another function cannot build a class of its own type
+parameters.
+
+A specialized class compiles all its methods, also the ones that nothing calls.
+So a class whose method builds a larger version of the class never ends, and is
+an error (`E0379`):
+
+```sigil
+class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn wrap(self) -> Box[Box[T]]:
+        return Box[Box[T]](self)
+```
+
+A top-level function, `fn wrap[T](box: Box[T]) -> Box[Box[T]]`, does the same
+without the error, because each call compiles it for one type.
+
+In a method of `Box[T]`, `self` and `Self` have the type `Box[T]`, also when a
+subclass inherits the method. A method that returns `self` therefore gives a
+`Box[T]`; calls on the result still run the overrides of the subclass.
 
 A static method of a generic class is called on one specialization, so the type
 arguments are always written: `Box[int32].of(3)`. `Box.of(3)` is an error

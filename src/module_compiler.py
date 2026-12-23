@@ -25,6 +25,7 @@ from src.analyzer.types import (
 )
 from src.module_graph import ModuleGraph, ModuleUnit, attach_filename
 from src.parser import ASTType
+from src.specialization.base_fields import displaced_fields
 from src.specialization.graph import propagate_module_specializations
 
 
@@ -80,6 +81,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         for symbol in analysis["symbols"].values()
         if isinstance(symbol, ClassSymbol)
     }
+    displaced = displaced_fields(class_symbols.values())
     for analysis in analyses.values():
         local_class_names = {
             getattr(analysis["symbols"].get(node.value), "codegen_name", None) or str(node.value)
@@ -102,6 +104,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             if descendants <= referenced_class_names:
                 break
             referenced_class_names.update(descendants)
+        analysis["displaced_fields"] = displaced
         analysis["module_record_symbols"] = record_symbols
         analysis["module_protocol_symbols"] = protocol_symbols
         analysis["module_class_symbols"] = {
@@ -119,11 +122,9 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         if symbol.codegen_name is not None and symbol.type_parameters
     }
     for analysis in analyses.values():
-        for codegen_name in analysis["module_class_symbols"]:
-            if specializations := class_specializations.get(codegen_name):
-                analysis.setdefault("module_class_specializations", {}).setdefault(codegen_name, set()).update(
-                    specializations
-                )
+        known = analysis.setdefault("module_class_specializations", {})
+        for codegen_name, specializations in class_specializations.items():
+            known.setdefault(codegen_name, set()).update(specializations)
     return analyses
 
 

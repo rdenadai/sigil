@@ -73,6 +73,16 @@ all three examples in one program.
 loop value is `char`. Use `iter(map)` or `iter(tuple)` to loop over map entries
 or homogeneous variadic tuples. Iterator errors require a
 `Result[..., PipelineError]` return type and propagate through the enclosing
-function or `try` handler. Indexed binding does not apply to ranges.
+function or `try` handler.
+
+A second name gives the position, counted from 0 as an `int64`:
+
+```sigil
+fn main() -> None:
+    for index, name in ['Ana', 'Bia']:
+        print(`{index}: {name}`)
+```
+
+This prints `0: Ana` and `1: Bia`. Ranges take one name only.
 
 [Previous: Operators](05-operators.md) | [Basics](README.md) | Next: [Functions](07-functions.md)

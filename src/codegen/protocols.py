@@ -391,6 +391,10 @@ class ProtocolCodegenMixin:
         slot = self._vtable_slots.get(class_name, {}).get(slot_key)
         if slot is None:
             return function
+        return self._virtual_method(builder, receiver, slot_key, slot, function)
+
+    def _virtual_method(self, builder, receiver, slot_key: str, slot: int, function: ir.Function) -> ir.Value:
+        """Load the method that the class of the receiver has for a slot of its static class."""
         pointer = ir.IntType(8).as_pointer()
         vtable = builder.load(
             builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True),
@@ -405,7 +409,7 @@ class ProtocolCodegenMixin:
             lookup,
             (
                 builder.bitcast(vtable, pointer.as_pointer()),
-                self._vtable_method_key(slot_key),
+                self._vtable_method_key(slot_key),  # type: ignore[attr-defined]
                 ir.Constant(ir.IntType(64), slot),
             ),
         )
@@ -423,14 +427,14 @@ class ProtocolCodegenMixin:
         if not signature.parameters or not isinstance(signature.parameters[0], TypeParameterType):
             raise self._error(f"Protocol method '{protocol.name}.{method_name}' must declare Self")
         source_class_name = self._class_source_name(class_name)
-        implementation_owner_symbol = next(
+        owner_name, implementation_owner_symbol = next(
             (
-                owner
+                (owner_name, owner)
                 for owner_name in (source_class_name, *class_symbol.mro[1:])
                 if (owner := self._class_mro_symbol(class_symbol, owner_name)) is not None
                 and method_name in owner.methods
             ),
-            None,
+            (source_class_name, None),
         )
         implementation = (
             implementation_owner_symbol.methods[method_name] if implementation_owner_symbol is not None else None
@@ -438,7 +442,7 @@ class ProtocolCodegenMixin:
         if implementation is None:
             raise self._error(f"Missing protocol method '{class_name}.{method_name}'")
         implementation_owner = (
-            implementation_owner_symbol.codegen_name or implementation_owner_symbol.name
+            self._owner_layout_name(class_name, owner_name, implementation_owner_symbol)
             if implementation_owner_symbol is not None
             else source_class_name
         )
@@ -473,10 +477,9 @@ class ProtocolCodegenMixin:
         function_name = f"{class_name}.{method_name}"
         function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function) and implementation_owner != source_class_name:
-            if len(class_symbol.bases) > 1 and "." not in class_name:
-                function_name = f"{class_name}.__{implementation_owner}.{method_name}"
-                function = self.module.globals.get(function_name)
-            else:
+            function_name = self._cooperative_method_name(class_name, owner_name, method_name)
+            function = self.module.globals.get(function_name)
+            if not isinstance(function, ir.Function):
                 function_name = f"{implementation_owner}.{method_name}"
                 function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function):
@@ -608,10 +611,9 @@ class ProtocolCodegenMixin:
         receiver = builder.bitcast(
             adapter.args[0], self._class_types[class_name].as_pointer(), name="protocol_receiver"
         )
-        field_index = self._class_fields[class_name].get(field_name)
-        if field_index is None:
+        if field_name not in self._class_fields[class_name]:
             raise self._error(f"Missing protocol field '{class_name}.{field_name}'")
-        pointer = builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)])
+        pointer = self._object_field_pointer(receiver, class_name, field_name, builder)
         if write:
             missing_builder = object()
             previous_builder = getattr(self, "_builder", missing_builder)

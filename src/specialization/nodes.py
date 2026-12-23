@@ -2,8 +2,12 @@
 
 from typing import Any
 
-from src.analyzer.types import substitute_type
 from src.parser import ASTNode, ASTType
+
+
+def method_slot(root: str, method_name: str) -> str:
+    """Name the slot of a generic method, which has one entry in the vtable for each list of type arguments."""
+    return f"{root}::{method_name}"
 
 
 def walk_nodes(value: object):
@@ -34,6 +38,16 @@ def walk_nodes(value: object):
             pending.extend(reversed(current))
 
 
+def walk_protected_nodes(value: object):
+    """Walk nodes like `walk_nodes`, and also the protected block of each `try`, which is its value."""
+    pending = [value]
+    while pending:
+        for node in walk_nodes(pending.pop()):
+            if node.type == ASTType.TRY_STATEMENT:
+                pending.append(node.value)
+            yield node
+
+
 def _walk_ast_nodes(ast: dict[str, Any]):
     pending = list(ast.get("body", []))
     while pending:
@@ -41,9 +55,8 @@ def _walk_ast_nodes(ast: dict[str, Any]):
         if not isinstance(node, ASTNode):
             continue
         yield node
-        if isinstance(node.value, ASTNode):
-            pending.append(node.value)
-        pending.extend(child for child in node.children if isinstance(child, ASTNode))
+        nested = node.value if isinstance(node.value, list) else (node.value,)
+        pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
         for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
             receiver = node.metadata.get(key)
             if isinstance(receiver, ASTNode):
@@ -54,37 +67,3 @@ def _walk_ast_nodes(ast: dict[str, Any]):
             expanded = node.metadata.get("expanded_expression")
             if isinstance(expanded, ASTNode):
                 pending.append(expanded)
-
-
-def _walk_default_nodes(default: ASTNode, substitutions: dict[str, Any]):
-    pending = [(default, substitutions)]
-    seen = set()
-    while pending:
-        node, bindings = pending.pop()
-        key = (id(node), tuple(sorted(bindings.items())))
-        if key in seen:
-            continue
-        seen.add(key)
-        yield node, bindings
-        if isinstance(node.value, ASTNode):
-            pending.append((node.value, bindings))
-        pending.extend((child, bindings) for child in node.children if isinstance(child, ASTNode))
-        expanded = node.metadata.get("expanded_expression")
-        if isinstance(expanded, ASTNode):
-            pending.append((expanded, bindings))
-        nested_bindings = {
-            **bindings,
-            **{
-                name: substitute_type(kind, bindings)
-                for name, kind in node.metadata.get("default_type_substitutions", {}).items()
-            },
-        }
-        pending.extend(
-            (argument, nested_bindings)
-            for argument, omitted in zip(
-                node.metadata.get("bound_arguments", ()),
-                node.metadata.get("bound_argument_defaults", ()),
-                strict=False,
-            )
-            if omitted and isinstance(argument, ASTNode)
-        )

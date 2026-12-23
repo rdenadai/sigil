@@ -11,7 +11,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
-from . import branches, cleanup as cleanup_flow, eligibility, options, stages
+from . import branches, catches, cleanup as cleanup_flow, eligibility, options, stages
 from ..calls import CallCPSCodegenMixin
 from ..loops import LoopCPSCodegenMixin
 from ..matches import MatchCPSCodegenMixin
@@ -21,16 +21,16 @@ from ..results import ResultCPSCodegenMixin
 class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPSCodegenMixin, ResultCPSCodegenMixin):
     # Bind shared lowering methods here to preserve the existing mixin hierarchy.
     _cps_safe_perform = options._cps_safe_perform
-    _cps_coalesce_payload_supported = options._cps_coalesce_payload_supported
     _cps_coalesce_option = options._cps_coalesce_option
     _cps_coalesce_fallback_supported = options._cps_coalesce_fallback_supported
     _cps_coalesce_fallback_plan = options._cps_coalesce_fallback_plan
 
-    _cps_cleanup_capture_types = cleanup_flow._cps_cleanup_capture_types
     _cps_cleanup_operand_supported = cleanup_flow._cps_cleanup_operand_supported
+    _cps_catches_all = cleanup_flow._cps_catches_all
     _cps_cleanup_statements_supported = cleanup_flow._cps_cleanup_statements_supported
     _release_cps_managed_locals = cleanup_flow._release_cps_managed_locals
     _emit_cps_frame_cleanup = cleanup_flow._emit_cps_frame_cleanup
+    _cps_clear_frame_cleanup = cleanup_flow._cps_clear_frame_cleanup
 
     _cps_sequence_pure_expression = eligibility._cps_sequence_pure_expression
     _cps_sequence_supported = eligibility._cps_sequence_supported
@@ -38,6 +38,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _cps_conditional_arms = branches._cps_conditional_arms
     _cps_straight_tail_names = branches._cps_straight_tail_names
     _emit_cps_conditional_tail = branches._emit_cps_conditional_tail
+
+    _cps_catch_supported = catches._cps_catch_supported
+    _cps_outer_scope = catches._cps_outer_scope
 
     _cps_performed_expression = stages._cps_performed_expression
     _emit_cps_sequence_return = stages._emit_cps_sequence_return
@@ -51,13 +54,11 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         )
         if len(statements) == 1 and statements[0].type == ASTType.TRY_STATEMENT:
             protected = statements[0]
-            if len(protected.children) != 1 or protected.children[0].type != ASTType.FINALLY_CLAUSE:
-                return False
-            statements = protected.value
-            cleanup = protected.children[0].children
-            available_types = self._cps_cleanup_capture_types(statements, parameter_types)
-            if not self._cps_cleanup_statements_supported(cleanup, available_types):
-                return False
+            if len(protected.children) == 1 and protected.children[0].type == ASTType.FINALLY_CLAUSE:
+                statements = protected.value
+                cleanup = protected.children[0].children
+                if not self._cps_cleanup_statements_supported(cleanup, parameter_types.copy()):
+                    return False
         if (
             not self._cps_runtime_result_type(signature.returns)
             and not self._cps_managed_result_type(signature.returns)
@@ -123,6 +124,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         saved_types = getattr(self, "_local_semantic_types", None)
         saved_constructor = getattr(self, "_is_constructor", None)
         saved_result_type = getattr(self, "_cps_return_type", None)
+        saved_catch, self._cps_catch = self._cps_catch, None
         saved_options = getattr(self, "_option_locals", None)
         saved_lists = getattr(self, "_list_locals", None)
         saved_scope = self._cps_enter_runtime_scope()
@@ -148,6 +150,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 self._track_managed_local(slot, semantic_type)
             self._emit_cps_sequence(statements, function, cleanup=cleanup or None)
         finally:
+            self._cps_catch = saved_catch
             self._cps_leave_runtime_scope(saved_scope)
             self._builder = saved_builder
             self._locals = saved_locals
@@ -204,183 +207,236 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         match_suffix_liveness=None,
     ):
         outcome_type = function.function_type.return_type
-        for index, statement in enumerate(statements):
-            if statement.type == ASTType.RETURN_STATEMENT and "cps_match_tail" in statement.metadata:
-                self._emit_cps_match_tail(statement.metadata["cps_match_tail"], parent_frame)
-                return
-            if (
-                statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                and statement.children
-                and statement.children[0].type == ASTType.MATCH_EXPRESSION
-                and self._handle_computation_is_pure(statement.children[0].value)
-                and self._cps_match_supported(
-                    statement.children[0], set(self._locals), self._node_semantic_type(statement)
-                )
-            ):
-                kind = self._node_semantic_type(statement)
-                result_name = f".sigil.effect.match.result.{len(self.module.globals)}.{statement.value.name}"
-                slot = self._entry_alloca(self._llvm_type(kind), result_name)
-                self._builder.store(ir.Constant(self._llvm_type(kind), None), slot)
-                self._locals[result_name] = slot
-                self._local_semantic_types[result_name] = kind
-                self._track_managed_local(slot, kind)
-                reference = ASTNode(ASTType.IDENTIFIER, result_name, token=statement.token)
-                publish = ASTNode(
-                    statement.type, statement.value, [reference], statement.token, dict(statement.metadata)
-                )
-                for node in (reference, publish):
-                    self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
-                    self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
-                self._emit_cps_match_statement(
-                    self._cps_match_binding_statement(statement, result_name),
-                    [publish, *statements[index + 1 :]],
-                    function,
-                    on_fallthrough,
-                    cleanup,
-                    parent_frame,
-                    on_break,
-                    on_continue,
-                    pending_tails=pending_join_tails,
-                )
-                return
-            if options.emit_optional_stage(
-                self,
-                statement,
-                statements,
-                index,
-                function,
-                on_fallthrough,
-                cleanup,
-                parent_frame,
-                on_break,
-                on_continue,
-                pending_join_tails,
-            ):
-                return
-            if (
-                statement.type == ASTType.RETURN_STATEMENT
-                and statement.children
-                and self._cps_match_supported(
-                    statement.children[0], set(self._locals), self._node_semantic_type(statement.children[0])
-                )
-            ):
-                self._emit_cps_match(statement.children[0], function, cleanup, parent_frame)
-                return
-            if statement.type == ASTType.BREAK_STATEMENT:
-                on_break(parent_frame)
-                return
-            if statement.type == ASTType.CONTINUE_STATEMENT:
-                (on_continue or on_fallthrough)(parent_frame)
-                return
-            if statement.type == ASTType.RETURN_STATEMENT and (
-                not statement.children or self._cps_performed_expression(statement.children[0]) is None
-            ):
-                expression = statement.children[0] if statement.children else None
-                value = (
-                    ir.Constant(ir.IntType(8), 0)
-                    if expression is None or expression.type == ASTType.NONE_LITERAL and self._cps_return_type == NONE
-                    else self._emit_expression(expression, self._cps_return_type)
-                    if expression.type == ASTType.NONE_LITERAL
-                    else self._emit_expression(expression)
-                )
-                self._emit_cps_sequence_return(value, expression, cleanup, parent_frame, outcome_type)
-                return
-            if statement.type == ASTType.TRY_STATEMENT:
-                cleanup_flow.emit_try(
-                    self,
-                    statement,
-                    statements[index + 1 :],
-                    function,
-                    on_fallthrough,
-                    cleanup,
-                    parent_frame,
-                    on_break,
-                    on_continue,
-                )
-                return
-            if statement.type == ASTType.CONDITIONAL_STATEMENT:
-                branches.emit_conditional(
-                    self,
-                    statement,
-                    statements[index + 1 :],
-                    function,
-                    on_fallthrough,
-                    cleanup,
-                    parent_frame,
-                    on_break,
-                    on_continue,
-                )
-                return
-            if statement.type == ASTType.FOR_STATEMENT:
-                iterable = statement.children[len(statement.value)]
+        enclosing_exit, enclosing_temporaries = self._cps_error_exit, self._expression_temporaries
+        self._cps_error_exit = self._builder.function, cleanup, parent_frame
+        self._expression_temporaries = []
+        try:
+            for index, statement in enumerate(statements):
+                if statement.type == ASTType.RETURN_STATEMENT and "cps_rethrow" in statement.metadata:
+                    name = statement.metadata["cps_rethrow"]
+                    error_type = self._local_semantic_types[name]
+                    error = self._cps_clause_acquire(self._builder.load(self._locals[name]), error_type)
+                    self._emit_cps_error(error, error_type)
+                    return
+                if statement.type == ASTType.RETURN_STATEMENT and "cps_match_tail" in statement.metadata:
+                    self._emit_cps_match_tail(statement.metadata["cps_match_tail"], parent_frame)
+                    return
                 if (
-                    iterable.type == ASTType.IDENTIFIER
-                    and isinstance(self._node_semantic_type(iterable), RangeType)
-                    and self._handle_computation_is_pure(statement)
-                    and not any(
-                        child.type in {ASTType.RETURN_STATEMENT, ASTType.TRY_STATEMENT}
-                        for child in self._nodes(statement)
+                    statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                    and statement.children
+                    and statement.children[0].type == ASTType.MATCH_EXPRESSION
+                    and self._handle_computation_is_pure(statement.children[0].value)
+                    and self._cps_match_supported(
+                        statement.children[0], set(self._locals), self._node_semantic_type(statement)
                     )
                 ):
-                    self._emit_for(statement, self._builder.function.name)
-                    continue
-                emitter = (
-                    self._emit_cps_iterator_loop
-                    if isinstance(self._node_semantic_type(statement.children[len(statement.value)]), IteratorType)
-                    else self._emit_cps_string_loop
-                    if self._node_semantic_type(statement.children[len(statement.value)]) == STRING
-                    else self._emit_cps_collection_loop
-                    if self._cps_is_collection_loop(statement)
-                    else self._emit_cps_loop
-                )
-                emitter(
-                    statement,
-                    statements[index + 1 :],
-                    function,
-                    on_fallthrough,
-                    cleanup,
-                    parent_frame,
-                    on_break,
-                    on_continue,
-                )
-                return
-            if statement.type == ASTType.LOOP_STATEMENT:
-                transformed = self._cps_effectful_loop_condition(statement)
-                if transformed is not None:
-                    self._emit_cps_sequence(
-                        [transformed, *statements[index + 1 :]],
+                    kind = self._node_semantic_type(statement)
+                    result_name = f".sigil.effect.match.result.{len(self.module.globals)}.{statement.value.name}"
+                    slot = self._entry_alloca(self._llvm_type(kind), result_name)
+                    self._builder.store(ir.Constant(self._llvm_type(kind), None), slot)
+                    self._locals[result_name] = slot
+                    self._local_semantic_types[result_name] = kind
+                    self._track_managed_local(slot, kind)
+                    reference = ASTNode(ASTType.IDENTIFIER, result_name, token=statement.token)
+                    publish = ASTNode(
+                        statement.type, statement.value, [reference], statement.token, dict(statement.metadata)
+                    )
+                    for node in (reference, publish):
+                        self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
+                        self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
+                    self._emit_cps_match_statement(
+                        self._cps_match_binding_statement(statement, result_name),
+                        [publish, *statements[index + 1 :]],
                         function,
                         on_fallthrough,
-                        cleanup=cleanup,
-                        parent_frame=parent_frame,
-                        on_break=on_break,
-                        on_continue=on_continue,
+                        cleanup,
+                        parent_frame,
+                        on_break,
+                        on_continue,
+                        pending_tails=pending_join_tails,
                     )
                     return
-                self._emit_cps_condition_loop(
+                if options.emit_optional_stage(
+                    self,
                     statement,
-                    statements[index + 1 :],
+                    statements,
+                    index,
                     function,
                     on_fallthrough,
                     cleanup,
                     parent_frame,
                     on_break,
                     on_continue,
-                )
-                return
-            if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                self._emit_assignment(statement, discard=True)
-                # As in a plain block: release what the value expression owned, such as a match result.
-                self._drain_expression_temporaries()
-                continue
-            if statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
-                self._emit_destructuring(statement)
-                continue
-            if statement.type == ASTType.ASSERT_STATEMENT:
-                self._emit_assert(statement)
-                continue
-            if self._member_access_returns_call(statement) or self._effect_builtin_statement_is_pure(statement):
-                if self._cps_effectful_call(statement) is not None:
+                    pending_join_tails,
+                ):
+                    return
+                if (
+                    statement.type == ASTType.RETURN_STATEMENT
+                    and statement.children
+                    and self._cps_match_supported(
+                        statement.children[0], set(self._locals), self._node_semantic_type(statement.children[0])
+                    )
+                ):
+                    self._emit_cps_match(statement.children[0], function, cleanup, parent_frame)
+                    return
+                if statement.type == ASTType.BREAK_STATEMENT:
+                    on_break(parent_frame)
+                    return
+                if statement.type == ASTType.CONTINUE_STATEMENT:
+                    (on_continue or on_fallthrough)(parent_frame)
+                    return
+                if statement.type == ASTType.RETURN_STATEMENT and (
+                    not statement.children or self._cps_performed_expression(statement.children[0]) is None
+                ):
+                    expression = statement.children[0] if statement.children else None
+                    value = (
+                        ir.Constant(ir.IntType(8), 0)
+                        if expression is None
+                        or expression.type == ASTType.NONE_LITERAL
+                        and self._cps_return_type == NONE
+                        else self._emit_expression(expression, self._cps_return_type)
+                        if expression.type == ASTType.NONE_LITERAL
+                        else self._emit_expression(expression)
+                    )
+                    self._emit_cps_sequence_return(value, expression, cleanup, parent_frame, outcome_type)
+                    return
+                if statement.type == ASTType.TRY_STATEMENT:
+                    emit = (
+                        catches.emit_catch
+                        if statement.children[0].type == ASTType.CATCH_CLAUSE
+                        else cleanup_flow.emit_try
+                    )
+                    emit(
+                        self,
+                        statement,
+                        statements[index + 1 :],
+                        function,
+                        on_fallthrough,
+                        cleanup,
+                        parent_frame,
+                        on_break,
+                        on_continue,
+                    )
+                    return
+                if statement.type == ASTType.CONDITIONAL_STATEMENT:
+                    branches.emit_conditional(
+                        self,
+                        statement,
+                        statements[index + 1 :],
+                        function,
+                        on_fallthrough,
+                        cleanup,
+                        parent_frame,
+                        on_break,
+                        on_continue,
+                    )
+                    return
+                if statement.type == ASTType.FOR_STATEMENT:
+                    iterable = statement.children[len(statement.value)]
+                    if (
+                        iterable.type == ASTType.IDENTIFIER
+                        and isinstance(self._node_semantic_type(iterable), RangeType)
+                        and self._handle_computation_is_pure(statement)
+                        and not any(
+                            child.type in {ASTType.RETURN_STATEMENT, ASTType.TRY_STATEMENT}
+                            for child in self._nodes(statement)
+                        )
+                    ):
+                        self._emit_for(statement, self._builder.function.name)
+                        continue
+                    emitter = (
+                        self._emit_cps_iterator_loop
+                        if isinstance(self._node_semantic_type(statement.children[len(statement.value)]), IteratorType)
+                        else self._emit_cps_string_loop
+                        if self._node_semantic_type(statement.children[len(statement.value)]) == STRING
+                        else self._emit_cps_collection_loop
+                        if self._cps_is_collection_loop(statement)
+                        else self._emit_cps_loop
+                    )
+                    emitter(
+                        statement,
+                        statements[index + 1 :],
+                        function,
+                        on_fallthrough,
+                        cleanup,
+                        parent_frame,
+                        on_break,
+                        on_continue,
+                    )
+                    return
+                if statement.type == ASTType.LOOP_STATEMENT:
+                    transformed = self._cps_effectful_loop_condition(statement)
+                    if transformed is not None:
+                        self._emit_cps_sequence(
+                            [transformed, *statements[index + 1 :]],
+                            function,
+                            on_fallthrough,
+                            cleanup=cleanup,
+                            parent_frame=parent_frame,
+                            on_break=on_break,
+                            on_continue=on_continue,
+                        )
+                        return
+                    self._emit_cps_condition_loop(
+                        statement,
+                        statements[index + 1 :],
+                        function,
+                        on_fallthrough,
+                        cleanup,
+                        parent_frame,
+                        on_break,
+                        on_continue,
+                    )
+                    return
+                if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
+                    self._emit_assignment(statement, discard=True)
+                    # As in a plain block: release what the value expression owned, such as a match result.
+                    self._drain_expression_temporaries()
+                    continue
+                if statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+                    self._emit_destructuring(statement)
+                    self._drain_expression_temporaries()
+                    continue
+                if statement.type == ASTType.ASSERT_STATEMENT:
+                    self._emit_assert(statement)
+                    self._drain_expression_temporaries()
+                    continue
+                if (
+                    statement.type == ASTType.TRY_EXPRESSION
+                    or self._member_access_returns_call(statement)
+                    or self._effect_builtin_statement_is_pure(statement)
+                ):
+                    if self._cps_effectful_call(statement) is not None:
+                        self._emit_cps_call_stage(
+                            statement,
+                            statements[index + 1 :],
+                            function,
+                            on_fallthrough,
+                            cleanup,
+                            parent_frame,
+                            on_break,
+                            on_continue,
+                        )
+                        return
+                    self._emit_effect_discarded(statement)
+                    self._drain_expression_temporaries()
+                    continue
+                if statement.type == ASTType.MATCH_STATEMENT:
+                    self._emit_cps_match_statement(
+                        statement,
+                        statements[index + 1 :],
+                        function,
+                        on_fallthrough,
+                        cleanup,
+                        parent_frame,
+                        on_break,
+                        on_continue,
+                        pending_tails=pending_join_tails,
+                        suffix_liveness=match_suffix_liveness,
+                    )
+                    return
+                initializer = statement if statement.type == ASTType.PERFORM_EXPRESSION else statement.children[0]
+                if self._cps_effectful_call(initializer) is not None:
                     self._emit_cps_call_stage(
                         statement,
                         statements[index + 1 :],
@@ -392,74 +448,30 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         on_continue,
                     )
                     return
-                self._emit_effect_discarded(statement)
-                continue
-            if statement.type == ASTType.MATCH_STATEMENT:
-                self._emit_cps_match_statement(
-                    statement,
-                    statements[index + 1 :],
-                    function,
-                    on_fallthrough,
-                    cleanup,
-                    parent_frame,
-                    on_break,
-                    on_continue,
-                    pending_tails=pending_join_tails,
-                    suffix_liveness=match_suffix_liveness,
-                )
-                return
-            if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} and statement.children:
-                initializer = statement.children[0]
-                if initializer.type == ASTType.TRY_EXPRESSION and initializer.metadata.get("cps_try"):
-                    self._emit_cps_try_stage(
-                        statement,
-                        statements[index + 1 :],
-                        function,
-                        on_fallthrough,
-                        cleanup,
-                        parent_frame,
-                        on_break,
-                        on_continue,
-                    )
-                    return
-            initializer = statement if statement.type == ASTType.PERFORM_EXPRESSION else statement.children[0]
-            if self._cps_effectful_call(initializer) is not None:
-                self._emit_cps_call_stage(
-                    statement,
-                    statements[index + 1 :],
-                    function,
-                    on_fallthrough,
-                    cleanup,
-                    parent_frame,
-                    on_break,
-                    on_continue,
-                )
-                return
-            performed = self._cps_performed_expression(initializer)
-            if performed is None:
-                # As in a plain block: release what the value expression owned, such as a receiver call result.
-                # Only this declaration's own: a stage may still track values of the function it was split from.
-                tracked = {id(value) for value, _ in getattr(self, "_expression_temporaries", [])}
-                self._emit_declaration(statement)
-                owned = [entry for entry in getattr(self, "_expression_temporaries", []) if id(entry[0]) not in tracked]
-                self._release_expression_temporaries(owned[::-1])
-                continue
+                performed = self._cps_performed_expression(initializer)
+                if performed is None:
+                    # As in a plain block: release what the value expression owned, such as a receiver call result.
+                    self._emit_declaration(statement)
+                    self._drain_expression_temporaries()
+                    continue
 
-            stages.emit_perform(
-                self,
-                statement,
-                initializer,
-                performed,
-                statements[index + 1 :],
-                function,
-                on_fallthrough,
-                cleanup,
-                parent_frame,
-                on_break,
-                on_continue,
-            )
-            return
-        if on_fallthrough is not None:
-            on_fallthrough(parent_frame)
-        elif function.function_type.return_type.elements[1] == ir.IntType(8):
-            self._emit_cps_sequence_return(ir.Constant(ir.IntType(8), 0), None, cleanup, parent_frame, outcome_type)
+                stages.emit_perform(
+                    self,
+                    statement,
+                    initializer,
+                    performed,
+                    statements[index + 1 :],
+                    function,
+                    on_fallthrough,
+                    cleanup,
+                    parent_frame,
+                    on_break,
+                    on_continue,
+                )
+                return
+            if on_fallthrough is not None:
+                on_fallthrough(parent_frame)
+            elif function.function_type.return_type.elements[1] == ir.IntType(8):
+                self._emit_cps_sequence_return(ir.Constant(ir.IntType(8), 0), None, cleanup, parent_frame, outcome_type)
+        finally:
+            self._cps_error_exit, self._expression_temporaries = enclosing_exit, enclosing_temporaries

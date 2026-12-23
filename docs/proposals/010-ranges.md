@@ -33,8 +33,8 @@ The analyzer validates integer bounds, and codegen supports ascending and
 descending iteration, selecting a positive or negative default step from the
 bounds. The parser does not enumerate values; execution remains a codegen
 responsibility.
-Materializing a range as a fixed array, such as `array(range(N))`, is deferred
-until iterable materialization is specified.
+A range does not convert to a fixed array. `range(...) |> to_list()` gives a list
+([SEP-029](029-lazy-pipeline-operations.md)).
 
 ## Examples
 

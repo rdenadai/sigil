@@ -49,10 +49,9 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             for key in ("resolved_type_arguments", "bound_argument_types"):
                 if key in result.metadata:
                     result.metadata[key] = tuple(self._substitute_type(kind, bindings) for kind in result.metadata[key])
-            if "specialized_signature" in result.metadata:
-                result.metadata["specialized_signature"] = self._substitute_type(
-                    result.metadata["specialized_signature"], bindings
-                )
+            for key in ("specialized_signature", "receiver_type", "static_receiver"):
+                if key in result.metadata:
+                    result.metadata[key] = self._substitute_type(result.metadata[key], bindings)
             kind = self._node_semantic_type(value)
             if kind is not None:
                 kind = self._substitute_type(kind, bindings)
@@ -175,53 +174,28 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
         return [*bindings, rewritten]
 
     def _cps_normalize_statement(self, statement, position):
-        if (
-            statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}
-            and len(statement.children) == 2
-            and (
-                statement.children[0].type == ASTType.PERFORM_EXPRESSION
-                or self._cps_effectful_call(statement.children[0]) is not None
-            )
-        ):
-            performed = statement.children[0]
+        destructures = statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}
+        if (destructures or statement.type == ASTType.ASSIGNMENT_EXPRESSION) and len(statement.children) == 2:
+            index = 0 if destructures else 1
+            performed = statement.children[index]
             kind = self._node_semantic_type(performed)
-            if self._cps_supported_operation_result(kind):
-                name = f".sigil.effect.destructure.{position}"
+            if (
+                performed.type == ASTType.PERFORM_EXPRESSION
+                or destructures
+                and self._cps_effectful_call(performed) is not None
+            ) and self._cps_supported_operation_result(kind):
+                name = f".sigil.effect.{'destructure' if destructures else 'assignment'}.{position}"
                 identifier = ASTNode(ASTType.IDENTIFIER, name, token=performed.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [performed])
                 for item in (identifier, binding):
                     self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
                     self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
-                destructure = ASTNode(
-                    statement.type,
-                    statement.value,
-                    [identifier, statement.children[1]],
-                    statement.token,
-                    dict(statement.metadata),
-                )
-                return [binding, destructure]
-        if (
-            statement.type == ASTType.ASSIGNMENT_EXPRESSION
-            and len(statement.children) == 2
-            and statement.children[1].type == ASTType.PERFORM_EXPRESSION
-        ):
-            performed = statement.children[1]
-            kind = self._node_semantic_type(performed)
-            if self._cps_supported_operation_result(kind):
-                name = f".sigil.effect.assignment.{position}"
-                identifier = ASTNode(ASTType.IDENTIFIER, name, token=performed.token)
-                binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [performed])
-                for item in (identifier, binding):
-                    self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
-                    self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
-                assignment = ASTNode(
-                    statement.type,
-                    statement.value,
-                    [statement.children[0], identifier],
-                    statement.token,
-                    dict(statement.metadata),
-                )
-                return [binding, assignment]
+                operands = list(statement.children)
+                operands[index] = identifier
+                stored = ASTNode(statement.type, statement.value, operands, statement.token, dict(statement.metadata))
+                # The arguments of the operation may perform too.
+                staged = self._cps_normalize_statement(binding, position)
+                return [*(staged or [binding]), stored]
         if (
             statement.type == ASTType.CALL_EXPRESSION
             and statement.value == "print"
@@ -614,6 +588,8 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             and not self._cps_embedded_conditional(performed)
             or any(not self._handle_computation_is_pure(argument) for argument in suffix)
             or direct
+            # The first child of a `handle` is the computation it runs, not an argument.
+            and performed.type != ASTType.HANDLE_EXPRESSION
             and not self._cps_embedded_conditional(performed)
             and any(not self._handle_computation_is_pure(argument) for argument in arguments)
         ):

@@ -409,7 +409,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                         output_type,
                         [member_type, *parameter_types],
                         self._junction_method_argument_order(member_call, analyzed_call, runtime_order),
-                        virtual_slot=virtual_slot,
+                        virtual_slot=(slot_key, virtual_slot) if virtual_slot is not None else None,
                     )
             else:
                 callback = (
@@ -716,7 +716,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         result_type: SemanticType,
         expected_types: list[SemanticType],
         argument_order: list[int],
-        virtual_slot: int | None = None,
+        virtual_slot: tuple[str, int] | None = None,
     ) -> ir.Function:
         pointer = ir.IntType(8).as_pointer()
         index = getattr(self, "_junction_method_callback_index", 0)
@@ -740,17 +740,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
             result = builder.call(function, arguments, name="junction_method_call")
         else:
             receiver = arguments[0]
-            vtable_pointer = builder.load(
-                builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True),
-                name="junction_method_vtable",
-            )
-            method_pointer = builder.load(
-                builder.gep(vtable_pointer, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), virtual_slot)])
-            )
-            method_address = builder.ptrtoint(method_pointer, ir.IntType(64), name="junction_method_address")
-            callee = builder.inttoptr(
-                method_address, function.function_type.as_pointer(), name="junction_virtual_method"
-            )
+            callee = self._virtual_method(builder, receiver, *virtual_slot, function)  # type: ignore[attr-defined]
             result = builder.call(callee, arguments, name="junction_virtual_method_call")
         if result_type == NONE:
             builder.store(ir.Constant(ir.IntType(8), 0), builder.bitcast(callback.args[1], ir.IntType(8).as_pointer()))

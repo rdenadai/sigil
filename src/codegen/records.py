@@ -75,10 +75,9 @@ class RecordCodegenMixin:
                             child_type = self._analysis["node_types"].get(id(child))  # type: ignore[attr-defined]
                             if isinstance(child_type, SemanticType):
                                 self._collect_record_layouts(child_type, substitutions, layouts, pending)
-                    method_specializations = self._analysis.get("module_class_method_specializations", {})  # type: ignore[attr-defined]
-                    for method_arguments in sorted(
-                        method_specializations.get(alias, {}).get(method.name, ()), key=type_arguments_key
-                    ):
+                    if not method.type_parameters:
+                        continue
+                    for method_arguments in self._generic_method_arguments(symbol, method.name):  # type: ignore[attr-defined]
                         method_bindings = {
                             **substitutions,
                             **dict(zip(method.type_parameters, method_arguments, strict=True)),
@@ -279,7 +278,6 @@ class RecordCodegenMixin:
                 raise self._error(f"Missing record symbol '{semantic_type.base.name}'")
             substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
         previous = self._type_substitutions
-        self._type_substitutions = substitutions
         temporary_start = len(getattr(self, "_expression_temporaries", ()))
         owned_fields = []
         try:
@@ -290,6 +288,8 @@ class RecordCodegenMixin:
                 if field_node is None:
                     raise self._error(f"Record '{layout_name}' has required field '{field_name}'")
                 field_node.metadata.pop("tuple_transferred", None)
+                # A written value belongs to the enclosing body, and a default to the record.
+                self._type_substitutions = previous if field_name in supplied else substitutions
                 field_value = self._emit_expression(field_node, field_types[field_name])
                 field_value, retyped = self._retype_junction_value(field_node, field_value, field_types[field_name])
                 source_value = field_value

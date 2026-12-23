@@ -65,10 +65,10 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [006](006-control-flow.md) | Control Flow | implemented | 2026-09-11 | 2026-09-11 | 2026-09-22 | |
 | [007](007-functions.md) | Functions and Lambdas | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [008](008-builtins.md) | Built-in Functions | implemented | 2026-09-14 | 2026-09-14 | 2026-09-23 | |
-| [009](009-collections.md) | Collections | implemented | 2026-09-11 | 2026-09-11 | 2026-09-22 | |
+| [009](009-collections.md) | Collections and Generic Types | implemented | 2026-09-11 | 2026-09-11 | 2026-09-22 | |
 | [010](010-ranges.md) | Ranges | implemented | 2026-09-11 | 2026-09-11 | 2026-09-14 | |
 | [011](011-pipe.md) | Pipe Operator | implemented | 2026-09-11 | 2026-09-11 | 2026-09-14 | |
-| [012](012-classes.md) | Classes | implemented | 2026-09-11 | 2026-09-18 | 2026-09-18 | |
+| [012](012-classes.md) | Classes | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [013](013-modules.md) | Modules and Imports | implemented | 2026-09-11 | 2026-09-11 | 2026-09-29 | |
 | [014](014-decorators.md) | Decorators | implemented | 2026-09-11 | 2026-09-23 | 2026-10-03 | |
 | [015](015-match.md) | Match | implemented | 2026-09-11 | 2026-09-12 | 2026-09-22 | |
@@ -115,15 +115,17 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
 
-## Implementation order for effects and async
+## Effects, async, and generators
 
-The effect and Task contracts lead into the runtime and generator
-contracts: implement SEP-022's suspension/ownership first, then
-SEP-023's cold Tasks and async main, then SEP-040's libuv I/O and platform
-delivery. SEP-041 is an independent later generator implementation over the
-already implemented Iterator contract in SEP-028. See the
-[implementation plan](../plans/2026-10-08-effects-async-implementation.md)
-for test gates, native ownership, and cross-platform delivery requirements.
+SEP-022 (effects), SEP-023 (async and await), SEP-040 (executor and I/O), and
+SEP-041 (generators) are implemented, on Linux where they need the runtime's
+fibers. The [implementation plan](../plans/2026-10-08-effects-async-implementation.md)
+records the order in which they were built.
+
+`implemented` means that the feature works on Linux. A SEP whose runtime depends
+on the platform says in its status block what is missing on macOS and Windows.
+
+## Examples in proposals
 
 Proposal examples illustrate contracts and may be non-runnable. Runnable user
 examples belong in `docs/examples/` and are covered by

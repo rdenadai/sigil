@@ -607,10 +607,7 @@ class DestructuringCodegenMixin:
                 for field in pattern.children:
                     name = str(field.value)
                     field_type = cast(SemanticType, self._class_field_types[layout][name])
-                    index = self._class_fields[layout][name] + 3
-                    pointer = self._builder.gep(
-                        value, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
-                    )
+                    pointer = self._object_field_pointer(value, layout, name)
                     self._bind_destructuring(
                         field.children[0], self._builder.load(pointer), field_type, slots, assignment=assignment
                     )

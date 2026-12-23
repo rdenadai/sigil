@@ -17,7 +17,7 @@ from src.analyzer.types import (
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.specialization.nodes import walk_nodes
+from src.specialization.nodes import walk_protected_nodes
 from src.specialization.types import type_arguments_key
 
 
@@ -31,7 +31,7 @@ def iter_class_symbols(analysis: AnalysisResult):
         if isinstance(symbol, ClassSymbol):
             yield name, symbol
             for base_name, base_symbol in symbol.base_symbols.items():
-                yield from visit(base_name, base_symbol)
+                yield from visit(base_symbol.codegen_name or base_name, base_symbol)
         elif isinstance(symbol, ModuleSymbol):
             for member_name, member in symbol.members.items():
                 yield from visit(getattr(member, "codegen_name", None) or member_name, member)
@@ -73,22 +73,18 @@ class SpecializationDiscovery:
     def class_specializations(self, class_name: str) -> list[tuple[SemanticType, ...]]:
         """Collect generic class arguments from calls, annotations, and bases."""
         symbol = self._analysis["symbols"].get(class_name) or class_symbol_by_name(self._analysis, class_name)
-        codegen_name = getattr(symbol, "codegen_name", class_name)
-        specializations: set[tuple[SemanticType, ...]] = set(self._extra_class_specializations.get(class_name, ()))
-        if class_name == getattr(symbol, "name", None):
-            specializations.update(self._extra_class_specializations.get(symbol.name, ()))
-        specializations.update(self._extra_class_specializations.get(codegen_name, ()))
-        for call in walk_nodes(self._ast):
+        # Two modules may have a class of one name, so only the unique name tells which one a type or a call means.
+        unique_name = symbol.unique_name if isinstance(symbol, ClassSymbol) else class_name
+        specializations = self._requested_classes(symbol, class_name)
+        for call in walk_protected_nodes(self._ast):
             if "static_receiver" in call.metadata:  # a membership test, not a call: this runs for every node
                 receiver = call.metadata["static_receiver"]
-                if receiver.base.name in {class_name, codegen_name}:
+                if receiver.base.name == unique_name:
                     if any(self._contains_unresolved_type(argument) for argument in receiver.arguments):
                         self.generic_body_classes.add(class_name)
                     else:
                         specializations.add(tuple(receiver.arguments))
-            if call.type == ASTType.CALL_EXPRESSION and (
-                call.value == class_name or call.metadata.get("codegen_name") == codegen_name
-            ):
+            if call.type == ASTType.CALL_EXPRESSION and call.metadata.get("codegen_name", call.value) == unique_name:
                 arguments = call.metadata.get("resolved_type_arguments")
                 if not arguments:
                     continue
@@ -97,35 +93,39 @@ class SpecializationDiscovery:
                     self.generic_body_classes.add(class_name)
                 else:
                     specializations.add(tuple(arguments))
-        nodes = list(walk_nodes(self._ast))
+        nodes = list(walk_protected_nodes(self._ast))
         for decorators in self._decorator_chains.values():
             for expression in decorators:
-                nodes.extend(walk_nodes(expression))
+                nodes.extend(walk_protected_nodes(expression))
         for node in nodes:
             semantic_type = self._analysis["node_types"].get(id(node))
             if isinstance(semantic_type, ClassValueType):
                 semantic_type = semantic_type.instance
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
-                if semantic_type.base.name in {class_name, codegen_name}:
+                if semantic_type.base.name == unique_name:
                     arguments = tuple(semantic_type.arguments)
                     if not any(self._contains_unresolved_type(argument) for argument in arguments):
                         specializations.add(arguments)
-        for symbol in self._analysis["symbols"].values():
-            owner_name = getattr(symbol, "name", "")
-            owner_arguments: set[tuple[SemanticType, ...]] = set(self._extra_class_specializations.get(owner_name, ()))
-            if not getattr(symbol, "type_parameters", ()):
+        for owner_name, owner in self._analysis["symbols"].items():
+            owner_arguments = self._requested_classes(owner, owner_name)
+            if not getattr(owner, "type_parameters", ()):
                 owner_arguments.add(())
-            for base_type in getattr(symbol, "base_types", ()):
-                if not isinstance(base_type, GenericType) or not isinstance(base_type.base, ClassType):
-                    continue
-                if base_type.base.name not in {class_name, codegen_name}:
+            for base_type in getattr(owner, "base_types", ()):
+                if not isinstance(base_type, GenericType) or base_type.base.name != unique_name:
                     continue
                 for concrete_owner_arguments in owner_arguments:
-                    bindings = dict(zip(getattr(symbol, "type_parameters", ()), concrete_owner_arguments))
+                    bindings = dict(zip(getattr(owner, "type_parameters", ()), concrete_owner_arguments))
                     arguments = tuple(substitute_type(argument, bindings) for argument in base_type.arguments)
                     if not any(self._contains_unresolved_type(argument) for argument in arguments):
                         specializations.add(arguments)
         return sorted(specializations, key=type_arguments_key)
+
+    def _requested_classes(self, symbol: object, name: str) -> set[tuple[SemanticType, ...]]:
+        """Return the arguments requested before: by unique name, or by the name of a class of this module."""
+        found = set(self._extra_class_specializations.get(name, ()))
+        if isinstance(symbol, ClassSymbol):
+            found.update(self._extra_class_specializations.get(symbol.unique_name, ()))
+        return found
 
     def collect_generic_function_specializations(self) -> dict[str, dict[tuple[object, ...], FunctionType]]:
         """Collect concrete specializations, including nested generic calls."""
@@ -138,10 +138,10 @@ class SpecializationDiscovery:
         pending: list[tuple[str, tuple[object, ...], FunctionType]] = []
         for name, specializations in all_specializations.items():
             pending.extend((name, arguments, signature) for arguments, signature in specializations.items())
-        nodes = list(walk_nodes(self._ast))
+        nodes = list(walk_protected_nodes(self._ast))
         for decorators in self._decorator_chains.values():
             for expression in decorators:
-                nodes.extend(walk_nodes(expression))
+                nodes.extend(walk_protected_nodes(expression))
         local_decorators = {}
         for candidate in nodes:
             if candidate.type != ASTType.DECORATOR:
@@ -167,7 +167,7 @@ class SpecializationDiscovery:
             ):
                 if not omitted:
                     continue
-                for nested in walk_nodes(default):
+                for nested in walk_protected_nodes(default):
                     arguments = nested.metadata.get("resolved_type_arguments")
                     signature = nested.metadata.get("specialized_signature")
                     if (
@@ -212,7 +212,7 @@ class SpecializationDiscovery:
             substitutions = dict(
                 zip(getattr(self._analysis["symbols"][owner_name], "type_parameters", ()), type_arguments, strict=True)
             )
-            for call in walk_nodes(declaration):
+            for call in walk_protected_nodes(declaration):
                 default_substitutions = {
                     name: substitute_type(kind, substitutions)
                     for name, kind in call.metadata.get("default_type_substitutions", {}).items()
@@ -224,7 +224,7 @@ class SpecializationDiscovery:
                 ):
                     if not omitted:
                         continue
-                    for nested in walk_nodes(default):
+                    for nested in walk_protected_nodes(default):
                         arguments = nested.metadata.get("resolved_type_arguments")
                         signature = nested.metadata.get("specialized_signature")
                         if (
@@ -287,7 +287,7 @@ class SpecializationDiscovery:
             substitutions = dict(
                 zip(getattr(self._analysis["symbols"][owner_name], "type_parameters", ()), type_arguments, strict=True)
             )
-            for call in walk_nodes(declaration):
+            for call in walk_protected_nodes(declaration):
                 nested_arguments = call.metadata.get("resolved_type_arguments")
                 nested_signature = call.metadata.get("specialized_signature")
                 if (

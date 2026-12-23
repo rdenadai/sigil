@@ -25,4 +25,11 @@ fn main() -> int32:
     let returned: Callable[int32, int32] = make_adder(1)
     let result: int = named_result + captured_result + returned(41) - 84
     print(result)
+
+    # The parameter of `apply` gives this lambda its types.
+    print(apply(lambda value => value * 2))
+
+    # Without an expected type, the return type is the type of the body.
+    let half = lambda value: float64 => value * 0.5
+    print(half(3.0))
     return result

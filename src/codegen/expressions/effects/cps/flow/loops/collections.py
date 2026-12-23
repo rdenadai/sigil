@@ -11,10 +11,6 @@ from src.analyzer.types import (
     STRING,
     ArrayType,
     CollectionType,
-    GenericType,
-    RecordType,
-    TupleType,
-    UnionType,
 )
 from src.parser.schema import ASTType
 
@@ -55,6 +51,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         iterators = loop.value
         iterable_name = loop.children[len(iterators)].value
         text = self._builder.load(self._locals[iterable_name])
+        break_loop = self._cps_loop_exit(suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue)
         loop_function = ir.Function(
             self.module,
             ir.FunctionType(
@@ -70,10 +67,6 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         self._builder = ir.IRBuilder(loop_function.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
-        inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
-        if inherited:
-            pending[id(frame)] = inherited
         try:
             for name, semantic_type, value in zip(names, types.values(), local_values, strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -119,15 +112,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             for name in (index_name, offset_name, source_name):
                 del self._locals[name]
                 del self._local_semantic_types[name]
-            self._emit_cps_sequence(
-                suffix,
-                function,
-                on_fallthrough,
-                cleanup=cleanup,
-                parent_frame=frame,
-                on_break=on_break,
-                on_continue=on_continue,
-            )
+            break_loop(frame)
             self._builder.position_at_end(body)
             self._locals = loop_locals
             self._local_semantic_types = loop_types
@@ -147,6 +132,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._local_semantic_types[iterator.value] = semantic_type
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )
@@ -154,7 +140,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                     return
                 arguments = (
                     following,
-                    active_parent,
+                    active_parent if active_parent is not None else ir.Constant(pointer, None),
                     self._builder.load(self._locals[offset_name]),
                     self._builder.load(self._locals[source_name]),
                     *(self._builder.load(self._locals[name]) for name in names),
@@ -162,17 +148,6 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
                 self._builder.ret(result)
-
-            def break_loop(active_parent):
-                self._emit_cps_sequence(
-                    suffix,
-                    function,
-                    on_fallthrough,
-                    cleanup=cleanup,
-                    parent_frame=active_parent,
-                    on_break=on_break,
-                    on_continue=on_continue,
-                )
 
             previous, quiet = self._cps_enter_quiet_loop(loop_function, head, frame, carried, iteration_tracking)
             try:
@@ -188,8 +163,6 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             finally:
                 self._cps_quiet_loop = previous
         finally:
-            if inherited:
-                pending.pop(id(frame), None)
             self._cps_leave_runtime_scope(saved_scope)
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._option_locals, self._list_locals = saved_options, saved_lists
@@ -220,21 +193,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 and collection.name.startswith(("list[", "set["))
             )
             and collection.element != NONE
-            and (
-                self._cps_scalar_type(collection.element)
-                or self._supported_managed_effect_type(collection.element)
-                or self._cps_loop_aggregate_element(collection.element)
-            )
-        )
-
-    def _cps_loop_aggregate_element(self, element):
-        """Report a tuple, record or union element that a loop binding can copy out of its collection."""
-        base = element.base if isinstance(element, GenericType) else element
-        return (
-            isinstance(base, (TupleType, RecordType))
-            and self._cps_supported_operation_result(element)
-            or isinstance(element, UnionType)
-            and self._cps_union_supported(element)
+            and self._cps_supported_operation_result(collection.element)
         )
 
     def _cps_collection_loop_supported(self, loop, names, result_type, types=None):
@@ -276,6 +235,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             if collection_type.name.startswith("set[")
             else "list"
         )
+        break_loop = self._cps_loop_exit(suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue)
         loop_function = ir.Function(
             self.module,
             ir.FunctionType(function.function_type.return_type, (integer, pointer, *[value.type for value in values])),
@@ -288,10 +248,6 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         self._builder = ir.IRBuilder(loop_function.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
-        inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
-        if inherited:
-            pending[id(loop_function.args[1])] = inherited
         try:
             for name, semantic_type, value in zip(names, types.values(), loop_function.args[2:], strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -328,15 +284,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._builder.position_at_end(completed)
             del self._locals[index_name]
             del self._local_semantic_types[index_name]
-            self._emit_cps_sequence(
-                suffix,
-                function,
-                on_fallthrough,
-                cleanup=cleanup,
-                parent_frame=loop_function.args[1],
-                on_break=on_break,
-                on_continue=on_continue,
-            )
+            break_loop(loop_function.args[1])
             self._builder.position_at_end(body)
             self._locals = loop_locals
             self._local_semantic_types = loop_types
@@ -370,33 +318,24 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._builder.store(value, slot)
                 self._locals[iterator.value] = slot
                 self._local_semantic_types[iterator.value] = semantic_type
-                if self._supported_managed_effect_type(semantic_type) or self._cps_loop_aggregate_element(
-                    semantic_type
-                ):
-                    # The runtime copies the element out of the collection, so the binding owns it.
-                    self._track_managed_local(slot, semantic_type)
+                # The runtime copies the element out of the collection, so the binding owns it.
+                self._track_managed_local(slot, semantic_type)
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )
                 if self._cps_loop_branch_back(quiet, active_parent, ((index_name, following),)):
                     return
-                arguments = (following, active_parent) + tuple(self._builder.load(self._locals[name]) for name in names)
+                arguments = (
+                    following,
+                    active_parent if active_parent is not None else ir.Constant(pointer, None),
+                    *(self._builder.load(self._locals[name]) for name in names),
+                )
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
                 self._builder.ret(result)
-
-            def break_loop(active_parent):
-                self._emit_cps_sequence(
-                    suffix,
-                    function,
-                    on_fallthrough,
-                    cleanup=cleanup,
-                    parent_frame=active_parent,
-                    on_break=on_break,
-                    on_continue=on_continue,
-                )
 
             previous, quiet = self._cps_enter_quiet_loop(
                 loop_function, head, loop_function.args[1], carried, iteration_tracking
@@ -414,8 +353,6 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             finally:
                 self._cps_quiet_loop = previous
         finally:
-            if inherited:
-                pending.pop(id(loop_function.args[1]), None)
             self._cps_leave_runtime_scope(saved_scope)
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._option_locals, self._list_locals = saved_options, saved_lists

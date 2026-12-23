@@ -241,11 +241,7 @@ class ProtocolConformanceMixin:
         """Find the first class in the MRO that declares the protocol member, or raise if none does."""
         members = "attributes" if kind == "field" else "methods"
         for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
-            owner = (
-                class_symbol
-                if owner_name == class_symbol.name
-                else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
-            )
+            owner = class_symbol if owner_name == class_symbol.name else class_symbol.owner(owner_name)
             if isinstance(owner, ClassSymbol) and name in getattr(owner, members):
                 return owner_name, owner
         return self._raise_error(f"Protocol '{protocol_type.name}' requires {kind} '{name}'", node, code=error_code)

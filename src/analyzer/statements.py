@@ -644,7 +644,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error("Constructor can call super(...) only once", super_calls[1], code="E0371")
             if not super_calls:
                 for ancestor_name in self._class_stack[-1].mro[1:]:
-                    ancestor = self.current_scope.lookup(ancestor_name)
+                    ancestor = self._class_stack[-1].base_symbols.get(ancestor_name)
                     if not isinstance(ancestor, ClassSymbol):
                         continue
                     for field_name, field in ancestor.attributes.items():
@@ -675,9 +675,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         self._constructor_explicit_fields.update(ancestor.attributes)
             elif super_calls:
                 for ancestor_name in self._class_stack[-1].mro[1:]:
-                    ancestor = self._class_stack[-1].base_symbols.get(ancestor_name) or self.current_scope.lookup(
-                        ancestor_name
-                    )
+                    ancestor = self._class_stack[-1].owner(ancestor_name)
                     if not isinstance(ancestor, ClassSymbol):
                         continue
                     self._constructor_initialized_fields.update(ancestor.attributes)

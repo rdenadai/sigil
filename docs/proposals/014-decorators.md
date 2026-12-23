@@ -52,7 +52,7 @@ replacing a class with another type is rejected. `ClassValue[T]` is opaque and e
 signatures, not as a general class-metatype API. `main` cannot be decorated
 because it has a process ABI.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** evaluating
+**Effect typing ([SEP-022](022-effects.md)):** evaluating
 each decorator expression and applying its result contribute effects when the
 declaration executes, not when the decorated function is later called. A local
 decorator with `Blocking` is therefore rejected inside an async function;
@@ -111,7 +111,7 @@ class Service:
 - [Functions](007-functions.md) for declarations that decorators
   precede.
 - [Macros](027-macros.md) for the other metaprogramming surface.
-- [Intermediate index](README.md)
+- [SEP index](README.md)
 
 ## Implementation
 
