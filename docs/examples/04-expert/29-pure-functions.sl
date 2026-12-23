@@ -31,6 +31,16 @@ pure fn sorted(values: list[int64]) -> list[int64]:
     copy.sort()
     return copy
 
+# It can return a parameter early, and fill a new list otherwise.
+pure fn without_zeros(values: list[int64]) -> list[int64]:
+    if not values.contains(0):
+        return values
+    let kept: list[int64] = []
+    for value in values:
+        if value != 0:
+            kept.append(value)
+    return kept
+
 # `& {}` asks for a pure function where a type is written.
 pure fn change_all(values: list[int64], change: Callable[int64, int64] & {}) -> list[int64]:
     let changed: list[int64] = []
@@ -48,6 +58,7 @@ fn main() -> None:
     print(cart.count())
     print(total(cart))
     print(sorted(cart.prices))
+    print(without_zeros([0, 5, 0]))
     print(change_all(cart.prices, with_tax))
     print(change_all(cart.prices, lambda price => price + 1))
     print(discounted(300, HalfPrice()))
