@@ -83,15 +83,19 @@ class ClassMethodMixin:
             bindings = self._mro_substitutions(class_name, substitutions).get(owner_name, {})  # type: ignore[attr-defined]
             for method in owner.methods.values() if owner is not None else ():
                 # The next method of a `super` call depends on the class of the object.
-                if calls_super(method):
+                if not calls_super(method):
+                    continue
+                generic = bool(method.type_parameters)
+                for arguments in self._generic_method_arguments(symbol, method.name, owner) if generic else [()]:  # type: ignore[attr-defined]
+                    suffix = self._specialized_function_suffix(arguments) if generic else ""  # type: ignore[attr-defined]
                     methods.append(
                         self._declare_class_method(
                             owner_name,
                             method.declaration,
                             owner=owner,
                             layout_name=class_name,
-                            function_name=self._cooperative_method_name(class_name, owner_name, method.name),  # type: ignore[attr-defined]
-                            substitutions=bindings,
+                            function_name=self._cooperative_method_name(class_name, owner_name, method.name, suffix),  # type: ignore[attr-defined]
+                            substitutions={**bindings, **dict(zip(method.type_parameters, arguments, strict=True))},
                         )
                     )
         for method_name in self._class_method_order(symbol):

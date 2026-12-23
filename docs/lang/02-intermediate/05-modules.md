@@ -5,7 +5,8 @@
 Modules organize declarations across local `.sl` files. A dotted path maps to a
 file beneath the entry file's directory: `app.math` resolves to
 `app/math.sl`. Module declarations are optional, but when present must match
-the file path. Imports run once per program in dependency order.
+the file path. Imports run once per program in dependency order. Only the file
+that you run may have `fn main()`.
 
 `import app.math` binds the path-root name `app`, so qualified access uses
 `app.math.double`. `import app.math as math` binds the full module under `math`.

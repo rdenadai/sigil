@@ -38,6 +38,9 @@ class Class:
     parameters: list[str]
     bases: list[tuple[int, list[Kind]]]
     methods: set[str] = field(default_factory=set)
+    abstract: bool = False
+    # What a generic method does in this class: "abstract", "super" when it calls the next one, or "own".
+    generic: dict[str, str] = field(default_factory=dict)
 
 
 class Program:
@@ -46,7 +49,7 @@ class Program:
     def __init__(self, seed: int, several: bool) -> None:
         self.chooser = random.Random(seed)
         self.several = several
-        self.modules = self.chooser.randint(1, 3)
+        self.modules = self.chooser.randint(1, 5)
         self.classes: list[Class] = []
         self.python: list[type] = []
         self.model = "def cnt(v): return len(v)\n"
@@ -131,12 +134,37 @@ class Program:
                 kind = type(f"K{index}", tuple(self.python[base] for base in chosen) or (object,), {})
             except TypeError:
                 continue
-            self.classes.append(Class(index, module, name, parameters, bases))
+            self.classes.append(
+                Class(index, module, name, parameters, bases, abstract=index > 0 and chooser.random() < 0.25)
+            )
             if self.base_bindings(index, list(parameters)) is not None:
                 self.python.append(kind)
-                break
+                if self.plan_generic_methods(self.classes[index]):
+                    break
+                self.python.pop()
             self.classes.pop()
         self.write_class(self.classes[index])
+
+    def plan_generic_methods(self, item: Class) -> bool:
+        """Choose the generic methods, or return False if a `super` call would find an abstract one."""
+        for name in ("one", "two"):
+            inherited = [self.classes[owner].generic.get(name) for owner in self.order(item.index)[1:]]
+            following = next((kind for kind in inherited if kind is not None), None)
+            if following is None and item.abstract:
+                item.generic[name] = "abstract"
+            elif following == "abstract" and not item.abstract:
+                item.generic[name] = "own"
+            elif self.chooser.random() < 0.4:
+                again = following not in (None, "abstract") and self.chooser.random() < 0.6
+                item.generic[name] = "super" if again else "own"
+            found = [kind for kind in (item.generic.get(name), *inherited) if kind is not None]
+            if any(kind == "super" and after == "abstract" for kind, after in zip(found, found[1:], strict=False)):
+                return False
+            if not item.abstract and found[:1] == ["abstract"]:
+                return False
+            if item.generic.get(name):
+                item.methods.add(name)
+        return True
 
     def inherited(self, index: int, method: str) -> bool:
         return any(method in self.classes[owner].methods for owner in self.order(index)[1:])
@@ -145,7 +173,9 @@ class Program:
         index = item.index
         head = f"[{', '.join(item.parameters)}]" if item.parameters else ""
         bases = ", ".join(self.reference(item.module, base, kinds) for base, kinds in item.bases)
-        source = f"export class {item.name}{head}{f'({bases})' if bases else ''}:\n"
+        source = (
+            f"export {'abstract ' if item.abstract else ''}class {item.name}{head}{f'({bases})' if bases else ''}:\n"
+        )
         model = f"class K{index}({', '.join(f'K{base}' for base, _ in item.bases)}):\n"
         first: Kind = item.parameters[0] if item.parameters else "string"
         last: Kind = item.parameters[-1] if item.parameters else "int32"
@@ -157,15 +187,19 @@ class Program:
             model += "    def __init__(self):\n        for kind in type(self).__mro__[:-1]: kind.fill(self)\n"
             model += f"    def fill(self):\n{fields}        self.x{index} = []\n"
         else:
-            source += f"    pub x{index}: {text(first)}\n    fn new(x{index}: {text(first)}):\n"
-            model += f"    def __init__(self, x{index}):\n{fields}"
+            # Every level has optional parameters of these names, with their own defaults.
+            self.value += 1
+            source += f"    pub z{index}: int32 = 0\n    pub x{index}: {text(first)}\n"
+            source += f"    fn new(x{index}: {text(first)}, z: int32 = {self.value}, y: list[{text(first)}] = []):\n"
+            model += f"    def __init__(self, x{index}, z={self.value}, y=()):\n{fields}"
             for base, kinds in item.bases:
                 wanted: Kind = kinds[0] if kinds else "string"
                 argument, argument_model = self.expression(wanted, first, f"x{index}")
-                source += f"        super({argument})\n"
-                model += f"        super().__init__({argument_model})\n"
-            source += f"        self.x{index} = x{index}\n"
-            model += f"        self.x{index} = x{index}\n"
+                more = self.chooser.choice(["", "", ", z", ", z=z + 1", ", 5", ", y=[]"])
+                source += f"        super({argument}{more})\n"
+                model += f"        super().__init__({argument_model}{more})\n"
+            source += f"        self.x{index} = x{index}\n        self.z{index} := z + cnt(y)\n"
+            model += f"        self.x{index} = x{index}\n        self.z{index} = z + len(y)\n"
         source += f"    pub fn own{index}(self) -> int32:\n        self.n{index} := self.n{index} + 1\n"
         source += f"        return self.n{index} + int32(len(self.l{index}))\n"
         model += f"    def own{index}(self):\n        self.n{index} += 1\n        return self.n{index} + len(self.l{index})\n"
@@ -186,14 +220,31 @@ class Program:
             source += f"        return `{before}{index}:{{self.own{index}()}}`\n"
             model += "    def chain(self):\n        return "
             model += ("super().chain() + ' ' + " if again else "") + f"f'{index}:{{self.own{index}()}}'\n"
-        for name in ("one", "two"):
-            if chooser.random() < 0.4:
-                again = self.inherited(index, name)
-                item.methods.add(name)
-                source += f"    pub {'override ' if again else ''}fn {name}[W](self, w: W) -> string:\n"
-                source += f"        return `{name}{index} {{cnt([w, w])}} {{self.own{index}()}}`\n"
-                model += f"    def {name}(self, w):\n        return f'{name}{index} 2 {{self.own{index}()}}'\n"
-        earlier = [other for other in self.classes[:index] if self.base_bindings(other.index, other.parameters)]
+        for name, kind in item.generic.items():
+            again = "override " if self.inherited(index, name) else ""
+            # The type parameter may have another name in each class, also the name of one of a base.
+            own = chooser.choice([letter for letter in "TUVWQ" if letter not in item.parameters])
+            source += f"    pub {again}fn {name}[{own}](self, w: {own}) -> string:\n"
+            if kind == "abstract":
+                source += "        pass\n"
+                caller = f"call{name}{index}"
+                item.methods.add(caller)
+                source += f"    pub fn {caller}[{own}](self, w: {own}) -> string:\n"
+                source += f"        return `{{self.{name}(w)}}/{{self.{name}([w])}}/{{self.{name}(1)}}`\n"
+                model += f"    def {caller}(self, w):\n"
+                model += f"        return f'{{self.{name}(w)}}/{{self.{name}([w])}}/{{self.{name}(1)}}'\n"
+                continue
+            passed = chooser.choice(["w", "w", "[w]", "'q'"])
+            before = f"{{super.{name}({passed})}} " if kind == "super" else ""
+            before_model = f"super().{name}({passed}) + ' ' + " if before else ""
+            source += f"        return `{before}{name}{index} {{cnt([w, w])}} {{self.own{index}()}}`\n"
+            model += f"    def {name}(self, w):\n"
+            model += f"        return {before_model}f'{name}{index} 2 {{self.own{index}()}}'\n"
+        earlier = [
+            other
+            for other in self.classes[:index]
+            if not other.abstract and self.base_bindings(other.index, other.parameters)
+        ]
         if earlier and chooser.random() < 0.6:
             # Build another class from the type parameters of this one, without growing them.
             other = chooser.choice(earlier)
@@ -206,6 +257,29 @@ class Program:
             item.methods.add(f"build{index}")
         self.sources[item.module] += source
         self.model += model
+        self.write_touch(item)
+
+    def write_touch(self, item: Class) -> None:
+        """Write a function, in the module of the class, that reads, writes and aliases each of its fields."""
+        index = item.index
+        head = f"[{', '.join(item.parameters)}]" if item.parameters else ""
+        bindings = self.base_bindings(index, list(item.parameters)) or {}
+        source = f"export fn touch{index}{head}(o: {item.name}{head}) -> int32:\n    let total: int32 = 0\n"
+        model = f"def touch{index}(o):\n    total = 0\n"
+        for owner in self.order(index):
+            kinds = bindings[owner]
+            last, first = (kinds[-1], kinds[0]) if kinds else ("int32", "string")
+            shape: Kind = ("list", first) if self.several else first
+            source += f"    let n{owner}: int32 = o.n{owner}\n    o.n{owner} := n{owner} + 1\n"
+            source += (
+                f"    let l{owner}: list[{text(last)}] = o.l{owner}\n    o.l{owner} := [...l{owner}, ...o.l{owner}]\n"
+            )
+            source += f"    let x{owner}: {text(shape)} = o.x{owner}\n    o.x{owner} := x{owner}\n"
+            source += f"    total += o.n{owner} + cnt(o.l{owner}) + cnt([x{owner}, o.x{owner}])\n"
+            model += f"    o.n{owner} += 1\n    o.l{owner} = [*o.l{owner}, *o.l{owner}]\n"
+            model += f"    total += o.n{owner} + len(o.l{owner}) + 2\n"
+        self.sources[item.module] += source + "    return total\n"
+        self.model += model + "    return total\n"
 
     def construct(self, module: int, index: int, kinds: list[Kind], inside: Class | None = None) -> tuple[str, str]:
         """Return an expression that builds a class, in the program or in a method of `inside`."""
@@ -220,12 +294,14 @@ class Program:
                 return self.construct(module, index, kinds, inside)
             return f"{name}({place})", f"K{index}({place})"
         value, model = self.literal(wanted)
-        return f"{name}({value})", f"K{index}({model})"
+        more = self.chooser.choice(["", "", ", 6", ", z=7", f", y=[{value}]"])
+        return f"{name}({value}{more})", f"K{index}({model}{more.replace(value, model)})"
 
     def write_main(self) -> None:
         chooser, module = self.chooser, self.modules - 1
         functions, main = "", "fn main() -> None:\n"
-        for item in chooser.sample(self.classes, min(len(self.classes), 5)):
+        concrete = [item for item in self.classes if not item.abstract]
+        for item in chooser.sample(concrete, min(len(concrete), 5)):
             kinds = [self.random_kind([]) for _ in item.parameters]
             index = item.index
             built, built_model = self.construct(module, index, kinds)
@@ -234,7 +310,7 @@ class Program:
                 self.sources[item.module] += f"export fn mk{index}() -> {self.reference(item.module, index, kinds)}:\n"
                 here, built_model = self.construct(item.module, index, kinds)
                 self.sources[item.module] += f"    return {here}\n"
-                self.imports[module][f"fn{index}"] = f"mk{index}"
+                self.imports[module][f"fn{item.module}.mk{index}"] = f"mk{index}"
                 built = f"mk{index}()"
             main += f"    let o{index} = {built}\n"
             self.model += f"o{index} = {built_model}\n"
@@ -268,18 +344,23 @@ class Program:
             value, model = self.literal(last)
             main += f"    {view}.add{owner}({value})\n    {view}.n{owner} := {view}.n{owner} + 3\n"
             self.model += f"{view}.add{owner}({model})\n{view}.n{owner} += 3\n"
-            for call in (f"l{owner}", f"x{owner}", f"own{owner}()", f"def{owner}()"):
+            fields = [f"l{owner}", f"x{owner}"] if self.several else [f"l{owner}", f"x{owner}", f"z{owner}"]
+            for call in (*fields, f"own{owner}()", f"def{owner}()"):
                 line(call)
             if f"build{owner}" in item.methods:
                 line(f"build{owner}()")
         known = set().union(*(self.classes[owner].methods for owner in self.order(static)))
         if "chain" in known:
             line("chain()")
-        for name in ("one", "two"):
-            if name in known:
-                value, model = self.literal(self.random_kind([]))
-                main += f"    print({view}.{name}({value}))\n"
-                self.model += f"print({view}.{name}({model}))\n"
+        module = self.classes[static].module
+        if module != self.modules - 1:
+            self.imports[self.modules - 1][f"fn{module}.touch{static}"] = f"touch{static}"
+        main += f"    print(touch{static}({view}))\n"
+        self.model += f"print(touch{static}({view}))\n"
+        for name in sorted(name for name in known if name.startswith(("one", "two", "call"))):
+            value, model = self.literal(self.random_kind([]))
+            main += f"    print({view}.{name}({value}))\n"
+            self.model += f"print({view}.{name}({model}))\n"
         return main
 
     def build(self) -> tuple[dict[str, str], str]:
@@ -301,7 +382,7 @@ class Program:
             head = ""
             for key, name in self.imports[module].items():
                 if key.startswith("fn"):
-                    owner = self.classes[int(key[2:])].module
+                    owner = key[2:].split(".")[0]
                     head += f"from m{owner} import {name}\n"
                     continue
                 owner, index = map(int, key.split("."))

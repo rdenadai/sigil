@@ -34,6 +34,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/08-builtins-and-casts.sl`](01-basics/08-builtins-and-casts.sl) | Built-ins, primitive casts, and complex values | passing |
 | [`01-basics/09-chained-comparisons.sl`](01-basics/09-chained-comparisons.sl) | Ordered comparison chains with single evaluation and short-circuiting | passing |
 | [`01-basics/10-temperature-alert.sl`](01-basics/10-temperature-alert.sl) | Monitor stage 1: function, conditional, and interpolation | passing |
+| [`01-basics/11-script-without-main.sl`](01-basics/11-script-without-main.sl) | A script whose top-level statements run without `main` | passing |
 | [`02-intermediate/08-collections.sl`](02-intermediate/08-collections.sl) | Lists, arrays, tuples, sets, maps | passing |
 | [`02-intermediate/08a-collection-operations.sl`](02-intermediate/08a-collection-operations.sl) | Current array, list, set, and map operations | passing |
 | [`02-intermediate/08b-collection-iteration-and-control-flow.sl`](02-intermediate/08b-collection-iteration-and-control-flow.sl) | Collection and tuple iteration with `for`, `break`, `continue` | passing |
@@ -59,6 +60,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
 | [`02-intermediate/20-tests.sl`](02-intermediate/20-tests.sl) | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
 | [`02-intermediate/21-packages/main.sl`](02-intermediate/21-packages/main.sl) | A project with a path dependency in `sigil.toml` and its `sigil.lock` | passing |
+| [`02-intermediate/21b-workspace/app/main.sl`](02-intermediate/21b-workspace/app/main.sl) | Two packages in one workspace that share a `sigil.lock` | passing |
 | [`02-intermediate/22-files.sl`](02-intermediate/22-files.sl) | Whole files, directories, and `main() -> Result[None, IoError]` | passing |
 | [`02-intermediate/22b-open-files.sl`](02-intermediate/22b-open-files.sl) | Open files, memory buffers, standard streams, `Reader`, and `Writer` | passing |
 | [`02-intermediate/22c-paths-and-names.sl`](02-intermediate/22c-paths-and-names.sl) | `std.path`, `walk`, `glob`, `copy`, atomic writes, links, and temporary files | passing |

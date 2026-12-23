@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,15 +49,23 @@ def resolve(
     warn: Callable[[str], None] = lambda message: None,
     *,
     verify_lock: bool = False,
+    members: Sequence[tuple[Manifest, Path]] = (),
 ) -> Resolution:
     """Resolve `manifest`, whose relative paths and lock file belong to the folder `base`.
 
-    With `verify_lock`, every locked registry package is checked against its index, even when it is cached.
+    For a workspace, `members` replaces it with the manifests that share the lock file, each with its folder. With `verify_lock`, every locked registry package is checked against its index, even when it is cached.
     """
     pins: dict[str, Version] = {}
+    warned: set[str] = set()
+
+    def warn_once(message: str) -> None:
+        if message not in warned:  # A restart meets the same packages again.
+            warned.add(message)
+            warn(message)
+
     for _ in range(MAX_RESTARTS):
         try:
-            return _Resolver(base, lock, fetcher, pins, warn, verify_lock).run(manifest)
+            return _Resolver(base, lock, fetcher, pins, warn_once, verify_lock).run(members or [(manifest, base)])
         except _Restart as restart:
             pins[restart.name] = restart.version
     raise PackageError("dependency resolution did not settle", manifest.display, code=CONFLICT)
@@ -93,9 +101,13 @@ class _Resolver:
         self.indexes: dict[str, list[IndexEntry]] = {}
         self._default_index: tuple[str | None] | None = None
 
-    def run(self, manifest: Manifest) -> Resolution:
-        root = _Origin(manifest.display, self.base)
-        queue = deque((dependency, root) for dependency in manifest.dependencies)
+    def run(self, roots: Sequence[tuple[Manifest, Path]]) -> Resolution:
+        own = {manifest.name: folder for manifest, folder in roots if manifest.name is not None}
+        queue = deque(
+            (dependency, _Origin(manifest.display, folder))
+            for manifest, folder in roots
+            for dependency in manifest.dependencies
+        )
         while queue:
             dependency, origin = queue.popleft()
             url = dependency.git or dependency.index
@@ -115,11 +127,20 @@ class _Resolver:
                 self._check_same(dependency, origin, existing)
                 continue
             package, package_manifest, package_origin = self._select(dependency, origin)
+            if dependency.name in own and package.root != own[dependency.name]:
+                # An import of this name would find the program's own folder and not the package that was asked for.
+                raise self._fail(
+                    f"version conflict for package '{dependency.name}': this requires {package.source.partition('#')[0]}, "
+                    f"but the package at '{own[dependency.name]}' has that name",
+                    dependency,
+                    origin,
+                    CONFLICT,
+                )
             self.packages[dependency.name] = package
             if package_manifest is not None and package_origin is not None:
                 queue.extend((nested, package_origin) for nested in package_manifest.dependencies)
-        dependencies = tuple(dependency.name for dependency in manifest.dependencies)
-        return Resolution(dependencies, dict(sorted(self.packages.items())))
+        dependencies = dict.fromkeys(dependency.name for manifest, _ in roots for dependency in manifest.dependencies)
+        return Resolution(tuple(dependencies), dict(sorted(self.packages.items())))
 
     def _fail(self, message: str, dependency: Dependency, origin: _Origin, code: str) -> PackageError:
         return PackageError(message, origin.display, line=dependency.line, code=code)
@@ -160,6 +181,13 @@ class _Resolver:
 
     def _package_manifest(self, folder: Path, display: str, dependency: Dependency, origin: _Origin) -> Manifest:
         manifest = read_manifest(folder / PROJECT_FILE, display)
+        if manifest.name is None:
+            raise self._fail(
+                f"dependency '{dependency.name}' is a workspace without a package; name the folder of a member",
+                dependency,
+                origin,
+                INVALID,
+            )
         if manifest.name != dependency.name:
             raise self._fail(
                 f"dependency '{dependency.name}' names the package '{manifest.name}'; the key must match",
@@ -260,6 +288,7 @@ class _Resolver:
         folder = cached_tree(entry.checksum, self.fetcher.cache if self.fetcher else None)
         if locked is not None and self.fetcher is not None and (folder is None or self.verify_lock):
             self._check_lock(dependency, origin, index, locked, entry)
+            self._warn_if_yanked(dependency, origin, index, entry)
         if folder is None and self.fetcher is None:
             hint = f"package '{dependency.name}' is not fetched; {FETCH_HINT}"
             package = Package(dependency.name, entry.version, source, entry.checksum, None, (), hint, repository)
@@ -291,6 +320,18 @@ class _Resolver:
                 dependency,
                 origin,
                 NOT_FETCHED,
+            )
+
+    def _warn_if_yanked(self, dependency: Dependency, origin: _Origin, index: str, entry: IndexEntry) -> None:
+        """A lock file outlives a yank, but its user should know. Without the network there is nothing to say."""
+        try:
+            listed = self._index(dependency, origin, index)[1]
+        except PackageError:
+            return
+        if any(item.yanked and item.version == entry.version for item in listed):
+            self.warn(
+                f"'{dependency.name}' {entry.version} was yanked from the index {index}; "
+                f"run `sigil update {dependency.name}` to choose another version"
             )
 
     def _index_url(self, dependency: Dependency, origin: _Origin) -> str | None:
@@ -346,6 +387,16 @@ class _Resolver:
             for entry in entries
             if entry.parsed_version in dependency.version and pin in (None, entry.parsed_version)
         ]
+        if matching and all(entry.yanked for entry in matching):
+            versions = ", ".join(entry.version for entry in matching)
+            raise self._fail(
+                f"every version of '{dependency.name}' in the index {index} that matches "
+                f"'{dependency.version.text}' is yanked: {versions}",
+                dependency,
+                origin,
+                CONFLICT,
+            )
+        matching = [entry for entry in matching if not entry.yanked]
         if not matching:
             raise self._fail(
                 f"no version of '{dependency.name}' in the index {index} matches '{dependency.version.text}'",
@@ -456,7 +507,7 @@ class _Resolver:
                     entries = self._index(dependency, origin, index)[1]
                 except PackageError:
                     return
-            versions = [entry.parsed_version for entry in entries]
+            versions = [entry.parsed_version for entry in entries if not entry.yanked]
         else:
             try:
                 versions = list(self.fetcher.tags(dependency.git))
