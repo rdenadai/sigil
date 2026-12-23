@@ -57,7 +57,7 @@ new list from a filter.
 | `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs numbers, characters, or strings. `contains` takes scalars, strings, objects, and records, which compare by content. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
-| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, and `iter(value)`; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
+| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
 
 ### List Methods
 
@@ -186,10 +186,8 @@ classes, options or results does not compile in a `print`.
 A tuple can hold `complex` values. A list, set, array, or map cannot: it is a
 compile-time error (`E0381`).
 
-Arrays, lists, and sets can be consumed by `for`; arrays also support
-`iter(array)`. Ranges and strings have their own iteration rules; maps support
-`iter(map)` and yield immutable entries with `key` and `value`. A `for` loop over
-a variadic tuple needs `iter(tuple)`. Changing a collection while an iterator
+Arrays, lists, sets, and variadic tuples can be consumed by `for`. Ranges and strings have their own iteration rules; maps support
+`iter(map)` and yield immutable entries with `key` and `value`. Changing a collection while an iterator
 reads it is an error of that iterator; see
 [Iterators](../04-expert/07-iterators.md#reuse-a-source-or-continue-a-cursor).
 

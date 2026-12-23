@@ -76,6 +76,7 @@ EXPECTED_OUTPUTS = {
     "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",
     "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
+    "02-intermediate/08b-collection-iteration-and-control-flow.sl": "0: Ana\n1: Bia\n",
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
     "02-intermediate/08e-list-methods.sl": (
         "true\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"

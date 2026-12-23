@@ -1191,8 +1191,21 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             bindings = (JunctionType(iterable_type.mode, iterable_type.members),)
         elif isinstance(iterable_type, MapType):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError, code="E0381")
+        elif isinstance(iterable_type, TupleType) and not iterable_type.variadic:
+            self._raise_error(
+                f"A loop needs a tuple[T, ...], got {iterable_type}",
+                iterable,
+                TypeMismatchError,
+                code="E0300",
+                note="The elements of a fixed tuple are positions, which may have different types",
+                help="Take them apart with `let (first, second) = ...`, or use a list",
+            )
         elif isinstance(iterable_type, TupleType):
-            bindings = (iterable_type,)
+            # A variadic tuple is a frozen list at run time, so its loop is a list loop.
+            element = iterable_type.elements[0]
+            self._wrap_conversion(iterable, iterable_type)  # type: ignore[attr-defined]
+            self._record_copied_type(iterable, CollectionType("list", element))
+            bindings = (INT32, element) if len(iterators) == 2 else (element,)
         elif isinstance(iterable_type, (CollectionType, ArrayType)):
             if len(iterators) == 2:
                 bindings = (INT32, iterable_type.element)

@@ -16,4 +16,9 @@ fn main() -> int32:
         if key == 2:
             picked := counts.get(key, 0)
             break
+
+    # A `tuple[T, ...]` is a sequence too. Two names give the position and the element.
+    let names: tuple[string, ...] = ('Ana', 'Bia')
+    for index, name in names:
+        print(`{index}: {name}`)
     return total + picked

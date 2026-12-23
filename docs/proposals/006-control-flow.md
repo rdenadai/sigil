@@ -75,11 +75,15 @@ for index, value in iterable:
 | `array[T, N]` | element | `index, element` |
 | `list[T]` | element | `index, element` |
 | `set[T]` | element in insertion order | `index, element` in insertion order |
+| `tuple[T, ...]` | element | `index, element` |
 | `string` | `char` | `index, char` |
 | `Iterator[T]` | next element | `index, next element` |
 
-The index is an `int64`. A map or a variadic tuple needs `iter(...)`. String loops decode complete Unicode scalar values and
-never expose UTF-8 continuation bytes. `Iterator[T]` binding behavior is
+The index is an `int32` for arrays, lists, sets, and tuples, and an `int64` for
+strings and iterators. A map needs `iter(...)`. A fixed tuple is not iterable
+(`E0300`), and neither is a variadic tuple that holds `complex` values (`E0381`).
+String loops decode complete Unicode scalar values and never expose UTF-8
+continuation bytes. `Iterator[T]` binding behavior is
 specified by SEP 028; its two-binding form supplies a generated `int64` pull
 index and the current element, not tuple destructuring.
 
