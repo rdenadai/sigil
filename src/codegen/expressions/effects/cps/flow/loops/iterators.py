@@ -156,6 +156,7 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
                 self._track_managed_local(slot, semantic_type)
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )

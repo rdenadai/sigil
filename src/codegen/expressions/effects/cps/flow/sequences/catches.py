@@ -18,20 +18,12 @@ _PIPELINE_ERROR = ClassType("PipelineError")
 
 
 def _cps_hide_names(self, names):
-    """Keep the variables that a block of a `try` is about to hide, for the code outside the statement."""
-    if not self._cps_keeps_hidden:
-        return
+    """Keep the variables that a block is about to hide, for the code outside the block."""
     for name in names:
         if name in self._locals and name not in self._cps_shared_names:
             hidden = f"{_HIDDEN}{next(_NAMES)}.{name}"
             self._locals[hidden] = self._locals[name]
             self._local_semantic_types[hidden] = self._local_semantic_types[name]
-
-
-def _cps_show_names(self, scope):
-    """Forget the variables hidden since `scope` was the set of visible ones."""
-    for name in [name for name in self._locals if name.startswith(_HIDDEN) and name not in scope]:
-        del self._locals[name], self._local_semantic_types[name]
 
 
 def _cps_try_variables(self, statements):
@@ -61,16 +53,17 @@ def _names_read(nodes):
     return names
 
 
-def _outer_slots(self, outer):
-    """Return the slots of the variables in `outer`, past the ones that hide them here."""
+def _cps_outer_scope(self, outer):
+    """Return the slots and types of the variables in `outer`, past the ones that hide them here."""
     slots = {name: slot for name, slot in self._locals.items() if name in outer}
+    types = {name: self._local_semantic_types[name] for name in slots}
     hidden = set()
     for name, slot in self._locals.items():
         source = name.rpartition(".")[2]
         if name.startswith(_HIDDEN) and name not in outer and source in outer and source not in hidden:
             hidden.add(source)
-            slots[source] = slot
-    return slots
+            slots[source], types[source] = slot, self._local_semantic_types[name]
+    return slots, types
 
 
 def _cps_catch_supported(self, statement, suffix, names, *, result_type, allow_fallthrough, allow_break, types):
@@ -135,7 +128,6 @@ def _cps_catch_match(self, statement, error, error_type):
 def emit_catch(self, statement, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue):
     pointer = ir.IntType(8).as_pointer()
     enclosing, quiet = self._cps_catch, self._cps_quiet_loop
-    keeps_hidden, self._cps_keeps_hidden = self._cps_keeps_hidden, True
     error_type = self._cps_return_type.error
     saved_locals, saved_types = self._locals, self._local_semantic_types
     self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
@@ -170,8 +162,7 @@ def emit_catch(self, statement, suffix, function, on_fallthrough, cleanup, paren
         def leave(frame):
             protected, self._cps_catch = self._cps_catch, enclosing
             saved_locals, saved_types = self._locals, self._local_semantic_types
-            self._locals = _outer_slots(self, outer)
-            self._local_semantic_types = {name: types[name] for name in names}
+            self._locals, self._local_semantic_types = self._cps_outer_scope(outer)
             try:
                 action(frame)
             finally:
@@ -186,7 +177,6 @@ def emit_catch(self, statement, suffix, function, on_fallthrough, cleanup, paren
         else:
             self._emit_cps_sequence([], function, on_fallthrough, **{**join, "parent_frame": frame})
 
-    types = dict(self._local_semantic_types)
     leave = outside(resume_after)
     leave_break = outside(on_break) if on_break is not None else None
     repeat = on_continue or on_fallthrough
@@ -210,7 +200,7 @@ def emit_catch(self, statement, suffix, function, on_fallthrough, cleanup, paren
 
     def catch(value, frame):
         self._builder.store(value, self._locals[error])
-        call(caught, frame, {**_outer_slots(self, outer), error: self._locals[error]})
+        call(caught, frame, {**self._cps_outer_scope(outer)[0], error: self._locals[error]})
 
     self._cps_catch = catch
     try:
@@ -224,5 +214,5 @@ def emit_catch(self, statement, suffix, function, on_fallthrough, cleanup, paren
             on_continue=leave_continue,
         )
     finally:
-        self._cps_catch, self._cps_keeps_hidden = enclosing, keeps_hidden
+        self._cps_catch = enclosing
         self._locals, self._local_semantic_types = saved_locals, saved_types

@@ -205,6 +205,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 del self._local_semantic_types[name]
 
             def break_loop(active_parent):
+                self._cps_leave_loop_scope(names)
                 result = self._builder.call(
                     suffix_function,
                     (
@@ -233,6 +234,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             iteration_tracking = self._cleanup_snapshot()
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 finished = self._builder.function.append_basic_block("effect_loop_final")
                 advance = self._builder.function.append_basic_block("effect_loop_advance")
                 self._builder.cbranch(
@@ -395,6 +397,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             iteration_tracking = self._cleanup_snapshot()
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 if self._cps_loop_branch_back(quiet, active_parent):
                     return
                 arguments = (

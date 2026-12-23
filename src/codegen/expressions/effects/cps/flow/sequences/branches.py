@@ -212,31 +212,9 @@ def emit_conditional(self, statement, suffix, function, on_fallthrough, cleanup,
         self._locals = dict(saved_locals)
         self._local_semantic_types = dict(saved_types)
         self._restore_managed_tracking(tuple(items.copy() for items in saved_tracking))
-        declared = {
-            child.value.name
-            for child in branch.children
-            if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-        }
-        for child in branch.children:
-            if child.type == ASTType.DESTRUCTURING_DECLARATION:
-                declared.update(child.metadata.get("destructuring_names", ()))
-        aliases = {}
-        for name in declared & saved_locals.keys():
-            alias = f".sigil.effect.branch.{id(branch)}.{name}"
-            aliases[name] = alias
-            self._locals[alias] = self._locals[name]
-            self._local_semantic_types[alias] = self._local_semantic_types[name]
 
         def restore_branch():
-            self._cps_show_names(saved_locals)
-            for name in declared:
-                if name in aliases:
-                    alias = aliases[name]
-                    self._locals[name] = self._locals.pop(alias)
-                    self._local_semantic_types[name] = self._local_semantic_types.pop(alias)
-                else:
-                    self._locals.pop(name, None)
-                    self._local_semantic_types.pop(name, None)
+            self._locals, self._local_semantic_types = self._cps_outer_scope(saved_locals)
 
         def after_branch(frame):
             restore_branch()

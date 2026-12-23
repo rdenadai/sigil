@@ -144,6 +144,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._local_semantic_types[iterator.value] = semantic_type
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )
@@ -359,6 +360,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._track_managed_local(slot, semantic_type)
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )

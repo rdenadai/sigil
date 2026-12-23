@@ -32,6 +32,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _release_cps_managed_locals = cleanup_flow._release_cps_managed_locals
     _emit_cps_frame_cleanup = cleanup_flow._emit_cps_frame_cleanup
     _cps_joined_frame = cleanup_flow._cps_joined_frame
+    _cps_enter_cleanup_scope = cleanup_flow._cps_enter_cleanup_scope
     _cps_clear_frame_cleanup = cleanup_flow._cps_clear_frame_cleanup
 
     _cps_sequence_pure_expression = eligibility._cps_sequence_pure_expression
@@ -44,7 +45,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _cps_catch_supported = catches._cps_catch_supported
     _cps_try_variables = catches._cps_try_variables
     _cps_hide_names = catches._cps_hide_names
-    _cps_show_names = catches._cps_show_names
+    _cps_outer_scope = catches._cps_outer_scope
 
     _cps_performed_expression = stages._cps_performed_expression
     _emit_cps_sequence_return = stages._emit_cps_sequence_return
@@ -154,6 +155,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 self._locals[parameter.name] = slot
                 self._local_semantic_types[parameter.name] = semantic_type
                 self._track_managed_local(slot, semantic_type)
+            self._cps_enter_cleanup_scope(cleanup)
             self._emit_cps_sequence(statements, function, cleanup=cleanup or None)
         finally:
             self._cps_catch, self._cps_shared_names = saved_catch, saved_shared

@@ -313,7 +313,15 @@ def _cps_clear_frame_cleanup(self, frame):
     self._builder.call(clear, (frame,))
 
 
+def _cps_enter_cleanup_scope(self, statements):
+    """Record the variables that a `finally` sees, so that a block inside its `try` cannot hide them from it."""
+    if statements:
+        statements[0].metadata["cps_cleanup_scope"] = frozenset(self._locals)
+
+
 def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue):
+    self._cps_enter_cleanup_scope(statement.children[0].children)
+    visible = self._locals.keys() | self._cps_try_variables(statement.value).keys()
     if suffix or on_fallthrough is not None or self._cps_catch is not None:
         pending_cleanups = self._cps_unattached_cleanups
         cleanup_key = id(parent_frame)
@@ -325,6 +333,7 @@ def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_
             self._emit_effect_cleanup(statement.children[0].children)
 
         def after_try(frame):
+            self._locals, self._local_semantic_types = self._cps_outer_scope(visible)
             finish_try(frame)
             current = pending_cleanups.pop(cleanup_key, None)
             protected_catch, self._cps_catch = self._cps_catch, enclosing_catch

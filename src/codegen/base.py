@@ -130,9 +130,9 @@ class CodegenBase:
         # Where a failed `try` goes in a function with effects: the LLVM function it runs in, its cleanup and its
         # frame, and the enclosing `catch`, called with the error and the frame.
         self._cps_error_exit: tuple[ir.Function, list[ASTNode] | None, ir.Value | None] | None = None
-        self._cps_keeps_hidden = False
-        self._cps_shared_names: set[str] = set()
         self._cps_catch: Callable[[ir.Value, ir.Value | None], None] | None = None
+        # Variables of a `try` block that the code after it sees; declaring one hides nothing.
+        self._cps_shared_names: set[str] = set()
         self._type_substitutions: dict[str, SemanticType] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 
