@@ -1,16 +1,17 @@
 ---
 sep: 046
-status: accepted
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-23
 superseded-by:
 ---
 
 # Pure Functions
 
-> **Status:** accepted. The design is approved; nothing is implemented yet. Extends the effect system of
-> [SEP-022](022-effects.md).
+> **Status:** implemented. Extends the effect system of [SEP-022](022-effects.md). Guide:
+> [Pure functions](../lang/04-expert/11-pure-functions.md). Example:
+> [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl).
 
 ## Motivation
 
@@ -26,7 +27,7 @@ Sigil already has most of this. SEP-022 makes a function without an effect
 clause "effect-set pure": it cannot perform a user-declared effect, and the
 analyzer infers the compiler-owned `Blocking` effect from `input()` and
 propagates it through direct calls, callables, protocols, generics, and
-lambdas. What the effect set does not track today:
+lambdas. What the effect set does not track:
 
 1. `print()`. SEP-022 and SEP-029 name it as the documented exception: it may
    run in a lazy `transform` callback, in `finally`, and in any function
@@ -36,8 +37,7 @@ lambdas. What the effect set does not track today:
 3. Mutation of values the caller can see. A function that receives a
    `list[int32]` can `append` to it, and the caller observes the change.
 
-This was checked on `main`: a function that does all three passes
-`--check` with no effect clause.
+A function that does all three has no effect clause and passes `--check`.
 
 This SEP closes those three gaps so that "pure" can be stated, checked, and
 relied on. It is useful on its own: purity is checked by the analyzer with no
@@ -62,7 +62,9 @@ pure fn total(values: list[int64]) -> int64:
 
 `pure` is contextual, like `test` in [SEP-037](037-test-runner.md): it is a
 modifier only directly before `fn`, `function`, or `async fn` at a
-declaration. Everywhere else `pure` stays an ordinary identifier.
+declaration. Class and protocol methods take it too, after their other
+modifiers: `pub static pure fn`. Everywhere else `pure` stays an ordinary
+identifier.
 
 A callable type, a protocol method, or a lambda states purity with an empty
 effect clause:
@@ -74,9 +76,11 @@ fn apply_all(values: list[int64], f: Callable[int64, int64] & {}) -> list[int64]
 let double = lambda x: int64 -> int64 & {} => x * 2
 ```
 
-`pure fn f(...) -> T` and `fn f(...) -> T & {}` mean the same thing. The
-grammar change is one line in `src/parser/sigil.ebnf`: `effect_clause`
-accepts an empty set.
+`pure fn f(...) -> T` and `fn f(...) -> T & {}` mean the same thing, and
+both are kept: `pure` reads better on a declaration, and only `& {}` can be
+written in a type. As with any effect clause, `fn f() -> Callable[P, R] & {}`
+declares `f` pure; a function that returns a pure function is
+`fn f() -> (Callable[P, R] & {})`.
 
 ```ebnf
 effect_clause = ampersand, lbrace, [ effect_type, { comma, effect_type } ], rbrace;
@@ -85,25 +89,28 @@ function_declaration = [ "pure" ], [ "async" ], [ reloadable ], function_keyword
 
 ## Semantics
 
-### Two new compiler-owned effects
+### New compiler-owned effects
 
-The design reuses the machinery that already infers `Blocking` (SEP-022).
-Two more compiler-owned effect names join the effect namespace:
+Three more effects join `Blocking` (SEP-022) as effects that only the compiler
+infers:
 
 | Effect | Inferred from |
 |---|---|
 | `Console` | `print()`, and string interpolation that calls an effectful `to_string()` which prints |
-| `GlobalWrite` | assignment to a module-level binding; a mutating method call (`append`, `set`, `insert`, ...) or field write on a value read from a module-level binding |
+| `GlobalWrite` | assignment to a module-level binding; a mutating method call (`append`, `set`, `insert`, ...) or field write on a value read from a module-level binding, including the static fields of a class |
+| `External` | a native function of `std` that works outside of the program without blocking (timers, asynchronous files and sockets, the environment, child processes); a C function whose import does not end with `& {}`; reading or writing through a C pointer |
 
-Like `Blocking`, neither can be declared with `effect`, performed, or
-discharged by `handle`. Both are inferred and propagated through direct
+The names are only words for this document and for messages. No program can
+write them: they are not reserved, so a program may declare its own
+`effect Console`, and they cannot be performed or discharged by `handle`. All
+are inferred and propagated through direct
 calls, imported functions, recursion, generic specializations, local
 functions, lambdas, decorators, defaults, field initializers, and callable
 values, exactly where SEP-022 propagates `Blocking`. A function's effective
 effect set is then:
 
 ```text
-declared user effects + inferred Blocking + inferred Console + inferred GlobalWrite
+declared user effects + inferred Blocking + Console + GlobalWrite + External
 ```
 
 **A function is pure when its effective effect set is empty.** `pure` and
@@ -111,24 +118,46 @@ declared user effects + inferred Blocking + inferred Console + inferred GlobalWr
 the call or statement that introduced the effect:
 
 ```text
-error: 'log_square' is declared pure but prints
-  --> math.sl:3:5
-help: the effect comes from print() here; remove it or drop 'pure'
+error[E0390]: 'area' is declared pure but calls 'square', which prints
+  --> shapes.sl:9:12
+  |
+9 |     return square(side)
+  |            ^^^^^^
+  = note: 'square' calls 'log' at line 6; 'log' prints at line 2
+  = help: Remove the statement, or drop `pure`
 ```
+
+The position is the statement of the pure function. When the effect is further
+away, the note follows it from call to call.
+
+| Code | Meaning |
+|---|---|
+| `E0390` | a pure function has an effect |
+| `E0391` | a pure function changes a value that its caller can see |
+| `E0392` | a pure function reads a module variable that can change |
+| `E0393` | a function value, an override, a method of a protocol, or a type argument is not pure where a pure one is required |
+
+The standard output and error files of `std.io` need no rule of their own:
+their methods carry `Blocking`. An in-memory `io.buffer()` is a value like a
+list, so a pure function can fill one that it created. A pure function can
+import C functions that are declared pure, such as
+`extern 'C' fn abs(x: int32) -> int32 & {}`; the compiler trusts that clause.
 
 Because purity is "empty effect set", everything SEP-022 already does for
 effects applies with no new rules: a pure function may call another function
 only when that function's effective set is empty; a pure protocol method
 cannot dispatch to an impure witness; an override of a pure method must be
 pure; a `handle` that discharges every user effect inside a pure function
-keeps it pure.
+keeps it pure. A call through a class can run the override of any subclass, so
+every override in the program counts, unless the called method is itself
+declared pure.
 
 ### Compatibility: weak effects
 
 Making `print` an effect everywhere would break programs. Today a function
 that prints can be assigned to a bare `Callable[P, R]`, can be a `transform`
 callback, and can run in `finally`. To keep every existing program valid,
-`Console` and `GlobalWrite` are **weak** effects:
+`Console`, `GlobalWrite` and `External` are **weak** effects:
 
 - Every existing check that compares effect sets (callable assignment,
   `transform` and `filter` callbacks, `finally`, override and witness subset
@@ -142,7 +171,13 @@ callback, and can run in `finally`. To keep every existing program valid,
 
 So a pure function cannot call a parameter typed `Callable[int64, int64]`:
 that type may print. It must ask for `Callable[int64, int64] & {}`. A
-function value whose inferred set is empty converts to either type.
+function value whose inferred set is empty converts to either type: the
+function does not have to say `pure`. This works for the name of a function, a
+lambda, and a local variable that only ever holds such functions. A parameter,
+a field, or the result of a call is known by its type alone. A pure function
+type converts to the bare one, but `list[Callable[P, R] & {}]` does not convert
+to `list[Callable[P, R]]`: through the second name, a function that prints
+could be added.
 
 `Blocking` keeps its current, strong behavior.
 
@@ -158,10 +193,21 @@ a `pure` function, v1 applies a body rule instead:
   ([SEP-002](002-variables.md)).
 - The rule follows values derived from a parameter: an element, a field, or a
   local alias of a read-only value is read-only too, including when it is
-  read back out of a local container.
-- A method call on a read-only class value is allowed only when the method
-  does not write to `self` or to anything reachable from it. The analyzer
-  infers this per method, alongside effects.
+  read back out of a local container, or returned by another function.
+- The rule follows calls. For each function and method, the analyzer infers
+  which parameters it changes, `self` included. A pure function can pass its
+  own list to a function that fills it, and cannot pass a parameter there. In
+  the same way, it can call a query method of a class parameter and not one
+  that writes a field.
+- An `Iterator` parameter is read-only too, so it cannot be consumed: the
+  caller would see it move.
+- A value that crosses between a computation and its handler, through
+  `perform` or `resume`, is read-only on both sides.
+- The rule is conservative. A local variable that holds a parameter in one
+  branch and a new object in the other counts as the parameter. Assigning a
+  new value to the name, as in `values := [...values]`, ends the restriction.
+- A constructor can be pure: it writes the fields of an object that no one
+  else has yet.
 - Reassigning the parameter name itself is allowed; it changes only the
   local binding.
 
@@ -191,26 +237,59 @@ no observable effect other than a possible trap or non-termination.
 ### Reads of module bindings
 
 A pure function may read module `const` bindings and module `let` bindings
-that no code ever writes after initialization. Reading a binding that some
-function writes is rejected in a pure function: its value depends on when the
-call runs. This is checked with the same "known value" analysis that array
-lengths already use ([SEP-009](009-collections.md)).
+that no code ever changes after its declaration. Reading a binding that
+something changes is an error (`E0392`): its value depends on when the call
+runs. The rule follows calls like an effect does, and it looks at the whole
+program: a list that another module appends to is a changed binding, also when
+that module gets the list from a function. The same holds for a `const` that
+holds a mutable collection or object, and for static fields.
 
 ### Effects on other features
 
 - **Lambdas and local functions** inferred with an empty set convert to
-  `Callable[...] & {}`. A lambda that mutates a captured local of an
-  enclosing pure function is allowed: that local belongs to the call.
+  `Callable[...] & {}`. A lambda or local function that changes a captured
+  local of an enclosing pure function is allowed, because that local belongs to
+  the call. It is not pure itself, so it cannot be passed as `& {}`.
 - **Generics.** Purity is checked on the generic body, then confirmed per
   specialization, because a type argument may pick a method whose effects
-  differ. A specialization that becomes impure is an error at the
-  instantiation, the same way `Blocking` is reported today.
+  differ. A type argument whose method has an effect is an error (`E0393`) at
+  the call that gives it, also when that call reaches the pure function through
+  other generic functions. A bound whose protocol declares the method pure
+  settles the question in the bound. The check of a function value inside a
+  generic body needs such a bound.
+- **Protocols.** A protocol method can be `pure`. Every class that converts to
+  that protocol must have a method without effects; it does not have to say
+  `pure`. A pure function cannot call a method through a protocol that does not
+  declare it pure.
+- **Decorators.** The name of a decorated function means what the decorator
+  returns. A decorated `pure fn` needs a decorator whose result is
+  `(Callable[...] & {})`, and a decorator parameter of that type accepts only
+  pure functions.
 - **Async.** `pure async fn` is allowed: the body has no effects, and the
   Task carries none (SEP-023 already forbids user effects on Tasks).
 - **Generators.** A `pure` generator ([SEP-041](041-generators-and-yield.md))
   yields values without side effects; `yield` itself is not an effect.
 - **Tests.** `assert`, `assert_eq`, `assert_ne`, and `assert_matches` are
   not effects. They may appear in pure functions.
+
+## Implementation
+
+`src/analyzer/purity/` computes the effects of a function from the analyzed
+program: names, calls and types are already resolved, so the compiler resolves
+each call once. It reads only the functions that a
+question reaches, and follows them to a fixed point. A program that never says
+`pure` or `& {}` is not read at all, so its `--check` costs the same as before.
+
+`& {}` is part of a function type. The weak effects are not: they never decide
+whether two types are equal, which keeps every existing program valid.
+
+Other parts of the compiler ask the same analysis. After analysis,
+`analysis["purity"].call_impurity(call)` returns None for a call with no effect
+of any kind, declared pure or not, and otherwise the chain of statements that
+leads to the effect. Code that runs earlier, inside the analyzer, records a
+promise in `src/analyzer/purity/requests.py` and the check verifies it.
+
+`--optimize` does not use purity yet.
 
 ## Dependencies
 
@@ -231,22 +310,27 @@ Depended on by SEP-047, SEP-048, SEP-051, and SEP-055.
 
 ## Phasing
 
+All three phases are implemented.
+
 1. **MVP:** infer `Console` and `GlobalWrite`; parse `pure` and `& {}`;
    reject impure bodies of pure functions; read-only parameters with the
    conservative derived-value rule; diagnostics with the offending call.
 2. Read-only inference for methods (`self` not written), so pure code can
    call query methods on class parameters.
-3. Optional lint ([SEP-036](036-linter.md)): suggest `pure` on functions whose
-   inferred set is already empty.
+3. The lint rule `pure-candidate` ([SEP-036](036-linter.md)) suggests `pure` on
+   functions whose inferred set is already empty. It is off unless a project
+   turns it on.
 
 ## Alternatives considered
 
-- **`pure` as a standalone modifier with its own checker.** A separate
-  pass walks bodies and rejects `print`, global writes, and impure calls.
-  Rejected: it duplicates the effect inference that already follows calls
-  through `Callable` values, protocol witnesses, generics, decorators, and
-  defaults. Two analyses would drift; the effect form gets all of it for
-  free.
+- **`pure` as a standalone modifier with its own rules.** Rejected: purity is
+  the empty effect set, so handlers, protocols, overrides and generics follow
+  the rules that effects already have.
+- **Store the weak effects in the inferred sets of every signature.** Rejected:
+  every check that compares effect sets would have to ignore them, and the
+  module would be analyzed again whenever a body has more of them than its
+  signature. Computing them on demand gives the same answers and costs nothing
+  to the programs that do not ask.
 - **Make `print` a strong effect.** Rejected: it breaks every program that
   passes a printing function as a bare `Callable` or prints in a `transform`
   callback.
@@ -258,26 +342,25 @@ Depended on by SEP-047, SEP-048, SEP-051, and SEP-055.
 - **Copy mutable arguments on entry to a pure function.** Rejected: hidden
   O(n) cost on every call.
 - **Only `& {}`, no `pure` keyword.** Possible, and the semantics are
-  identical. `pure` reads better on declarations; see open questions.
+  identical. `pure` reads better on declarations.
 
-## Open questions
+## Resolved questions
 
-- Keep both spellings, or only `pure` on declarations and `& {}` on types?
-- Should reading a module binding that is written elsewhere be a third weak
-  effect (`GlobalRead`) instead of an error, so impure-but-read-only code can
-  still be called from contracts?
-- Does `Console` also cover stderr writes from future `std.io` functions
-  (SEP-040), or do those get their own name?
-- Is the derived-value rule for read-only parameters precise enough in
-  practice, or does it reject too much code that reads nested collections?
-- Should `--optimize` use purity, for example to mark pure functions
-  `readonly` in LLVM? Purity does not exclude traps, so only attributes that
-  tolerate traps are safe.
+- **Both spellings stay:** `pure` on declarations and `& {}` on types.
+- **Reading a binding that is written elsewhere is an error**, not a third
+  effect. A later SEP can relax it without breaking programs.
+- **Console output of `std.io`** is already `Blocking`, so it needs no name. Other
+  natives that work outside of the program are `External`.
+- **The derived-value rule** also reads calls, so code with nested collections
+  and helper functions passes. What stays rejected is listed under
+  [Parameters are read-only](#parameters-are-read-only).
+- **`--optimize` does not use purity.** Only attributes that tolerate traps would
+  be safe.
 
 ## Status
 
-Accepted. No compiler stage implements `pure`, `& {}`, `Console`, or
-`GlobalWrite`.
+Implemented: parser, analyzer, formatter, and the lint rule. Purity does not
+change generated code.
 
 ## See also
 
@@ -285,6 +368,7 @@ Accepted. No compiler stage implements `pure`, `& {}`, `Console`, or
 - [Design by Contract](047-design-by-contract.md)
 - [Static Verification](055-static-verification.md)
 - [Compile-Time Execution](051-compile-time-execution.md)
+- [Pure functions guide](../lang/04-expert/11-pure-functions.md)
 - [Effects guide](../lang/04-expert/01-effects.md)
 - [Language reference](../lang/README.md)
 - [SEP index](README.md#sep-index)

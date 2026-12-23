@@ -110,4 +110,4 @@ Tasks.
 terminal, and false for files and pipes. Use it to decide whether to print
 colors or progress bars.
 
-[Previous: C functions](09-c-ffi.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: C functions](09-c-ffi.md) | [Expert](README.md) | Next: [Pure functions](11-pure-functions.md)

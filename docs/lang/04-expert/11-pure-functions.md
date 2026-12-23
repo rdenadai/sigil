@@ -1,0 +1,123 @@
+# Pure Functions
+
+**Status: implemented.** Designed in
+[SEP-046](../../proposals/046-pure-functions.md).
+
+A pure function depends only on its arguments and leaves no trace: calling it
+twice gives equal results, and not calling it changes nothing else. Write
+`pure` before `fn` and the compiler checks it.
+
+```sigil
+pure fn total(prices: list[int64]) -> int64:
+    let sum: int64 = 0
+    for price in prices:
+        sum += price
+    return sum
+```
+
+The local `sum` can change. What the function may not do:
+
+| A pure function cannot | Error |
+|---|---|
+| print, read the keyboard, or use files, the network, time or the environment | `E0390` |
+| change a variable of the module | `E0390` |
+| change a parameter, or something inside it | `E0391` |
+| read a module variable that some code changes | `E0392` |
+
+It can still fail: an overflow or an `assert` stops the program as usual.
+
+## Calling other functions
+
+The functions it calls do not need the word `pure`. The compiler reads them, and
+the error says where the effect comes from:
+
+```sigil
+fn log(value: int32) -> int32:
+    print(value)
+    return value
+
+fn square(side: int32) -> int32:
+    return log(side * side)
+
+pure fn area(side: int32) -> int32:
+    return square(side)
+```
+
+```text
+error[E0390]: 'area' is declared pure but calls 'square', which prints
+  --> shapes.sl:9:12
+  |
+9 |     return square(side)
+  |            ^^^^^^
+  = note: 'square' calls 'log' at line 6; 'log' prints at line 2
+  = help: Remove the statement, or drop `pure`
+```
+
+## Parameters are read-only
+
+A list, map, set, array or object that the function receives belongs to the
+caller. To change it, copy it first:
+
+```sigil
+pure fn sorted(values: list[int64]) -> list[int64]:
+    let copy = [...values]
+    copy.sort()
+    return copy
+```
+
+The rule follows the value. Another name for it, one of its elements, or a
+helper that appends to it all count. The compiler decides this without running
+the code, so a variable that holds a parameter in one branch of an `if` and a new
+list in the other counts as the parameter.
+
+A method that only reads can be called on a parameter: `cart.count()` is fine,
+`cart.add(item)` is not. A method can be pure as well, and then every override
+of it must be: `pub pure fn area(self) -> int64`.
+
+## Asking for a pure function
+
+`& {}` after a callable type means that the function has no effects:
+
+```sigil
+pure fn change_all(values: list[int64], change: Callable[int64, int64] & {}) -> list[int64]:
+    let changed: list[int64] = []
+    for value in values:
+        changed.append(change(value))
+    return changed
+```
+
+`change_all(prices, lambda price => price + 1)` is accepted, and so is the name of
+any function without effects. A function that prints is `E0393`. Without `& {}`, a
+pure function cannot call its `change` parameter, because nothing says what the
+caller will give it.
+
+`& {}` also works on a declaration: `fn f(x: int32) -> int32 & {}` is the same as
+`pure fn f(x: int32) -> int32`. A function that returns a pure function needs
+parentheses: `-> (Callable[int64, int64] & {})`.
+
+## Protocols and generic functions
+
+A protocol can ask for a pure method. The class only needs a method without
+effects; it does not repeat `pure`:
+
+```sigil
+protocol Discount:
+    pure fn apply(self, price: int64) -> int64
+
+pure fn discounted(price: int64, discount: Discount) -> int64:
+    return discount.apply(price)
+```
+
+In a pure generic function, a bound such as `T: Discount` works in the same way.
+When the protocol does not say `pure`, the type argument decides, and the error is
+at the call that gives a type whose method has an effect.
+
+## Finding candidates
+
+`sigil lint` can list the functions that could be pure. The rule is off by default;
+see [`pure-candidate`](../linting.md#rules).
+
+Run [`29-pure-functions.sl`](../../examples/04-expert/29-pure-functions.sl) for a
+complete program.
+
+[Previous: Child processes](10-processes.md) | [Expert](README.md) | [Language guide](../README.md)

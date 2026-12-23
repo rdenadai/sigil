@@ -18,6 +18,7 @@ designs that cannot be run yet.
 8. [Generators and yield](08-generators.md) - implemented
 9. [C foreign functions](09-c-ffi.md) - implemented
 10. [Child processes](10-processes.md) - partial (Linux; no shared memory yet)
+11. [Pure functions](11-pure-functions.md) - implemented
 
 Runnable and reserved examples are in
 [`docs/examples/04-expert/`](../../examples/04-expert/). Read each page's
