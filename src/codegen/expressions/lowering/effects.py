@@ -56,7 +56,10 @@ def emit_handle(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object 
                     return forwarded
                 symbol = codegen._analysis["symbols"][source.value.name]
                 name = symbol.codegen_name or source.value.name
-                type_arguments = tuple(computation.metadata.get("resolved_type_arguments", ()))
+                type_arguments = tuple(
+                    codegen._substitute_type(argument, codegen._type_substitutions)  # type: ignore[attr-defined]
+                    for argument in computation.metadata.get("resolved_type_arguments", ())
+                )
                 if type_arguments:
                     name = codegen._specialized_function_name(name, type_arguments)
                 function = codegen.module.globals.get(name)

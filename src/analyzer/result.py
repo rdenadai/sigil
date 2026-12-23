@@ -30,6 +30,8 @@ class AnalysisResult(dict[str, Any]):
         # Holds every typed node while the result lives, since node_types is keyed by id(). Not a key: AST walks
         # over the mapping would visit these temporaries.
         self.typed_nodes = {} if typed_nodes is None else typed_nodes
+        # Generic functions declared in a body, by id(), with their decorators.
+        self.local_generic_functions: dict[int, Any] = {}
 
 
 __all__ = ["AnalysisResult"]
