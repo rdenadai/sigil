@@ -59,6 +59,34 @@ multi-shot examples, and
 [`20b-effects-result-catch.sl`](../../examples/04-expert/20b-effects-result-catch.sl)
 for interaction with `Result` recovery.
 
+A clause holds the same statements as a function with effects. This one skips the
+lines that do not parse, asks an outer handler to report each of them, and
+resumes with the first good line. `at` belongs to the function around the
+`handle`, so the next request goes on where this one stopped:
+
+```sigil
+fn answer(lines: list[string]) -> Result[string, string] & {Audit}:
+    let at: int32 = 0
+    return handle greet():
+        effect Lines.next(prompt):
+            for i in at..int32(lines.len()):
+                at := i + 1
+                try:
+                    return resume (try parse(lines.get(i)))
+                catch error:
+                    perform Audit.note(`{prompt}: {error}`)
+                    continue
+            return abort Err(`no {prompt}`)
+```
+
+The full program is
+[`20d-effect-clauses.sl`](../../examples/04-expert/20d-effect-clauses.sl). A
+`try` that no `catch` of the clause takes ends the clause with the error, as it
+ends a function.
+
+A function with effects, or a clause, may declare local functions, with or without
+effects of their own. They keep the values they captured while the function waits.
+
 Each completed clone and the discarded original run their due `finally` once.
 This also holds when a clause aborts after an outer clause has resumed more
 than once: `finally` runs once per continuation copy. Below, `guarded` prints
@@ -77,6 +105,10 @@ let stopped: int32 = handle guarded():
     effect Limit.check(value) => abort -value
 print(stopped)
 ```
+
+The same count holds when a clause performs an operation of an outer handler,
+as `answer` does above: the outer `resume` runs a copy of all that is suspended,
+the clause included, and the original runs its `finally` when it is dropped.
 
 The full program is in
 [`20-effects.sl`](../../examples/04-expert/20-effects.sl).
