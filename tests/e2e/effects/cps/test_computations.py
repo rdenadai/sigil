@@ -324,6 +324,153 @@ fn main() -> None:
         Err(e) => print(e)
 """
 
+# The value of a `handle` takes the type of the place it goes to.
+CONVERTED = """effect Ask:
+    fn next(k: int32) -> int32:
+        ...
+protocol Named:
+    fn name(self) -> string:
+        ...
+class Base:
+    n: int32
+    fn new(n: int32):
+        self.n = n
+    fn name(self) -> string:
+        return 'base'
+class Child(Base):
+    fn new(n: int32):
+        super(n)
+    override fn name(self) -> string:
+        return `child{self.n}`
+fn num() -> int32 & {Ask}:
+    return perform Ask.next(4)
+fn text() -> string & {Ask}:
+    return `t{perform Ask.next(4)}`
+fn kid() -> Child & {Ask}:
+    return Child(perform Ask.next(4))
+fn res() -> Result[int32, string] & {Ask}:
+    return Ok(perform Ask.next(4))
+class Hold_opt:
+    pub f: Option[string]
+    fn new(f: Option[string]):
+        self.f = f
+fn show_opt(v: Option[string]) -> string:
+    return v ?? 'none'
+fn made_opt() -> Option[string]:
+    return handle text():
+        effect Ask.next(k) => resume k + 1
+fn use_opt() -> None:
+    let v: Option[string] = handle text():
+        effect Ask.next(k) => resume k + 1
+    let a: string = show_opt(handle text():
+        effect Ask.next(k) => resume k + 1)
+    let h: Hold_opt = Hold_opt(made_opt())
+    h.f := handle text():
+        effect Ask.next(k) => resume k + 1
+    print(`{show_opt(v)} {a} {show_opt(h.f)} {show_opt(made_opt())}`)
+class Hold_uni:
+    pub f: Union[int32, string]
+    fn new(f: Union[int32, string]):
+        self.f = f
+fn show_uni(v: Union[int32, string]) -> string:
+    return match v:
+        n: int32 => `{n}`
+        s: string => s
+fn made_uni() -> Union[int32, string]:
+    return handle text():
+        effect Ask.next(k) => resume k + 1
+fn use_uni() -> None:
+    let v: Union[int32, string] = handle text():
+        effect Ask.next(k) => resume k + 1
+    let a: string = show_uni(handle text():
+        effect Ask.next(k) => resume k + 1)
+    let h: Hold_uni = Hold_uni(made_uni())
+    h.f := handle text():
+        effect Ask.next(k) => resume k + 1
+    print(`{show_uni(v)} {a} {show_uni(h.f)} {show_uni(made_uni())}`)
+class Hold_wide:
+    pub f: float64
+    fn new(f: float64):
+        self.f = f
+fn show_wide(v: float64) -> string:
+    return `{v}`
+fn made_wide() -> float64:
+    return handle num():
+        effect Ask.next(k) => resume k + 1
+fn use_wide() -> None:
+    let v: float64 = handle num():
+        effect Ask.next(k) => resume k + 1
+    let a: string = show_wide(handle num():
+        effect Ask.next(k) => resume k + 1)
+    let h: Hold_wide = Hold_wide(made_wide())
+    h.f := handle num():
+        effect Ask.next(k) => resume k + 1
+    print(`{show_wide(v)} {a} {show_wide(h.f)} {show_wide(made_wide())}`)
+class Hold_proto:
+    pub f: Named
+    fn new(f: Named):
+        self.f = f
+fn show_proto(v: Named) -> string:
+    return v.name()
+fn made_proto() -> Named:
+    return handle kid():
+        effect Ask.next(k) => resume k + 1
+fn use_proto() -> None:
+    let v: Named = handle kid():
+        effect Ask.next(k) => resume k + 1
+    let a: string = show_proto(handle kid():
+        effect Ask.next(k) => resume k + 1)
+    let h: Hold_proto = Hold_proto(made_proto())
+    h.f := handle kid():
+        effect Ask.next(k) => resume k + 1
+    print(`{show_proto(v)} {a} {show_proto(h.f)} {show_proto(made_proto())}`)
+class Hold_base:
+    pub f: Base
+    fn new(f: Base):
+        self.f = f
+fn show_base(v: Base) -> string:
+    return v.name()
+fn made_base() -> Base:
+    return handle kid():
+        effect Ask.next(k) => resume k + 1
+fn use_base() -> None:
+    let v: Base = handle kid():
+        effect Ask.next(k) => resume k + 1
+    let a: string = show_base(handle kid():
+        effect Ask.next(k) => resume k + 1)
+    let h: Hold_base = Hold_base(made_base())
+    h.f := handle kid():
+        effect Ask.next(k) => resume k + 1
+    print(`{show_base(v)} {a} {show_base(h.f)} {show_base(made_base())}`)
+class Hold_res:
+    pub f: Result[int32, Union[int32, string]]
+    fn new(f: Result[int32, Union[int32, string]]):
+        self.f = f
+fn show_res(v: Result[int32, Union[int32, string]]) -> string:
+    return match v:
+        Ok(n) => `{n}`
+        Err(e) => 'err'
+fn made_res() -> Result[int32, Union[int32, string]]:
+    return handle res():
+        effect Ask.next(k) => resume k + 1
+fn use_res() -> None:
+    let v: Result[int32, Union[int32, string]] = handle res():
+        effect Ask.next(k) => resume k + 1
+    let a: string = show_res(handle res():
+        effect Ask.next(k) => resume k + 1)
+    let h: Hold_res = Hold_res(made_res())
+    h.f := handle res():
+        effect Ask.next(k) => resume k + 1
+    print(`{show_res(v)} {a} {show_res(h.f)} {show_res(made_res())}`)
+fn main() -> None:
+    use_opt()
+    use_uni()
+    use_wide()
+    use_proto()
+    use_base()
+    use_res()
+"""
+
 
 @pytest.mark.parametrize(
     ("program", "expected"),
@@ -338,6 +485,11 @@ fn main() -> None:
         pytest.param(ABSENT, "true\ntrue\n", id="absent"),
         pytest.param(GUARDS, GUARDS_OUTPUT, id="guards"),
         pytest.param(GENERIC_CLEANUP, "1\n1\n1\n5\ns\ns\ns\n5\n", id="generic_cleanup"),
+        pytest.param(
+            CONVERTED,
+            "t5 t5 t5 t5\nt5 t5 t5 t5\n5 5 5 5\nchild5 child5 child5 child5\nchild5 child5 child5 child5\n5 5 5 5\n",
+            id="converted",
+        ),
         pytest.param(OPERANDS, "cb.d.\nnote cb.d.g.\ncb.d.h.\n", id="operands"),
     ],
 )

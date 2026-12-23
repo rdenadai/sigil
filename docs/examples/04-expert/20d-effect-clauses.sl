@@ -36,7 +36,16 @@ fn answer(lines: list[string]) -> Result[string, string] & {Audit}:
                     continue
             return abort Err(`no {prompt}`)
 
+# The result of a `handle` converts to the type that receives it, here from `string` to `Option[string]`.
+fn first() -> Option[string]:
+    return handle place_name():
+        effect Lines.next(prompt) => resume `the {prompt}`
+
+fn place_name() -> string & {Lines}:
+    return perform Lines.next('place')
+
 fn main() -> None:
+    print(first() ?? 'nowhere')
     for lines in [['', 'Ada', '', 'London'], ['Ada', '']]:
         let result: Result[string, string] = handle answer(lines):
             effect Audit.note(text):

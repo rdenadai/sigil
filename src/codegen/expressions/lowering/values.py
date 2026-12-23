@@ -88,6 +88,8 @@ def emit_option(
             codegen._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
         return result
     payload = codegen._emit_expression(node, semantic_type.inner)
+    if source_type == NONE and node.type == ASTType.HANDLE_EXPRESSION:
+        return ir.Constant(llvm_type, None)  # A computation that ends in `None` gives an absent value.
     tracked_payload = payload
     if source_type == NONE and isinstance(payload.type, ir.VoidType):
         payload = ir.Constant(ir.IntType(8), 0)

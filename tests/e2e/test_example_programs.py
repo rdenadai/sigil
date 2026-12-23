@@ -136,7 +136,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
     "04-expert/20d-effect-clauses.sl": (
-        "name: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
+        "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
     ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",

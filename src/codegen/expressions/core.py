@@ -104,8 +104,6 @@ class CoreCodegenMixin:
             return self._active_effect_value
         if "c_callback" in node.metadata:
             return self._emit_c_callback(node)  # type: ignore[attr-defined]
-        if node.type == ASTType.HANDLE_EXPRESSION:
-            return self._emit_task_scope(node, lambda: emit_handle(self, node, expected_type))  # type: ignore[attr-defined]
         if expected_type is not None and self._type_substitutions:  # type: ignore[has-type]
             expected_type = self._substitute_type(expected_type, self._type_substitutions)  # type: ignore[attr-defined,has-type]
         if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
@@ -259,6 +257,8 @@ class CoreCodegenMixin:
             value = emit_identifier(self, node, semantic_type)
             # An inherited generic method is emitted again for each subclass, where `self` is the subclass.
             return self._upcast_class(value, actual_type) if node.value == "self" else value
+        if node.type == ASTType.HANDLE_EXPRESSION:
+            return self._emit_task_scope(node, lambda: emit_handle(self, node, expected_type))  # type: ignore[attr-defined]
         if node.type == ASTType.CALL_EXPRESSION and "task_builtin" in node.metadata:
             return self._emit_task_builtin(node)  # type: ignore[attr-defined]
         if node.type == ASTType.CALL_EXPRESSION:

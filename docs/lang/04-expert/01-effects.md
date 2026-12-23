@@ -45,6 +45,10 @@ to `'Ada'`. The greeting resumes on the next line and prints its message.
 `Names` is a user-declared effect. The built-in `input()` instead carries the
 compiler-owned `Blocking` effect, which cannot be performed directly.
 
+A `handle` is an expression, and its result converts as a call result does: a
+function that returns `Option[string]` can return a `handle` that ends in a
+`string`.
+
 ## Abort, Resume Again, and Clean Up
 
 A handler can also `abort` the handled computation with a compatible value
