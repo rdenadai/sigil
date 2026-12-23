@@ -195,6 +195,10 @@ copy. A change to a frozen list stops the program with `cannot change a frozen
 list`, and a write to a field of a frozen object with `cannot change a frozen
 object`. See [SEP-009](../../proposals/009-collections.md#shared-elements).
 
+A program that needs the old version after a change, such as an undo history, can
+use the [persistent collections](../std/collections.md) instead of copying lists,
+sets, or maps.
+
 ## Conversion
 
 **Status: implemented.** See [SEP-009](../../proposals/009-collections.md#implicit-conversion).

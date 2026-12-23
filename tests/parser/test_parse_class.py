@@ -207,3 +207,24 @@ def test_member_modifier_misuse_is_rejected(member: str, message: str):
         Parser(tokens).parse()
 
     assert any(message in str(error) for error in caught.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "class Grid:\n    fn set(self, at: int32) -> None:\n        return\n",
+        "class Grid:\n    pub static fn set(at: int32) -> None:\n        return\n",
+        "protocol Grid:\n    fn set(self, at: int32) -> None:\n        ...\n",
+        "fn change(grid: Option[Grid]) -> None:\n    grid?.set(1)\n",
+    ],
+)
+def test_a_method_can_be_named_set(code: str):
+    # docs/examples/02-intermediate/23-persistent-collections.sl
+    Parser(Lexer(filename="grid.sigil", lines=code.splitlines()).tokenize()).parse()
+
+
+def test_a_function_cannot_be_named_set():
+    code = "fn set(at: int32) -> None:\n    return\n"
+
+    with pytest.raises(ExceptionGroup):
+        Parser(Lexer(filename="grid.sigil", lines=code.splitlines()).tokenize()).parse()

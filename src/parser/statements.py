@@ -19,6 +19,7 @@ from src.lexer import (
 from src.lexer.scanners import decode_integer_literal, is_custom_numeric_suffix
 from src.parser.constants import (
     COLLECTION_ANNOTATIONS,
+    METHOD_NAMES,
     TYPE_DEFAULT_FACTORIES,
     TYPE_PARSE,
 )
@@ -379,7 +380,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
                 self._synchronize_nested_block(outer_depth)
             raise
 
-    def _function_statement(self, *, allow_self: bool = False, extern: bool = False) -> ASTNode:
+    def _function_statement(self, *, allow_self: bool = False, extern: bool = False, method: bool = False) -> ASTNode:
         """Parse a function or method declaration.
 
         With ``extern`` the parameters may end with ``...`` and the body is
@@ -394,7 +395,9 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             self._match({TokenKeyword.MAIN})
         else:
             # Regular function parsing
-            func_name_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+            func_name_token = self._match(
+                METHOD_NAMES if method else {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
+            )
 
         type_parameters = ()
         type_parameter_bounds = ()

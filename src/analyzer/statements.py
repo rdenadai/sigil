@@ -604,7 +604,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if field.is_initialized or isinstance(field.type, OptionType)
             }
             self._constructor_assigned_fields = {
-                name for name, field in self._class_stack[-1].attributes.items() if field.value is not None
+                name for name, field in self._class_stack[-1].attributes.items() if field.is_initialized
             }
             self._constructor_explicit_fields = set()
         default_effects = []
