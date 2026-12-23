@@ -117,16 +117,11 @@ class MatchParserMixin(ParserBase):
             return ASTNode(type=ASTType.BINDING_PATTERN, value=binding.value, children=[left], token=binding)
         return left
 
-    def _match_pattern_has_wildcard(self, pattern: ASTNode) -> bool:
-        if pattern.type == ASTType.WILDCARD_PATTERN:
-            return True
-        if pattern.type in {ASTType.LIST_PATTERN, ASTType.TYPE_PATTERN}:
-            return False
-        if pattern.type == ASTType.TUPLE_PATTERN and any(
-            child.type == ASTType.REST_PATTERN for child in pattern.children
-        ):
-            return False
-        return any(isinstance(child, ASTNode) and self._match_pattern_has_wildcard(child) for child in pattern.children)
+    def _has_bare_wildcard(self, pattern: ASTNode) -> bool:
+        """Whether a pattern is `_`, `_ as name`, or an alternative of either: it matches every subject."""
+        if pattern.type in {ASTType.BINDING_PATTERN, ASTType.OR_PATTERN}:
+            return any(self._has_bare_wildcard(child) for child in pattern.children)
+        return pattern.type == ASTType.WILDCARD_PATTERN
 
     def _parse_match(self, expression: bool) -> ASTNode:
         outer_depth = self._indentation_depth()
@@ -155,7 +150,8 @@ class MatchParserMixin(ParserBase):
                     "Match block requires at least one arm", token.type, token.value, token.line, token.column
                 )
             for arm in arms[:-1]:
-                if self._match_pattern_has_wildcard(arm.children[0]):
+                # A guarded `_` can fail, so the arms after it are reachable.
+                if len(arm.children) == 2 and self._has_bare_wildcard(arm.children[0]):
                     raise ParserError(
                         "Match wildcard '_' is only valid as the final arm",
                         token.type,

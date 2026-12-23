@@ -273,8 +273,10 @@ parenthesized_pattern = lparen, pattern, rparen;
    `catch (e: ParseError):`. Inside a record or class pattern, the first
    colon after a field name belongs to the field: `Shape { at: p: Point }`.
    A match needs no final catch-all arm in the grammar; the analyzer checks
-   coverage. `_: T` is a type test, not a wildcard, so it may appear in any
-   arm. *)
+   coverage. An arm without a guard whose pattern is a bare `_`, `_ as name`,
+   or an or-pattern with either as an alternative must be the last one. A `_`
+   nested in another pattern, such as `Ok(_)`, may appear in any arm, and so
+   may `_: T`, which is a type test and not a wildcard. *)
 type_pattern = type_pattern_head, colon, type;
 type_pattern_head = identifier | placeholder | tuple_pattern
                   | list_pattern | struct_pattern;
