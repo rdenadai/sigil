@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.classes import ReceiverCaptureAnalyzerMixin
 from src.analyzer.collections import CollectionAnalyzerMixin
 from src.analyzer.conversions import ConversionAnalyzerMixin
 from src.analyzer.decorators import DecoratorAnalyzerMixin
@@ -92,6 +93,7 @@ class SemanticAnalyzer(
     RecordAnalyzerMixin,
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
+    ReceiverCaptureAnalyzerMixin,
     ExpressionAnalyzerMixin,
     StatementAnalyzerMixin,
     AnalyzerBase,

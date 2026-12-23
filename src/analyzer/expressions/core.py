@@ -781,17 +781,7 @@ class ExpressionAnalyzerMixin(
         """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
         self._validate_effect_names(node)
-        descendants = list(node.children)
-        for child in descendants:
-            descendants.extend(child.children)
-        if self._class_stack and any(
-            self._resolves_to_receiver(child.value)
-            for child in descendants
-            if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-        ):
-            self._raise_error(
-                "Lambdas cannot capture self because this creates an uncollectable cycle", node, code="E0381"
-            )
+        self._reject_receiver_capture(node)  # type: ignore[attr-defined]
         expected = self._expected_expression_type
         expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
         parameters = tuple(
@@ -952,20 +942,6 @@ class ExpressionAnalyzerMixin(
         self._raise_error(
             f"print does not support argument type '{argument_type}'", node, TypeMismatchError, code="E0307"
         )
-
-    def _resolves_to_receiver(self, name: object) -> bool:
-        """Check whether a referenced local is an alias of the current receiver."""
-        seen: set[str] = set()
-        current = str(name)
-        while current not in seen:
-            if current == "self":
-                return True
-            seen.add(current)
-            symbol = self.current_scope.lookup(current)
-            if not isinstance(symbol, VariableSymbol) or not isinstance(symbol.value, str):
-                return False
-            current = symbol.value
-        return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
         if id(node) in self._analyzed_pipes:
