@@ -309,12 +309,13 @@ class RecordAnalyzerMixin:
                     help="Use one of the record's declared fields",
                 )
             value = self._visit_expecting(field_node.children[0], self._substitute_type(field.type, bindings))
-            self._infer_type_arguments(
-                self._substitute_type(field.type, fixed),  # type: ignore[attr-defined]
-                self._node_type(value),
-                bindings,
-                field_node,
-            )
+            if len(fixed) < len(record.type_parameters):  # what is left in a fixed type belongs to the enclosing body
+                self._infer_type_arguments(
+                    self._substitute_type(field.type, fixed),  # type: ignore[attr-defined]
+                    self._node_type(value),
+                    bindings,
+                    field_node,
+                )
             self._validate_record_storage(self._substitute_type(field.type, bindings), field_node)
         for name, field in record.fields.items():
             if name not in supplied and not has_spread:

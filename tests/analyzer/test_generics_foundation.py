@@ -405,17 +405,27 @@ class Pair[A, B]:
         "    fn counter(self) -> int32:\n        return Counter[T]().count\n",
         # A generic method.
         "class Box[T]:\n    pub v: T\n\n    fn new(v: T):\n        self.v = v\n\n"
-        "    fn pair[U](self, u: U) -> int32:\n        let p = Pair[T, U](self.v, u)\n        return 1\n",
-        # A local generic function.
-        "fn main() -> None:\n    fn loc[T](x: T) -> int32:\n        return Counter[T]().count\n"
-        "    print(loc[int32](1))\n",
+        "    fn pair[U](self, u: U) -> Pair[U, T]:\n        return Pair[U, T](u, self.v)\n",
+        # A local function of a generic function and of a method.
+        "fn outer[T](x: T) -> int32:\n    fn inner() -> int32:\n        return Counter[T]().count\n"
+        "    return inner()\n",
+        "class Box[T]:\n    fn count(self) -> int32:\n        fn inner() -> int32:\n"
+        "            return Counter[T]().count\n        return inner()\n",
     ],
 )
-def test_written_type_parameter_needs_a_top_level_generic_function(body: str) -> None:
-    # docs/examples/03-advanced/20-generics.sl: only top-level generic functions build classes from T.
-    with pytest.raises(ExceptionGroup) as error:
-        analyze(_COUNTER + body)
-    assert any("Could not infer type parameter" in str(item) for item in error.value.exceptions)
+def test_a_specialized_body_builds_classes_of_its_type_parameters(body: str) -> None:
+    # docs/examples/03-advanced/20-generics.sl: `Outer[T]` builds an `Inner[T]`, in methods too.
+    analyze(_COUNTER + body)
+
+
+def test_a_local_generic_function_does_not_build_classes_of_its_type_parameters() -> None:
+    # docs/examples/03-advanced/20-generics.sl: only top-level functions and classes are specialized.
+    rejects(
+        _COUNTER
+        + "fn main() -> None:\n    fn loc[T](x: T) -> int32:\n        return Counter[T]().count\n"
+        + "    print(loc[int32](1))\n",
+        "Could not infer type parameter",
+    )
 
 
 def test_arguments_decide_type_parameters_before_the_expected_type() -> None:
@@ -516,11 +526,8 @@ def test_static_call_returns_its_specialization(argument: str) -> None:
     assert str(result["node_types"][id(declaration.children[0])]) == f"Box[{argument}]"
 
 
-def test_static_method_of_another_generic_class_needs_a_concrete_type() -> None:
-    rejects(
-        f"{_STATIC_BOX}class Other[T]:\n    fn use(value: T) -> None:\n        let made = Box[T].make(value)\n",
-        "Type argument 'T' of 'Box' is not a concrete type here",
-    )
+def test_static_method_of_another_generic_class_takes_the_type_parameters() -> None:
+    analyze(f"{_STATIC_BOX}class Other[T]:\n    fn use(value: T) -> None:\n        let made = Box[T].make(value)\n")
 
 
 @pytest.mark.parametrize("argument", ["int32", "Item"])
@@ -543,3 +550,52 @@ def test_missing_type_arguments_suggest_only_a_static_call(expression: str, help
 
     first = error.value.exceptions[0]
     assert (first.code, first.help) == ("E0372", help_text)
+
+
+def test_self_names_the_specialized_class() -> None:
+    # docs/examples/03-advanced/20-generics.sl: `Self` in `Box[T]` is `Box[T]`, as an argument and a result.
+    result = analyze(
+        """
+        class Box[T]:
+            pub value: T
+
+            fn new(value: T):
+                self.value = value
+
+            pub fn pick(self, other: Self, first: bool) -> Self:
+                return first ? self : other
+
+        fn main() -> None:
+            let box = Box[int32](1).pick(Box[int32](2), true)
+        """
+    )
+
+    declaration = result["body"][-1].children[0]
+    assert str(result["node_types"][id(declaration.children[0])]) == "Box[int32]"
+
+
+def test_inherited_field_takes_the_arguments_of_every_generic_base() -> None:
+    # docs/examples/03-advanced/20-generics.sl: `value` is a `B` of `Box`, two classes up.
+    result = analyze(
+        """
+        class Box[B]:
+            pub value: B
+
+            fn new(value: B):
+                self.value = value
+
+        class Middle[A, B](Box[A]):
+            fn new(value: A):
+                super(value)
+
+        class Low[A, B](Middle[tuple[B, A], A]):
+            fn new(value: tuple[B, A]):
+                super(value)
+
+        fn main() -> None:
+            let value = Low[int32, string](('x', 1)).value
+        """
+    )
+
+    declaration = result["body"][-1].children[0]
+    assert str(result["node_types"][id(declaration.children[0])]) == "tuple[string, int32]"

@@ -195,6 +195,7 @@ class UnionType(SemanticType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ClassType(SemanticType):
+    # The type names of every base, direct or not.
     bases: tuple[str, ...] = ()
 
 
@@ -560,8 +561,9 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return True
     if isinstance(target, PrimitiveType) and target == CALLABLE and isinstance(value, FunctionType):
         return True
-    if isinstance(target, ClassType) and isinstance(value, ClassType):
-        return target.name == value.name or target.name in value.bases
+    value_class = value.base if isinstance(value, GenericType) else value
+    if isinstance(target, ClassType) and isinstance(value_class, ClassType):
+        return target.name == value_class.name or target.name in value_class.bases
     if isinstance(target, GenericType) and isinstance(value, GenericType):
         return (
             target.base == value.base

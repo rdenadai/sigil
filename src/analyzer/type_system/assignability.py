@@ -74,8 +74,12 @@ class AssignabilityMixin:
                 target_symbol = self.current_scope.lookup(target.base.name) or self._lookup_symbol_by_codegen_name(
                     target.base.name
                 )
-                target_name = target_symbol.name if isinstance(target_symbol, ClassSymbol) else target.base.name
-                if isinstance(class_symbol, ClassSymbol) and target_name in class_symbol.mro:
+                target_name = (
+                    class_symbol.name_of_base(target_symbol)
+                    if isinstance(class_symbol, ClassSymbol) and isinstance(target_symbol, ClassSymbol)
+                    else None
+                )
+                if target_name is not None:
                     bindings = self._base_type_bindings(
                         class_symbol, target_name, value if isinstance(value, GenericType) else actual
                     )
@@ -93,14 +97,17 @@ class AssignabilityMixin:
                         same_type_argument(expected, actual_argument)
                         for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
                     )
-        if isinstance(target, ClassType) and isinstance(value, ClassType):
-            actual = self.current_scope.lookup(value.name) or self._lookup_symbol_by_codegen_name(value.name)
+        value_class = value.base if isinstance(value, GenericType) else value
+        if isinstance(target, ClassType) and isinstance(value_class, ClassType):
+            actual = self.current_scope.lookup(value_class.name) or self._lookup_symbol_by_codegen_name(
+                value_class.name
+            )
             expected = self.current_scope.lookup(target.name) or self._lookup_symbol_by_codegen_name(target.name)
             if isinstance(actual, ClassSymbol) and isinstance(expected, ClassSymbol):
                 return any(
                     base is expected or expected.codegen_name is not None and base.codegen_name == expected.codegen_name
                     for name in actual.mro[1:]
-                    if (base := actual.base_symbols.get(name) or self.current_scope.lookup(name)) is not None
+                    if (base := actual.owner(name)) is not None
                 )
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
@@ -171,7 +178,10 @@ class AssignabilityMixin:
         if (
             isinstance(target, OptionType)
             and value != NONE
-            and isinstance(target.inner.base if isinstance(target.inner, GenericType) else target.inner, ProtocolType)
+            and isinstance(
+                target.inner.base if isinstance(target.inner, GenericType) else target.inner, (ClassType, ProtocolType)
+            )
+            and not isinstance(value, UnionType)
         ):
             return self._is_assignable(target.inner, value, node)
         if isinstance(value, UnionType):

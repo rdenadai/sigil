@@ -294,3 +294,59 @@ fn main() -> None:
     assert result["diagnostics"] == []
     empty = next(node for node in find_all(ast, ASTType.LIST_LITERAL) if not node.children)
     assert str(result["node_types"][id(empty)]) == "list[int32]"
+
+
+@pytest.mark.parametrize(
+    ("bases", "message"),
+    [
+        (
+            "class A:\n    pub v: int32 = 1\n\nclass C:\n    pub v: string = 'x'\n\nclass D(A, C):\n",
+            "Class 'D' inherits field 'v' as int32 from 'A' and as string from 'C'",
+        ),
+        (
+            "class A:\n    pub const LIMIT: int32 = 1\n\nclass C:\n    pub LIMIT: int32 = 2\n\nclass D(A, C):\n",
+            "Class 'D' inherits field 'LIMIT' as a constant from 'A' and as a variable from 'C'",
+        ),
+        (
+            "class Box[T]:\n    pub items: list[T] = []\n\nclass A(Box[int32]):\n    pub a: int32 = 1\n\n"
+            "class C(Box[string]):\n    pub c: int32 = 1\n\nclass D(A, C):\n",
+            "Class 'D' inherits from both Box[int32] and Box[string]",
+        ),
+    ],
+)
+def test_bases_that_need_two_layouts_for_one_part_are_rejected(bases: str, message: str) -> None:
+    # docs/examples/02-intermediate/15-constructors-and-c3.sl: one object holds the fields of every base.
+    source = f"{bases}    pub d: int32 = 2\n\nfn main() -> None:\n    print(D().d)\n"
+    ast = Parser(Lexer("bases.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(SemanticError) as raised:
+        SemanticAnalyzer(ast).analyze()
+
+    assert (raised.value.code, raised.value.message) == ("E0377", message)
+
+
+@pytest.mark.parametrize("value", ["Low()", "Generic[string]()"])
+@pytest.mark.parametrize("target", ["Root", "Option[Root]", "Union[Root, int32]"])
+def test_a_subclass_converts_to_a_distant_base(target: str, value: str) -> None:
+    # docs/examples/02-intermediate/11-classes.sl: a value of a subclass is a value of all its bases.
+    source = f"""class Root:
+    pub r: int32 = 1
+
+class Middle(Root):
+    pub m: int32 = 2
+
+class Low(Middle):
+    pub l: int32 = 3
+
+class Generic[T](Middle):
+    pub items: list[T] = []
+
+fn take(value: {target}) -> None:
+    return
+
+fn main() -> None:
+    take({value})
+"""
+    ast = Parser(Lexer("distant.sl", source.splitlines()).tokenize()).parse()
+
+    assert SemanticAnalyzer(ast).analyze()["diagnostics"] == []

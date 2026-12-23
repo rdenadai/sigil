@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from functools import cached_property
+from typing import Any
+
 from llvmlite import ir
 
-from src.analyzer.types import GenericType, SemanticType, TypeParameterType
+from src.analyzer.symbols import ClassSymbol
+from src.analyzer.types import GenericType, SemanticType
 from src.codegen.classes.layout import explicit_parameters
 from src.parser.schema import ASTType
+from src.specialization.base_fields import class_owners, has_several_bases
+from src.specialization.nodes import method_slot
 
 
 class ClassVtableMixin:
-    def _class_method_order(self, symbol: object) -> list[str]:
+    def _class_method_order(self, symbol: ClassSymbol) -> list[str]:
         """Return unique method names in concrete MRO order."""
         methods: list[str] = []
         for owner in reversed(getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)):
@@ -24,42 +31,13 @@ class ClassVtableMixin:
                     if method_name not in methods:
                         methods.append(method_name)
                     continue
-                method_specializations: set[tuple[SemanticType, ...]] = set()
-                slot_roots: dict[tuple[SemanticType, ...], str] = {}
-                for call in self._nodes(self._ast):
-                    if call.type != ASTType.CALL_EXPRESSION or call.value != method_name:
-                        continue
-                    receiver_class = call.metadata.get("receiver_class")
-                    if receiver_class not in (
-                        *(getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)),
-                        getattr(symbol, "codegen_name", None),
-                    ):
-                        continue
-                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-                    if arguments and not any(isinstance(argument, TypeParameterType) for argument in arguments):
-                        method_specializations.add(arguments)
-                        slot_roots.setdefault(arguments, call.metadata.get("virtual_slot_root", owner))
-                owner_name = getattr(owner_symbol, "name", "")
-                owner_codegen_name = getattr(owner_symbol, "codegen_name", None)
-                specialization_key = (
-                    owner_name if self._analysis["symbols"].get(owner_name) is owner_symbol else owner_codegen_name
+                if all(root is not owner_symbol for root in symbol.method_roots(method_name)):
+                    continue
+                slot = method_slot(owner_symbol.unique_name, method_name)
+                methods.extend(
+                    f"{slot}.{suffix}"
+                    for suffix in sorted(map(self._specialized_function_suffix, self._method_arguments.get(slot, ())))
                 )
-                external_specializations = (
-                    self._analysis.get("module_class_method_specializations", {})
-                    .get(specialization_key, {})
-                    .get(method_name, ())
-                )
-                method_specializations.update(external_specializations)
-                external_roots = (
-                    self._analysis.get("module_class_method_slot_roots", {})
-                    .get(specialization_key, {})
-                    .get(method_name, {})
-                )
-                for arguments in sorted(method_specializations, key=self._specialized_function_suffix):
-                    root = external_roots.get(arguments, slot_roots.get(arguments, owner))
-                    slot = f"{root}::{method_name}.{self._specialized_function_suffix(arguments)}"
-                    if slot not in methods:
-                        methods.append(slot)
         effectful = any(
             method.type.effects - {"Blocking"}
             for owner in getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)
@@ -69,13 +47,44 @@ class ClassVtableMixin:
         )
         return [slot for method in methods for slot in (method, f"{method}$effect")] if effectful else methods
 
-    def _class_mro_symbol(self, class_symbol: object, owner_name: str):
-        if getattr(class_symbol, "name", None) == owner_name:
-            return class_symbol
-        base_symbols = getattr(class_symbol, "base_symbols", {})
-        if owner_name in base_symbols:
-            return base_symbols[owner_name]
-        return self._analysis["symbols"].get(owner_name)
+    @cached_property
+    def _method_arguments(self: Any) -> dict[str, dict[tuple[SemanticType, ...], None]]:
+        """The type arguments of every generic method, by its slot; a module compiled alone finds its own calls."""
+        if "generic_method_arguments" in self._analysis:
+            return self._analysis["generic_method_arguments"]
+        found: dict[str, dict[tuple[SemanticType, ...], None]] = {}
+        for call in self._nodes(self._ast):
+            requests = [
+                (receiver, name, arguments, root)
+                for receiver, name, arguments, _, root in call.metadata.get(
+                    "junction_member_method_specializations", ()
+                )
+            ]
+            if call.type == ASTType.CALL_EXPRESSION and call.metadata.get("resolved_method_owner"):
+                arguments = call.metadata.get("resolved_type_arguments", ())
+                root = call.metadata.get("virtual_slot_root")
+                requests.append((call.metadata.get("receiver_class"), str(call.value), arguments, root))
+            for receiver, name, arguments, root in requests:
+                symbol = self._class_symbol_by_name(receiver) if receiver is not None else None
+                if not arguments or self._has_type_parameter(arguments) or symbol is None:
+                    continue
+                roots = symbol.method_roots(name)
+                if root or roots:
+                    found.setdefault(method_slot(root or roots[0].unique_name, name), {})[tuple(arguments)] = None
+        return found
+
+    def _generic_method_arguments(self, symbol: ClassSymbol, method_name: str) -> list[tuple[SemanticType, ...]]:
+        """Return the type arguments that a class compiles a generic method for: those of all its slots."""
+        slots = (method_slot(root.unique_name, method_name) for root in symbol.method_roots(method_name))
+        found = dict.fromkeys(arguments for slot in slots for arguments in self._method_arguments.get(slot, ()))
+        return sorted(found, key=self._specialized_function_suffix)  # type: ignore[attr-defined]
+
+    def _suffixed_arguments(self: Any, class_name: str, method_name: str, suffix: str) -> tuple[SemanticType, ...]:
+        candidates = self._generic_method_arguments(self._class_symbol_by_name(class_name), method_name)
+        return next((item for item in candidates if self._specialized_function_suffix(item) == suffix), ())
+
+    def _class_mro_symbol(self, class_symbol: ClassSymbol, owner_name: str) -> Any:
+        return class_symbol.owner(owner_name)
 
     def _vtable_method_key(self, name: str):
         data = bytearray(name.encode("utf-8")) + b"\0"
@@ -85,6 +94,74 @@ class ClassVtableMixin:
         key.global_constant = True
         key.initializer = ir.Constant(array, data)
         return key.bitcast(ir.IntType(8).as_pointer())
+
+    @staticmethod
+    def _cooperative_method_name(layout_name: str, owner_name: str, method_name: str) -> str:
+        """Name an inherited method that a class with several bases emits again for its `super` calls."""
+        return f"{layout_name}.__{owner_name}.{method_name}"
+
+    @staticmethod
+    def _vtable_is_named(symbol: ClassSymbol, methods: Iterable[str]) -> bool:
+        """Tell whether calls find a method by name: its index depends on the base class that names the object."""
+        return has_several_bases(symbol) or any(key.endswith("$effect") for key in methods)
+
+    def _vtable_length(self: Any, symbol: ClassSymbol, methods: list[str]) -> int:
+        """Count the entries of a vtable.
+
+        An indexed one has the destructor and the methods. A named one has the destructor, the marker, the field
+        offsets, a name and a function for each method, and a null.
+        """
+        if self._vtable_is_named(symbol, methods):
+            return 2 * len(methods) + 4
+        # The runtime looks for the marker in every object that a displaced field may belong to.
+        displaced = self._displaced_fields.classes
+        checked = any((owner.codegen_name or owner.name) in displaced for owner in class_owners(symbol))
+        return max(len(methods) + 1, 2 if checked else 1)
+
+    def _field_offset_table(self: Any, class_name: str, symbol: ClassSymbol) -> ir.Constant:
+        """Return the byte offsets of the displaced fields in a class with several bases, or null."""
+        pointer, integer = ir.IntType(8).as_pointer(), ir.IntType(64)
+        entries = self._displaced_fields.entries
+        fields = self._class_fields[class_name]
+        if not has_several_bases(symbol) or not entries.keys() & fields.keys():
+            return ir.Constant(pointer, None)
+        offsets = [
+            self._field_offset(class_name, name) if name in fields else ir.Constant(integer, 0) for name in entries
+        ]
+        kind = ir.ArrayType(integer, len(offsets))
+        table = ir.GlobalVariable(self.module, kind, name=f"sigil.field_offsets.{class_name}")
+        table.linkage = "private"
+        table.global_constant = True
+        table.initializer = ir.Constant(kind, offsets)
+        return table.bitcast(pointer)
+
+    def _field_offset(self: Any, class_name: str, field_name: str) -> ir.Constant:
+        index = [
+            ir.Constant(ir.IntType(32), 0),
+            ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 3),
+        ]
+        return ir.Constant(self._class_types[class_name].as_pointer(), None).gep(index).ptrtoint(ir.IntType(64))
+
+    def _object_field_pointer(
+        self: Any, instance: ir.Value, class_name: str, field_name: str, builder: ir.IRBuilder | None = None
+    ) -> ir.Value:
+        """Point at a field of an object whose static class is `class_name`."""
+        builder = builder or self._builder
+        index = self._class_fields[class_name][field_name] + 3
+        displaced = self._displaced_fields
+        if field_name not in displaced.classes.get(class_name.split(".", 1)[0], ()):
+            return builder.gep(
+                instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+            )
+        pointer, integer = ir.IntType(8).as_pointer(), ir.IntType(64)
+        lookup = self.module.globals.get("sigil_class_field_offset") or ir.Function(
+            self.module, ir.FunctionType(integer, (pointer, integer, integer)), name="sigil_class_field_offset"
+        )
+        address = builder.bitcast(instance, pointer)
+        entry = ir.Constant(integer, displaced.entries[field_name])
+        offset = builder.call(lookup, (address, entry, self._field_offset(class_name, field_name)))
+        field_type = self._class_types[class_name].elements[index]
+        return builder.bitcast(builder.gep(address, [offset], inbounds=True), field_type.as_pointer())
 
     def _emit_vtable(self, class_name: str) -> None:
         """Emit a class vtable global."""
@@ -96,13 +173,15 @@ class ClassVtableMixin:
         if not isinstance(destructor, ir.Function):
             raise self._error(f"Missing class destructor '{class_name}.__destroy'")
         values.append(destructor.bitcast(byte_pointer))
-        named = any(key.endswith("$effect") for key in self._vtable_slots[class_name])
+        class_symbol = self._class_symbol_by_name(source_name)  # type: ignore[attr-defined]
+        named = self._vtable_is_named(class_symbol, self._vtable_slots[class_name])  # type: ignore[attr-defined]
         if named:
             marker = self.module.globals.get("sigil_vtable_marker")
             if marker is None:
                 marker = ir.GlobalVariable(self.module, ir.IntType(8), name="sigil_vtable_marker")
                 marker.global_constant = True
             values.append(marker.bitcast(byte_pointer))
+            values.append(self._field_offset_table(class_name, class_symbol))
         for method_key in self._vtable_slots[class_name]:
             key = method_key
             effect_slot = method_key.endswith("$effect")
@@ -114,20 +193,12 @@ class ClassVtableMixin:
             method_name, _, method_suffix = method_key.partition(".")
             owner = self._method_owner(source_name, method_name)
             owner_symbol = self._class_mro_symbol(self._class_symbol_by_name(source_name), owner) if owner else None
-            owner_codegen_name = getattr(owner_symbol, "codegen_name", None) or owner
             class_bindings = self._class_type_substitutions.get(class_name, {})
             owner_bindings = self._mro_substitutions(source_name, class_bindings).get(owner, {})
-            owner_type_arguments = tuple(
-                owner_bindings[name] for name in getattr(owner_symbol, "type_parameters", ()) if name in owner_bindings
-            )
-            owner_layout_name = (
-                self._specialized_class_name(owner_codegen_name, owner_type_arguments)
-                if owner_type_arguments
-                else owner_codegen_name
-            )
+            owner_layout_name = self._owner_layout_name(class_name, owner, owner_symbol) if owner_symbol else owner  # type: ignore[attr-defined]
             specialized = (
-                f"{class_name}.__{owner_codegen_name}.{method_name}"
-                if owner and owner != source_name and len(self._analysis["symbols"][source_name].bases) > 1
+                self.module.globals.get(self._cooperative_method_name(class_name, owner, method_name))  # type: ignore[attr-defined]
+                if owner and not method_suffix
                 else None
             )
             layout_function = self.module.globals.get(
@@ -143,12 +214,13 @@ class ClassVtableMixin:
                 if isinstance(layout_function, ir.Function) and (owner == source_name or specialized_layout)
                 else f"{owner_layout_name}.{method_name}"
             )
-            if method_suffix and owner and not specialized and not isinstance(layout_function, ir.Function):
+            if method_suffix and owner and not isinstance(layout_function, ir.Function):
                 function_name = f"{owner_layout_name}.{method_name}.{method_suffix}"
-            elif method_suffix and owner and not specialized:
+            elif method_suffix and owner:
                 function_name = f"{class_name}.{method_name}.{method_suffix}"
             function = (
-                self.module.globals.get(specialized or function_name)
+                specialized
+                or self.module.globals.get(function_name)  # type: ignore[attr-defined]
                 or self.module.globals.get(f"{owner_layout_name}.{method_name}")
                 if owner
                 else None
@@ -158,16 +230,7 @@ class ClassVtableMixin:
                 function = self.module.globals.get(inherited_name)
                 if function is None and owner_symbol is not None:
                     method = owner_symbol.methods.get(method_name)
-                    method_arguments = next(
-                        (
-                            arguments
-                            for arguments in self._analysis.get("module_class_method_specializations", {})
-                            .get(source_name, {})
-                            .get(method_name, ())
-                            if self._specialized_function_suffix(arguments) == method_suffix
-                        ),
-                        (),
-                    )
+                    method_arguments = self._suffixed_arguments(source_name, method_name, method_suffix)
                     if method is not None and method_arguments:
                         substitutions = {
                             **owner_bindings,
@@ -212,27 +275,7 @@ class ClassVtableMixin:
                     )
                     substitutions = self._mro_substitutions(source_name, class_bindings).get(contract_owner, {})
                     if method_suffix and inherited.type_parameters:
-                        arguments = next(
-                            (
-                                tuple(call.metadata["resolved_type_arguments"])
-                                for call in self._nodes(self._ast)
-                                if call.type == ASTType.CALL_EXPRESSION
-                                and call.value == method_name
-                                and call.metadata.get("resolved_type_arguments")
-                                and self._specialized_function_suffix(tuple(call.metadata["resolved_type_arguments"]))
-                                == method_suffix
-                            ),
-                            next(
-                                (
-                                    arguments
-                                    for arguments in self._analysis.get("module_class_method_specializations", {})
-                                    .get(source_name, {})
-                                    .get(method_name, ())
-                                    if self._specialized_function_suffix(arguments) == method_suffix
-                                ),
-                                (),
-                            ),
-                        )
+                        arguments = self._suffixed_arguments(source_name, method_name, method_suffix)
                         if arguments:
                             substitutions = {
                                 **substitutions,
@@ -245,8 +288,7 @@ class ClassVtableMixin:
             if named:
                 values.append(self._vtable_method_key(key))
             values.append(function.bitcast(byte_pointer))
-        if named:
-            values.append(ir.Constant(byte_pointer, None))
+        values.extend([ir.Constant(byte_pointer, None)] * (len(vtable_type.elements) - len(values)))
         global_value = self._vtable_globals[class_name]
         global_value.initializer = ir.Constant(vtable_type, values)
 

@@ -73,8 +73,10 @@ module its own lexical scope, then codegen links its LLVM module with the
 others and invokes each module initializer once before `main`.
 
 A type exported by a module may be written with the module name wherever a type
-is expected: `fs.File`, `boxes.Box[int32]`, `list[boxes.Item]`. A base class is
-the exception: import it by name to extend it.
+is expected: `fs.File`, `boxes.Box[int32]`, `list[boxes.Item]`, or the base of a
+class, as in `class Sub(boxes.Box[int32])`. Modules may import one class under
+different names, or have classes of the same name that others do not see. A
+hierarchy tells its classes apart by their declarations, not by these names.
 
 ## Examples
 
