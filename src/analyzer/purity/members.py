@@ -235,7 +235,7 @@ class MemberScannerMixin:
 
     def construct(self: Any, symbol: Any, kind: Any, arguments: Arguments, node: ASTNode) -> Cell:
         """Create an object: the initializers of its fields and its constructor run."""
-        created = Cell()
+        created = self.new()
         if not isinstance(symbol, ClassSymbol):
             self.add((UNKNOWN,), node, "creates an object that cannot be checked")
             return created

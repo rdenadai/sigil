@@ -70,7 +70,7 @@ def _with_everything(roots: set[Root]) -> set[Root]:
 
 
 class Cell:
-    __slots__ = ("_joined", "constant", "fields", "functions", "lent", "opaque", "roots", "whole")
+    __slots__ = ("_joined", "constant", "fields", "folded", "fresh", "functions", "lent", "opaque", "roots", "whole")
     # Grows with every change of the cells of a body: what was read from them can be old then.
     changes = 0
 
@@ -83,6 +83,10 @@ class Cell:
         self.opaque = opaque
         # The caller has the object that this is a part of, so it can store another value here.
         self.lent = False
+        # The step of a body that made every object of the cell, or None. See `BodyScanner.step`.
+        self.fresh: object | None = None
+        # The object is also one of its own parts, so the names of those parts do not say all that they can be.
+        self.folded = False
         # The name of a function or a lambda: a value that nothing can change, so it never shares its cell.
         self.constant = False
         # The cell stands for everything that can be reached from it, too. Every root of such a cell says so.
@@ -125,13 +129,15 @@ class Cell:
             return cell
         if name == ELEMENT and name not in cell.fields and cell.fields:
             # Any part from now on: the parts with names are some of them.
-            cell.fields[ELEMENT] = Cell(*(root.part(name) for root in cell.roots), opaque=cell.opaque)
+            part = cell.fields[ELEMENT] = Cell(*(root.part(name) for root in cell.roots), opaque=cell.opaque)
+            part.fresh = cell.fresh
             cell.unify_parts()
             cell = cell.find()
         known = cell.fields.get(name) or cell.fields.get(ELEMENT)
         if known is None:
             Cell.changes += 1
             known = cell.fields[name] = Cell(*(root.part(name) for root in cell.roots), opaque=cell.opaque)
+            known.fresh = cell.fresh
         return known.find()
 
     def unify_parts(self) -> None:
@@ -139,6 +145,19 @@ class Cell:
         parts, self.fields = self.fields, {ELEMENT: self.fields[ELEMENT]}
         for part in parts.values():
             join(self.find().fields.get(ELEMENT, self), part)
+
+    def folds(self, other: Cell, name: str) -> bool:
+        """Whether two parts of one outside object become one, and only one of them has this part so far.
+
+        In a tree, a walk down makes a node and its child one cell. The parts would get names until the names are cut,
+        and then all of them would collapse. The link between the two parts says as much.
+        """
+        missing = next((side for side in (self, other) if name not in side.fields), None)
+        return (
+            missing is not None
+            and len({(root.kind, root.owner) for root in (*self.roots, *other.roots)}) == 1
+            and any(root.part(name).path[-1:] == (REACHABLE,) for root in missing.roots)
+        )
 
     def walk(self, path: tuple[str, ...]) -> Cell:
         cell = self.find()
@@ -216,8 +235,11 @@ def join(first: Cell | None, second: Cell | None) -> Cell | None:
         for name in dict.fromkeys((*left.fields, *right.fields)):
             # A part that only one side has moves over as it is, unless the other side is an object from outside,
             # whose parts are known by their roots.
-            if (name in left.fields or left.roots) and (name in right.fields or right.roots):
-                pending.append((left.field(name), right.field(name)))
+            if all(name in side.fields or side.roots for side in (left, right)):
+                if left.folds(right, name):
+                    left.folded = True
+                else:
+                    pending.append((left.field(name), right.field(name)))
         left, right = left.find(), right.find()
         if left is right:
             continue
@@ -228,6 +250,8 @@ def join(first: Cell | None, second: Cell | None) -> Cell | None:
         left.functions |= right.functions
         left.opaque = left.opaque or right.opaque
         left.lent = left.lent or right.lent
+        left.folded = left.folded or right.folded
+        left.fresh = left.fresh if left.fresh is right.fresh else None
         left.whole = left.whole or right.whole
         if left.whole:
             left.roots = _with_everything(left.roots)

@@ -46,6 +46,8 @@ class Change:
     holders: tuple[Cell, ...] | None = None
     # It can put another value in a part of the cell.
     stores: bool = True
+    # It only changes objects that are new at this point, whatever a later statement does with them.
+    early: bool = False
 
     def parts(self) -> list[Cell]:
         cell = self.cell.find()
@@ -168,6 +170,7 @@ class FrameMixin:
     summaries: dict[int, Facts]
 
     def finish(self: Any) -> None:
+        self.step = object()
         settled = None
         while settled != (settled := (Cell.changes, self.known())):
             self.join_calls()
@@ -313,6 +316,8 @@ class FrameMixin:
                 frame.captured_writes[id(part), later, counts] = replace(
                     change, cell=part, below=False, late=later, holders=holders
                 )
+        if change.early and frame.yielded is None:
+            return owners
         roots = {root for _, found in parts for root in found}
         if change.below:
             # The parts that this body never names.
@@ -394,7 +399,9 @@ class FrameMixin:
         for name in path[:-1] if below else path:
             cells.append(cells[-1].field(name))
         holders = None if given else tuple(cells if below else cells[:-1])
-        self.frame.writes.append(Change(cells[-1], cause, below, self.late or not given, holders, stores))
+        late = self.late or not given
+        early = not (late or below or self.has_closures) and cells[-1].find().fresh is self.step
+        self.frame.writes.append(Change(cells[-1], cause, below, late, holders, stores, early))
 
     def leak(
         self: Any, cells: Iterable[Cell | None], node: ASTNode, text: str, condition: tuple[str, ...] = ()
@@ -445,7 +452,9 @@ class FrameMixin:
 
         links: set[tuple[Root, Root]] = set()
         stores: set[Root] = set()
-        cells = reachable_cells(frame.rooted) if frame.reaches_out else []
+        cells = reachable_cells(frame.rooted)
+        if not frame.reaches_out:
+            cells = [cell for cell in cells if cell.folded]
         # A part is a place of its own in a cell that stands for many, so a write to its holder can fill it.
         filled = {id(cell) for cell in cells if id(cell) in frame.changed}
         filled |= {id(part.find()) for cell in cells if id(cell) in filled for part in cell.fields.values()}

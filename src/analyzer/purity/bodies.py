@@ -164,6 +164,13 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         self.handles: list[Cell] = []
         # The errors that a `?` can give to the `catch` clauses around the current point.
         self.caught: list[Cell] = []
+        # A new object at the start of each part of the body that can run again, or in another order. An object that
+        # was made in the same step is only what the statements since then made of it, so a write to it changes nothing
+        # that a later statement puts in the same cell.
+        self.step = object()
+        self.steps: list[tuple[object, bool]] = []
+        # Whether the current point is in a loop, or in a computation with a handler.
+        self.repeats = False
         # The custom literal being expanded; its conversion is code of another place.
         self.literal: ASTNode | None = None
         # The value of each local name that is called, by the id() of the call.
@@ -273,6 +280,9 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
     def enter(self, frame: Frame, scope: dict[str, Cell | None]) -> None:
         self.stack.append(frame)
         self.frame = frame
+        self.steps.append((self.step, self.repeats))
+        # The code around a local function can give what it captured another value before a call.
+        self.step, self.repeats = object(), len(self.stack) > 2
         self.scopes.append((frame, scope))
         frame.around = self.handled, self.handles, self.caught
         self.handled, self.handles, self.caught = [], [], []
@@ -281,12 +291,19 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         self.handled, self.handles, self.caught = frame.around
         self.scopes.pop()
         self.stack.pop()
+        self.step, self.repeats = self.steps.pop()
         self.frame = self.stack[-1]
         frame.done = True
         if frame.again is not None:
             for value in frame.results:
                 join(frame.again, value)
         self.frames.append(frame)
+
+    def new(self, *, opaque: bool = False) -> Cell:
+        """The cell of an object that the current statement makes."""
+        cell = Cell(opaque=opaque)
+        cell.fresh = self.step
+        return cell
 
     def closure(self, frame: Frame) -> Cell:
         """The value of a local function or a lambda. Whoever has it can reach what it captured."""
@@ -456,7 +473,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         if visit is not None:
             return visit(node)
         if kind in PLAIN:
-            return Cell()
+            return self.new()
         if kind in HOLDERS or kind in TRANSPARENT:
             return self.held(node)
         self.add((UNKNOWN,), node, f"has a {method_name(node).replace('_', ' ')} that cannot be checked")
@@ -482,7 +499,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
             for value in values[-2:] if node.type == ASTType.TERNARY_EXPRESSION else values:
                 result = join(result, value)
             return result
-        result = Cell()
+        result = self.new()
         children = (*parts, *node.children)
         spreads = [child.type == ASTType.SPREAD_EXPRESSION for child in children]
         by_position = node.type == ASTType.TUPLE_LITERAL and not any(spreads)
@@ -543,7 +560,7 @@ class BodyScanner(CallScannerMixin, MemberScannerMixin, BindingScannerMixin, Sta
         return value
 
     def _record_literal(self, node: ASTNode) -> Cell | None:
-        result = Cell()
+        result = self.new()
         for child in node.children:
             value = self.expression(child.children[0] if child.children else child)
             if child.type == ASTType.SPREAD_EXPRESSION:

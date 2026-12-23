@@ -189,7 +189,7 @@ class CallScannerMixin:
         for root in facts.stores:
             if (cell := self.root_cell(root, arguments)) is not None and not cell.constant:
                 cell.find().opaque = True
-        result = result or Cell(opaque=True)
+        result = result or self.new(opaque=True)
         for path, root in facts.result:
             join(result.walk(path), self.root_cell(root, arguments))
         for place, other in facts.shared:
@@ -406,6 +406,9 @@ class CallScannerMixin:
         result = Cell() if self.can_change(getattr(kind, "returns", None)) else None
         call = ValueCall(self.frame, value or Cell(opaque=True), kind, arguments, node, name, result, late)
         self.value_calls.append(call)
+        if self.repeats:
+            # A later statement can give the name another function, which this call runs the next time.
+            self.step = object()
         self.decide(call)
         return result
 

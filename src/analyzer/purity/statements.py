@@ -25,9 +25,17 @@ class StatementScannerMixin:
             self.block(arm.children)
 
     def _loop_statement(self: Any, node: ASTNode) -> None:
+        around = self.repeat()
         if isinstance(node.value, ASTNode):
             self.expression(node.value)
         self.block(node.children)
+        self.step, self.repeats = around
+
+    def repeat(self: Any) -> tuple[object, bool]:
+        """Start code that can run more than once, and return what to restore after it."""
+        around = self.step, self.repeats
+        self.step, self.repeats = object(), True
+        return around
 
     def _for_statement(self: Any, node: ASTNode) -> None:
         count = len(node.value)
@@ -38,7 +46,9 @@ class StatementScannerMixin:
         names = {str(target.value): element for target in node.value}
         if count == 2 and not isinstance(self.type_of(source), MapType):
             names[str(node.value[0].value)] = None
+        around = self.repeat()
         self.block(node.children[count + 1 :], names)
+        self.step, self.repeats = around
 
     def _try_statement(self: Any, node: ASTNode) -> None:
         self.caught.append(Cell())
@@ -102,6 +112,8 @@ class StatementScannerMixin:
         for clause in clauses:
             handler.setdefault(self.home._effect_name(clause.value[0]), set()).add(clause.value[1])
         self.handled.append(handler)
+        # A clause runs in the middle of the computation.
+        around = self.repeat()
         result = Cell()
         join(result, self.expression(node.children[0]))
         self.handled.pop()
@@ -114,6 +126,7 @@ class StatementScannerMixin:
                 join(result, value)
             self.frame.returns = outer
         self.handles.pop()
+        self.step, self.repeats = around
         return result.find()
 
     def _abort_expression(self: Any, node: ASTNode) -> None:

@@ -264,6 +264,16 @@ class HeapGenerator:
         """
         own = {name: kind for name, kind in names.items() if name in self.owned}
         given = {name: kind for name, kind in names.items() if name[0] == "p"}
+        if self.random.random() < 0.3:
+            # What one round puts in an object from around the loop is there in the next one.
+            self.line(indent, f"for {self.name('i')} in range(2):")
+            indent, names = indent + 1, dict(names)
+            if own and self.random.random() < 0.5:
+                kind = self.random.choice([LIST, "Leaf"])
+                path, value = self.part(kind, own), self.part(kind, {**own, **given})
+                if path is not None and value is not None and "." in path and not path.endswith(")"):
+                    self.line(indent, f"{self.part(LIST, own)}.append(5)")
+                    self.line(indent, f"{path} := {value}")
         self.random.choice((self.linked, self.linked, self.linked, self.taken, self.held))(indent, names, own, given)
 
     def new_object(self, indent: int, names: dict[str, str], own: dict[str, str], kind: str, text: str) -> str:
