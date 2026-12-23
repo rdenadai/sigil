@@ -65,6 +65,7 @@ ARMS = "\n    Ok(text) => print(text)\n    Err(error) => print(error)"
         "for item in [key, 'b']:\n    try:\n        print(try parse(item))\n    catch:\n        print('caught')\n"
         "    resume item\nreturn resume key",
         "`{key}`\nreturn resume key",
+        "return key == 'a' ? (resume key) : (abort Err(key))",
     ],
 )
 def test_clause_statement_lowers(body: str) -> None:

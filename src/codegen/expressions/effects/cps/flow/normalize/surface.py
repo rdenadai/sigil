@@ -242,7 +242,10 @@ class SurfaceCPSCodegenMixin:
         prefix = []
         if statement.type == ASTType.RETURN_STATEMENT:
             bodies = [
-                ASTNode(ASTType.RETURN_STATEMENT, statement.value, [branch], statement.token)
+                # `return abort value` means `abort value`.
+                branch
+                if branch.type == ASTType.ABORT_EXPRESSION
+                else ASTNode(ASTType.RETURN_STATEMENT, statement.value, [branch], statement.token)
                 for branch in (taken, skipped)
             ]
         else:
