@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.open_types import OpenType, is_open, without_call_parameters
+from src.analyzer.open_literals import without_call_parameters
+from src.analyzer.open_types import OpenType, is_open
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import EnumSymbol, RecordSymbol, qualified_codegen_name
 from src.analyzer.types import UNKNOWN, EnumType, OptionType, SemanticType, UnionType, UnknownType
@@ -176,16 +177,15 @@ class EnumAnalyzerMixin(AnalyzerBase):
             if not is_open(argument)
         }
 
-    def _open_variant_parameters(self, variant: RecordSymbol, bindings: dict[str, SemanticType], node: ASTNode) -> bool:
-        """Leave the type parameters that nothing gives open, as those of `[]`, and tell whether there are any."""
-        missing = [name for name in variant.type_parameters if isinstance(bindings.get(name, UNKNOWN), UnknownType)]
-        for name in missing:
-            self._require_known(bindings.get(name, UNKNOWN))
-            bindings[name] = OpenType("variant requires context")
+    def _open_variant_parameters(self, variant: RecordSymbol, bindings: dict[str, SemanticType], node: ASTNode) -> None:
+        """Leave the type parameters that nothing gives open, as those of `[]`."""
+        for name in variant.type_parameters:
+            kind = bindings.get(name, UNKNOWN)
+            if isinstance(kind, UnknownType) and not is_open(kind):
+                self._require_known(kind)
+                bindings[name] = OpenType("variant requires context")
         if any(map(is_open, bindings.values())):
             self._empty_literals.append(node)
-            return True
-        return False
 
     def _visit_variant_access(self, node: ASTNode, enum: EnumSymbol, member: ASTNode, path: str) -> ASTNode:
         """Turn ``Enum.Variant`` into the record literal of a variant without fields, in place."""

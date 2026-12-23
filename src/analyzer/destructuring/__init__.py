@@ -186,6 +186,37 @@ class DestructuringAnalyzerMixin:
         return target_type
 
     @staticmethod
+    def _mark_direct_elements(value: ASTNode, patterns: list[ASTNode]) -> None:
+        """Count the leading elements of a tuple literal that the patterns take out before any name can hold the tuple.
+
+        These elements stay the objects that they are, instead of the frozen copies that a tuple keeps.
+        """
+        pending = [(value, patterns)]
+        while pending:
+            value, patterns = pending.pop()
+            if value.type != ASTType.TUPLE_LITERAL:
+                continue
+            tuples: list[ASTNode] = []
+            alternatives = list(patterns)
+            for pattern in alternatives:
+                if pattern.type in {ASTType.OR_PATTERN, ASTType.TYPE_PATTERN}:
+                    alternatives += pattern.children
+                elif pattern.type != ASTType.WILDCARD_PATTERN:
+                    tuples.append(pattern)
+            if any(pattern.type != ASTType.TUPLE_PATTERN for pattern in tuples):
+                continue
+            direct = len(value.children)
+            for pattern in tuples:
+                if pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN:
+                    if pattern.children[-1].value != "_":
+                        direct = min(direct, len(pattern.children) - 1)
+            for node in (value, *alternatives):
+                node.metadata["direct_elements"] = direct
+            for index, child in enumerate(value.children[:direct]):
+                parts = [pattern.children[index] for pattern in tuples if index < len(pattern.children)]
+                pending.append((child, [part for part in parts if part.type != ASTType.REST_PATTERN]))
+
+    @staticmethod
     def _known_ordered_comparison(left, right, operator):
         if left is None or right is None:
             return None
@@ -217,6 +248,7 @@ class DestructuringAnalyzerMixin:
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
+        self._mark_direct_elements(value, [pattern])
         self._check_constructor_pattern_reads(pattern, value)
         constants = self._destructuring_constant_values(pattern, value)
         sources = self._destructuring_sources(pattern, value)
@@ -303,6 +335,7 @@ class DestructuringAnalyzerMixin:
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
+        self._mark_direct_elements(value, [pattern])
         self._check_constructor_pattern_reads(pattern, value)
         seen: set[int] = set()
         targets = []

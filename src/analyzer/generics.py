@@ -255,6 +255,12 @@ class GenericAnalyzerMixin:
                 inferred.update(
                     {name: wanted[name] for name in open_names if name in wanted and not self._is_open(wanted[name])}
                 )
+            values = [
+                (parameter, self._node_type(argument))  # type: ignore[attr-defined]
+                for parameter, argument in zip(parameters, argument_nodes, strict=True)
+                if argument is not None
+            ]
+            self._infer_from_present_values(values, own.values(), inferred, node)  # type: ignore[attr-defined]
             bindings = {name: inferred[unique] for name, unique in own.items() if unique in inferred}
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType) or self._is_open(bindings[name]):
@@ -323,13 +329,18 @@ class GenericAnalyzerMixin:
         finally:
             self._expected_expression_type = previous_expected
         inferred: dict[str, SemanticType] = {}
-        for parameter, argument in zip(
-            parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
-        ):
-            if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
-                self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
+        values = [
+            (parameter, self._node_type(argument))
+            for parameter, argument in zip(
+                parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
+            )
+            if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children)
+        ]
+        for parameter, kind in values:
+            self._infer_type_arguments(parameter, kind, inferred, node)
         if not explicit_nodes:
             inferred.update(selected)
+            self._infer_from_present_values(values, type_parameters, inferred, node)  # type: ignore[attr-defined]
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         resolved: tuple[Any, ...] = tuple(bindings.get(name) for name in type_parameters)
         open_arguments = self._accepts_open_arguments(symbol, resolved, written=bool(explicit_nodes))
@@ -484,6 +495,7 @@ class GenericAnalyzerMixin:
         # arguments have bound it, so an unannotated lambda parameter gets the concrete type.
         hints: dict[str, SemanticType] = {}
         lambdas: list[tuple[int, ASTNode, SemanticType]] = []
+        seen: list[tuple[SemanticType, SemanticType]] = []
         for argument in node.children:
             if argument.type == ASTType.SPREAD_EXPRESSION:
                 previous = self._expected_expression_type
@@ -513,10 +525,16 @@ class GenericAnalyzerMixin:
                 continue
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
+                seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]
                 try:
                     self._infer_type_arguments(generic, self._node_type(value), hints, value)  # type: ignore[attr-defined]
                 except SemanticError:
                     pass
+        if lambdas and seen:
+            open_names = {
+                part.name for kind, _ in seen for part in component_types(kind) if isinstance(part, TypeParameterType)
+            }
+            self._infer_hints_from_present_values(seen, open_names, hints, node)  # type: ignore[attr-defined]
         for slot, value, generic in lambdas:
             result[slot] = self._visit_expecting(value, self._substitute_type(generic, hints))  # type: ignore[attr-defined]
         return result

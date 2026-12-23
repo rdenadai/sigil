@@ -80,6 +80,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             outcomes.append([symbol.compile_time_integer for symbol in written])
             self._leave_scope(previous_scope)
             previous_irrefutable = len(arm.children) == 2 and self._is_irrefutable_pattern(pattern)
+        self._mark_direct_elements(subject, [arm.children[0] for arm in node.children])  # type: ignore[attr-defined]
         for index, symbol in enumerate(written):
             values = [outcome[index] for outcome in outcomes]
             self._set_compile_time_integer(
@@ -109,6 +110,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 self._convert_storage(arm, result_type)
         else:
             self._record_type(node, subject_type)
+            node.metadata["direct_elements"] = subject.metadata.get("direct_elements", 0)
         return node
 
     def _check_final_catch_all(self, node: ASTNode, previous_irrefutable: bool) -> None:

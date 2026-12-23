@@ -79,7 +79,9 @@ Fixed tuple patterns can also end in `...tail` or `..._`. A fixed tuple tail
 retains its fixed tuple type. For `tuple[T, ...]`, `(head, ...tail)` binds the
 tail as `Option[tuple[T, ...]]`, with `None` for an empty tail, and
 `(...rest,)` binds the whole tuple. Other variadic tuple patterns are not
-supported. A `match` subject can be a `perform`; each resumed branch matches its
+supported. With a tuple literal as the subject, as in `match (left, right):`, a
+name for one item is the value itself and not a frozen copy, unless an arm also names
+the whole tuple. A `match` subject can be a `perform`; each resumed branch matches its
 own value.
 
 A final unguarded `_` arm is required unless the final arm is an irrefutable

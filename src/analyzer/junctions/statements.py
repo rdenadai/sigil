@@ -98,10 +98,10 @@ class JunctionStatementAnalyzerMixin:
             result_type = self._join_arms(node.children[1:], [true_type, false_type])
         if result_type == NONE:
             self._raise_error("Ternary result cannot be none", node, TypeMismatchError, code="E0373")
-        if isinstance(result_type, UnionType):
-            self._raise_error(
-                "Union-valued ternaries require generic Union support", node, TypeMismatchError, code="E0381"
-            )
+        if self._expected_expression_type is None:
+            self._reject_none_union_member(result_type, node)
         for branch in node.children[1:]:
             self._convert_storage(branch, result_type)
+            if isinstance(result_type, UnionType):
+                self._enter_union(branch, result_type)
         return self._record_type(node, result_type) and node

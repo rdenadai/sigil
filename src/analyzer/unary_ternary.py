@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, VariableSymbol
-from src.analyzer.open_types import common_type
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -14,11 +13,9 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
-    NONE,
     GenericType,
     ProtocolType,
     RecordType,
-    UnionType,
     UnknownType,
 )
 from src.lexer.scanners import decode_integer_literal
@@ -194,17 +191,3 @@ class UnaryTernaryAnalyzerMixin:
         for symbol, value in zip(variables, selected, strict=True):
             self._set_compile_time_integer(symbol, value)  # type: ignore[attr-defined]
         return true_value, false_value
-
-    def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:
-        condition = self._visit_expecting(node.children[0], None)
-        if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
-            self._raise_error("Ternary condition requires bool", node, TypeMismatchError, code="E0300")
-        true_value, false_value = self._visit_ternary_branches(node, condition)
-        result_type = common_type(self._node_type(true_value), self._node_type(false_value))
-        if result_type == NONE:
-            self._raise_error("Ternary result cannot be none", node, TypeMismatchError, code="E0373")
-        if isinstance(result_type, UnionType):
-            self._raise_error(
-                "Union-valued ternaries require generic Union support", node, TypeMismatchError, code="E0381"
-            )
-        return self._record_type(node, result_type) and node

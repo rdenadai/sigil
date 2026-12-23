@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.analyzer.types import EnumType, FunctionType, SemanticType, UnknownType
+from src.analyzer.types import EnumType, FunctionType, GenericType, SemanticType, UnknownType
 
 
 @dataclass(slots=True)
@@ -163,6 +163,13 @@ class RecordSymbol(Symbol):
     @property
     def noun(self) -> str:
         return "Variant" if self.enum else "Record"
+
+    def applied(self, bindings: dict[str, SemanticType]) -> SemanticType:
+        """The type of a literal: an enum for a variant, which is no type itself."""
+        arguments = tuple(bindings[name] for name in self.type_parameters)
+        if self.enum:
+            return self.enum.applied(arguments)
+        return GenericType(self.type, arguments) if arguments else self.type
 
 
 @dataclass(slots=True)

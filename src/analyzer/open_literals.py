@@ -8,21 +8,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from src.analyzer.base import COLLECTION_LITERALS, JOINED_VALUES, AnalyzerBase
+from src.analyzer.base import COLLECTION_LITERALS, INSTANCE_MARK, JOINED_VALUES, AnalyzerBase
 from src.analyzer.schema import SemanticError
-from src.analyzer.open_types import close_type, common_types, is_open, open_parameters, without_call_parameters
+from src.analyzer.open_types import close_type, common_types, is_open, open_parameters
 from src.analyzer.types import (
     ArrayType,
     NONE,
     CollectionType,
     EnumType,
+    GenericType,
     MapType,
     OptionType,
     SemanticType,
     TupleType,
+    TypeParameterType,
     UnionType,
     can_assign,
 )
+from src.analyzer.type_parts import component_types
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -65,7 +68,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
     def _close_literal(self, node: ASTNode, target: SemanticType) -> None:
         """Write the type that `target` gives to the open literals inside a value."""
         kind = self._node_type(node)
-        if not is_open(kind):
+        if not is_open(kind) or target == kind:
             return
         target = without_call_parameters(target)
         while isinstance(target, OptionType):
@@ -77,12 +80,14 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
                 return
             target = fitting[0]
         closed = close_type(kind, target)
+        record = node.metadata.get("open_record")
+        if record is not None and isinstance(closed, (EnumType, GenericType)):
+            bindings = dict(zip(record.type_parameters, closed.arguments, strict=True))
+            self._type_record_literal(node, record, bindings)  # type: ignore[attr-defined]
+            return
         for child, slot in self._open_slots(node, closed):
             self._close_literal(child, slot)
         self._record_type(node, closed)
-        if isinstance(closed, EnumType) and node.type == ASTType.RECORD_LITERAL and not is_open(closed):
-            bindings = dict(zip(closed.symbol.type_parameters, closed.arguments, strict=True))
-            self._validate_type_parameter_bounds(closed.symbol, bindings, node)  # type: ignore[attr-defined]
 
     @staticmethod
     def _open_slots(node: ASTNode, kind: SemanticType) -> list[tuple[ASTNode, SemanticType]]:
@@ -107,9 +112,6 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             return [
                 (child, kind if child.type == ASTType.SPREAD_EXPRESSION else kind.element) for child in node.children
             ]
-        if isinstance(kind, EnumType) and node.type == ASTType.RECORD_LITERAL:
-            fields = kind.fields(str(node.value).rsplit(".", 1)[1])
-            return [(field.children[0], fields[str(field.value)]) for field in node.children]
         if isinstance(kind, ArrayType) and node.type == ASTType.ARRAY_LITERAL:
             return [(child, kind.element) for child in node.children]
         return []
@@ -173,6 +175,16 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         return None
 
 
+def without_call_parameters(kind: SemanticType) -> SemanticType:
+    """Open the parts of ``kind`` that name a type parameter of a call, which the call infers later."""
+    names = [
+        part.name
+        for part in component_types(kind)
+        if isinstance(part, TypeParameterType) and INSTANCE_MARK in part.name
+    ]
+    return open_parameters(kind, names) if names else kind
+
+
 def _names_variant(node: ASTNode) -> bool:
     """Tell whether an expression may be a variant of an enum: `Tree.Node { ... }`, or `Tree.Leaf` before a visit."""
     if node.type == ASTType.RECORD_LITERAL:
@@ -190,4 +202,4 @@ _EMPTY_LITERALS = {
 }
 
 
-__all__ = ["OpenLiteralAnalyzerMixin"]
+__all__ = ["OpenLiteralAnalyzerMixin", "without_call_parameters"]
