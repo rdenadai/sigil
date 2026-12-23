@@ -149,8 +149,10 @@ class_member = { member_modifier }, ( class_attribute | method_declaration );
    member into the public interface; there is no `private` modifier. *)
 member_modifier = "override" | "static" | "pub" | "const";
 class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
+(* `set` is a type name, and also the name of a method, as in `values.set(0, 1)`. *)
+method_name = identifier | "set";
 method_declaration = [ "async" ], [ "reloadable" ], function_keyword,
-                      identifier, [ type_parameters ], lparen, [ method_parameter,
+                      method_name, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
                        [ arrow, function_return_type ], [ effect_clause ], colon, method_body;
 (* In an abstract class, a body made of a single `pass`, `...`, or bare
@@ -170,7 +172,7 @@ protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
                       protocol_block;
 protocol_block = indent, { protocol_member }, dedent;
 protocol_member = protocol_method_signature | associated_type | protocol_field;
-protocol_method_signature = [ "async" ], function_keyword, identifier, lparen,
+protocol_method_signature = [ "async" ], function_keyword, method_name, lparen,
                      [ method_parameter, { comma, method_parameter } ], rparen,
                      [ arrow, function_return_type ], [ effect_clause ], ( newline | colon, signature_stub );
 signature_stub = newline, indent, ( ellipsis | "pass" ), newline, dedent;
@@ -335,10 +337,10 @@ postfix_expression = factor, { index_access, [ indexed_junction_call ] | junctio
                      [ increment | decrement ];
 index_access = lbracket, expression, rbracket;
 indexed_junction_call = lparen, [ call_argument, { comma, call_argument } ], rparen;
-junction_member_access = dot, identifier,
+junction_member_access = dot, method_name,
                          [ lbracket, type_argument, { comma, type_argument }, rbracket ],
                           [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
-safe_member_access = "?.", identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ],
+safe_member_access = "?.", method_name, [ lbracket, type_argument, { comma, type_argument }, rbracket ],
                      [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
 
 factor = junction_literal
@@ -402,7 +404,7 @@ assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rpar
    reads a single type name, as in `Box[Item].make(3)`, as an index; the
    analyzer takes it as a type argument when the name before it is a class. *)
  member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
-                 { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };
+                 { dot, method_name, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                      [ arrow, function_return_type ], [ effect_clause ],
