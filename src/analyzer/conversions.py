@@ -232,9 +232,9 @@ def _arms(node: ASTNode) -> list[ASTNode]:
     return node.children[1:] if node.type == ASTType.TERNARY_EXPRESSION else []
 
 
-def _written_list(node: ASTNode) -> bool:
+def written_list(node: ASTNode) -> bool:
     """Report whether a value is a list literal, or chooses one, so its elements can still take a type."""
-    return node.type == ASTType.LIST_LITERAL or any(map(_written_list, _arms(node)))
+    return node.type == ASTType.LIST_LITERAL or any(map(written_list, _arms(node)))
 
 
 def _operator(node: ASTNode) -> object:
@@ -377,7 +377,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             for child, kind, is_key in slots:
                 if child.type == ASTType.SPREAD_EXPRESSION:
                     self._reject_merged_spread(child, kind)
-                    if isinstance(literal_target, CollectionType) and _written_list(child.children[0]):
+                    if isinstance(literal_target, CollectionType) and written_list(child.children[0]):
                         self._convert_storage(child.children[0], literal_target)
                         self._record_type(child, self._node_type(child.children[0]))
                 else:

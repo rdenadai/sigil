@@ -147,3 +147,27 @@ fn main() -> None:
 """,
         "ifi\nifi\nifi\nifii\nifi\n[1, 2.5, 2.5, 3]\nifi\nfiii\nifi\nifii\nifi\n[1, 2.5, 2.5, 3]\n",
     )
+
+
+def test_spread_literals_take_the_joined_type(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn show(us: list[Union[int64, string]]) -> string:
+    let out = ''
+    for u in us:
+        out := `{out}{u is int64 ? 'i' : 's'}`
+    return out
+fn main() -> None:
+    let w: int64 = 5
+    for n in [1, 2]:
+        let y: list[Union[int64, string]] = [...[`s{n}`], w]
+        print(show(y))
+        let z = [w, ...[`s{n}`]]
+        print(show(z))
+        print(show([...[], w, ...[`s{n}`], ...[1]]))
+        let o: list[Option[int32]] = [...[n], None, ...[None, 2]]
+        for x in o:
+            print(x ?? 0)
+""",
+        "si\nis\nisi\n1\n0\n0\n2\nsi\nis\nisi\n2\n0\n0\n2\n",
+    )

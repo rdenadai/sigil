@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.conversions import written_list
 from src.analyzer.open_types import OpenType, common_type, common_types
 from src.analyzer.types import (
     ArrayType,
@@ -91,6 +92,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                 if (
                     isinstance(spread_type, CollectionType)
                     and spread_type.element != element_type
+                    and not written_list(child.children[0])
                     and (isinstance(element_type, UnionType) or not can_assign(element_type, spread_type.element))
                 ):
                     self._raise_error(
