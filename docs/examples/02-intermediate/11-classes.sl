@@ -29,6 +29,15 @@ class Circle:
         return float64(3.14) * self.radius * self.radius
 
 
+let SHARED: list[int32] = [1]
+
+
+# A default runs for each object: `own` is a new list each time, `shared` is the one above.
+class Basket:
+    pub own: list[int32] = []
+    pub shared: list[int32] = SHARED
+
+
 fn main() -> None:
     let c: Counter = Counter(label='default', value=10)
     c.increment(5)
@@ -37,3 +46,10 @@ fn main() -> None:
 
     let s: Circle = Circle()
     print(s.area())
+
+    let first = Basket()
+    let second = Basket()
+    first.own.append(2)
+    first.shared.append(2)
+    print(second.own)
+    print(second.shared)

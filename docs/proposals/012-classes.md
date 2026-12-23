@@ -317,6 +317,11 @@ class Diamond(Left, Right):
     super()
 ```
 
+The default of a field is evaluated again for each object that is built. With
+`items: list[int32] = []` every object has a list of its own. With
+`items: list[int32] = SHARED` every object holds the list of the variable
+`SHARED`, so a change through one of them is visible through all.
+
 If `super(...)` is omitted, the compiler continues through the remaining C3
 constructor chain using explicit values, parameter defaults, and `None` for
 uninitialized `Option` fields. Omitting it is an error when a required value
