@@ -209,6 +209,7 @@ class ASTFunctionDeclaration:
         return_type_node: ``GENERIC_TYPE`` AST node for parameterized
             return annotations like ``list[int32]``, else ``None``.
         is_async: ``async fn``; a call yields ``Task[return type]``.
+        is_pure: ``pure fn``, or an empty effect clause ``& {}``.
     """
 
     name: str
@@ -220,6 +221,7 @@ class ASTFunctionDeclaration:
     type_parameter_bounds: tuple[str | ASTNode | None, ...] = ()
     effects: tuple[str, ...] = ()
     is_async: bool = False
+    is_pure: bool = False
 
 
 @dataclass(slots=True)

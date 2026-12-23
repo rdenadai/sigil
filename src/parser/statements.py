@@ -347,6 +347,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         With ``extern`` the parameters may end with ``...`` and the body is
         optional: a declaration without one imports a C function.
         """
+        is_pure = self._accept_pure()
         is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
@@ -423,8 +424,9 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
                 return_type_node=return_type_node,
                 type_parameters=type_parameters,
                 type_parameter_bounds=type_parameter_bounds,
-                effects=effects,
+                effects=effects or (),
                 is_async=is_async,
+                is_pure=is_pure or effects == (),
             ),
             children=body,
             token=token_f,
@@ -593,6 +595,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             self._current_token()
             and self._current_token().type == TokenIdentifier.IDENTIFIER
             and not self._starts_extern_declaration()
+            and not self._starts_pure_function()
         ):
             names = []
             while True:
@@ -654,6 +657,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             and self._next_token().type == TokenDelimiter.COLON
         ):
             return self._try_statement()
+        if self._starts_pure_function():
+            return self._function_statement()
         if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION} or (
             token.type == TokenKeyword.ASYNC
             and getattr(self._next_token(), "type", None) in {TokenKeyword.FN, TokenKeyword.FUNCTION}
