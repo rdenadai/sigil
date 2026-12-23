@@ -118,7 +118,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [055](055-static-verification.md) | Static Verification | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
-| [058](058-core-protocols.md) | Core Protocols | proposed | 2026-12-23 |  |  | |
+| [058](058-core-protocols.md) | Core Protocols | accepted | 2026-12-23 | 2026-12-23 |  | |
 
 ## Platforms
 

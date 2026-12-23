@@ -1,21 +1,23 @@
 ---
 sep: 058
-status: proposed
+status: accepted
 proposed: 2026-12-23
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Core Protocols
 
-> **Status:** proposed. Design only; nothing on this page is implemented, except
+> **Status:** accepted. Design only; nothing on this page is implemented, except
 > where [Current state](#current-state) says so.
 
 ## Overview
 
 A small set of protocols connects the built-in functions and operators with the
-types of a program. Each one has one method, and each built-in calls that method:
+types of a program. Each one has one method, and each built-in calls that method.
+They cover text, equality, order, hashing, copies, collections, arithmetic,
+resources, errors, and values that a type creates by itself:
 
 ```sigil
 class Version:
@@ -74,32 +76,116 @@ Today each built-in has a rule of its own. For a class with the methods
 `fn show[T: Stringable](x: T)` refuses a number. Records compare and hash by
 content but cannot be printed.
 
-Python solves this with special methods (`__len__`, `__eq__`, `__lt__`,
-`__iter__`), and Rust with traits (`Display`, `PartialEq`, `Ord`, `Hash`,
-`Clone`, `IntoIterator`) and `derive`. Sigil takes the reach of the first, plain
-method names, and the checks at compile time of the second.
+### Other languages
+
+| Purpose | Python | Rust | Java | Go | Ruby | OCaml | Swift |
+|---|---|---|---|---|---|---|---|
+| Text | `__str__` | `Display` | `toString` | `Stringer` | `to_s` | `to_string` | `CustomStringConvertible` |
+| Equality | `__eq__` | `PartialEq` | `equals` | built in | `==` | `equal` | `Equatable` |
+| Hash | `__hash__` | `Hash` | `hashCode` | built in | `hash` | `HashedType` | `Hashable` |
+| Order | `__lt__` | `Ord` | `Comparable` | `cmp.Compare` | `<=>` | `OrderedType` | `Comparable` |
+| Copy | `__copy__` | `Clone` | `Cloneable` | none | `clone` | none | `NSCopying` |
+| Length | `__len__` | `ExactSizeIterator` | `size` | built in | `size` | `length` | `count` |
+| Iteration | `__iter__` | `IntoIterator` | `Iterable` | `iter.Seq` | `each` | `to_seq` | `Sequence` |
+| Membership | `__contains__` | none | `contains` | none | `include?` | `mem` | `contains` |
+| Reverse | `__reversed__` | `DoubleEndedIterator` | `reversed` | none | `reverse_each` | none | `BidirectionalCollection` |
+| Arithmetic | `__add__` | `Add` | none | none | `+` | none | `AdditiveArithmetic` |
+| Default value | none | `Default` | none | zero value | none | none | `init()` |
+| From text | none | `FromStr` | none | `TextUnmarshaler` | none | `of_string` | `LosslessStringConvertible` |
+| Close | `__exit__` | `Drop` | `AutoCloseable` | `io.Closer` | `close` | none | `deinit` |
+| Error | `Exception` | `Error` | `Throwable` | `error` | `Exception` | `exn` | `Error` |
+
+Three lessons are used here. Python and Ruby show that one method should serve
+every built-in that needs it. Rust and Swift check it at compile time and write
+the obvious version for the author (`derive`). Go and OCaml need no declaration
+of intent: having the methods is enough.
 
 ## The protocols
+
+### Values
 
 | Protocol | Method | Used by |
 |---|---|---|
 | `Stringable` | `to_string(self) -> string` | `string(x)`, `print(x)`, `` `{x}` ``, printing a collection, `assert_eq` messages |
-| `Sized` | `len(self) -> int64` | `len(x)` |
 | `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `list.contains`, `x in list`, `assert_eq` |
 | `Hashable` | `hash(self) -> int64`, and `Equatable` | `hash(x)`, set elements, map keys |
 | `Comparable` | `compare(self, other: Self) -> int32` | `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` |
-| `Iterable[T]` | `iter(self) -> Iterator[T]` | `for`, `iter(x)`, pipelines, `...x` in a list |
-| `Container[T]` | `contains(self, value: T) -> bool` | `x in c` |
 | `Cloneable` | `clone(self) -> Self` | `clone(x)` |
 
 The built-in and the method are two names for one operation: `len(x)` and
-`x.len()`, `clone(x)` and `x.clone()`, `string(x)` and `x.to_string()`. Two
-built-ins are new: `hash` and `clone`.
+`x.len()`, `clone(x)` and `x.clone()`, `string(x)` and `x.to_string()`. The new
+built-ins are `hash`, `clone`, and `reversed`.
 
 `compare` returns a negative number, zero, or a positive number when `self`
 comes before, equals, or comes after `other`. The built-in types have these
 methods too, so `a.compare(b)` works for two numbers. Prefer it to `a - b`,
 which can overflow.
+
+### Collections
+
+| Protocol | Method | Used by |
+|---|---|---|
+| `Sized` | `len(self) -> int64` | `len(x)` |
+| `Iterable[T]` | `iter(self) -> Iterator[T]` | `for`, `iter(x)`, pipelines, `...x` in a list |
+| `Reversible[T]` | `reversed(self) -> Iterator[T]` | `reversed(x)` |
+| `Container[T]` | `contains(self, value: T) -> bool` | `x in c` |
+| `Indexable[T]` | `get(self, index: int64) -> T` | generic code; Sigil has no index syntax |
+| `Collection[T]` | `Sized`, `Iterable[T]`, and `Container[T]` | generic code |
+| `Sequence[T]` | `Collection[T]`, `Reversible[T]`, and `Indexable[T]` | generic code |
+
+`Iterable` alone gives a class every pipeline stage: `items |> filter(...)`,
+`transform`, `reduce`, `to_list`. A class does not need methods for them.
+
+### Arithmetic
+
+| Protocol | Method | Used by |
+|---|---|---|
+| `Addable` | `add(self, other: Self) -> Self` | `a + b`, `a += b` |
+| `Subtractable` | `subtract(self, other: Self) -> Self` | `a - b`, `a -= b` |
+| `Multipliable` | `multiply(self, other: Self) -> Self` | `a * b`, `a *= b` |
+| `Divisible` | `divide(self, other: Self) -> Self` | `a / b`, `a /= b` |
+| `Negatable` | `negate(self) -> Self` | `-a` |
+
+They exist for values that are numbers in spirit: money, vectors, matrices,
+durations. Both operands and the result have one type. `price * 3` needs a method
+with a name, such as `price.times(3)`, because an operator with two types makes
+it hard to see what an expression gives.
+
+**Text and collections never have `Addable`.** `+` does not join strings or lists,
+and a class that declares `add` for joining is misusing it. An integer is not
+`Divisible`, because `7 / 2` is a float.
+
+### Resources and errors
+
+| Protocol | Members | Used by |
+|---|---|---|
+| `Closeable[E]` | `close(self) -> Result[None, E]` | generic code; `File` and sockets have it |
+| `Error` | the field `message: string` | generic code; the errors of `std` have it |
+
+`Error` asks for a field, so records conform. A function that can fail in several
+ways can return `Result[T, Error]`. `std.io` keeps its own `Reader` and `Writer`
+([SEP-056](056-files-and-io-buffers.md)).
+
+### Values that a type creates
+
+These methods are `static`: they are called on the type, not on a value.
+
+| Protocol | Method | Used by |
+|---|---|---|
+| `Default` | `static fn default() -> Self` | `T.default()` in generic code |
+| `Parsable` | `static fn parse(text: string) -> Result[Self, string]` | `T.parse(text)`; reading files and arguments |
+| `Bounded` | `static fn lowest() -> Self`, `static fn highest() -> Self` | `T.lowest()`; the start of a search |
+
+```sigil
+fn sum[T: Addable & Default](values: list[T]) -> T:
+    let total = T.default()
+    for value in values:
+        total += value
+    return total
+```
+
+The numbers have all three, `bool`, `char`, and `string` have `Default` and
+`Parsable`, and collections and `Option` have `Default` (empty, `None`).
 
 The names are ordinary protocols. A program can use them as bounds and as types,
 and extend them. A program that declares a protocol or class of the same name
@@ -167,15 +253,17 @@ class Version:
         self.minor = minor
 ```
 
-It accepts these five names. Each field must have the protocol; otherwise the
+It accepts these five names, and `Default`, `Addable`, `Subtractable`, and
+`Negatable`, which also work field by field. Each field must have the protocol; otherwise the
 error names the field. A method that the class declares wins over a derived one.
 A derived `to_string` gives `Version { major: 1, minor: 2 }`, with every field,
 because the author asked for it.
 
 `@derive` is an attribute of the compiler, like `@repr(C)`
-([SEP-038](038-ffi.md)), and nothing runs for it. On a record or an enum it adds
-`Comparable`, the only one that they lack: field by field, and for an enum by
-the order of its variants first.
+([SEP-038](038-ffi.md)), and nothing runs for it. A record cannot declare methods,
+so `@derive` is how it gets the protocols that it lacks: `Comparable`, `Default`,
+and the arithmetic ones. `@derive(Addable) record Point` makes `p + q` add the
+fields. An enum can derive `Comparable`, by the order of its variants first.
 
 ### Cloning
 
@@ -183,6 +271,9 @@ the order of its variants first.
 elements, and so do the other collections, so changing the copy never changes
 the original. A type that cannot be cloned inside makes the call an error.
 `[...items]` still makes a new list with the same elements.
+
+This is the only copy of an object. Lists, sets, maps, and arrays hold the object
+itself ([SEP-009](009-collections.md)); tuples and records keep a frozen copy.
 
 ### Generic code
 
@@ -195,16 +286,41 @@ As the type of a value (`let item: Stringable = ...`), a core protocol accepts
 classes, as today, and records for the protocols that they have. Numbers and
 collections as protocol values need boxing, and come later.
 
+## Changes to protocols
+
+[SEP-017](017-protocols.md) has no way to combine protocols today. Three
+additions make the core protocols possible, and every program can use them:
+
+1. **A protocol can extend others.** `protocol Hashable(Equatable):` requires
+   the members of both. A value that conforms to `Hashable` is accepted where
+   `Equatable` is expected. A cycle is an error, and so are two parents that
+   require the same name with different signatures.
+2. **A type parameter can have several bounds**: `T: Comparable & Stringable`.
+   The `&` is the one that combines effects.
+3. **A protocol can require a `static` method.** It is called through the type
+   parameter, `T.default()`. A protocol with a static member is only a bound: as
+   the type of a value it is an error, because a value carries no type to call it
+   on.
+
+A protocol still has no method bodies. A default body would need a class to say
+that it wants the protocol, and conformance is by structure. A function with a
+bound does the same work, as `sum` above.
+
 ## What is not included
 
-- **Arithmetic** (`+`, `*` on classes). Sigil has no user-defined arithmetic,
-  and `+` never joins text. A protocol for vectors or money needs its own SEP.
+- **Mixed arithmetic** (`vector * 2.0`), `%`, `**`, and bit operators on classes.
 - **Truth values.** A condition is a `bool`; `if items:` stays an error.
-- **Default values** (`Default` in Rust). It needs static methods in protocols.
-- **Closing resources** (`with` in Python, `Drop` in Rust). See
-  [SEP-024](024-regions.md).
-- **Index syntax.** Sigil reads with `get`, so there is nothing to connect.
+- **Closing automatically** (`with` in Python, try-with-resources in Java, `Drop`
+  in Rust). `Closeable` is the protocol that such a statement needs; the
+  statement needs its own SEP, with [SEP-024](024-regions.md).
+- **Index syntax.** Sigil reads with `get`.
+- **Objects called as functions** (`__call__`, `invoke`). A closure does this.
 - **Number conversion** (`int32(x)` of a class).
+- **Format options** (`{x:.2}`). Interpolation has no such syntax yet; a
+  `Formattable` protocol comes with it.
+- **JSON and other encodings** (`Codable` in Swift, `serde` in Rust). They come
+  with the JSON module and reuse `@derive`.
+- **Ranges of user types** (`Strideable` in Swift), such as a range of dates.
 - **Two kinds of text** (`Display` and `Debug` in Rust, `str` and `repr` in
   Python). One is enough until a real need appears.
 
@@ -230,6 +346,8 @@ generate the same code as today.
 
 ## Compatibility
 
+- A class with a method `add`, `subtract`, `multiply`, `divide`, or `negate` of
+  the core signature gains the operator. It was an error before.
 - `print` of a record, class, `Option`, or `Result` compiles. It was an error.
 - A class that already has a method `equals`, `hash`, `compare`, `contains`,
   `iter`, or `clone` with exactly the core signature changes: `==` calls
@@ -255,13 +373,15 @@ compare values.
 
 ## Phasing
 
-1. `Stringable` and `Sized` everywhere: `print`, `string`, records, `Option`,
+1. Protocols that extend others, several bounds, and static requirements.
+2. `Stringable` and `Sized` everywhere: `print`, `string`, records, `Option`,
    `Result`, and the built-in types as bounds.
-2. `Equatable` and `Hashable`, with `hash(x)`.
-3. `Comparable`: operators, `min`, `max`, stable `sort`, order of strings.
-4. `Iterable` and `Container`.
-5. `Cloneable`, `clone(x)`, and `@derive`.
-6. The types of `std`, and enums when they exist.
+3. `Equatable` and `Hashable`, with `hash(x)`.
+4. `Comparable`: operators, `min`, `max`, and a stable `sort`.
+5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
+6. `Cloneable`, `clone(x)`, and `@derive`.
+7. Arithmetic, `Default`, `Parsable`, and `Bounded`.
+8. `Closeable`, `Error`, the types of `std`, and enums when they exist.
 
 ## Alternatives considered
 
@@ -282,18 +402,19 @@ compare values.
 - **An `Ordering` enum as the result of `compare`.** Clearer than a number, but
   it waits for [SEP-049](049-sum-types.md), and a number is what C and Java use.
 
-## Open questions
+## Decisions
 
-- Should a class print its name by default, or should `print` require
-  `to_string`?
-- Is `Container` worth a protocol of its own, or should `in` accept any
-  `contains`?
-- Should `compare` return an `Ordering` once enums exist?
-- Should `sort` accept a function (`items.sort(by=...)`) in the same change?
+- **A class without `to_string` prints its name.** `print` never fails to compile
+  for a value, which helps most while debugging.
+- **`Container` is a protocol of its own**, so that generic code can ask for it.
+- **`compare` returns an `int32`.** An `Ordering` enum can be added later beside it.
+- **`sort` with a function (`items.sort(by=...)`) is a separate change** to
+  [SEP-009](009-collections.md). It does not depend on a protocol.
+- **Arithmetic is included**, with operands of one type and never for text.
 
 ## Status
 
-Proposed. See [Current state](#current-state).
+Accepted. See [Current state](#current-state).
 
 ## See also
 
