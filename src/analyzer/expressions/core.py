@@ -809,7 +809,9 @@ class ExpressionAnalyzerMixin(
             and declaration.return_type_name is None
             and declaration.return_type is None
         )
-        infers_return = unannotated and not isinstance(expected, FunctionType)
+        infers_return = unannotated and (
+            not isinstance(expected, FunctionType) or isinstance(expected.returns, UnknownType)
+        )
         if declaration.return_type_node is not None:
             return_type = self._type_from_ast(declaration.return_type_node)
         elif unannotated and isinstance(expected, FunctionType):

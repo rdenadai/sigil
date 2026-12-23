@@ -35,7 +35,8 @@ break has no meaning, so there the expression may start on the next line.
 
 The body of a lambda must fit its return type, as the value of a `return` must.
 Without a written return type, the lambda takes the one expected where it is
-used (`Callable[int32, int32]`), or else the type of its body. A lambda that
+used (`Callable[int32, int32]`, or the callback of a pipeline stage,
+[SEP-029](029-lazy-pipeline-operations.md)), or else the type of its body. A lambda that
 returns `None` drops the value of its body.
 
 ## Semantics
