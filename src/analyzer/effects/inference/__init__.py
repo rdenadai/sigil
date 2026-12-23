@@ -8,6 +8,7 @@ signatures before the main analysis pass runs.
 """
 
 from collections import defaultdict, deque
+from dataclasses import replace
 from typing import Any
 
 from src.analyzer.effects.inference.calls import CallScanner
@@ -616,6 +617,8 @@ class BlockingEffectInference:
             class_symbol.initializer_effects = frozenset(self.class_user_effects.get(name, ())) | (
                 {"Blocking"} if name in self.blocking_classes else set()
             )
+        # Only a decorator that the prepass did not resolve adds a user effect to a declared signature.
+        decorated = {name: effects - {"Blocking"} for (name,), effects in self.known_effects("body")}
         for name, node in self.functions.items():
             symbol = self.analyzer.current_scope.lookup(name)
             if not isinstance(symbol, FunctionSymbol) or not isinstance(symbol.type, FunctionType):
@@ -636,6 +639,9 @@ class BlockingEffectInference:
                     for index, param in enumerate(node.value.params)
                 ),
             )
+            if added := decorated.get(name, frozenset()) - effective.effects:
+                node.metadata.setdefault("predecorated_signature", effective)
+                effective = replace(effective, effects=effective.effects | added)
             symbol.type = effective
             symbol.signature = effective
 
