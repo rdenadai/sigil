@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import overload
+from typing import Any, overload
 
 from llvmlite import ir
 
@@ -13,7 +13,6 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     SemanticType,
-    TypeParameterType,
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -115,7 +114,7 @@ class ClassLayoutMixin:
                                     self._substitute_type(argument, method_substitutions)
                                     for argument in nested_arguments
                                 )
-                                if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
+                                if self._has_type_parameter(concrete_arguments):  # type: ignore[attr-defined]
                                     continue
                                 self._register_generic_specialization(  # type: ignore[attr-defined]
                                     str(nested_call.value),
@@ -417,12 +416,22 @@ class ClassLayoutMixin:
                     result.setdefault(base_name, {})
         return result
 
-    def _owner_layout_name(self, class_name: str, owner_name: str, owner: ClassSymbol) -> str:
+    def _owner_layout_name(self: Any, class_name: str, owner_name: str, owner: ClassSymbol) -> str:
         """Name the layout of a base of a concrete class; an import may give the base another name there."""
         name = owner.codegen_name or owner.name
         bindings = self._mro_substitutions(class_name, self._class_type_substitutions.get(class_name, {}))
         arguments = tuple(bindings.get(owner_name, {}).get(parameter) for parameter in owner.type_parameters)
         return self._specialized_class_name(name, arguments) if arguments else name
+
+    def _default_bindings(self: Any, layout_name: str, field_name: str) -> dict[str, SemanticType]:
+        """Return the type arguments of the class that declares a field, for its default value."""
+        symbol = self._class_symbol_by_name(layout_name.split(".", 1)[0])
+        own = self._class_type_substitutions.get(layout_name, {})
+        for owner_name in getattr(symbol, "mro", ()):
+            owner = self._class_mro_symbol(symbol, owner_name)
+            if owner is not None and field_name in owner.attributes:
+                return self._mro_substitutions(layout_name, own).get(owner_name, {})
+        return own
 
     def _class_source_name(self, class_name: str) -> str:
         base_name = class_name.split("[", 1)[0]

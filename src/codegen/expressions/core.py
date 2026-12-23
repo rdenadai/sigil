@@ -730,9 +730,7 @@ class CoreCodegenMixin:
         self._emit_constructor_chain(self._current_class, next_index, values)
         return receiver
 
-    def _emit_empty_class_instance(
-        self, class_name: str, llvm_type: ir.Type, substitutions: dict[str, SemanticType] | None = None
-    ) -> ir.Value:
+    def _emit_empty_class_instance(self, class_name: str, llvm_type: ir.Type) -> ir.Value:
         """Allocate and initialize an empty class instance."""
         malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(
@@ -758,7 +756,6 @@ class CoreCodegenMixin:
             ),
         )
         previous_substitutions = self._type_substitutions
-        self._type_substitutions = substitutions or {}
         try:
             for field_name, field_type in self._class_field_types[class_name].items():
                 default = self._class_defaults.get(class_name, {}).get(field_name)
@@ -773,6 +770,7 @@ class CoreCodegenMixin:
                     inbounds=True,
                 )
                 default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+                self._type_substitutions = self._default_bindings(class_name, field_name)  # type: ignore[attr-defined]
                 value = self._emit_expression(default_node, field_type)
                 value, _ = self._retype_junction_value(default_node, value, field_type)
                 if self._type_ops_contains_complex(field_type):

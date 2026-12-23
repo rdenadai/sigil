@@ -29,6 +29,218 @@ def growth_error(tmp_path: Path, files: dict[str, str]) -> TypeMismatchError:
     return error
 
 
+@pytest.mark.parametrize(
+    ("files", "filename", "line"),
+    [
+        pytest.param(
+            {
+                "main.sl": """class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn grow(self) -> Box[Box[T]]:
+        return Box[Box[T]](self)
+fn main() -> None:
+    print(Box[int32](1).grow().v.v)
+""",
+            },
+            "main.sl",
+            6,
+            id="direct",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class A[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn b(self) -> int32:
+        let b = B[T](self.v)
+        return 1
+class B[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn a(self) -> int32:
+        let a = A[list[T]]([self.v])
+        return 1
+fn main() -> None:
+    print(A[int32](1).b())
+""",
+            },
+            "main.sl",
+            6,
+            id="via_class",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class A[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn b(self) -> int32:
+        return f(self.v)
+fn f[T](v: T) -> int32:
+    return g[T](v)
+fn g[T](v: T) -> int32:
+    let a = A[Option[T]](v)
+    return 1
+fn main() -> None:
+    print(A[int32](1).b())
+""",
+            },
+            "main.sl",
+            6,
+            id="via_fn",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Node[T]:
+    pub next: Option[Node[list[T]]]
+    fn new():
+        self.next = None
+fn main() -> None:
+    let n = Node[int32]()
+    print(1)
+""",
+            },
+            "main.sl",
+            2,
+            id="field",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Pair[A, B]:
+    pub a: A
+    pub b: B
+    fn new(a: A, b: B):
+        self.a = a
+        self.b = b
+    fn dup(self) -> int32:
+        let p = Pair[Pair[A, B], Pair[A, B]](self, self)
+        return 1
+fn main() -> None:
+    print(Pair[int32, string](1, 'a').dup())
+""",
+            },
+            "main.sl",
+            8,
+            id="pairdouble",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn dup(self) -> int32:
+        let a = Box[list[T]]([self.v])
+        let b = Box[Option[T]](self.v)
+        let c = Box[tuple[T, T]]((self.v, self.v))
+        return 1
+fn main() -> None:
+    print(Box[int32](1).dup())
+""",
+            },
+            "main.sl",
+            6,
+            id="twoway",
+        ),
+        pytest.param(
+            {
+                "one.sl": """import two
+export class A[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    pub fn go(self) -> int32:
+        return two.go[T](self.v)
+""",
+                "two.sl": """export class C[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    pub fn go(self) -> int32:
+        let c = C[C[T]](self)
+        return 1
+export fn go[T](v: T) -> int32:
+    return C[T](v).go()
+""",
+                "main.sl": """from one import A
+fn main() -> None:
+    print(A[int32](1).go())
+""",
+            },
+            "two.sl",
+            6,
+            id="mods",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Base[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn sub(self) -> int32:
+        let s = Sub[T](self.v)
+        return 1
+class Sub[T](Base[list[T]]):
+    fn new(v: T):
+        super([v])
+fn main() -> None:
+    print(Sub[int32](1).v)
+""",
+            },
+            "main.sl",
+            8,
+            id="inherit",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn zip[U](self, u: U) -> Box[tuple[T, U]]:
+        return Box[tuple[T, U]]((self.v, u))
+fn main() -> None:
+    print(Box[int32](1).zip('a').v)
+""",
+            },
+            "main.sl",
+            8,
+            id="method_grow",
+        ),
+        pytest.param(
+            {
+                "main.sl": """class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    fn go(self, n: int32) -> int32:
+        return helper[T](self.v, n)
+
+fn helper[T](value: T, n: int32) -> int32:
+    if n == 0:
+        return 0
+    return Box[Box[T]](Box[T](value)).go(n - 1)
+
+fn main() -> None:
+    print(helper(1, 3))
+""",
+            },
+            "main.sl",
+            11,
+            id="constructor_in_function",
+        ),
+    ],
+)
+def test_growing_class_types_end_with_a_position(tmp_path: Path, files, filename: str, line: int) -> None:
+    error = growth_error(tmp_path, files)
+
+    assert (error.filename or "main.sl", error.line) == (filename, line)
+
+
 def cycle(kind: str, length: int) -> str:
     """Bodies that call the next one in a circle; the first of them wraps the type once more."""
     parts = []
@@ -48,7 +260,7 @@ def cycle(kind: str, length: int) -> str:
     return "".join(parts) + f"fn main() -> None:\n    print({start})\n"
 
 
-@pytest.mark.parametrize("kind", ["functions"])
+@pytest.mark.parametrize("kind", ["functions", "classes"])
 def test_a_long_circle_that_grows_does_not_overflow_the_stack(tmp_path: Path, kind: str) -> None:
     growth_error(tmp_path, {"main.sl": cycle(kind, 40)})
 

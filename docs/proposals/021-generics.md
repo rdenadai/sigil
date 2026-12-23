@@ -57,9 +57,24 @@ let box = Box[int32].of(3)
 
 The same form works through a module, as `boxes.Box[int32].of(3)`, and for an
 inherited static method, as `IntBox.of(3)` when `IntBox` extends `Box[int32]`.
-A method body is specialized with its class only, so a class application in it
-may name the class's own parameters just for the class itself: `Box[T]` inside
-`Box[T]`, not `Other[T]`.
+
+A specialized body asks for the specializations it uses. The compiler starts at
+the concrete code of every module and follows these requests through functions,
+classes, and generic methods until no new one appears, so a body may apply any
+generic class or function, of any module, to its own type parameters. A class
+request includes its bases, its fields, and all its methods, called or not. The
+arguments are written, as in `Other[T](value)`; only a class building itself
+with its own parameters may leave them out. A local generic function is not
+specialized this way and cannot build a class of its own parameters.
+
+Requests whose type arguments grow at each step never end. The compiler stops
+when a type argument is nested more than 32 levels, or its name is longer than
+16384 characters, and reports `E0379` at the code that made the request. Generic
+methods exist for every specialization of their class, so a method of `Box[T]`
+that builds `Box[Pair[T, U]]` grows too; a top-level function does not.
+
+`self` and `Self` in a method of `Box[T]` are `Box[T]`. The static type stays the
+class that declares the method when a subclass inherits it.
 
 Type parameters may be bounded by structural protocols. Use `T: Protocol` or
 `T: Protocol[Arguments]` in the type parameter list; parameters without a bound

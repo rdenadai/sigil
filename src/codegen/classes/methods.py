@@ -16,7 +16,6 @@ from src.analyzer.types import (
     OptionType,
     SemanticType,
     TaskType,
-    TypeParameterType,
 )
 from src.codegen.ffi import compiler_c_function
 from src.parser.schema import ASTNode, ASTType
@@ -181,7 +180,7 @@ class ClassMethodMixin:
                         or not arguments
                     ):
                         continue
-                    if any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    if self._has_type_parameter(arguments):  # type: ignore[attr-defined]
                         continue
                     method_specializations.add(arguments)
                 method_specializations.update(
@@ -206,7 +205,7 @@ class ClassMethodMixin:
                         concrete_arguments = tuple(
                             self._substitute_type(argument, method_substitutions) for argument in nested_arguments
                         )
-                        if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
+                        if self._has_type_parameter(concrete_arguments):  # type: ignore[attr-defined]
                             continue
                         concrete_signature = self._substitute_type(nested_signature, method_substitutions)
                         self._register_generic_specialization(  # type: ignore[attr-defined]
@@ -246,7 +245,7 @@ class ClassMethodMixin:
         initialized: set[str],
     ) -> None:
         """Initialize defaults owned by uninitialized base classes."""
-        own_attributes = self._analysis["symbols"][self._class_source_name(layout_name)].attributes
+        own_attributes = self._analysis["symbols"][self._class_source_name(layout_name)].attributes  # type: ignore[attr-defined]
         for field_name, field_type in self._class_field_types[layout_name].items():
             if field_name in own_attributes or field_name in initialized:
                 continue
@@ -261,12 +260,15 @@ class ClassMethodMixin:
                 ],
                 inbounds=True,
             )
+            previous_substitutions = self._type_substitutions
+            self._type_substitutions = self._default_bindings(layout_name, field_name)  # type: ignore[attr-defined]
             self._builder.store(
                 self._emit_expression(
                     default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None), field_type
                 ),
                 field_pointer,
             )
+            self._type_substitutions = previous_substitutions
 
     def _emit_constructor_owner(
         self,
@@ -282,10 +284,10 @@ class ClassMethodMixin:
             return
         self._constructor_executed.add(owner_index)
         owner_name = mro[owner_index]
-        owner = self._class_mro_symbol(source_symbol, owner_name)
+        owner = self._class_mro_symbol(source_symbol, owner_name)  # type: ignore[attr-defined]
         # Each `super` call runs with the type arguments of its own class, so start from the class being built.
-        layout_name = self._local_semantic_types["self"].name
-        concrete_bindings = self._class_type_substitutions[layout_name]
+        layout_name = self._local_semantic_types["self"].name  # type: ignore[has-type]
+        concrete_bindings = self._class_type_substitutions[layout_name]  # type: ignore[attr-defined]
         owner_substitutions = self._mro_substitutions(source_name, concrete_bindings).get(owner_name, {})
         constructor = owner.methods.get("new") if hasattr(owner, "methods") else None
         if constructor is None:
@@ -568,7 +570,10 @@ class ClassMethodMixin:
                     inbounds=True,
                 )
                 default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+                previous_substitutions = self._type_substitutions
+                self._type_substitutions = self._default_bindings(layout_name, field_name)  # type: ignore[attr-defined]
                 value = self._emit_expression(default_node, field_type)
+                self._type_substitutions = previous_substitutions
                 value, _ = self._retype_junction_value(default_node, value, field_type)
                 if self._type_ops_contains_complex(field_type):
                     source = value

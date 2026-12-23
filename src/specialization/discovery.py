@@ -31,7 +31,7 @@ def iter_class_symbols(analysis: AnalysisResult):
         if isinstance(symbol, ClassSymbol):
             yield name, symbol
             for base_name, base_symbol in symbol.base_symbols.items():
-                yield from visit(base_name, base_symbol)
+                yield from visit(base_symbol.codegen_name or base_name, base_symbol)
         elif isinstance(symbol, ModuleSymbol):
             for member_name, member in symbol.members.items():
                 yield from visit(getattr(member, "codegen_name", None) or member_name, member)

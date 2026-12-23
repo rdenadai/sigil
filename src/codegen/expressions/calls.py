@@ -71,7 +71,7 @@ class CallsCodegenMixin:
         self._current_return_type = symbol.type
         self._type_substitutions = substitutions
         try:
-            instance = self._emit_empty_class_instance(class_name, class_type.as_pointer(), substitutions)
+            instance = self._emit_empty_class_instance(class_name, class_type.as_pointer())
             self._drain_expression_temporaries()  # type: ignore[attr-defined]
             self._builder.ret(instance)
         finally:
@@ -91,7 +91,8 @@ class CallsCodegenMixin:
         )
         if owner is not class_symbol:
             class_name = class_symbol.codegen_name or class_symbol.name
-            bindings = self._mro_substitutions(class_name, bindings).get(owner.name, {})  # type: ignore[attr-defined]
+            owner_name = call.metadata.get("resolved_method_owner") or owner.name  # an import may rename the base
+            bindings = self._mro_substitutions(class_name, bindings).get(owner_name, {})  # type: ignore[attr-defined]
         name = owner.codegen_name or owner.name
         if owner.type_parameters:
             arguments = tuple(bindings[parameter] for parameter in owner.type_parameters)
@@ -192,9 +193,7 @@ class CallsCodegenMixin:
                     return result
                 if member.children:
                     raise self._error(f"Class '{member.value}' has no constructor accepting arguments")
-                semantic_type = self._node_semantic_type(node)
-                substitutions = dict(zip(symbol.type_parameters, type_arguments, strict=True))
-                return self._emit_empty_class_instance(class_name, self._llvm_type(semantic_type), substitutions)
+                return self._emit_empty_class_instance(class_name, self._llvm_type(ClassType(class_name)))
             if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, FunctionType):
                 global_value = self.module.globals.get(function_name)
                 if not isinstance(global_value, ir.GlobalVariable):

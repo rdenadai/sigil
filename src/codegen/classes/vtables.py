@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import GenericType, SemanticType, TypeParameterType
+from src.analyzer.types import GenericType, SemanticType
 from src.codegen.classes.layout import explicit_parameters
 from src.parser.schema import ASTType
 
@@ -36,7 +36,7 @@ class ClassVtableMixin:
                     ):
                         continue
                     arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
-                    if arguments and not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    if arguments and not self._has_type_parameter(arguments):  # type: ignore[attr-defined]
                         method_specializations.add(arguments)
                         slot_roots.setdefault(arguments, call.metadata.get("virtual_slot_root", owner))
                 owner_name = getattr(owner_symbol, "name", "")
@@ -117,7 +117,7 @@ class ClassVtableMixin:
             owner_codegen_name = getattr(owner_symbol, "codegen_name", None) or owner
             class_bindings = self._class_type_substitutions.get(class_name, {})
             owner_bindings = self._mro_substitutions(source_name, class_bindings).get(owner, {})
-            owner_layout_name = self._owner_layout_name(class_name, owner, owner_symbol) if owner_symbol else owner
+            owner_layout_name = self._owner_layout_name(class_name, owner, owner_symbol) if owner_symbol else owner  # type: ignore[attr-defined]
             specialized = (
                 f"{class_name}.__{owner_codegen_name}.{method_name}"
                 if owner and owner != source_name and len(self._analysis["symbols"][source_name].bases) > 1
