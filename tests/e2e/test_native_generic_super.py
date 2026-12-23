@@ -775,3 +775,42 @@ fn main() -> None:
 """,
         "[a1, a2]\n[1.5]\n[1, 2]\n[8, 7]\n[true]\n",
     )
+
+
+def test_method_calls_infer_like_function_calls(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: arguments of a generic method see its parameter types.
+    run_with_asan(
+        tmp_path,
+        """class N[T]:
+    pub t: Option[T]
+    pub fn fold[A](self, a: A, f: Callable[A, A]) -> A:
+        return f(a)
+    pub fn j[A](self, a: list[A], b: list[A]) -> list[A]:
+        return [...a, ...b]
+    pub fn each[A, B](self, l: list[A], f: Callable[A, B]) -> list[B]:
+        let r: list[B] = []
+        for x in l:
+            r.append(f(x))
+        return r
+    pub fn own[T2](self, t: list[T], v: T2) -> list[T]:
+        return self.j(t, [])
+class M(N[string]):
+    pub override fn j[Z](self, a: list[Z], b: list[Z]) -> list[Z]:
+        return super.j(super.each(a, lambda q => q), [])
+fn over[A](v: A) -> list[A]:
+    let n = N[list[A]]()
+    return n.each([n.fold([v], lambda q => [...q, ...q])], lambda q => v)
+fn main() -> None:
+    let n = N[int32]()
+    print(n.fold(1, lambda q => q + 1))
+    print(n.fold[int32](1, lambda q => q + 1))
+    print(n.fold(f=lambda q => q + 1, a=4))
+    print(n.j([1], []))
+    print(n.j([], [2]))
+    print(n.own([], 'k'))
+    print(n.each([1, 2], lambda q => `s{q}`))
+    print(M().j(['a'], []))
+    print(over(true))
+""",
+        "2\n2\n5\n[1]\n[2]\n[]\n[s1, s2]\n[a]\n[true]\n",
+    )

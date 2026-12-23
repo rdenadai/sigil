@@ -87,7 +87,29 @@ subclass inherits the method. A method that returns `self` therefore gives a
 
 An override may give the type parameters of a generic method other names. They
 match by position: `override fn pair[X, Y](self, a: X, b: Y)` replaces
-`fn pair[V, W](self, a: V, b: W)`. Their bounds must be the same.
+`fn pair[V, W](self, a: V, b: W)`. Their bounds must be the same, and
+`super.pair(a, b)` runs the next method with type arguments of its own. A
+generic method can be abstract, and a call of one infers its type arguments like
+a call of a function:
+
+```sigil
+abstract class Shelf:
+    fn wrap[T](self, item: T) -> list[T]:
+        pass
+
+    fn pair[T](self, item: T, change: Callable[T, T]) -> list[T]:
+        return [...self.wrap(item), ...self.wrap(change(item))]
+
+class Single(Shelf):
+    override fn wrap[Item](self, item: Item) -> list[Item]:
+        return [item]
+
+fn main() -> None:
+    print(Single().pair(1, lambda n => n + 1))
+```
+
+This prints `[1, 2]`. See
+[`11c-generic-abstract-classes.sl`](../../examples/02-intermediate/11c-generic-abstract-classes.sl).
 
 An object of a subclass is accepted where its base is, also as a member of a
 union: with `class Names(Box[string])`, a `Names` converts to
