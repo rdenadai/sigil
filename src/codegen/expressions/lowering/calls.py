@@ -62,14 +62,8 @@ def _module_global_slot(codegen: CoreCodegenMixin, symbol: Symbol, name: str) ->
 
 
 def emit_identifier(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: object) -> ir.Value:
-    if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
-        type_arguments = tuple(
-            codegen._substitute_type(argument, codegen._type_substitutions)
-            for argument in node.metadata.get("resolved_type_arguments", ())
-        )
-        slot = codegen._generic_local_slot(node.metadata["function_declaration_id"], type_arguments)  # type: ignore[attr-defined]
-        if slot is not None:
-            return codegen._builder.load(slot, name=str(node.value))
+    if (closure := codegen._generic_local_closure(node)) is not None:  # type: ignore[attr-defined]
+        return closure
     symbol = node.metadata.get("resolved_symbol") or codegen._analysis["symbols"].get(str(node.value))
     codegen_name = node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None)
     source_binding = (
@@ -345,19 +339,12 @@ def emit_named_call(
         result = codegen._builder.call(function_pointer, [environment, *arguments], name="closure_call")  # type: ignore[attr-defined]
         codegen._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
         return codegen._mark_owned_typeops_result(node, result)  # type: ignore[attr-defined]
-    if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
-        type_arguments = tuple(
-            codegen._substitute_type(argument, codegen._type_substitutions)
-            for argument in node.metadata.get("resolved_type_arguments", ())
-        )
-        slot = codegen._generic_local_slot(node.metadata["function_declaration_id"], type_arguments)  # type: ignore[attr-defined]
-        if slot is not None:
-            closure = codegen._builder.load(slot, name="generic_local_closure")
-            function_pointer = codegen._builder.extract_value(closure, 0, name="closure_function")
-            environment = codegen._builder.extract_value(closure, 1, name="closure_environment")
-            result = codegen._builder.call(function_pointer, [environment, *arguments], name="closure_call")
-            codegen._release_call_temporaries(temporaries)
-            return codegen._mark_owned_typeops_result(node, result)
+    if (closure := codegen._generic_local_closure(node)) is not None:  # type: ignore[attr-defined]
+        function_pointer = codegen._builder.extract_value(closure, 0, name="closure_function")
+        environment = codegen._builder.extract_value(closure, 1, name="closure_environment")
+        result = codegen._builder.call(function_pointer, [environment, *arguments], name="closure_call")
+        codegen._release_call_temporaries(temporaries)
+        return codegen._mark_owned_typeops_result(node, result)
     recursive = getattr(codegen, "_recursive_functions", {}).get(str(node.value))
     if recursive is not None:
         function, environment, _ = recursive

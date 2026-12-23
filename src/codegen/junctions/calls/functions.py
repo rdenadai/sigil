@@ -124,16 +124,12 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         prepared = list(prepared)
         closure_slots = None
         if is_closure:
-            type_arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
-            declaration_id = node.metadata.get("function_declaration_id")
-            specialized_arguments = tuple(
-                self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
-            )
-            generic_slot = self._generic_local_slot(declaration_id, specialized_arguments)  # type: ignore[attr-defined]
-            closure_slot = generic_slot or self._junction_receiver_slot(str(node.value))
-            if closure_slot is None:
-                raise self._error(f"Cannot lower unresolved local function '{node.value}'")
-            closure = self._builder.load(closure_slot, name="junction_closure")
+            closure = self._generic_local_closure(node)  # type: ignore[attr-defined]
+            if closure is None:
+                closure_slot = self._junction_receiver_slot(str(node.value))
+                if closure_slot is None:
+                    raise self._error(f"Cannot lower unresolved local function '{node.value}'")
+                closure = self._builder.load(closure_slot, name="junction_closure")
             closure_function = self._builder.extract_value(closure, 0, name="junction_closure_function")
             closure_environment = self._builder.extract_value(closure, 1, name="junction_closure_environment")
             function_slot = self._entry_alloca(closure_function.type, "junction_closure_function_value")

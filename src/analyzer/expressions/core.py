@@ -215,14 +215,7 @@ class ExpressionAnalyzerMixin(
                         node,
                         code="E0372",
                     )
-                self._push_type_parameters(symbol.type_parameters)
-                try:
-                    bindings = {
-                        name: self._type_from_ast(type_node)
-                        for name, type_node in zip(symbol.type_parameters, type_arguments, strict=True)
-                    }
-                finally:
-                    self._pop_type_parameters()
+                bindings = self._written_bindings(symbol.type_parameters, type_arguments)  # type: ignore[attr-defined]
                 self._validate_type_parameter_bounds(symbol, bindings, node)
                 signature = self._substitute_type(symbol.type, bindings)
                 if isinstance(symbol.declaration, ASTNode):
@@ -810,8 +803,10 @@ class ExpressionAnalyzerMixin(
             and declaration.return_type_name is None
             and declaration.return_type is None
         )
+        # A call has yet to infer this return type, so the body decides it.
+        open_return = unannotated and isinstance(expected, FunctionType) and self._is_open(expected.returns)  # type: ignore[attr-defined]
         infers_return = unannotated and (
-            not isinstance(expected, FunctionType) or isinstance(expected.returns, UnknownType)
+            not isinstance(expected, FunctionType) or isinstance(expected.returns, UnknownType) or open_return
         )
         if declaration.return_type_node is not None:
             return_type = self._type_from_ast(declaration.return_type_node)
@@ -838,7 +833,7 @@ class ExpressionAnalyzerMixin(
         previous_handlers = self._effect_handlers
         self._effect_handlers = []
         self._inferred_effects.append(set())
-        self._expected_expression_type = None if infers_return else return_type
+        self._expected_expression_type = None if infers_return and not open_return else return_type
         previous_finally = self._in_finally
         self._in_finally = False
         self._async_contexts.append(False)

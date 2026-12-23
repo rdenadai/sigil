@@ -139,6 +139,7 @@ class GeneratorAnalyzerMixin:
                 node.children[0],
                 code="E0300",
             )
+        self._reject_complex_iteration(node, source_type)
         if source_element != element:
             self._raise_error(
                 f"Cannot yield {source_element} from a generator of Iterator[{element}]",

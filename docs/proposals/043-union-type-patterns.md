@@ -93,8 +93,8 @@ open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
   `int32`, `int64`, `float32`, `float64`, `complex`, else the first member it
   is assignable to in sorted order.
 - The native layout is `{ i8 tag, i64 payload, inline members... }`. The tag
-  is the member's index in the sorted list. Scalars, strings, collections, and
-  class handles live in the `i64` payload. With PR #113, records, generic
+  is the member's index in the sorted list. Scalars, strings, collections,
+  variadic tuples, and class handles live in the `i64` payload. With PR #113, records, generic
   records, fixed tuples, and options are stored inline after it.
 - Unions support `==`, hashing, map keys, set elements, record fields, copies,
   and conversion to a wider union.
@@ -400,7 +400,7 @@ type, like every match binding today. Its value is the member's value:
 | scalars, `complex`, `string` | a copy |
 | records, generic records, fixed tuples | a copy of the stored value; it keeps its frozen state |
 | `Option[T]` | a copy of the option; a managed payload is retained |
-| `list`, `set`, `map` | the same collection handle, retained; frozen state is kept |
+| `list`, `set`, `map`, `tuple[T, ...]` | the same collection handle, retained; frozen state is kept |
 | classes, generic classes | the same object handle, retained |
 | `x: Union[...]` (subset) | a new narrower union holding the same member value |
 

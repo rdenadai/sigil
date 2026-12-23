@@ -228,6 +228,34 @@ fn main() -> None:
 """
 
 
+# A generic function declares generic functions, with effects and without.
+GENERIC_IN_GENERIC = """effect Ask:
+    fn next(k: string) -> string:
+        ...
+fn outer[U](u: U) -> U & {Ask}:
+    let mark: string = perform Ask.next('m')
+    fn inner[T](v: T, n: int32) -> T & {Ask}:
+        print(`{mark}{perform Ask.next('i')}{n}`)
+        if n == 0:
+            return v
+        return inner(v, n - 1)
+    fn quiet[T](v: T) -> list[T]:
+        return [v, v]
+    let first: U = inner(u, 1)
+    let word: string = inner('w', 0)
+    print(quiet(word).len() + quiet(first).len())
+    return first
+fn main() -> None:
+    print(handle outer(5):
+        effect Ask.next(k):
+            fn twice[T](v: T) -> list[T]:
+                return [v, v]
+            return resume `{k}{twice(k).len()}`)
+    print(handle outer('s'):
+        effect Ask.next(k) => resume k)
+"""
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
@@ -243,6 +271,11 @@ fn main() -> None:
         ),
         pytest.param(COMBINED, "b.cs.0.1.2\nlq.s.0.1.2\nt.s.0.1.2s.0.1.2\n3\ngen\nboxboxk..\n", id="many"),
         pytest.param(UNCAPTURED, "def\ntrue\nq\n", id="bare"),
+        pytest.param(
+            GENERIC_IN_GENERIC,
+            "m2i21\nm2i20\nm2i20\n4\n5\nmi1\nmi0\nmi0\n4\ns\n",
+            id="generic_in_generic",
+        ),
     ],
 )
 def test_local_functions(tmp_path: Path, source: str, expected: str) -> None:

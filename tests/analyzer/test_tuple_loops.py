@@ -3,6 +3,7 @@
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
 from src.parser import Parser
@@ -34,3 +35,28 @@ def test_a_fixed_tuple_is_not_iterable(value: str, bindings: str) -> None:
     [error] = raised.value.exceptions
     assert error.code == "E0300"  # type: ignore[attr-defined]
     assert "needs a tuple[T, ...]" in str(error)
+
+
+@pytest.mark.parametrize("element", ["complex", "T"])
+@pytest.mark.parametrize(
+    ("returns", "body"),
+    [
+        ("Iterator[{}]", "yield from t"),
+        ("None", "let cursor = iter(t)"),
+        ("None", "let cursor = take(t, 1)"),
+        ("Result[int32, PipelineError]", "return t |> reduce(0, lambda a, v => a + 1)"),
+    ],
+)
+def test_a_tuple_of_complex_values_is_not_a_source(element: str, returns: str, body: str) -> None:
+    # docs/examples/02-intermediate/08b-collection-iteration-and-control-flow.sl
+    parameters = "[T]" if element == "T" else ""
+    source = f"""fn read{parameters}(t: tuple[{element}, ...]) -> {returns.format(element)}:
+    {body}
+fn main() -> None:
+    let t: tuple[complex, ...] = (complex(1.0, 2.0), complex(3.0, 4.0))
+    let result = read(t)
+"""
+    with pytest.raises((SemanticError, ExceptionGroup)) as raised:
+        _generate(source)
+    [error] = getattr(raised.value, "exceptions", [raised.value])
+    assert (error.code, error.message) == ("E0381", "Complex values are not supported as collection elements")

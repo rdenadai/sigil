@@ -49,6 +49,23 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _emit_cps_sequence_return = stages._emit_cps_sequence_return
     _emit_cps_resumed_expression = stages._emit_cps_resumed_expression
 
+    def _cps_suspends(self, statements):
+        """Report whether a body suspends, not counting the functions that it declares."""
+        pending = list(statements)
+        while pending:
+            node = pending.pop()
+            if (
+                node.type == ASTType.PERFORM_EXPRESSION
+                or self._cps_effectful_call(node) is not None
+                or node.type == ASTType.SAFE_MEMBER_EXPRESSION
+                and self._cps_safe_perform(node) is not None
+            ):
+                return True
+            if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
+                values = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
+                pending.extend(child for child in (*node.children, *values) if isinstance(child, ASTNode))
+        return False
+
     def _emit_sequence_cps_entry(self, node, function, signature, argument_offset=1):
         statements = node.children
         cleanup = ()
@@ -70,54 +87,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             or any(not self._cps_supported_operation_result(parameter) for parameter in signature.parameters)
         ):
             return False
-        performs = sum(child.type == ASTType.PERFORM_EXPRESSION for child in self._nodes(statements))
-        calls = sum(self._cps_effectful_call(child) is not None for child in self._nodes(statements))
-        performs += calls
-        performs += sum(
-            self._cps_safe_perform(child) is not None
-            for child in self._nodes(statements)
-            if child.type == ASTType.SAFE_MEMBER_EXPRESSION
-        )
-        if not performs:
-            pending = list(self._nodes(statements))
-            while pending:
-                child = pending.pop()
-                if child.type == ASTType.TRY_STATEMENT:
-                    pending.extend(self._nodes(child.value))
-                elif child.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(child) is not None:
-                    performs = 1
-                    break
-        performs += sum(
-            condition.type == ASTType.PERFORM_EXPRESSION
-            for statement in self._nodes(statements)
-            if statement.type in {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT}
-            for condition in self._nodes(statement.value)
-        )
-        performs += sum(
-            condition.type == ASTType.PERFORM_EXPRESSION
-            for statement in self._nodes(statements)
-            if statement.type == ASTType.LOOP_STATEMENT
-            for condition in self._nodes(statement.value)
-        )
-        effectful_loop = any(
-            child.type in {ASTType.FOR_STATEMENT, ASTType.LOOP_STATEMENT}
-            and (
-                child.type == ASTType.LOOP_STATEMENT
-                and isinstance(child.value, ASTNode)
-                and child.value.type == ASTType.PERFORM_EXPRESSION
-                or any(
-                    nested.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(nested) is not None
-                    for nested in self._nodes(
-                        child.children[2:] if child.type == ASTType.FOR_STATEMENT else child.children
-                    )
-                )
-            )
-            for child in self._nodes(statements)
-        )
         if (
-            not performs
-            and not effectful_loop
-            and not node.metadata.keys() & {"cps_constructor", "cps_clause", "cps_captured", "cps_normalized"}
+            not node.metadata.keys() & {"cps_constructor", "cps_clause", "cps_captured", "cps_normalized"}
+            and not self._cps_suspends(statements)
         ) or not self._cps_sequence_supported(
             statements,
             parameter_types.keys() | shared.keys(),

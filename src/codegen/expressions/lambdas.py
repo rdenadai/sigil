@@ -11,12 +11,14 @@ from src.analyzer.types import (
     ResultType,
 )
 from src.analyzer.generators import GENERATOR_BODY_RESULT
+from src.codegen.expressions.local_generics import LocalGenericsCodegenMixin
 from src.codegen.statements.generators import ENVIRONMENT
 from src.parser.schema import ASTNode, ASTType
 
 
-class LambdasCodegenMixin:
+class LambdasCodegenMixin(LocalGenericsCodegenMixin):
     _in_task_body: bool
+    _constructor_inline: bool
 
     def _emit_local_function(
         self,
@@ -68,6 +70,7 @@ class LambdasCodegenMixin:
             and leaf.value not in parameter_names
             and (leaf.value in self._local_semantic_types or leaf.value in self._active_captures)  # type: ignore[has-type]
         )
+        captures.update(self._generic_local_captures(body_nodes, id(node)))
         name = function_name or self._module_symbol_name(f"local.{self._lambda_counter}")  # type: ignore[attr-defined]
         self._lambda_counter += 1
         capture_names = sorted(captures)
@@ -122,7 +125,9 @@ class LambdasCodegenMixin:
                 else:
                     self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
-        function = ir.Function(self.module, self._callable_function_type(signature), name=name)
+        function = self.module.globals.get(name) or ir.Function(  # type: ignore[attr-defined]
+            self.module, self._callable_function_type(signature), name=name
+        )
         public = function
         element = self._generator_element(node, self._type_substitutions)  # type: ignore[attr-defined]
         if element is not None:
@@ -157,8 +162,8 @@ class LambdasCodegenMixin:
         saved_pending_finally = getattr(self, "_pending_finally_values", [])
         saved_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
-        self._locals = {}
-        self._local_semantic_types = {}
+        self._locals = {}  # type: ignore[var-annotated]
+        self._local_semantic_types = {}  # type: ignore[var-annotated]
         self._active_captures = {}
         self._list_locals, self._set_locals, self._map_locals = [], [], []
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
@@ -182,14 +187,19 @@ class LambdasCodegenMixin:
         self._recursive_functions = {
             declaration.name: (task_factory or public, function.args[0], signature),
         }
+        self._bind_own_closure(node, body_nodes, function.args[0], task_factory or public)
         self._in_task_body = task_factory is not None
+        saved_inline, self._constructor_inline = self._constructor_inline, False
         if signature.effects - {"Blocking"}:
             # Its continuations outlive this call, so it receives its captures, and itself for recursion, as values.
             itself = ir.Constant(self._callable_value_type(signature), None)  # type: ignore[attr-defined]
             itself = self._builder.insert_value(itself, public, 0)
             itself = self._builder.insert_value(itself, function.args[0], 1)
+            closures = {declaration.name: (itself, signature)}
+            for own, slot in self._locals.items():
+                closures[own] = self._builder.load(slot), self._local_semantic_types[own]
             outcome = self._emit_captured_cps_body(  # type: ignore[attr-defined]
-                node, node.children, function, signature, function.args[1:], ((declaration.name, itself),)
+                node, node.children, function, signature, function.args[1:], closures
             )
             self._builder.ret(outcome)
             emitted = True
@@ -230,6 +240,7 @@ class LambdasCodegenMixin:
                     self._builder.ret_void()
             else:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
+        self._constructor_inline = saved_inline
         (
             self._builder,
             self._locals,
@@ -278,6 +289,7 @@ class LambdasCodegenMixin:
             for access in body_nodes
             if access.type == ASTType.CLASS_MEMBER_ACCESS and access.value in self._local_semantic_types
         )
+        captures.update(self._generic_local_captures(body_nodes))
         captures = {
             capture
             for capture in captures

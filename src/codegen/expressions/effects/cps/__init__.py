@@ -134,16 +134,17 @@ class RuntimeCPSCodegenMixin(
         self._release_managed(closure, signature)
         return step
 
-    def _emit_captured_cps_body(self, node, statements, function, signature, arguments, closures=()):
+    def _emit_captured_cps_body(self, node, statements, function, signature, arguments, closures=None):
         """Call a function made of `statements` whose parameters are the captures, `closures` and those of `node`."""
+        closures = closures or {}
         captures = sorted(self._active_captures.items())
-        names = [*(name for name, _ in captures), *(name for name, _ in closures)]
+        names = [*(name for name, _ in captures), *closures]
         names.extend(parameter.name for parameter in node.value.params)
         body_signature = replace(
             signature,
             parameters=(
                 *(capture_type for _, (_, capture_type, _) in captures),
-                *(signature for _ in closures),
+                *(kind for _, kind in closures.values()),
                 *signature.parameters,
             ),
             parameter_names=(),
@@ -173,7 +174,9 @@ class RuntimeCPSCodegenMixin(
                 environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
             )
             passed.append(self._builder.load(field))
-        return self._builder.call(body, (*passed, *(value for _, value in closures), *arguments), name="body_outcome")
+        return self._builder.call(
+            body, (*passed, *(value for value, _ in closures.values()), *arguments), name="body_outcome"
+        )
 
     def _cps_unmatched_operations_supported(self, signature):
         """Report whether an outer handler can receive every operation of the computation."""

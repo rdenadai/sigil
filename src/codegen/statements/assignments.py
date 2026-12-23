@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import qualified_codegen_name
 from src.analyzer.types import (
     ArrayType,
     BYTE,
@@ -27,7 +26,6 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTType
-from src.specialization.types import type_arguments_key
 
 
 class AssignmentsCodegenMixin:
@@ -311,34 +309,7 @@ class AssignmentsCodegenMixin:
         declaration = node.value
         declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
         if declaration.type_parameters:
-            specializations = {
-                (tuple(call.metadata["resolved_type_arguments"]), call.metadata["specialized_signature"])
-                for call in self._nodes(self._ast)
-                if call.type in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
-                and call.value == declaration.name
-                and call.metadata.get("function_declaration_id") == id(node)
-                and "resolved_type_arguments" in call.metadata
-                and "specialized_signature" in call.metadata
-            }
-            # Name local functions in emission order so the IR is the same on every run.
-            local_names = self._generic_local_function_names  # type: ignore[attr-defined]
-            module_name = self._module_name  # type: ignore[attr-defined]
-            local_name = local_names.setdefault(
-                id(node), qualified_codegen_name(module_name, f"{declaration.name}.local.{len(local_names)}")
-            )
-            for type_arguments, signature in sorted(specializations, key=lambda item: type_arguments_key(item[0])):
-                function_name = self._specialized_function_name(local_name, type_arguments)
-                slot = self._entry_alloca(self._llvm_type(signature), f"{declaration.name}.local")
-                self._builder.store(ir.Constant(self._llvm_type(signature), None), slot)
-                value = self._emit_local_function(node, signature=signature, function_name=function_name)
-                self._builder.store(value, slot)
-                resolved_arguments = tuple(
-                    self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
-                )
-                self._generic_local_names[(id(node), resolved_arguments)] = function_name  # type: ignore[attr-defined]
-                self._locals[function_name] = slot  # type: ignore[attr-defined]
-                self._local_semantic_types[function_name] = signature  # type: ignore[attr-defined]
-                self._track_managed_local(slot, signature)
+            self._emit_local_generic_function(node)  # type: ignore[attr-defined]
             return
         slot = self._entry_alloca(self._llvm_type(declared_type), declaration.name)
         self._builder.store(ir.Constant(self._llvm_type(declared_type), None), slot)
