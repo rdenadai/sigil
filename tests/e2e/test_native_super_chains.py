@@ -161,3 +161,74 @@ fn main() -> None:
 """,
         "1\n1\n1\n1\n1\n0\n0\n0\n1\n2\n1\n[]\n",
     )
+
+
+def test_an_imported_chain_passes_a_hidden_base(tmp_path):
+    # docs/examples/02-intermediate/11d-c3-next-method-resolution.sl: `Root` is not a name in the module of `Left`.
+    (tmp_path / "m0.sl").write_text(
+        """export class Root:
+    pub fn chain(self) -> string:
+        return 'root'
+export class Mid(Root):
+    pub m: int32 = 1
+"""
+    )
+    (tmp_path / "m1.sl").write_text(
+        """from m0 import Mid
+export class Left(Mid):
+    pub l: int32 = 2
+    pub fn own(self) -> int32:
+        return self.l
+    pub override fn chain(self) -> string:
+        return `{super.chain()} left{self.own()}`
+export class Right:
+    pub r: int32 = 3
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m1 import Left, Right
+class Both(Right, Left):
+    pub b: int32 = 4
+fn main() -> None:
+    print(Both().chain())
+    let right: Right = Both()
+    print(right.r)
+""",
+        "root left2\n3\n",
+    )
+
+
+def test_an_imported_chain_performs_between_its_calls(tmp_path):
+    # docs/examples/02-intermediate/11d-c3-next-method-resolution.sl: each call of the chain suspends.
+    (tmp_path / "m.sl").write_text(
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+export class Root:
+    pub fn chain(self) -> string & {Ask}:
+        return 'root'
+export class Left(Root):
+    pub l: int32 = 2
+    pub override fn chain(self) -> string & {Ask}:
+        return `{super.chain()} left{perform Ask.ask()} {self.l}`
+export class Right(Root):
+    pub r: int32 = 3
+    pub override fn chain(self) -> string & {Ask}:
+        return `{super.chain()} right{perform Ask.ask()} {self.r}`
+export Ask
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m import Ask, Left, Right
+class Both(Left, Right):
+    pub b: int32 = 4
+fn main() -> None:
+    let both = Both()
+    let text = handle both.chain():
+        effect Ask.ask() => resume 7
+    print(text)
+""",
+        "root right7 3 left7 2\n",
+    )
