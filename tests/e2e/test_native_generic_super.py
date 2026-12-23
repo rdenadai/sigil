@@ -590,3 +590,22 @@ fn main() -> None:
 """,
         "[3]\n[3]\n",
     )
+
+
+def test_junction_field_write_in_a_generic_function(tmp_path):
+    # docs/examples/03-advanced/18-junctions.sl: the members have the type arguments of the call.
+    run_with_asan(
+        tmp_path,
+        """class A[T]:
+    pub n: int32 = 1
+    pub l: list[T] = []
+fn f[T](v: T) -> int32:
+    let j: all[A[T]] = all(A[T](), A[T]())
+    j.n := 4
+    print(j.n)
+    return 1
+fn main() -> None:
+    print(f('a'))
+""",
+        "all(4, 4)\n1\n",
+    )
