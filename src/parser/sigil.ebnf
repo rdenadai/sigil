@@ -528,6 +528,7 @@ effect_operation_ref = identifier, dot, effect_operation_name;
 (* `builtin_type_name` is a reserved name such as `int32` or `list`; after the
    effect and its dot it cannot be a type. *)
 effect_operation_name = identifier | builtin_type_name;
+builtin_type_name = primitive_type | "array" | "list" | "tuple" | "set" | "map";
 perform_expression = "perform", effect_operation_ref, lparen,
                       [ expression, { comma, expression } ], rparen;
 resume_expression = "resume", expression;
