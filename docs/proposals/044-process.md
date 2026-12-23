@@ -1,16 +1,15 @@
 ---
 sep: 044
-status: partial
+status: implemented
 proposed: 2026-12-18
 approved: 2026-12-18
-implemented:
+implemented: 2026-12-23
 superseded-by:
 ---
 # Child Processes and Shared Buffers
 
-> **Status:** partial. `std.process` and `File.is_terminal` are implemented on
-> Linux (stages 1 and 3 to 6); macOS is best effort and Windows is deferred.
-> `std.shared` (stage 2) is designed but not implemented.
+> **Status:** implemented on Linux: `std.process`, `std.shared`, and
+> `File.is_terminal`. macOS is best effort and Windows is future work.
 
 ## Motivation
 
@@ -157,7 +156,8 @@ decision 1).
 
 `SharedBuffer` is a compiler-owned opaque handle type with the same rules as
 `Child`. Every function below is a native entry; the module's Sigil code is
-only the error record.
+only the error record. None of them carries the `Blocking` effect, so async
+code may call them: they work on memory and never wait for another process.
 
 ```sigil
 module std.shared
@@ -377,11 +377,22 @@ source.
 
 `shared.create(name, size)` creates a new named buffer of `size` bytes,
 filled with zeros, and maps it. It fails with `already_exists` if the name is
-taken. `shared.open(name)` maps an existing buffer at its current size.
+taken. The memory is reserved at once, so a system without room for it gives
+`Err(shared_failure)` here, not a failure at some later write; a `create` that
+fails leaves no name behind. `shared.open(name)` maps an existing buffer at its
+current size, which stays the size of that handle.
 `shared.unlink(name)` removes the name; mappings already open stay valid until
 released. Names are 1 to 30 characters from `[A-Za-z0-9_.-]`; the runtime
 adds the leading `/` (macOS limits names to 31 bytes including it). Any other
-name, and `size < 1`, is `Err(invalid_argument)`.
+name, `.` and `..`, and `size < 1`, is `Err(invalid_argument)`.
+
+Names are common to every user of the machine, and any of them can take a name
+first. So a buffer is created with mode 0600, `create` never uses an object
+that exists, and `open` returns `Err(permission_denied)` for an object that
+belongs to another user, whatever its mode: its bytes would be that user's.
+An object whose size is still 0 is `Err(not_found)`: its creator has made the
+name but not yet the memory, so a program that retries `open` until the
+buffer is there needs only one code.
 
 `shared.allocate(size)` maps an anonymous zero-filled buffer with no name. It
 can be shared only with SEP-045 workers of the same process.
@@ -389,27 +400,42 @@ can be shared only with SEP-045 workers of the same process.
 ### Views
 
 All offsets are byte offsets. An access of `n` bytes at `offset` requires
-`0 <= offset` and `offset + n <= size(buffer)`; otherwise the program traps
-with:
+`0 <= offset` and `offset + n <= size(buffer)`; otherwise the program traps:
+it prints the message to stderr and exits with status 1, like an index outside
+a list.
 
 ```text
-shared buffer: offset 12 out of range for a 4-byte access in a 8-byte buffer
+Runtime error: shared buffer: offset 12 out of range for a 4-byte access in a 8-byte buffer
 ```
+
+`read_bytes` with a negative `count` traps with `shared buffer: count -1 is
+negative`. An access of 0 bytes may start at the very end.
 
 Byte order is the platform's (little-endian on every supported target).
 Plain `get_*` / `set_*` may be unaligned. They have no ordering guarantee:
 a concurrent plain write to the same bytes may be observed partially. The
 runtime implements aligned plain accesses as relaxed atomics and unaligned
 ones byte by byte, so a race is never undefined behavior in the runtime, only
-a possibly torn value in the program.
+a possibly torn value in the program. `read_bytes` and `write_bytes` copy
+aligned words of 8 bytes, and single bytes at the ends.
+
+Another process of the same user can make the object smaller with
+`ftruncate`, or can create it without reserving its memory. The system then
+raises `SIGBUS` at an access to a page that is gone. The runtime installs a
+handler with the first named buffer. For an address in one of its mappings it
+prints `Runtime error: shared buffer: its memory is gone: another process made
+it smaller, or the system has no shared memory left` and exits with status 1.
+Any other `SIGBUS` goes to the action from before.
 
 ### Atomics
 
 `atomic_*` and `compare_exchange_*` are sequentially consistent. Their offset
 must be aligned to the access size (4 or 8); a misaligned offset traps with
-`shared buffer: offset 6 is not aligned for a 4-byte atomic`. `atomic_add`
-wraps on overflow, like the C atomics it lowers to, and returns the previous
-value. `compare_exchange` stores `desired` only when the current value equals
+`shared buffer: offset 6 is not aligned for a 4-byte atomic`. The range is
+checked first. An atomic also orders the plain accesses around it, so data
+written before an `atomic_store` is visible after the `atomic_load` that reads
+the stored value. `atomic_add` wraps on overflow, like the C atomics it lowers
+to, and returns the previous value. `compare_exchange` stores `desired` only when the current value equals
 `expected`, and returns the value it found; the exchange succeeded when that
 value equals `expected`.
 
@@ -439,7 +465,12 @@ native block holding the mapping, its size, and an atomic count of handles
 across all runtimes of the process (SEP-045 workers). The mapping is
 `munmap`ed when that count reaches zero. Releasing a mapping never removes
 its name; only `shared.unlink` does. A name not unlinked outlives the
-program, as POSIX specifies.
+program, as POSIX specifies. That includes a program that traps, calls
+`process.exit`, or is killed: the system unmaps its memory, and the name stays.
+
+There is no `close`. An early close would leave aliases without memory and need
+a check and an error for them; a program that wants the memory back early
+lets go of its last reference.
 
 A `SharedBuffer` reachable through a frozen value stays writable: freezing
 applies to Sigil heap values, and the buffer's bytes are not one.
@@ -482,7 +513,7 @@ E0307 signature mismatch.
 
 - Location: `src/runtime/std/process.c` (children, over libuv),
   `src/runtime/std/streams.c` (the stream code that `std.net` and pipes
-  share), and later `src/runtime/std/shared.c` (POSIX only). All are
+  share), and `src/runtime/std/shared.c` (POSIX only). All are
   internal; nothing is exposed through SEP-038 FFI.
 - Spawning uses `uv_spawn` on the SEP-040 loop without
   `UV_PROCESS_DETACHED`. The child record has user aliases plus internal
@@ -499,16 +530,21 @@ E0307 signature mismatch.
   killing the program. libuv resets signal dispositions in the child.
 - `sigil_uv_before_close` keeps one callback for the streams and one for the
   children, so both close at the end of `async main`.
-- `SharedBuffer` uses `shm_open(O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600)`,
-  `ftruncate`, `mmap(MAP_SHARED)`, and closes the descriptor right after
-  mapping. `open` reads the size with `fstat`. `allocate` uses
-  `mmap(MAP_SHARED | MAP_ANONYMOUS)`.
+- `SharedBuffer` uses `shm_open(O_CREAT | O_EXCL | O_RDWR, 0600)`, which makes
+  the descriptor close-on-exec itself, `posix_fallocate` on Linux and
+  `ftruncate` elsewhere, `mmap(MAP_SHARED)`, and closes the descriptor right
+  after mapping. `open` reads the owner and the size with `fstat`. `allocate`
+  uses `mmap(MAP_SHARED | MAP_ANONYMOUS)`.
+- A handle is a small object with the count of its runtime, and points to the
+  block with the mapping and the atomic count. A SEP-045 worker that receives a
+  buffer gets a new handle to the same block.
 - Views and atomics lower to direct calls of small C functions
   (`sigil_shared_get_i64`, ...) that do the bounds check and the access.
   They are leaf calls with no refcount traffic.
 - Linking: importing `std.process` links libuv, like `std.net`. Importing
   `std.shared` links no libuv; on Linux it adds `-lrt` (a stub on glibc 2.34
-  and later, required before). macOS needs no flag.
+  and later, required before). macOS needs no flag. A static library
+  (SEP-038) leaves `-lrt` to the C program, as it does `-luv`.
 - Platforms: Linux in CI, macOS best effort, Windows deferred, as SEP-040
   decided. On Windows, `uv_spawn` would work but signals, `shm_open`, and the
   `ExitStatus.signal` field need their own design.
@@ -578,26 +614,28 @@ Each stage is one pull request with its tests.
    output flushed before exit, children killed, exit status, a terminal
    against a pipe.
 6. **Documentation.** `docs/lang/` page and runnable `docs/examples/`
-   programs; set this SEP to `partial` (Windows deferred).
+   programs.
 
 Stage 2 does not depend on SEP-023 codegen and can land at any time.
 
 ## Status
 
-Partial, 2026-12-22. Implemented on Linux, with native tests under
-AddressSanitizer in `tests/e2e/process/` and performance tests in
+Implemented on Linux, 2026-12-23, with native tests under AddressSanitizer in
+`tests/e2e/process/` and `tests/e2e/shared/`, and performance tests in
 `tests/performance/test_process_performance.py`:
 
 - stage 1: `std.process`, `Child`, `Pipe`, and `E0346`;
+- stage 2: `std.shared`, `SharedBuffer`, `SharedError` at `main` and
+  `async main`;
 - stage 3: `start`, `wait`, `kill`, `pid`, `id`, PATH resolution, argument
   checks, `kill_on_drop`, kill and reap at the end of `async main`;
 - stage 4: pipes over the shared stream code, `run`, `SIGPIPE`;
 - stage 5: `process.exit`, `File.is_terminal`, `ProcessError` at `async main`;
-- stage 6: the guide page `docs/lang/04-expert/10-processes.md` and
-  `docs/examples/04-expert/21d-child-processes.sl`.
+- stage 6: the guide pages `docs/lang/04-expert/10-processes.md` and
+  `11-shared-memory.md`, with the examples `21d-child-processes.sl` and
+  `21e-shared-memory.sl` in `docs/examples/04-expert/`.
 
-Not implemented: stage 2 (`std.shared`, `SharedBuffer`, `SharedError` at
-`main`) and its two performance tests, macOS verification, and Windows.
+Future work: macOS verification, and Windows.
 
 ## Alternatives considered
 
@@ -628,6 +666,11 @@ Not implemented: stage 2 (`std.shared`, `SharedBuffer`, `SharedError` at
   literal. When enums land, the literals can become their cases.
 - **`SharedBuffer` inside `std.process`.** Rejected: workers would import a
   module that links libuv just to share memory.
+- **`ftruncate` without reserving the memory.** Rejected on Linux: `/dev/shm`
+  is often small in a container, and a full one would end the program at some
+  write long after `create` succeeded.
+- **Sharing a buffer between users.** Not supported: it needs a mode, a group,
+  and a way to say whom to trust. Such programs can use a socket.
 - **Sharing Sigil values in shared memory.** Rejected: heap pointers and
   refcounts are per process.
 

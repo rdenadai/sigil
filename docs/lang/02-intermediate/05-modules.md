@@ -61,6 +61,7 @@ These modules come with the compiler:
 | `std.io` | memory buffers and standard streams: [Files](11-files.md#buffers-and-standard-streams); timers and line input for async code: [Async](../04-expert/02-async.md#waiting-with-stdio) |
 | `std.env` | program arguments and environment variables: [Program arguments](12-program-arguments.md) |
 | `std.process` | run other programs: [Child processes](../04-expert/10-processes.md) |
+| `std.shared` | memory that several processes share: [Shared memory](../04-expert/11-shared-memory.md) |
 | `std.net` | DNS lookups and TCP clients: [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
 
 `import std.math` looks only in the compiler's standard library. `import math`

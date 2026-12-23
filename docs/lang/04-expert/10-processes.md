@@ -1,9 +1,8 @@
 # Child Processes
 
-**Status: partial.** `std.process` works on Linux; macOS is best effort and
-Windows waits for SEP-040. Shared memory between processes (`std.shared`) is
-designed but not implemented. See
-[SEP-044](../../proposals/044-process.md).
+**Status: implemented.** `std.process` works on Linux; macOS is best effort and
+Windows is future work. See [SEP-044](../../proposals/044-process.md). For
+memory that two processes share, see [Shared memory](11-shared-memory.md).
 
 `std.process` starts other programs from async code, reads what they write,
 and waits for them:
@@ -110,4 +109,4 @@ Tasks.
 terminal, and false for files and pipes. Use it to decide whether to print
 colors or progress bars.
 
-[Previous: C functions](09-c-ffi.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: C functions](09-c-ffi.md) | [Expert](README.md) | Next: [Shared memory](11-shared-memory.md)

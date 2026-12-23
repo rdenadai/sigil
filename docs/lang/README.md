@@ -76,8 +76,8 @@ project first.
    handlers, and other programs, call C functions, or read design previews for
    ownership and macros.
 
-The modules that come with the compiler, for files, paths, processes, the
-network, and math, are listed under
+The modules that come with the compiler, for files, paths, processes,
+shared memory, the network, and math, are listed under
 [Standard library](02-intermediate/05-modules.md#standard-library).
 
 ## Runnable Programs
