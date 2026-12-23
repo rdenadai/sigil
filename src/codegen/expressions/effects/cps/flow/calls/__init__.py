@@ -124,7 +124,7 @@ class CallCPSCodegenMixin:
             finally:
                 self._locals = previous_locals
             if step is None:
-                raise self._error("Continuation lowering does not support this nested handle")
+                raise self._unsupported_effect_code("Continuation lowering does not support this nested handle", call)
         else:
             step = self._emit_expression(call)
             captures = {

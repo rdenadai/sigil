@@ -153,7 +153,9 @@ class DirectEffectCodegenMixin:
                     ):
                         self._emit_assignment(statement)
                     else:
-                        raise self._error("Continuation lowering does not support this handler statement")
+                        raise self._unsupported_effect_code(
+                            "Continuation lowering does not support this handler statement", statement
+                        )
                 action_value = (
                     action.children[0]
                     if action.type in {ASTType.RESUME_EXPRESSION, ASTType.ABORT_EXPRESSION}

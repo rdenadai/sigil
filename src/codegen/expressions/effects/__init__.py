@@ -143,7 +143,14 @@ class EffectsCodegenMixin(
             return
         if self._emit_simple_effect_entry(node, function, signature):
             return
-        raise self._error(f"Continuation lowering is required for effectful function '{node.value.name}'")
+        raise self._unsupported_effect_code(
+            f"Continuation lowering is required for effectful function '{node.value.name}'", node
+        )
+
+    def _unsupported_effect_code(self, message: str, node: ASTNode):
+        """Return the error for code that the check accepts and the lowering does not, with its line and a way out."""
+        line = f" at line {node.token.line}" if node.token is not None else ""
+        return self._error(f"{message}{line}; moving part of the code into a function of its own can avoid it")  # type: ignore[attr-defined]
 
     def _effect_source(self, call: ASTNode) -> ASTNode | None:
         if call.type != ASTType.CALL_EXPRESSION:
@@ -905,7 +912,9 @@ class EffectsCodegenMixin(
                                 raise EffectAbort(result)
                             return result
                         else:
-                            raise self._error("Continuation lowering does not support this handler statement")
+                            raise self._unsupported_effect_code(
+                                "Continuation lowering does not support this handler statement", statement
+                            )
                 finally:
                     for slot, semantic_type in reversed(handler_owned):
                         self._release_managed(self._builder.load(slot), semantic_type)
