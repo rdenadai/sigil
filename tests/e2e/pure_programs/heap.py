@@ -1,6 +1,6 @@
 """Random programs that move objects between the parts of larger objects, and change them later.
 
-`pure_program_generator` covers the calls of a program. This one covers what the parts of a value can share: objects of
+`calls` covers the calls of a program. This one covers what the parts of a value can share: objects of
 several levels, entries of a map, trees, generators and lazy stages that go on after the caller has their object, and
 tasks. Its programs have the same shape, so `settle` and `violation` read both.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import random
 from collections.abc import Callable
 
-from tests.e2e.pure_program_generator import Program
+from tests.e2e.pure_programs.calls import Program
 
 LIST = "list[int32]"
 LEAVES = "list[Leaf]"

@@ -8,8 +8,8 @@ import pytest
 
 from tests.analyzer.purity.programs import errors
 from tests.e2e.native_harness import E2E_SKIP, run_program
-from tests.e2e.pure_heap_generator import HeapGenerator
-from tests.e2e.pure_program_generator import Generator, settle, violation
+from tests.e2e.pure_programs.heap import HeapGenerator
+from tests.e2e.pure_programs.calls import Generator, settle, violation
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
