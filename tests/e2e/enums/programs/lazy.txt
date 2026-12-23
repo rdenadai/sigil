@@ -1,0 +1,32 @@
+Text { body: g0 }
+Stop
+Text { body: g1 }
+Stop
+w0
+w0!
+stop
+stop
+Text { body: g0 }
+Text { body: was stop 1 }
+Data { numbers: [1], at: 0+1i }
+Text { body: dflt1 }
+Stop
+Stop
+f1
+<stop>
+Text { body: k1 }
+true
+Ok(Text { body: ok1 })
+Err(Stop)
+Ok(ok2)
+fin
+Data { numbers: [3], at: 1+2i }
+fin
+fin
+true
+Text { body: tq1 }
+Stop
+Stop
+[Stop, Text { body: a }]
+Text { body: c1 }
+true

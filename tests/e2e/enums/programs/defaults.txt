@@ -1,0 +1,19 @@
+On { since: t0, retries: [1, 2], sub: Off }
+Off
+On { since: later, retries: [1, 2], sub: Off }
+Config { mode: On { since: cfg, retries: [1, 2], sub: Off }, other: Off }
+Off
+On { since: flip1, retries: [1, 2], sub: Off }
+On { since: flip1, retries: [1, 2], sub: Off }
+On { since: own, retries: [1, 2], sub: Off }
+made1
+made1
+true
+On { since: ren, retries: [1, 2], sub: Off }
+Off
+On { since: made1, retries: [1, 2], sub: None }
+3
+made1
+true
+false
+true
