@@ -508,12 +508,9 @@ class CallsCodegenMixin:
                 if isinstance(receiver_type, GenericType)
                 else receiver_type.name
             )
-            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
-            if field_index is None:
+            if str(member.value) not in self._class_fields.get(layout_name, {}):  # type: ignore[attr-defined]
                 raise self._error(f"Unknown lowered field '{member.value}'")
-            field_pointer = self._builder.gep(
-                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
-            )
+            field_pointer = self._object_field_pointer(receiver, layout_name, str(member.value))  # type: ignore[attr-defined]
             field_value = self._builder.load(field_pointer, name=str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]
             nested_access = member.type == ASTType.CLASS_MEMBER_ACCESS and bool(member.children)
@@ -533,7 +530,10 @@ class CallsCodegenMixin:
                     node.metadata.pop("owned_typeops_result", None)
                 return result
             return field_value
-        receiver_class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
+        # `self` has the type of its layout, whose name also holds the type arguments.
+        receiver_class_name = (
+            receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name.split(".", 1)[0]
+        )
         owner = (
             self._method_owner(self._current_class, str(member.value))
             if node.value == "super" and self._current_class
@@ -570,8 +570,8 @@ class CallsCodegenMixin:
             f"{layout_name}.{member.value}.{method_suffix}" if method_suffix else f"{layout_name}.{member.value}"
         )
         specialized = (
-            f"{self._current_class}.__{owner}.{member.value}"
-            if node.value == "super" and owner and current_symbol is not None and len(current_symbol.bases) > 1
+            self._cooperative_method_name(self._local_semantic_types["self"].name, owner, str(member.value))  # type: ignore[attr-defined]
+            if node.value == "super" and owner and current_symbol is not None
             else (layout_function.name if node.value != "super" and isinstance(layout_function, ir.Function) else None)
         )
         function = self.module.globals.get(specialized) if specialized else None

@@ -217,6 +217,34 @@ Diamond.describe()
         -> Root.describe()
 ```
 
+### Object layout
+
+An object is one allocation, whatever class a reference to it names. It holds a
+reference count, a pointer to the vtable of its class, an identity, and the
+fields of all its classes, the last base of the resolution order first. A
+conversion to a base does not change the pointer, so identity, release, and
+freezing work the same through every base.
+
+With single inheritance the layout of a base is a prefix of the layout of its
+subclass. Fields and methods keep their index, and code that knows the object
+as the base uses that index directly.
+
+With several bases only one of them can be that prefix. The compiler knows all
+classes of a program, so it finds the fields that some subclass keeps at
+another index than the base does. Only these *displaced* fields cost more: code
+that knows the object as such a base asks `sigil_class_field_offset`, which
+reads the offset from a table in the vtable. A class with several bases, and
+every subclass of one, finds its methods in the vtable by name instead of by
+index. Hierarchies with single inheritance keep the direct access and their
+size.
+
+Two bases that declare a field with the same name share one field. Its type must
+be the same in both, and a generic base must have the same type arguments
+wherever it appears in the hierarchy; anything else is an error (`E0377`).
+
+An inherited method that calls `super` is compiled again for each class with
+several bases, because its next method depends on the class of the object.
+
 ### Cooperative `super`
 
 `super.method(...)` continues lookup at the next class in the active MRO. It is

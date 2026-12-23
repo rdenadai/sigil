@@ -5,30 +5,44 @@ from typing import Any
 from src.analyzer.symbols import ClassSymbol, ModuleSymbol, RecordSymbol
 from src.analyzer.types import FunctionType, SemanticType
 from src.module_graph import ModuleGraph
-from src.parser import ASTNode
+from src.parser import ASTNode, ASTType
+from src.specialization.base_fields import calls_super, has_several_bases
 from src.specialization.closure import SpecializationClosure, constructor_defaults, requests_specialization
 from src.specialization.nodes import _walk_ast_nodes
 
 
-def _share_constructor_types(analyses: dict[str, Any], owners: dict[str, tuple[str, str, Any]]) -> None:
-    """Give each module the types in the constructors of its imported bases: a subclass emits those bodies again."""
-    constructor_types: dict[int, dict[int, SemanticType]] = {}
-    for module_name, analysis in analyses.items():
+def _share_inherited_bodies(closure: SpecializationClosure) -> None:
+    """Give each module the types in the parts of imported bases that its classes emit again.
+
+    These are the field defaults, the constructors, and with several bases the methods that call `super`.
+    """
+    shared: dict[int, dict[int, SemanticType]] = {}
+    for module_name, analysis in closure.analyses.items():
         for symbol in list(analysis["symbols"].values()):
-            for base in symbol.base_symbols.values() if isinstance(symbol, ClassSymbol) else ():
-                constructor = base.methods.get("new")
-                provider = owners.get(base.codegen_name or "")
-                if constructor is None or provider is None or provider[0] == module_name:
+            if not isinstance(symbol, ClassSymbol):
+                continue
+            several_bases = has_several_bases(symbol)
+            for base in symbol.base_symbols.values():
+                provider = closure.owners.get(base.unique_name)
+                if provider is None or provider[0] == module_name:
                     continue
-                if id(constructor) not in constructor_types:
-                    provider_types = analyses[provider[0]]["node_types"]
-                    constructor_types[id(constructor)] = {
-                        id(item): provider_types[id(item)]
-                        for node in _walk_ast_nodes({"body": [constructor.declaration, *constructor_defaults(base)]})
-                        for item in (node, *node.metadata.get("bound_arguments", ()))  # may be a copy of the child
-                        if id(item) in provider_types
-                    }
-                analysis["node_types"].update(constructor_types[id(constructor)])
+                methods = [
+                    method.declaration
+                    for method in base.methods.values()
+                    if method.name == "new" or several_bases and calls_super(method)
+                ]
+                fields = [node for node in base.declaration.children if node.type == ASTType.CLASS_ATTRIBUTE]
+                for body in (*fields, *methods, *constructor_defaults(base)):
+                    if id(body) not in shared:
+                        provider_types = closure.analyses[provider[0]]["node_types"]
+                        shared[id(body)] = {
+                            id(item): provider_types[id(item)]
+                            for node in _walk_ast_nodes({"body": [body]})
+                            for item in (node, *node.metadata.get("bound_arguments", ()))  # may be a copy of the child
+                            if id(item) in provider_types
+                        }
+                    analysis["node_types"].update(shared[id(body)])
+                    closure.show_classes(module_name, tuple(dict.fromkeys(shared[id(body)].values())))
 
 
 def _share_default_types(call: ASTNode, caller: dict[str, Any], analyses: dict[str, Any]) -> None:
@@ -52,7 +66,6 @@ def _share_default_types(call: ASTNode, caller: dict[str, Any], analyses: dict[s
 
 def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any]) -> None:
     closure = SpecializationClosure(graph, analyses)
-    owners = closure.owners
     record_metadata = {}
     for codegen_name, (module_name, record_symbol) in closure.record_owners.items():
         provider_types = analyses[module_name]["node_types"]
@@ -100,6 +113,6 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
         all_record_metadata.update(metadata)
     for analysis in analyses.values():
         analysis["node_types"].update(all_record_metadata)
-    _share_constructor_types(analyses, owners)
+    _share_inherited_bodies(closure)
 
     closure.run()
