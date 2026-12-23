@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from copy import copy
 
 from llvmlite import binding, ir
@@ -127,6 +127,12 @@ class CodegenBase:
         # Cleanup of a `try` that began after its frame was suspended, by frame, and the functions that run it.
         self._cps_unattached_cleanups: dict[int, tuple[ASTNode, ...]] = {}
         self._cps_cleanup_joins: set[ir.Function] = set()
+        # Where a failed `try` goes in a function with effects: the LLVM function it runs in, its cleanup and its
+        # frame, and the enclosing `catch`, called with the error and the frame.
+        self._cps_error_exit: tuple[ir.Function, list[ASTNode] | None, ir.Value | None] | None = None
+        self._cps_keeps_hidden = False
+        self._cps_shared_names: set[str] = set()
+        self._cps_catch: Callable[[ir.Value, ir.Value | None], None] | None = None
         self._type_substitutions: dict[str, SemanticType] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 

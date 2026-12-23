@@ -408,6 +408,7 @@ class MatchCPSCodegenMixin:
             self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
             self._restore_managed_tracking(tracking)
             binding_snapshot = self._cleanup_snapshot()
+            self._cps_hide_names(self._pattern_binding_names(pattern))
             self._emit_match_bindings(pattern, subject, subject_type)
             if arm.metadata.get("cps_arm") and not arm.metadata.get("cps_guarded"):
                 if subject_owned:
@@ -610,6 +611,7 @@ class MatchCPSCodegenMixin:
                 saved_classes.copy(),
             )
             binding_snapshot = self._cleanup_snapshot()
+            self._cps_hide_names(self._pattern_binding_names(pattern))
             self._emit_match_bindings(pattern, subject, subject_type)
             if effectful_guard:
                 self._emit_cps_guarded_match_arm(node, index, function, cleanup, parent_frame, tail)

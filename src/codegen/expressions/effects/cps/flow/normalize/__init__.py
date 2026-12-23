@@ -15,11 +15,6 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
         changed = False
         for index, statement in enumerate(statements):
             position = f"{path}.{index}" if path else str(index)
-            replacement = self._cps_normalize_result_catch(statement, position)
-            if replacement is not None:
-                body.extend(replacement)
-                changed = True
-                continue
             replacement = self._cps_normalize_statement(statement, position)
             if replacement is None and statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
                 replacement = self._cps_normalize_call_statement(statement, position)
@@ -121,13 +116,9 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     changed = True
                     continue
             if statement.type == ASTType.TRY_STATEMENT:
-                protected, normalized = self._cps_normalize_block(statement.value, position)
-                if normalized:
-                    rewritten = ASTNode(
-                        statement.type, protected, statement.children, statement.token, dict(statement.metadata)
-                    )
-                    recovered = self._cps_normalize_result_catch(rewritten, position)
-                    body.extend(recovered if recovered is not None else [rewritten])
+                rewritten = self._cps_normalize_try(statement, position)
+                if rewritten is not None:
+                    body.append(rewritten)
                     changed = True
                     continue
             body.append(statement)

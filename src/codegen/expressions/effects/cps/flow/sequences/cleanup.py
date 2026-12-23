@@ -309,7 +309,7 @@ def _cps_clear_frame_cleanup(self, frame):
 
 
 def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue):
-    if suffix or on_fallthrough is not None:
+    if suffix or on_fallthrough is not None or self._cps_catch is not None:
         pending_cleanups = self._cps_unattached_cleanups
         cleanup_key = id(parent_frame)
         previous_cleanups = pending_cleanups.get(cleanup_key, ())
@@ -322,6 +322,7 @@ def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_
         def after_try(frame):
             finish_try(frame)
             current = pending_cleanups.pop(cleanup_key, None)
+            protected_catch, self._cps_catch = self._cps_catch, enclosing_catch
             if previous_cleanups:
                 pending_cleanups[cleanup_key] = previous_cleanups
             try:
@@ -335,6 +336,7 @@ def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_
                     on_continue=on_continue,
                 )
             finally:
+                self._cps_catch = protected_catch
                 if current is not None:
                     pending_cleanups[cleanup_key] = current
 
@@ -346,8 +348,15 @@ def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_
             finish_try(frame)
             (on_continue or on_fallthrough)(None if cleanup is not None else frame)
 
+        enclosing_catch = self._cps_catch
+
+        def catch_try(error, frame):
+            finish_try(frame)
+            enclosing_catch(error, None if cleanup is not None else frame)
+
         if parent_frame is not None:
             pending_cleanups[cleanup_key] = (*statement.children[0].children, *previous_cleanups)
+        self._cps_catch = catch_try if enclosing_catch is not None else None
         try:
             self._emit_cps_sequence(
                 statement.value,
@@ -359,6 +368,7 @@ def emit_try(self, statement, suffix, function, on_fallthrough, cleanup, parent_
                 on_continue=continue_try if on_fallthrough is not None else None,
             )
         finally:
+            self._cps_catch = enclosing_catch
             if previous_cleanups:
                 pending_cleanups[cleanup_key] = previous_cleanups
             else:

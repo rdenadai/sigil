@@ -15,8 +15,9 @@ class ResultCodegenMixin:
         source_type = self._substitute_type(source_type, self._type_substitutions)  # type: ignore[attr-defined]
         if not isinstance(source_type, ResultType):
             raise self._error("try expression requires a Result value")
-        return_type = getattr(self, "_current_return_type", None)
         handler = getattr(self, "_active_try_handler", None)
+        suspends = self._cps_error_exit is not None and self._cps_error_exit[0] is self._builder.function
+        return_type = self._cps_return_type if suspends else getattr(self, "_current_return_type", None)
         if not isinstance(return_type, ResultType) and (handler is None or handler.get("dispatch") is None):
             raise self._error("try expression requires a Result return type")
 
@@ -72,6 +73,8 @@ class ResultCodegenMixin:
             self._unwind_to_handler(handler)  # type: ignore[attr-defined]
             self._builder.store(error_value, handler["error_slot"])
             self._builder.branch(handler["dispatch"])
+        elif suspends:
+            self._emit_cps_error(error_value, source_type.error)  # type: ignore[attr-defined]
         else:
             error_value = self._coerce_option_payload(error_value, return_type.error, source_type=source_type.error)
             propagated = ir.Constant(self._llvm_type(return_type), None)

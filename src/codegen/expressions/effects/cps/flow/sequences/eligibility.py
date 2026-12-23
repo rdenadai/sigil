@@ -17,7 +17,6 @@ from src.analyzer.types import (
     PrimitiveType,
     RangeType,
     RecordType,
-    ResultType,
     TupleType,
     can_assign,
 )
@@ -127,6 +126,17 @@ def _cps_sequence_supported(
                 )
             )
         if statement.type == ASTType.TRY_STATEMENT:
+            if statement.children[0].type == ASTType.CATCH_CLAUSE:
+                return self._cps_catch_supported(
+                    statement,
+                    statements[index + 1 :],
+                    names,
+                    result_type=result_type,
+                    allow_fallthrough=allow_fallthrough,
+                    allow_break=allow_break,
+                    types=types,
+                )
+            declared = self._cps_try_variables(statement.value)
             return (
                 len(statement.children) == 1
                 and statement.children[0].type == ASTType.FINALLY_CLAUSE
@@ -145,11 +155,11 @@ def _cps_sequence_supported(
                     index == len(statements) - 1
                     or self._cps_sequence_supported(
                         statements[index + 1 :],
-                        names.copy(),
+                        names | declared.keys(),
                         result_type=result_type,
                         allow_fallthrough=allow_fallthrough,
                         allow_break=allow_break,
-                        types=types.copy(),
+                        types={**types, **declared},
                     )
                 )
             )
@@ -292,6 +302,8 @@ def _cps_sequence_supported(
             ):
                 return False
             continue
+        if statement.type == ASTType.TRY_EXPRESSION and self._handle_computation_is_pure(statement):
+            continue
         if statement.type == ASTType.PERFORM_EXPRESSION:
             if not self._cps_supported_operation_result(self._node_semantic_type(statement)) or any(
                 not self._cps_supported_operation_result(self._node_semantic_type(argument))
@@ -367,22 +379,6 @@ def _cps_sequence_supported(
                     names.add(statement.value.name)
                     types[statement.value.name] = kind
                     continue
-            if initializer.type == ASTType.TRY_EXPRESSION and initializer.metadata.get("cps_try"):
-                source_type = self._node_semantic_type(initializer.children[0])
-                if (
-                    not isinstance(source_type, ResultType)
-                    or not isinstance(result_type, ResultType)
-                    or (
-                        not self._cps_try_payload_supported(source_type.error, result_type.error)
-                        or not self._cps_try_payload_supported(source_type.success, self._node_semantic_type(statement))
-                    )
-                ):
-                    return False
-                names.add(statement.value.name)
-                types[statement.value.name] = self._node_semantic_type(statement)
-                continue
-            if initializer.type == ASTType.TRY_EXPRESSION:
-                return False
         if statement.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
             return False
         semantic_type = self._node_semantic_type(statement)

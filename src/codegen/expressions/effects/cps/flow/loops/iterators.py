@@ -39,18 +39,17 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
             )
         )
 
-    def _emit_cps_iterator_error(self, iterator, function, cleanup, parent_frame):
+    def _emit_cps_iterator_error(self, iterator, cleanup, parent_frame):
         pointer = ir.IntType(8).as_pointer()
         error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
             self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_pipeline_error"
         )
         error = self._builder.call(error_runtime, (iterator,))
-        outcome_type = function.function_type.return_type
-        result_type = outcome_type.elements[1]
-        value = ir.Constant(result_type, None)
-        value = self._builder.insert_value(value, ir.Constant(ir.IntType(8), 0), 0)
-        value = self._builder.insert_value(value, self._builder.bitcast(error, result_type.elements[2]), 2)
-        self._emit_cps_sequence_return(value, None, cleanup, parent_frame, outcome_type)
+        error_type = self._cps_return_type.error
+        enclosing_exit = self._cps_error_exit
+        self._cps_error_exit = self._builder.function, cleanup, parent_frame
+        self._emit_cps_error(self._builder.bitcast(error, self._llvm_type(error_type)), error_type)
+        self._cps_error_exit = enclosing_exit
 
     def _emit_cps_iterator_loop(
         self, loop, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
@@ -118,7 +117,7 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
                 self._builder.icmp_unsigned("==", status, ir.Constant(ir.IntType(8), 2)), failed, completed
             )
             self._builder.position_at_end(failed)
-            self._emit_cps_iterator_error(cursor, function, cleanup, loop_function.args[1])
+            self._emit_cps_iterator_error(cursor, cleanup, loop_function.args[1])
             self._builder.position_at_end(completed)
             self._locals = loop_locals.copy()
             self._local_semantic_types = loop_types.copy()

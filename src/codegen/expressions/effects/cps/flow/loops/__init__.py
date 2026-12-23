@@ -366,7 +366,12 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             if loop.value is None:
                 self._builder.branch(body)
             else:
-                self._builder.cbranch(self._emit_expression(loop.value), body, completed)
+                enclosing_exit = self._cps_error_exit
+                self._cps_error_exit = loop_function, cleanup, loop_function.args[0]
+                condition = self._emit_expression(loop.value)
+                self._drain_expression_temporaries()
+                self._cps_error_exit = enclosing_exit
+                self._builder.cbranch(condition, body, completed)
             loop_locals = self._locals.copy()
             loop_types = self._local_semantic_types.copy()
             loop_tracking = self._save_managed_tracking()

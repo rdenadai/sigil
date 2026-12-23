@@ -1,260 +1,27 @@
 """Stage statement values in source order across effect suspensions."""
 
-from src.analyzer.types import BOOL, INT32, MapType, ResultType
+from src.analyzer.types import BOOL, INT32, MapType
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
-
-from ..results import result_catch_parts
 
 
 class StatementCPSCodegenMixin:
-    def _cps_normalize_result_catch(self, statement, position):
-        parts = result_catch_parts(statement)
-        if parts is None and statement.type == ASTType.TRY_STATEMENT:
-            for index, item in enumerate(statement.value):
-                if item.type not in {ASTType.CALL_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}:
-                    continue
-                selected = next(
-                    (i for i, child in enumerate(item.children) if child.type == ASTType.TRY_EXPRESSION), None
-                )
-                if selected is None or selected != (1 if item.type == ASTType.ASSIGNMENT_EXPRESSION else 0):
-                    continue
-                expression = item.children[selected]
-                kind = self._node_semantic_type(expression)
-                name = f".sigil.effect.catch.operand.{position}.{index}"
-                identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
-                binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression])
-                for node in (identifier, binding):
-                    self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
-                    self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
-                children = list(item.children)
-                children[selected] = identifier
-                metadata = dict(item.metadata)
-                if "bound_arguments" in metadata:
-                    metadata["bound_arguments"] = [
-                        identifier if argument is expression else argument for argument in metadata["bound_arguments"]
-                    ]
-                rewritten = ASTNode(item.type, item.value, children, item.token, metadata)
-                rewritten_type = self._node_semantic_type(item)
-                if rewritten_type is not None:
-                    self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = rewritten_type
-                    self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = rewritten_type
-                protected = ASTNode(
-                    statement.type,
-                    [*statement.value[:index], binding, rewritten, *statement.value[index + 1 :]],
-                    statement.children,
-                    statement.token,
-                    dict(statement.metadata),
-                )
-                return self._cps_normalize_result_catch(protected, position)
-        if parts is None:
+    def _cps_normalize_try(self, statement, position):
+        """Normalize a `try` with catches, and put its `finally` in a `try` around it."""
+        protected, changed = self._cps_normalize_block(statement.value, position)
+        clauses = []
+        for index, clause in enumerate(statement.children):
+            if clause.type == ASTType.CATCH_CLAUSE:
+                body, normalized = self._cps_normalize_block(clause.children, f"{position}.catch.{index}")
+                if normalized:
+                    clause = ASTNode(clause.type, clause.value, body, clause.token, dict(clause.metadata))
+                    changed = True
+            clauses.append(clause)
+        catches = [clause for clause in clauses if clause.type == ASTType.CATCH_CLAUSE]
+        finalizers = [clause for clause in clauses if clause.type != ASTType.CATCH_CLAUSE]
+        if not changed and not (catches and finalizers):
             return None
-        try_index, binding, following, catches, finally_clauses = parts
-        if (
-            len(finally_clauses) > 1
-            or not catches
-            or catches[-1].type != ASTType.CATCH_CLAUSE
-            or any(caught.type != ASTType.CATCH_CLAUSE or not caught.children for caught in catches)
-        ):
-            return None
-        source = binding.children[0].children[0]
-        source_type = self._node_semantic_type(source)
-        if not isinstance(source_type, ResultType) or (
-            source.type != ASTType.PERFORM_EXPRESSION
-            and self._cps_effectful_call(source) is None
-            and not self._handle_computation_is_pure(source)
-        ):
-            return None
-        if any(
-            item.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-            and item.children
-            and item.children[0].type == ASTType.TRY_EXPRESSION
-            for item in following
-        ):
-            nested = ASTNode(ASTType.TRY_STATEMENT, list(following), list(catches))
-            following = self._cps_normalize_result_catch(nested, f"{position}.next")
-            if following is None:
-                return None
-        following = self._cps_normalize_block(following, f"{position}.success")[0]
-        if catches[-1].value is not None and catches[-1].value.type != ASTType.WILDCARD_PATTERN:
-            if following:
-                returned = following[-1]
-                if returned.type != ASTType.RETURN_STATEMENT or not returned.children:
-                    return None
-                kind = self._node_semantic_type(returned.children[0])
-            else:
-                kind = getattr(self, "_cps_normalizing_return_type", None)
-            if not isinstance(kind, ResultType) or kind.error != source_type.error:
-                return None
-            error_name = f".sigil.effect.catch.error.{position}"
-            error = ASTNode(ASTType.IDENTIFIER, error_name)
-            propagated = ASTNode(
-                ASTType.CALL_EXPRESSION,
-                "Err",
-                [error],
-                metadata={"resolved_symbol": self._analysis["symbols"]["Err"]},
-            )
-            for node, node_type in ((error, source_type.error), (propagated, kind)):
-                self._synthetic_node_types[self._keep_synthetic_node(node)] = node_type
-                self._analysis["node_types"][self._keep_synthetic_node(node)] = node_type
-            catches.append(
-                ASTNode(
-                    ASTType.CATCH_CLAUSE,
-                    ASTNode(ASTType.IDENTIFIER_PATTERN, error_name),
-                    [ASTNode(ASTType.RETURN_STATEMENT, children=[propagated])],
-                )
-            )
-        name = f".sigil.effect.catch.{position}"
-        staged = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [source], source.token)
-        subject = ASTNode(ASTType.IDENTIFIER, name, token=source.token)
-        for node in (staged, subject):
-            self._synthetic_node_types[self._keep_synthetic_node(node)] = source_type
-            self._analysis["node_types"][self._keep_synthetic_node(node)] = source_type
-        ok = ASTNode(ASTType.RESULT_PATTERN, "Ok", [ASTNode(ASTType.IDENTIFIER_PATTERN, binding.value.name)])
-        arms = [
-            (ok, following),
-            *(
-                (
-                    caught.value
-                    if caught.value is not None
-                    and caught.value.type == ASTType.RESULT_PATTERN
-                    and caught.value.value == "Ok"
-                    else ASTNode(
-                        ASTType.RESULT_PATTERN,
-                        "Err",
-                        [
-                            self._catch_payload_pattern(caught.value)
-                            if caught.value is not None
-                            else ASTNode(ASTType.WILDCARD_PATTERN)
-                        ],
-                    ),
-                    self._cps_normalize_block(caught.children, f"{position}.catch.{index}")[0],
-                )
-                for index, caught in enumerate(catches)
-            ),
-        ]
-        matched = ASTNode(
-            ASTType.MATCH_STATEMENT,
-            subject,
-            [
-                ASTNode(ASTType.MATCH_ARM, children=[pattern, *body], metadata={"cps_arm": True})
-                for pattern, body in arms
-            ],
-            statement.token,
-        )
-        body = [*statement.value[:try_index], staged, matched]
-        return [ASTNode(ASTType.TRY_STATEMENT, body, finally_clauses)] if finally_clauses else body
-
-    def _cps_contains_eager_try(self, expression):
-        return (
-            expression.type == ASTType.TRY_EXPRESSION
-            or expression.type
-            in {
-                ASTType.CALL_EXPRESSION,
-                ASTType.BINARY_EXPRESSION,
-                ASTType.CAST_EXPRESSION,
-                ASTType.UNARY_EXPRESSION,
-                ASTType.LIST_LITERAL,
-                ASTType.TUPLE_LITERAL,
-                ASTType.ARRAY_LITERAL,
-                ASTType.SET_LITERAL,
-                ASTType.PERFORM_EXPRESSION,
-            }
-            and any(self._cps_contains_eager_try(child) for child in expression.children)
-        )
-
-    def _cps_normalize_nested_try(self, statement, expression, position):
-        if statement.type not in {
-            ASTType.RETURN_STATEMENT,
-            ASTType.VARIABLE_DECLARATION,
-            ASTType.CONSTANT_DECLARATION,
-        } or (
-            expression.type
-            not in {
-                ASTType.CALL_EXPRESSION,
-                ASTType.BINARY_EXPRESSION,
-                ASTType.CAST_EXPRESSION,
-                ASTType.UNARY_EXPRESSION,
-                ASTType.LIST_LITERAL,
-                ASTType.TUPLE_LITERAL,
-                ASTType.ARRAY_LITERAL,
-                ASTType.SET_LITERAL,
-                ASTType.PERFORM_EXPRESSION,
-            }
-        ):
-            return None
-        selected = next(
-            (index for index, child in enumerate(expression.children) if self._cps_contains_eager_try(child)), None
-        )
-        if selected is None:
-            return None
-        stages = []
-        arguments = list(expression.children)
-        for index, child in enumerate(arguments[: selected + 1]):
-            kind = self._node_semantic_type(child)
-            if not self._cps_supported_operation_result(kind):
-                return None
-            name = f".sigil.effect.try.argument.{position}.{index}"
-            identifier = ASTNode(ASTType.IDENTIFIER, name, token=child.token)
-            binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [child])
-            for item in (identifier, binding):
-                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
-                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
-            if index == selected:
-                normalized = (
-                    self._cps_normalize_try_binding(binding, child, f"{position}.{index}")
-                    if child.type == ASTType.TRY_EXPRESSION
-                    else self._cps_normalize_nested_try(binding, child, f"{position}.{index}")
-                )
-                if normalized is None:
-                    return None
-                stages.extend(normalized)
-            elif self._handle_computation_is_pure(child):
-                stages.append(binding)
-            else:
-                return None
-            arguments[index] = identifier
-        metadata = dict(expression.metadata)
-        if metadata.get("bound_arguments") is not None:
-            replacements = {id(old): new for old, new in zip(expression.children, arguments, strict=True)}
-            metadata["bound_arguments"] = [
-                replacements.get(id(argument), argument) for argument in metadata["bound_arguments"]
-            ]
-        returned = ASTNode(expression.type, expression.value, arguments, expression.token, metadata)
-        self._synthetic_node_types[self._keep_synthetic_node(returned)] = self._node_semantic_type(expression)
-        self._analysis["node_types"][self._keep_synthetic_node(returned)] = self._node_semantic_type(expression)
-        rewritten = ASTNode(statement.type, statement.value, [returned], statement.token, dict(statement.metadata))
-        if statement.type != ASTType.RETURN_STATEMENT:
-            self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
-            self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
-        return [*stages, rewritten]
-
-    def _cps_normalize_try_binding(self, statement, expression, position):
-        if statement.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or (
-            expression.type != ASTType.TRY_EXPRESSION or len(expression.children) != 1
-        ):
-            return None
-        source = expression.children[0]
-        source_type = self._node_semantic_type(source)
-        if not isinstance(source_type, ResultType) or not self._cps_stageable_default(source):
-            return None
-        name = f".sigil.effect.try.{position}"
-        identifier = ASTNode(ASTType.IDENTIFIER, name, token=source.token)
-        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [source], source.token)
-        for item in (identifier, binding):
-            self._synthetic_node_types[self._keep_synthetic_node(item)] = source_type
-            self._analysis["node_types"][self._keep_synthetic_node(item)] = source_type
-        staged = [binding] if self._cps_normalized_prefix(source) else self._cps_normalize_statement(binding, position)
-        if staged is None:
-            return None
-        resumed = ASTNode(
-            ASTType.TRY_EXPRESSION, children=[identifier], token=expression.token, metadata={"cps_try": True}
-        )
-        self._synthetic_node_types[self._keep_synthetic_node(resumed)] = self._node_semantic_type(expression)
-        self._analysis["node_types"][self._keep_synthetic_node(resumed)] = self._node_semantic_type(expression)
-        rewritten = ASTNode(statement.type, statement.value, [resumed], statement.token, dict(statement.metadata))
-        self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
-        self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
-        return [*staged, rewritten]
+        rewritten = ASTNode(statement.type, protected, catches or finalizers, statement.token, dict(statement.metadata))
+        return ASTNode(statement.type, [rewritten], finalizers) if catches and finalizers else rewritten
 
     def _cps_normalize_for_iterable(self, statement, rewritten, position, start):
         iterable = statement.children[start - 1]
@@ -465,12 +232,6 @@ class StatementCPSCodegenMixin:
         return [ASTNode(ASTType.DESTRUCTURING_DECLARATION, children=[source, pattern]), *conversions], identifiers
 
     def _cps_normalize_statement_value(self, statement, expression, position):
-        nested = self._cps_normalize_nested_try(statement, expression, position)
-        if nested is not None:
-            return nested
-        staged = self._cps_normalize_try_binding(statement, expression, position)
-        if staged is not None:
-            return staged
         if statement.type == ASTType.RETURN_STATEMENT:
             chained = self._cps_late_chained_perform(expression, position)
             if chained is not None:
@@ -493,7 +254,10 @@ class StatementCPSCodegenMixin:
         return self._cps_normalize_map_literal(statement, expression, position)
 
     def _cps_unary_operands(self, expression):
-        if expression.type not in {ASTType.CAST_EXPRESSION, ASTType.UNARY_EXPRESSION} or len(expression.children) != 1:
+        if (
+            expression.type not in {ASTType.CAST_EXPRESSION, ASTType.UNARY_EXPRESSION, ASTType.TRY_EXPRESSION}
+            or len(expression.children) != 1
+        ):
             return None
         child = expression.children[0]
         if self._handle_computation_is_pure(child) or (
@@ -505,12 +269,12 @@ class StatementCPSCodegenMixin:
         return [], child, []
 
     def _cps_normalize_control_statement(self, statement, position):
-        if statement.type == ASTType.TRY_EXPRESSION:
+        if statement.type == ASTType.TRY_EXPRESSION and not self._handle_computation_is_pure(statement):
             name = f".sigil.effect.try.discard.{position}"
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [statement], statement.token)
             self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._node_semantic_type(statement)
             self._analysis["node_types"][self._keep_synthetic_node(binding)] = self._node_semantic_type(statement)
-            return self._cps_normalize_try_binding(binding, statement, position)
+            return self._cps_normalize_statement(binding, position)
         if statement.type != ASTType.ASSERT_STATEMENT or not statement.children:
             return None
         condition = statement.children[0]

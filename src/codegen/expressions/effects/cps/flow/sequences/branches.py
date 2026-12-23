@@ -124,7 +124,7 @@ def _emit_cps_conditional_tail(
     tail.linkage = "private"
     if quiet is not None:
         self._cps_quiet_join(quiet, tail, names)
-    pending = self._cps_unattached_cleanups
+    pending, catch = self._cps_unattached_cleanups, self._cps_catch
     inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
 
     if inherited:
@@ -134,6 +134,7 @@ def _emit_cps_conditional_tail(
         saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
         saved_options, saved_lists = self._option_locals, self._list_locals
         saved_scope = self._cps_enter_runtime_scope()
+        saved_catch, self._cps_catch = self._cps_catch, catch
         self._builder = ir.IRBuilder(tail.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
@@ -157,6 +158,7 @@ def _emit_cps_conditional_tail(
         finally:
             if inherited:
                 pending.pop(id(tail.args[0]), None)
+            self._cps_catch = saved_catch
             self._cps_leave_runtime_scope(saved_scope)
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._option_locals, self._list_locals = saved_options, saved_lists
@@ -199,6 +201,7 @@ def emit_conditional(self, statement, suffix, function, on_fallthrough, cleanup,
         else None
     )
     condition = self._emit_expression(branches[0].value)
+    self._drain_expression_temporaries()
     taken = self._builder.function.append_basic_block("effect_then")
     skipped = self._builder.function.append_basic_block("effect_else")
     self._builder.cbranch(condition, taken, skipped)
@@ -225,6 +228,7 @@ def emit_conditional(self, statement, suffix, function, on_fallthrough, cleanup,
             self._local_semantic_types[alias] = self._local_semantic_types[name]
 
         def restore_branch():
+            self._cps_show_names(saved_locals)
             for name in declared:
                 if name in aliases:
                     alias = aliases[name]

@@ -614,6 +614,8 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             and not self._cps_embedded_conditional(performed)
             or any(not self._handle_computation_is_pure(argument) for argument in suffix)
             or direct
+            # The first child of a `handle` is the computation it runs, not an argument.
+            and performed.type != ASTType.HANDLE_EXPRESSION
             and not self._cps_embedded_conditional(performed)
             and any(not self._handle_computation_is_pure(argument) for argument in arguments)
         ):
