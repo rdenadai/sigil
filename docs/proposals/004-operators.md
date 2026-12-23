@@ -64,7 +64,11 @@ reassigns an initialized target and evaluates to the assigned value. Tuple and
 record destructuring with `:=` is a statement rather than an expression; see
 [SEP-033](033-surface-ergonomics.md). Compound
 operators also require an initialized target. For `Option[T]`, compounds apply
-to the payload and trap when the value is `None`. Valid assignment targets are
+to the payload and trap when the value is `None`. The operands follow the
+rules of the binary operator, and the target must be able to hold the result:
+`x += 2i` needs a `complex` target (`E0300`). A `byte` with another integer is
+computed in the wider type and traps when the target cannot hold the result.
+Valid assignment targets are
 identifiers and member accesses. `++` and `--` are postfix unary nodes; the
 current parser does not accept prefix forms. Destructuring assignment also
 accepts tuple and record patterns as targets.

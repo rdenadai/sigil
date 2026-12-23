@@ -109,6 +109,8 @@ class ClassSymbol(Symbol):
     base_substitutions: tuple[dict[str, SemanticType], ...] = ()
     attributes: dict[str, VariableSymbol] = field(default_factory=dict)
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
+    # Variables of the module, which `attributes` does not repeat.
+    static_fields: dict[str, VariableSymbol] = field(default_factory=dict)
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)

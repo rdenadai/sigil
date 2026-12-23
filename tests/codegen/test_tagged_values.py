@@ -387,8 +387,9 @@ def test_codegen_runs_finally_on_normal_try_exit() -> None:
     ir_text = generate(
         """
         fn compute() -> Result[int32, string]:
+            let value: int32 = 1
             try:
-                let value: int32 = 1
+                value := 2
             finally:
                 let finished: string = 'yes'
             return Ok(value)
