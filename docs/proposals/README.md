@@ -107,7 +107,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [048](048-refinement-types.md) | Refinement Types | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [049](049-sum-types.md) | Sum Types | proposed | 2026-12-19 |  |  | |
 | [050](050-gadts.md) | GADTs | proposed | 2026-12-19 |  |  | |
-| [051](051-compile-time-execution.md) | Compile-Time Execution | proposed | 2026-12-19 |  |  | |
+| [051](051-compile-time-execution.md) | Compile-Time Execution | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
 | [053](053-persistent-collections.md) | Persistent Collections | proposed | 2026-12-19 |  |  | |
 | [054](054-property-based-testing.md) | Property-Based Testing | proposed | 2026-12-19 |  |  | |
