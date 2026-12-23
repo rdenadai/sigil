@@ -124,11 +124,7 @@ def _emit_cps_conditional_tail(
     tail.linkage = "private"
     if quiet is not None:
         self._cps_quiet_join(quiet, tail, names)
-    pending, catch = self._cps_unattached_cleanups, self._cps_catch
-    inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
-
-    if inherited:
-        self._cps_cleanup_joins.add(tail)
+    catch = self._cps_catch
 
     def emit_tail():
         saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
@@ -138,8 +134,6 @@ def _emit_cps_conditional_tail(
         self._builder = ir.IRBuilder(tail.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
-        if inherited:
-            pending[id(tail.args[0])] = inherited
         try:
             for name, argument in zip(names, tail.args[1 : len(names) + 1], strict=True):
                 self._locals[name] = argument
@@ -156,8 +150,6 @@ def _emit_cps_conditional_tail(
                 match_suffix_liveness=match_suffix_liveness,
             )
         finally:
-            if inherited:
-                pending.pop(id(tail.args[0]), None)
             self._cps_catch = saved_catch
             self._cps_leave_runtime_scope(saved_scope)
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types

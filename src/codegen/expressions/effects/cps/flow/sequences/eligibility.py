@@ -136,13 +136,10 @@ def _cps_sequence_supported(
                     allow_break=allow_break,
                     types=types,
                 )
-            declared = self._cps_try_variables(statement.value)
             return (
                 len(statement.children) == 1
                 and statement.children[0].type == ASTType.FINALLY_CLAUSE
-                and self._cps_cleanup_statements_supported(
-                    statement.children[0].children, self._cps_cleanup_capture_types(statement.value, types)
-                )
+                and self._cps_cleanup_statements_supported(statement.children[0].children, types.copy())
                 and self._cps_sequence_supported(
                     statement.value,
                     names.copy(),
@@ -155,11 +152,11 @@ def _cps_sequence_supported(
                     index == len(statements) - 1
                     or self._cps_sequence_supported(
                         statements[index + 1 :],
-                        names | declared.keys(),
+                        names,
                         result_type=result_type,
                         allow_fallthrough=allow_fallthrough,
                         allow_break=allow_break,
-                        types={**types, **declared},
+                        types=types,
                     )
                 )
             )

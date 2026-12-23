@@ -185,6 +185,45 @@ fn main() -> None:
                 Err(e) => print(e)
 """
 
+LAST_VALUES = """effect Ask:
+    fn next(a: string) -> string:
+        ...
+fn parse(x: string) -> Result[string, string]:
+    return x.contains('z') ? Err(`bad {x}`) : Ok(`{x}!`)
+fn work(k: int32) -> Result[string, string] & {Ask}:
+    let p: string = 'none'
+    try:
+        p := perform Ask.next('a')
+        for d in 0..2:
+            p := `{d}range`
+            if k == 0:
+                return Ok('range')
+        for d in ['x']:
+            p := `{d}list`
+            if k == 1:
+                return Ok('list')
+        let n: int32 = 0
+        loop n < 2:
+            n += 1
+            p := `loop{n}`
+            if k == 2:
+                return Ok('loop')
+        for d in 'xz':
+            p := `{d}char`
+            if k == 3:
+                p := try parse(p)
+    finally:
+        print(p)
+    return Ok('end')
+fn main() -> None:
+    for k in 0..5:
+        let r: Result[string, string] = handle work(k):
+            effect Ask.next(a) => resume a
+        match r:
+            Ok(v) => print(v)
+            Err(e) => print(e)
+"""
+
 
 @pytest.mark.parametrize(
     ("source", "expected"),
@@ -207,6 +246,11 @@ fn main() -> None:
             "bad z\nloops\ntry\nf outer\nouter\nbad z around\naround\nf outer\nouteraround\n"
             "bad i!z outer\nbad z\n",
             id="try",
+        ),
+        pytest.param(
+            LAST_VALUES,
+            "0range\nnone\nrange\nxlist\nnone\nlist\nloop1\nnone\nloop\nzchar\nnone\nbad zchar\nzchar\nnone\nend\n",
+            id="finally-last-values",
         ),
     ],
 )

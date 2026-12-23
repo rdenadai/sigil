@@ -518,11 +518,6 @@ class EffectsCodegenMixin(
         tracked = self._cleanup_snapshot()  # type: ignore[attr-defined]
         try:
             for statement in statements:
-                scope = statement.metadata.get("cps_cleanup_scope")
-                if scope is not None:
-                    slots, types = self._cps_outer_scope(scope)  # type: ignore[attr-defined]
-                    self._locals.update(slots)
-                    self._local_semantic_types.update(types)
                 if statement.type == ASTType.FUNCTION_DECLARATION:
                     self._emit_local_function_declaration(statement)
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:

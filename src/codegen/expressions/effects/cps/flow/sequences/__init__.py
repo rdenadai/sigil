@@ -25,14 +25,11 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _cps_coalesce_fallback_supported = options._cps_coalesce_fallback_supported
     _cps_coalesce_fallback_plan = options._cps_coalesce_fallback_plan
 
-    _cps_cleanup_capture_types = cleanup_flow._cps_cleanup_capture_types
     _cps_cleanup_operand_supported = cleanup_flow._cps_cleanup_operand_supported
     _cps_catches_all = cleanup_flow._cps_catches_all
     _cps_cleanup_statements_supported = cleanup_flow._cps_cleanup_statements_supported
     _release_cps_managed_locals = cleanup_flow._release_cps_managed_locals
     _emit_cps_frame_cleanup = cleanup_flow._emit_cps_frame_cleanup
-    _cps_joined_frame = cleanup_flow._cps_joined_frame
-    _cps_enter_cleanup_scope = cleanup_flow._cps_enter_cleanup_scope
     _cps_clear_frame_cleanup = cleanup_flow._cps_clear_frame_cleanup
 
     _cps_sequence_pure_expression = eligibility._cps_sequence_pure_expression
@@ -43,8 +40,6 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _emit_cps_conditional_tail = branches._emit_cps_conditional_tail
 
     _cps_catch_supported = catches._cps_catch_supported
-    _cps_try_variables = catches._cps_try_variables
-    _cps_hide_names = catches._cps_hide_names
     _cps_outer_scope = catches._cps_outer_scope
 
     _cps_performed_expression = stages._cps_performed_expression
@@ -62,8 +57,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             if len(protected.children) == 1 and protected.children[0].type == ASTType.FINALLY_CLAUSE:
                 statements = protected.value
                 cleanup = protected.children[0].children
-                available_types = self._cps_cleanup_capture_types(statements, parameter_types)
-                if not self._cps_cleanup_statements_supported(cleanup, available_types):
+                if not self._cps_cleanup_statements_supported(cleanup, parameter_types.copy()):
                     return False
         if (
             not self._cps_runtime_result_type(signature.returns)
@@ -131,7 +125,6 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         saved_constructor = getattr(self, "_is_constructor", None)
         saved_result_type = getattr(self, "_cps_return_type", None)
         saved_catch, self._cps_catch = self._cps_catch, None
-        saved_shared, self._cps_shared_names = self._cps_shared_names, set()
         saved_options = getattr(self, "_option_locals", None)
         saved_lists = getattr(self, "_list_locals", None)
         saved_scope = self._cps_enter_runtime_scope()
@@ -155,10 +148,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 self._locals[parameter.name] = slot
                 self._local_semantic_types[parameter.name] = semantic_type
                 self._track_managed_local(slot, semantic_type)
-            self._cps_enter_cleanup_scope(cleanup)
             self._emit_cps_sequence(statements, function, cleanup=cleanup or None)
         finally:
-            self._cps_catch, self._cps_shared_names = saved_catch, saved_shared
+            self._cps_catch = saved_catch
             self._cps_leave_runtime_scope(saved_scope)
             self._builder = saved_builder
             self._locals = saved_locals
@@ -220,10 +212,6 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         self._expression_temporaries = []
         try:
             for index, statement in enumerate(statements):
-                if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
-                    self._cps_hide_names((statement.value.name,))
-                elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
-                    self._cps_hide_names(self._pattern_binding_names(statement.children[1]))
                 if statement.type == ASTType.RETURN_STATEMENT and "cps_rethrow" in statement.metadata:
                     name = statement.metadata["cps_rethrow"]
                     error_type = self._local_semantic_types[name]

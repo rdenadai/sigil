@@ -122,22 +122,6 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     changed = True
                     continue
             body.append(statement)
-        if (
-            len(body) > 1
-            and body[-1].type == ASTType.TRY_STATEMENT
-            and len(body[-1].children) == 1
-            and body[-1].children[0].type == ASTType.FINALLY_CLAUSE
-            and all(
-                item.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                and item.children
-                and self._handle_computation_is_pure(item.children[0])
-                and not any(child.type == ASTType.TRY_EXPRESSION for child in self._nodes(item))
-                for item in body[:-1]
-            )
-        ):
-            final = body[-1]
-            body = [ASTNode(ASTType.TRY_STATEMENT, [*body[:-1], *final.value], final.children, final.token)]
-            changed = True
         return body, changed
 
     def _emit_normalized_cps_entry(self, node, function, signature, argument_offset):

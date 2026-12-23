@@ -5,65 +5,18 @@ emitted once however many `try` expressions the protected block has. The code af
 too, which the protected block and every clause call.
 """
 
-from itertools import count
-
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import ClassType, ResultType
 from src.parser.schema import ASTNode, ASTType
 
-_HIDDEN = ".sigil.effect.hidden."
-_NAMES = count()
 _PIPELINE_ERROR = ClassType("PipelineError")
 
 
-def _cps_hide_names(self, names):
-    """Keep the variables that a block is about to hide, for the code outside the block."""
-    for name in names:
-        if name in self._locals and name not in self._cps_shared_names:
-            hidden = f"{_HIDDEN}{next(_NAMES)}.{name}"
-            self._locals[hidden] = self._locals[name]
-            self._local_semantic_types[hidden] = self._local_semantic_types[name]
-
-
-def _cps_try_variables(self, statements):
-    """Return the variables, by type, that a `try` block declares and that the code after it still sees."""
-    variables = {}
-    for statement in statements:
-        if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
-            variables[statement.value.name] = self._node_semantic_type(statement)
-        elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
-            for leaf in self._nodes([statement.children[1]]):
-                if leaf.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN} and leaf.value != "_":
-                    variables[str(leaf.value)] = self._node_semantic_type(leaf)
-        elif statement.type == ASTType.TRY_STATEMENT:
-            variables.update(self._cps_try_variables(statement.value))
-    return variables
-
-
-def _names_read(nodes):
-    """Return every name in `nodes`; a member access and a call name their variable in their value."""
-    names, pending = set(), list(nodes)
-    while pending:
-        node = pending.pop()
-        nested = node.value if isinstance(node.value, list) else (node.value,)
-        names.update(value for value in nested if isinstance(value, str))
-        receiver = node.metadata.get("junction_receiver_expression")
-        pending.extend(child for child in (*nested, *node.children, receiver) if isinstance(child, ASTNode))
-    return names
-
-
 def _cps_outer_scope(self, outer):
-    """Return the slots and types of the variables in `outer`, past the ones that hide them here."""
+    """Return the slots and types of the variables in `outer`, without the ones that a block declared since."""
     slots = {name: slot for name, slot in self._locals.items() if name in outer}
-    types = {name: self._local_semantic_types[name] for name in slots}
-    hidden = set()
-    for name, slot in self._locals.items():
-        source = name.rpartition(".")[2]
-        if name.startswith(_HIDDEN) and name not in outer and source in outer and source not in hidden:
-            hidden.add(source)
-            slots[source], types[source] = slot, self._local_semantic_types[name]
-    return slots, types
+    return slots, {name: self._local_semantic_types[name] for name in slots}
 
 
 def _cps_catch_supported(self, statement, suffix, names, *, result_type, allow_fallthrough, allow_break, types):
@@ -75,8 +28,6 @@ def _cps_catch_supported(self, statement, suffix, names, *, result_type, allow_f
     ):
         return False
     regions = [(statement.value, names, types)]
-    declared = self._cps_try_variables(statement.value)
-    names, types = names | declared.keys(), {**types, **declared}
     for clause in statement.children:
         pattern = self._catch_payload_pattern(clause.value)
         bindings = self._pattern_binding_names(pattern)
@@ -131,14 +82,6 @@ def emit_catch(self, statement, suffix, function, on_fallthrough, cleanup, paren
     error_type = self._cps_return_type.error
     saved_locals, saved_types = self._locals, self._local_semantic_types
     self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
-    read = _names_read([*suffix, *statement.children])
-    for name, kind in self._cps_try_variables(statement.value).items():
-        # The code after the block and its catches see what it declares, set or not.
-        if name in read and name not in self._locals:
-            self._locals[name] = self._entry_alloca(self._llvm_type(kind), name)
-            self._local_semantic_types[name] = kind
-            self._track_managed_local(self._locals[name], kind)
-            self._cps_shared_names.add(name)
     names = tuple(self._locals)
     outer = set(names)
     join = {"cleanup": cleanup, "parent_frame": parent_frame, "on_break": on_break, "on_continue": on_continue}

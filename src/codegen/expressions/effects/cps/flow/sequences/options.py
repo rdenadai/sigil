@@ -213,13 +213,7 @@ def _emit_coalesce_binding(
     self._local_semantic_types[statement.value.name] = kind
     self._track_managed_local(slot, kind)
     names = None
-    if (
-        on_fallthrough is None
-        and on_break is None
-        and on_continue is None
-        and cleanup is None
-        and not self._cps_unattached_cleanups.get(id(parent_frame))
-    ):
+    if on_fallthrough is None and on_break is None and on_continue is None and cleanup is None:
         names = self._cps_straight_tail_names(suffix)
     pending_tails = None
     if names is not None:
@@ -297,13 +291,7 @@ def _emit_safe_member(
         self._local_semantic_types = {**previous_types, binding_name: kind}
         try:
             live = None
-            if (
-                on_fallthrough is None
-                and on_break is None
-                and on_continue is None
-                and cleanup is None
-                and not self._cps_unattached_cleanups.get(id(parent_frame))
-            ):
+            if on_fallthrough is None and on_break is None and on_continue is None and cleanup is None:
                 live = self._cps_straight_tail_names(suffix)
             if live is not None:
                 pending_tails = [] if pending_join_tails is None else pending_join_tails

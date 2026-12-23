@@ -143,10 +143,7 @@ class CallCPSCodegenMixin:
             callback = self._emit_cps_call_cleanup(cleanup, frame_type, captures)
             self._builder.call(setter, (environment, callback))
             if parent_frame is not None:
-                clearer = self.module.globals.get("sigil_effect_frame_clear_cleanup") or ir.Function(
-                    self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_effect_frame_clear_cleanup"
-                )
-                self._builder.call(clearer, (parent_frame,))
+                self._cps_clear_frame_cleanup(parent_frame)
         continuation = ir.Function(
             self.module,
             ir.FunctionType(outcome_type, (pointer, self._result_payload_llvm_type(signature.returns))),
