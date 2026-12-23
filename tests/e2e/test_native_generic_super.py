@@ -533,3 +533,60 @@ fn main() -> None:
 """,
         "d\ne\n",
     )
+
+
+def test_inherited_field_of_a_generic_base_is_assigned(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: the field has the type arguments of the base.
+    run_with_asan(
+        tmp_path,
+        """class A[T]:
+    pub a: list[T] = []
+    pub o: Option[T]
+class B(A[int32]):
+    pub b: int32 = 1
+class C[X](A[list[X]]):
+    pub c: int32 = 1
+    fn put(self, x: X) -> None:
+        self.a := [[x]]
+        self.o := [x]
+fn main() -> None:
+    let b = B()
+    b.a := [3]
+    b.o := 4
+    b.a := [...b.a, 5]
+    print(b.a)
+    print(b.o ?? 0)
+    let c = C[string]()
+    c.put('q')
+    print(c.a)
+    print(c.o ?? [])
+    c.a := []
+    print(c.a)
+""",
+        "[3, 5]\n4\n[[q]]\n[q]\n[]\n",
+    )
+
+
+def test_inherited_field_of_a_generic_base_in_patterns_and_junctions(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: patterns and junction writes read the same type.
+    run_with_asan(
+        tmp_path,
+        """class A[T]:
+    pub a: list[T] = []
+class B(A[int32]):
+    pub b: int32 = 1
+fn f(l: list[int32]) -> list[int32]:
+    return l
+fn main() -> None:
+    let b = B()
+    b.a := [3]
+    let r = match b:
+        B { a: x, b: y } => f(x)
+        _ => f([1])
+    print(r)
+    let j: all[B] = all(B(), B())
+    j.a := [7]
+    print(b.a)
+""",
+        "[3]\n[3]\n",
+    )

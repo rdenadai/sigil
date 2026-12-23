@@ -201,5 +201,5 @@ class JunctionAssignmentAnalyzerMixin:
                 self._raise_error(
                     f"Cannot assign to constant member '{field_name}'", target, TypeMismatchError, code="E0366"
                 )
-            field_type = self._substitute_type(attribute.type, self._class_type_bindings(field_type, class_symbol))
+            field_type = self._member_type(class_symbol, field_type, field_name)
         return field_type
