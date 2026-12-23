@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -285,3 +285,90 @@ fn main() -> None:
 """,
         "none\n2\n3\n2\n6\n2\n" * 2,
     )
+
+
+def test_compound_assignment_of_complex_values(tmp_path: Path) -> None:
+    # docs/examples/01-basics/04-operators.sl
+    run_with_asan(
+        tmp_path,
+        """class Cell:
+    pub value: complex = 1i
+    pub maybe: Option[complex]
+
+fn make() -> complex:
+    return 2 + 1i
+
+let shared = 1i
+
+fn main() -> None:
+    let c = 1i
+    c += 1
+    c *= make()
+    print(c)
+    let half: float64 = 0.5
+    c -= half
+    c /= 2i
+    print(c)
+    let two: int32 = 2
+    c *= two
+    print(c)
+    let cell = Cell()
+    cell.value += 1i
+    cell.value *= make()
+    print(cell.value)
+    cell.maybe := 1i
+    cell.maybe += 3
+    cell.maybe += make()
+    print(cell.maybe ?? 0i)
+    shared += make()
+    print(shared)
+    let result = (c += 1)
+    print(result)
+""",
+        "1+3i\n1.5-0.25i\n3-0.5i\n-2+4i\n5+2i\n2+2i\n4-0.5i\n",
+    )
+
+
+def test_compound_assignment_mixes_a_byte_with_other_integers(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let low = byte(1)
+    let three: int32 = 3
+    low += three
+    low *= three
+    low |= three
+    print(low)
+    low := byte(3)
+    low **= three
+    low -= int64(1)
+    print(low)
+    let small = int8(5)
+    small += byte(3)
+    small -= byte(10)
+    print(small)
+    let large = int64(5)
+    large *= byte(200)
+    print(large)
+    let bits = 7
+    bits &= byte(3)
+    bits ^= byte(255)
+    print(bits)
+""",
+        capture_native_output=True,
+    )
+    assert result.stdout == "15\n26\n-2\n1000\n252\n", result.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let value = int8(5)\n    value += byte(200)",
+        "let value = byte(5)\n    let other = 6\n    value -= other",
+        "let value = byte(200)\n    value += int64(100)",
+    ],
+)
+def test_compound_assignment_traps_when_the_target_cannot_hold_the_result(tmp_path: Path, body: str) -> None:
+    result = run_program(tmp_path, f"fn main() -> None:\n    {body}\n    print('no')\n", capture_native_output=True)
+    assert result.returncode < 0
+    assert result.stdout == ""

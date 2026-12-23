@@ -815,3 +815,26 @@ fn main() -> None:
     with pytest.raises(ExceptionGroup) as raised:
         SemanticAnalyzer(parse("fn main() -> None:\n    let _ = 1\n    print(_)\n")).analyze()
     assert "Undefined variable '_'" in str(raised.value.exceptions[0])
+
+
+@pytest.mark.parametrize(
+    ("target", "kind"),
+    [("number", "float32"), ("count", "int32"), ("maybe", "Option[float64]"), ("cell.value", "float32")],
+)
+@pytest.mark.parametrize("operator", ["+=", "-=", "*=", "/="])
+def test_a_compound_assignment_cannot_store_a_complex_result(parse, target: str, kind: str, operator: str) -> None:
+    # docs/examples/01-basics/04-operators.sl
+    source = f"""class Cell:
+    pub value: float32 = 1.0
+fn main() -> None:
+    let number: float32 = 1.0
+    let count = 1
+    let maybe: Option[float64] = 1.0
+    let cell = Cell()
+    let c = 1 + 2i
+    {target} {operator} c
+"""
+    with pytest.raises(ExceptionGroup) as raised:
+        SemanticAnalyzer(parse(source)).analyze()
+    [error] = raised.value.exceptions
+    assert (error.code, error.message) == ("E0300", f"Cannot assign complex to {kind}")

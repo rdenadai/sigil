@@ -705,7 +705,9 @@ class ExpressionAnalyzerMixin(
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
         for operand_type in (payload_type, value_type):
             self._require_known(operand_type)
-        self._binary_result(operator[:-1], payload_type, value_type, node)
+        result = self._binary_result(operator[:-1], payload_type, value_type, node)
+        if result == COMPLEX and payload_type != COMPLEX:
+            self._raise_error(f"Cannot assign complex to {target_type}", node, TypeMismatchError, code="E0300")
         return target_type
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
