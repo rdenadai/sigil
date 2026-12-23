@@ -48,6 +48,10 @@ fn quantity_or_zero(quantity: int32) -> Result[int32, string]:
 
 `quantity_or_zero(2)` keeps the valid quantity and returns `Ok(2)`.
 `quantity_or_zero(0)` catches the validation error and returns `Ok(0)`.
+A name declared inside `try:` ends with that block. `catch`, `finally` and the
+code after them cannot read it, because the block may have failed before the
+declaration. Declare the name above `try:` to use it in all of them.
+
 The `finally` block runs before either return completes. Put cleanup there and
 return from the `try` or `catch` body; `finally` cannot contain `return` or
 handler-clause `abort`. Outside a handler clause, `catch` needs a function that

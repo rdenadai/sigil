@@ -123,6 +123,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._constructor_assigned_fields: set[str] | None = None
         self._constructor_explicit_fields: set[str] | None = None
         self._receiver_aliases: dict[int, VariableSymbol] = {}
+        # The source name of each local that a try, catch or finally block renamed.
+        self._renamed_locals: dict[str, str] = {}
         self._checking_assignment_target = False
         self._loop_depth = 0
         self._class_stack: list[Any] = []
@@ -200,6 +202,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         help: str | None = None,
     ) -> NoReturn:
         token = node.token if node else None
+        for unique, name in self._renamed_locals.items():
+            message = message.replace(unique, name)
+            help = help and help.replace(unique, name)
         raise error_class(
             message,
             line=token.line if token else None,
