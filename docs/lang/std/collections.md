@@ -1,0 +1,152 @@
+# `std.collections`: Persistent Collections
+
+**Status: partial.** The types below work. `==` between two of them, and using one
+as a map key, are not planned for this version; see
+[Equality and printing](#equality-and-printing).
+
+`PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
+as `set` or `append` returns a new version, and the old one stays as it was:
+
+```sigil
+from std.collections import PersistentVector
+
+fn main() -> None:
+    let original = PersistentVector[int64]([10, 20, 30])
+    let updated = original.set(1, 99)
+    let extended = updated.append(40)
+    print(original.to_list())
+    print(updated.to_list())
+    print(extended.to_list())
+```
+
+This prints `[10, 20, 30]`, `[10, 99, 30]`, and `[10, 99, 30, 40]`. Run
+[`23-persistent-collections.sl`](../../examples/02-intermediate/23-persistent-collections.sl)
+for an undo history built this way, and for a map and a set.
+
+Use it for undo, for snapshots of a state, or to pass a value to code that must
+not change it. When only the last version matters, a
+[list, map, or set](../02-intermediate/01-collections.md) is faster.
+
+## `PersistentVector`
+
+`PersistentVector[T](items)` takes the elements of a list. Later changes to that
+list do not reach the vector. The type is always written, also for an empty one:
+`PersistentVector[string]([])`.
+
+```text
+fn len() -> int64
+fn get(index: int64) -> T
+fn last() -> Option[T]
+fn set(index: int64, value: T) -> PersistentVector[T]
+fn append(value: T) -> PersistentVector[T]
+fn pop() -> PersistentVector[T]
+fn equals(other: PersistentVector[T]) -> bool
+fn to_list() -> list[T]
+fn iter() -> Iterator[T]
+```
+
+- `len(vector)` works too.
+- `last` gives `None` for an empty vector.
+- `pop` returns the vector without its last element. It does not return the
+  element: read it with `last` first. An empty vector stays empty.
+- `to_list` returns a new list.
+- `iter` reads one element at a time, for a
+  [loop or a pipeline](../04-expert/07-iterators.md). A loop over an iterator
+  needs a function that returns `Result[..., PipelineError]`; a loop over
+  `to_list()` does not.
+
+`get` and `set` stop the program when the index is out of range, as a list does:
+
+```text
+Runtime error: PersistentVector.get: index 3 out of range for length 3
+```
+
+## `PersistentMap`
+
+`PersistentMap[K, V](items)` takes the entries of a map. The keys follow the rules
+of `map` keys: a list, for example, is not accepted.
+
+```text
+fn len() -> int64
+fn contains(key: K) -> bool
+fn get(key: K, fallback: V) -> V
+fn set(key: K, value: V) -> PersistentMap[K, V]
+fn remove(key: K) -> PersistentMap[K, V]
+fn equals(other: PersistentMap[K, V]) -> bool
+fn to_map() -> map[K, V]
+fn iter() -> Iterator[Entry[K, V]]
+```
+
+```sigil
+from std.collections import PersistentMap
+
+fn main() -> Result[None, PipelineError]:
+    let before = PersistentMap[string, int32]({'tea': 5})
+    let after = before.set('tea', 4)
+    print(before.get('tea', 0))
+    for entry in after.iter():
+        print(`{entry.key}: {entry.value}`)
+    return Ok(None)
+```
+
+This prints `5` and `tea: 4`.
+
+- `remove` returns the map without the key, not the value that the key had. A
+  missing key gives the same map.
+- `iter` gives entries with `key` and `value`, like a `map`.
+- `iter` and `to_map` do not keep the order in which the keys were added. A
+  program must not depend on the order.
+
+## `PersistentSet`
+
+`PersistentSet[T](items)` takes the values of a set. The values follow the rules of
+map keys, so a list is not accepted:
+
+```text
+fn len() -> int64
+fn contains(value: T) -> bool
+fn add(value: T) -> PersistentSet[T]
+fn remove(value: T) -> PersistentSet[T]
+fn equals(other: PersistentSet[T]) -> bool
+fn to_set() -> set[T]
+fn iter() -> Iterator[T]
+```
+
+`add` and `remove` return the set, not whether it changed; ask `contains` first.
+The order is free, as for `PersistentMap`.
+
+## Equality and printing
+
+`equals` compares the content: the elements of a vector in order, the entries of a
+map, or the values of a set, each with `==`. `==` between two of these collections
+only tells whether they are the same object, as for every class. So `equals` is
+false for two vectors that hold different vectors with the same content.
+
+`print` takes none of them. Print `to_list()`, `to_map()`, or `to_set()`.
+
+## Elements
+
+The versions of a collection share their elements. If an element can change, such as
+a list or an object, a change to it shows in every version that holds it. Use
+numbers, strings, records, or other persistent vectors to rule that out.
+
+A tuple cannot hold a persistent collection (error `E0379`), because a tuple copies
+what it holds. Use a class with a field for each value.
+
+A vector holds any type that a list can hold, and a map any value that a `map` can
+hold.
+
+## Cost
+
+A vector is a tree with up to 32 children per node, and an update copies only the
+nodes on the way to one element: four short lists for 100,000 elements. `get`,
+`set`, `append`, and `pop` therefore take almost the same time for a large vector as
+for a small one, and a new version needs little memory. `equals`, `to_list`, and
+building from a list read every element.
+
+A map or a set is a tree of the same width, ordered by the hash of the keys, with
+the same costs.
+
+[Standard library](README.md)
+
+Designed in: [SEP-053: Persistent Collections](../../proposals/053-persistent-collections.md).

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol
+from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -99,15 +100,22 @@ class RecordAnalyzerMixin:
             for member in semantic_type.members
         )
 
-    def _validate_record_application_type(self, semantic_type: SemanticType, node: ASTNode) -> None:
+    def _validate_record_application_type(
+        self, semantic_type: SemanticType, node: ASTNode, checked: frozenset[SemanticType] = frozenset()
+    ) -> None:
         if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+            if semantic_type in checked:  # `_validate_record_cycles` reports the cycle.
+                return
+            checked |= {semantic_type}
             symbol = self.current_scope.lookup(semantic_type.base.name)
             if isinstance(symbol, RecordSymbol):
                 substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 for field in symbol.fields.values():
-                    self._validate_record_application_type(self._substitute_type(field.type, substitutions), node)
+                    self._validate_record_application_type(
+                        self._substitute_type(field.type, substitutions), node, checked
+                    )
             return
         nested: tuple[SemanticType, ...] = ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
@@ -119,7 +127,7 @@ class RecordAnalyzerMixin:
         elif isinstance(semantic_type, TupleType):
             nested = semantic_type.elements
         for child in nested:
-            self._validate_record_application_type(child, node)
+            self._validate_record_application_type(child, node, checked)
 
     def _visit_RecordDeclaration(self, node: ASTNode) -> None:
         record = self.current_scope.lookup(node.value)
@@ -245,13 +253,14 @@ class RecordAnalyzerMixin:
         fixed = dict(bindings)
         expected = self._expected_expression_type
         if not explicit_nodes and isinstance(expected, GenericType) and expected.base == record.type:
-            bindings.update(dict(zip(record.type_parameters, expected.arguments, strict=True)))
-            # A concrete expected argument wins too; one that names a type parameter is only a hint.
-            fixed.update(
-                (name, argument)
+            hints = {
+                name: argument
                 for name, argument in zip(record.type_parameters, expected.arguments, strict=True)
-                if not _mentions_type_parameter(argument)
-            )
+                if not is_open(argument)
+            }
+            bindings.update(hints)
+            # A concrete expected argument wins too; one that names a type parameter is only a hint.
+            fixed.update({name: hint for name, hint in hints.items() if not _mentions_type_parameter(hint)})
         seen: set[str] = set()
         has_spread = any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children)
         supplied = {str(field.value): field for field in node.children if field.type != ASTType.SPREAD_EXPRESSION}
@@ -330,10 +339,33 @@ class RecordAnalyzerMixin:
                     note=f"Record '{record.name}' declares '{name}' without a default",
                     help=f"Provide a value for '{name}'",
                 )
+        self._infer_from_present_values(  # type: ignore[attr-defined]
+            [
+                (record.fields[str(field.value)].type, self._node_type(field.children[0]))  # type: ignore[attr-defined]
+                for field in node.children
+                if field.type != ASTType.SPREAD_EXPRESSION
+            ],
+            record.type_parameters,
+            bindings,
+            node,
+        )
         for name in record.type_parameters:
-            if name not in bindings or isinstance(bindings[name], UnknownType):
+            if name not in bindings or isinstance(bindings[name], UnknownType) and not is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
                 self._raise_error(f"Could not infer type parameter '{name}'", node, code="E0373")
+        self._type_record_literal(node, record, bindings)
+        return node
+
+    def _type_record_literal(self, node: ASTNode, record: RecordSymbol, bindings: dict[str, SemanticType]) -> None:
+        """Convert the fields of a record literal to the type that ``bindings`` give it.
+
+        An empty literal in a field can leave that type open. The fields then wait for the values beside the record.
+        """
+        if any(is_open(bindings[name]) for name in record.type_parameters):
+            node.metadata["open_record"] = record
+            arguments = tuple(bindings[name] for name in record.type_parameters)
+            self._record_type(node, GenericType(record.type, arguments))  # type: ignore[attr-defined]
+            return
         self._validate_type_parameter_bounds(record, bindings, node)
         resolved = tuple(bindings[name] for name in record.type_parameters)
         result = GenericType(record.type, resolved) if resolved else record.type
@@ -361,4 +393,3 @@ class RecordAnalyzerMixin:
             self._convert_storage(field_node.children[0], expected)
         node.metadata["resolved_type_arguments"] = resolved
         self._record_type(node, result)
-        return node

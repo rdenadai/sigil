@@ -64,6 +64,21 @@ The right side is evaluated once and all values are prepared before any target
 is written. Targets must be distinct initialized mutable names; `_` discards a
 value. Destructuring assignment is a statement, not an expression.
 
+With a tuple literal on the right, each name takes the value itself, as in a plain
+`let` or `:=`. Lists and objects stay the same ones and can change:
+
+```sigil
+let today = [1, 2]
+let yesterday = [9]
+(today, yesterday) := (yesterday, today)
+today.append(10)     # [9, 10]
+```
+
+A tuple that something else holds or returns has
+[frozen copies](../02-intermediate/01-collections.md#objects-and-collections-inside-collections), and so has a
+`...rest`, which is a tuple. See
+[`18b-swap-objects.sl`](../../examples/02-intermediate/18b-swap-objects.sl).
+
 With [effects](../04-expert/01-effects.md), each resumed branch applies the
 pattern to its own completed initializer. If a handler aborts before the
 initializer completes, no binding or destination is published. Inside a handler

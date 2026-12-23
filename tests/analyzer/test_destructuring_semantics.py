@@ -782,3 +782,34 @@ fn main() -> None:
     with pytest.raises((ExceptionGroup, SemanticError)) as raised:
         SemanticAnalyzer(ast).analyze()
     assert error in str(raised.value) or any(error in str(item) for item in raised.value.exceptions)
+
+
+# docs/examples/02-intermediate/18b-swap-objects.sl
+NODE = "class Node:\n    pub n: int32 = 0\n    pub kids: list[Node] = []\nfn use(a: Node, b: Node) -> int32:\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    (a, b) := (b, a)\n    return a.n\n",
+        "    let (x, (y, _)) = (a, (b, 1))\n    return x.n\n",
+        "    let (x, ...rest) = (a, 1, 2)\n    return x.n\n",
+        "    return match (a, 1):\n        (x, 2) => x.n\n        (_, _) => 1\n",
+    ],
+)
+def test_a_tuple_literal_that_nothing_holds_can_have_a_recursive_object(parse, body: str) -> None:
+    SemanticAnalyzer(parse(NODE + body)).analyze()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    let pair = (a, b)\n    return 1\n",
+        "    let (x, ...rest) = (1, a)\n    return 1\n",
+        "    let (pair, _) = ((a, 1), 1)\n    return 1\n",
+        "    return match (a, 1):\n        (x, 2) => x.n\n        (_, _) as pair => 1\n",
+    ],
+)
+def test_a_tuple_that_a_name_holds_cannot_have_a_recursive_object(parse, body: str) -> None:
+    with pytest.raises(SemanticError, match="Recursive class field"):
+        SemanticAnalyzer(parse(NODE + body)).analyze()

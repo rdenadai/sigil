@@ -60,6 +60,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/16-implicit-self-and-positional-super.sl`](02-intermediate/16-implicit-self-and-positional-super.sl) | Implicit `self`; positional `super` for single inheritance; `Self` keyword | passing |
 | [`02-intermediate/17-managed-fields-and-main-status.sl`](02-intermediate/17-managed-fields-and-main-status.sl) | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |
 | [`02-intermediate/18-destructuring.sl`](02-intermediate/18-destructuring.sl) | Tuple, record, and class bindings; assignment and rest | passing |
+| [`02-intermediate/18b-swap-objects.sl`](02-intermediate/18b-swap-objects.sl) | Swap of two lists; names that take the objects of a tuple literal | passing |
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
 | [`02-intermediate/20-tests.sl`](02-intermediate/20-tests.sl) | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
 | [`02-intermediate/20b-property-tests.sl`](02-intermediate/20b-property-tests.sl) | Tests with parameters, and generators with `std.testing`; run with `--test` | passing |
@@ -69,6 +70,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/22b-open-files.sl`](02-intermediate/22b-open-files.sl) | Open files, memory buffers, standard streams, `Reader`, and `Writer` | passing |
 | [`02-intermediate/22c-paths-and-names.sl`](02-intermediate/22c-paths-and-names.sl) | `std.path`, `walk`, `glob`, `copy`, atomic writes, links, and temporary files | passing |
 | [`02-intermediate/22d-program-arguments.sl`](02-intermediate/22d-program-arguments.sl) | `std.env`: program arguments and environment variables | passing |
+| [`02-intermediate/23-persistent-collections.sl`](02-intermediate/23-persistent-collections.sl) | `std.collections`: an undo history with `PersistentVector`, and versions of a map and a set | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |

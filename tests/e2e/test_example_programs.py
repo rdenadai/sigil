@@ -95,6 +95,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
+    "02-intermediate/18b-swap-objects.sl": "[9, 10]\n[1, 2]\nvisits: 3\n([9, 10], visits)\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
     "02-intermediate/20b-property-tests.sl": "200 pad\n",
@@ -102,7 +103,7 @@ EXPECTED_OUTPUTS = {
     "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\n(a, b)\ntrue\ntrue\n",
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
-        "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\n"
+        "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\ntrue\n"
     ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/17-result-and-try.sl": (
@@ -136,6 +137,10 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/22d-program-arguments.sl": "no arguments\nhi\ntrue\n",
     "02-intermediate/22b-open-files.sl": "- milk\n- bread\n- coffee\ntrue\n- milk\n4\n- MILK\n- bread\n- coffee\n- tea\n\n",
     "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nnot_found\n",
+    "02-intermediate/23-persistent-collections.sl": (
+        "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
+        "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
+    ),
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": (
         "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n"

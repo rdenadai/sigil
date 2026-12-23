@@ -67,6 +67,7 @@ from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
 from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
+from src.analyzer.present_values import PresentValueAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
 from src.analyzer.unions import UnionAnalyzerMixin
 
@@ -94,6 +95,7 @@ class SemanticAnalyzer(
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,
     OpenLiteralAnalyzerMixin,
+    PresentValueAnalyzerMixin,
     DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
     EffectsAnalyzerMixin,
@@ -583,6 +585,9 @@ class SemanticAnalyzer(
             node = pending.pop()
             pending.extend(node.children)
             semantic_type = self.node_types.get(id(node))
+            if isinstance(semantic_type, TupleType) and (direct := node.metadata.get("direct_elements")):
+                # No tuple keeps these elements, so nothing copies them.
+                semantic_type = TupleType(semantic_type.elements[direct:])
             if (
                 isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType))
                 and semantic_type not in checked_types

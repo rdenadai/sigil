@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -444,3 +444,62 @@ fn main() -> None:
 
     assert result.returncode == 0, f"{result.returncode=}, {result.stdout=}, {result.stderr=}"
     assert result.stdout == "1\n2\n"
+
+
+def test_ternaries_form_a_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record P:
+    x: int32
+fn tag(u: Union[int32, string, list[string]]) -> string:
+    return match u:
+        i: int32 => `i{i}`
+        s: string => `s{s}`
+        l: list[string] => `l{l.len()}`
+fn pass_[T](v: T, n: int32) -> string:
+    let u: Union[T, string] = n == 1 ? v : `d{n}`
+    return u is string ? 'str' : 'val'
+fn ret(n: int32) -> Union[int32, string, list[string]]:
+    return n == 1 ? 1 : n == 2 ? `a{n}` : [`b{n}`]
+async fn later(n: int32) -> Union[int32, string]:
+    return n == 1 ? 1 : `x{n}`
+async fn main() -> None:
+    for n in [1, 2, 3]:
+        let a: Union[int32, string] = n == 1 ? 1 : `a{n}`
+        print(a is int32)
+        let z: list[Union[string, int32]] = n == 1 ? [`a{n}`] : [2]
+        print(z.get(0) is int32)
+        let b = n == 1 ? 1 : `b{n}`
+        print(b is int32)
+        print(tag(ret(n)))
+        print(tag(n == 1 ? 1 : n == 2 ? `a{n}` : [`b{n}`]))
+        print(pass_(5, n))
+        print(pass_([`q{n}`], n))
+        let c = n == 1 ? P { x: 1 } : [`c{n}`]
+        match c:
+            p: P => print(p.x)
+            l: list[string] => print(l)
+        let o = n == 1 ? None : n == 2 ? 5 : `o{n}`
+        match o:
+            None => print('none')
+            i: int32 => print(i)
+            s: string => print(s)
+        let s = b
+        let d = n == 1 ? b : a
+        print(d == s)
+        let e = n == 1 ? a : [`e{n}`]
+        print(e is string)
+        let m: map[string, Union[int32, string]] = n == 1 ? {'a': 1} : {'a': `m{n}`}
+        print(m.get('a', 0) is int32)
+        let lam = lambda k: int32 => k == 1 ? k : `l{k}`
+        print(lam(n) is int32)
+        let r = await later(n)
+        print(r is int32)
+        let f = [n == 1 ? 1 : `z{n}`, 'k']
+        print(f.len())
+        let t = (n == 1 ? 1 : `t{n}`, 5)
+        let (t1, _) = t
+        print(t1 is int32)
+""",
+        "true\nfalse\ntrue\ni1\ni1\nval\nval\n1\nnone\ntrue\nfalse\ntrue\ntrue\ntrue\n2\ntrue\nfalse\ntrue\nfalse\nsa2\nsa2\nstr\nstr\n[c2]\n5\nfalse\nfalse\nfalse\nfalse\nfalse\n2\nfalse\nfalse\ntrue\nfalse\nl1\nl1\nstr\nstr\n[c3]\no3\nfalse\nfalse\nfalse\nfalse\nfalse\n2\nfalse\n",
+    )

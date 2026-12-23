@@ -151,13 +151,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
         if node.value.declared_type is not None and self._contains_unknown(declared):
             self._raise_error(f"Unknown type in declaration '{name}'", node, code="E0361")
-        if (
-            value.type in {ASTType.SET_LITERAL, ASTType.LIST_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
-            and not value.children
-            and isinstance(declared, (ArrayType, CollectionType, MapType))
-        ):
-            self._record_type(value, declared)
-            value_type = declared
         if isinstance(declared, OptionType) or value.type in {
             ASTType.TUPLE_LITERAL,
             ASTType.SET_LITERAL,
@@ -602,7 +595,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if field.is_initialized or isinstance(field.type, OptionType)
             }
             self._constructor_assigned_fields = {
-                name for name, field in self._class_stack[-1].attributes.items() if field.value is not None
+                name for name, field in self._class_stack[-1].attributes.items() if field.is_initialized
             }
             self._constructor_explicit_fields = set()
         default_effects = []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.conversions import only_written_lists, written_list
 from src.analyzer.open_types import OpenType, common_type, common_types
 from src.analyzer.types import (
     ArrayType,
@@ -61,14 +62,21 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return tuple(self._node_type(self._visit_declared(node, kind)) for node, kind in zip(nodes, kinds, strict=True))
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
-        elements = []
+        elements: list[SemanticType] = []
         expected = self._expected_expression_type
         while isinstance(expected, OptionType):
             expected = expected.inner
         declared = expected if isinstance(expected, CollectionType) and expected.name.startswith("list[") else None
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
+                written = only_written_lists(child.children[0])
                 source = self._node_type(self._visit_declared(child.children[0], declared))
+                if isinstance(source, UnionType) and written:
+                    # Each arm is still to be built, so its elements join those of the list around it.
+                    self._leave_union(child.children[0])  # type: ignore[attr-defined]
+                    self._record_type(child, source)
+                    elements.extend(member.element for member in source.members if isinstance(member, CollectionType))
+                    continue
                 if not isinstance(source, CollectionType) or not source.name.startswith("list["):
                     self._require_known(source)
                     self._raise_error("List spread requires a list source", child, TypeMismatchError, code="E0300")
@@ -91,6 +99,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                 if (
                     isinstance(spread_type, CollectionType)
                     and spread_type.element != element_type
+                    and not written_list(child.children[0])
                     and (isinstance(element_type, UnionType) or not can_assign(element_type, spread_type.element))
                 ):
                     self._raise_error(
@@ -129,6 +138,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             element_type = self._declared_protocol_element(element_type, self._expected_expression_type.element, node)
         self._reject_complex_collection_element(element_type, node)
         self._reject_handle_set_element(element_type, node)  # type: ignore[attr-defined]
+        self._validate_hashable_key(element_type, node, use="Set element")
         self._record_type(node, CollectionType("set", element_type))
         self._convert_storage(node, CollectionType("set", element_type))
         return node

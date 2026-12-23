@@ -356,7 +356,8 @@ def emit_named_call(
     ):
         builder = codegen._builder
         if native_intrinsic is not None:
-            result = emit_native_intrinsic(codegen, builder, symbol, arguments)
+            type_argument = resolved_type_arguments[0] if resolved_type_arguments else None
+            result = emit_native_intrinsic(codegen, builder, symbol, arguments, type_argument)
         elif symbol.c_function is not None and symbol.c_function.variadic:
             result = codegen._emit_c_call(symbol, arguments, node.metadata["bound_argument_types"])  # type: ignore[attr-defined]
         else:

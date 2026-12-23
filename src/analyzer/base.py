@@ -387,10 +387,13 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _validate_complex_collection_types(self, semantic_type: SemanticType, node: ASTNode) -> None:
         if isinstance(semantic_type, (ArrayType, CollectionType)):
             self._reject_complex_collection_element(semantic_type.element, node)
+            if semantic_type.name.startswith("set["):
+                self._validate_hashable_key(semantic_type.element, node, use="Set element")  # type: ignore[attr-defined]
             self._validate_complex_collection_types(semantic_type.element, node)
         elif isinstance(semantic_type, MapType):
             self._reject_complex_collection_element(semantic_type.key, node)
             self._reject_complex_collection_element(semantic_type.value, node)
+            self._validate_hashable_key(semantic_type.key, node)  # type: ignore[attr-defined]
             self._validate_complex_collection_types(semantic_type.key, node)
             self._validate_complex_collection_types(semantic_type.value, node)
         elif isinstance(semantic_type, OptionType):
@@ -566,6 +569,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             self._selects_generic_class(kind)
             or node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
+            or node.type == ASTType.TUPLE_LITERAL
             or self._nested_result_context(kind) is not None  # type: ignore[attr-defined]
         ):
             return self._visit_expecting(node, kind)

@@ -589,22 +589,10 @@ def test_ternary_rejects_none_result() -> None:
     rejects("let value = true ? None : None", "Ternary result cannot be none")
 
 
-def test_ternary_rejects_union_result() -> None:
-    rejects(
-        "let value: Union[int32, string] = true ? 1 : 'text'",
-        "Union-valued ternaries require generic Union support",
-    )
-
-
-def test_ternary_rejects_same_union_type() -> None:
-    rejects(
-        """
-        let first: Union[int32, string] = 1
-        let second: Union[int32, string] = 'text'
-        let value = true ? first : second
-        """,
-        "Union-valued ternaries require generic Union support",
-    )
+def test_ternary_forms_the_union_of_its_branches() -> None:
+    analyze("let value: Union[int32, string] = true ? 1 : 'text'")
+    analyze("let value: Union[int32, string] = true ? 1 : 'text'\nlet same = true ? value : 'text'")
+    rejects("let value: int32 = true ? 1 : 'text'", "Cannot assign Union[int32, string] to int32")
 
 
 def test_ternary_accepts_same_option_type() -> None:
