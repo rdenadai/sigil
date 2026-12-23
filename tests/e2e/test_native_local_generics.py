@@ -323,3 +323,37 @@ fn main() -> None:
 """,
         2 * "t3\nk1\n1\nk1\n[t3]\nk1\ninner1\ninner1\n" + "5\n",
     )
+
+
+def test_a_generic_function_handles_a_generic_function(tmp_path: Path) -> None:
+    # Coverage program: docs/examples/03-advanced/20-effects.sl.
+    run_with_asan(
+        tmp_path,
+        ASK
+        + """fn inner[A](a: A) -> int32 & {Ask}:
+    let n = perform Ask.ask()
+    let l: list[A] = [a]
+    print(l)
+    return n
+fn body[T](v: T) -> int32 & {Ask}:
+    let k = `k{1}`
+    try:
+        let n = inner(v)
+        return n
+    finally:
+        fn show[U](u: U) -> None:
+            print(u)
+            print(k)
+        let w: T = v
+        show(w)
+fn run[T](q: T) -> T:
+    let r: int32 = handle body([q]):
+        effect Ask.ask() => resume 5
+    print(r)
+    return q
+fn main() -> None:
+    print(run(`s{1}`))
+    print(run(3))
+""",
+        "[[s1]]\n[s1]\nk1\n[s1]\nk1\n5\ns1\n[[3]]\n[3]\nk1\n[3]\nk1\n5\n3\n",
+    )
