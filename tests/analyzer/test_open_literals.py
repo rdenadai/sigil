@@ -236,3 +236,17 @@ def test_a_value_without_a_type_never_reaches_code_generation() -> None:
 )
 def test_common_type_has_no_order(kinds: tuple[SemanticType, ...], common: str) -> None:
     assert {str(common_types(order)) for order in permutations(kinds)} == {common}
+
+
+@pytest.mark.parametrize(
+    ("declared", "value", "kind"),
+    [
+        ("list[string]", "{}", "set[Unknown]"),
+        ("set[int64]", "[]", "list[Unknown]"),
+        ("map[string, int32]", "[]", "list[Unknown]"),
+        ("list[int64]", "![]", "array[Unknown, 0]"),
+    ],
+)
+def test_empty_literal_of_another_kind_is_an_error(declared: str, value: str, kind: str) -> None:
+    _, errors = _analyze(f"    let a: {declared} = {value}")
+    assert [error.message for error in errors] == [f"Cannot assign {kind} to {declared}"]
