@@ -149,10 +149,7 @@ class ClauseFlowCPSCodegenMixin(
             self._emit_effect_discarded(statement)
 
     def _emit_cps_clause_native_try(self, statement):
-        """Run a `try` whose `catch` takes every error in place, with the types of the clause, not of its function."""
-        result_type = self._cps_clause_result_type
-        previous_type = getattr(self, "_current_return_type", None)
-        self._current_return_type = result_type if isinstance(result_type, ResultType) else None
+        """Run a `try` whose `catch` takes every error in place."""
         snapshot, scope = self._cleanup_snapshot(), self._save_local_scope()
         try:
             self._emit_try_statement(statement, self._builder.function.name, cleanup=True)
@@ -160,7 +157,6 @@ class ClauseFlowCPSCodegenMixin(
         finally:
             self._discard_tracked_since(snapshot)
             self._restore_local_scope(scope)
-            self._current_return_type = previous_type
 
     def _cps_clause_operation_layouts(self, signature, clause):
         """Describe every operation that can be pending when a clause resumes.
@@ -275,6 +271,21 @@ class ClauseFlowCPSCodegenMixin(
         previous_operation_type = getattr(self, "_cps_clause_operation_type", None)
         previous_result_type = getattr(self, "_cps_clause_result_type", None)
         self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
+        # The clause is a function of its own: it owns nothing of the function around the `handle`.
+        enclosing = getattr(self, "_current_effect_signature", None)
+        effects = enclosing.effects if enclosing is not None else frozenset({"resume"})
+        state = {
+            "_active_try_handler": None,
+            "_pending_finally_values": [],
+            "_expression_temporaries": [],
+            "_option_locals": [],
+            "_list_locals": [],
+            "_current_return_type": signature.returns if isinstance(signature.returns, ResultType) else None,
+            "_current_effect_signature": FunctionType("clause", (), signature.returns, effects=effects),
+        }
+        outer = {name: self.__dict__[name] for name in state if name in self.__dict__}
+        self.__dict__.update(state)
+        saved_scope = self._cps_enter_runtime_scope()
         try:
             effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
             self._cps_clause_operation_type = effect.operations[clause.value[1]][1]
@@ -289,6 +300,10 @@ class ClauseFlowCPSCodegenMixin(
                 handler_environment=handler_environment,
             )
         finally:
+            self._cps_leave_runtime_scope(saved_scope)
+            for name in state.keys() - outer.keys():
+                del self.__dict__[name]
+            self.__dict__.update(outer)
             self._locals, self._local_semantic_types = saved_locals, saved_types
             self._cps_clause_operation_type = previous_operation_type
             self._cps_clause_result_type = previous_result_type

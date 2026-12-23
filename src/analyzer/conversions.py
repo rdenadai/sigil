@@ -379,6 +379,11 @@ class ConversionAnalyzerMixin(AnalyzerBase):
                 self._convert_storage(arm.children[-1], target, element=element, key=key)
             self._record_type(node, target)
             return
+        self._wrap_conversion(node, source)
+        self._record_type(node, target)
+
+    def _wrap_conversion(self, node: ASTNode, source: SemanticType) -> None:
+        """Make ``node`` the conversion of its former self, whose type is ``source``; the caller records the new type."""
         if not node.metadata.get("implicit_conversion"):
             operand = ASTNode(node.type, node.value, node.children, node.token, node.metadata)
             self._record_type(operand, source)
@@ -386,7 +391,6 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             node.value = None
             node.children = [operand]
             node.metadata = {"implicit_conversion": True}
-        self._record_type(node, target)
 
     @staticmethod
     def _literal_slots(node: ASTNode, target: SemanticType) -> list[tuple[ASTNode, SemanticType, bool]] | None:

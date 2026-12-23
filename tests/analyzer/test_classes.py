@@ -304,6 +304,10 @@ fn main() -> None:
             "Class 'D' inherits field 'v' as int32 from 'A' and as string from 'C'",
         ),
         (
+            "class A:\n    pub const LIMIT: int32 = 1\n\nclass C:\n    pub LIMIT: int32 = 2\n\nclass D(A, C):\n",
+            "Class 'D' inherits field 'LIMIT' as a constant from 'A' and as a variable from 'C'",
+        ),
+        (
             "class Box[T]:\n    pub items: list[T] = []\n\nclass A(Box[int32]):\n    pub a: int32 = 1\n\n"
             "class C(Box[string]):\n    pub c: int32 = 1\n\nclass D(A, C):\n",
             "Class 'D' inherits from both Box[int32] and Box[string]",

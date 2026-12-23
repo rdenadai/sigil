@@ -102,8 +102,7 @@ class GenericAnalyzerMixin:
                 protocol = self._bound_protocol_symbol(str(bound), symbol)
                 if protocol is None or not isinstance(protocol.type, ProtocolType):
                     self._raise_error(f"Unknown protocol bound '{bound}'", node, code="E0361")
-            else:
-                self._bound_protocol(bound, node, symbol)
+            self._bound_protocol(bound, node, symbol)
 
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
         self._reject_c_pointer_type_arguments(symbol, bindings, node)  # type: ignore[attr-defined]

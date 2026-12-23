@@ -27,8 +27,10 @@ from src.analyzer.types import (
     INT32,
     INT64,
     STRING,
+    CollectionType,
     CStringType,
     SemanticType,
+    TupleType,
 )
 from src.parser.schema import ASTNode
 
@@ -91,6 +93,11 @@ class CastCodegenMixin:
                 target_type = self._substitute_type(target_type, self._type_substitutions)
             operand = node.children[0]
             source = self._emit_expression(operand, source_type)
+            if isinstance(source_type, TupleType) and isinstance(target_type, CollectionType):
+                # A `for` loop reads a variadic tuple as the frozen list that holds it.
+                if self._junction_expression_is_borrowed(operand):
+                    self._retain_managed(source, source_type)
+                return self._mark_owned_typeops_result(node, source)
             value = self._prepare_destructuring_assignment_value(source, source_type, target_type)
             if not self._junction_expression_is_borrowed(operand) or self._member_access_returns_call(operand):
                 if self._is_raw_typeops_literal(operand):

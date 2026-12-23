@@ -1,16 +1,16 @@
 ---
 sep: 054
-status: proposed
+status: accepted
 proposed: 2026-12-19
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Property-Based Testing
 
-> **Status:** proposed. Design only; nothing is implemented. All syntax on
-> this page is proposed. Extends the test runner of
+> **Status:** accepted. The design is approved; nothing is implemented yet.
+> Extends the test runner of
 > [SEP-037](037-test-runner.md).
 
 ## Motivation
@@ -53,9 +53,9 @@ A test may declare parameters after its name:
 
 ```sigil
 test 'sorted output is ordered'(items: list[int32]):
-    let sorted = sort(items)
-    for i in range(1, len(sorted)):
-        assert sorted.get(i - 1) <= sorted.get(i)
+    items.sort()
+    for i in range(1, len(items)):
+        assert items.get(i - 1) <= items.get(i)
 
 test 'parse inverts format'(n: int64, width: int32 from widths):
     assert_eq(parse(format(n, width)), Ok(n))
@@ -91,10 +91,12 @@ A test without parameters runs once, as today.
 `array[T, N]`, tuples, `Option[T]`, `Result[T, E]`, and `Union[...]` of
 generable members. Integer generators favor small values and the edges
 (`0`, `-1`, minimum, maximum). Float generators include `0.0`, `-0.0`, and
-infinities; NaN only when the test opts in (open question). Collection sizes
+infinities, but not NaN: it is not equal to itself, so it would break every
+property that uses `==`. An explicit generator can return it. Collection sizes
 grow with the case index, as in QuickCheck.
 
-**Explicit generators** cover records, classes, sum types, and any type the
+**Explicit generators** cover records, classes, enums
+([SEP-049](049-sum-types.md)), and any type the
 user wants to shape. A generator is a function that performs the `Draw`
 effect, exported by a new module `std.testing`:
 
@@ -119,7 +121,7 @@ wraps each case in a handler for `Draw` that reads from the case's choice
 sequence. No new mocking or generator syntax is needed: this is the same
 mechanism SEP-037 uses for mocks.
 
-Generators for records, classes, and sum types are not derived
+Generators for records, classes, and enums are not derived
 automatically; automatic derivation is out of scope for this SEP.
 
 ### Choice sequences and shrinking
@@ -134,7 +136,8 @@ replayed through the same generators, so a shrunk input is always one the
 generators could produce. Explicit generators and refinement constraints
 therefore hold for shrunk values without a hand-written shrinker. A
 candidate is kept when the test still fails **with the same failure**: the
-same assertion location or trap kind. This is the approach of Hypothesis's
+same assertion location, or the same kind of trap. The message may change,
+because it contains the values. This is the approach of Hypothesis's
 internal shrinking.
 
 ### Running cases
@@ -170,7 +173,8 @@ Each argument prints in its `print` form. A type without a `print` form
 prints its type name and the choice sequence.
 
 With `--format=json`, the `sigilc.tests/1` envelope (SEP-037) gains an
-optional `property` object on the result of a parameterized test:
+optional `property` object on the result of a parameterized test. An added
+optional field keeps the schema id, as in SEP-034:
 
 ```json
 {"file": "lists_test.sl", "name": "reverse twice is the identity",
@@ -184,8 +188,8 @@ optional `property` object on the result of a parameterized test:
 
 The runtime gains a small seeded PRNG (for example SplitMix64 to seed and
 xoshiro256** to draw) in a C helper under `src/runtime/`, used only in test
-mode. It is not exposed as a general random-number API; that belongs to a
-future `std.random`.
+mode. It is not a general random-number API. A future `std.random` should use
+the same generator, so that a seed means one thing in Sigil.
 
 ### Refinements, contracts, purity
 
@@ -201,10 +205,10 @@ future `std.random`.
 ## Dependencies
 
 - [SEP-037](037-test-runner.md): test declarations, runner, isolation,
-  `sigilc.tests/1`. Required. `assert_matches` and the JSON envelope landed
-  on the `feat/sep-037-test-runner-finish` branch (PR #155).
+  `sigilc.tests/1`. Required.
 - [SEP-022](022-effects.md): the `Draw` effect and its handler.
 - [SEP-042](042-standard-library-modules.md): `std.testing`.
+- [SEP-049](049-sum-types.md): enums as generated values. Optional.
 - [SEP-048](048-refinement-types.md): refinement generators. Optional, later
   step.
 
@@ -235,23 +239,24 @@ needs no new type-system feature.
   SEP-040 executor) is fragile. The in-process loop plus replay covers it.
 - **A `Gen` handle parameter instead of an effect.** Works, but adds a
   second mechanism next to effects, which SEP-037 already uses for mocks.
-- **Derive generators for records and unions.** Out of scope; can be added
+- **Derive generators for records and enums.** Out of scope; can be added
   later by its own SEP.
 
-## Open questions
+## Decisions
 
-- Does adding the `property` field need `sigilc.tests/2`, or is an optional
-  field compatible with `/1`?
-- Should NaN be generated by default for floats? It breaks every property
-  that uses `==` on floats.
-- Is "same failure" the assertion location, the message, or both?
-- Default `--cases`: 100 like QuickCheck, or a time budget?
-- Should properties be allowed in non-test code (for example as
-  `ensures`-adjacent documentation) and run by `sigil test`?
+Settled when the SEP was accepted (2026-12-23):
+
+- **The JSON schema stays `sigilc.tests/1`.** `property` is an optional field.
+- **NaN is not generated by default.**
+- **"Same failure"** is the assertion location or the kind of trap.
+- **100 cases by default.** A time budget would make a run depend on the
+  machine; `--cases` raises the number, for example in a nightly job.
+- **Properties are tests only.** A fact that belongs to a function is a
+  contract ([SEP-047](047-design-by-contract.md)).
 
 ## Status
 
-Proposed. No compiler stage implements parameterized tests.
+Accepted. No compiler stage implements parameterized tests.
 
 ## See also
 

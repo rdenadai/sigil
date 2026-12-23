@@ -239,7 +239,7 @@ index. Hierarchies with single inheritance keep the direct access and their
 size.
 
 Two bases that declare a field with the same name share one field. Its type must
-be the same in both, and a generic base must have the same type arguments
+be the same in both, and so must `const`; and a generic base must have the same type arguments
 wherever it appears in the hierarchy; anything else is an error (`E0377`).
 
 An inherited method that calls `super` is compiled again for each class with

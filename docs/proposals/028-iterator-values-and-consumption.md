@@ -161,8 +161,8 @@ Map iteration preserves insertion order and yields one immutable value:
 ```sigil
 let values = (
     users
-    |> filter(lambda entry: Entry[int32, string] => entry.key > 10)
-    |> transform(lambda entry: Entry[int32, string] => entry.value)
+    |> filter(lambda entry => entry.key > 10)
+    |> transform(lambda entry => entry.value)
 )
 ```
 

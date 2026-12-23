@@ -26,7 +26,7 @@ from src.analyzer.types import (
 from src.module_graph import ModuleGraph, ModuleUnit, attach_filename
 from src.parser import ASTType
 from src.specialization.base_fields import displaced_fields
-from src.specialization.graph import propagate_module_specializations
+from src.specialization.graph import propagate_module_specializations, share_inherited_types
 
 
 def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
@@ -244,6 +244,7 @@ def compile_module_graph(
         and not symbol.c_function.export
     }
     for name in graph.initialization_order:
+        share_inherited_types(analyses[name], analyses)
         generator = CodeGenerator(
             analyses[name],
             module_name=name,

@@ -411,3 +411,43 @@ fn main() -> None:
 """,
         "box box box box\nbox\nn-box\nn-box\ndeep\ns\n[d1]\n",
     )
+
+
+def test_a_default_that_super_leaves_out_ignores_a_parameter_of_the_same_name(tmp_path):
+    # docs/examples/02-intermediate/15-constructors-and-c3.sl
+    run_with_asan(
+        tmp_path,
+        """class A:
+    pub n: int32
+
+    fn new(n: int32 = 5):
+        self.n = n
+
+class B(A):
+    fn new(n: int32):
+        super()
+
+class C(B):
+    fn new():
+        super(7)
+
+class T:
+    pub items: list[string]
+
+    fn new(items: list[string] = ['d']):
+        self.items = items
+
+class U(T):
+    fn new(items: int32):
+        super()
+
+class X(U):
+    fn new():
+        super(1)
+
+fn main() -> None:
+    print(C().n)
+    print(X().items)
+""",
+        "5\n[d]\n",
+    )

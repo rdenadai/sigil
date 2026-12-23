@@ -457,3 +457,81 @@ fn main() -> None:
 """,
         "left 1\nleft 1\nright 2\n",
     )
+
+
+def test_junction_calls_methods_of_every_base(tmp_path):
+    # docs/examples/03-advanced/18-junctions.sl: a member is used as the base that declares the method.
+    run_with_asan(
+        tmp_path,
+        """class A[T]:
+    pub n: int32 = 1
+    pub l: list[T] = []
+    pub fn own(self) -> int32:
+        return self.n
+    pub fn put[V](self, v: V, t: T) -> int32:
+        return int32(len([v, v]))
+class P:
+    pub p: int32 = 2
+    pub fn pp(self) -> string:
+        return `p{self.p}`
+class B(P, A[int32]):
+    pub b: int32 = 3
+class S(A[string]):
+    pub s: int32 = 4
+class Q(P):
+    pub q: int32 = 5
+class G[X](P, A[list[X]]):
+    pub g: int32 = 6
+fn main() -> None:
+    let j: all[B] = all(B(), B())
+    print(j.own())
+    print(j.pp())
+    print(j.put('k', 7))
+    let s = any(S(), S())
+    print(s.own())
+    let q = any(Q(), Q())
+    print(q.pp())
+    let g = all(G[string](), G[string]())
+    print(g.own())
+    print(g.put(1, ['z']))
+    print(g.n)
+""",
+        "all(1, 1)\nall('p2', 'p2')\nall(2, 2)\nany(1, 1)\nany('p2', 'p2')\nall(1, 1)\nall(2, 2)\nall(1, 1)\n",
+    )
+
+
+def test_junction_calls_methods_of_imported_bases(tmp_path):
+    # docs/examples/03-advanced/18-junctions.sl: the base has the name of a class of this module.
+    (tmp_path / "m.sl").write_text(
+        """export class A[T]:
+    pub n: T
+    fn new(n: T):
+        self.n = n
+    pub fn own(self) -> T:
+        return self.n
+export class P:
+    pub p: int32 = 2
+    pub fn pp(self) -> int32:
+        return self.p
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m import A as Base, P
+class A(P, Base[string]):
+    fn new(n: string):
+        super(n=n)
+class B(A):
+    fn new():
+        super(`b{1}`)
+    pub override fn own(self) -> string:
+        return `{super.own()}!`
+fn main() -> None:
+    let j: any[A] = any(A('x'), A('y'))
+    print(j.own())
+    print(j.pp())
+    let b = all(B(), B())
+    print(b.own())
+""",
+        "any('x', 'y')\nany(2, 2)\nall('b1!', 'b1!')\n",
+    )

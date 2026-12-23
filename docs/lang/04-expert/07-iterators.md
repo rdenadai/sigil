@@ -55,29 +55,24 @@ iterator. A string gives `char` values, and a map gives entries with `key` and
 `value`:
 
 ```sigil
-fn is_adult(entry: Entry[string, int32]) -> bool:
-    return entry.value >= 18
-
-fn add(total: int32, value: int32) -> int32:
-    return total + value
-
 fn main() -> Result[None, PipelineError]:
     let ages: map[string, int32] = {'Ana': 31, 'Bia': 12, 'Caio': 40}
     let names = try (
         ages
-        |> filter(is_adult)
-        |> transform(lambda entry: Entry[string, int32] => entry.key)
+        |> filter(lambda entry => entry.value >= 18)
+        |> transform(lambda entry => entry.key)
         |> to_list()
     )
     print(names)
-    let sum = try range(1, 5) |> reduce(0, add)
+    let sum = try range(1, 5) |> reduce(0, lambda total, value => total + value)
     print(sum)
     return Ok(None)
 ```
 
 This prints `[Ana, Caio]` and `10`. Run
 [`27b-pipeline-stages.sl`](../../examples/04-expert/27b-pipeline-stages.sl) for
-every stage. A lambda passed to a stage writes its parameter types.
+every stage. A lambda takes its parameter types from the source of the stage. The
+first parameter of `reduce` has the type of the start value.
 
 `next(iterator)` takes one value: `Ok` with the value, `Ok(None)` at the end, or
 `Err`.

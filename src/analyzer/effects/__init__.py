@@ -174,7 +174,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
 
     def _validate_shared_layout(self: Any, class_symbol: ClassSymbol) -> None:
         """Reject bases that need two types for one field, or one base with two sets of type arguments."""
-        fields: dict[str, tuple[str, SemanticType]] = {}
+        fields: dict[str, tuple[str, SemanticType, bool]] = {}
         bases: dict[str, SemanticType] = {}
         for owner_name in class_symbol.mro:
             owner = class_symbol.owner(owner_name)
@@ -184,11 +184,19 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             if owner is not class_symbol:
                 for name, field in owner.attributes.items():
                     kind = self._substitute_type(field.type, bindings)
-                    first, expected = fields.setdefault(name, (owner_name, kind))
+                    first, expected, is_const = fields.setdefault(name, (owner_name, kind, field.is_const))
                     if kind != expected:
                         self._raise_error(
                             f"Class '{class_symbol.name}' inherits field '{name}' as {expected} from '{first}' "
                             f"and as {kind} from '{owner_name}'",
+                            class_symbol.declaration,
+                            code="E0377",
+                        )
+                    if field.is_const != is_const:
+                        constant, variable = (first, owner_name) if is_const else (owner_name, first)
+                        self._raise_error(
+                            f"Class '{class_symbol.name}' inherits field '{name}' as a constant from '{constant}' "
+                            f"and as a variable from '{variable}'",
                             class_symbol.declaration,
                             code="E0377",
                         )
