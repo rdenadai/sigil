@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.packages.git import GitFetcher
 from src.packages.lock import LOCK_FILE, read_lock, render_lock, write_lock
 from src.packages.manifest import SCRIPT_START, parse_manifest, script_block
-from src.packages.model import Manifest, PackageError, Resolution
+from src.packages.model import Manifest, Package, PackageError, Resolution
 from src.packages.resolve import lock_entries, resolve
 from src.packages.workspace import Member, workspace_members
 
@@ -68,10 +68,16 @@ def context_for(entry: Path, project: Project | None, source: str | None) -> Dep
 def load_packages(entry: Path, project: Project | None, source: str) -> Resolution | None:
     """Resolve the packages of `entry` from the lock file and the cache only: no network, no writes."""
     context = context_for(entry, project, source)
-    if context is None or not context.manifest.dependencies:
+    if context is None:
         return None
-    lock = read_lock(context.lock_path, context.lock_display)
-    return resolve(context.base, context.manifest, lock)
+    manifest = context.manifest
+    lock = read_lock(context.lock_path, context.lock_display) if manifest.dependencies else {}
+    resolution = resolve(context.base, manifest, lock)
+    if manifest.name is None:
+        return resolution
+    # The modules of a package import each other by its name, also when one of them is the program.
+    own = Package(manifest.name, manifest.version, "", None, context.base, resolution.dependencies)
+    return replace(resolution, packages={**resolution.packages, manifest.name: own}, program=manifest.name)
 
 
 def sync(context: DependencyContext, *, refresh: Collection[str] | None = (), verify_lock: bool = False) -> Resolution:

@@ -216,3 +216,15 @@ def test_a_yanked_version_cannot_be_published_again(tmp_path: Path, mathx: Path,
     assert sigil([*command, "--yank", "1.0.0"]) == 0
     assert sigil([*command, "--git", "https://example.invalid/mathx"]) == 1
     assert "versions are immutable" in capsys.readouterr().err
+
+
+def test_a_package_whose_modules_import_each_other_is_published(
+    tmp_path: Path, git_package: Callable[..., Path]
+) -> None:
+    modules = {
+        "inner.sl": "export let value = 1\n",
+        "ops.sl": "import mathx.inner\n\nexport let two = mathx.inner.value * 2\n",
+    }
+    repository = git_package("mathx", modules, tag="v1.0.0", version="1.0.0")
+    index = make_index(tmp_path / "index")
+    assert sigil(["publish", str(repository), "--index", str(index), "--git", "https://example.invalid/mathx"]) == 0

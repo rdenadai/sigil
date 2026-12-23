@@ -88,7 +88,11 @@ class Package:
 
 @dataclass(frozen=True, slots=True)
 class Resolution:
-    """Every package of a program, one version each, and the dependencies the program itself declares."""
+    """Every package of a program, one version each, and the dependencies the program itself declares.
+
+    `program` names the package in `packages` that holds the program itself, when it is one.
+    """
 
     dependencies: tuple[str, ...]
     packages: dict[str, Package]
+    program: str | None = None

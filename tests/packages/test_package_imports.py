@@ -220,3 +220,51 @@ def test_project_manifest_is_read_once(
     monkeypatch.setattr(Path, "read_bytes", counting)
     assert check(entry, capsys) == []
     assert len(reads) == 1
+
+
+SELF = {
+    "sigil.toml": '[package]\nname = "text"\nversion = "1.0.0"\n',
+    "frame.sl": "module text.frame\n\nexport fn wrap(line: string) -> string:\n    return `[{line}]`\n",
+    "banner.sl": "module text.banner\n\nimport text.frame\n\nexport let title = text.frame.wrap('a')\n",
+}
+
+
+def self_errors(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[tuple[str, str]]:
+    capsys.readouterr()
+    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    return [(item["file"], item["message"]) for item in json.loads(capsys.readouterr().out)["diagnostics"]]
+
+
+def test_a_module_of_a_package_compiles_on_its_own(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write_files(tmp_path, SELF)
+    assert self_errors(tmp_path / "banner.sl", capsys) == []
+    write_files(tmp_path, {"tests/banner_test.sl": "import text.banner\n\ntest 'title':\n    assert_eq(1, 1)\n"})
+    assert self_errors(tmp_path / "tests/banner_test.sl", capsys) == []
+    write_files(tmp_path, {"frame.sl": "module text.frame\n\nexport let wrap: int32 = 'a'\n"})
+    assert self_errors(tmp_path / "banner.sl", capsys)[0][0] == "frame.sl"
+    write_files(tmp_path, {"banner.sl": "module text.other\n"})
+    [(_, message)] = self_errors(tmp_path / "banner.sl", capsys)
+    assert message == "module declaration 'text.other' does not match path 'banner'"
+
+
+def test_a_local_folder_with_the_name_of_the_package_comes_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_files(tmp_path, {**SELF, "text/frame.sl": "module text.frame\n\nexport let nearby = 1\n"})
+    write_files(tmp_path, {"main.sl": "from text.frame import nearby\n\nprint(nearby)\n"})
+    assert self_errors(tmp_path / "main.sl", capsys) == []
+
+
+def test_lint_finds_the_packages_of_a_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from src.cli.command import main as sigil
+
+    write_files(tmp_path / "text", SELF)
+    write_files(
+        tmp_path / "app",
+        {
+            "sigil.toml": '[package]\nname = "app"\n[dependencies]\ntext = { path = "../text" }\n',
+            "main.sl": "import text.banner\n\nprint(text.banner.title)\n",
+        },
+    )
+    assert sigil(["lint", str(tmp_path)]) == 0
+    assert "not linted" not in capsys.readouterr().out

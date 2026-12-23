@@ -283,7 +283,7 @@ def load_module_graph(
     def relative_name(name: str, path: Path) -> str:
         relative = path.relative_to(source_root(name)).as_posix()
         prefix = "std" if name.startswith("std.") else package_of(name)
-        if prefix is not None:
+        if prefix is not None and not (packages is not None and prefix == packages.program):
             return f"<{prefix}>/{relative}"
         return display(path) if display is not None else relative
 
@@ -313,9 +313,11 @@ def load_module_graph(
                         code=LOCAL_SHADOW,
                         help="rename the local module or the dependency key",
                     )
-        elif first in packages.packages and not any(
+        elif first not in packages.packages or any(
             os.path.lexists(local) for local in (root / first, root / f"{first}.sl")
         ):
+            return None
+        elif first != packages.program:
             # A dependency of a dependency is not importable here, but a local module of that name still is.
             raise ModuleGraphError(
                 f"'{first}' is not a dependency of this program",
@@ -324,8 +326,6 @@ def load_module_graph(
                 code=UNDECLARED,
                 help=f"add '{first}' to [dependencies]",
             )
-        else:
-            return None
         package = packages.packages[first]
         if package.root is None:
             raise ModuleGraphError(
@@ -519,6 +519,11 @@ def load_module_graph(
             main_node = next(node for node in ast["body"] if node.type == ASTType.MAIN_DECLARATION)
             raise ModuleGraphError("only the entry module can declare main", filename, main_node)
         expected_name = entry_name if path == entry else name
+        if path == entry and packages is not None and packages.program is not None:
+            # A module of a package may be compiled on its own, and declares the name that its users import.
+            public_name = f"{packages.program}.{entry_name}"
+            if any(node.type == ASTType.MODULE_DECLARATION and node.value == public_name for node in ast["body"]):
+                expected_name = public_name
         validate_module_declaration(ast, filename, expected_name, standard=name.startswith("std."))
         for statement in ast.get("body", []):
             if statement.type not in MODULE_INITIALIZER_STATEMENTS:

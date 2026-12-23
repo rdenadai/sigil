@@ -207,6 +207,10 @@ alone is an error, as `import std` is.
   declares. Only declared packages are package roots for the program: a local
   module named like a dependency of a dependency is still found. Importing a
   package it does not declare, when no local module has its name, is E0341.
+- A module of a package can be compiled on its own, by `check`, `test`, `lint`,
+  or `run`: the package's own name then resolves in its folder, and the
+  `module` declaration may say `json.parse` for `parse.sl`. A local folder or
+  file with that name comes first.
 - A package's modules may import only `<own name>.*`, `std.*`, and the
   packages that package declares; anything else is E0341.
 - A local module or folder with the name of a dependency (`json.sl` or `json/`
