@@ -332,6 +332,16 @@ class RecordAnalyzerMixin:
                     note=f"Record '{record.name}' declares '{name}' without a default",
                     help=f"Provide a value for '{name}'",
                 )
+        self._infer_from_present_values(  # type: ignore[attr-defined]
+            [
+                (record.fields[str(field.value)].type, self._node_type(field.children[0]))  # type: ignore[attr-defined]
+                for field in node.children
+                if field.type != ASTType.SPREAD_EXPRESSION
+            ],
+            record.type_parameters,
+            bindings,
+            node,
+        )
         for name in record.type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType) and not is_open(bindings[name]):
                 self._require_known_parts(node)  # type: ignore[attr-defined]
