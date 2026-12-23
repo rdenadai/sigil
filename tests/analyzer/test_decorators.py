@@ -96,3 +96,26 @@ def test_generic_identity_decorator_can_preserve_generic_function_signature() ->
     )
 
     assert result["symbols"]["echo"].type_parameters == ("U",)
+
+
+def test_decorated_function_that_reads_input_still_blocks() -> None:
+    # docs/examples/02-intermediate/13-decorators.sl
+    with pytest.raises(ExceptionGroup) as caught:
+        analyze(
+            """
+            fn trace(action: Callable[string]) -> Callable[string]:
+                return action
+
+            @trace
+            fn read() -> string:
+                return input()
+
+            async fn go() -> string:
+                return read()
+
+            fn main() -> None:
+                print('ok')
+            """
+        )
+
+    assert [error.code for error in caught.value.exceptions] == ["E0374"]
