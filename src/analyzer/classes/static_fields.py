@@ -124,7 +124,7 @@ class StaticFieldAnalyzerMixin(AnalyzerBase):
     def _check_static_names(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """A static field shares the names of the class with its other members and with those of its bases."""
         static = {field.value.name: field for field in node.metadata.get("static_fields", ())}
-        bases = [self._mro_symbol(class_symbol, name) for name in class_symbol.mro[1:]]  # type: ignore[attr-defined]
+        bases = [class_symbol.owner(name) for name in class_symbol.mro[1:]]
         for member in (*node.children, *static.values()):
             if member.type not in {ASTType.CLASS_ATTRIBUTE, ASTType.CLASS_METHOD}:
                 continue
@@ -139,7 +139,7 @@ class StaticFieldAnalyzerMixin(AnalyzerBase):
 
     def _static_field(self, class_symbol: ClassSymbol, name: str) -> tuple[ClassSymbol, VariableSymbol] | None:
         for owner_name in class_symbol.mro or (class_symbol.name,):
-            owner = self._mro_symbol(class_symbol, owner_name)  # type: ignore[attr-defined]
+            owner = class_symbol.owner(owner_name)
             if isinstance(owner, ClassSymbol) and name in owner.static_fields:
                 return owner, owner.static_fields[name]
         return None
@@ -203,7 +203,7 @@ class StaticFieldAnalyzerMixin(AnalyzerBase):
             found.append(self.current_scope.lookup(str(node.value)))
         for symbol in list(found):
             if isinstance(symbol, ClassSymbol):
-                found.extend(self._mro_symbol(symbol, name) for name in symbol.mro[1:])  # type: ignore[attr-defined]
+                found.extend(symbol.owner(name) for name in symbol.mro[1:])
         return found
 
     def _early_use(self, field: ASTNode, statement: ASTNode) -> SemanticError:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any, overload
 
+from src.analyzer.type_parts import component_types
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -101,8 +102,7 @@ class GenericAnalyzerMixin:
                 protocol = self._bound_protocol_symbol(str(bound), symbol)
                 if protocol is None or not isinstance(protocol.type, ProtocolType):
                     self._raise_error(f"Unknown protocol bound '{bound}'", node, code="E0361")
-            else:
-                self._bound_protocol(bound, node, symbol)
+            self._bound_protocol(bound, node, symbol)
 
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
         self._reject_c_pointer_type_arguments(symbol, bindings, node)  # type: ignore[attr-defined]
@@ -152,45 +152,31 @@ class GenericAnalyzerMixin:
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None
     ) -> dict[str, SemanticType]:
+        """Return the type arguments of a base of a class, found under its name in the resolution order."""
         initial = self._class_type_bindings(receiver_type, class_symbol) if receiver_type else {}
-        target = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
-        if not isinstance(target, ClassSymbol):
-            target = class_symbol.base_symbols.get(base_name)
-        if target is None:
-            target = next(
-                (candidate for candidate in class_symbol.base_symbols.values() if candidate.name == base_name), None
-            )
+        if base_name == class_symbol.name:
+            return initial
+        target = class_symbol.base_symbols.get(base_name)
 
-        def walk(owner: ClassSymbol, bindings: dict[str, SemanticType]) -> dict[str, SemanticType]:
-            if owner is target or owner.name == base_name:
-                return bindings
-            for index, parent_name in enumerate(owner.bases):
-                if index >= len(owner.base_types):
-                    continue
-                parent = owner.base_symbols.get(parent_name) or self.current_scope.lookup(parent_name)
-                if not isinstance(parent, ClassSymbol):
-                    continue
-                parent_type = self._substitute_type(owner.base_types[index], bindings)
-                parent_bindings = (
-                    dict(zip(parent.type_parameters, parent_type.arguments, strict=True))
-                    if isinstance(parent_type, GenericType)
-                    else {}
-                )
-                found = walk(parent, parent_bindings)
-                if found or parent is target or parent.name == base_name:
+        def walk(owner: ClassSymbol, bindings: dict[str, SemanticType]) -> dict[str, SemanticType] | None:
+            for parent_name, base_type in zip(owner.bases, owner.base_types, strict=False):
+                parent = owner.base_symbols[parent_name]
+                parent_type = self._substitute_type(base_type, bindings)
+                arguments = parent_type.arguments if isinstance(parent_type, GenericType) else ()
+                parent_bindings = dict(zip(parent.type_parameters, arguments, strict=True))
+                if target is not None and parent.unique_name == target.unique_name:
+                    return parent_bindings
+                if (found := walk(parent, parent_bindings)) is not None:
                     return found
-            return {}
+            return None
 
-        found = walk(class_symbol, initial)
-        if found or class_symbol.name == base_name:
-            return found
-        return {}
+        return walk(class_symbol, initial) or {}
 
     def _method_signature(self, class_symbol, receiver_type, name, method, bindings):
         if name in class_symbol.methods:
             return self._substitute_type(method, bindings)
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+            base = class_symbol.owner(base_name)
             if isinstance(base, ClassSymbol) and name in base.methods:
                 return self._substitute_type(method, self._base_type_bindings(class_symbol, base_name, receiver_type))
         return self._substitute_type(method, bindings)
@@ -262,6 +248,8 @@ class GenericAnalyzerMixin:
             self._validate_complex_collection_types(parameter, node)
         self._validate_complex_collection_types(specialized.returns, node)
         declaration = getattr(symbol, "declaration", None)
+        if any(signature.defaults):
+            node.metadata["default_type_substitutions"] = {**(receiver_bindings or {}), **bindings}
         if isinstance(declaration, ASTNode):
             body_bindings = {**(receiver_bindings or {}), **bindings}
             self._deferred_generic_collection_checks.append((declaration, body_bindings, node))
@@ -345,6 +333,8 @@ class GenericAnalyzerMixin:
             specialized.effects,
             specialized.default_effects,
         )
+        if any(signature.defaults):
+            node.metadata["default_type_substitutions"] = class_bindings
         node.metadata["resolved_type_arguments"] = resolved
         node.metadata["specialized_signature"] = specialized
         return specialized
@@ -352,14 +342,21 @@ class GenericAnalyzerMixin:
     def _accepts_open_arguments(self: Any, symbol: ClassSymbol, arguments: tuple[Any, ...], *, written: bool) -> bool:
         """Report whether class arguments may name type parameters of the enclosing body.
 
-        Each call specializes a top-level generic function, so its body may write `Counter[T]()`. A method body is
-        specialized with its class only, so it may name just the class it belongs to, as `Box[T](value)` in `Box[T]`.
+        A specialized function or method asks for the classes its body names, so `Counter[T]()` gets a layout for
+        each `T`. A local generic function has no such specialization. Arguments that are only inferred may be open
+        just for the class itself, as in `Box(value)` in `Box[T]`.
         """
-        if not self._class_stack:
-            return written and len(self._type_parameters) == 1
+        if written:
+            local = {name for body in self._function_body_stack[1:] for name in body.value.type_parameters}
+            return not any(
+                isinstance(part, TypeParameterType) and part.name in local
+                for argument in arguments
+                for part in component_types(argument)
+            )
         names = symbol.type_parameters
         return (
-            symbol is self._class_stack[-1]
+            bool(self._class_stack)
+            and symbol is self._class_stack[-1]
             and arguments == tuple(self._lookup_type_parameter(name) for name in names)
             and not any(name in body.value.type_parameters for body in self._function_body_stack for name in names)
         )
@@ -401,10 +398,11 @@ class GenericAnalyzerMixin:
         if expected.base == symbol.type:
             return dict(zip(symbol.type_parameters, expected.arguments, strict=True))
         base = self.current_scope.lookup(expected.base.name) or self._lookup_symbol_by_codegen_name(expected.base.name)
-        if not isinstance(base, ClassSymbol) or base.name not in symbol.mro:
+        base_name = symbol.name_of_base(base) if isinstance(base, ClassSymbol) else None
+        if base_name is None:
             return {}
         own = GenericType(symbol.type, tuple(TypeParameterType(name) for name in symbol.type_parameters))
-        inherited = self._base_type_bindings(symbol, base.name, own)
+        inherited = self._base_type_bindings(symbol, base_name, own)
         return {
             argument.name: kind
             for name, kind in zip(base.type_parameters, expected.arguments, strict=True)

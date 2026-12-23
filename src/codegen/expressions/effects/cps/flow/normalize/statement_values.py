@@ -49,10 +49,9 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             for key in ("resolved_type_arguments", "bound_argument_types"):
                 if key in result.metadata:
                     result.metadata[key] = tuple(self._substitute_type(kind, bindings) for kind in result.metadata[key])
-            if "specialized_signature" in result.metadata:
-                result.metadata["specialized_signature"] = self._substitute_type(
-                    result.metadata["specialized_signature"], bindings
-                )
+            for key in ("specialized_signature", "receiver_type", "static_receiver"):
+                if key in result.metadata:
+                    result.metadata[key] = self._substitute_type(result.metadata[key], bindings)
             kind = self._node_semantic_type(value)
             if kind is not None:
                 kind = self._substitute_type(kind, bindings)

@@ -98,6 +98,13 @@ Each consumed item moves through the adapter chain in source order.
 - `take(0)` performs no source pull and invokes no callback.
 - No callback executes more than once for a consumed item.
 
+A lambda written as the callback of `transform`, `filter`, `reduce`, or `each`
+takes the types of its unannotated parameters from the stage: the element type of
+the source and, for `reduce`, the type of the seed. `filter` expects a `bool`,
+`reduce` the seed type, and `each` drops the value of the body. `transform` takes
+its result type from the body. A parameter written with another type is an error
+(`E0307`): the stage does not widen it.
+
 **Effect typing ([SEP-022](022-effects.md)):** because
 `Iterator[T]` carries no effect set, `transform` and `filter` require
 effect-set-pure callbacks at adapter creation. A callback with a user-declared

@@ -36,8 +36,8 @@ Tuples are the exception to collection mutability: their immutability is a
 language rule, not an optimization detail.
 
 Homogeneous variadic tuples accept any non-empty number of values assignable to
-`T` and are valid sources for `iter(tuple_value)`. Fixed heterogeneous tuples remain
-positional values and are not iterator sources.
+`T` and are valid sources for `for` and `iter(tuple_value)`. Fixed tuples, also
+those whose elements share one type, remain positional values and are neither.
 
 SEP 028 defines the lazy iterator view of these sources. It covers `list`, `set`, `array`, `map`, integer ranges, strings, and homogeneous tuples.
 An iterator is single-pass and returns owned element values. It is not a second

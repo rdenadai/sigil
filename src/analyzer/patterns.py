@@ -371,7 +371,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if attribute is not None:
             return attribute
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+            base = class_symbol.owner(base_name)
             if isinstance(base, ClassSymbol):
                 attribute = self._find_attribute(base, name)
                 if attribute is not None:

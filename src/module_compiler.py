@@ -119,11 +119,9 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         if symbol.codegen_name is not None and symbol.type_parameters
     }
     for analysis in analyses.values():
-        for codegen_name in analysis["module_class_symbols"]:
-            if specializations := class_specializations.get(codegen_name):
-                analysis.setdefault("module_class_specializations", {}).setdefault(codegen_name, set()).update(
-                    specializations
-                )
+        known = analysis.setdefault("module_class_specializations", {})
+        for codegen_name, specializations in class_specializations.items():
+            known.setdefault(codegen_name, set()).update(specializations)
     return analyses
 
 
