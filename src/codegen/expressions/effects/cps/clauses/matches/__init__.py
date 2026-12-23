@@ -470,19 +470,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 tail = self._cps_clause_match_tail([fallback, *statements[1:]], runner, request, layouts, options)
             self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
             names = self._pattern_binding_names(arm.children[0])
-            aliases = {}
             arm_options = dict(options)
-            for name in names:
-                if name not in self._locals:
-                    continue
-                alias = f".sigil.effect.clause.shadow.{len(self.module.globals)}.{name}"
-                aliases[name] = alias
-                self._locals[alias] = self._locals[name]
-                self._local_semantic_types[alias] = self._local_semantic_types[name]
-                for key in ("managed_names", "owned_names"):
-                    present = arm_options.get(key, frozenset())
-                    if name in present:
-                        arm_options[key] = (present - {name}) | {alias}
             saved_tracking = (
                 self._option_locals,
                 self._list_locals,
@@ -509,7 +497,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 self._closure_locals,
             ) = saved_tracking
             arm_options["owned_names"] = arm_options.get("owned_names", frozenset()) | set(names)
-            scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": (names, aliases)})
+            scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": names})
             action = arm.children[-1]
             if action.metadata.get("cps_clause_arm"):
                 steps = action.children[0].children

@@ -1,9 +1,7 @@
 """Emit shared loop body control and resume steps for handler clauses."""
 
-from dataclasses import replace
-
 from src.analyzer.types import BOOL, INT32, INT64
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTType
 
 from .support import ClauseLoopSupportCPSCodegenMixin
 
@@ -99,22 +97,10 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                 self._builder.branch(done if child.type == ASTType.BREAK_STATEMENT else advance)
                 return
             if self._cps_clause_perform_statement_supported(child):
-                suspend([child, *self._cps_rename_shadowed(remaining), *suffix], owned)
+                suspend([child, *remaining, *suffix], owned)
                 return
             if self._cps_clause_perform_binding_supported(child):
                 name = child.value.name
-                if name in self._locals:
-                    renamed = f".sigil.loop.branch.{len(self.module.globals)}.{name}"
-                    binding = ASTNode(
-                        child.type,
-                        replace(child.value, name=renamed),
-                        child.children,
-                        child.token,
-                        dict(child.metadata),
-                    )
-                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._node_semantic_type(child)
-                    remaining = self._cps_rename_scope(remaining, name, renamed)
-                    child, name = binding, renamed
                 kind = self._node_semantic_type(child)
                 if (kind in {BOOL, INT32, INT64} or self._cps_owned_value_type(kind)) and (
                     self._cps_clause_immediate_condition(child.children[0])
@@ -131,7 +117,7 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                     emit_steps(remaining, target, suffix, child_owned, scope_start)
                     self._locals, self._local_semantic_types = saved_locals, saved_types
                     return
-                suspend([child, *self._cps_rename_shadowed(remaining), *suffix], owned)
+                suspend([child, *remaining, *suffix], owned)
                 return
             if self._cps_clause_pure_binding(child) and child.value.name not in self._locals:
                 saved_locals, saved_types = self._locals, self._local_semantic_types
@@ -144,7 +130,7 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
             if child.type not in {ASTType.ASSIGNMENT_EXPRESSION, ASTType.CALL_EXPRESSION}:
                 # A resume is staged like a perform: the computation it continues runs from the handler's
                 # dispatch loop, so a long computation does not nest one native call per resume.
-                suspend([child, *self._cps_rename_shadowed(remaining), *suffix], owned)
+                suspend([child, *remaining, *suffix], owned)
                 return
             if child.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(child)

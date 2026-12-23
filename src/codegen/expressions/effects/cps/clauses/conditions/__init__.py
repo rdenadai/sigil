@@ -1,7 +1,5 @@
 """Preserve handler clause branches after an outer operation resumes."""
 
-from dataclasses import replace
-
 from llvmlite import ir
 
 from src.analyzer.symbols import EffectSymbol
@@ -119,7 +117,7 @@ class ClauseConditionCPSCodegenMixin:
                 tail, names = statement.metadata["cps_clause_match_tail"]
                 return self._cps_clause_call_match_tail(tail, names, request, owns_request, options)
             if "cps_match_scope_exit" in statement.metadata:
-                names, aliases = statement.metadata["cps_match_scope_exit"]
+                names = statement.metadata["cps_match_scope_exit"]
                 owned = options.get("owned_names", frozenset())
                 managed = options.get("managed_names", frozenset())
                 for name in names:
@@ -130,14 +128,6 @@ class ClauseConditionCPSCodegenMixin:
                     managed = managed - {name}
                     self._locals.pop(name)
                     self._local_semantic_types.pop(name)
-                    if name in aliases:
-                        alias = aliases[name]
-                        self._locals[name] = self._locals.pop(alias)
-                        self._local_semantic_types[name] = self._local_semantic_types.pop(alias)
-                        if alias in owned:
-                            owned = (owned - {alias}) | {name}
-                        if alias in managed:
-                            managed = (managed - {alias}) | {name}
                 options["owned_names"], options["managed_names"] = owned, managed
                 return self._emit_cps_clause_stage(
                     statements[1:], runner, request, layouts, owns_request=owns_request, **options
@@ -179,11 +169,6 @@ class ClauseConditionCPSCodegenMixin:
             return self._emit_cps_clause_stage(
                 statements[1:], runner, request, layouts, owns_request=owns_request, **options
             )
-        # An arm can hide a local that the suffix or an enclosing loop still needs.
-        arms = [
-            ASTNode(arm.type, arm.value, self._cps_rename_shadowed(arm.children), arm.token, dict(arm.metadata))
-            for arm in arms
-        ]
         repeated = not any(self._cps_clause_block_terminates(arm.children) for arm in arms)
         if statements[1:] and (repeated or not owns_request and options.get("loop_keys") is not None):
             return self._emit_cps_clause_condition_join(
@@ -228,53 +213,6 @@ class ClauseConditionCPSCodegenMixin:
             ASTType.BREAK_STATEMENT,
             ASTType.CONTINUE_STATEMENT,
         }
-
-    def _cps_rename_shadowed(self, statements):
-        """Give every declaration that hides a visible local its own name."""
-        shadowed = {
-            node.value.name
-            for node in self._nodes(statements)
-            if node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-            and node.value.name in self._locals
-        }
-        for name in sorted(shadowed):
-            statements = self._cps_rename_scope(statements, name, name)
-        return statements
-
-    def _cps_rename_scope(self, statements, name, renamed):
-        result = []
-        for statement in statements:
-            if statement.type == ASTType.CONDITIONAL_STATEMENT:
-                arms = []
-                for arm in statement.children:
-                    condition = (
-                        self._rename_parent_parameter(arm.value, {name: renamed})
-                        if isinstance(arm.value, ASTNode)
-                        else arm.value
-                    )
-                    children = self._cps_rename_scope(arm.children, name, renamed)
-                    arms.append(ASTNode(arm.type, condition, children, arm.token, dict(arm.metadata)))
-                result.append(ASTNode(statement.type, statement.value, arms, statement.token, dict(statement.metadata)))
-                continue
-            rewritten = self._rename_parent_parameter(statement, {name: renamed})
-            if (
-                statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                and statement.value.name == name
-            ):
-                self._cps_renamed_scopes = getattr(self, "_cps_renamed_scopes", 0) + 1
-                renamed = f".sigil.scope.{self._cps_renamed_scopes}.{name}"
-                rewritten = ASTNode(
-                    rewritten.type,
-                    replace(rewritten.value, name=renamed),
-                    rewritten.children,
-                    rewritten.token,
-                    dict(rewritten.metadata),
-                )
-                semantic_type = self._node_semantic_type(statement)
-                self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = semantic_type
-                self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = semantic_type
-            result.append(rewritten)
-        return result
 
     def _emit_cps_clause_condition_join(self, statements, arms, runner, request, layouts, owns_request, options):
         """Emit the statements after a conditional once, in a function both arms call."""

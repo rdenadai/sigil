@@ -366,17 +366,6 @@ class ClauseFlowCPSCodegenMixin(
             ):
                 destructuring = statement.type == ASTType.DESTRUCTURING_DECLARATION
                 names = self._pattern_binding_names(statement.children[1]) if destructuring else [statement.value.name]
-                aliases = {}
-                for name in names:
-                    if name in self._locals:
-                        alias = f".sigil.effect.clause.destructure.shadow.{len(self.module.globals)}.{name}"
-                        aliases[name] = alias
-                        self._locals[alias] = self._locals[name]
-                        self._local_semantic_types[alias] = self._local_semantic_types[name]
-                        if name in managed_names:
-                            managed_names = (managed_names - {name}) | {alias}
-                        if name in owned_names:
-                            owned_names = (owned_names - {name}) | {alias}
                 tracking = (
                     self._option_locals,
                     self._list_locals,
@@ -412,7 +401,7 @@ class ClauseFlowCPSCodegenMixin(
                 owned = owned_names | {
                     name for name in names if self._cps_clause_owns(self._local_semantic_types[name])
                 }
-                scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": (names, aliases)})
+                scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": names})
                 remaining = list(statements[index + 1 :])
                 boundary = next(
                     (
@@ -431,8 +420,6 @@ class ClauseFlowCPSCodegenMixin(
 
                 def exit_loop(callback, current_managed, current_owned, owns):
                     for name in names:
-                        if name in aliases and aliases[name] not in self._locals:
-                            continue
                         if name in current_owned:
                             self._release_typeops_value(
                                 self._builder.load(self._locals[name]), self._local_semantic_types[name]
@@ -441,14 +428,6 @@ class ClauseFlowCPSCodegenMixin(
                         current_managed = current_managed - {name}
                         self._locals.pop(name, None)
                         self._local_semantic_types.pop(name, None)
-                        if name in aliases:
-                            alias = aliases[name]
-                            self._locals[name] = self._locals.pop(alias)
-                            self._local_semantic_types[name] = self._local_semantic_types.pop(alias)
-                            if alias in current_owned:
-                                current_owned = (current_owned - {alias}) | {name}
-                            if alias in current_managed:
-                                current_managed = (current_managed - {alias}) | {name}
                     return callback(current_managed, current_owned, owns)
 
                 return self._emit_cps_clause_stage(
@@ -526,19 +505,9 @@ class ClauseFlowCPSCodegenMixin(
                 )
                 if boundary is not None:
                     name = statement.value.name
-                    aliases = {}
-                    if name in self._locals:
-                        alias = f".sigil.effect.clause.binding.shadow.{len(self.module.globals)}.{name}"
-                        aliases[name] = alias
-                        self._locals[alias] = self._locals[name]
-                        self._local_semantic_types[alias] = self._local_semantic_types[name]
-                        if name in managed_names:
-                            managed_names = (managed_names - {name}) | {alias}
-                        if name in owned_names:
-                            owned_names = (owned_names - {name}) | {alias}
                     scope_exit = ASTNode(
                         ASTType.RETURN_STATEMENT,
-                        metadata={"cps_match_scope_exit": ([name], aliases), "cps_conditional_scope_exit": True},
+                        metadata={"cps_match_scope_exit": [name], "cps_conditional_scope_exit": True},
                     )
                     remaining.insert(boundary, scope_exit)
                 return self._emit_cps_clause_perform_stage(
