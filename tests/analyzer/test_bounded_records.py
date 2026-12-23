@@ -50,6 +50,7 @@ def analyze(source: str) -> None:
         "fn f[T: Stringable & Priced](s: Shown[T]) -> string:\n    return s.value.to_string()\n",
         "fn f[A, T: Tagged[A]](s: Tags[A, T]) -> A:\n    return s.value.tag\n",
         "fn f[S: Source](feed: Feed[S]) -> string:\n    return feed.name\n",
+        "fn f[T, S: Source[Item=T]](feed: Feed[S]) -> string:\n    return feed.name\n",
         "fn f[T: Stringable](g: Callable[Shown[T], string], items: list[Shown[T]]) -> int64:\n    return len(items)\n",
         "class K:\n    fn f[T: Stringable](self, s: Shown[T]) -> Shown[T]:\n        return s\n",
         "class K[T: Stringable]:\n    pub shown: Shown[T]\n\n    fn new(shown: Shown[T]):\n        self.shown = shown\n",
