@@ -126,6 +126,8 @@ class PurityCheck:
             help = "Pass the value as an argument, or make the variable a `const`"
             writer = self.program.writer(impurity.fact[1])
             note = f"It changes at {self.place(writer, home)}" if writer is not None else None
+        elif (better := impurity.steps[-1].help) is not None:
+            help = f"{better}, or drop `pure`"
         if kind in _CHANGES and len(impurity.steps) == 1:
             note = f"The function {first.text}"
         message = f"{start} {self.described(impurity)}"
@@ -181,7 +183,7 @@ class PurityCheck:
         for name, required in item.protocol.methods.items():
             method = home._find_method(item.owner, name) if signature_of(required).pure else None
             for target in self.program.implementations(item.owner, method) if method is not None else ():
-                impurity = self.program.function_impurity(target)
+                impurity = self.program.method_impurity(target, item.owner, item.kind, home)
                 if impurity is not None:
                     owner = self.program.owner_of(target) or item.owner
                     yield self.not_pure(
@@ -195,23 +197,25 @@ class PurityCheck:
 
     def override_errors(self, home: Any) -> Iterator[SemanticError | None]:
         for owner in self.program.classes(home):
-            for name, method in owner.methods.items():
-                if name == "new" or method.is_static or signature_of(method).pure:
-                    continue
+            for name in self.program.promised_methods(owner):
+                order = self.program.order(owner)
+                holder = next(base for base in order if name in base.methods)
+                method = holder.methods[name]
                 base = next(
-                    (
-                        base
-                        for base in owner.base_symbols.values()
-                        if name in base.methods and signature_of(base.methods[name]).pure
-                    ),
-                    None,
+                    base for base in order[1:] if name in base.methods and signature_of(base.methods[name]).pure
                 )
-                impurity = self.program.function_impurity(method) if base is not None else None
-                if base is not None and impurity is not None:
+                if signature_of(method).pure or method.is_static:
+                    continue
+                if holder is not owner and name in self.program.promised_methods(holder):
+                    continue  # The class that has the method already breaks the promise.
+                if (impurity := self.program.function_impurity(method)) is not None:
+                    start = f"'{owner.name}.{name}' overrides a pure method but is not pure"
+                    if holder is not owner:
+                        start = f"'{owner.name}' takes '{name}' from '{holder.name}', which is not pure"
                     yield self.not_pure(
                         home,
-                        method.declaration,
-                        f"'{owner.name}.{name}' overrides a pure method but is not pure",
+                        method.declaration if holder is owner else owner.declaration,
+                        start,
                         impurity,
                         f"'{base.name}.{name}' is declared pure",
                     )

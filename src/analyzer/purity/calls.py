@@ -6,13 +6,16 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
-from src.analyzer.purity.cells import ELEMENT, Cell, Root, join
+from src.analyzer.purity.cells import ELEMENT, PARAMETER, Cell, Root, join
 from src.analyzer.purity.facts import (
     BLOCKING,
     BOUND_CALL,
     CAPTURE_WRITE,
     CONSOLE,
+    EFFECT,
+    ESCAPE,
     EXTERNAL,
+    LEAK,
     PARAMETER_WRITE,
     PROMISE,
     UNKNOWN,
@@ -20,13 +23,14 @@ from src.analyzer.purity.facts import (
     Facts,
     signature_of,
 )
+from src.analyzer.purity.frames import Frame, LocalCall, Specialized, ValueCall
 from src.analyzer.standard import PURE_NATIVES, changes_its_argument
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
-    JunctionType,
+    ProtocolType,
     SemanticType,
     TypeParameterType,
     UnknownType,
@@ -60,10 +64,11 @@ class CallScannerMixin:
             self.values[id(value)] = self.expression(value)
         names = node.metadata.get("bound_argument_names", ())
         nodes = node.metadata.get("bound_arguments", ())
+        omitted = node.metadata.get("bound_argument_defaults", ()) or (False,) * len(nodes)
         result: Arguments = {}
-        omitted = node.metadata.get("bound_argument_defaults", ())
         for name, argument, missing in zip(names, nodes, omitted, strict=False):
-            result[name] = None if missing else self.argument(argument)
+            if not missing:
+                result[name] = self.argument(argument)
         for child in children:
             if child.type == ASTType.SPREAD_EXPRESSION and (value := self.expression(child)) is not None:
                 # Any parameter after the spread can hold one of its elements.
@@ -87,12 +92,13 @@ class CallScannerMixin:
         bindings: dict[str, SemanticType],
         *,
         promised: bool = False,
+        created: bool = False,
     ) -> Cell:
         """Add the facts of a function to those of this body, and return its result."""
         facts = self.program.facts(unit)
         if promised:
             facts = facts.promised()
-        self.apply_effects(facts, unit, arguments, node, bindings, name)
+        self.apply_effects(facts, unit, arguments, node, bindings, name, created=created)
         return self.apply_structure(facts, arguments)
 
     def apply_effects(
@@ -103,30 +109,79 @@ class CallScannerMixin:
         node: ASTNode,
         bindings: dict[str, SemanticType],
         name: str = "",
+        *,
+        created: bool = False,
     ) -> None:
         text = self.calls(name or getattr(unit, "name", ""))
         for fact in facts.found:
             kind = fact[0]
             if kind == PARAMETER_WRITE:
-                if (cell := arguments.get(fact[1])) is not None:
-                    for part in list(cell.parts(fact[2])):
-                        self.write(part, node, text, unit, fact)
+                if created and fact[1:] == ("self", ()):
+                    continue  # No one else has the object yet.
+                for part in self.written(arguments, fact):
+                    self.write(part, node, text, unit, fact)
+            elif kind == LEAK:
+                self.apply_leak(fact, arguments, node, bindings, text)
             elif kind in {BOUND_CALL, PROMISE}:
                 self.bound_call(fact, bindings.get(fact[1]), node, text, unit)
-            elif kind != CAPTURE_WRITE:
+            elif kind == EFFECT:
+                # The type of a function already lists its effects. An initializer has no type.
+                if self.program.is_unit(unit):
+                    self.performs((fact[1],), node, name)
+            elif kind not in {CAPTURE_WRITE, ESCAPE}:
                 self.add(fact, node, text, unit, fact)
+
+    def written(self: Any, arguments: Arguments, fact: Fact) -> list[Cell]:
+        """The cells that a write to a part of a parameter can change."""
+        if fact[1] in arguments:
+            cell = arguments[fact[1]]
+            return list(cell.parts(fact[2])) if cell is not None else []
+        # The call does not tell which argument this is.
+        return [part for cell in arguments.values() if cell is not None for part in cell.reachable()]
+
+    def apply_leak(
+        self: Any, fact: Fact, arguments: Arguments, node: ASTNode, bindings: dict[str, SemanticType], text: str
+    ) -> None:
+        condition = fact[3:]
+        if condition:
+            kind = bindings.get(condition[0])
+            if isinstance(kind, TypeParameterType) or kind is None:
+                condition = (kind.name if kind is not None else condition[0], condition[1])
+            elif self.changes_nothing(kind, condition[1]):
+                return
+            else:
+                condition = ()
+        self.leak(self.written(arguments, fact), node, f"{text}, which can change it", condition)
+
+    def changes_nothing(self: Any, kind: SemanticType, name: str) -> bool:
+        """Whether the method that a type argument brings changes none of its arguments."""
+        base = kind.base if isinstance(kind, GenericType) else kind
+        owner = self.program.type_symbol(base, self.home)
+        method = self.home._find_method(owner, name) if isinstance(owner, ClassSymbol) else None
+        if method is None:
+            return not isinstance(base, (ClassType, ProtocolType, UnknownType)) and name not in MUTATING_METHODS
+        return not any(
+            fact[0] in {PARAMETER_WRITE, LEAK, UNKNOWN, BOUND_CALL}
+            for target in self.program.implementations(owner, method)
+            for fact in self.program.facts(self.program.unit(target)).found
+        )
 
     def apply_structure(self: Any, facts: Facts, arguments: Arguments) -> Cell:
         for first, second in facts.links:
             join(self.root_cell(first, arguments), self.root_cell(second, arguments))
+        for root in facts.stores:
+            argument = arguments.get(root.owner)
+            if argument is None or argument.find().functions:
+                continue  # Nothing can be stored in a function.
+            self.root_cell(root, arguments).find().opaque = True
         result = Cell(opaque=True)
         for path, root in facts.result:
             join(result.walk(path), self.root_cell(root, arguments))
         return result
 
     def root_cell(self: Any, root: Root, arguments: Arguments) -> Cell | None:
-        if root.kind != "parameter":
-            return Cell(root, opaque=True)
+        if root.kind != PARAMETER:
+            return self.outside(root)
         cell = arguments.get(root.owner)
         return cell.walk(root.path) if cell is not None else None
 
@@ -140,30 +195,64 @@ class CallScannerMixin:
             self.add((fact[0], kind.name if kind is not None else fact[1], fact[2]), node, text, unit, fact)
             return
         base = kind.base if isinstance(kind, GenericType) else kind
-        method = None
         owner = self.program.type_symbol(base, self.home)
-        if isinstance(owner, ClassSymbol):
-            method = self.home._find_method(owner, fact[2])
-        elif isinstance(owner, ProtocolSymbol):
-            method = owner.methods.get(fact[2])
-        if method is None or signature_of(method).pure:
-            return
+        text = f"{text} with {kind}"
         if isinstance(owner, ProtocolSymbol):
-            found = {(UNKNOWN,)}
-        else:
-            found = {
-                fact
-                for target in self.program.implementations(owner, method)
-                for fact in self.program.facts(self.program.unit(target)).found
-                if fact[0] not in {BOUND_CALL, PROMISE}
-            }
-        if found and promise:
+            method = owner.methods.get(fact[2])
+            if method is None or not signature_of(method).pure:
+                self.break_promise(promise, kind, node, unit, fact)
+                self.add((UNKNOWN,), node, text)
+            return
+        method = self.home._find_method(owner, fact[2]) if isinstance(owner, ClassSymbol) else None
+        if method is None:
+            if isinstance(base, (ClassType, ProtocolType)) or fact[2] in MUTATING_METHODS:
+                self.add((UNKNOWN,), node, text)
+            return
+        broken = False
+        for target in self.program.implementations(owner, method):
+            facts = self.program.facts(self.program.unit(target))
+            types = self.class_bindings(owner, self.program.owner_of(target), kind)
+            for effect in (facts.promised() if signature_of(target).pure else facts).found:
+                if effect[0] in {BOUND_CALL, PROMISE}:
+                    # The type argument is generic, and has a type argument of its own.
+                    self.bound_call(effect, types.get(effect[1]), node, text, target)
+                elif effect[0] == PARAMETER_WRITE:
+                    broken = True
+                    if not promise:
+                        self.add((UNKNOWN,), node, text, method, effect)
+                elif effect[0] not in {LEAK, ESCAPE}:
+                    broken = True
+                    self.add(effect, node, text, method, effect)
+        self.break_promise(promise and broken, kind, node, unit, fact)
+
+    def break_promise(self: Any, broken: bool, kind: Any, node: ASTNode, unit: Any, fact: Fact) -> None:
+        if broken:
             self.program.broken_promises.setdefault(id(node), (node, self.home, kind, unit, fact))
-        for effect in found:
-            if effect[0] != PARAMETER_WRITE:
-                self.add(effect, node, f"{text} with {kind}", method, effect)
-            elif not promise:
-                self.add((UNKNOWN,), node, f"{text} with {kind}", method, effect)
+
+    # A function that cannot be followed.
+
+    def unfollowed(
+        self: Any, held: Iterable[Cell | None], node: ASTNode, kind: Any, *, text: str = "", known: bool = False
+    ) -> Cell | None:
+        """The result of code that is only known by its type: it can be any part of what the code was given.
+
+        `text` says that the code can change what it was given. Without `known`, the result can also be an object that
+        the code keeps somewhere else.
+        """
+        cells = [cell for cell in held if cell is not None]
+        if text:
+            self.leak(cells, node, f"gives it to {text}, which can change it")
+        if not self.can_change(kind):
+            return None
+        result = Cell(opaque=True).collapse()
+        for cell in cells:
+            for part in list(cell.reachable()):
+                # Changing the result is changing the outside object, so it does not have to share the cell.
+                for root in self.roots_of(part):
+                    join(result, self.outside(root))
+            if not cell.find().roots:
+                join(result, cell)
+        return result.find() if known else join(result, self.unknown())
 
     # Calls of a function, by symbol or by value.
 
@@ -183,7 +272,7 @@ class CallScannerMixin:
         known, value = self.lookup(name)
         if known and not isinstance(symbol, ClassSymbol):
             arguments = self.arguments(node, children)
-            return self.call_value(value, getattr(symbol, "type", None), arguments, node, name)
+            return self.call_value(value, self.kind_of(value, symbol, node), arguments, node, name)
         if isinstance(symbol, ClassSymbol):
             return self.construct(symbol, self.type_of(node), self.arguments(node, children), node)
         if isinstance(symbol, FunctionSymbol):
@@ -195,10 +284,14 @@ class CallScannerMixin:
             return self.call_function(symbol, arguments, node, bindings)
         if isinstance(symbol, VariableSymbol):
             arguments = self.arguments(node, children)
-            return self.call_value(self.module_variable(symbol, node), symbol.type, arguments, node, name)
-        self.arguments(node, children)
+            return self.call_value(self.named(symbol, node), symbol.type, arguments, node, name)
+        arguments = self.arguments(node, children)
         self.add((UNKNOWN,), node, self.calls(name))
-        return Cell(opaque=True)
+        return self.unfollowed(arguments.values(), node, self.type_of(node), text=f"'{name}'")
+
+    def kind_of(self: Any, value: Cell | None, symbol: Any, node: ASTNode) -> Any:
+        """The type of a called local name. The type of the call says as much when the name has no symbol."""
+        return getattr(symbol, "type", None) or node.metadata.get("specialized_signature")
 
     def call_function(
         self: Any,
@@ -207,6 +300,9 @@ class CallScannerMixin:
         node: ASTNode,
         bindings: dict[str, SemanticType],
         owner: str = "",
+        *,
+        promised: bool = False,
+        created: bool = False,
     ) -> Cell | None:
         target = self.function_target(symbol)
         name = f"{owner}.{symbol.name}" if owner else symbol.name
@@ -214,69 +310,97 @@ class CallScannerMixin:
             return self.call_local(target, arguments, node, bindings)
         signature = signature_of(symbol)
         text = self.calls(name)
+        self.performs(signature.effects, node, name)
         if symbol.native_intrinsic is not None:
             return self.call_native(symbol, arguments, node, text)
+        reason = ""
+        unit = self.program.unit(symbol)
         if symbol.c_function is not None and not symbol.c_function.export:
             if BLOCKING in signature.effects:
                 self.add((BLOCKING,), node, f"{text}, a C function that can block")
             elif not signature.pure:
                 self.add((EXTERNAL,), node, f"{text}, a C function that is not declared with `& {{}}`")
-            return Cell(opaque=True)
-        unit = self.program.unit(symbol)
-        if unit is None:
-            self.add((UNKNOWN,), node, f"{text}, which cannot be checked")
-            return Cell(opaque=True)
-        if id(unit) in self.program.decorated:
+        elif unit is None:
+            reason = "which cannot be checked"
+        elif id(unit) in self.program.decorated:
             if not signature.pure:
-                self.add((UNKNOWN,), node, f"{text}, whose decorator does not return a `Callable[...] & {{}}`")
-            return self.any_argument(arguments)
-        return self.apply_unit(unit, name, arguments, node, bindings, promised=signature.pure)
+                reason = "whose decorator does not return a `Callable[...] & {}`"
+        else:
+            promised = promised or signature.pure
+            return self.apply_unit(unit, name, arguments, node, bindings, promised=promised, created=created)
+        if reason:
+            self.add((UNKNOWN,), node, f"{text}, {reason}")
+        changes = "" if signature.pure else f"'{name}'"
+        return self.unfollowed(arguments.values(), node, signature.returns, text=changes)
 
     def call_local(
-        self: Any, target: Any, arguments: Arguments, node: ASTNode, bindings: dict[str, SemanticType]
+        self: Any, target: Frame, arguments: Arguments, node: ASTNode, bindings: dict[str, SemanticType]
     ) -> Cell | None:
         """Call a local function or a lambda, whose captured values are values of this body."""
-        if self.functions.get(id(target.function)) is not target:
-            if not self.program.has_unit(target.function):
-                self.add((UNKNOWN,), node, self.calls("a lambda"))
-                return self.any_argument(arguments)
-            pure = target.function.is_pure
-            return self.apply_unit(target.function, "a lambda", arguments, node, bindings, promised=pure)
+        self.performs(target.kind.effects if target.kind is not None else (), node, target.name)
+        if not self.is_own(target):
+            return self.apply_unit(
+                self.program.register(target), "a lambda", arguments, node, bindings, promised=target.is_pure
+            )
+        self.frame.local_calls.append(LocalCall(target, arguments, node, bindings, not target.done))
         if not target.done:
             # A recursive call: its arguments are values of the same parameters.
             for name, cell in arguments.items():
                 join(target.parameters.get(name), cell)
             return target.result
-        self.frame.local_calls.append((target, arguments, node, bindings))
-        inside = target.summary()
-        result = self.apply_structure(inside, arguments)
+        result = self.apply_structure(self.summary(target), arguments)
         return join(result, target.result if target.captured else None)
 
     def call_value(
         self: Any, value: Cell | None, kind: Any, arguments: Arguments, node: ASTNode, name: str
     ) -> Cell | None:
         """Call a function value: by its type when the type says enough, else by the functions it can be."""
-        effects = kind.effects if isinstance(kind, FunctionType) else frozenset()
-        if BLOCKING in effects:
-            self.add((BLOCKING,), node, f"{self.calls(name)}, whose type says that it can block")
-        value = value.find() if value is not None else Cell(opaque=True)
-        known = bool(value.functions) and not value.opaque
-        if isinstance(kind, FunctionType) and kind.pure and not known:
-            return self.any_argument(arguments)
-        if not known:
-            self.add((UNKNOWN,), node, f"{self.calls(name)}, whose type does not end with `& {{}}`")
-            return self.any_argument(arguments)
-        result = None
-        for target in list(value.functions.values()):
-            named = self.renamed(target, arguments)
-            symbol = isinstance(target, FunctionSymbol)
-            parameters = target.type_parameters if symbol else target.function.type_parameters
-            written = node.metadata.get("resolved_type_arguments", ())
-            types = written if len(written) == len(parameters) else (UnknownType(),) * len(parameters)
-            bindings = dict(zip(parameters, types, strict=True))
-            part = (self.call_function if symbol else self.call_local)(target, named, node, bindings)
-            result = join(result, part)
+        if isinstance(kind, FunctionType):
+            self.performs(kind.effects, node, name)
+            if BLOCKING in kind.effects:
+                self.add((BLOCKING,), node, f"{self.calls(name)}, whose type says that it can block")
+        result = Cell() if self.can_change(getattr(kind, "returns", None)) else None
+        call = ValueCall(self.frame, value or Cell(opaque=True), kind, arguments, node, name, result)
+        self.value_calls.append(call)
+        self.decide(call)
         return result
+
+    def decide(self: Any, call: ValueCall) -> bool:
+        """Apply the functions that a called value can be, and tell whether any of them is new."""
+        value, node, name = call.value.find(), call.node, call.name
+        promised = isinstance(call.kind, FunctionType) and call.kind.pure
+        before = len(call.seen)
+        outer, self.frame = self.frame, call.frame
+        if value.is_open and None not in call.seen:
+            call.seen.add(None)
+            if not promised:
+                help = f"Write the type of '{name}' as `Callable[...] & {{}}`"
+                self.add((UNKNOWN,), node, f"{self.calls(name)}, whose type does not end with `& {{}}`", help=help)
+            elif any(node.metadata.get("bound_argument_defaults", ())):
+                self.add((UNKNOWN,), node, f"{self.calls(name)} without an argument whose default is not known")
+            held = (*call.arguments.values(), value)
+            # A value that comes from a parameter brings what it can give; its caller knows it.
+            known = any(root.kind == PARAMETER for root in value.roots)
+            kind = getattr(call.kind, "returns", None)
+            join(call.result, self.unfollowed(held, node, kind, text="" if promised else f"'{name}'", known=known))
+        for key, target in list(value.functions.items()) if None not in call.seen else ():
+            if key not in call.seen:
+                call.seen.add(key)
+                join(call.result, self.call_target(target, call))
+        self.frame = outer
+        return len(call.seen) > before
+
+    def call_target(self: Any, target: Any, call: ValueCall) -> Cell | None:
+        written = call.node.metadata.get("resolved_type_arguments", ())
+        if isinstance(target, Specialized):
+            target, written = target.function, target.types
+        arguments = self.renamed(target, call.arguments)
+        symbol = isinstance(target, FunctionSymbol)
+        parameters = target.type_parameters if symbol else target.function.type_parameters
+        types = written if len(written) == len(parameters) else (UnknownType(),) * len(parameters)
+        bindings = dict(zip(parameters, types, strict=True))
+        self.apply_defaults(target, call.node, arguments, bindings)
+        return (self.call_function if symbol else self.call_local)(target, arguments, call.node, bindings)
 
     def renamed(self: Any, target: Any, arguments: Arguments) -> Arguments:
         """Match arguments to the names of the function; a call through a type only has positions."""
@@ -287,28 +411,31 @@ class CallScannerMixin:
             else list(target.type.parameter_names)
         )
         if set(arguments) <= set(names):
-            return arguments
+            return dict(arguments)
         return dict(zip(names, arguments.values(), strict=False))
 
-    def any_argument(self: Any, arguments: Arguments) -> Cell:
-        """The result of a function with no body to read: it can hold any argument."""
-        result = Cell(opaque=True)
-        for cell in arguments.values():
-            join(result, cell)
-            if cell is not None:
-                join(result.field(ELEMENT), cell)
-        return result
-
     def apply_defaults(
-        self: Any, symbol: FunctionSymbol, node: ASTNode, arguments: Arguments, bindings: dict[str, SemanticType]
+        self: Any, target: Any, node: ASTNode, arguments: Arguments, bindings: dict[str, SemanticType]
     ) -> None:
         """Evaluate the default of each parameter that a call omits."""
-        omitted = node.metadata.get("bound_argument_defaults", ())
-        names = node.metadata.get("bound_argument_names", ())
-        for name, missing in zip(names, omitted, strict=False):
-            if missing and (unit := self.program.default_unit(symbol, name)) is not None:
-                text = f"{symbol.name}' for the default of '{name}"
-                arguments[name] = self.apply_unit(unit, text, arguments, node, bindings)
+        omitted = zip(
+            node.metadata.get("bound_argument_names", ()),
+            node.metadata.get("bound_argument_defaults", ()),
+            strict=False,
+        )
+        missing = {name for name, is_missing in omitted if is_missing}
+        if isinstance(target, Frame):
+            defaults, owner = target.defaults, target.name
+        else:
+            defaults, owner = self.program.defaults(target), target.name
+        for name, default in defaults.items():
+            if name in arguments and name not in missing:
+                continue
+            if isinstance(default, Frame):
+                value = self.call_local(default, dict(arguments), node, bindings)
+            else:
+                value = self.apply_unit(default, f"{owner}' for the default of '{name}", arguments, node, bindings)
+            arguments[name] = join(arguments.get(name), value)
 
     # Builtins and natives.
 
@@ -334,20 +461,24 @@ class CallScannerMixin:
         if name in _ITERATORS:
             if name != "iter" and first is not None:
                 self.consume(first, children[0], node)
+            if name == "next":
+                return element
             result = Cell()
-            join(result.field(ELEMENT), element)
-            return element if name == "next" else result
+            if element is not None:
+                join(result.field(ELEMENT), element)
+            return result
         if name == "cancel":
             self.write(first, node, "cancels a task")
-            return None
+            return Cell()
         if name in _SAME_VALUE:
             same: Cell | None = None
             for value in values:
                 same = join(same, value)
-            return same
-        if name not in _NO_EFFECT:
-            self.add((UNKNOWN,), node, self.calls(name))
-        return None
+            return same if same is not None else Cell()
+        if name in _NO_EFFECT:
+            return Cell()
+        self.add((UNKNOWN,), node, self.calls(name))
+        return self.unfollowed(values, node, self.type_of(node), text=f"'{name}'")
 
     def call_stage(self: Any, node: ASTNode, name: str, children: list[ASTNode], values: list) -> Cell | None:
         source, callback = values[0], values[-1]
@@ -362,7 +493,10 @@ class CallScannerMixin:
         if name == "each":
             return None
         stream = Cell()
-        join(stream.field(ELEMENT), element if name == "filter" else result)
+        if name != "filter":
+            element = result
+        if element is not None:
+            join(stream.field(ELEMENT), element)
         return stream
 
     def shown(self: Any, node: ASTNode) -> str:
@@ -373,243 +507,10 @@ class CallScannerMixin:
             self.add((BLOCKING,), node, f"{text}, which can block")
         elif symbol.codegen_name not in PURE_NATIVES:
             self.add((EXTERNAL,), node, f"{text}, which works outside of the program")
+            self.leak(arguments.values(), node, f"gives it to '{symbol.name}', which can change it")
         elif changes_its_argument(symbol.codegen_name):
             self.write(next(iter(arguments.values()), None), node, text)
         return Cell()
 
-    # Members.
 
-    def _class_member_access(self: Any, node: ASTNode) -> Cell | None:
-        data = node.metadata
-        if "junction_member_plan" in data:
-            return self.junction_member(node)
-        if isinstance(access := data.get("module_value_access"), ASTNode):
-            symbol = data["module_value_symbol"]
-            return self.descend(self.module_variable(symbol, node), access.children[0], node)
-        if "module_member" in data:
-            return self.named(data.get("resolved_symbol"), node)
-        if not node.children:
-            return self.receiver(node)
-        member = node.children[0]
-        if "module_member_call" in data or "module_class_static_call" in data:
-            while member.type != ASTType.CALL_EXPRESSION:
-                member = member.children[0]
-            if "module_member_call" in data:
-                return self.call(member, str(member.value), member.children)
-            return self.call_method(member, None, node)
-        return self.descend(self.receiver(node), member, node)
-
-    def receiver(self: Any, node: ASTNode) -> Cell | None:
-        """The value before the first dot of a member access."""
-        data = node.metadata
-        if isinstance(expression := data.get("junction_receiver_expression"), ASTNode):
-            return self.expression(expression)
-        name = "self" if node.value == "super" else str(node.value)
-        known, value = self.lookup(name)
-        if known:
-            return value
-        symbol = data.get("resolved_receiver_symbol") or data.get("resolved_local_receiver")
-        symbol = symbol or data.get("receiver_symbol") or self.home.current_scope.lookup(name)
-        return self.named(symbol, node) if isinstance(symbol, VariableSymbol) else None
-
-    def descend(self: Any, holder: Cell | None, member: ASTNode, node: ASTNode) -> Cell | None:
-        while True:
-            if member.type == ASTType.CALL_EXPRESSION:
-                return self.call_method(member, holder, node)
-            holder = holder.field(str(member.value)) if holder is not None else None
-            if not member.children:
-                return holder
-            member = member.children[0]
-
-    def member_holder(self: Any, target: ASTNode) -> tuple[Cell | None, str]:
-        """The object whose field a member access names, and the name of the field."""
-        if isinstance(access := target.metadata.get("module_value_access"), ASTNode):
-            holder, member = self.module_variable(target.metadata["module_value_symbol"], target), access.children[0]
-        else:
-            holder, member = self.receiver(target), target.children[0]
-        while member.children:
-            holder = holder.field(str(member.value)) if holder is not None else None
-            member = member.children[0]
-        if "junction_member_plan" in target.metadata and holder is not None:
-            holder = holder.field(ELEMENT)  # The write reaches every value of the junction.
-        return holder, str(member.value)
-
-    def _safe_member_expression(self: Any, node: ASTNode) -> Cell | None:
-        value = self.expression(node.children[0])
-        access = node.metadata.get("safe_member_access")
-        if not isinstance(access, ASTNode):
-            return self.other(node)
-        self.scopes.append((self.frame, {str(access.value): value}))
-        result = self.expression(access)
-        self.scopes.pop()
-        return result
-
-    def _string_template(self: Any, node: ASTNode) -> None:
-        for child in node.children:
-            value = self.expression(child)
-            method = self.home._called_methods.get(id(child))
-            if method is not None:
-                kind = self.type_of(child)
-                self.call_class_method(method, kind, {"self": value}, child)
-
-    def call_method(self: Any, member: ASTNode, receiver: Cell | None, node: ASTNode) -> Cell | None:
-        name = str(member.value)
-        arguments = self.arguments(member, member.children)
-        data = member.metadata
-        if "builtin_member" in data:
-            return self.call_builtin_method(name, data["builtin_member"], receiver, arguments, node)
-        method = self.home._called_methods.get(id(member))
-        if method is None:
-            return self.call_requirement(member, receiver, arguments)
-        arguments = {**arguments, "self": receiver}
-        bindings = dict(zip(method.type_parameters, data.get("resolved_type_arguments", ()), strict=False))
-        self.apply_defaults(method, member, arguments, bindings)
-        if name == "new":
-            owner = self.program.type_symbol(data.get("receiver_type"), self.home)
-            return self.construct(owner, data.get("receiver_type"), arguments, member)
-        kind = data.get("receiver_type")
-        return self.call_class_method(method, kind, arguments, member, bindings, exact="super_class" in data)
-
-    def call_class_method(
-        self: Any,
-        method: FunctionSymbol,
-        kind: SemanticType | None,
-        arguments: Arguments,
-        node: ASTNode,
-        bindings: dict[str, SemanticType] | None = None,
-        *,
-        exact: bool = False,
-    ) -> Cell | None:
-        """Call a method and, unless it is static or reached through `super`, every override that can run instead."""
-        base = kind.base if isinstance(kind, GenericType) else kind
-        owner = self.program.type_symbol(base, self.home) or self.program.owner_of(method)
-        targets: Iterable[FunctionSymbol] = (method,)
-        if owner is not None and not exact and not method.is_static and not signature_of(method).pure:
-            targets = self.program.implementations(owner, method)
-        result = None
-        for target in targets:
-            holder = self.program.owner_of(target)
-            types = {**(bindings or {}), **self.class_bindings(owner, holder, kind)}
-            self.verb = "calls" if target is method else "can call the override"
-            called = self.call_function(target, arguments, node, types, holder.name if holder is not None else "")
-            self.verb = "calls"
-            result = join(result, called)
-        return result
-
-    def class_bindings(self: Any, owner: Any, holder: Any, kind: Any) -> dict[str, SemanticType]:
-        if owner is None or holder is None or not isinstance(kind, (ClassType, GenericType)):
-            return {}
-        name = owner.name_of_base(holder)
-        return self.home._base_type_bindings(owner, name, kind) if name is not None else {}
-
-    def call_requirement(self: Any, member: ASTNode, receiver: Cell | None, arguments: Arguments) -> Cell:
-        """Call a method of a protocol, through a protocol value or a bounded type parameter."""
-        data = member.metadata
-        kind = data.get("default_type_substitutions", {}).get("Self")
-        text = self.calls(f"{kind}.{member.value}" if kind is not None else str(member.value))
-        given = {**arguments, "self": receiver}
-        protocol = self.home.current_scope.lookup(str(data.get("resolved_method_owner")))
-        if not isinstance(protocol, ProtocolSymbol) and kind is not None:
-            bound = self.home._lookup_symbol_by_codegen_name(str(data.get("resolved_method_owner")))
-            protocol = bound or self.program.type_symbol(kind, self.home)
-        method = protocol.methods.get(str(member.value)) if isinstance(protocol, ProtocolSymbol) else None
-        if method is None or BLOCKING in signature_of(method).effects:
-            self.add((UNKNOWN,) if method is None else (BLOCKING,), member, text)
-        elif signature_of(method).pure:
-            pass
-        elif isinstance(kind, TypeParameterType):
-            self.add((BOUND_CALL, kind.name, str(member.value)), member, text)
-        else:
-            self.add((UNKNOWN,), member, f"{text}, which the protocol does not declare pure")
-        return self.any_argument(given)
-
-    def call_builtin_method(
-        self: Any, name: str, full_name: str, receiver: Cell | None, arguments: Arguments, node: ASTNode
-    ) -> Cell | None:
-        if full_name.startswith("pointer."):
-            if name in {"read", "write"}:
-                self.add((EXTERNAL,), node, "uses the memory behind a C pointer")
-            return Cell(opaque=True)
-        if receiver is None:
-            return Cell()
-        element = receiver.field(ELEMENT)
-        if name in MUTATING_METHODS:
-            self.write(receiver, node, f"calls '{name}' on it")
-            for cell in arguments.values():
-                join(element, cell)
-        if name in {"keys", "values"}:
-            result = Cell()
-            join(result.field(ELEMENT), element)
-            return result
-        if name == "get":
-            join(element, arguments.get("default"))
-        return element
-
-    def construct(self: Any, symbol: Any, kind: Any, arguments: Arguments, node: ASTNode) -> Cell:
-        """Create an object: the initializers of its fields and its constructor run."""
-        created = Cell()
-        if not isinstance(symbol, ClassSymbol):
-            self.add((UNKNOWN,), node, "creates an object that cannot be checked")
-            return created
-        for owner in (symbol, *symbol.base_symbols.values()):
-            types = self.class_bindings(symbol, owner, kind) if isinstance(kind, GenericType) else {}
-            if (fields := self.program.class_unit(owner)) is not None:
-                self.apply_unit(fields, symbol.name, {"self": created}, node, types)
-            constructor = owner.methods.get("new")
-            if constructor is not None and (owner is symbol or "new" not in symbol.methods):
-                given = {**(arguments if owner is symbol else {}), "self": created}
-                self.apply_defaults(constructor, node, given, types)
-                self.call_function(constructor, given, node, types, owner.name)
-        return created
-
-    def call_super(self: Any, node: ASTNode, children: Sequence[ASTNode]) -> None:
-        arguments = {**self.arguments(node, children), "self": self.lookup("self")[1]}
-        owner = self.program.owner_of_function(self.frame.function)
-        for base in owner.base_symbols.values() if owner is not None else ():
-            if (constructor := base.methods.get("new")) is not None:
-                self.call_function(constructor, arguments, node, {}, base.name)
-
-    def record_defaults(self: Any, node: ASTNode) -> None:
-        symbol = self.program.type_symbol(self.type_of(node), self.home)
-        supplied = {str(child.value) for child in node.children}
-        if any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children):
-            return
-        for name, unit in self.program.record_units(symbol):
-            if name not in supplied:
-                self.apply_unit(unit, f"{symbol.name}' for the default of '{name}", {}, node, {})
-
-    # Junctions.
-
-    def junction_member(self: Any, node: ASTNode) -> Cell | None:
-        """A member of a junction is a member of each of its values, which the analyzer checked one by one."""
-        value = self.receiver(node)
-        element = value.field(ELEMENT) if value is not None else None
-        if node.children and node.children[0].type == ASTType.CALL_EXPRESSION:
-            self.arguments(node.children[0], node.children[0].children)
-        result = Cell()
-
-        def visit(plan: Any) -> None:
-            if isinstance(plan, ASTNode):
-                part = plan.children[0] if plan.children else None
-                if part is not None:
-                    join(result.field(ELEMENT), self.descend(element, part, node))
-            elif isinstance(plan, (list, tuple)):
-                for item in plan:
-                    visit(item)
-
-        visit(node.metadata["junction_member_plan"])
-        return result
-
-    def call_indexed(self: Any, node: ASTNode, children: Sequence[ASTNode]) -> Cell | None:
-        """Call one member of a junction of functions."""
-        receiver = node.metadata["junction_callable_receiver_expression"]
-        self.expression(receiver)
-        arguments = self.arguments(node, children)
-        kind = self.type_of(receiver)
-        members = kind.members if isinstance(kind, JunctionType) else (kind,)
-        for member in members:
-            self.call_value(None, member, arguments, node, "a function of the junction")
-        return self.any_argument(arguments)
-
-
-__all__ = ["CallScannerMixin"]
+__all__ = ["Arguments", "CallScannerMixin"]

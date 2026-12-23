@@ -10,10 +10,18 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any, NamedTuple
 
+# Any part of a value. A cell has either this field, or fields with names.
 ELEMENT = "*"
 # Everything that can be reached from here on. A longer path is cut to this, so paths are finite.
 REACHABLE = "**"
+# What a closure captured. Only a call of the closure reaches it.
+CAPTURED = "^"
 _LONGEST_PATH = 3
+
+PARAMETER = "parameter"
+MODULE = "module"
+# A value of unknown origin: from a handler, from code that is not followed, or from around the code in question.
+OUTSIDE = "outside"
 
 
 class Root(NamedTuple):
@@ -30,8 +38,12 @@ class Root(NamedTuple):
         return self._replace(path=(*self.path, name))
 
 
+def _everything(path: tuple[str, ...]) -> tuple[str, ...]:
+    return path if path[-1:] == (REACHABLE,) else (*path, REACHABLE)
+
+
 class Cell:
-    __slots__ = ("_joined", "constant", "fields", "functions", "opaque", "roots")
+    __slots__ = ("_joined", "constant", "fields", "functions", "opaque", "roots", "whole")
 
     def __init__(self, *roots: Root, functions: tuple[Any, ...] = (), opaque: bool = False) -> None:
         self._joined: Cell | None = None
@@ -42,6 +54,8 @@ class Cell:
         self.opaque = opaque
         # The name of a function or a lambda: a value that nothing can change, so it never shares its cell.
         self.constant = False
+        # The cell stands for everything that can be reached from it, too. Every root of such a cell says so.
+        self.whole = any(root.path[-1:] == (REACHABLE,) for root in roots)
 
     @classmethod
     def of_function(cls, function: Any) -> Cell:
@@ -53,6 +67,17 @@ class Cell:
         """The cell of a variable that this value initializes."""
         return Cell(functions=tuple(self.functions.values())) if self.constant else self
 
+    @property
+    def is_exposed(self) -> bool:
+        """Whether code that is not followed can have given this value, or put something in it."""
+        cell = self.find()
+        return cell.opaque or any(root.kind != MODULE for root in cell.roots)
+
+    @property
+    def is_open(self) -> bool:
+        """Whether the value can be a function that is not in `functions`."""
+        return self.is_exposed or not self.find().functions
+
     def find(self) -> Cell:
         cell = self
         while cell._joined is not None:
@@ -63,24 +88,48 @@ class Cell:
 
     def field(self, name: str) -> Cell:
         cell = self.find()
-        known = cell.fields.get(name) or (cell.fields.get(ELEMENT) if not cell.roots else None)
-        if known is not None:
-            return known.find()
-        if cell.roots and all(root.path[-1:] == (REACHABLE,) for root in cell.roots):
+        if cell.whole or cell.constant:
             return cell
-        known = Cell(*(root.part(name) for root in cell.roots), opaque=cell.opaque)
-        cell.fields[name] = known
-        return known
+        if name == ELEMENT and name not in cell.fields and cell.fields:
+            # Any part from now on: the parts with names are some of them.
+            cell.fields[ELEMENT] = Cell(*(root.part(name) for root in cell.roots), opaque=cell.opaque)
+            cell.unify_parts()
+            cell = cell.find()
+        known = cell.fields.get(name) or cell.fields.get(ELEMENT)
+        if known is None:
+            known = cell.fields[name] = Cell(*(root.part(name) for root in cell.roots), opaque=cell.opaque)
+        return known.find()
+
+    def unify_parts(self) -> None:
+        """Keep only one part, when some name of a part is not known."""
+        parts, self.fields = self.fields, {ELEMENT: self.fields[ELEMENT]}
+        for part in parts.values():
+            join(self.find().fields.get(ELEMENT, self), part)
 
     def walk(self, path: tuple[str, ...]) -> Cell:
         cell = self.find()
         for name in path:
             if name == REACHABLE:
-                for part in list(cell.reachable()):
-                    join(cell, part)
-                return cell.find()
+                return cell.collapse()
             cell = cell.field(name)
         return cell
+
+    def collapse(self) -> Cell:
+        """Make the cell stand for everything that can be reached from it."""
+        cell = self.find()
+        if cell.constant or cell.whole:
+            return cell
+        for part in cell.make_whole():
+            for inner in list(part.reachable()):
+                join(cell, inner)
+        return cell.find()
+
+    def make_whole(self) -> list[Cell]:
+        """Give up the parts of the cell, which the caller joins with it."""
+        self.whole = True
+        self.roots = {root._replace(path=_everything(root.path)) for root in self.roots}
+        parts, self.fields = list(self.fields.values()), {}
+        return parts
 
     def parts(self, path: tuple[str, ...]) -> Iterator[Cell]:
         """Yield the cells that a write to a path can change."""
@@ -89,14 +138,14 @@ class Cell:
         else:
             yield self.walk(path)
 
-    def reachable(self) -> Iterator[Cell]:
+    def reachable(self, *, captured: bool = True) -> Iterator[Cell]:
         seen: set[int] = set()
         pending = [self]
         while pending:
             cell = pending.pop().find()
             if id(cell) not in seen:
                 seen.add(id(cell))
-                pending.extend(cell.fields.values())
+                pending.extend(part for name, part in cell.fields.items() if captured or name != CAPTURED)
                 yield cell
 
 
@@ -116,18 +165,29 @@ def join(first: Cell | None, second: Cell | None) -> Cell | None:
         left, right = (cell.find() for cell in pending.pop())
         if left is right:
             continue
+        if left.whole or right.whole:
+            for side in (left, right):
+                pending.extend((side, part) for part in side.make_whole())
+        elif ELEMENT in left.fields or ELEMENT in right.fields:
+            for side in (left, right):
+                if side.fields:
+                    side.field(ELEMENT)
+            left, right = left.find(), right.find()
         for name in {*left.fields, *right.fields}:
             # A part that only one side has moves over as it is, unless the other side is an object from outside,
             # whose parts are known by their roots.
             if (name in left.fields or left.roots) and (name in right.fields or right.roots):
                 pending.append((left.field(name), right.field(name)))
         left, right = left.find(), right.find()
+        if left is right:
+            continue
         right._joined = left
         left.fields = {**right.fields, **left.fields}
         left.roots |= right.roots
         left.functions |= right.functions
         left.opaque = left.opaque or right.opaque
+        left.whole = left.whole or right.whole
     return first.find()
 
 
-__all__ = ["ELEMENT", "REACHABLE", "Cell", "Root", "join"]
+__all__ = ["CAPTURED", "ELEMENT", "MODULE", "OUTSIDE", "PARAMETER", "REACHABLE", "Cell", "Root", "join"]

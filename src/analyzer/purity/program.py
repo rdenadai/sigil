@@ -10,19 +10,39 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from src.analyzer.purity.bodies import BodyScanner, Frame
+from src.analyzer.purity.bodies import BodyScanner
+from src.analyzer.purity.cells import MODULE
 from src.analyzer.purity.facts import (
     BOUND_CALL,
+    ESCAPE,
     GLOBAL_WRITE,
+    LEAK,
     MODULE_READ,
+    NOT_EFFECTS,
+    PARAMETER_WRITE,
     PROMISE,
     Cause,
     Fact,
     Facts,
+    rank,
     signature_of,
 )
+from src.analyzer.purity.frames import Frame, Specialized
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
-from src.analyzer.types import FunctionType, GenericType, SemanticType
+from src.analyzer.types import (
+    FunctionType,
+    GenericType,
+    JunctionType,
+    OptionType,
+    PrimitiveType,
+    RangeType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TupleType,
+    TypeParameterType,
+    UnionType,
+)
 from src.analyzer.walk import executed_nodes
 from src.parser.schema import ASTNode, ASTType
 
@@ -35,6 +55,17 @@ class Unit:
     home: Any
     nodes: tuple[ASTNode, ...]
     parameters: tuple[str, ...] = ()
+    # A generic function and the types of its parameters: the unit does what their methods do.
+    given: tuple[Any, dict[str, SemanticType]] | None = None
+
+
+def _never(fact: Fact) -> bool:
+    return False
+
+
+def _is_open(fact: Fact) -> bool:
+    """Whether a type argument decides."""
+    return fact[0] in {BOUND_CALL, PROMISE}
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +93,10 @@ class PurityAnalysis:
         self._scanners: dict[int, BodyScanner] = {}
         # The facts of local functions and lambdas, which are scanned with the function around them.
         self._local_facts: dict[int, Facts] = {}
+        self._can_change: dict[SemanticType, bool] = {}
         self._indexed = False
-        self._everything = False
+        # The change of each module variable that something changes, once the whole program is read.
+        self._writers: dict[int, Cause] | None = None
 
     # The questions.
 
@@ -79,55 +112,72 @@ class PurityAnalysis:
         call = ASTNode(ASTType.CALL_EXPRESSION, symbol.name, [], node.token, {"resolved_symbol": symbol})
         return self.call_impurity(call, self.homes[-1])
 
-    def call_impurity(self, call: ASTNode, home: Any) -> Impurity | None:
-        """Why a call of an analyzed module can have an effect of any kind, or None when it has none at all."""
-        self._index()
-        impurity = self.first_impurity(Unit("", home, (call,)))
-        symbol = call.metadata.get("resolved_symbol") or home._called_methods.get(id(call))
-        effects: frozenset[str] = getattr(getattr(symbol, "type", None), "effects", frozenset())
-        if impurity is None and effects:
-            effect = min(effects)
-            text = f"calls '{call.value}', which has the effect '{effect}'"
-            return Impurity((effect,), (Cause(call, home, text),))
+    def method_impurity(self, method: FunctionSymbol, owner: ClassSymbol, kind: SemanticType, home: Any) -> Any:
+        """Why a method can have an effect for a class with these type arguments, or None."""
+        unit = self.unit(method)
+        if unit is None or signature_of(method).effects:
+            return self.function_impurity(method)
+        impurity = None if signature_of(method).pure else self.first_impurity(unit, _is_open)
+        if impurity is None and any(map(_is_open, self.solved(unit).found)):
+            holder = self.owner_of(method)
+            name = owner.name_of_base(holder) if holder is not None else None
+            bindings = home._base_type_bindings(owner, name, kind) if name is not None else {}
+            impurity = self.first_impurity(Unit(method.name, self.home_of(unit), (), given=(unit, bindings)))
         return impurity
 
-    def first_impurity(self, unit: Any, ignore: Any = lambda fact: False) -> Impurity | None:
+    def call_impurity(self, call: ASTNode, home: Any) -> Impurity | None:
+        """Why a call of an analyzed module can have an effect of any kind, or None when it has none at all."""
+        return self.first_impurity(Unit("", home, (call,)))
+
+    def first_impurity(self, unit: Any, ignore: Any = _never) -> Impurity | None:
         """The first statement of a unit that has an effect, in the order of the source."""
         return self.first_of(self.solved(unit), ignore)
 
-    def first_of(self, facts: Facts, ignore: Any = lambda fact: False) -> Impurity | None:
-        causes = [
-            (cause, fact)
-            for fact, cause in facts.found.items()
-            if not ignore(fact) and (fact[0] != MODULE_READ or self.explains(fact, facts))
+    def first_of(self, facts: Facts, ignore: Any = _never) -> Impurity | None:
+        found = [
+            (fact, cause)
+            for fact, cause in (
+                (fact, min(facts.causes(fact), key=lambda item: rank(fact, item))) for fact in facts.found
+            )
+            if fact[0] not in NOT_EFFECTS
+            and not ignore(fact)
+            and (fact[0] != MODULE_READ or self.explains(fact, facts))
         ]
-        if not causes:
+        if not found:
             return None
+        fact, cause = min(found, key=lambda item: (*rank(*item), self.fact_name(item[0])))
+        return Impurity(fact, self.chain(cause, facts.causes(fact)))
 
-        def position(item: tuple[Cause, Fact]) -> tuple[int, int]:
-            token = item[0].node.token
-            return (token.line, token.column) if token is not None else (0, 0)
-
-        cause, fact = min(causes, key=position)
-        return Impurity(fact, self.chain(cause))
+    def fact_name(self, fact: Fact) -> str:
+        return " ".join(self.variable_name(part) if isinstance(part, int) else str(part) for part in fact)
 
     def explains(self, read: Fact, facts: Facts) -> bool:
         """Whether reading a module variable is an effect to report: a change of it by the same function says more."""
         return (GLOBAL_WRITE, read[1]) not in facts.found and self.is_written(read[1])
 
-    def chain(self, cause: Cause) -> tuple[Cause, ...]:
-        steps = [cause]
-        while cause.callee is not None:
-            unit = cause.callee
-            if isinstance(unit, FunctionSymbol):
-                unit = self.unit(unit)
-            facts = self._local_facts.get(id(unit)) or self.facts(unit)
-            following = facts.found.get(cause.fact)
-            if following is None or following in steps:
-                break
-            cause = following
-            steps.append(cause)
-        return tuple(steps)
+    def chain(self, start: Cause, others: Iterable[Cause] = ()) -> tuple[Cause, ...]:
+        """Follow a fact from call to call, up to the statement that makes it true without a call."""
+        before: dict[int, Cause | None] = {}
+        seen: set[tuple[int, Fact]] = set()
+        pending: list[tuple[Cause, Cause | None]] = [(cause, None) for cause in others if cause is not start]
+        pending.append((start, None))
+        while pending:
+            cause, caller = pending.pop()
+            before[id(cause)] = caller
+            causes: list[Cause] = []
+            if cause.callee is not None:
+                unit = self.unit(cause.callee) if isinstance(cause.callee, FunctionSymbol) else cause.callee
+                facts = self._local_facts.get(id(unit)) or self.facts(unit)
+                causes = sorted(facts.causes(cause.fact), key=lambda item: rank(cause.fact, item), reverse=True)
+            if not causes:
+                steps = [cause]
+                while (caller := before[id(steps[-1])]) is not None:
+                    steps.append(caller)
+                return tuple(reversed(steps))
+            if (id(unit), cause.fact) not in seen:
+                seen.add((id(unit), cause.fact))
+                pending.extend((following, cause) for following in causes)
+        return (start,)
 
     # The fixed point.
 
@@ -153,8 +203,9 @@ class PurityAnalysis:
             finally:
                 self._scanning.pop()
             known = self._facts[key]
-            if known.grown(found):
-                self._facts[key] = known.merged(found)
+            grown = known.grown(found)
+            self._facts[key] = known.merged(found)
+            if grown:
                 for dependent in self._dependents.get(key, ()):
                     self._pending[dependent] = self._units[dependent]
         return self._facts[id(unit)]
@@ -163,12 +214,12 @@ class PurityAnalysis:
         if isinstance(unit, Unit):
             scanner = BodyScanner(self, unit.home)
             self._scanners[id(unit)] = scanner
-            found = scanner.scan_statements(unit.nodes, unit.parameters)
+            found = scanner.scan_statements(unit.nodes, unit.parameters, unit.given)
         else:
-            home, children = self._functions[id(unit)]
+            home, children, kind = self._functions[id(unit)]
             scanner = BodyScanner(self, home)
             self._scanners[id(unit)] = scanner
-            found = scanner.scan_function(unit, children)
+            found = scanner.scan_function(unit, children, kind)
         self._local_facts.update({key: frame.facts for key, frame in scanner.functions.items() if key != id(unit)})
         return found
 
@@ -178,27 +229,31 @@ class PurityAnalysis:
         if self._indexed:
             return
         self._indexed = True
-        self._functions: dict[int, tuple[Any, list[ASTNode]]] = {}
+        self._functions: dict[int, tuple[Any, list[ASTNode], Any]] = {}
+        self._methods: dict[str, list[FunctionSymbol]] = {}
+        self._variables: set[int] = set()
         self._types: dict[str, Any] = {}
         self._owners: dict[int, ClassSymbol] = {}
         self._subclasses: dict[str, list[ClassSymbol]] = {}
         self._class_units: dict[int, Unit] = {}
-        self._defaults: dict[tuple[int, str], Unit] = {}
+        self._defaults: dict[int, dict[str, Unit]] = {}
         self._record_units: dict[str, list[tuple[str, Unit]]] = {}
         self._initializers: dict[int, tuple[Any, ASTNode]] = {}
         self._module_units: dict[int, Unit] = {}
         self._initial: dict[int, tuple[Any, ...]] = {}
         for home in self.homes:
             body = home._ast.get("body", [])
+            symbols = home.current_scope.symbols.values()
+            self._variables.update(id(symbol) for symbol in symbols if isinstance(symbol, VariableSymbol))
             self._module_units[id(home)] = Unit("module", home, tuple(body))
             for item in body:
                 node = home._decorated_declaration(item)
                 if node.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
-                    self._add_function(node.value, node.children, home)
+                    self._add_function(node.value, node.children, home, home.node_types.get(id(node)))
                     if item is not node:
                         self.decorated.add(id(node.value))
                 elif node.type == ASTType.TEST_DECLARATION:
-                    self._add_function(node.children[0].value, node.children[0].children, home)
+                    self._add_function(node.children[0].value, node.children[0].children, home, None)
                 elif node.type == ASTType.CLASS_DECLARATION:
                     self._add_class(node, home)
                 elif node.type == ASTType.RECORD_DECLARATION:
@@ -206,12 +261,15 @@ class PurityAnalysis:
                 elif isinstance(symbol := node.metadata.get("declared_symbol"), VariableSymbol) and node.children:
                     self._initializers[id(symbol)] = home, node.children[0]
 
-    def _add_function(self, function: Any, children: list[ASTNode], home: Any) -> None:
-        self._functions[id(function)] = home, children
+    def _add_function(self, function: Any, children: list[ASTNode], home: Any, kind: Any) -> None:
+        symbol = home.current_scope.lookup(function.name) if kind is None else None
+        if isinstance(symbol, FunctionSymbol) and getattr(symbol.declaration, "value", None) is function:
+            kind = symbol.type
+        self._functions[id(function)] = home, children, kind
         names = [parameter.name for parameter in function.params]
         for index, parameter in enumerate(function.params):
             if parameter.default is not None:
-                self._defaults[id(function), parameter.name] = Unit(
+                self._defaults.setdefault(id(function), {})[parameter.name] = Unit(
                     function.name, home, (parameter.default,), tuple(names[:index])
                 )
 
@@ -220,11 +278,15 @@ class PurityAnalysis:
         if not isinstance(symbol, ClassSymbol):
             return
         self._types[symbol.type.name] = symbol
+        self._variables.update(map(id, symbol.static_fields.values()))
+        for method in symbol.methods.values():
+            self._methods.setdefault(method.name, []).append(method)
         fields = tuple(child for child in node.children if child.type == ASTType.CLASS_ATTRIBUTE)
         self._class_units[id(symbol)] = Unit(symbol.name, home, fields, ("self",))
         for member in node.children:
             if member.type == ASTType.CLASS_METHOD:
-                self._add_function(member.value.fn, member.children, home)
+                own = symbol.methods.get(member.value.fn.name)
+                self._add_function(member.value.fn, member.children, home, own.type if own is not None else None)
                 self._owners[id(member.value.fn)] = symbol
         for base in symbol.base_symbols.values():
             self._subclasses.setdefault(base.type.name, []).append(symbol)
@@ -240,7 +302,13 @@ class PurityAnalysis:
             ]
 
     def register_lambda(self, node: ASTNode, home: Any) -> None:
-        self._functions[id(node.value)] = home, node.children
+        self._functions[id(node.value)] = home, node.children, home.node_types.get(id(node))
+
+    def register(self, frame: Frame) -> Any:
+        """The function of a frame that another scan left, as a unit of its own."""
+        if frame.node is not None and not self.has_unit(frame.function):
+            self._functions[id(frame.function)] = frame.home, frame.node.children, frame.kind
+        return frame.function
 
     @staticmethod
     def nodes(root: Any) -> Iterator[ASTNode]:
@@ -264,9 +332,13 @@ class PurityAnalysis:
     def home_of(self, function: Any) -> Any:
         return self._functions[id(function)][0]
 
-    def default_unit(self, symbol: FunctionSymbol, name: str) -> Unit | None:
-        unit = self.unit(symbol)
-        return self._defaults.get((id(unit), name)) if unit is not None else None
+    def defaults(self, symbol: FunctionSymbol) -> dict[str, Unit]:
+        """The code of each default of a function."""
+        return self._defaults.get(id(self.unit(symbol)), {})
+
+    @staticmethod
+    def is_unit(code: Any) -> bool:
+        return isinstance(code, Unit)
 
     def class_unit(self, symbol: ClassSymbol) -> Unit | None:
         unit = self._class_units.get(id(symbol))
@@ -291,16 +363,96 @@ class PurityAnalysis:
     def owner_of_function(self, function: Any) -> ClassSymbol | None:
         return self._owners.get(id(function))
 
+    @staticmethod
+    def order(symbol: ClassSymbol) -> list[ClassSymbol]:
+        """A class and its bases, in the order that finds a method."""
+        return [owner for name in symbol.mro or (symbol.name,) if (owner := symbol.owner(name)) is not None]
+
+    def with_subclasses(self, owner: ClassSymbol) -> tuple[ClassSymbol, ...]:
+        return (owner, *self._subclasses.get(owner.type.name, ()))
+
     def implementations(self, owner: ClassSymbol, method: FunctionSymbol) -> list[FunctionSymbol]:
-        """The methods that a call through a class can run: the one it names, and the overrides of its subclasses."""
-        found = [method]
-        for subclass in self._subclasses.get(owner.type.name, ()):
-            override = subclass.methods.get(method.name)
-            if override is not None and all(override is not other for other in found):
-                found.append(override)
-        return found
+        """The methods that a call through a class can run: what each subclass finds in its own order."""
+        found = {id(method): method}
+        for subclass in self.with_subclasses(owner):
+            base = next((base for base in self.order(subclass) if method.name in base.methods), None)
+            if base is not None:
+                found.setdefault(id(base.methods[method.name]), base.methods[method.name])
+        return list(found.values())
+
+    def after(self, owner: ClassSymbol, subclass: ClassSymbol) -> list[ClassSymbol]:
+        """The classes that come after a class in the order of one of its subclasses."""
+        order = self.order(subclass)
+        position = next(index for index, base in enumerate(order) if base.unique_name == owner.unique_name)
+        return order[position + 1 :]
+
+    def next_methods(self, owner: ClassSymbol, name: str) -> list[FunctionSymbol]:
+        """The methods that `super` can mean in a class, for objects of the class and of its subclasses."""
+        found = {}
+        for subclass in self.with_subclasses(owner):
+            base = next((base for base in self.after(owner, subclass) if name in base.methods), None)
+            if base is not None:
+                found[id(base.methods[name])] = base.methods[name]
+        return list(found.values())
+
+    def next_constructors(self, owner: ClassSymbol) -> list[FunctionSymbol]:
+        found = {}
+        for subclass in self.with_subclasses(owner):
+            for base in self.after(owner, subclass):
+                if "new" in base.methods:
+                    found[id(base.methods["new"])] = base.methods["new"]
+        return list(found.values())
+
+    def promised_methods(self, symbol: ClassSymbol) -> list[str]:
+        """The methods that a base class declares pure."""
+        found = {
+            name: None
+            for base in self.order(symbol)[1:]
+            for name, method in base.methods.items()
+            if name != "new" and signature_of(method).pure
+        }
+        return list(found)
+
+    def methods_named(self, name: str) -> list[FunctionSymbol]:
+        return self._methods.get(name, [])
+
+    # Types.
+
+    def can_change(self, kind: SemanticType | None, home: Any) -> bool:
+        """Whether a value of a type, or a value inside it, can change."""
+        if kind is None:
+            return True
+        if kind not in self._can_change:
+            # A record that contains itself changes when something else in it does.
+            self._can_change[kind] = False
+            self._can_change[kind] = self._parts_can_change(kind, home)
+        return self._can_change[kind]
+
+    def _parts_can_change(self, kind: SemanticType, home: Any) -> bool:
+        parts: tuple[SemanticType | None, ...] | None = None
+        if isinstance(kind, (PrimitiveType, RangeType)):
+            parts = ()
+        elif isinstance(kind, OptionType):
+            parts = (kind.inner,)
+        elif isinstance(kind, ResultType):
+            parts = kind.success, kind.error
+        elif isinstance(kind, (UnionType, JunctionType)):
+            parts = kind.members
+        elif isinstance(kind, TupleType):
+            parts = kind.elements
+        elif isinstance(kind, GenericType) and isinstance(kind.base, RecordType):
+            parts = (kind.base, *kind.arguments)
+        elif isinstance(kind, RecordType) and isinstance(symbol := self.type_symbol(kind, home), RecordSymbol):
+            # The type arguments say what a field of the type of a parameter can hold.
+            fields = (field.type for field in symbol.fields.values())
+            parts = tuple(field for field in fields if not isinstance(field, TypeParameterType))
+        return parts is None or any(self.can_change(part, home) for part in parts)
 
     # Module variables.
+
+    def is_module_variable(self, symbol: VariableSymbol, home: Any) -> bool:
+        """Whether a variable belongs to a module or a class, and not to a function."""
+        return id(symbol) in self._variables
 
     def variable(self, symbol: VariableSymbol) -> int:
         self.module_variables[id(symbol)] = symbol
@@ -323,35 +475,55 @@ class PurityAnalysis:
         return self._initial[key]
 
     def is_written(self, variable: int) -> bool:
-        """Whether any code of the program changes a module variable after its declaration."""
+        """Whether any code of the program changes a module variable after its declaration, or can do so."""
         return self.writer(variable) is not None
 
     def writer(self, variable: int) -> Cause | None:
-        self.solve_everything()
-        same = {variable}
-        links = [(first, second) for facts in self._facts.values() for first, second in facts.links]
-        grown = True
-        while grown:
-            grown = False
-            for first, second in links:
-                owners = {root.owner for root in (first, second) if root.kind == "module"}
-                if len(owners) == 2 and owners & same and not owners <= same:
-                    same |= owners
-                    grown = True
-        for facts in self._facts.values():
-            for owner in same:
-                if (cause := facts.found.get((GLOBAL_WRITE, owner))) is not None:
-                    return self.chain(cause)[-1]
-        return None
+        """The statement that changes a module variable, or that gives it to code that can."""
+        return self.writers().get(variable)
+
+    def writers(self) -> dict[int, Cause]:
+        if self._writers is None:
+            self._writers = {}
+            self.solve_everything()
+            every = [*self._facts.values(), *self._local_facts.values()]
+            # Two variables that can hold the same object change together.
+            group: dict[int, set[int]] = {}
+            for first, second in {pair for facts in every for pair in facts.aliases}:
+                joined = group.get(first, {first}) | group.get(second, {second})
+                group.update(dict.fromkeys(joined, joined))
+            found = self._changed_defaults()
+            for facts in every:
+                changes = [fact for fact in facts.found if fact[0] in {GLOBAL_WRITE, ESCAPE}]
+                causes = [(fact, cause) for fact in changes for cause in facts.causes(fact)]
+                # A caller that only passes on the change of another function is not where it happens.
+                found += [(fact, self.chain(cause)[-1]) for fact, cause in causes if cause.fact != fact]
+            places = {id(home): position for position, home in enumerate(self.homes)}
+            for fact, cause in sorted(
+                found, key=lambda item: (item[0][0] == ESCAPE, places[id(item[1].home)], *rank(*item))
+            ):
+                for owner in group.get(fact[1], {fact[1]}):
+                    self._writers.setdefault(owner, cause)
+        return self._writers
+
+    def _changed_defaults(self) -> list[tuple[Fact, Cause]]:
+        """A function that changes a parameter changes the variable that the parameter has as its default."""
+        return [
+            ((GLOBAL_WRITE, root.owner), self.chain(cause)[-1])
+            for function, defaults in self._defaults.items()
+            for fact, cause in self._facts[function].found.items()
+            if fact[0] in {PARAMETER_WRITE, LEAK} and fact[1] in defaults
+            for _, root in self._facts[id(defaults[fact[1]])].result
+            if root.kind == MODULE
+        ]
 
     def solve_everything(self) -> None:
-        if not self._everything:
-            self._everything = True
-            self._index()
-            for unit in (*self._module_units.values(), *self._class_units.values()):
-                self.solved(unit)
-            for function in list(self._all_functions()):
-                self.solved(function)
+        self._index()
+        units = [*self._module_units.values(), *self._class_units.values()]
+        units += [unit for fields in self._record_units.values() for _, unit in fields]
+        units += [unit for defaults in self._defaults.values() for unit in defaults.values()]
+        for unit in (*units, *self._all_functions()):
+            self.solved(unit)
 
     def _all_functions(self) -> Iterator[Any]:
         for home in self.homes:
@@ -371,34 +543,45 @@ class PurityAnalysis:
         unknown = Impurity(("unknown",), (Cause(node, scanner.home, "its type does not end with `& {}`"),))
         if value is None:
             return unknown
-        cells = [cell for cell in value.reachable() if cell.functions or cell.opaque]
-        if not cells or any(cell.opaque for cell in cells):
+        function = isinstance(scanner.type_of(node), FunctionType)
+        parts = [value.find()] if function else value.reachable(captured=False)
+        cells = [cell for cell in parts if cell.functions or cell.is_exposed]
+        if not cells or any(cell.is_exposed for cell in cells):
             return unknown
         for cell in cells:
             for target in list(cell.functions.values()):
-                impurity = self.target_impurity(target)
+                impurity = self.target_impurity(target, scanner)
                 if impurity is not None:
                     return impurity
         return None
 
-    def target_impurity(self, target: Any) -> Impurity | None:
-        if isinstance(target, Frame):
-            if target.function.is_pure:
-                return None
-            return self.first_of(target.facts)
-        return self.function_impurity(target)
+    def target_impurity(self, target: Any, scanner: BodyScanner) -> Impurity | None:
+        given: Facts | None = None
+        if isinstance(target, Specialized):
+            target, given = target.function, target.given
+        local = isinstance(target, Frame)
+        unit = target.function if local else self.unit(target)
+        impurity = None
+        if local and not target.is_pure:
+            facts = target.facts if scanner.is_own(target) else self.solved(self.register(target))
+            impurity = self.first_of(facts, _is_open if given is not None else _never)
+        elif not local and not signature_of(target).pure:
+            generic = given is not None and unit is not None and not signature_of(target).effects
+            impurity = self.first_impurity(unit, _is_open) if generic else self.function_impurity(target)
+        return impurity or (self.first_of(given) if given is not None else None)
 
     # What the check of a whole program reads.
 
     def scanners(self, home: Any, owner: Any) -> Iterator[BodyScanner]:
         """The scanned code that can contain a value of a function, or of a module outside of its functions."""
+        self._index()
         units: list[Any] = [owner] if owner is not None else []
         if owner is None:
             units += [self._module_units[id(home)], *self._class_units.values()]
             units += [unit for fields in self._record_units.values() for _, unit in fields]
         units = [unit for unit in units if not isinstance(unit, Unit) or unit.home is home]
         # A call evaluates the defaults that it omits, so it can ask about a value of another function.
-        for unit in (*units, *self._defaults.values()):
+        for unit in (*units, *(unit for defaults in self._defaults.values() for unit in defaults.values())):
             self.solved(unit)
             yield self._scanners[id(unit)]
 

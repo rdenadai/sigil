@@ -69,6 +69,8 @@ class PureWitness:
     """A class whose method stands for a pure method of a protocol."""
 
     owner: ClassSymbol
+    # The class with its type arguments, whose methods the class calls.
+    kind: SemanticType
     protocol: ProtocolSymbol
     node: ASTNode
 
@@ -139,7 +141,7 @@ class PurityRequestMixin:
         ):
             owner = self.current_scope.lookup(kind.name) or self._lookup_symbol_by_codegen_name(kind.name)
             if isinstance(owner, ClassSymbol):
-                self._pure_witnesses.append(PureWitness(owner, protocol, node))
+                self._pure_witnesses.append(PureWitness(owner, value, protocol, node))
 
     def _request_pure_target(self: Any, target: ASTNode, wrapper: ASTNode, *, innermost: bool) -> None:
         if not innermost:

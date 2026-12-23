@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from src.analyzer.purity.cells import ELEMENT, Cell, Root
+from src.analyzer.purity.cells import Cell, Root
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import FunctionType
 from src.parser.schema import ASTNode
@@ -28,6 +28,16 @@ MODULE_READ = "read"
 BOUND_CALL = "bound"
 # The same, in a function that is declared pure, so the type argument must keep the promise.
 PROMISE = "promise"
+# An effect that the program declares, which no handler around the statement takes.
+EFFECT = "effect"
+# A part of a parameter, or a module variable, reaches code that is not followed and can change it there or later. The
+# code has facts of its own, so these only say which variables of the module can change. A leak through a type
+# parameter also names it and the method, because the type argument can decide it.
+LEAK = "leak"
+ESCAPE = "escape"
+# Which fact of one statement explains it best, first.
+_ORDER = (BLOCKING, CONSOLE, EXTERNAL, EFFECT, UNKNOWN, GLOBAL_WRITE, PARAMETER_WRITE, CAPTURE_WRITE, HANDLER_WRITE)
+NOT_EFFECTS = frozenset({LEAK, ESCAPE})
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,27 +49,64 @@ class Cause:
     text: str
     callee: Any = None
     fact: Fact = ()
+    # How to make the statement pure, when it says more than to remove it.
+    help: str | None = None
 
 
 @dataclass(slots=True)
 class Facts:
     found: dict[Fact, Cause] = field(default_factory=dict)
+    # The other statements that make a fact true. In a recursion, the first one can lead back to itself.
+    more: dict[Fact, list[Cause]] = field(default_factory=dict)
     # Pairs of roots that the function can make the same object.
     links: frozenset[tuple[Root, Root]] = frozenset()
     # Where the result holds an object from outside of the function.
     result: frozenset[tuple[tuple[str, ...], Root]] = frozenset()
+    # Parts of the parameters where the function can store a function value.
+    stores: frozenset[Root] = frozenset()
+    # Module variables that can hold the same object.
+    aliases: frozenset[tuple[int, int]] = frozenset()
+
+    def record(self, fact: Fact, cause: Cause) -> None:
+        causes = [self.found.setdefault(fact, cause), *self.more.get(fact, ())]
+        if all(other.node is not cause.node or other.callee is not cause.callee for other in causes):
+            self.more.setdefault(fact, []).append(cause)
+
+    def causes(self, fact: Fact) -> list[Cause]:
+        return [self.found[fact], *self.more.get(fact, ())] if fact in self.found else []
 
     def promised(self) -> Facts:
         """What a caller must still check of a function that is declared pure: the types that it is given."""
         kept = {(PROMISE, *fact[1:]): cause for fact, cause in self.found.items() if fact[0] in {BOUND_CALL, PROMISE}}
-        return Facts(kept, self.links, self.result)
+        kept |= {fact: cause for fact, cause in self.found.items() if fact[0] == LEAK and len(fact) == 3}
+        return replace(self, found=kept, more={})
 
     def grown(self, new: Facts) -> bool:
-        return not (new.found.keys() <= self.found.keys() and new.links <= self.links and new.result <= self.result)
+        return not (
+            new.found.keys() <= self.found.keys()
+            and new.links <= self.links
+            and new.result <= self.result
+            and new.stores <= self.stores
+            and new.aliases <= self.aliases
+        )
 
     def merged(self, new: Facts) -> Facts:
-        # The first cause of a fact stays: it was found in a callee before it was found here, so no chain has a cycle.
-        return Facts({**new.found, **self.found}, self.links | new.links, self.result | new.result)
+        # The last scan knows the most, so its causes do not depend on the order of the scans.
+        return Facts(
+            {**self.found, **new.found},
+            {**self.more, **new.more},
+            self.links | new.links,
+            self.result | new.result,
+            self.stores | new.stores,
+            self.aliases | new.aliases,
+        )
+
+
+def rank(fact: Fact, cause: Cause) -> tuple[Any, ...]:
+    """Order facts by their statements in the source."""
+    token = cause.node.token
+    place = (token.line, token.column) if token is not None else (0, 0)
+    return (*place, _ORDER.index(fact[0]) if fact[0] in _ORDER else len(_ORDER))
 
 
 def signature_of(symbol: FunctionSymbol) -> FunctionType:
@@ -67,7 +114,7 @@ def signature_of(symbol: FunctionSymbol) -> FunctionType:
     return symbol.type
 
 
-def outside_parts(cell: Cell | None, keep: Any) -> frozenset[tuple[tuple[str, ...], Root]]:
+def outside_parts(cell: Cell | None, roots_of: Any) -> frozenset[tuple[tuple[str, ...], Root]]:
     """Describe the roots in a value, by the path that leads to them."""
     found: set[tuple[tuple[str, ...], Root]] = set()
     seen: set[int] = set()
@@ -78,7 +125,7 @@ def outside_parts(cell: Cell | None, keep: Any) -> frozenset[tuple[tuple[str, ..
         if id(part) in seen:
             continue
         seen.add(id(part))
-        found.update((path, root) for root in map(keep, part.roots) if root is not None)
+        found.update((path, root) for root in roots_of(part))
         # Deeper levels share the last one: the path only has to be long enough to tell a value from its parts.
         pending.extend((path if len(path) == 2 else (*path, name), child) for name, child in part.fields.items())
     return frozenset(found)
@@ -89,11 +136,14 @@ __all__ = [
     "BOUND_CALL",
     "CAPTURE_WRITE",
     "CONSOLE",
-    "ELEMENT",
+    "EFFECT",
+    "ESCAPE",
     "EXTERNAL",
     "GLOBAL_WRITE",
     "HANDLER_WRITE",
+    "LEAK",
     "MODULE_READ",
+    "NOT_EFFECTS",
     "PARAMETER_WRITE",
     "PROMISE",
     "UNKNOWN",
@@ -101,5 +151,6 @@ __all__ = [
     "Fact",
     "Facts",
     "outside_parts",
+    "rank",
     "signature_of",
 ]
