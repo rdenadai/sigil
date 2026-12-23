@@ -23,6 +23,7 @@ from src.analyzer.ffi import ForeignFunctionAnalyzerMixin
 from src.analyzer.generators import GeneratorAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
+from src.analyzer.ownership import OwnershipAnalyzerMixin
 from src.analyzer.schema import SemanticError
 from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import (
@@ -98,6 +99,7 @@ class SemanticAnalyzer(
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,
     OpenLiteralAnalyzerMixin,
+    OwnershipAnalyzerMixin,
     PresentValueAnalyzerMixin,
     DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
@@ -604,6 +606,7 @@ class SemanticAnalyzer(
         self._validate_effect_mro_contracts()
         self._validate_abstract_classes()
         self._validate_c_boundary()
+        self._check_ownership()
         pending_nodes = list(self._ast.get("body", []))
         while pending_nodes:
             node = pending_nodes.pop()

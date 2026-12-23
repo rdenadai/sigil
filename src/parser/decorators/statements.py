@@ -1,7 +1,11 @@
 """Decorator declaration parsing."""
 
-from src.lexer import TokenIndentation, TokenOperator
+from src.lexer import Token, TokenIndentation, TokenOperator
 from src.parser.schema import ASTNode, ASTType, ParserError
+
+
+# A compiler attribute like `@repr(C)`: the call ends the value of a `linear` or `affine` variable.
+FINISHES = "finishes"
 
 
 class DecoratorParserMixin:
@@ -16,6 +20,10 @@ class DecoratorParserMixin:
         declaration = self._statement()
         if declaration is None:
             raise ParserError("Decorator must precede a declaration", token.type, token.value, token.line, token.column)
+        if decorator.value == FINISHES and decorator.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
+            return self._finishing_function(decorator, declaration, token)
+        if FINISHES in declaration.metadata:
+            raise self._finishes_error("A function with @finishes takes no other decorator", token)
         record = declaration.children[0] if declaration.type == ASTType.EXPORT_DECLARATION else declaration
         if record.type == ASTType.RECORD_DECLARATION:
             # A record takes no decorator; `@repr(C)` is a compiler attribute that gives it C struct layout.
@@ -52,3 +60,49 @@ class DecoratorParserMixin:
             children=[declaration],
             token=token,
         )
+
+    @staticmethod
+    def _finishes_error(message: str, token: Token) -> ParserError:
+        return ParserError(message, token.type, token.value, token.line, token.column)
+
+    def _finishing_function(self, attribute: ASTNode, declaration: ASTNode, token: Token) -> ASTNode:
+        """Mark a function with the parameter that `@finishes(parameter)` names."""
+        function = declaration.children[0] if declaration.type == ASTType.EXPORT_DECLARATION else declaration
+        if function.type == ASTType.DECORATOR or FINISHES in function.metadata:
+            raise self._finishes_error("A function with @finishes takes no other decorator", token)
+        if function.type not in {ASTType.FUNCTION_DECLARATION, ASTType.EXTERN_DECLARATION}:
+            raise self._finishes_error("@finishes goes only before a function or a method", token)
+        names = attribute.children if attribute.type == ASTType.CALL_EXPRESSION else []
+        if len(names) != 1 or names[0].type != ASTType.IDENTIFIER:
+            raise self._finishes_error("Before a function, @finishes names one parameter: @finishes(name)", token)
+        if names[0].value not in {parameter.name for parameter in function.value.params}:
+            raise self._finishes_error(f"'{function.value.name}' has no parameter '{names[0].value}'", names[0].token)
+        function.metadata[FINISHES] = names[0].value
+        return declaration
+
+    def _finishes_method(self) -> Token | None:
+        """Read `@finishes` before a class or protocol member; a method takes no other `@`."""
+        token = self._accept({TokenOperator.AT})  # type: ignore[attr-defined]
+        if token is None:
+            return None
+        attribute = self._expression()  # type: ignore[attr-defined]
+        if attribute.value != FINISHES or attribute.type not in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
+            raise self._finishes_error("A method takes no decorator, only @finishes", token)
+        if attribute.type == ASTType.CALL_EXPRESSION:
+            raise self._finishes_error("Before a method, @finishes takes no name: it ends the object", token)
+        self._match({TokenIndentation.NEWLINE})  # type: ignore[attr-defined]
+        while self._accept({TokenIndentation.NEWLINE}):  # type: ignore[attr-defined]
+            pass
+        return token
+
+    def _mark_finishing(self, method: ASTNode, token: Token | None) -> ASTNode:
+        """Mark a method that ends its object."""
+        if token is None:
+            return method
+        if method.type not in {ASTType.CLASS_METHOD, ASTType.PROTOCOL_METHOD}:
+            raise self._finishes_error("@finishes goes only before a function or a method", token)
+        name = method.value.fn.name
+        if name == "new" or getattr(method.value, "is_static", False):
+            raise self._finishes_error(f"@finishes ends an object, and '{name}' is not called on one", token)
+        method.metadata[FINISHES] = "self"
+        return method

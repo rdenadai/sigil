@@ -101,6 +101,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
+        if "ownership" in node.metadata:
+            self._follow_ownership(node)  # type: ignore[attr-defined]
         name = node.value.name
         if self.current_scope.contains_local(name):
             existing = self.current_scope.lookup(name)
