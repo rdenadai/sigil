@@ -166,6 +166,14 @@ class PipeType(HandleType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class SharedBufferType(HandleType):
+    """Bytes that several processes map, from std.shared."""
+
+    kind: ClassVar[str] = "SharedBuffer"
+    runtime: ClassVar[str] = "sigil_shared_buffer"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class FileHandleType(HandleType):
     """The open file or memory buffer behind the classes File and Buffer of std.io."""
 
@@ -726,6 +734,7 @@ __all__ = [
     "HandleType",
     "TaskType",
     "PipeType",
+    "SharedBufferType",
     "TcpStreamType",
     "RangeType",
     "STRING",

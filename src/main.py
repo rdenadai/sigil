@@ -98,6 +98,10 @@ FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
 ENV_RUNTIME_SOURCES = ("std/env.c",)
 ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_env_", re.MULTILINE)
 
+# The natives of std.shared, linked only into programs that import it.
+SHARED_MEMORY_SOURCES = ("std/shared.c",)
+SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
+
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
 
@@ -132,6 +136,12 @@ def env_runtime_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
 
 
+def shared_memory_inputs() -> list[str]:
+    """Return the C sources of std.shared; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
+
+
 def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
     """Whether the program runs an event loop of its own: it has `async main` or runs async tests."""
     for node in analyses[root_name]["body"]:
@@ -152,6 +162,7 @@ def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_m
         "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
+        "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
     }
 
@@ -211,27 +222,28 @@ def link_program(
     event_loop: bool = False,
     files: bool = False,
     environment: bool = False,
+    shared_memory: bool = False,
     generators: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env; `generators` adds
-    the generator runtime. Other programs link as before.
+    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env;
+    `shared_memory` adds those of std.shared; `generators` adds the generator runtime. Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
 
     compiler = c_compiler()
-    inputs, cflags, libuv = _runtime_sources(
+    inputs, cflags, libraries = _runtime_sources(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
         files=files,
         environment=environment,
+        shared_memory=shared_memory,
         generators=generators,
     )
-    if libuv is not None:
-        link = link.extended(libuv)
+    link = link.extended(libraries)
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
     except OSError as error:
@@ -242,26 +254,38 @@ def link_program(
 
 
 def _runtime_sources(
-    compiler: str, *, async_runtime: bool, event_loop: bool, files: bool, environment: bool, generators: bool
-) -> tuple[list[str], list[str], LinkOptions | None]:
-    """The C runtime inputs, their compile flags, and the libuv link options when the event loop needs them."""
+    compiler: str,
+    *,
+    async_runtime: bool,
+    event_loop: bool,
+    files: bool,
+    environment: bool,
+    shared_memory: bool,
+    generators: bool,
+) -> tuple[list[str], list[str], LinkOptions]:
+    """The C runtime inputs, their compile flags, and the libraries they need."""
     inputs = runtime_inputs()
     cflags: list[str] = []
-    libuv = None
+    libraries = LinkOptions()
     if async_runtime:
         inputs += async_runtime_inputs()
     if event_loop:
-        cflags, libuv = libuv_flags(compiler)
+        cflags, libraries = libuv_flags(compiler)
         inputs += event_loop_inputs()
-    # The async natives of std.io share the errors and the copying of files.
-    if files or event_loop:
+    # The async natives of std.io and the natives of std.shared use the errors and the byte lists of files.
+    if files or event_loop or shared_memory:
         inputs += file_runtime_inputs()
     if environment:
         inputs += env_runtime_inputs()
+    if shared_memory:
+        inputs += shared_memory_inputs()
+        if sys.platform.startswith("linux"):
+            # glibc before 2.34 has shm_open in a library of its own.
+            libraries = libraries.extended(LinkOptions(("rt",)))
     if generators:
         inputs += generator_runtime_inputs()
     # Async Tasks and generators share the fiber runtime: link each source once.
-    return list(dict.fromkeys(inputs)), cflags, libuv
+    return list(dict.fromkeys(inputs)), cflags, libraries
 
 
 def archive_library(
@@ -273,6 +297,7 @@ def archive_library(
     event_loop: bool = False,
     files: bool = False,
     environment: bool = False,
+    shared_memory: bool = False,
     generators: bool = False,
 ) -> bool:
     """Pack the program object and the C runtime into a static library that a C program links.
@@ -289,6 +314,7 @@ def archive_library(
         event_loop=event_loop,
         files=files,
         environment=environment,
+        shared_memory=shared_memory,
         generators=generators,
     )
     try:
@@ -317,6 +343,7 @@ def shared_library(
     event_loop: bool = False,
     files: bool = False,
     environment: bool = False,
+    shared_memory: bool = False,
     generators: bool = False,
 ) -> bool:
     """Link the program object and a private, position-independent copy of the runtime into a shared library.
@@ -329,16 +356,16 @@ def shared_library(
     if is_msvc(compiler):
         print("Error: --emit=shared is not supported with cl.exe yet; use --emit=staticlib", file=sys.stderr)
         return False
-    inputs, cflags, libuv = _runtime_sources(
+    inputs, cflags, libraries = _runtime_sources(
         compiler,
         async_runtime=async_runtime,
         event_loop=event_loop,
         files=files,
         environment=environment,
+        shared_memory=shared_memory,
         generators=generators,
     )
-    if libuv is not None:
-        link = link.extended(libuv)
+    link = link.extended(libraries)
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=[*cflags, "-fPIC"])
     except OSError as error:
