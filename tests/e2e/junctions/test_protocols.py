@@ -1,5 +1,4 @@
 import re
-import signal
 import subprocess
 from pathlib import Path
 
@@ -263,9 +262,7 @@ fn main() -> None:
     build_dir = tmp_path / "build"
     compiled = compile_program(source, build_dir)
     assert compiled.returncode == 0, compiled.stderr
-    executed = subprocess.run(
-        [build_dir / "cycle"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=30
-    )
+    executed = subprocess.run([build_dir / "cycle"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=30)
     assert executed.returncode != 0
     assert "Cyclic class snapshot" in executed.stderr
 
@@ -314,8 +311,7 @@ fn main() -> Result[None, PipelineError]:
         capture_native_output=True,
     )
 
-    assert (tmp_path / "build" / "program").is_file(), result.stderr
-    assert result.returncode == -signal.SIGILL, result.stderr
+    assert (result.returncode, result.stderr) == (1, "cannot change a frozen object\n")
 
 
 @E2E_SKIP

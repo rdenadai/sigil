@@ -45,6 +45,7 @@ uint8_t sigil_list_contains(const sigil_list *list, const void *value) {
 }
 
 uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right) {
+    if (left == right) return 1;
     return sigil_list_compare(left, right, 1);
 }
 
@@ -398,18 +399,11 @@ SIGIL_COMPARE_INTEGER(sigil_compare_char, uint32_t)
 SIGIL_COMPARE_FLOAT(sigil_compare_float32, float)
 SIGIL_COMPARE_FLOAT(sigil_compare_float64, double)
 
-/* The byte order of UTF-8 is the order of its code points. */
 static int sigil_compare_string(const void *left, const void *right) {
-    const sigil_string *first = *(sigil_string *const *)left;
-    const sigil_string *second = *(sigil_string *const *)right;
-    uint64_t first_length = sigil_string_byte_length(first);
-    uint64_t second_length = sigil_string_byte_length(second);
-    uint64_t shared = first_length < second_length ? first_length : second_length;
-    int order = shared == 0 ? 0 : memcmp(sigil_string_bytes(first), sigil_string_bytes(second), (size_t)shared);
-    return order != 0 ? order : (first_length > second_length) - (first_length < second_length);
+    return sigil_string_compare(*(sigil_string *const *)left, *(sigil_string *const *)right);
 }
 
-/* The order matches SORTABLE_ELEMENTS in src/analyzer/expressions/builtin_members.py. */
+/* The order matches ORDERED_TYPES in src/analyzer/types.py. */
 static const sigil_compare sigil_comparisons[] = {
     sigil_compare_byte,    sigil_compare_int8,    sigil_compare_int32, sigil_compare_int64,
     sigil_compare_float32, sigil_compare_float64, sigil_compare_char,  sigil_compare_string,

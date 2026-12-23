@@ -137,23 +137,25 @@ class AssignmentsCodegenMixin:
         )
         if member_name not in self._class_fields.get(layout_name, {}):  # type: ignore[attr-defined]
             raise self._error(f"Unknown lowered field '{member_name}'")
-        frozen_check = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
-            self.module,
-            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(),)),
-            name="sigil_class_is_frozen",
-        )
-        self._trap_on_runtime_failure(
-            self._builder.xor(
-                self._builder.call(frozen_check, (self._builder.bitcast(receiver, ir.IntType(8).as_pointer()),)),
-                ir.Constant(ir.IntType(8), 1),
-            ),
-            "class_field_write",
-        )
+        self._refuse_frozen_object(receiver, self._builder)
         field_pointer = self._object_field_pointer(receiver, layout_name, member_name)  # type: ignore[attr-defined]
         if self._type_ops_contains_complex(semantic_type):
             value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
             self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
         self._builder.store(value, field_pointer)
+
+    def _refuse_frozen_object(self, receiver, builder) -> None:
+        """Stop the program when the object belongs to a tuple, a record or a junction.
+
+        The top bit of the reference count marks a frozen object.
+        """
+        header = builder.load(builder.bitcast(receiver, ir.IntType(64).as_pointer()), name="object_header")
+        frozen = builder.icmp_signed("<", header, ir.Constant(ir.IntType(64), 0), name="object_is_frozen")
+        with builder.if_then(frozen, likely=False):
+            refuse = self.module.globals.get("sigil_class_refuse_frozen") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name="sigil_class_refuse_frozen"
+            )
+            builder.call(refuse, ())
 
     def _emit_none_declaration(self, node):
         """Run a None initializer for its effects; the binding holds the i8 placeholder a None literal lowers to."""
@@ -398,6 +400,8 @@ class AssignmentsCodegenMixin:
             field_pointer = self._object_field_pointer(receiver, layout_name, str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]
             initializes = self._is_constructor and target.value == "self"
+            if not initializes:
+                self._refuse_frozen_object(receiver, self._builder)
             operator = node.token.value if node.token is not None else "="
             if operator not in {"=", ":="}:
                 current = self._builder.load(field_pointer, name="field_value")

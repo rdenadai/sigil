@@ -440,3 +440,29 @@ fn main() -> None:
 """,
         "first\nlist\nv2\nlist\ntext1\n",
     )
+
+
+def test_arms_without_a_value_in_a_none_function(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn g(n: int32) -> None:
+    return match n:
+        1 => print(`one {n}`)
+        2 => None
+        _ => g(1)
+fn h(n: int32) -> None:
+    match n:
+        1 => None
+        _ => print(2)
+    return match n:
+        1 => None
+        _ => None
+fn main() -> None:
+    g(1)
+    g(2)
+    g(3)
+    h(1)
+    h(2)
+""",
+        "one 1\none 1\n2\n",
+    )

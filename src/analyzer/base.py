@@ -60,6 +60,8 @@ from src.parser.schema import ASTNode, ASTType
 INSTANCE_MARK = "\x1f"  # Before the number of a call, in the name of a type parameter that the call infers.
 _CALL_INSTANCE = re.compile(rf"{INSTANCE_MARK}\d+")
 COLLECTION_LITERALS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
+# Their value is one of several expressions, which may be literals.
+JOINED_VALUES = {ASTType.TERNARY_EXPRESSION, ASTType.COALESCE_EXPRESSION, ASTType.MATCH_EXPRESSION}
 LITERAL_TYPES = {
     ASTType.BOOLEAN_LITERAL: BOOL,
     ASTType.BYTE_LITERAL: BYTE,
@@ -143,6 +145,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._expected_expression_type: SemanticType | None = None
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
+        self._empty_literals: list[ASTNode] = []
         self._option_inference_nodes: dict[int, set[int]] = {}
         # Declarations whose only value so far is None, by symbol id; an assignment gives them a type.
         self.open_option_declarations: dict[int, ASTNode] = {}
@@ -234,14 +237,15 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         if isinstance(semantic_type, UnknownType) and self.diagnostics:
             raise FollowOnError("The value has an error of its own")
 
-    def _require_known_parts(self, node: ASTNode) -> None:
-        """Stop when an error already reported leaves the value, or a value written inside it, without a type."""
+    def _require_known_parts(self, node: ASTNode, name: str | None = None) -> None:
+        """Stop when an error already reported, or an empty literal, leaves a value or a part of it without a type."""
         pending = [node]
         while pending:
             part = pending.pop()
             if id(part) in self.node_types:
                 self._require_known(self.node_types[id(part)])
             pending.extend(part.children)
+        self._reject_open_literal(node, name)  # type: ignore[attr-defined]
 
     def _require_declared(self, node: ASTNode) -> None:
         """Stop when an expression reads a name whose declaration failed, so its value is not known."""
@@ -561,6 +565,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         if (
             self._selects_generic_class(kind)
             or node.type in COLLECTION_LITERALS
+            or node.type in JOINED_VALUES
             or self._nested_result_context(kind) is not None  # type: ignore[attr-defined]
         ):
             return self._visit_expecting(node, kind)

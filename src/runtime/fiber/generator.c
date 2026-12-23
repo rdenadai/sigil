@@ -91,7 +91,9 @@ static void generator_release(void *source) {
     if (generator->fiber != NULL && !generator->finished) {
         /* Suspended at a yield: finish the body so it releases what it holds. */
         generator->released = 1;
+        sigil_release_state state = sigil_class_release_suspend();
         generator_resume(generator);
+        sigil_class_release_restore(state);
         if (!generator->finished) die("generator yielded after it was released");
     }
     if (generator->frame != NULL) generator->release_frame(generator->frame);

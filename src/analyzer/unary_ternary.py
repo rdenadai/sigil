@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.open_types import common_type
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -19,7 +20,6 @@ from src.analyzer.types import (
     RecordType,
     UnionType,
     UnknownType,
-    common_type,
 )
 from src.lexer.scanners import decode_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
