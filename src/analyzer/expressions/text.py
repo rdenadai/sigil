@@ -105,7 +105,10 @@ class TextAnalyzerMixin:
             if signature is None:
                 return f"'{base}.to_string' does not have the signature of a text method"
             effects = ", ".join(sorted(signature.effects))
-            return f"'{base}.to_string' performs {effects}: {_ONLY_VARIABLE}" if effects else None
+            if not effects:
+                return None
+            advice = _ONLY_VARIABLE if isinstance(base, ClassType) else "call it and show its result"
+            return f"'{base}.to_string' performs {effects}: {advice}"
         if isinstance(base, RecordType):
             symbol = self._type_symbol(base)
             if not isinstance(symbol, RecordSymbol):
@@ -127,6 +130,18 @@ class TextAnalyzerMixin:
     def _depends_on_type_parameter(self: Any, kind: SemanticType) -> bool:
         return self._contains_type_parameter(kind) or self._unbound_associated_type(kind) is not None
 
+    def _defer_text(self: Any, node: ASTNode, kind: SemanticType) -> None:
+        """Leave the text of a value of a generic body to the calls that specialize it."""
+        node.metadata["deferred_print_argument_type"] = kind
+        self._shows_type_parameters = True
+
+    def _note_reported(self: Any, kind: SemanticType) -> None:
+        """Note a value that a failed assertion shows if it has a text."""
+        if self._depends_on_type_parameter(kind):
+            self._shows_type_parameters = True
+        else:
+            self._text_problem(kind)
+
     def _require_text(self: Any, kind: SemanticType, node: ASTNode, message: str, code: str = "E0307") -> None:
         """Reject a value without a text. A top-level value has no text when it is `None`, which is no value."""
         problem = "A call that returns None gives no value" if kind == NONE else self._text_problem(kind)
@@ -145,7 +160,7 @@ class TextAnalyzerMixin:
         """Turn a value whose `to_string` performs an effect into the template `{value}`, which can perform it."""
         method = self._text_method(kind)
         signature = stringable_signature(method)
-        if signature is None or not signature.effects:
+        if signature is None or not signature.effects or not isinstance(base_type(kind), ClassType):
             return False
         if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
             self._raise_error(
@@ -166,7 +181,7 @@ class TextAnalyzerMixin:
         value = _move(node, ASTType.CAST_EXPRESSION, TokenAnnotationTypes.STRING)
         self._record_type(value, kind)
         if self._depends_on_type_parameter(kind):
-            node.metadata["deferred_print_argument_type"] = kind
+            self._defer_text(node, kind)
         self._record_type(node, STRING)
 
     def _visit_text_cast(self: Any, node: ASTNode) -> bool:
@@ -176,7 +191,7 @@ class TextAnalyzerMixin:
         if can_cast(kind, STRING) or isinstance(kind, UnknownType):
             return False
         if self._depends_on_type_parameter(kind):
-            node.metadata["deferred_print_argument_type"] = kind
+            self._defer_text(node, kind)
         elif self._render_effectful_text(operand, kind):
             pass
         else:
@@ -261,7 +276,9 @@ class TextAnalyzerMixin:
 
     def _reject_unboxed_value(self: Any, target: SemanticType, kind: SemanticType, node: ASTNode | None) -> None:
         """Reject a built-in value where a protocol value is needed: only an object carries its methods."""
-        if isinstance(base_type(kind), (ClassType, RecordType, ProtocolType, TypeParameterType, UnknownType)):
+        if isinstance(base_type(kind), (ClassType, RecordType, TypeParameterType, UnknownType)):
+            return
+        if isinstance(base_type(kind), ProtocolType) and self._bound_covers(kind, target):
             return
         self._raise_error(
             f"A value of type {kind} cannot become a value of protocol '{target}'",

@@ -915,7 +915,7 @@ class ExpressionAnalyzerMixin(
             if not isinstance(argument_type, JunctionType) and self._validate_print_argument_type(
                 argument_type, arguments[0]
             ):
-                node.metadata["deferred_print_argument_type"] = argument_type
+                self._defer_text(node, argument_type)  # type: ignore[attr-defined]
             return
         if name == "len":
             sized = (ArrayType, CollectionType, MapType, TupleType)

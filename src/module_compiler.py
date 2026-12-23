@@ -76,6 +76,8 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         if isinstance(symbol, ProtocolSymbol)
     }
     shown_protocols = {name for analysis in analyses.values() for name in analysis["shown_protocols"]}
+    if any(analysis["shows_type_parameters"] for analysis in analyses.values()):
+        shown_protocols = set(protocol_symbols)
     class_symbols = {
         symbol.codegen_name or symbol.name: symbol
         for analysis in analyses.values()

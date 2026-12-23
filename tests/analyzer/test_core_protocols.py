@@ -264,3 +264,44 @@ fn main() -> None:
     note = "'Noisy.to_string' performs Log: a generic body cannot perform it"
     error = failure(source)  # One error, for all the places of the class that show the value.
     assert (error.code, error.line, error.note) == ("E0307", 19, note)
+
+
+@pytest.mark.parametrize("call", ["show(value)", "Box[N](value).show()"])
+def test_a_value_of_another_protocol_does_not_become_a_stringable_value(call: str) -> None:
+    error = failure(
+        f"""
+protocol N:
+    fn n(self) -> int32
+class D:
+    pub fn n(self) -> int32:
+        return 1
+fn show[T: Stringable](value: T) -> string:
+    let text: Stringable = value
+    return text.to_string()
+class Box[T: Stringable]:
+    held: T
+    fn new(held: T):
+        self.held = held
+    pub fn show(self) -> string:
+        let text: Stringable = self.held
+        return text.to_string()
+fn main() -> None:
+    let value: N = D()
+    print({call})
+"""
+    )
+    assert (error.code, error.message) == ("E0305", "A value of type N cannot become a value of protocol 'Stringable'")
+
+
+@pytest.mark.parametrize(("statement", "code"), [("print(s)", "E0307"), ("string(s)", "E0300"), ("`{s}`", "E0300")])
+def test_a_protocol_whose_text_performs_an_effect_gives_no_text(statement: str, code: str) -> None:
+    error = failure(
+        f"""{NOISY}
+protocol Loud:
+    fn to_string(self) -> string & {{Log}}
+fn work() -> None & {{Log}}:
+    let s: Loud = Noisy()
+    {statement}
+"""
+    )
+    assert (error.code, error.note) == (code, "'Loud.to_string' performs Log: call it and show its result")

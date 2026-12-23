@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import run_with_asan
+from tests.e2e.native_harness import run_program, run_with_asan
 
 # Coverage: docs/examples/03-advanced/16e-text-of-values.sl
 
@@ -322,3 +322,58 @@ Cat
 Cat
 """,
     )
+
+
+def test_a_generic_body_shows_the_object_behind_a_protocol(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+protocol N:
+    fn n(self) -> int32
+class D:
+    pub fn n(self) -> int32:
+        return 1
+    pub fn to_string(self) -> string:
+        return `dog{1}`
+class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+    pub fn show(self) -> string:
+        return `{self.v}`
+class Named(Box[N]):
+    pub x: int32 = 0
+class Wide[T](Box[T]):
+    pub x: int32 = 0
+fn text[T](v: T) -> string:
+    return Box[T](v).show()
+fn main() -> None:
+    let a: N = D()
+    print(text(a))
+    print(Named(a).show())
+    print(Wide[N](a).show())
+""",
+        "dog1\ndog1\ndog1\n",
+    )
+
+
+def test_an_assertion_in_a_generic_body_shows_the_object_behind_a_protocol(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+protocol N:
+    fn n(self) -> int32
+class D:
+    pub fn n(self) -> int32:
+        return 1
+    pub fn to_string(self) -> string:
+        return 'dog'
+fn same[T](a: T, b: T) -> None:
+    assert_eq(a, b)
+fn main() -> None:
+    let a: N = D()
+    let b: N = D()
+    same(a, b)
+""",
+    )
+    assert "left:  dog" in result.stderr
