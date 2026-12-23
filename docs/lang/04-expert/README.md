@@ -17,7 +17,8 @@ designs that cannot be run yet.
 7. [Iterators and lazy pipelines](07-iterators.md) - implemented
 8. [Generators and yield](08-generators.md) - implemented
 9. [C foreign functions](09-c-ffi.md) - implemented
-10. [Child processes](10-processes.md) - partial (Linux; no shared memory yet)
+10. [Child processes](10-processes.md) - implemented (Linux)
+11. [Shared memory](11-shared-memory.md) - implemented (Linux)
 
 Runnable and reserved examples are in
 [`docs/examples/04-expert/`](../../examples/04-expert/). Read each page's

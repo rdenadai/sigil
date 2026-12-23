@@ -50,6 +50,9 @@ if __name__ == "__main__":
     main.env_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.ENV_RUNTIME_SOURCES
     ]
+    main.shared_memory_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in main.SHARED_MEMORY_SOURCES
+    ]
     main.async_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.ASYNC_RUNTIME_SOURCES
     ]
