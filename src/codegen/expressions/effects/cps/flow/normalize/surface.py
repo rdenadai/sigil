@@ -35,6 +35,8 @@ _LITERALS = {
 _EAGER = {
     ASTType.BINARY_EXPRESSION,
     ASTType.CAST_EXPRESSION,
+    ASTType.PERFORM_EXPRESSION,
+    ASTType.TRY_EXPRESSION,
     ASTType.UNARY_EXPRESSION,
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
@@ -218,8 +220,12 @@ class SurfaceCPSCodegenMixin:
                 if value.type not in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE}:
                     value = self._cps_surface_spill_handles(value, prefix) or value
                 statement.children[start] = value
-        elif statement.type == ASTType.CALL_EXPRESSION and any(
-            child.type != ASTType.STRING_TEMPLATE and self._cps_surface_spills(child) for child in statement.children
+        elif statement.type in {ASTType.PERFORM_EXPRESSION, ASTType.TRY_EXPRESSION} or (
+            statement.type == ASTType.CALL_EXPRESSION
+            and any(
+                child.type != ASTType.STRING_TEMPLATE and self._cps_surface_spills(child)
+                for child in statement.children
+            )
         ):
             statement = self._cps_surface_spill_handles(statement, prefix) or statement
         if statement.type in _TEMPLATE_STATEMENTS:

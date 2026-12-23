@@ -224,6 +224,40 @@ fn main() -> None:
             Err(e) => print(e)
 """
 
+INITIALIZERS = """effect Ask:
+    fn next(a: string) -> string:
+        ...
+    fn pair(a: string) -> tuple[string, int32]:
+        ...
+fn parse(x: string) -> Result[string, string]:
+    return x.contains('z') ? Err(`bad {x}`) : Ok(`{x}!`)
+fn work(k: string) -> Result[string, string] & {Ask}:
+    let x: string = 'outer'
+    if k == 'a':
+        let x: string = k == 'b' ? perform Ask.next(x) : x
+        print(x)
+    if k != 'b':
+        let x: string = k == 'a' ? perform Ask.next(`{x}+`) : x
+        print(x)
+    x := try parse(`x{perform Ask.next(k)}`)
+    try parse(`y{perform Ask.next(x)}`)
+    print(x)
+    x := perform Ask.next(perform Ask.next('n'))
+    let (a, b) = perform Ask.pair(perform Ask.next('p'))
+    print(`{x}{a}{b}`)
+    for x in 0..1:
+        print(perform Ask.next(`{x}`))
+    return Ok(x)
+fn main() -> None:
+    for k in ['a', 'z']:
+        let r: Result[string, string] = handle work(k):
+            effect Ask.next(a) => resume `{a}.`
+            effect Ask.pair(a) => resume (a, 1)
+        match r:
+            Ok(v) => print(v)
+            Err(e) => print(e)
+"""
+
 
 @pytest.mark.parametrize(
     ("source", "expected"),
@@ -251,6 +285,11 @@ fn main() -> None:
             LAST_VALUES,
             "0range\nnone\nrange\nxlist\nnone\nlist\nloop1\nnone\nloop\nzchar\nnone\nbad zchar\nzchar\nnone\nend\n",
             id="finally-last-values",
+        ),
+        pytest.param(
+            INITIALIZERS,
+            "outer\nouter+.\nxa.!\nn..p.1\n0.\nn..\nouter\nbad xz.\n",
+            id="initializers",
         ),
     ],
 )
