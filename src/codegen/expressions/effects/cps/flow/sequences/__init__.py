@@ -388,6 +388,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         on_continue,
                     )
                     return
+                if statement.type in {ASTType.FUNCTION_DECLARATION, ASTType.DECORATOR}:
+                    self._emit_function_block([statement], function.name)
+                    continue
                 if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                     self._emit_assignment(statement, discard=True)
                     # As in a plain block: release what the value expression owned, such as a match result.

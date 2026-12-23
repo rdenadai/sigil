@@ -163,7 +163,8 @@ class CodegenBase:
         self._option_locals: list[tuple[ir.AllocaInstr, object]] = []
         self._expression_temporaries: list[tuple[ir.Value, SemanticType]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
-        self._generic_local_slots: dict[tuple[int, tuple[object, ...]], ir.AllocaInstr] = {}
+        # The local that holds each specialization of a generic local function.
+        self._generic_local_names: dict[tuple[int, tuple[object, ...]], str] = {}
         self._generic_local_function_names: dict[int, str] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
         self._default_values: dict[str, ir.Value] = {}

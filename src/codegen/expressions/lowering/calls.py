@@ -67,7 +67,7 @@ def emit_identifier(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: obj
             codegen._substitute_type(argument, codegen._type_substitutions)
             for argument in node.metadata.get("resolved_type_arguments", ())
         )
-        slot = codegen._generic_local_slots.get((node.metadata["function_declaration_id"], type_arguments))
+        slot = codegen._generic_local_slot(node.metadata["function_declaration_id"], type_arguments)  # type: ignore[attr-defined]
         if slot is not None:
             return codegen._builder.load(slot, name=str(node.value))
     symbol = node.metadata.get("resolved_symbol") or codegen._analysis["symbols"].get(str(node.value))
@@ -348,7 +348,7 @@ def emit_named_call(
             codegen._substitute_type(argument, codegen._type_substitutions)
             for argument in node.metadata.get("resolved_type_arguments", ())
         )
-        slot = codegen._generic_local_slots.get((node.metadata["function_declaration_id"], type_arguments))
+        slot = codegen._generic_local_slot(node.metadata["function_declaration_id"], type_arguments)  # type: ignore[attr-defined]
         if slot is not None:
             closure = codegen._builder.load(slot, name="generic_local_closure")
             function_pointer = codegen._builder.extract_value(closure, 0, name="closure_function")

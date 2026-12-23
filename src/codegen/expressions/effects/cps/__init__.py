@@ -352,41 +352,54 @@ class RuntimeCPSCodegenMixin(
         Continuations outlive the lambda call, so they cannot read the closure environment; passing each
         capture as a parameter lets the body keep it in its frame like any other local.
         """
+        statement = ASTNode(ASTType.RETURN_STATEMENT, None, [node.children[0]], node.token)
+        arguments = [self._builder.load(self._locals[parameter.name]) for parameter in node.value.params]
+        outcome = self._emit_captured_cps_body(
+            node, self._cps_surface_statement(statement), function, signature, arguments
+        )
+        self._release_active_lambda_parameters()
+        self._builder.ret(outcome)
+        return True
+
+    def _emit_captured_cps_body(self, node, statements, function, signature, arguments, closures=()):
+        """Call a function made of `statements` whose parameters are the captures, `closures` and those of `node`."""
         captures = sorted(self._active_captures.items())
-        parameters = [*(name for name, _ in captures), *(parameter.name for parameter in node.value.params)]
+        names = [*(name for name, _ in captures), *(name for name, _ in closures)]
+        names.extend(parameter.name for parameter in node.value.params)
         body_signature = replace(
             signature,
-            parameters=(*(capture_type for _, (_, capture_type, _) in captures), *signature.parameters),
+            parameters=(
+                *(capture_type for _, (_, capture_type, _) in captures),
+                *(signature for _ in closures),
+                *signature.parameters,
+            ),
             parameter_names=(),
             defaults=(),
             default_effects=(),
         )
-        statement = ASTNode(ASTType.RETURN_STATEMENT, None, [node.children[0]], node.token)
         declaration = ASTNode(
             ASTType.FUNCTION_DECLARATION,
-            ASTFunctionDeclaration(f"{function.name}.body", [ASTTypeValue(name, None) for name in parameters], None),
-            self._cps_surface_statement(statement),
+            ASTFunctionDeclaration(f"{function.name}.body", [ASTTypeValue(name, None) for name in names], None),
+            statements,
             node.token,
         )
         body = ir.Function(self.module, self._callable_function_type(body_signature), name=f"{function.name}.body")
         body.linkage = "private"
-        saved = self._active_captures, self._active_lambda_parameters
-        self._active_captures, self._active_lambda_parameters = {}, []
+        saved = self._active_captures, getattr(self, "_active_lambda_parameters", [])
+        saved_recursion = getattr(self, "_recursive_functions", {})
+        self._active_captures, self._active_lambda_parameters, self._recursive_functions = {}, [], {}
         try:
             self._emit_effect_trap(declaration, body.name, body_signature)
         finally:
             self._active_captures, self._active_lambda_parameters = saved
-        arguments = [function.args[0]]
+            self._recursive_functions = saved_recursion
+        passed = [function.args[0]]
         for _, (environment, _, index) in captures:
             field = self._builder.gep(
                 environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
             )
-            arguments.append(self._builder.load(field))
-        arguments.extend(self._builder.load(self._locals[parameter.name]) for parameter in node.value.params)
-        outcome = self._builder.call(body, arguments, name="lambda_outcome")
-        self._release_active_lambda_parameters()
-        self._builder.ret(outcome)
-        return True
+            passed.append(self._builder.load(field))
+        return self._builder.call(body, (*passed, *(value for _, value in closures), *arguments), name="body_outcome")
 
     def _emit_recursive_runtime_handle(
         self, node, *, propagate_unmatched=False, propagate_clause=False, shared_environment=None

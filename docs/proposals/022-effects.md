@@ -317,6 +317,9 @@ evaluation order and short-circuiting. Effectful loops may iterate lists of
 tuples or records, a `handle` may be an operand inside an effectful function,
 an effectful local lambda body may perform anywhere in its expression, and
 clause locals may wrap a record or class in an `Option`.
+A function with effects may declare local functions, with or without effects of
+their own; a local function keeps the values it captured while its caller is
+suspended.
 Operation arguments and results may be unions of any members with a native
 union layout: scalars, `complex`, `string`, collections, records, generic
 records, tuples, options, and classes. These unions pass through `perform`,
@@ -338,7 +341,6 @@ error names the line; moving part of the code into its own function avoids it:
 
 - a `??` whose right side is a string template that performs, or a `perform`
   with an argument that performs;
-- a local `fn` declared in a function with effects;
 - in a handler clause, a `try/catch` that resumes or performs in its `try` block
   and does not end each path with a `return`;
 - in a loop of a handler clause, `break` or `continue` inside a `catch`, a

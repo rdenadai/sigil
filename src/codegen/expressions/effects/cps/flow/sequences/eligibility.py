@@ -265,6 +265,13 @@ def _cps_sequence_supported(
             ):
                 return False
             continue
+        if statement.type in {ASTType.FUNCTION_DECLARATION, ASTType.DECORATOR}:
+            declaration = statement
+            while declaration.type == ASTType.DECORATOR:
+                declaration = declaration.children[0]
+            names.add(declaration.value.name)
+            types[declaration.value.name] = self._node_semantic_type(declaration)
+            continue
         if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             target = statement.children[0]
             holder = target.metadata.get("junction_receiver_expression")

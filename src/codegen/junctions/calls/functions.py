@@ -129,7 +129,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             specialized_arguments = tuple(
                 self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
             )
-            generic_slot = self._generic_local_slots.get((declaration_id, specialized_arguments))
+            generic_slot = self._generic_local_slot(declaration_id, specialized_arguments)  # type: ignore[attr-defined]
             closure_slot = generic_slot or self._junction_receiver_slot(str(node.value))
             if closure_slot is None:
                 raise self._error(f"Cannot lower unresolved local function '{node.value}'")

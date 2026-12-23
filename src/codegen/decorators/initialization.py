@@ -107,7 +107,7 @@ class DecoratorCodegenMixin:
                 resolved = tuple(
                     self._substitute_decorator_type(argument, self._type_substitutions) for argument in type_arguments
                 )
-                slot = self._generic_local_slots[(id(declaration), resolved)]
+                slot = self._generic_local_slot(id(declaration), resolved)  # type: ignore[attr-defined]
                 previous_substitutions = self._type_substitutions
                 try:
                     self._type_substitutions = {

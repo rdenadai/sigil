@@ -148,7 +148,6 @@ class LambdasCodegenMixin:
             self._class_locals,
             self._option_locals,
             self._closure_locals,
-            self._generic_local_slots,
             getattr(self, "_current_return_type", None),
             getattr(self, "_current_effect_signature", None),
             getattr(self, "_recursive_functions", {}),
@@ -164,7 +163,6 @@ class LambdasCodegenMixin:
         self._active_captures = {}
         self._list_locals, self._set_locals, self._map_locals = [], [], []
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
-        self._generic_local_slots = {}
         self._expression_temporaries = []
         setattr(self, "_active_try_handler", None)
         setattr(self, "_pending_finally_values", [])
@@ -186,35 +184,30 @@ class LambdasCodegenMixin:
             declaration.name: (task_factory or public, function.args[0], signature),
         }
         self._in_task_body = task_factory is not None
-        offset = 1
-        for parameter, argument, parameter_type in zip(
-            declaration.params, function.args[offset:], signature.parameters, strict=True
-        ):
-            slot = self._builder.alloca(argument.type, name=parameter.name)
-            if self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
-                argument = self._acquire_value(argument, parameter_type)  # type: ignore[attr-defined]
-            else:
-                self._retain_managed(argument, parameter_type)  # type: ignore[attr-defined]
-            self._builder.store(argument, slot)
-            self._locals[parameter.name] = slot
-            self._local_semantic_types[parameter.name] = parameter_type
-            self._track_managed_local(slot, parameter_type)  # type: ignore[attr-defined]
-        emitted = False
-        if (
-            signature.effects - {"Blocking"}
-            and len(node.children) == 1
-            and node.children[0].type == ASTType.RETURN_STATEMENT
-            and node.children[0].children
-            and (
-                node.children[0].children[0].type == ASTType.PERFORM_EXPRESSION
-                or node.children[0].children[0].type == ASTType.BINARY_EXPRESSION
-                and node.children[0].children[0].value == "+"
-                and node.children[0].children[0].children[0].type == ASTType.PERFORM_EXPRESSION
+        if signature.effects - {"Blocking"}:
+            # Its continuations outlive this call, so it receives its captures, and itself for recursion, as values.
+            itself = ir.Constant(self._callable_value_type(signature), None)  # type: ignore[attr-defined]
+            itself = self._builder.insert_value(itself, public, 0)
+            itself = self._builder.insert_value(itself, function.args[0], 1)
+            outcome = self._emit_captured_cps_body(  # type: ignore[attr-defined]
+                node, node.children, function, signature, function.args[1:], ((declaration.name, itself),)
             )
-        ):
-            operation = ASTNode(ASTType.LAMBDA_EXPRESSION, declaration, [node.children[0].children[0]], node.token)
-            emitted = self._emit_lambda_cps_entry(operation, function, signature)
-        if not emitted:
+            self._builder.ret(outcome)
+            emitted = True
+        else:
+            offset = 1
+            for parameter, argument, parameter_type in zip(
+                declaration.params, function.args[offset:], signature.parameters, strict=True
+            ):
+                slot = self._builder.alloca(argument.type, name=parameter.name)
+                if self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
+                    argument = self._acquire_value(argument, parameter_type)  # type: ignore[attr-defined]
+                else:
+                    self._retain_managed(argument, parameter_type)  # type: ignore[attr-defined]
+                self._builder.store(argument, slot)
+                self._locals[parameter.name] = slot
+                self._local_semantic_types[parameter.name] = parameter_type
+                self._track_managed_local(slot, parameter_type)  # type: ignore[attr-defined]
             emitted = self._emit_function_block(node.children, name)
         if element is not None:
             self._finish_generator(  # type: ignore[attr-defined]
@@ -249,7 +242,6 @@ class LambdasCodegenMixin:
             self._class_locals,
             self._option_locals,
             self._closure_locals,
-            self._generic_local_slots,
             self._current_return_type,
             self._current_effect_signature,
             self._recursive_functions,

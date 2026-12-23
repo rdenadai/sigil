@@ -335,7 +335,9 @@ class AssignmentsCodegenMixin:
                 resolved_arguments = tuple(
                     self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
                 )
-                self._generic_local_slots[(id(node), resolved_arguments)] = slot
+                self._generic_local_names[(id(node), resolved_arguments)] = function_name  # type: ignore[attr-defined]
+                self._locals[function_name] = slot  # type: ignore[attr-defined]
+                self._local_semantic_types[function_name] = signature  # type: ignore[attr-defined]
                 self._track_managed_local(slot, signature)
             return
         slot = self._entry_alloca(self._llvm_type(declared_type), declaration.name)
