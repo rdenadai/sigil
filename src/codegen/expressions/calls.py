@@ -502,12 +502,9 @@ class CallsCodegenMixin:
                 if isinstance(receiver_type, GenericType)
                 else receiver_type.name
             )
-            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
-            if field_index is None:
+            if str(member.value) not in self._class_fields.get(layout_name, {}):  # type: ignore[attr-defined]
                 raise self._error(f"Unknown lowered field '{member.value}'")
-            field_pointer = self._builder.gep(
-                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
-            )
+            field_pointer = self._object_field_pointer(receiver, layout_name, str(member.value))  # type: ignore[attr-defined]
             field_value = self._builder.load(field_pointer, name=str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]
             nested_access = member.type == ASTType.CLASS_MEMBER_ACCESS and bool(member.children)

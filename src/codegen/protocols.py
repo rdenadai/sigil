@@ -391,6 +391,10 @@ class ProtocolCodegenMixin:
         slot = self._vtable_slots.get(class_name, {}).get(slot_key)
         if slot is None:
             return function
+        return self._virtual_method(builder, receiver, slot_key, slot, function)
+
+    def _virtual_method(self, builder, receiver, slot_key: str, slot: int, function: ir.Function) -> ir.Value:
+        """Load the method that the class of the receiver has for a slot of its static class."""
         pointer = ir.IntType(8).as_pointer()
         vtable = builder.load(
             builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True),
@@ -405,7 +409,7 @@ class ProtocolCodegenMixin:
             lookup,
             (
                 builder.bitcast(vtable, pointer.as_pointer()),
-                self._vtable_method_key(slot_key),
+                self._vtable_method_key(slot_key),  # type: ignore[attr-defined]
                 ir.Constant(ir.IntType(64), slot),
             ),
         )
@@ -608,10 +612,9 @@ class ProtocolCodegenMixin:
         receiver = builder.bitcast(
             adapter.args[0], self._class_types[class_name].as_pointer(), name="protocol_receiver"
         )
-        field_index = self._class_fields[class_name].get(field_name)
-        if field_index is None:
+        if field_name not in self._class_fields[class_name]:
             raise self._error(f"Missing protocol field '{class_name}.{field_name}'")
-        pointer = builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)])
+        pointer = self._object_field_pointer(receiver, class_name, field_name, builder)
         if write:
             missing_builder = object()
             previous_builder = getattr(self, "_builder", missing_builder)

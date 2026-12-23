@@ -266,12 +266,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
                 if isinstance(current_type, GenericType)
                 else class_type.name
             )
-            field_index = self._class_fields[layout_name][field_name]
-            field_pointer = builder.gep(
-                receiver,
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)],
-                inbounds=True,
-            )
+            field_pointer = self._object_field_pointer(receiver, layout_name, field_name, builder)  # type: ignore[attr-defined]
             if index != len(field_path) - 1:
                 current_type = self._class_field_types[layout_name][field_name]
                 if self._protocol_value_type(current_type):

@@ -140,10 +140,7 @@ class ClassLayoutMixin:
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         methods = self._class_method_order(symbol)
         if vtable_type.is_opaque:
-            named = any(method.endswith("$effect") for method in methods)
-            vtable_type.set_body(
-                *([ir.IntType(8).as_pointer()] * (2 * len(methods) + 3 if named else len(methods) + 1))
-            )
+            vtable_type.set_body(*[ir.IntType(8).as_pointer()] * self._vtable_length(symbol, methods))  # type: ignore[attr-defined]
         if class_type.is_opaque:
             class_type.set_body(
                 ir.IntType(64),
@@ -225,10 +222,7 @@ class ClassLayoutMixin:
         methods = self._class_method_order(symbol)
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         if vtable_type.is_opaque:
-            named = any(method.endswith("$effect") for method in methods)
-            vtable_type.set_body(
-                *([ir.IntType(8).as_pointer()] * (2 * len(methods) + 3 if named else len(methods) + 1))
-            )
+            vtable_type.set_body(*[ir.IntType(8).as_pointer()] * self._vtable_length(symbol, methods))  # type: ignore[attr-defined]
         if class_type.is_opaque:
             class_type.set_body(
                 ir.IntType(64),
