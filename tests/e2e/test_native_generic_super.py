@@ -609,3 +609,44 @@ fn main() -> None:
 """,
         "all(4, 4)\n1\n",
     )
+
+
+def test_super_of_an_effectful_method_of_a_generic_base(tmp_path):
+    # docs/examples/04-expert/20-effects.sl: the result has the type arguments of the base.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask() -> int32:
+        ...
+class A[T]:
+    pub t: T
+    fn new(t: T):
+        self.t = t
+    fn f(self) -> T & {Ask}:
+        let n = perform Ask.ask()
+        return self.t
+class B(A[string]):
+    fn new():
+        super('b')
+    override fn f(self) -> string & {Ask}:
+        let s = super.f()
+        let n = perform Ask.ask()
+        return `{s}{n}`
+class C[X](A[list[X]]):
+    fn new(x: X):
+        super([x])
+    override fn f(self) -> list[X] & {Ask}:
+        return super.f()
+fn go(a: A[string]) -> string & {Ask}:
+    return a.f()
+fn main() -> None:
+    let r = handle go(B()):
+        effect Ask.ask() => resume 2
+    print(r)
+    let c = C[int32](5)
+    let s = handle c.f():
+        effect Ask.ask() => resume 2
+    print(s)
+""",
+        "b2\n[5]\n",
+    )

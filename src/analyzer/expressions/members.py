@@ -68,6 +68,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if method.type_parameters:
                 self._visit_generic_arguments(member, signature, method, bindings)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)  # type: ignore[attr-defined]
+            elif bindings:
+                member.metadata["specialized_signature"] = signature
             self._check_call(member, signature, bound=True)  # type: ignore[attr-defined]
             self._check_effects(signature.effects, member)  # type: ignore[attr-defined]
             self._record_type(member, signature.returns)  # type: ignore[attr-defined]
