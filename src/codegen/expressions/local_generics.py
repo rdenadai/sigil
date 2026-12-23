@@ -82,6 +82,25 @@ class LocalGenericsCodegenMixin:
         )
         return self._builder.load(field, name="generic_local_closure")
 
+    def _closure_body_nodes(self: Any, node: ASTNode) -> list[ASTNode]:
+        """The nodes of the body of a closure, with the defaults that its calls omit: it evaluates them too."""
+        nodes = list(self._nodes(node.children))
+        seen: set[int] = set()
+        for call in nodes:
+            for default in self._omitted_defaults(call):
+                if id(default) not in seen:
+                    seen.add(id(default))
+                    nodes.extend(self._nodes(default))
+        return nodes
+
+    @staticmethod
+    def _omitted_defaults(call: ASTNode) -> list[ASTNode]:
+        """The defaults that a call evaluates in its own scope."""
+        omitted = call.metadata.get("bound_argument_defaults")
+        if not omitted or not any(omitted):
+            return []
+        return [default for default, used in zip(call.metadata["bound_arguments"], omitted, strict=True) if used]
+
     def _generic_local_captures(self: Any, nodes: list[ASTNode], own: int | None = None) -> set[str]:
         """The locals for the generic local functions that a body uses; nested generic bodies may need any of them."""
         used = {node.metadata.get("function_declaration_id") for node in nodes if node.metadata.get("local_function")}

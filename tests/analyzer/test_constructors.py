@@ -837,3 +837,24 @@ def test_class_error_does_not_leave_self_in_scope() -> None:
         "Constructor must call super(...) for required parent field 'v'",
         "Undefined variable 'self'",
     ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("list[int32] = []", "[first]"),
+        ("list[int32] = [1]", "[first]"),
+        ("map[string, int32] = {}", "{'x': first}"),
+        ("Option[int32] = None", "first"),
+    ],
+)
+def test_constructor_changes_a_field_that_has_an_initializer(field: str, value: str) -> None:
+    # docs/examples/02-intermediate/16-implicit-self-and-positional-super.sl
+    source = f"class Bag:\n    items: {field}\n\n    fn new(first: int32):\n        self.items OPERATOR {value}\n"
+
+    assert analyze(source.replace("OPERATOR", ":="))["diagnostics"] == []
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source.replace("OPERATOR", "="))
+    assert [item.message for item in error.value.exceptions] == [
+        "Cannot initialize an initialized member with '='",
+    ]

@@ -14,7 +14,7 @@ static uint64_t sigil_set_slot(const sigil_set *set, const void *value, uint8_t 
         *found = 0;
         return 0;
     }
-    uint64_t slot = set->list->ops.hash(value) & (set->index_capacity - 1);
+    uint64_t slot = sigil_hash_slot(set->list->ops.hash(value), set->index_capacity);
     for (uint64_t probes = 0; probes < set->index_capacity; ++probes) {
         uint64_t entry = set->index[slot];
         if (entry == 0) {

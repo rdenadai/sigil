@@ -32,6 +32,8 @@ class AnalysisResult(dict[str, Any]):
         self.typed_nodes = {} if typed_nodes is None else typed_nodes
         # Generic functions declared in a body, by id(), with their decorators.
         self.local_generic_functions: dict[int, Any] = {}
+        # Whether a function declared in a body has a default, which can name the locals around it.
+        self.has_local_defaults = False
 
 
 __all__ = ["AnalysisResult"]

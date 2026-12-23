@@ -22,10 +22,12 @@ import src.codegen  # noqa: F401 (the compiler imports it on demand, which would
 from src import main
 
 COMPILE_TIMEOUT = 60
+# A property test starts hundreds of processes, which takes several times longer on a busy machine.
+PROPERTY_TIMEOUT = 240
 
 
 def compile_in_child(arguments: list[str], *streams: str) -> None:
-    signal.alarm(COMPILE_TIMEOUT)
+    signal.alarm(PROPERTY_TIMEOUT if "--test" in arguments else COMPILE_TIMEOUT)
     for descriptor, path in enumerate(streams):
         os.dup2(os.open(path, os.O_RDONLY if descriptor == 0 else os.O_WRONLY), descriptor)
     sys.argv[1:] = arguments

@@ -39,7 +39,7 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
         if declaration.is_async and task_factory is None:
             return self._emit_async_local_function(node, signature, function_name)  # type: ignore[attr-defined]
         parameter_names = {parameter.name for parameter in declaration.params}
-        body_nodes = list(self._nodes(node.children))
+        body_nodes = self._closure_body_nodes(node)
         captures = {
             identifier.value
             for identifier in body_nodes
@@ -280,17 +280,19 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
             raise self._error("Lambda is missing a callable signature")
         signature = self._substitute_type(signature, self._type_substitutions)
         parameter_names = {parameter.name for parameter in declaration.params}
-        body_nodes = list(self._nodes(node.children))
+        body_nodes = self._closure_body_nodes(node)
         captures = {identifier.value for identifier in body_nodes if identifier.type == ASTType.IDENTIFIER}
         captures.update(
             call.value
             for call in body_nodes
-            if call.type == ASTType.CALL_EXPRESSION and call.value in self._local_semantic_types
+            if call.type == ASTType.CALL_EXPRESSION
+            and (call.value in self._local_semantic_types or call.value in self._active_captures)
         )
         captures.update(
             access.value
             for access in body_nodes
-            if access.type == ASTType.CLASS_MEMBER_ACCESS and access.value in self._local_semantic_types
+            if access.type == ASTType.CLASS_MEMBER_ACCESS
+            and (access.value in self._local_semantic_types or access.value in self._active_captures)
         )
         captures.update(self._generic_local_captures(body_nodes))
         captures = {

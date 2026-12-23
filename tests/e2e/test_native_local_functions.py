@@ -233,3 +233,111 @@ fn main() -> None:
 """,
         "n7\n[1, 2]\n",
     )
+
+
+def test_native_omitted_default_of_a_local_function_reads_its_own_scope(tmp_path: Path) -> None:
+    # A call that omits the default is made where another name can hide the captured one.
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let p = 1
+    let w = 70
+    let tag = [`t{1}`]
+    fn g(w: int32, u: int32 = w + p) -> int32:
+        return w * 1000 + u
+    fn h(p: int32) -> int32:
+        return g(p)
+    print(g(1))
+    print(h(1))
+    let k = lambda p: int32 -> int32 => g(p)
+    print(k(5))
+    for p in range(10, 11):
+        print(g(p))
+    if true:
+        let p = 50
+        print(g(2))
+        fn last(p: int32, z: int32 = p) -> int32:
+            return g(p) + z
+        print(last(4))
+        print(last(p=4, z=0))
+    fn first(n: int32, tags: list[string] = tag) -> list[string]:
+        if n == 0:
+            return tags
+        return first(n - 1)
+    fn outer(tag: int32) -> list[string]:
+        fn inner() -> list[string]:
+            return first(tag)
+        return inner()
+    print(outer(2))
+    fn same[T](value: T, tags: list[string] = tag, copy: T = value) -> T:
+        print(tags)
+        return copy
+    fn generic(tag: string) -> string:
+        return same(tag)
+    print(generic('v'))
+    print(w)
+""",
+        "1002\n1002\n5006\n10011\n2003\n4009\n4005\n[t1]\n[t1]\nv\n70\n",
+    )
+
+
+def test_native_omitted_default_of_a_local_function_in_a_handler_clause(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask(n: int32) -> int32:
+        ...
+
+fn add(a: int32) -> int32 & {Ask}:
+    let b = perform Ask.ask(a)
+    let c = perform Ask.ask(b)
+    return b + c
+
+fn main() -> None:
+    let base = ['x', `y{1}`]
+    fn g(v: int32, xs: list[string] = base) -> int32:
+        return v + int32(len(xs))
+    let direct = handle add(1):
+        effect Ask.ask(n) => resume g(n)
+    print(direct)
+    fn go(base: int32) -> int32:
+        let own = [`o{base}`]
+        let r = handle add(base):
+            effect Ask.ask(n) => resume g(n) + int32(len(own))
+        return r
+    print(go(1))
+    print(base)
+""",
+        "8\n11\n[x, y1]\n",
+    )
+
+
+def test_native_omitted_default_of_an_async_local_function(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """async fn main() -> None:
+    let p = [7]
+    async fn a(w: int32, u: int32 = w + p.get(0)) -> int32:
+        return w * 100 + u
+    async fn b(w: int32, p: int32) -> int32:
+        return await a(p)
+    print(await b(1, 2))
+""",
+        "209\n",
+    )
+
+
+def test_a_lambda_in_a_local_function_captures_what_the_function_captured(tmp_path: Path) -> None:
+    source = """
+fn main() -> None:
+    let s = [`l{1}`]
+    fn f(x: list[string] = s) -> int64:
+        return x.len()
+    fn g(k: int32) -> int64:
+        let call = lambda n: int32 -> int64 => f()
+        let read = lambda n: int32 -> int64 => s.len()
+        s.append('b')
+        return call(1) + read(1) * 10
+    print(g(3))
+"""
+    run_with_asan(tmp_path, source, "22\n")

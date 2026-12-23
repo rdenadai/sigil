@@ -240,7 +240,9 @@ class CodegenBase:
                 self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
             body.append(declaration)
         self._ast["body"] = body
-        name_locals_apart(body, self._analysis["symbols"])
+        name_locals_apart(
+            body, self._analysis["symbols"], has_local_defaults=getattr(self._analysis, "has_local_defaults", False)
+        )
         self._cps_hoist_clause_resumes(body)  # type: ignore[attr-defined]
         self._generic_specialization_index = None
         self._effect_function_sources = {
@@ -269,7 +271,8 @@ class CodegenBase:
         self._declare_record_types()
         self._declare_protocol_types()
         for symbol in self._analysis.get("native_functions", ()):
-            emit_native_function(self, symbol)
+            if not symbol.type_parameters:  # Every call of a generic native is lowered in place.
+                emit_native_function(self, symbol)
         self._collect_generic_method_specializations()
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
