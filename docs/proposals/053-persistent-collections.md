@@ -1,6 +1,6 @@
 ---
 sep: 053
-status: accepted
+status: partial
 proposed: 2026-12-19
 approved: 2026-12-23
 implemented:
@@ -9,9 +9,11 @@ superseded-by:
 
 # Persistent Collections
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
-> Extends [SEP-042](042-standard-library-modules.md)
+> **Status:** partial. `PersistentVector` is implemented; `PersistentMap` and
+> `PersistentSet` are not. Extends [SEP-042](042-standard-library-modules.md)
 > with a new module, `std.collections`.
+
+**Guide:** [`std.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
 
 ## Motivation
 
@@ -87,11 +89,12 @@ PersistentSet[T]
 with `last` first. `pop` on an empty vector returns an empty vector. Since the
 types have `len(self)`, `len(v)` works too.
 
-An invalid index traps, as for lists. Every method is pure (SEP-046): it
+An invalid index traps, as for lists: `Runtime error: PersistentVector.get: index
+3 out of range for length 3`, with exit status 1. Every method is pure (SEP-046): it
 reads its receiver and returns a new value.
 
 `iter()` is a generator ([SEP-041](041-generators-and-yield.md)), so the
-types work with `for`, `transform`, and `|>` like other iterable values.
+types work with `for`, `transform`, and `|>` through `v.iter()`.
 Because a version never changes, iteration never reports `source_mutated`.
 
 ### Structural sharing and ownership
@@ -116,8 +119,13 @@ elements for full immutability.
 Classes compare by identity in Sigil ([SEP-017](017-protocols.md)), and user
 types cannot define operators. In v1 the types are ordinary classes, so
 `a == b` compares identity. They provide `equals(other) -> bool` (structural,
-element `==`), `hash() -> int64`, and `to_string()`, which also makes them
-printable in string interpolation.
+element `==`). An element that is itself a persistent collection is therefore
+compared by identity.
+
+There is no `to_string()`: a specialized class compiles all its methods
+([SEP-021](021-generics.md)), so a vector of records, which have no text, would
+not compile. Print `to_list()` instead. `hash()` has the same problem, since not
+every element is hashable, and waits for the compiler step below.
 
 Structural `==` and hashing by the compiler, so that they can be map keys and
 set elements, is a later step (see Phasing).
@@ -127,9 +135,10 @@ set elements, is a later step (see Phasing).
 Following SEP-042's rule "prefer Sigil code", the algorithms are written in
 `src/std/collections.sl` as generic classes ([SEP-021](021-generics.md)):
 trie descent, path copying, and HAMT bitmap indexing. Each
-node holds its children in a frozen list.
+node holds its children in a list that no code changes after the node is built.
 
-They need three natives:
+`PersistentVector` needs one private native, `index_error`, which stops the
+program with the message of an invalid list index. The other types need three:
 
 | Native | Lowering | Why |
 |---|---|---|
@@ -206,8 +215,11 @@ Settled when the SEP was accepted (2026-12-23):
   come later, with the first phases as evidence that they are needed.
 - **No literal.** `PersistentVector[int32]([1, 2])` is long but clear, and rare
   next to updates.
-- **Nodes keep their children in frozen lists.** A node has up to 32 children,
-  and a fixed `array` would reserve all of them.
+- **Nodes keep their children in lists.** A node has up to 32 children, and a
+  fixed `array` would reserve all of them. The lists are not frozen at run time:
+  freezing copies the value into a snapshot ([SEP-009](009-collections.md)), which
+  would copy the subtrees and freeze the elements. The node class is private, so
+  only `std.collections` can reach them.
 - **No `PersistentList`.** `PersistentVector` covers its uses, and a cons list
   can be added later without a change to the others.
 - **`set` and `get(k, fallback)` on maps**, not `put` and an `Option`: the
@@ -217,7 +229,13 @@ Settled when the SEP was accepted (2026-12-23):
 
 ## Status
 
-Accepted. `std.collections` does not exist.
+Phase 1 is complete. `src/std/collections.sl` holds `PersistentVector` with
+`len`, `get`, `last`, `set`, `append`, `pop`, `equals`, `to_list`, and `iter`.
+Sharing of nodes relies on lists that hold objects themselves, not copies
+(SEP-009).
+
+Remaining: `PersistentMap` and `PersistentSet` (phase 2), transient building
+(phase 3), and structural `==` and hashing by the compiler (phase 4).
 
 ## See also
 

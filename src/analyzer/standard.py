@@ -173,6 +173,10 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
     },
     "std.shared": _shared_functions(),
+    # Stops the program like an invalid list index does.
+    "std.collections": {
+        "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error"),
+    },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
         "read_bytes": ({"path": STRING}, _io_result(_BYTES), "sigil_fs_read_bytes"),
@@ -252,7 +256,7 @@ _PRIVATE_NATIVES = frozenset(
         )
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
-    | {("std.path", "working_dir")}
+    | {("std.path", "working_dir"), ("std.collections", "index_error")}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
 

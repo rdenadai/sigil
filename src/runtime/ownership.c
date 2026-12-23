@@ -157,3 +157,8 @@ void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, 
     else fprintf(stderr, "Runtime error: %s: separator must not be empty\n", operation);
     exit(1);
 }
+
+/* The same stop for the collections written in Sigil, in std.collections. */
+void sigil_index_error(const sigil_string *operation, int64_t index, int64_t length) {
+    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, 1);
+}

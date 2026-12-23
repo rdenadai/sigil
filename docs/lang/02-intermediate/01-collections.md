@@ -151,6 +151,9 @@ collection inside a tuple is different: the tuple keeps a frozen copy, and a
 change to that copy stops the program with `cannot change a frozen list`. See
 [SEP-009](../../proposals/009-collections.md#nested-collections).
 
+A program that needs the old version after a change, such as an undo history, can
+use a [`PersistentVector`](../std/collections.md) instead of copying lists.
+
 ## Conversion
 
 **Status: implemented.** See [SEP-009](../../proposals/009-collections.md#implicit-conversion).

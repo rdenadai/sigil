@@ -6,6 +6,7 @@ with their signatures, their errors, and a small program.
 | Module | Use it to | Learn it in |
 |---|---|---|
 | [`std.math`](math.md) | compute roots, powers, logarithms, and angles | |
+| [`std.collections`](collections.md) | change a sequence and keep every old version | |
 | [`std.fs`](fs.md) | read, write, list, copy, and remove files | [Files](../02-intermediate/08-files.md) |
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |

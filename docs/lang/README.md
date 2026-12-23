@@ -74,6 +74,7 @@ Control over when and how a program runs.
 ### [Standard library](std/README.md)
 
 - [`std.math`](std/math.md): roots, powers, logarithms, and angles
+- [`std.collections`](std/collections.md): vectors that keep their old versions
 - [`std.fs`](std/fs.md): files and directories
 - [`std.path`](std/path.md): paths as text
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
