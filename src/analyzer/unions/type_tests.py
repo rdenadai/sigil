@@ -24,8 +24,8 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
             return super()._visit_LogicalExpression(node)  # type: ignore[misc]
         right = node.children[1]
         named = right
-        if right.type == ASTType.CLASS_MEMBER_ACCESS:
-            # `boxes.Item` is an expression to the parser, like a bare name.
+        if right.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.INDEX_EXPRESSION}:
+            # `boxes.Item` and `boxes.Box[Item]` are expressions to the parser, like a bare name.
             named = self._ambiguous_type_argument(right) or right  # type: ignore[attr-defined]
         if named.type in {ASTType.IDENTIFIER, ASTType.GENERIC_TYPE} and self._names_type(str(named.value)):
             node.type = ASTType.TYPE_TEST

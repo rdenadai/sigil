@@ -270,13 +270,10 @@ class JunctionOperatorAnalyzerMixin:
             if arguments:
                 return ASTNode(type=ASTType.GENERIC_TYPE, value=name, children=list(arguments), token=node.token)
             return node if last is node else ASTNode(type=ASTType.IDENTIFIER, value=name, token=node.token)
-        if node.type == ASTType.INDEX_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER:
-            argument = cls._ambiguous_type_argument(node.children[1])
-            if argument is not None:
-                reference = node.children[0]
-                return ASTNode(
-                    type=ASTType.GENERIC_TYPE, value=reference.value, children=[argument], token=reference.token
-                )
+        if node.type == ASTType.INDEX_EXPRESSION:
+            base, argument = (cls._ambiguous_type_argument(child) for child in node.children)
+            if base is not None and base.type == ASTType.IDENTIFIER and argument is not None:
+                return ASTNode(type=ASTType.GENERIC_TYPE, value=base.value, children=[argument], token=base.token)
         return None
 
     def _is_junction_expression(self: Any, node: ASTNode) -> bool:

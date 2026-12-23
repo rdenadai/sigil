@@ -1932,3 +1932,32 @@ fn main() -> None:
 """,
         "s\ns\nboth\n5\ns\ns\nd\ndeep\ns\nd\n",
     )
+
+
+def test_qualified_class_applications_are_types_in_every_position(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/20-generics.sl: `boxes.Box[boxes.Item]` parses as an index of a module member.
+    (tmp_path / "boxes.sl").write_text(
+        "module boxes\nexport class Item:\n    pub n: int32 = 7\n\n"
+        "export class Box[T]:\n    pub value: T\n\n    fn new(value: T):\n        self.value = value\n\n"
+        "    pub static fn make(value: T) -> Box[T]:\n        return Box[T](value)\n",
+        encoding="utf-8",
+    )
+
+    run_with_asan(
+        tmp_path,
+        """import boxes
+
+class Pr[A]:
+    pub static fn id(a: A) -> A:
+        return a
+
+fn main() -> None:
+    let item = boxes.Item()
+    print(Pr[boxes.Box[boxes.Item]].id(boxes.Box(item)).value.n)
+    print(boxes.Box[boxes.Box[boxes.Item]].make(boxes.Box(item)).value.value.n)
+    let either: Union[boxes.Box[boxes.Item], int32] = boxes.Box(item)
+    print(either is boxes.Box[boxes.Item])
+    print(either is not boxes.Box[boxes.Item])
+""",
+        "7\n7\ntrue\nfalse\n",
+    )
