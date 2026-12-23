@@ -71,8 +71,7 @@ fn main() -> Result[None, PipelineError]:
     let values: array[Box, 1] = ![box]
     let cursor: Iterator[Box] = iter(values)
     let first: Result[Option[Box], PipelineError] = next(cursor)
-    box.value := 2
-    values.set(0, box)
+    values.set(0, Box(2))
     let second: Option[Box] = try next(cursor)
     return Ok(None)
 """,

@@ -32,6 +32,7 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/08f-set-methods.sl": 0,
     "02-intermediate/08g-map-methods.sl": 0,
     "02-intermediate/08h-empty-literals.sl": 0,
+    "02-intermediate/08i-shared-objects.sl": 0,
     "02-intermediate/09-ranges.sl": 0,
     "02-intermediate/10-pipe-operator.sl": 0,
     "02-intermediate/11-classes.sl": 0,
@@ -85,6 +86,7 @@ EXPECTED_OUTPUTS = {
         "true\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
+    "02-intermediate/08i-shared-objects.sl": "true\ntrue\n1\n0\n",
     "02-intermediate/08g-map-methods.sl": "true\n3\ntrue\ntrue\ntrue\n20\n0\n[ana, caio]\n[10, 30]\n{}\n{3: [ant, bee], 4: [wasp]}\n",
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",

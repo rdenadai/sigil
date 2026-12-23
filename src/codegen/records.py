@@ -12,6 +12,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     GenericType,
+    JunctionType,
     MapType,
     OptionType,
     RecordType,
@@ -503,8 +504,12 @@ class RecordCodegenMixin:
             self._builder.branch(continue_block)
             self._builder.position_at_end(continue_block)
             return self._builder.load(result_slot, name="record_result_copy_result")
-        elif isinstance(semantic_type, (ClassType, GenericType)) and (
-            isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
+        elif (
+            isinstance(semantic_type, ClassType)
+            or isinstance(semantic_type, GenericType)
+            and isinstance(semantic_type.base, ClassType)
+            or isinstance(semantic_type, JunctionType)
+            or self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
         ):
             value_type = self._llvm_type(semantic_type)
             source_slot = self._builder.alloca(value_type, name="class_snapshot_source")
@@ -518,6 +523,8 @@ class RecordCodegenMixin:
                     self._builder.bitcast(source_slot, ir.IntType(8).as_pointer()),
                 ),
             )
+            frozen_slot = self._builder.bitcast(destination_slot, ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
+            self._builder.call(callbacks[3], (frozen_slot,))  # type: ignore[attr-defined]
             return self._builder.load(destination_slot, name="class_snapshot")
         elif isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
@@ -550,9 +557,9 @@ class RecordCodegenMixin:
     def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnionType):
             return any(self._record_field_requires_copy(member) for member in semantic_type.members)
-        if isinstance(semantic_type, (CollectionType, MapType)):
+        if isinstance(semantic_type, (CollectionType, MapType, ArrayType, JunctionType)):
             return True
-        if isinstance(semantic_type, ArrayType):
+        if self._protocol_value_type(semantic_type):  # type: ignore[attr-defined]
             return True
         if isinstance(semantic_type, OptionType):
             return self._record_field_requires_copy(semantic_type.inner)
