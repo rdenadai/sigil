@@ -245,8 +245,7 @@ def test_every_place_that_holds_a_line_rejects_a_second_statement(source: str) -
     "source",
     [
         "let x = 1  # comment\nprint(x)",
-        "let f = lambda x: int32 =>\n    x + 1\nprint(f(1))\n",
-        "print(apply(lambda x: int32 =>\n    x + 1\n))\n",
+        "let f = lambda x: int32 => match x:\n    1 => 2\n    _ => 3\nprint(f(1))\n",
         "let xs = [\n    1,\n    2,\n]\nprint(xs)\n",
         "let y = match 1:\n    1 => match 2:\n        _ => 3\n    _ => 4\nprint(y)\n",
         "let z = true ?\n    1 :\n    2\nprint(z)\n",

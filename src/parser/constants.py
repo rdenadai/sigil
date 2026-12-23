@@ -7,7 +7,6 @@ mixin imports) into a cycle.
 
 from src.lexer import (
     TokenAnnotationTypes,
-    TokenIndentation,
     TokenOperator,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -40,7 +39,6 @@ TERM_OPERATORS = {
     TokenOperator.FLOOR_DIV,
     TokenOperator.MOD,
 }
-TOKEN_INDENTATION_TYPES = {TokenIndentation.NEWLINE}
 COLLECTION_ANNOTATIONS = {
     TokenAnnotationTypes.ARRAY,
     TokenAnnotationTypes.LIST,
@@ -85,7 +83,6 @@ __all__ = [
     "COMPARISON_OPERATORS",
     "COMPOUND_ASSIGNMENT_OPERATORS",
     "TERM_OPERATORS",
-    "TOKEN_INDENTATION_TYPES",
     "TYPE_ANNOTATIONS",
     "TYPE_DEFAULT_FACTORIES",
     "TYPE_PARSE",

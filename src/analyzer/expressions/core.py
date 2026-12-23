@@ -841,13 +841,11 @@ class ExpressionAnalyzerMixin(
         self._in_finally = False
         self._async_contexts.append(False)
         try:
-            for child in node.children:
-                self._safe_visit(child)
-            if len(node.children) == 1 and node.children[0].type != ASTType.RETURN_STATEMENT:
-                if infers_return:
-                    return_type = self._node_type(node.children[0])
-                else:
-                    self._check_lambda_body(node.children[0], return_type)
+            self._safe_visit(node.children[0])
+            if infers_return:
+                return_type = self._node_type(node.children[0])
+            else:
+                self._check_lambda_body(node.children[0], return_type)
         finally:
             self._async_contexts.pop()
             self._in_finally = previous_finally
