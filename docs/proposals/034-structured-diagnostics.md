@@ -156,13 +156,15 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0386` | Invalid protocol member declaration ([SEP-017](017-protocols.md)) |
 | `E0387` | Module cannot be loaded or imported ([SEP-013](013-modules.md)) |
 | `E0388` | Text after the end of a statement on the same line ([SEP-001](001-comments-and-layout.md)) |
+| `E0389` | Indented lines where no block can start ([SEP-001](001-comments-and-layout.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
 and help text must be actionable without requiring users to infer the
 compiler's intent. Analyzer errors receive codes at their source: the analyzer's
 error helper requires one, and a test checks every call. Among lexer and parser
-errors only `E0388` has a code; the others keep the one-line `Error: ...` text form.
+errors only `E0388` and `E0389` have a code; the others keep the one-line
+`Error: ...` text form.
 
 Row types use `E0301` for a value that is not a record, `E0302` and `E0303`
 for missing and mismatched fields, `E0308` for reading a field the row does
@@ -229,6 +231,7 @@ Coded errors include:
 - E0360-E0387 for every other analyzer error, grouped by kind of mistake,
   and E0387 for modules that cannot be loaded or imported.
 - E0388 for text after the end of a statement, the first parser error with a code.
+- E0389 for indented lines where no block can start.
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

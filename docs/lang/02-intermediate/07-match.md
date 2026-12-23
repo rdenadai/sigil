@@ -66,8 +66,16 @@ supported. A `match` subject can be a `perform`; each resumed branch matches its
 own value.
 
 A final unguarded `_` arm is required unless the final arm is an irrefutable
-tuple pattern or an unguarded rest-only list pattern. A `match` on a union or an
-`Option` needs no `_` when its arms cover every member; see below. See
+tuple pattern or an unguarded rest-only list pattern. A `match` on a `Result`
+needs no `_` when it has the arms `Ok(name)` and `Err(name)`, or `Ok(_)` and
+`Err(_)`. A `match` on a union or an `Option` needs no `_` when its arms cover
+every member; see below.
+
+A `_` that is the whole pattern matches everything, so that arm comes last,
+unless it has a guard: `_ if ready => ...`. `_ as other` matches everything too
+and gives the value a name. Inside another pattern, as in
+`Ok(_)` or `(1, _)`, it ignores one part of the value and may appear in any
+arm. See
 [the monitor's error handling](../temperature-monitor.md#3-validate-each-sensor-reading)
 for a `match` on `Ok` and `Err`.
 

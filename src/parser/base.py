@@ -17,6 +17,7 @@ from src.lexer import (
     TokenKeyword,
     TokenLiteral,
 )
+from src.lexer.layout import CLOSING_BRACKETS, OPENING_BRACKETS
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
@@ -210,15 +211,6 @@ class ParserBase:
 
     def _match(self, expected_types: set[str]) -> Token:
         """Consume token if it matches expected_type, else raise SyntaxError."""
-        if expected_types & {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}:
-            end = self.pos
-            while end < len(self.tokens) and self.tokens[end].type in {
-                TokenIndentation.NEWLINE,
-                TokenIndentation.DEDENT,
-            }:
-                end += 1
-            if end < len(self.tokens) and self.tokens[end].type in expected_types:
-                self.pos = end
         token = self._current_token()
         if token and token.type in expected_types:
             self._advance()
@@ -233,6 +225,119 @@ class ParserBase:
             token.column if token else None,
         )
 
+    def _indentation_error(self, token: Token | None) -> ParserError:
+        return ParserError(
+            "Unexpected indentation",
+            token.type if token else None,
+            token.value if token else None,
+            token.line if token else None,
+            token.column if token else None,
+            code="E0389",
+            help="Only a line that ends with ':' opens a block. Start this line where its block starts",
+        )
+
+    def _skip_unexpected_indentation(self, depth: int) -> bool:
+        """Report lines that are deeper than their block at ``depth``, and skip them so each group is one error.
+
+        A line after a statement that spans several lines can be too deep without an INDENT of its own.
+        """
+        token = self._current_token()
+        if token is None or token.type != TokenIndentation.INDENT and self._indentation_depth() <= depth:
+            return False
+        self._errors.append(
+            self._indentation_error(self._next_token() if token.type == TokenIndentation.INDENT else token)
+        )
+        self._advance()
+        while self._indentation_depth() > depth and self._current_token() is not None:
+            self._advance()
+        return True
+
+    def _skip_lambda_block(self) -> bool:
+        """Report an indented body after `=>`, and skip it up to its end or to a bracket opened before the lambda."""
+        depth, start = self._indentation_depth(), self.pos
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        if self.pos == start or not self._accept({TokenIndentation.INDENT}):
+            self.pos = start
+            return False
+        first = self.tokens[self.pos]
+        self._errors.append(
+            ParserError(
+                "A lambda body is one expression on the line of its '=>', not a block",
+                first.type,
+                first.value,
+                first.line,
+                first.column,
+                code="E0389",
+                help="Declare a local function with 'fn' for a body with statements, and use its name here",
+            )
+        )
+        brackets = 0
+        while self._indentation_depth() > depth:
+            token = self.tokens[self.pos]
+            brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
+            if brackets < 0:
+                break
+            self._advance()
+        return True
+
+    def _open_block(self) -> int | None:
+        """Enter the indented block after a header, past blank and comment lines, and return its depth.
+
+        None: the body was there but not indented; it is reported and skipped.
+        """
+        # Leave the header's newline available for recovery if no body follows.
+        header_end = self.pos
+        self._match({TokenIndentation.NEWLINE})
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        try:
+            self._match({TokenIndentation.INDENT})
+        except ParserError as error:
+            if not self._skip_misplaced_block_line():
+                self.pos = header_end
+                raise
+            self._errors.append(error)
+            return None
+        return self._indentation_depth()
+
+    def _skip_misplaced_block_line(self) -> bool:
+        """Skip a first body line that is not indented, together with the deeper lines after it.
+
+        They are the body when the line does not open a block of its own. A line that closes a bracket of the header
+        belongs to it too.
+        """
+        depth, start = self._indentation_depth(), self.pos
+        brackets = 0
+        while (token := self.tokens[self.pos]).type not in _LAYOUT_TOKENS:
+            brackets += (token.type in OPENING_BRACKETS) - (token.type in CLOSING_BRACKETS)
+            if brackets < 0:
+                return True
+            self._advance()
+        opens_block = self.pos == start or self.tokens[self.pos - 1].type == TokenDelimiter.COLON
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        if opens_block or not self._accept({TokenIndentation.INDENT}):
+            return False
+        while self._indentation_depth() > depth:
+            self._advance()
+        return True
+
+    def _next_block_line(self, depth: int | None) -> Token | None:
+        """Move to the next line of the block at ``depth`` and return its first token, or leave the block: None."""
+        if depth is None:
+            return None
+        while (token := self._current_token()) and token.type != TokenIndentation.EOF:
+            if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < depth:
+                self._advance()
+                return None
+            # An inner DEDENT ends the lines of a ternary that spans several lines.
+            if token.type in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
+                self._advance()
+            elif not self._skip_unexpected_indentation(depth):
+                return token
+        return None
+
     def _accept(self, expected_types: Any) -> Token | None:
         """Consumes and returns the current token if its type matches, else None."""
         token = self._current_token()
@@ -243,10 +348,9 @@ class ParserBase:
 
     def _match_signature_stub(self) -> None:
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        while self._accept({TokenIndentation.NEWLINE}):
-            pass
-        self._match({TokenIndentation.INDENT})
+        depth = self._open_block()
+        if depth is None:
+            return
         marker = self._current_token()
         if marker is None or not (
             marker.type == TokenLiteral.ELLIPSIS or marker.type == TokenIdentifier.IDENTIFIER and marker.value == "pass"
@@ -258,7 +362,7 @@ class ParserBase:
             )
         self._advance()
         self._match({TokenIndentation.NEWLINE})
-        while self._accept({TokenIndentation.NEWLINE}):
+        while self._accept({TokenIndentation.NEWLINE}) or self._skip_unexpected_indentation(depth):
             pass
         self._match({TokenIndentation.DEDENT})
 
@@ -413,7 +517,14 @@ class ParserBase:
         Raises:
             ExceptionGroup: wrapping every ``ParserError`` found, if any.
         """
-        while self._current_token():
+        malformed = False
+        while token := self._current_token():
+            if malformed:
+                # The lines of a statement that failed to parse are not reported as unexpected indentation.
+                malformed = token.type in _LAYOUT_TOKENS or self._indentation_depth() > 0
+            elif token.type not in {TokenIndentation.NEWLINE, TokenIndentation.DEDENT}:
+                if self._skip_unexpected_indentation(0):
+                    continue
             try:
                 if (stmt := self._statement()) and stmt.type == ASTType.UNSAFE_BLOCK:
                     self._ast["body"].extend(stmt.children)
@@ -423,6 +534,7 @@ class ParserBase:
             except ParserError as error:
                 self._errors.append(error)
                 self._synchronize()
+                malformed = True
         if self._errors:
             self._locate_error_ends()
             raise ExceptionGroup("Parsing errors occurred", self._errors)

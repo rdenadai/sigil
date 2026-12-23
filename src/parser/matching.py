@@ -3,7 +3,6 @@
 from src.lexer import (
     TokenDelimiter,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenLiteral,
     TokenOperator,
@@ -20,6 +19,13 @@ TYPE_PATTERN_HEADS = {
     ASTType.LIST_PATTERN,
     ASTType.STRUCT_PATTERN,
 }
+
+
+def has_bare_wildcard(pattern: ASTNode) -> bool:
+    """Whether a pattern is `_`, `_ as name`, or an alternative of either: it matches every subject."""
+    if pattern.type in {ASTType.BINDING_PATTERN, ASTType.OR_PATTERN}:
+        return any(has_bare_wildcard(child) for child in pattern.children)
+    return pattern.type == ASTType.WILDCARD_PATTERN
 
 
 class MatchParserMixin(ParserBase):
@@ -117,33 +123,15 @@ class MatchParserMixin(ParserBase):
             return ASTNode(type=ASTType.BINDING_PATTERN, value=binding.value, children=[left], token=binding)
         return left
 
-    def _match_pattern_has_wildcard(self, pattern: ASTNode) -> bool:
-        if pattern.type == ASTType.WILDCARD_PATTERN:
-            return True
-        if pattern.type in {ASTType.LIST_PATTERN, ASTType.TYPE_PATTERN}:
-            return False
-        if pattern.type == ASTType.TUPLE_PATTERN and any(
-            child.type == ASTType.REST_PATTERN for child in pattern.children
-        ):
-            return False
-        return any(isinstance(child, ASTNode) and self._match_pattern_has_wildcard(child) for child in pattern.children)
-
     def _parse_match(self, expression: bool) -> ASTNode:
         outer_depth = self._indentation_depth()
         token = self._match({TokenKeyword.MATCH})
         subject = self._expression()
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
+        depth = self._open_block()
         arms: list[ASTNode] = []
         try:
-            while (current := self._current_token()) and current.type not in {
-                TokenIndentation.DEDENT,
-                TokenIndentation.EOF,
-            }:
-                if current.type == TokenIndentation.NEWLINE:
-                    self._advance()
-                    continue
+            while current := self._next_block_line(depth):
                 pattern = self._match_pattern()
                 guard = None
                 if self._accept({TokenKeyword.IF}):
@@ -154,13 +142,13 @@ class MatchParserMixin(ParserBase):
                 arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
                 self._expect_line_end(result)
 
-            self._match({TokenIndentation.DEDENT})
-            if not arms:
+            if not arms and depth is not None:
                 raise ParserError(
                     "Match block requires at least one arm", token.type, token.value, token.line, token.column
                 )
             for arm in arms[:-1]:
-                if self._match_pattern_has_wildcard(arm.children[0]):
+                # A guarded `_` can fail, so the arms after it are reachable.
+                if len(arm.children) == 2 and has_bare_wildcard(arm.children[0]):
                     raise ParserError(
                         "Match wildcard '_' is only valid as the final arm",
                         token.type,

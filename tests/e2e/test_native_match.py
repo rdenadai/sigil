@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -376,3 +376,67 @@ fn main() -> None:
         "three",
         "other",
     ]
+
+
+def test_match_wildcards_inside_patterns_before_the_last_arm(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    run_with_asan(
+        tmp_path,
+        """record Reading:
+    value: Result[string, string]
+    level: int32
+
+fn read(n: int32) -> Result[string, string]:
+    return n > 0 ? Ok(`v{n}`) : Err(`bad{n}`)
+
+fn name[T, E](value: Result[T, E]) -> string:
+    return match value:
+        Ok(_) => 'ok'
+        Err(_) => 'err'
+
+fn main() -> None:
+    for n in 0..4:
+        match read(n):
+            Ok(_) if n == 3 => print('three')
+            Ok('v1') => print('one')
+            Ok(_) => print('some')
+            Err(e) => print(e)
+        match (n, read(n)):
+            (_, Err(_)) => print('tuple err')
+            (1, _) => print('tuple one')
+            (_, Ok(s)) => print(s)
+            _ => print('none')
+        match Reading { value: read(n), level: n }:
+            Reading { value: Err(_), level: _ } => print('record err')
+            Reading { value: _, level: 2 } => print('record two')
+            _ if n == 3 => print('record three')
+            _ => print('record')
+        print(name(read(n)))
+""",
+        "bad0\ntuple err\nrecord err\nerr\n"
+        "one\ntuple one\nrecord\nok\n"
+        "some\nv2\nrecord two\nok\n"
+        "three\nv3\nrecord three\nok\n",
+    )
+
+
+def test_match_final_wildcard_may_name_the_value_or_follow_alternatives(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    run_with_asan(
+        tmp_path,
+        """fn name[T](value: T) -> T:
+    return match value:
+        _ as same => same
+
+fn main() -> None:
+    for n in [1, 2]:
+        print(match `v{n}`:
+            'v1' => 'first'
+            _ as other => other)
+        match [`a{n}`]:
+            [] => print('empty')
+            ['a1'] or _ => print('list')
+    print(name(`text{1}`))
+""",
+        "first\nlist\nv2\nlist\ntext1\n",
+    )

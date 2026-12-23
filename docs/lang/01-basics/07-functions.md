@@ -45,8 +45,10 @@ let captured: Callable[int32, int32] = lambda value: int32 -> int32 => value + o
 let captured_result: int32 = apply(captured)
 ```
 
-The lambda has one expression as its body. It captures `offset` from its
-surrounding scope, so `apply(captured)` evaluates `41 + 1` and returns `42`.
+The lambda has one expression as its body, on the line of its `=>`, or
+on the next line inside brackets. It captures
+`offset` from its surrounding scope, so `apply(captured)` evaluates `41 + 1` and
+returns `42`. A body with statements needs a local function.
 See [`07-functions.sl`](../../examples/01-basics/07-functions.sl) for named,
 inline, and returned callables, and
 [`07c-local-functions-captures-and-generics.sl`](../../examples/01-basics/07c-local-functions-captures-and-generics.sl)

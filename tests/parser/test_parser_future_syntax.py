@@ -427,22 +427,43 @@ def test_match_leaves_final_wildcard_to_analyzer(parse: Callable[[str], dict[str
     assert find_first(ast, ASTType.MATCH_STATEMENT) is not None
 
 
-def test_match_rejects_wildcard_inside_or_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
-    """`_ or x` is rejected; `_` is only valid as the bare final arm."""
-    messages = _match_parser_errors(parse, "match value:\n    _ or 1 => 1\n    _ => 0\n")
-    assert any("only valid as the final arm" in msg for msg in messages)
+@pytest.mark.parametrize("pattern", ["_", "_ or 1", "1 or _", "_ as value", "(1 or _) as value"])
+def test_match_rejects_a_bare_wildcard_before_the_final_arm(
+    parse: Callable[[str], dict[str, Any]], pattern: str
+) -> None:
+    """A pattern that matches every subject leaves nothing for the arms after it."""
+    messages = _match_parser_errors(parse, f"match value:\n    {pattern} => 1\n    _ => 0\n")
+    assert len(messages) == 1
+    assert "only valid as the final arm" in messages[0]
 
 
-def test_match_rejects_wildcard_inside_tuple_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
-    """A wildcard inside a tuple pattern is rejected."""
-    messages = _match_parser_errors(parse, "match value:\n    (a, _) => a\n    _ => 0\n")
-    assert any("only valid as the final arm" in msg for msg in messages)
-
-
-def test_match_rejects_wildcard_inside_binding(parse: Callable[[str], dict[str, Any]]) -> None:
-    """A binding around a wildcard pattern is rejected."""
-    messages = _match_parser_errors(parse, "match value:\n    _ as value => value\n    _ => 0\n")
-    assert any("only valid as the final arm" in msg for msg in messages)
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "Ok(_)",
+        "Err(_) as failure",
+        "Ok(1) or Err(_)",
+        "Ok(1 or _)",
+        "Ok(Err(_))",
+        "(1, _)",
+        "(1, (_, _))",
+        "[_, 1]",
+        "[1, ..._]",
+        "Point { x: _, y: 1 }",
+        "Point { x: 1, ..._ }",
+        "_: int32",
+        "(1, _): tuple[int32, string]",
+        "_ if value > 1",
+        "(_ or 1) as other if other > 1",
+    ],
+)
+def test_match_accepts_a_nested_or_guarded_wildcard_in_any_arm(
+    parse: Callable[[str], dict[str, Any]], pattern: str
+) -> None:
+    """docs/examples/02-intermediate/14-match.sl"""
+    ast = parse(f"match value:\n    {pattern} => 1\n    _ => 0\n")
+    match = find_first(ast, ASTType.MATCH_STATEMENT)
+    assert match is not None and len(match.children) == 2
 
 
 def test_match_parses_guarded_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:

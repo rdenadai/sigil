@@ -10,7 +10,6 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser.base import ParserBase
-from src.parser.constants import TOKEN_INDENTATION_TYPES
 from src.parser.schema import (
     ASTClassAttribute,
     ASTClassMethod,
@@ -82,14 +81,9 @@ class DeclarationStatementParserMixin(ParserBase):
             self._match({TokenDelimiter.RPAREN})
 
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
+        depth = self._open_block()
         members: list[ASTNode] = []
-        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type in TOKEN_INDENTATION_TYPES:
-                self._advance()
-                continue
-
+        while self._next_block_line(depth):
             modifiers = self._member_modifiers()
             is_override = TokenKeyword.OVERRIDE in modifiers
             is_static = TokenKeyword.STATIC in modifiers
@@ -128,7 +122,6 @@ class DeclarationStatementParserMixin(ParserBase):
                 members.append(self._class_attribute_definition(is_static, is_pub, is_const))
                 self._expect_line_end(members[-1])
 
-        self._match({TokenIndentation.DEDENT})
         return ASTNode(
             type=ASTType.CLASS_DECLARATION,
             value=class_name.value,
@@ -239,14 +232,10 @@ class DeclarationStatementParserMixin(ParserBase):
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
             type_parameters, type_parameter_bounds = self._parse_type_parameters()
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
+        depth = self._open_block()
 
         members: list[ASTNode] = []
-        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
+        while token := self._next_block_line(depth):
             if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}:
                 members.append(self._protocol_method_signature())
             elif token.type == TokenKeyword.TYPE:
@@ -262,7 +251,6 @@ class DeclarationStatementParserMixin(ParserBase):
                 )
             else:
                 members.append(self._protocol_field())
-        self._match({TokenIndentation.DEDENT})
         return ASTNode(
             type=ASTType.PROTOCOL_DECLARATION,
             value=ASTProtocolDeclaration(name.value, type_parameters, type_parameter_bounds),
@@ -280,14 +268,10 @@ class DeclarationStatementParserMixin(ParserBase):
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
             type_parameters, type_parameter_bounds = self._parse_type_parameters()
         self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
+        depth = self._open_block()
 
         fields: list[ASTNode] = []
-        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
+        while self._next_block_line(depth):
             field_token = self._match({TokenIdentifier.IDENTIFIER})
             attr_type = TokenAnnotationTypes.NONE
             type_name = None
@@ -311,7 +295,6 @@ class DeclarationStatementParserMixin(ParserBase):
                     token=field_token,
                 )
             )
-        self._match({TokenIndentation.DEDENT})
         return ASTNode(
             type=ASTType.RECORD_DECLARATION,
             value=name.value,

@@ -33,9 +33,10 @@ stay frozen as the editor contract.
 
 ## Semantics
 
-The formatter works on lines and tokens. The grammar has no multi-line
-expressions, so the lexer's INDENT and DEDENT tokens carry the whole block
-structure. A comment is the text between a line's last token and the end of
+The formatter works on lines and tokens. The lexer's INDENT and DEDENT tokens
+carry the block structure. The lines of a bracket have no such tokens: they keep
+their relative depth, one level for each deeper indentation in the source, and
+never start left of their statement. A comment is the text between a line's last token and the end of
 the line, or a whole comment-only line. There is no lossless syntax tree.
 
 Each file is lexed and parsed first. A file with lexer or parser errors is
