@@ -217,6 +217,7 @@ sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_
                                      uint64_t case_count);
 uint8_t sigil_junction_collapse_bool(const sigil_junction *junction);
 uint8_t sigil_junction_freeze(const sigil_junction *junction);
+sigil_junction *sigil_junction_copy(const sigil_junction *source);
 void sigil_junction_retain(sigil_junction *junction);
 void sigil_junction_release(sigil_junction *junction);
 uint64_t sigil_junction_length(const sigil_junction *junction);
@@ -427,6 +428,14 @@ void sigil_closure_release(void *environment);
 uint64_t sigil_class_new_id(void);
 void *sigil_snapshot_enter(const void *source);
 void sigil_snapshot_leave(void *token);
+typedef struct {
+    void *pending;
+    uint8_t destroying;
+} sigil_release_state;
+
+/* Program code that runs inside a destructor releases its own objects at once. */
+sigil_release_state sigil_class_release_suspend(void);
+void sigil_class_release_restore(sigil_release_state state);
 void sigil_class_refuse_frozen(void);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);

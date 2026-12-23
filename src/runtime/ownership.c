@@ -108,6 +108,18 @@ void sigil_class_release(void *object) {
     }
 }
 
+sigil_release_state sigil_class_release_suspend(void) {
+    sigil_release_state state = {pending_objects, destroying_object};
+    pending_objects = NULL;
+    destroying_object = 0;
+    return state;
+}
+
+void sigil_class_release_restore(sigil_release_state state) {
+    pending_objects = state.pending;
+    destroying_object = state.destroying;
+}
+
 void sigil_class_refuse_frozen(void) {
     sigil_refuse_frozen(1, "object");
     exit(1);

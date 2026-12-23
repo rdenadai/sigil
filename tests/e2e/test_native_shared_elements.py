@@ -356,6 +356,89 @@ fn main() -> None:
 """,
         "[0, 0, 0, 0, 0]\n1\n",
     ),
+    "a-converting-spread-shares-nested-objects": (
+        """
+fn main() -> None:
+    let box = Box(0)
+    let rows: list[list[Box]] = [[box]]
+    let maybe: list[list[Option[Box]]] = [...rows]
+    let views: list[list[Bumper]] = [...rows]
+    let named: list[map[string, Box]] = [{'a': box}]
+    let seen: list[map[string, Bumper]] = [...named]
+    box.n := 3
+    maybe.get(0).append(None)
+    views.get(0).get(0).bump()
+    seen.get(0).values().get(0).bump()
+    print([int64(box.n), maybe.get(0).len(), rows.get(0).len()])
+""",
+        "[5, 2, 1]\n",
+    ),
+    "a-tuple-copies-a-junction": (
+        """
+class Keeper:
+    pub each: any[Box]
+
+    fn new(each: any[Box]):
+        self.each = each
+
+fn main() -> None:
+    let each: any[Box] = any(Box(0), Box(1))
+    let direct = (each, 1)
+    let listed = ([each], 1)
+    let many: tuple[any[Box], ...] = (each, each)
+    let kept = (Keeper(each), 1)
+    let views: any[Bumper] = any(Box(5))
+    let shown = ([views], 1)
+    each.bump()
+    each.n := 7
+    views.bump()
+    let (a, _) = direct
+    let (b, _) = listed
+    let (c, ..._) = many
+    let (d, _) = kept
+    print(each.n)
+    print(a.n)
+    let first = b.get(0)
+    print(first.n)
+    print(c.n)
+    print(d.each.n)
+""",
+        "any(7, 7)\n" + "any(0, 1)\n" * 4,
+    ),
+    "a-finally-inside-a-destructor-releases-in-order": (
+        """
+class Source:
+    pub it: Iterator[int32]
+
+    fn new(it: Iterator[int32]):
+        self.it = it
+
+fn inner() -> Iterator[int32]:
+    try:
+        yield 1
+    finally:
+        print('inner')
+
+fn work() -> Iterator[int32]:
+    try:
+        yield 5
+    finally:
+        let h = Source(inner())
+        next(h.it)
+        h := Source(inner())
+        print('after')
+
+fn once() -> None:
+    let h = Source(work())
+    next(h.it)
+    print('leave')
+
+fn main() -> None:
+    once()
+    print('end')
+""",
+        "leave\ninner\nafter\nend\n",
+    ),
     "a-long-chain-is-released": (
         """
 class Link:
@@ -392,6 +475,8 @@ FROZEN_WRITES = {
     "spread": "    let (first, _) = ([box], 1)\n    let own = [...first]\n    own.get(0).bump()\n",
     "field-of-a-field": "    let (first, _) = (Holder(box, box), 1)\n    first.inside.bump()\n",
     "protocol-field": "    let (first, _) = (Holder(box, box), 1)\n    first.view.bump()\n",
+    "junction-field": "    let (first, _) = (any(box, Box(2)), 1)\n    first.n := 5\n",
+    "junction-method": "    let (first, _) = (any(box, Box(2)), 1)\n    first.bump()\n",
     "protocol": "    let view: tuple[Bumper, int32] = (box, 1)\n    let (first, _) = view\n    first.bump()\n",
     "conversion": "    let (first, _) = ([box], 1)\n    let views: list[Bumper] = first\n    views.get(0).bump()\n",
 }

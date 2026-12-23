@@ -232,7 +232,7 @@ class CollectionCodegenMixin:
             and self._value_conversion_allocates(source_type, target_type)  # type: ignore[attr-defined]
         )
         if nested_collection:
-            convert = self._emit_junction_member_retype_callback(source_type, target_type)
+            convert = self._emit_junction_member_retype_callback(source_type, target_type, preserve_frozen=True)
             self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
             converted = self._builder.load(target_slot)
         else:

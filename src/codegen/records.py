@@ -12,6 +12,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     GenericType,
+    JunctionType,
     MapType,
     OptionType,
     RecordType,
@@ -507,6 +508,7 @@ class RecordCodegenMixin:
             isinstance(semantic_type, ClassType)
             or isinstance(semantic_type, GenericType)
             and isinstance(semantic_type.base, ClassType)
+            or isinstance(semantic_type, JunctionType)
             or self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
         ):
             value_type = self._llvm_type(semantic_type)
@@ -555,7 +557,7 @@ class RecordCodegenMixin:
     def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnionType):
             return any(self._record_field_requires_copy(member) for member in semantic_type.members)
-        if isinstance(semantic_type, (CollectionType, MapType, ArrayType)):
+        if isinstance(semantic_type, (CollectionType, MapType, ArrayType, JunctionType)):
             return True
         if self._protocol_value_type(semantic_type):  # type: ignore[attr-defined]
             return True

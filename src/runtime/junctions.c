@@ -93,6 +93,21 @@ sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_
     return result;
 }
 
+/* A junction of its own copies, which a tuple can freeze while the original stays free. */
+sigil_junction *sigil_junction_copy(const sigil_junction *source) {
+    if (source == NULL) return NULL;
+    if (!sigil_allocation_fits(source->length, sizeof(sigil_junction_input))) sigil_abort_oom();
+    sigil_junction_input *items = source->length == 0 ? NULL : malloc((size_t)source->length * sizeof(*items));
+    if (source->length != 0 && items == NULL) sigil_abort_oom();
+    for (uint64_t index = 0; index < source->length; ++index) {
+        const sigil_junction_member *member = &source->members[index];
+        items[index] = (sigil_junction_input){member->ops, member->type_name, member->value, member->print};
+    }
+    sigil_junction *copy = sigil_junction_new(source->mode, items, source->length);
+    free(items);
+    return copy;
+}
+
 void sigil_junction_retain(sigil_junction *junction) {
     if (junction != NULL) ++junction->refcount;
 }
