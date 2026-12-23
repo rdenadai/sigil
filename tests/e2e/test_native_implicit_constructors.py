@@ -243,3 +243,117 @@ fn main() -> None:
         "a hidden 1\n42\n42\n42 d hidden 1\nf\n[1]\n42\n3\ntyped\n6\n",
         "",
     )
+
+
+PARTS = """export class Engine:
+    pub power: int32
+    pub label: string = `engine {1}`
+    fn new(power: int32, boost: int32 = 5):
+        self.power = power + boost
+    pub fn run(self) -> string:
+        return `{self.label} {self.power}`
+export class Plain:
+    pub plain: string = `plain {1}`
+    pub fn tell(self) -> string:
+        return self.plain
+export class Body[T]:
+    pub load: T
+    pub tags: list[string]
+    fn new(load: T, tags: list[string]):
+        self.load = load
+        self.tags = tags
+    pub fn size(self) -> int64:
+        return self.tags.len()
+export class Both(Plain, Engine):
+    pub both: string = `both {1}`
+"""
+CLASSES = """import parts
+from parts import Engine, Plain, Body, Both
+effect Ask:
+    fn ask() -> string:
+        ...
+protocol Runs:
+    fn run(self) -> string:
+        ...
+class Logged:
+    pub log: list[string] = []
+    fn new():
+        self.log.append(`made {1}`)
+class Asked:
+    pub asked: string = ''
+    fn new() & {Ask}:
+        self.asked := perform Ask.ask()
+class Car(Engine, Body[string], Logged):
+    pub own: string = `own {1}`
+class Tuned(Car):
+    pub extra: int32 = 7
+class Deep(Tuned, Plain):
+    override fn run(self) -> string:
+        return `deep {super.run()}`
+class Named(Both):
+    pub name: string
+    fn new(name: string, power: int32):
+        super(power)
+        self.name = name
+class Second(Plain, Logged):
+    pub s: int32 = 1
+class Pair[T](Body[T], Engine):
+    pub pair: int32 = 2
+class Quiet(Asked, Engine):
+    pub q: int32 = 3
+class Whole(parts.Engine, Plain):
+    pub w: int32 = 4
+fn show(r: Runs) -> string:
+    return r.run()
+fn engine(e: Engine) -> int32:
+    return e.power
+fn body(b: Body[string]) -> string:
+    return b.load
+fn logged(l: Logged) -> int64:
+    return l.log.len()
+fn ask() -> string & {Ask}:
+    let q = Quiet(1)
+    return `{q.asked} {q.power} {q.q}`
+fn main() -> None:
+    let car = Car(10, `load {1}`, ['a', 'b'])
+    print(`{car.run()} {car.load} {car.size()} {car.own} {logged(car)} {engine(car)} {body(car)}`)
+    let tuned = Tuned(power=20, tags=['c'], load='x')
+    print(`{show(tuned)} {tuned.extra} {logged(tuned)} {body(tuned)}`)
+    let deep = Deep(30, 'y', [])
+    print(`{show(deep)} {deep.tell()} {deep.size()}`)
+    let named = Named(`n {1}`, 40)
+    print(`{named.name} {named.run()} {named.both} {named.tell()}`)
+    let second = Second()
+    print(`{second.tell()} {logged(second)}`)
+    let pair = Pair[int32](5, ['p'], 6)
+    print(`{pair.load} {pair.power} {pair.size()} {pair.run()}`)
+    let whole = Whole(8)
+    print(`{whole.run()} {whole.tell()}`)
+    let r = handle ask():
+        effect Ask.ask() => resume `asked {1}`
+    print(r)
+    let items: list[Engine] = [car, tuned, deep, named, whole]
+    let total = 0
+    for item in items:
+        total += item.power
+    print(total)
+"""
+SEVERAL_BASES = (
+    "engine 1 15 load 1 2 own 1 1 15 load 1\nengine 1 25 7 1 x\ndeep engine 1 35 plain 1 0\n"
+    "n 1 engine 1 45 both 1 plain 1\nplain 1 1\n5 11 1 engine 1 11\nengine 1 13 plain 1\nasked 1 6 3\n133\n"
+)
+
+
+def test_the_constructors_of_several_bases_run(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/15-constructors-and-c3.sl
+    imports = "import parts\nfrom parts import Engine, Plain, Body, Both\n"
+    assert CLASSES.startswith(imports)
+    source = PARTS.replace("export ", "") + CLASSES.removeprefix(imports).replace("parts.Engine", "Engine")
+    run_with_asan(tmp_path, source, SEVERAL_BASES)
+
+
+def test_the_constructors_of_several_imported_bases_run(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12-modules.sl
+    (tmp_path / "parts.sl").write_text(PARTS)
+    result = run_program(tmp_path, CLASSES, capture_native_output=True)
+    assert (result.stdout, result.stderr) == (SEVERAL_BASES, "")
