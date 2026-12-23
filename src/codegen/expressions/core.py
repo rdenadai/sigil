@@ -367,7 +367,7 @@ class CoreCodegenMixin:
                 left = self._promote_to_complex(left, node.children[0])
             if not self._is_complex_value(right):
                 right = self._promote_to_complex(right, node.children[1])
-        if isinstance(left.type, (ir.FloatType, ir.DoubleType)):
+        if union is None and isinstance(left.type, (ir.FloatType, ir.DoubleType)):
             # NaN differs from every number and from itself.
             compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
             return compare(predicate, left, right, name="comparison")
