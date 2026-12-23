@@ -267,3 +267,108 @@ fn main() -> None:
 """,
         "0\n0\n[]\n",
     )
+
+
+def test_defaults_call_generic_functions_of_their_module(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: functions, methods, and constructors.
+    (tmp_path / "m.sl").write_text(
+        """export class Box[T]:
+    pub v: list[T] = []
+export fn cnt[T](v: T) -> int32:
+    let b = Box[T]()
+    b.v.append(v)
+    return int32(len(b.v))
+export fn use[T](v: T, n: int32 = cnt('a'), k: Box[int32] = Box[int32]()) -> int32:
+    return n + int32(len(k.v))
+export class W[T]:
+    pub w: list[T] = []
+    pub fn m(self, n: int32 = cnt([1]), z: int32 = use(true)) -> int32:
+        return n + z
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m import use, W
+fn g[T](v: T) -> int32:
+    return use(v) + W[T]().m()
+class S[T](W[T]):
+    fn new(n: int32 = use(1.5)):
+        print(n)
+fn main() -> None:
+    print(use(1))
+    print(g(2))
+    let s = S[string]()
+    print(s.m())
+""",
+        "1\n3\n1\n2\n",
+    )
+
+
+def test_defaults_use_the_type_arguments_of_their_declaration(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: every declaration names its type parameters in its own way.
+    run_with_asan(
+        tmp_path,
+        """class Box[T]:
+    pub v: list[T] = []
+    fn new(k: int32 = cnt(Box[T].mk())):
+        print(k)
+    pub static fn mk() -> list[T]:
+        return []
+    fn m(self, w: list[T] = Box[T].mk(), o: Option[T] = None) -> int32:
+        return int32(len(w)) + 1
+    fn g[U](self, u: U, h: Hold[U, T] = Hold[U, T]()) -> string:
+        h.a.append(u)
+        return `{len(h.a)}{len(h.b)}`
+class Hold[A, B]:
+    pub a: list[A] = []
+    pub b: list[B] = []
+fn cnt[X](v: list[X]) -> int32:
+    return int32(len(v)) + 5
+class Sub[Q](Box[tuple[Q, Q]]):
+    fn new():
+        super()
+    fn sm(self) -> int32:
+        return super.m() + 10
+fn use[Z](z: Z) -> int32:
+    return Box[Z](0).m() + Sub[Z]().m() + Sub[Z]().sm()
+fn main() -> None:
+    print(use('a'))
+    print(Box[int32](1).g('k'))
+    print(Sub[string]().g(3))
+""",
+        "0\n5\n5\n13\n1\n10\n5\n10\n",
+    )
+
+
+def test_constructor_defaults_of_an_imported_base(tmp_path):
+    # docs/examples/03-advanced/20-generics.sl: `super` leaves the argument out.
+    (tmp_path / "m.sl").write_text(
+        """fn cnt[X](v: X) -> int32:
+    return int32(len([v, v]))
+export class A[T]:
+    pub a: int32
+    pub l: list[T]
+    fn new(l: list[T], a: int32 = cnt('z')):
+        self.l = l
+        self.a = a
+export class N:
+    pub a: int32
+    fn new(a: int32 = cnt(2.5) + 1):
+        self.a = a
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """from m import A, N
+class S[Q](A[Q]):
+    fn new(q: Q):
+        super([q])
+class K(N):
+    fn new():
+        super()
+fn main() -> None:
+    print(S[string]('x').a)
+    print(K().a)
+""",
+        "2\n3\n",
+    )

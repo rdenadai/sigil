@@ -246,6 +246,8 @@ class GenericAnalyzerMixin:
             self._validate_complex_collection_types(parameter, node)
         self._validate_complex_collection_types(specialized.returns, node)
         declaration = getattr(symbol, "declaration", None)
+        if any(signature.defaults):
+            node.metadata["default_type_substitutions"] = {**(receiver_bindings or {}), **bindings}
         if isinstance(declaration, ASTNode):
             body_bindings = {**(receiver_bindings or {}), **bindings}
             self._deferred_generic_collection_checks.append((declaration, body_bindings, node))
@@ -329,6 +331,8 @@ class GenericAnalyzerMixin:
             specialized.effects,
             specialized.default_effects,
         )
+        if any(signature.defaults):
+            node.metadata["default_type_substitutions"] = class_bindings
         node.metadata["resolved_type_arguments"] = resolved
         node.metadata["specialized_signature"] = specialized
         return specialized

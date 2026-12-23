@@ -312,6 +312,9 @@ class ClassMethodMixin:
         parameter_slots = []
         for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
             value = values.get((owner_name, parameter.name)) or values.get(parameter.name)
+            previous_substitutions = self._type_substitutions
+            if value is None:
+                self._type_substitutions = owner_substitutions
             # A supplied argument belongs to the caller, whose names the parameters must not hide.
             self._locals = parameter_locals if value is None else previous_locals
             value = value or parameter.default or self._class_defaults.get(owner_name, {}).get(parameter.name)
@@ -319,6 +322,7 @@ class ClassMethodMixin:
                 value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
             argument = self._widen_scalar(value, self._emit_expression(value, parameter_type), parameter_type)
             argument = self._own_expression_result(value, argument, parameter_type)
+            self._type_substitutions = previous_substitutions
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
             parameter_slots.append((slot, parameter_type))

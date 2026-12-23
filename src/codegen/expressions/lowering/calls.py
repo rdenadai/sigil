@@ -269,6 +269,7 @@ def emit_named_call(
                 node.metadata.get("bound_argument_defaults"),
                 argument_types=node.metadata.get("bound_argument_types"),
                 source_indices=node.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=node.metadata.get("default_type_substitutions"),
             )
             result = codegen._builder.call(constructor, arguments, name="constructor_call")
             codegen._release_call_temporaries(temporaries)
@@ -285,6 +286,7 @@ def emit_named_call(
                 node.metadata.get("bound_arguments"),
                 argument_types=node.metadata.get("bound_argument_types"),
                 source_indices=node.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=node.metadata.get("default_type_substitutions"),
             )
             codegen._release_call_temporaries(temporaries)
         result = codegen._emit_empty_class_instance(constructor_name, codegen._llvm_type(semantic_type))
@@ -329,6 +331,7 @@ def emit_named_call(
         node.metadata.get("bound_argument_defaults"),
         argument_types=node.metadata.get("bound_argument_types"),
         source_indices=node.metadata.get("bound_argument_source_indices"),
+        default_type_substitutions=node.metadata.get("default_type_substitutions"),
     )
     if str(node.value) in codegen._default_values and isinstance(
         codegen._default_types.get(str(node.value)),  # type: ignore[attr-defined]

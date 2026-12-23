@@ -47,7 +47,10 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if not inherited or member.type != ASTType.CALL_EXPRESSION:
                 self._raise_error(f"Unknown super member '{member.value}'", member, code="E0362")
             owner, method = inherited[0]
-            signature = self._substitute_type(method.type, self._base_type_bindings(current, owner))  # type: ignore[attr-defined]
+            bindings = self._base_type_bindings(current, owner)  # type: ignore[attr-defined]
+            signature = self._substitute_type(method.type, bindings)
+            if bindings and any(signature.defaults):
+                member.metadata["default_type_substitutions"] = bindings
             self._validate_class_member_visibility(current, str(member.value), method, member, "method")  # type: ignore[arg-type]
             member.metadata["resolved_method_owner"] = owner
             self._called_methods[id(member)] = method
@@ -427,11 +430,13 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member.metadata["receiver_type"] = receiver_type
             if isinstance(receiver, ClassSymbol) and isinstance(receiver_type, GenericType):
                 member.metadata["static_receiver"] = receiver_type
+            if method_owner is not None and method_owner != class_symbol.name:
+                bindings = self._base_type_bindings(class_symbol, method_owner, receiver_type)  # type: ignore[attr-defined]
+            if bindings and any(signature.defaults):
+                member.metadata["default_type_substitutions"] = bindings
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
-                if method_owner is not None and method_owner != class_symbol.name:
-                    bindings = self._base_type_bindings(class_symbol, method_owner, receiver_type)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)

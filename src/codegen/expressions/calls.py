@@ -151,6 +151,7 @@ class CallsCodegenMixin:
                 call.metadata.get("bound_argument_defaults"),
                 argument_types=call.metadata.get("bound_argument_types"),
                 source_indices=call.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=call.metadata.get("default_type_substitutions"),
             )
             result = self._builder.call(function, arguments, name="module_static_call")
             self._release_call_temporaries(temporaries)
@@ -187,6 +188,7 @@ class CallsCodegenMixin:
                         member.metadata.get("bound_argument_defaults"),
                         argument_types=member.metadata.get("bound_argument_types"),
                         source_indices=member.metadata.get("bound_argument_source_indices"),
+                        default_type_substitutions=member.metadata.get("default_type_substitutions"),
                     )
                     result = self._builder.call(constructor, arguments, name="module_constructor")
                     self._release_call_temporaries(temporaries)
@@ -210,6 +212,7 @@ class CallsCodegenMixin:
                     member.metadata.get("bound_argument_defaults"),
                     argument_types=member.metadata.get("bound_argument_types"),
                     source_indices=member.metadata.get("bound_argument_source_indices"),
+                    default_type_substitutions=member.metadata.get("default_type_substitutions"),
                 )
                 function_type = self._callable_function_type(symbol.type)
                 callable_function = self._builder.bitcast(function, function_type.as_pointer())
@@ -230,6 +233,7 @@ class CallsCodegenMixin:
                 member.metadata.get("bound_argument_defaults"),
                 argument_types=member.metadata.get("bound_argument_types"),
                 source_indices=member.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=member.metadata.get("default_type_substitutions"),
             )
             if native_intrinsic is not None:
                 result = emit_native_intrinsic(self, self._builder, symbol, arguments)
@@ -288,6 +292,7 @@ class CallsCodegenMixin:
                     member.metadata.get("bound_argument_defaults"),
                     argument_types=member.metadata.get("bound_argument_types"),
                     source_indices=member.metadata.get("bound_argument_source_indices"),
+                    default_type_substitutions=member.metadata.get("default_type_substitutions"),
                 )
                 result = self._builder.call(function, arguments, name="static_call")
                 self._release_call_temporaries(temporaries)
@@ -349,6 +354,7 @@ class CallsCodegenMixin:
                 member.metadata.get("bound_argument_defaults"),
                 argument_types=member.metadata.get("bound_argument_types"),
                 source_indices=member.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=member.metadata.get("default_type_substitutions"),
             )
             types = member.metadata["bound_argument_types"]
             synthetic = []

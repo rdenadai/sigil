@@ -11,7 +11,7 @@ from src.analyzer.type_parts import component_types, too_deep_to_specialize
 from src.analyzer.types import ClassType, FunctionType, GenericType, RecordType, SemanticType, substitute_type
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser import ASTNode, ASTType
-from src.specialization.nodes import _walk_ast_nodes, _walk_default_nodes, method_slot
+from src.specialization.nodes import _walk_ast_nodes, method_slot
 from src.specialization.types import _contains_type_parameter
 
 _CALLABLE_NODES = {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
@@ -26,6 +26,12 @@ class _Body:
     # Each open class or record type, with the first node that needs it.
     types: list[tuple[GenericType, ASTNode]]
     calls: list[ASTNode]
+
+
+def constructor_defaults(symbol: ClassSymbol) -> list[ASTNode]:
+    """Return the defaults of the constructor, which subclasses evaluate for the arguments that `super` leaves out."""
+    constructor = symbol.methods.get("new")
+    return [default for default in constructor.type.defaults if isinstance(default, ASTNode)] if constructor else []
 
 
 def requests_specialization(node: ASTNode) -> bool:
@@ -58,6 +64,7 @@ class SpecializationClosure:
         self._declarations: dict[str, ASTNode] = {}
         self._bodies: dict[tuple[str, str | None], _Body] = {}
         self._pending: list[tuple[str, _Body, Bindings]] = []
+        self._defaults: set[tuple[str, int, tuple[tuple[str, SemanticType], ...]]] = set()
         self._functions: set[tuple[str, Arguments]] = set()
         # Insertion order decides the order of the generated code, so sets of types would change it between runs.
         self._classes: dict[str, dict[Arguments, None]] = {}
@@ -193,18 +200,29 @@ class SpecializationClosure:
             name: substitute_type(kind, bindings)
             for name, kind in call.metadata.get("default_type_substitutions", {}).items()
         }
-        node_types = self.analyses[module]["node_types"]
         for default, omitted in zip(
             call.metadata.get("bound_arguments", ()), call.metadata.get("bound_argument_defaults", ()), strict=False
         ):
             if omitted:
-                for nested, nested_bindings in _walk_default_nodes(default, defaults):
-                    if (kind := node_types.get(id(nested))) is not None:
-                        self.request_type(module, substitute_type(kind, nested_bindings), call)
-                    self._request_target(module, nested, nested_bindings, call)
+                self._request_default(module, default, defaults, call)
         self._request_target(module, call, bindings, call)
 
-    def _request_target(self, module: str, node: ASTNode, bindings: dict[str, SemanticType], origin: ASTNode) -> None:
+    def request_constructor(self, module: str, symbol: ClassSymbol) -> None:
+        """Request what the constructor defaults of a class that is not generic use."""
+        for default in constructor_defaults(symbol):
+            self._request_default(module, default, {}, default)
+
+    def _request_default(self, module: str, default: ASTNode, bindings: Bindings, call: ASTNode) -> None:
+        """Request what the default of an omitted argument uses, with the type arguments of the called declaration."""
+        arguments = tuple(bindings.values())
+        self._reject_growth(module, str(call.value), arguments, call)
+        key = module, id(default), tuple(bindings.items())
+        if key in self._defaults or any(map(_contains_type_parameter, arguments)):
+            return
+        self._defaults.add(key)
+        self._pending.append((module, self._collect(module, [default], []), bindings))
+
+    def _request_target(self, module: str, node: ASTNode, bindings: Bindings, origin: ASTNode) -> None:
         arguments = node.metadata.get("resolved_type_arguments")
         signature = node.metadata.get("specialized_signature")
         name = node.metadata.get("codegen_name")
@@ -318,6 +336,11 @@ class SpecializationClosure:
                     signatures.append((method.type, member))
             if method_name is None:
                 signatures.extend((base, node) for base in symbol.base_types)
+                nodes.extend(constructor_defaults(symbol))
+        body = self._bodies[key, method_name] = self._collect(module, nodes, signatures)
+        return body
+
+    def _collect(self, module: str, nodes: list[ASTNode], signatures: list[tuple[SemanticType, ASTNode]]) -> _Body:
         types: dict[GenericType, ASTNode] = {}
         calls = []
         node_types = self.analyses[module]["node_types"]
