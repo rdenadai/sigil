@@ -667,6 +667,13 @@ def settle(program: Program, errors: Callable[[str], list[tuple[str | None, int 
                 for index in range(first, len(program.lines)):
                     program.lines[index] = program.lines[index].replace(promise, promise[5:])
                 continue
+            if (fits := re.search(r"does not fit '[^']+': (?:'\w+\.(\w+)'|its text) is not pure", message)) is not None:
+                # No protocol asks for a pure method with this name any more.
+                promise = f"pure fn {fits.group(1) or 'to_string'}("
+                for index, known in enumerate(program.lines):
+                    if known.startswith(("    pure fn ", "    static pure fn ")):
+                        program.lines[index] = known.replace(promise, promise[5:])
+                continue
             named = re.match(r"'([\w.]+)' is declared pure but", message)
             owner = named.group(1) if named else None
             if owner is not None or code == "E0393" and "pure fn" in text:

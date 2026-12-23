@@ -9,6 +9,7 @@ import pytest
 from tests.analyzer.purity.programs import errors
 from tests.e2e.native_harness import E2E_SKIP, run_program
 from tests.e2e.pure_programs.heap import HeapGenerator
+from tests.e2e.pure_programs.text import TextGenerator
 from tests.e2e.pure_programs.calls import Generator, settle, violation
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -17,7 +18,11 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 # Each program had a function with an effect that an earlier version of the analyzer accepted.
 @pytest.mark.parametrize(
     ("generator", "seed"),
-    [(Generator, 13), (Generator, 24), (Generator, 38), *((HeapGenerator, seed) for seed in (0, 12, 35, 64))],
+    [
+        *((Generator, seed) for seed in (13, 24, 38)),
+        *((HeapGenerator, seed) for seed in (0, 12, 35, 64)),
+        *((TextGenerator, seed) for seed in (13, 29, 33)),
+    ],
 )
 def test_a_function_that_stays_pure_leaves_no_trace(generator: type, seed: int, tmp_path: Path) -> None:
     program = generator(seed).generate()
