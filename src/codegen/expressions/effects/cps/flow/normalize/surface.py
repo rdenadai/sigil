@@ -273,6 +273,8 @@ class SurfaceCPSCodegenMixin:
                 identifier = ASTNode(
                     ASTType.IDENTIFIER, target.value if target else statement.value.name, token=branch.token
                 )
+                if target:
+                    identifier.metadata.update(target.metadata)  # A module variable is found by its own name.
                 # The assignment operator is read from its token.
                 assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, operator, [identifier, branch], token)
                 for item in (identifier, assignment):

@@ -467,3 +467,20 @@ fn main() -> None:
 """,
         "1+1i\n1+1i\n1+1i\n1+1i\n1+1i\n1+1i\nfailed 1\nfailed 1\nfailed 1\n5 1\n0+6i\n0+1i\n7 1\n0+1i\n0+6i\n",
     )
+
+
+def test_branch_assigns_a_pipe_in_a_ternary_to_a_module_variable(tmp_path: Path) -> None:
+    # Coverage: docs/examples/02-intermediate/10-pipe-operator.sl
+    run_with_asan(
+        tmp_path,
+        """let name: string = 'a'
+fn join(a: string, b: string) -> string:
+    return `{a}{b}`
+fn main() -> None:
+    for i in 0..2:
+        if i == i:
+            name := i == 1 ? (name |> join('c')) : join(name, 'b')
+    print(name)
+""",
+        "abc\n",
+    )
