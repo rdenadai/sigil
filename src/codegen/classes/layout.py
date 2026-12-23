@@ -65,7 +65,7 @@ class ClassLayoutMixin:
                 substitutions = dict(zip(getattr(symbol, "type_parameters", ()), type_arguments, strict=True))
                 mro_substitutions = self._mro_substitutions(source_name, substitutions)
                 for owner_name in getattr(symbol, "mro", ()) or (source_name,):
-                    owner_symbol = self._analysis["symbols"].get(owner_name)
+                    owner_symbol = self._local_owner(symbol, owner_name)
                     if owner_symbol is None:
                         continue
                     owner_bindings = mro_substitutions.get(owner_name, {})
@@ -410,11 +410,17 @@ class ClassLayoutMixin:
                     continue
                 base_type = self._substitute_type(owner_symbol.base_types[index], owner_bindings)
                 base_symbol = self._class_mro_symbol(owner_symbol, base_name)
+                base_name = symbol.name_of_base(base_symbol) if base_symbol is not None else base_name
                 if isinstance(base_type, GenericType) and base_symbol is not None:
                     result[base_name] = dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True))
                 else:
                     result.setdefault(base_name, {})
         return result
+
+    def _local_owner(self: Any, symbol: Any, owner_name: str) -> ClassSymbol | None:
+        """Return a base that this module declares; an imported base may have the name of an unrelated local class."""
+        owner = self._class_mro_symbol(symbol, owner_name)
+        return owner if owner is not None and self._analysis["symbols"].get(owner_name) is owner else None
 
     def _owner_layout_name(self: Any, class_name: str, owner_name: str, owner: ClassSymbol) -> str:
         """Name the layout of a base of a concrete class; an import may give the base another name there."""
@@ -448,7 +454,8 @@ class ClassLayoutMixin:
         }
         for owner in reversed(mro):
             owner_symbol = self._class_mro_symbol(symbol, owner)
-            class_node = declarations.get(owner) or getattr(owner_symbol, "declaration", None)
+            local = declarations.get(owner) if self._local_owner(symbol, owner) is not None else None
+            class_node = local or getattr(owner_symbol, "declaration", None)
             if class_node is None:
                 continue
             for member in class_node.children:

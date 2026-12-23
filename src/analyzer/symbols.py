@@ -118,6 +118,16 @@ class ClassSymbol(Symbol):
     base_symbols: dict[str, ClassSymbol] = field(default_factory=dict)
     initializer_effects: frozenset[str] = frozenset()
 
+    @property
+    def unique_name(self) -> str:
+        return self.codegen_name or self.name
+
+    def name_of_base(self, target: ClassSymbol) -> str | None:
+        """Return the name of a class in the resolution order of this one, or None if it is not a base."""
+        if target.unique_name == self.unique_name:
+            return self.name
+        return next((name for name, base in self.base_symbols.items() if base.unique_name == target.unique_name), None)
+
 
 @dataclass(slots=True)
 class RecordSymbol(Symbol):

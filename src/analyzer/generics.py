@@ -150,39 +150,25 @@ class GenericAnalyzerMixin:
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None
     ) -> dict[str, SemanticType]:
+        """Return the type arguments of a base of a class, found under its name in the resolution order."""
         initial = self._class_type_bindings(receiver_type, class_symbol) if receiver_type else {}
-        target = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
-        if not isinstance(target, ClassSymbol):
-            target = class_symbol.base_symbols.get(base_name)
-        if target is None:
-            target = next(
-                (candidate for candidate in class_symbol.base_symbols.values() if candidate.name == base_name), None
-            )
+        if base_name == class_symbol.name:
+            return initial
+        target = class_symbol.base_symbols.get(base_name)
 
-        def walk(owner: ClassSymbol, bindings: dict[str, SemanticType]) -> dict[str, SemanticType]:
-            if owner is target or owner.name == base_name:
-                return bindings
-            for index, parent_name in enumerate(owner.bases):
-                if index >= len(owner.base_types):
-                    continue
-                parent = owner.base_symbols.get(parent_name) or self.current_scope.lookup(parent_name)
-                if not isinstance(parent, ClassSymbol):
-                    continue
-                parent_type = self._substitute_type(owner.base_types[index], bindings)
-                parent_bindings = (
-                    dict(zip(parent.type_parameters, parent_type.arguments, strict=True))
-                    if isinstance(parent_type, GenericType)
-                    else {}
-                )
-                found = walk(parent, parent_bindings)
-                if found or parent is target or parent.name == base_name:
+        def walk(owner: ClassSymbol, bindings: dict[str, SemanticType]) -> dict[str, SemanticType] | None:
+            for parent_name, base_type in zip(owner.bases, owner.base_types, strict=False):
+                parent = owner.base_symbols[parent_name]
+                parent_type = self._substitute_type(base_type, bindings)
+                arguments = parent_type.arguments if isinstance(parent_type, GenericType) else ()
+                parent_bindings = dict(zip(parent.type_parameters, arguments, strict=True))
+                if target is not None and parent.unique_name == target.unique_name:
+                    return parent_bindings
+                if (found := walk(parent, parent_bindings)) is not None:
                     return found
-            return {}
+            return None
 
-        found = walk(class_symbol, initial)
-        if found or class_symbol.name == base_name:
-            return found
-        return {}
+        return walk(class_symbol, initial) or {}
 
     def _method_signature(self, class_symbol, receiver_type, name, method, bindings):
         if name in class_symbol.methods:
@@ -406,10 +392,11 @@ class GenericAnalyzerMixin:
         if expected.base == symbol.type:
             return dict(zip(symbol.type_parameters, expected.arguments, strict=True))
         base = self.current_scope.lookup(expected.base.name) or self._lookup_symbol_by_codegen_name(expected.base.name)
-        if not isinstance(base, ClassSymbol) or base.name not in symbol.mro:
+        base_name = symbol.name_of_base(base) if isinstance(base, ClassSymbol) else None
+        if base_name is None:
             return {}
         own = GenericType(symbol.type, tuple(TypeParameterType(name) for name in symbol.type_parameters))
-        inherited = self._base_type_bindings(symbol, base.name, own)
+        inherited = self._base_type_bindings(symbol, base_name, own)
         return {
             argument.name: kind
             for name, kind in zip(base.type_parameters, expected.arguments, strict=True)

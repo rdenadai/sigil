@@ -577,7 +577,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         for owner in reversed(class_symbol.mro or (class_symbol.name,)):
             symbol = self._mro_symbol(class_symbol, owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
-                return owner
+                return symbol.name  # modules may name this base in different ways, but share the slot
         return class_symbol.name
 
     def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:

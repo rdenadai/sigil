@@ -456,57 +456,71 @@ class SemanticAnalyzer(
                 self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:
-        classes = {
-            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
-        }
-        nodes = {
-            node.value: node
-            for node in map(self._decorated_declaration, self._ast.get("body", []))
-            if node.type == ASTType.CLASS_DECLARATION
-        }
+        nodes: dict[str, ASTNode] = {}
+        symbols: list[ClassSymbol] = []
+        for node in map(self._decorated_declaration, self._ast.get("body", [])):
+            symbol = self.current_scope.lookup(node.value) if node.type == ASTType.CLASS_DECLARATION else None
+            if isinstance(symbol, ClassSymbol):
+                symbols.append(symbol)
+                nodes[symbol.unique_name] = node
+        orders: dict[str, list[ClassSymbol]] = {}
         resolving: set[str] = set()
 
-        def linearize(name: str) -> tuple[str, ...]:
-            symbol = classes[name]
+        def linearize(symbol: ClassSymbol) -> list[ClassSymbol]:
+            name = symbol.unique_name
             if name not in nodes:
-                inherited_mro = symbol.mro or (symbol.name, *symbol.bases)
-                return (name, *inherited_mro[1:]) if symbol.name != name else inherited_mro
-            if symbol.mro:
-                return symbol.mro
+                return [symbol, *(symbol.base_symbols[base] for base in symbol.mro[1:])]
+            if name in orders:
+                return orders[name]
             if name in resolving:
-                self._raise_error(f"Inheritance cycle involving '{name}'", nodes[name], code="E0377")
+                self._raise_error(f"Inheritance cycle involving '{symbol.name}'", nodes[name], code="E0377")
             resolving.add(name)
-            parent_mros: list[list[str]] = []
-            for base in symbol.bases:
-                if base not in classes:
-                    self._raise_error(f"Unknown base class '{base}'", nodes[name], code="E0361")
-                parent_mros.append(list(linearize(base)))
-            parent_mros.append(list(symbol.bases))
-            result = [name]
-            while any(parent_mros):
-                candidate = next(
-                    (
-                        item
-                        for sequence in parent_mros
-                        if sequence
-                        for item in [sequence[0]]
-                        if all(item not in other[1:] for other in parent_mros)
-                    ),
-                    None,
-                )
+            bases = [symbol.base_symbols[base] for base in symbol.bases]
+            pending = [linearize(base) for base in bases] + [bases]
+            order = [symbol]
+            while pending := [sequence for sequence in pending if sequence]:
+                tails = {item.unique_name for sequence in pending for item in sequence[1:]}
+                candidate = next((sequence[0] for sequence in pending if sequence[0].unique_name not in tails), None)
                 if candidate is None:
-                    self._raise_error(f"Inconsistent method resolution order for '{name}'", nodes[name], code="E0377")
+                    self._raise_error(
+                        f"Inconsistent method resolution order for '{symbol.name}'", nodes[name], code="E0377"
+                    )
                 assert candidate is not None
-                result.append(candidate)
-                for sequence in parent_mros:
-                    if sequence and sequence[0] == candidate:
-                        sequence.pop(0)
+                order.append(candidate)
+                pending = [
+                    sequence[1:] if sequence[0].unique_name == candidate.unique_name else sequence
+                    for sequence in pending
+                ]
             resolving.remove(name)
-            symbol.mro = tuple(result)
-            return symbol.mro
+            orders[name] = order
+            return order
 
-        for name in classes:
-            linearize(name)
+        for symbol in symbols:
+            linearize(symbol)
+        for symbol in symbols:
+            self._name_class_bases(symbol, orders)
+
+    @staticmethod
+    def _name_class_bases(symbol: ClassSymbol, orders: dict[str, list[ClassSymbol]]) -> None:
+        """Give every base one name in the resolution order of a class.
+
+        A module may import a base under another name, or not see it at all, so two bases can share a name.
+        """
+        names = {symbol.unique_name: symbol.name}
+        for name in symbol.bases:
+            names.setdefault(symbol.base_symbols[name].unique_name, name)
+        taken = set(names.values())
+        bases = {}
+        for base in orders[symbol.unique_name][1:]:
+            name = names.get(base.unique_name, "")
+            if not name:
+                name = base.unique_name if base.name in taken else base.name
+                taken.add(name)
+            bases[name] = base
+        symbol.base_symbols = bases
+        # The type is shared by everything declared so far; it lists the names of the types that it converts to.
+        object.__setattr__(symbol.type, "bases", tuple(base.type.name for base in bases.values()))
+        symbol.mro = (symbol.name, *bases)
 
     def _analyze_module(self):
         self._register_builtins()

@@ -244,7 +244,7 @@ class ProtocolConformanceMixin:
             owner = (
                 class_symbol
                 if owner_name == class_symbol.name
-                else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
+                else class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
             )
             if isinstance(owner, ClassSymbol) and name in getattr(owner, members):
                 return owner_name, owner
