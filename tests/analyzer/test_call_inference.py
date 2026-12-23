@@ -69,3 +69,29 @@ def test_the_callers_parameter_is_not_any_type(returns: str, value: str, error: 
 def test_a_message_does_not_show_the_name_of_an_instance() -> None:
     [(code, message)] = _errors(DECLARATIONS + "fn main() -> None:\n    let f = mapped([1], [])\n")
     assert code in {"E0307", "E0373"} and message.isprintable()
+
+
+BOX = """class Box[T]:
+    pub value: T
+    fn new(value: T):
+        self.value = value
+    pub fn swap[{0}](self, other: {0}) -> {0}:
+        return {1}
+"""
+
+
+def test_a_method_parameter_hides_the_one_of_its_class() -> None:
+    use = "fn main() -> None:\n    let s: string = Box[int32](1).swap('a')\n"
+    assert _errors(BOX.format("T", "other") + use) == []
+    assert _errors(BOX.format("T", "self.value")) == [("E0300", "Cannot return T from function returning T'")]
+
+
+@pytest.mark.parametrize("name", ["T", "U"])
+def test_an_override_names_its_type_parameters_freely(name: str) -> None:
+    override = f"""class Text(Box[string]):
+    pub override fn swap[{name}](self, other: {name}) -> {name}:
+        return other
+"""
+    assert _errors(BOX.format("T", "other") + override) == []
+    wrong = override.replace(f"other: {name}", "other: string").replace("return other", "return self.swap(other)")
+    assert _errors(BOX.format("T", "other") + wrong)[0] == ("E0377", "Override 'swap' has incompatible signature")

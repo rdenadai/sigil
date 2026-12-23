@@ -83,6 +83,10 @@ caller, not even in a recursive call: in `fn two[T](v: T) -> list[T]`, the call
 is expected. An argument that leaves a parameter open, as `[]` does, takes it
 from the other arguments, then from the expected type.
 
+A type parameter of a method hides one of its class with the same name; they stay
+different types. An override may name the type parameters of the method
+differently.
+
 `self` and `Self` in a method of `Box[T]` are `Box[T]`. The static type stays the
 class that declares the method when a subclass inherits it.
 

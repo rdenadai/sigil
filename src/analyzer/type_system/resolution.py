@@ -121,19 +121,19 @@ class TypeResolutionMixin:
             seen.add(name)
         return names
 
-    def _distinct_type_parameters(self: Any, names: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        """Return the parameters of a local function, and those of the bodies around it.
+    @staticmethod
+    def _distinct_type_parameters(names: tuple[str, ...], enclosing: tuple[str, ...]) -> tuple[str, ...]:
+        """Return the names of the type parameters of a method or a local function inside the compiler.
 
         A type names a parameter by its text, and a body can use values of both. So a `T` that hides another `T` is
         named `T'`, which no source can spell.
         """
-        enclosing = tuple(dict.fromkeys(kind.name for scope in self._type_parameters for kind in scope.values()))
         distinct = []
         for name in names:
             while name in enclosing:
                 name += "'"
             distinct.append(name)
-        return tuple(distinct), enclosing
+        return tuple(distinct)
 
     def _lookup_type_parameter(self: Any, name: str) -> TypeParameterType | None:
         for parameters in reversed(self._type_parameters):
@@ -212,9 +212,7 @@ class TypeResolutionMixin:
         class_symbol = self._class_stack[-1]
         if not class_symbol.type_parameters:
             return class_symbol.type
-        arguments = (
-            self._lookup_type_parameter(name) or TypeParameterType(name) for name in class_symbol.type_parameters
-        )
+        arguments = (TypeParameterType(name) for name in class_symbol.type_parameters)
         return GenericType(class_symbol.type, tuple(arguments))
 
     def _validate_named_type(self: Any, type_name: str, node: ASTNode) -> SemanticType:

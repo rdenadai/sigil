@@ -36,3 +36,35 @@ fn main() -> None:
 """,
         "[3, 3]\n[s1, s1]\nk1\n[[n1, n1]]\n",
     )
+
+
+def test_a_method_parameter_hides_the_one_of_its_class(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Box[T]:
+    pub value: T
+    fn new(value: T):
+        self.value = value
+    pub fn swap[T](self, other: T) -> T:
+        print(self.value)
+        return other
+    pub fn pair[U](self, a: T, b: U) -> U:
+        print(a)
+        return b
+class Text(Box[string]):
+    fn new():
+        super(`t{1}`)
+    pub override fn swap[V](self, other: V) -> V:
+        print('text')
+        return other
+fn use[U](u: U) -> U:
+    let box = Box[U](u)
+    return box.pair(u, box.swap(u))
+fn main() -> None:
+    print(Box[int32](1).swap(`a{1}`))
+    let box: Box[string] = Text()
+    print(box.swap(3))
+    print(use(`z{1}`))
+""",
+        "1\na1\ntext\n3\nz1\nz1\nz1\n",
+    )

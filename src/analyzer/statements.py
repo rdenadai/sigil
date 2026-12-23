@@ -407,7 +407,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._raise_error(f"Function '{name}' already declared", node, code="E0360")
         type_parameters = self._type_parameter_names(node.value.type_parameters, node)
         if type_parameters:
-            type_parameters, enclosing = self._distinct_type_parameters(type_parameters)
+            enclosing = tuple(dict.fromkeys(kind.name for scope in self._type_parameters for kind in scope.values()))
+            type_parameters = self._distinct_type_parameters(type_parameters, enclosing)
             node.value.type_parameters = type_parameters
             node.metadata["enclosing_type_parameters"] = enclosing
             self._local_generic_functions[id(node)] = node
@@ -579,10 +580,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if self._class_stack[-1].type_parameters:
                 class_type = GenericType(
                     class_type,
-                    tuple(
-                        self._lookup_type_parameter(name) or TypeParameterType(name)
-                        for name in self._class_stack[-1].type_parameters
-                    ),
+                    tuple(TypeParameterType(name) for name in self._class_stack[-1].type_parameters),
                 )
             if (
                 node.value.return_type_node is None
@@ -626,9 +624,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if class_parameters:
                     parameter_type = GenericType(
                         parameter_type,
-                        tuple(
-                            self._lookup_type_parameter(name) or TypeParameterType(name) for name in class_parameters
-                        ),
+                        tuple(TypeParameterType(name) for name in class_parameters),
                     )
             if self.current_scope.contains_local(param.name):
                 self._raise_error(f"Parameter '{param.name}' already declared", node, code="E0360")
