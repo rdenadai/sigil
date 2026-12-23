@@ -245,6 +245,7 @@ class RecordCodegenMixin:
         self._record_types[layout_name] = record_type
         self._record_fields[layout_name] = {name: index for index, name in enumerate(fields)}
         self._record_field_types[layout_name] = fields
+        self._record_arguments[layout_name] = type_arguments  # type: ignore[attr-defined]
         self._record_defaults[layout_name] = {
             member.value.name: member.children[0] for member in node.children if member.children
         }
