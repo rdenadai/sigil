@@ -87,3 +87,5 @@ becomes `from util import double`.
 `sigil lint --format=json <file>`, which prints the same `sigilc.diagnostics/1`
 envelope with `"stage": "lint"`, the `L` code in `code`, and the rule name in
 `rule`.
+
+Designed in: [SEP-036: Built-in Linter](../proposals/036-linter.md).

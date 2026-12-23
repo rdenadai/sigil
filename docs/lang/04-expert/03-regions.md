@@ -17,3 +17,5 @@ See [`22-regions-and-defer.sl`](../../examples/04-expert/22-regions-and-defer.sl
 for the design coverage program.
 
 [Previous: Async](02-async.md) | [Expert](README.md) | Next: [Linearity](04-linearity.md)
+
+Designed in: [SEP-024: Regions and Cleanup](../../proposals/024-regions.md).

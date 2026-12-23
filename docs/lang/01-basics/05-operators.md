@@ -84,3 +84,5 @@ not perform. See the
 for the guarantees and for related limits in effect lowering.
 
 [Previous: Strings](04-strings.md) | [Basics](README.md) | Next: [Control flow](06-control-flow.md)
+
+Designed in: [SEP-004: Operators and Assignment](../../proposals/004-operators.md), [SEP-032: Chained Comparisons](../../proposals/032-chained-comparisons.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

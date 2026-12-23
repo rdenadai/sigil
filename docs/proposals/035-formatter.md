@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Formatting Source Code](../lang/formatting.md).
+
 ## Motivation
 
 Sigil should have one deterministic source format. A built-in formatter removes

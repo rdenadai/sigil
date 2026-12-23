@@ -73,3 +73,5 @@ or `sin` next to `import std.math`.
 [Modules](05-modules.md#standard-library) lists the other standard modules.
 
 [Previous: Pattern matching](07-match.md) | [Intermediate](README.md) | Next: [Testing](09-testing.md)
+
+Designed in: [SEP-042: Standard Library Modules](../../proposals/042-standard-library-modules.md).

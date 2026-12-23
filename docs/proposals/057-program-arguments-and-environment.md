@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented on Linux. macOS is best effort, and Windows waits for
 > SEP-040.
 
+**Guide:** [Program arguments and environment](../lang/02-intermediate/12-program-arguments.md). **Example:** [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl).
+
 ## Motivation
 
 A Sigil program cannot read its command-line arguments or its environment

@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Records](../lang/03-advanced/01-records.md). **Example:** [`15-records.sl`](../examples/03-advanced/15-records.sl).
+
 ## Overview
 
 Records describe nominal immutable values with named fields. A field may have a type,

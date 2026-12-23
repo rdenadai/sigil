@@ -71,3 +71,5 @@ Modules of other packages are imported the same way, with the dependency name
 as the first part of the path. See [Packages](10-packages.md).
 
 [Previous: Classes](04-classes.md) | [Intermediate](README.md) | Next: [Decorators](06-decorators.md)
+
+Designed in: [SEP-013: Modules and Imports](../../proposals/013-modules.md), [SEP-042: Standard Library Modules](../../proposals/042-standard-library-modules.md).

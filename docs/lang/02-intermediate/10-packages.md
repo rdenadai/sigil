@@ -174,3 +174,5 @@ See the runnable project in
 [`21-packages/`](../../examples/02-intermediate/21-packages/).
 
 [Previous: Testing](09-testing.md) | [Intermediate](README.md) | Next: [Files](11-files.md)
+
+Designed in: [SEP-039: Package Manager and Single-File Scripts](../../proposals/039-package-manager.md).

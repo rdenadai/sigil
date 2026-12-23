@@ -160,3 +160,5 @@ such as `Union[Base, Derived]`, is error `E0325`.
 runs these examples.
 
 [Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Standard math](08-standard-math.md)
+
+Designed in: [SEP-015: Match](../../proposals/015-match.md), [SEP-043: Union Type Patterns](../../proposals/043-union-type-patterns.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

@@ -12,6 +12,8 @@ superseded-by:
 > with codes, notes, help, and end spans, and human-readable type errors.
 > Structured fix edits wait for a v2 schema.
 
+**Guide:** [Reading Compiler Errors](../lang/errors.md).
+
 ## Motivation
 
 Type errors should explain the expected type, the found type, why the

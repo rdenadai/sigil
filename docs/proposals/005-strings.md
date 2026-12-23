@@ -12,6 +12,8 @@ superseded-by:
 > scalar length, embedded NUL values, `char` iteration, and `char` to
 > `int32`, `int64`, and checked `byte` casts.
 
+**Guide:** [Strings and Interpolation](../lang/01-basics/04-strings.md). **Example:** [`05-strings-and-interpolation.sl`](../examples/01-basics/05-strings-and-interpolation.sl), [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl).
+
 Sigil separates text from numeric bytes. A `string` is immutable Unicode text;
 `byte` is an unsigned numeric value from `0` to `255`. UTF-8 is the external
 and internal encoding for strings, but UTF-8 byte sequences are not exposed as

@@ -12,6 +12,8 @@ superseded-by:
 > Task executor with `std.io`, `std.net` and `std.process` (SEP-040, SEP-044,
 > SEP-056). There is no macOS CI runner, and Windows is future work.
 
+**Guide:** [Async and Await](../lang/04-expert/02-async.md). **Example:** [`21-async-await.sl`](../examples/04-expert/21-async-await.sl), [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl).
+
 ## Overview
 
 An async function describes a cold computation. `await` suspends its caller

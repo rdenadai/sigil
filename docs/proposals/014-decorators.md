@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Module functions/classes and local functions can be
 > decorated in single-file programs and imported modules.
 
+**Guide:** [Decorators](../lang/02-intermediate/06-decorators.md). **Example:** [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl).
+
 ## Overview
 
 `@` is syntax sugar for applying a callable to the declaration that follows.

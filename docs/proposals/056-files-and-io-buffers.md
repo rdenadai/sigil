@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented on Linux. macOS is best effort, and Windows waits for
 > SEP-040.
 
+**Guide:** [Files](../lang/02-intermediate/11-files.md). **Example:** [`22-files.sl`](../examples/02-intermediate/22-files.sl), [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl), [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl).
+
 ## Motivation
 
 A Sigil program cannot read or write a file. SEP-040 plans `io.read_file` and

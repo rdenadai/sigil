@@ -13,6 +13,8 @@ superseded-by:
 > file functions, and the UTF-8 helpers, and `std.net` provides the TCP client
 > and `resolve`. There is no macOS CI runner, and Windows is future work.
 
+**Guide:** [Async and Await](../lang/04-expert/02-async.md). **Example:** [`21-async-await.sl`](../examples/04-expert/21-async-await.sl), [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl).
+
 ## Motivation
 
 SEP-022 specifies suspension; SEP-023 defines cold `Task[T]` values and their

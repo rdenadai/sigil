@@ -16,3 +16,5 @@ The ownership model is design-only. See
 [`23-linear-types.sl`](../../examples/04-expert/23-linear-types.sl).
 
 [Previous: Regions](03-regions.md) | [Expert](README.md) | Next: [Hot reload](05-hot-reload.md)
+
+Designed in: [SEP-025: Linear and Affine Values](../../proposals/025-linear-types.md).

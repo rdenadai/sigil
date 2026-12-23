@@ -82,3 +82,5 @@ and compatible `Callable[...]` members are also supported. Calling a junction
 of callables distributes across its members and ordinary junction arguments.
 
 [Previous: Result](03-result.md) | [Advanced](README.md) | Next: [Custom literals](05-custom-literals.md)
+
+Designed in: [SEP-019: Junctions](../../proposals/019-junctions.md).

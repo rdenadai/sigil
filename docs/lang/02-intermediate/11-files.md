@@ -295,3 +295,5 @@ everywhere, but not through a `Reader` or `Writer` in async code. `std.path` and
 `fs.current_dir` work everywhere too.
 
 [Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Program arguments](12-program-arguments.md)
+
+Designed in: [SEP-056: Files, Paths, and I/O Buffers](../../proposals/056-files-and-io-buffers.md).

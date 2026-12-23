@@ -50,3 +50,5 @@ See [`01-comments-and-layout.sl`](../../examples/01-basics/01-comments-and-layou
   error (`E0388`).
 
 [Basics](README.md) | Next: [Bindings](02-bindings.md)
+
+Designed in: [SEP-001: Comments and Layout](../../proposals/001-comments-and-layout.md).

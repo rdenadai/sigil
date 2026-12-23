@@ -72,3 +72,5 @@ let weights   =   [10,  200,  3]
 `sigil fmt --stdin` writes the formatted source to stdout. With
 `--format=json`, a syntax error is printed as the `sigilc.diagnostics/1`
 envelope instead, and the command exits 1.
+
+Designed in: [SEP-035: Built-in Formatter](../proposals/035-formatter.md).

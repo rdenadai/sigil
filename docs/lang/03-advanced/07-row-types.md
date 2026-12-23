@@ -57,3 +57,5 @@ The complete program is
 [`16c-row-types.sl`](../../examples/03-advanced/16c-row-types.sl).
 
 [Previous: Generics](06-generics.md) | [Advanced](README.md) | Next: [Expert](../04-expert/README.md)
+
+Designed in: [SEP-030: Row Polymorphism](../../proposals/030-row-polymorphism.md).

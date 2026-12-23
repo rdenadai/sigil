@@ -101,3 +101,5 @@ See the [temperature series](../temperature-monitor.md#2-filter-a-series)
 for a pipeline that uses `filter` to keep only the matching values.
 
 [Previous: Macros](06-macros.md) | [Expert](README.md) | [Next: Generators](08-generators.md)
+
+Designed in: [SEP-028: Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md), [SEP-029: Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md).

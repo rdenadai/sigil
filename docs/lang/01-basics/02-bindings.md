@@ -74,3 +74,5 @@ initializer completes, no binding or destination is published. Inside a handler
 clause, a pattern can destructure the value returned by `resume`.
 
 [Previous: Layout](01-layout.md) | [Basics](README.md) | Next: [Values](03-values.md)
+
+Designed in: [SEP-002: Variables and Constants](../../proposals/002-variables.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

@@ -12,6 +12,8 @@ superseded-by:
 > constant, helper, and native function of `std.math` below. Other SEPs define
 > the other modules; see [Shipped modules](#shipped-modules).
 
+**Guide:** [Standard library](../lang/02-intermediate/05-modules.md#standard-library). **Example:** [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl).
+
 ## Motivation
 
 A Sigil function can live in two places today: the compiler, as a builtin, or

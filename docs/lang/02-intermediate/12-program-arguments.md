@@ -41,3 +41,5 @@ Run [`22d-program-arguments.sl`](../../examples/02-intermediate/22d-program-argu
 for a complete program.
 
 [Previous: Files](11-files.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
+
+Designed in: [SEP-057: Program Arguments and Environment](../../proposals/057-program-arguments-and-environment.md).

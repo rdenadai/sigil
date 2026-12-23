@@ -100,3 +100,5 @@ Records cannot declare methods, so they have no length. String length counts
 Unicode scalar values, and embedded NUL values are preserved.
 
 [Previous: Functions](07-functions.md) | [Basics](README.md) | Next: [Casts](09-casts.md)
+
+Designed in: [SEP-008: Built-in Functions](../../proposals/008-builtins.md).

@@ -67,3 +67,5 @@ that, as shown in the
 [lazy pipelines](../04-expert/07-iterators.md).
 
 [Previous: Ranges](02-ranges.md) | [Intermediate](README.md) | Next: [Classes](04-classes.md)
+
+Designed in: [SEP-011: Pipe Operator](../../proposals/011-pipe.md).

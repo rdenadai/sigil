@@ -66,3 +66,5 @@ For failures that a program should handle, functions return a
 [`Option`](01-basics/03-values.md#optional-values).
 
 [Language guide](README.md)
+
+Designed in: [SEP-034: Structured Type Diagnostics](../proposals/034-structured-diagnostics.md).

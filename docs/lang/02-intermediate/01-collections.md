@@ -212,3 +212,5 @@ A collection is freed when nothing refers to it any more. There is nothing to
 release by hand.
 
 [Intermediate](README.md) | Next: [Ranges](02-ranges.md)
+
+Designed in: [SEP-009: Collections and Generic Types](../../proposals/009-collections.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

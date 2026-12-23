@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Linting Source Code](../lang/linting.md).
+
 ## Motivation
 
 The compiler catches invalid programs, but many maintainability issues are

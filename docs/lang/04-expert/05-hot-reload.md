@@ -16,3 +16,5 @@ See [`24-hot-reload.sl`](../../examples/04-expert/24-hot-reload.sl). Runtime
 reload support is not available yet.
 
 [Previous: Linearity](04-linearity.md) | [Expert](README.md) | Next: [Macros](06-macros.md)
+
+Designed in: [SEP-026: Hot Reload](../../proposals/026-hot-reload.md).

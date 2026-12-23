@@ -23,3 +23,5 @@ or generics. See [`25-macros.sl`](../../examples/04-expert/25-macros.sl) for the
 reserved syntax.
 
 [Previous: Hot reload](05-hot-reload.md) | [Expert](README.md) | Next: [Iterators](07-iterators.md)
+
+Designed in: [SEP-027: Hygienic Macros](../../proposals/027-macros.md).

@@ -51,7 +51,11 @@ The page title is the H1; do not duplicate it in frontmatter.
 3. Discuss the design in a pull request.
 4. When implementation starts, set `approved:` and use `accepted` or `partial`.
 5. When every compiler stage works, set `status: implemented` and `implemented:`.
-6. Add or update the entry in the index below.
+6. From `partial` on, add a line under the status block that links the guide page
+   and an example, as in [SEP-009](009-collections.md):
+   `**Guide:** [Page](../lang/...). **Example:** [...](../examples/...).` The guide
+   page names the SEP on its last line. `tests/test_guide_status.py` checks both.
+7. Add or update the entry in the index below.
 
 ## SEP Index
 

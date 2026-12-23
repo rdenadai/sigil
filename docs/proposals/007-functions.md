@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Functions and Lambdas](../lang/01-basics/07-functions.md). **Example:** [`07-functions.sl`](../examples/01-basics/07-functions.sl), [`07b-named-and-default-arguments.sl`](../examples/01-basics/07b-named-and-default-arguments.sl).
+
 ## Overview
 
 Function declarations and lambda expressions are parsed into callable AST

@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented; synchronous handlers run natively with multi-shot
 > ownership coverage.
 
+**Guide:** [Algebraic Effects](../lang/04-expert/01-effects.md). **Example:** [`20-effects.sl`](../examples/04-expert/20-effects.sl).
+
 ## Overview
 
 Effects declare named operations independently of their implementation. A

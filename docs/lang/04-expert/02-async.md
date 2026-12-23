@@ -182,3 +182,5 @@ I/O with `std.io`,
 `yield` belongs to [SEP-041](../../proposals/041-generators-and-yield.md).
 
 [Previous: Effects](01-effects.md) | [Expert](README.md) | Next: [Regions](03-regions.md)
+
+Designed in: [SEP-023: Async and Await](../../proposals/023-async-await.md), [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md).
