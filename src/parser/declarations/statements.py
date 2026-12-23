@@ -11,6 +11,7 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser.base import ParserBase
+from src.parser.constants import METHOD_NAMES
 from src.parser.schema import (
     ASTClassAttribute,
     ASTClassMethod,
@@ -97,7 +98,7 @@ class DeclarationStatementParserMixin(ParserBase):
                     f"'{place.value}' cannot modify {target}", place.type, place.value, place.line, place.column
                 )
             if is_method:
-                func = self._function_statement(allow_self=not is_static)
+                func = self._function_statement(allow_self=not is_static, method=True)
                 members.append(
                     ASTNode(
                         type=ASTType.CLASS_METHOD,
@@ -170,7 +171,7 @@ class DeclarationStatementParserMixin(ParserBase):
         is_static = bool(self._accept({TokenKeyword.STATIC}))
         is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
-        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        name = self._match(METHOD_NAMES)
         self._match({TokenDelimiter.LPAREN})
         params = []
         if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:

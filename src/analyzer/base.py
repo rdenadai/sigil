@@ -402,6 +402,7 @@ class AnalyzerBase(
         elif isinstance(semantic_type, MapType):
             self._reject_complex_collection_element(semantic_type.key, node)
             self._reject_complex_collection_element(semantic_type.value, node)
+            self._validate_hashable_key(semantic_type.key, node)  # type: ignore[attr-defined]
             self._validate_complex_collection_types(semantic_type.key, node)
             self._validate_complex_collection_types(semantic_type.value, node)
         elif isinstance(semantic_type, OptionType):

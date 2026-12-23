@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword, TokenLiteral, TokenOperator
+from src.lexer import (
+    TokenAnnotationTypes,
+    TokenDelimiter,
+    TokenIdentifier,
+    TokenKeyword,
+    TokenLiteral,
+    TokenOperator,
+)
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 if TYPE_CHECKING:
@@ -14,7 +21,7 @@ if TYPE_CHECKING:
 class DestructuringParserMixin:
     def _safe_member_expression(self: Parser, receiver: ASTNode) -> ASTNode:  # type: ignore[misc]
         token = self._match({TokenOperator.SAFE_DOT})
-        member = self._match({TokenIdentifier.IDENTIFIER})
+        member = self._match({TokenIdentifier.IDENTIFIER, TokenAnnotationTypes.SET})
         type_arguments: tuple[ASTNode, ...] = ()
         if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
             if self._looks_like_valid_type_application():

@@ -46,7 +46,7 @@ static uint8_t sigil_map_rebuild_index(sigil_map *map, uint64_t capacity) {
     map->index = index;
     map->index_capacity = capacity;
     for (uint64_t i = 0; i < map->length; ++i) {
-        uint64_t slot = map->key_ops.hash(sigil_map_at(map->keys, i, &map->key_ops)) & (capacity - 1);
+        uint64_t slot = sigil_hash_slot(map->key_ops.hash(sigil_map_at(map->keys, i, &map->key_ops)), capacity);
         for (uint64_t probes = 0; probes < capacity; ++probes) {
             if (index[slot] == 0) {
                 index[slot] = i + 1;
@@ -95,7 +95,7 @@ static uint64_t sigil_map_slot(const sigil_map *map, const void *key, uint8_t *f
         *found = 0;
         return 0;
     }
-    uint64_t slot = map->key_ops.hash(key) & (map->index_capacity - 1);
+    uint64_t slot = sigil_hash_slot(map->key_ops.hash(key), map->index_capacity);
     for (uint64_t probes = 0; probes < map->index_capacity; ++probes) {
         uint64_t entry = map->index[slot];
         if (entry == 0) {

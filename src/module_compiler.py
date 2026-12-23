@@ -102,9 +102,16 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
                     (base.codegen_name or base.name) in referenced_class_names for base in symbol.base_symbols.values()
                 )
             }
-            if descendants <= referenced_class_names:
+            # Copying or comparing an object reads its fields, so their classes are needed even when they are private.
+            field_classes = {
+                name
+                for referenced in referenced_class_names & class_symbols.keys()
+                for field in class_symbols[referenced].attributes.values()
+                for name in _class_type_names(field.type)
+            }
+            if descendants | field_classes <= referenced_class_names:
                 break
-            referenced_class_names.update(descendants)
+            referenced_class_names |= descendants | field_classes
         analysis["displaced_fields"] = displaced
         analysis["module_record_symbols"] = record_symbols
         analysis["module_protocol_symbols"] = protocol_symbols
@@ -261,7 +268,12 @@ def compile_module_graph(
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
-    native_functions = [symbol for analysis in analyses.values() for symbol in analysis.get("native_functions", ())]
+    native_functions = [
+        symbol
+        for analysis in analyses.values()
+        for symbol in analysis.get("native_functions", ())
+        if not symbol.type_parameters
+    ]
     if native_functions:
         # Drop the callable forms of unused natives, so the program only refers to the C code it needs.
         for symbol in native_functions:

@@ -613,7 +613,12 @@ class ExpressionAnalyzerMixin(
                             f"Cannot assign to constant member '{left.children[0].value}'", left, code="E0366"
                         )
                     if assignment_operator == "=" and (assigned_fields is None or field_name in assigned_fields):
-                        self._raise_error("Cannot initialize an initialized member with '='", node, code="E0367")
+                        self._raise_error(
+                            "Cannot initialize an initialized member with '='",
+                            node,
+                            code="E0367",
+                            help="use ':=' to replace the value that the field has from its declaration",
+                        )
                     if (
                         assignment_operator == ":="
                         and assigned_fields is not None
