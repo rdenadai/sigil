@@ -1,9 +1,11 @@
 """Random programs of functions, handlers and clauses, and a direct interpreter of SEP-022 for them.
 
 A program is a tree of tuples. Expressions: ("text", s), ("name", n), ("join", parts), ("call", f, arguments),
-("perform", effect, arguments), ("resume", value) and ("handle", computation, {effect: (parameters, block)}).
+("perform", effect, arguments), ("resume", value), ("handle", computation, {effect: (parameters, block)}) and
+("method", m, omitted, [receiver, argument]): when the argument is `omitted`, it is the default of the parameter.
 Statements: ("let", n, value), ("set", n, value), ("print", value), ("return", value), ("loop", count, block),
-("if", n, text, block, block) and ("match", call, n, statement, statement). Every value is a string.
+("drop", value), ("if", n, text, block, block) and ("match", call, n, statement, statement). Every value is a
+string. An object of the class `Item` is the string in its field, in a variable whose name starts with "o".
 """
 
 import copy
@@ -22,6 +24,37 @@ fn bad(x: string) -> Result[string, string]:
 fn join(a: string, b: string) -> string:
     return `{a}{b}`
 """
+# Each method has an effect of its own, and a default that performs may have another one.
+METHODS = {
+    "both": ("Two", "pick", "x, self.text", [("name", "x"), ("name", "text")], None),
+    "late": ("Ask", "next", "self.text", [("name", "text")], "Out"),
+    "twin": ("Ask", "next", "x", [("name", "x")], "Ask"),
+    "calm": (None, None, None, None, "Two"),
+}
+OBJECT = "o"
+
+
+def _default(effect):
+    return "perform", effect, [("text", "d")] * EFFECTS[effect][1]
+
+
+def _methods():
+    """Return the source of the class, and its methods as functions whose first parameter is the field."""
+    source = "class Item:\n    text: string\n    fn new(text: string):\n        self.text = text\n"
+    functions = {}
+    for name, (effect, operation, written, arguments, default) in METHODS.items():
+        value = f" = {_expression_source(_default(default), '')[1:-1]}" if default else ""
+        result, parts = "string", [("name", "text"), ("name", "x")]
+        text = "{self.text}{x}"
+        if effect:
+            result += f" & {{{effect}}}"
+            parts.append(("perform", effect, arguments))
+            text += f"{{perform {effect}.{operation}({written})}}"
+        source += f"    fn {name}(self, x: string{value}) -> {result}:\n        return `{text}`\n"
+        functions[name] = ["text", "x"], [("return", ("join", parts))], False
+    return source, functions
+
+
 LETTERS = "abcd"
 # A clause that resumes twice doubles the work left, so a program over these limits is not used.
 STEPS, LINES, DEPTH, TEXT = 20_000, 60, 400, 200
@@ -65,7 +98,7 @@ class _Frame:
 
 class Interpreter:
     def __init__(self, functions):
-        self.functions, self.stack, self.printed = functions, [], []
+        self.functions, self.stack, self.printed = {**functions, **_methods()[1]}, [], []
 
     def run(self, block):
         self._enter(block, _Scope())
@@ -137,7 +170,7 @@ class Interpreter:
     def _apply(self, node, values):
         if node[0] == "join":
             return "".join(values)
-        if node[0] == "call":
+        if node[0] in {"call", "method"}:
             if node[1] in {"good", "bad"}:
                 return node[1], values[0]
             parameters, block, _ = self.functions[node[1]]
@@ -176,6 +209,8 @@ class Interpreter:
             scope.owner(statement[1])[statement[1]] = value
         elif statement[0] == "print":
             self.printed.append(value)
+        elif statement[0] == "drop":
+            pass
         else:
             while self.stack.pop().kind != "function":
                 pass
@@ -195,6 +230,8 @@ def effects(node, signatures):
         found.add(node[1])
     elif node[0] == "call":
         found |= signatures.get(node[1], set())
+    elif node[0] == "method" and METHODS[node[1]][0]:
+        found.add(METHODS[node[1]][0])
     return found.union(*(effects(child, signatures) for child in node[1:] if isinstance(child, (list, tuple))))
 
 
@@ -219,6 +256,7 @@ class Generator:
         return f"v{self.names}"
 
     def _atom(self, names):
+        names = [name for name in names if not name.startswith(OBJECT)]
         if names and self.random.random() < 0.65:
             return "name", self.random.choice(names)
         return "text", self.random.choice(LETTERS)
@@ -237,11 +275,26 @@ class Generator:
         if choice < 0.78:
             effect = self.random.choice(sorted(EFFECTS))
             return "perform", effect, self._operands(EFFECTS[effect][1], names, depth, clause)
+        if choice < 0.9:
+            return self._method(names, depth, clause)
         plain = [name for name, (_, _, fails) in self.functions.items() if not fails]
         if not plain:
             return self._atom(names)
         name = self.random.choice(plain)
         return "call", name, self._operands(len(self.functions[name][0]), names, depth, clause)
+
+    def _method(self, names, depth, clause=False):
+        """Call a method of a variable, or of a new object whose field may come from a value that suspends."""
+        name = self.random.choice(sorted(METHODS))
+        objects = [name for name in names if name.startswith(OBJECT)]
+        if objects and self.random.random() < 0.5:
+            receiver = "name", self.random.choice(objects)
+        else:
+            receiver = self._expression(names, depth - 1, clause)
+        default = METHODS[name][-1]
+        omitted = default is not None and self.random.random() < 0.6
+        argument = _default(default) if omitted else self._expression(names, depth - 1, clause)
+        return "method", name, omitted, [receiver, argument]
 
     def _handle(self, names, assigned, depth):
         """Return a `handle` of a computation that performs, or None."""
@@ -271,7 +324,11 @@ class Generator:
         names, assigned, block = list(names), list(assigned), []
         for _ in range(self.random.randint(1, 3)):
             choice = self.random.random()
-            if choice < 0.35 or not assigned:
+            if choice < 0.1:
+                name = OBJECT + self._name()
+                block.append(("let", name, self._expression(names, 1, clause)))
+                names.append(name)
+            elif choice < 0.35 or not assigned:
                 name = self._name()
                 block.append(("let", name, self._value(names, assigned, depth, clause)))
                 names.append(name)
@@ -279,13 +336,17 @@ class Generator:
             elif choice < 0.55:
                 target = self.random.choice(assigned)
                 block.append(("set", target, self._value(names, assigned, depth, clause)))
+            elif choice < 0.6:
+                handled = self._handle(names, assigned, depth) if depth > 0 else None
+                block.append(("drop", handled or self._method(names, 2, clause)))
             elif choice < 0.65:
                 block.append(("print", self._expression(names, 2, clause)))
             elif choice < 0.8:
                 block.append(self._match(names, assigned, clause))
             elif depth > 0:
                 inner = [self._block(names, assigned, depth - 1, clause, nested=True) for _ in range(2)]
-                condition = self.random.choice(names), self.random.choice(LETTERS)
+                # A variable to assign to always exists here, and it holds a string.
+                condition = self.random.choice(assigned), self.random.choice(LETTERS)
                 block.append(("loop", 2, inner[0]) if choice < 0.9 else ("if", *condition, *inner))
         if not nested:
             block.append(
@@ -339,6 +400,9 @@ def _expression_source(node, indent, template=True):
         return text
     if kind == "perform":
         return f"(perform {node[1]}.{EFFECTS[node[1]][0]}({', '.join(operands)}))"
+    if kind == "method":
+        receiver = operands[0] if node[-1][0][-1][:1] == OBJECT else f"Item({operands[0]})"
+        return f"{receiver}.{node[1]}({'' if node[2] else operands[1]})"
     return f"{node[1]}({', '.join(operands)})"
 
 
@@ -358,7 +422,12 @@ def _block_source(block, indent):
                 lines.append(f"{indent}    {name}({statement[2]}) => {_block_source([arm], '')[0]}")
         else:
             value = _expression_source(statement[-1], indent)
-            opening = {"let": "let {}: string = ", "set": "{} := ", "print": "print(", "return": "return "}[kind]
+            if kind == "let" and statement[1].startswith(OBJECT):
+                lines.append(f"{indent}let {statement[1]}: Item = Item({value})")
+                continue
+            opening = {"drop": "", "let": "let {}: string = ", "set": "{} := ", "print": "print(", "return": "return "}[
+                kind
+            ]
             lines.append(f"{indent}{opening.format(statement[1])}{value}{')' if kind == 'print' else ''}")
     return lines
 
@@ -378,4 +447,4 @@ def random_program(seed):
         lines.append(f"fn {name}({', '.join(f'{parameter}: string' for parameter in parameters)}) -> {result}:")
         lines += _block_source(block, "    ")
     lines += ["fn main() -> None:", *_block_source(generator.main, "    "), ""]
-    return PRELUDE + "\n".join(lines), "\n".join([*printed, ""])
+    return PRELUDE + _methods()[0] + "\n".join(lines), "\n".join([*printed, ""])
