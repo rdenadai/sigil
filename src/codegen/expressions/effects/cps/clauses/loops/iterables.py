@@ -226,9 +226,6 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                 self._cps_shared_handler = saved_shared_handler
                 stage_managed = managed_names if owns_frame else managed_names | owned_names
                 stage_owned = owned_names if owns_frame else frozenset()
-                body_owned = stage_owned | (
-                    frozenset({statement.value[-1].value}) if self._cps_owned_value_type(element_type) else frozenset()
-                )
                 self._builder = ir.IRBuilder(function.append_basic_block("entry"))
                 self._locals, self._local_semantic_types = {}, {}
                 for offset, (capture, _, kind) in enumerate(captures, start=2):
@@ -261,6 +258,10 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     self._builder.store(value, slot)
                     self._locals[local] = slot
                     self._local_semantic_types[local] = kind
+                if not owns_frame:
+                    stage_managed, stage_owned = self._cps_clause_own_assigned(
+                        [statement, *suffix], captures, shared_names, stage_managed, stage_owned
+                    )
                 environment = function.args[1] if handler_environment is not None else None
                 self._cps_rebind_shared_captures(environment, shared_names)
                 saved_names, saved_kinds = dict(self._locals), dict(self._local_semantic_types)
@@ -268,7 +269,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                 shadowed = {
                     item.value: f"{name}.outer.{item.value}" for item in statement.value if item.value in saved_names
                 }
-                body_managed = stage_managed
+                body_managed, body_owned = stage_managed, stage_owned
                 for local, shadow_key in shadowed.items():
                     self._locals[shadow_key] = saved_names[local]
                     self._local_semantic_types[shadow_key] = saved_kinds[local]
@@ -399,12 +400,12 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                 self._locals[iterator] = slot
                 self._local_semantic_types[iterator] = element_type
 
-                def next_iteration(current_managed, current_owned):
-                    loop_captures = {capture for capture, _, _ in captures}
-                    for local in sorted(current_owned - loop_captures):
+                def next_iteration(current_managed, current_owned, owns):
+                    capture_names = {shadowed.get(capture, capture) for capture, _, _ in captures}
+                    for local in sorted(current_owned - capture_names):
                         kind = self._local_semantic_types[local]
                         self._release_typeops_value(self._builder.load(self._locals[local]), kind)
-                    current_owned = current_owned & loop_captures
+                    current_owned = carried_owned = current_owned & capture_names
                     current_request = self._builder.load(self._locals[request_key])
                     current_environment = self._builder.load(self._locals[environment_key])
                     current_limit = self._builder.load(self._locals[limit_key])
@@ -441,13 +442,14 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             current_owned = (current_owned - {shadow_key}) | {local}
                     if suffix_function is not None:
                         finished = finish_shared_suffix(current_request, current_environment, current_owned)
+                        self._cps_clause_release_loop_frame((), function.args[0] if owns else None)
                     else:
                         finished = self._emit_cps_clause_stage(
                             suffix,
                             runner,
                             current_request,
                             layouts,
-                            owns_request=False,
+                            owns_request=owns,
                             handler_environment=current_environment if environment is not None else None,
                             managed_names=current_managed,
                             owned_names=current_owned,
@@ -459,11 +461,6 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     self._builder.store(finished, result_slot)
                     self._builder.branch(merged)
                     self._builder.position_at_end(continuing)
-                    capture_names = {shadowed.get(capture, capture) for capture, _, _ in captures}
-                    for local in sorted(current_owned - capture_names):
-                        self._cps_clause_release(
-                            self._builder.load(self._locals[local]), self._local_semantic_types[local]
-                        )
                     continued = self._builder.call(
                         borrowed,
                         (
@@ -478,18 +475,21 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             current_direction,
                         ),
                     )
+                    self._cps_clause_release_loop_frame(carried_owned, function.args[0] if owns else None)
                     self._builder.store(continued, result_slot)
                     self._builder.branch(merged)
                     self._builder.position_at_end(merged)
                     return self._builder.load(result_slot)
 
-                def break_loop(current_managed, current_owned):
+                def break_loop(current_managed, current_owned, owns):
                     if suffix_function is not None:
-                        return finish_shared_suffix(
+                        finished = finish_shared_suffix(
                             self._builder.load(self._locals[request_key]),
                             self._builder.load(self._locals[environment_key]),
                             current_owned,
                         )
+                        self._cps_clause_release_loop_frame((), function.args[0] if owns else None)
+                        return finished
                     current_slots = {
                         local: (self._locals[local], self._local_semantic_types[local]) for local in shadowed
                     }
@@ -512,7 +512,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             runner,
                             self._builder.load(self._locals[request_key]),
                             layouts,
-                            owns_request=False,
+                            owns_request=owns,
                             handler_environment=(
                                 self._builder.load(self._locals[environment_key]) if environment is not None else None
                             ),
@@ -607,7 +607,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                 self._builder.position_at_end(done)
                 self._locals, self._local_semantic_types = saved_names, saved_kinds
                 if suffix_function is not None:
-                    result = finish_shared_suffix(function.args[0], function.args[1], stage_owned if owns_frame else ())
+                    result = finish_shared_suffix(function.args[0], function.args[1], stage_owned)
                     if owns_frame:
                         _, release, _ = self._cps_clause_runtime()
                         self._builder.call(release, (function.args[0],))

@@ -407,8 +407,10 @@ class CallableAnalyzerMixin:
                 )
             self._convert_storage(arguments[0], expected_payload)
         elif is_builtin_call and node.value == "Ok" and arguments:
+            self._open_results.append(node)  # type: ignore[attr-defined]
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif is_builtin_call and node.value == "Err" and arguments:
+            self._open_results.append(node)  # type: ignore[attr-defined]
             result_type = ResultType(UnknownType("unknown Result value"), self._node_type(arguments[0]))
         elif is_builtin_call and node.value in {"abs", "min", "max"} and arguments:
             result_type = self._node_type(arguments[0])

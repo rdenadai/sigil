@@ -49,6 +49,11 @@ def _program(body: str) -> str:
             id="declaration",
         ),
         pytest.param(
+            "let value: Option[string] = flag ? `{perform Choice.pick()}` : `f`\nreturn value ?? `none`",
+            "1|2\n",
+            id="option-declaration",
+        ),
+        pytest.param(
             "let value: int32 = 7\nvalue := flag ? 0 : perform Choice.pick()\nreturn `{value}`",
             "0\n",
             id="skipped-branch",
@@ -157,6 +162,12 @@ def test_template_interpolation_performs(tmp_path: Path, body: str, expected: st
             "    0 => `z {perform Choice.pick()}`\n    _ => `o`\nreturn describe(0)",
             "z 1|z 2\n",
             id="lambda-match-arm",
+        ),
+        pytest.param(
+            "let size: int32 = int32(len(`ab {perform Choice.pick() * 10}`))\nlet k: int32 = 0\n"
+            "loop k < int32(len(`{perform Choice.name()}`)):\n    k := k + 1\nreturn `{size} {k}`",
+            "5 1|5 1\n",
+            id="cast",
         ),
     ],
 )

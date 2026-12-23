@@ -193,6 +193,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
     def _cps_normalized_operands(self, expression):
         result_type = self._node_semantic_type(expression)
         receiver = expression.metadata.get("junction_receiver_expression")
+        if expression.type == ASTType.TRY_EXPRESSION:
+            return self._cps_unary_operands(expression)
         if (
             expression.type == ASTType.CLASS_MEMBER_ACCESS
             and isinstance(receiver, ASTNode)

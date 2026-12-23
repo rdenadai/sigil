@@ -134,6 +134,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._predeclared_imports: set[int] = set()
         self._type_parameters: list[dict[str, TypeParameterType]] = []
         self._expected_expression_type: SemanticType | None = None
+        # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
+        self._open_results: list[ASTNode] = []
         self._option_inference_nodes: dict[int, set[int]] = {}
         # Declarations whose only value so far is None, by symbol id; an assignment gives them a type.
         self.open_option_declarations: dict[int, ASTNode] = {}
@@ -571,10 +573,15 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _visit_declared(self, node: ASTNode, kind: SemanticType | None) -> Any:
         """Visit a value whose declared type may select the generic class it constructs.
 
-        A collection literal takes the declared type when empty, and converts None to a declared Option.
+        A collection literal takes the declared type when empty, and converts None to a declared Option. `Ok` and
+        `Err` take the type of the variant they do not hold.
         """
         self._declare_wide_literal(node, kind)
-        if self._selects_generic_class(kind) or node.type in COLLECTION_LITERALS:
+        if (
+            self._selects_generic_class(kind)
+            or node.type in COLLECTION_LITERALS
+            or self._nested_result_context(kind) is not None  # type: ignore[attr-defined]
+        ):
             return self._visit_expecting(node, kind)
         return self._safe_visit(node)
 

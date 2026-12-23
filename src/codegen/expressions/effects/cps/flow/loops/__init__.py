@@ -86,45 +86,9 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         values = tuple(self._builder.load(self._locals[name]) for name in names)
         outcome_type = function.function_type.return_type
         pointer = ir.IntType(8).as_pointer()
-        suffix_function = ir.Function(
-            self.module,
-            ir.FunctionType(outcome_type, (pointer, *[value.type for value in values])),
-            name=f"{function.name}.effect.loop.suffix.{len(self.module.globals)}",
+        break_loop = self._cps_loop_exit(
+            suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue, exits=2
         )
-        suffix_function.linkage = "private"
-        saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
-        saved_options, saved_lists = self._option_locals, self._list_locals
-        saved_scope = self._cps_enter_runtime_scope()
-        self._builder = ir.IRBuilder(suffix_function.append_basic_block("entry"))
-        self._locals, self._local_semantic_types = {}, {}
-        self._option_locals, self._list_locals = [], []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
-        inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
-        if inherited:
-            pending[id(suffix_function.args[0])] = inherited
-        try:
-            for name, semantic_type, value in zip(names, types.values(), suffix_function.args[1:], strict=True):
-                slot = self._entry_alloca(value.type, name)
-                self._builder.store(value, slot)
-                self._locals[name] = slot
-                self._local_semantic_types[name] = semantic_type
-                self._retain_managed(value, semantic_type)
-                self._track_managed_local(slot, semantic_type)
-            self._emit_cps_sequence(
-                suffix,
-                function,
-                on_fallthrough,
-                cleanup=cleanup,
-                parent_frame=suffix_function.args[0],
-                on_break=on_break,
-                on_continue=on_continue,
-            )
-        finally:
-            if inherited:
-                pending.pop(id(suffix_function.args[0]), None)
-            self._cps_leave_runtime_scope(saved_scope)
-            self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
-            self._option_locals, self._list_locals = saved_options, saved_lists
         loop_function = ir.Function(
             self.module,
             ir.FunctionType(
@@ -141,10 +105,6 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals = []
         self._list_locals = []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
-        inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
-        if inherited:
-            pending[id(loop_function.args[4])] = inherited
         try:
             for name, semantic_type, value in zip(names, types.values(), loop_function.args[5:], strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -202,13 +162,6 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 del self._locals[name]
                 del self._local_semantic_types[name]
 
-            def break_loop(active_parent):
-                result = self._builder.call(
-                    suffix_function, (active_parent, *(self._builder.load(self._locals[name]) for name in names))
-                )
-                self._release_cps_managed_locals()
-                self._builder.ret(result)
-
             break_loop(loop_function.args[4])
             self._builder.position_at_end(body)
             self._restore_managed_tracking(loop_tracking)
@@ -227,6 +180,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             iteration_tracking = self._cleanup_snapshot()
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 finished = self._builder.function.append_basic_block("effect_loop_final")
                 advance = self._builder.function.append_basic_block("effect_loop_advance")
                 self._builder.cbranch(
@@ -278,7 +232,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                     self._builder.load(self._locals[stop_name]),
                     step_value,
                     self._builder.load(self._locals[inclusive_name]),
-                    active_parent,
+                    active_parent if active_parent is not None else ir.Constant(pointer, None),
                     *(self._builder.load(self._locals[name]) for name in names),
                 )
                 result = self._builder.call(loop_function, arguments)
@@ -304,8 +258,6 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 self._cps_inline_loop = previous_inline_loop
                 self._cps_quiet_loop = previous
         finally:
-            if inherited:
-                pending.pop(id(loop_function.args[4]), None)
             self._cps_leave_runtime_scope(saved_scope)
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._option_locals = saved_options
@@ -324,6 +276,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         values = tuple(self._builder.load(self._locals[name]) for name in names)
         pointer = ir.IntType(8).as_pointer()
         outcome_type = function.function_type.return_type
+        break_loop = self._cps_loop_exit(suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue)
         loop_function = ir.Function(
             self.module,
             ir.FunctionType(outcome_type, (pointer, *[value.type for value in values])),
@@ -338,10 +291,6 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals = []
         self._list_locals = []
-        pending = getattr(self, "_cps_unattached_cleanups", {})
-        inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
-        if inherited:
-            pending[id(loop_function.args[0])] = inherited
         try:
             for name, semantic_type, value in zip(names, types.values(), loop_function.args[1:], strict=True):
                 slot = self._entry_alloca(value.type, name)
@@ -359,7 +308,12 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             if loop.value is None:
                 self._builder.branch(body)
             else:
-                self._builder.cbranch(self._emit_expression(loop.value), body, completed)
+                enclosing_exit = self._cps_error_exit
+                self._cps_error_exit = loop_function, cleanup, loop_function.args[0]
+                condition = self._emit_expression(loop.value)
+                self._drain_expression_temporaries()
+                self._cps_error_exit = enclosing_exit
+                self._builder.cbranch(condition, body, completed)
             loop_locals = self._locals.copy()
             loop_types = self._local_semantic_types.copy()
             loop_tracking = self._save_managed_tracking()
@@ -367,15 +321,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             if loop.value is None:
                 self._builder.unreachable()
             else:
-                self._emit_cps_sequence(
-                    suffix,
-                    function,
-                    on_fallthrough,
-                    cleanup=cleanup,
-                    parent_frame=loop_function.args[0],
-                    on_break=on_break,
-                    on_continue=on_continue,
-                )
+                break_loop(loop_function.args[0])
             self._builder.position_at_end(body)
             self._locals = loop_locals
             self._local_semantic_types = loop_types
@@ -383,23 +329,16 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             iteration_tracking = self._cleanup_snapshot()
 
             def repeat(active_parent):
+                self._cps_leave_loop_scope(carried)
                 if self._cps_loop_branch_back(quiet, active_parent):
                     return
-                arguments = (active_parent,) + tuple(self._builder.load(self._locals[name]) for name in names)
+                arguments = (
+                    active_parent if active_parent is not None else ir.Constant(pointer, None),
+                    *(self._builder.load(self._locals[name]) for name in names),
+                )
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
                 self._builder.ret(result)
-
-            def break_loop(active_parent):
-                self._emit_cps_sequence(
-                    suffix,
-                    function,
-                    on_fallthrough,
-                    cleanup=cleanup,
-                    parent_frame=active_parent,
-                    on_break=on_break,
-                    on_continue=on_continue,
-                )
 
             previous, quiet = self._cps_enter_quiet_loop(
                 loop_function, head, loop_function.args[0], carried, iteration_tracking
@@ -417,8 +356,6 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             finally:
                 self._cps_quiet_loop = previous
         finally:
-            if inherited:
-                pending.pop(id(loop_function.args[0]), None)
             self._cps_leave_runtime_scope(saved_scope)
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._option_locals = saved_options
