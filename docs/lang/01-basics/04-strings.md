@@ -103,3 +103,5 @@ runtime error to stderr and exit with status 1. See
 [`05b-string-methods.sl`](../../examples/01-basics/05b-string-methods.sl).
 
 [Previous: Values](03-values.md) | [Basics](README.md) | Next: [Operators](05-operators.md)
+
+Designed in: [SEP-005: Strings and Bytes](../../proposals/005-strings.md).

@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Local `.sl` modules support imports, explicit exports,
 > dependency analysis, native code generation, and ordered value initialization.
 
+**Guide:** [Modules and Imports](../lang/02-intermediate/05-modules.md). **Example:** [`12-modules-and-imports.sl`](../examples/02-intermediate/12-modules-and-imports.sl).
+
 ## Overview
 
 Sigil loads local `.sl` modules relative to the directory containing the entry

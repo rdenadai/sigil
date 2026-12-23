@@ -12,6 +12,8 @@ superseded-by:
 > `try expression`, `try` handlers, `finally`, and native `PipelineError`
 > reporting are implemented.
 
+**Guide:** [Result and `try`](../lang/03-advanced/03-result.md). **Example:** [`17-result-and-try.sl`](../examples/03-advanced/17-result-and-try.sl).
+
 ## Overview
 
 `Result` is the implemented success-or-failure value convention. The

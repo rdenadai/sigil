@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** partial
 
+**Guide:** [Packages](../lang/02-intermediate/10-packages.md), [`sigil` commands](../lang/tools/README.md). **Example:** [`main.sl`](../examples/02-intermediate/21-packages/main.sl).
+
 ## Motivation
 
 Projects need reproducible dependency resolution, while small scripts should

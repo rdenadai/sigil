@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented
 > destruction implemented.
 
+**Guide:** [Classes and Inheritance](../lang/02-intermediate/04-classes.md). **Example:** [`11-classes.sl`](../examples/02-intermediate/11-classes.sl).
+
 Classes provide nominal state, methods, visibility modifiers, static members,
 and inheritance syntax. Abstract classes provide a nominal base contract that
 cannot be instantiated directly.

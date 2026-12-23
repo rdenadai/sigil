@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented on Linux: `std.process`, `std.shared`, and
 > `File.is_terminal`. macOS is best effort and Windows is future work.
 
+**Guide:** [Child Processes](../lang/04-expert/10-processes.md), [`std.process`](../lang/std/process.md), [Shared Memory](../lang/04-expert/11-shared-memory.md). **Example:** [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl), [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl).
+
 ## Motivation
 
 A Sigil program cannot start another program, capture its output, or wait for

@@ -10,6 +10,8 @@ superseded-by:
 
 > **Status:** implemented
 
+**Guide:** [Source Layout and Comments](../lang/01-basics/01-layout.md). **Example:** [`01-comments-and-layout.sl`](../examples/01-basics/01-comments-and-layout.sl).
+
 ## Overview
 
 Sigil uses line comments and significant indentation. A comment starts with

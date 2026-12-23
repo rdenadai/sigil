@@ -112,3 +112,5 @@ the `std.io` module is specified by
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 [Expert](README.md) | Next: [Async](02-async.md)
+
+Designed in: [SEP-022: Algebraic Effects](../../proposals/022-effects.md), [SEP-033: Surface Ergonomics](../../proposals/033-surface-ergonomics.md).

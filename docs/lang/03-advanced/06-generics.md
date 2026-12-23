@@ -89,3 +89,5 @@ Generic support is partial: the examples cover functions, classes, bounds, and
 protocol specialization, while some future combinations remain proposal work.
 
 [Previous: Custom literals](05-custom-literals.md) | [Advanced](README.md) | Next: [Row types](07-row-types.md)
+
+Designed in: [SEP-021: Generics](../../proposals/021-generics.md).

@@ -12,6 +12,8 @@ superseded-by:
 > and narrowing work end to end; see [Status](#status) for known gaps in
 > related features.
 
+**Guide:** [Match a union member](../lang/02-intermediate/07-match.md#match-a-union-member). **Example:** [`15f-union-patterns.sl`](../examples/03-advanced/15f-union-patterns.sl).
+
 ## Motivation
 
 `Union[A, B]` holds a value of one of its member types. The compiler stores the

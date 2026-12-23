@@ -51,7 +51,11 @@ The page title is the H1; do not duplicate it in frontmatter.
 3. Discuss the design in a pull request.
 4. When implementation starts, set `approved:` and use `accepted` or `partial`.
 5. When every compiler stage works, set `status: implemented` and `implemented:`.
-6. Add or update the entry in the index below.
+6. From `partial` on, add a line under the status block that links the guide page
+   and an example, as in [SEP-009](009-collections.md):
+   `**Guide:** [Page](../lang/...). **Example:** [...](../examples/...).` The guide
+   page names the SEP on its last line. `tests/test_guide_status.py` checks both.
+7. Add or update the entry in the index below.
 
 ## SEP Index
 
@@ -115,12 +119,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
 
-## Effects, async, and generators
-
-SEP-022 (effects), SEP-023 (async and await), SEP-040 (executor and I/O), and
-SEP-041 (generators) are implemented, on Linux where they need the runtime's
-fibers. The [implementation plan](../plans/2026-10-08-effects-async-implementation.md)
-records the order in which they were built.
+## Platforms
 
 `implemented` means that the feature works on Linux. A SEP whose runtime depends
 on the platform says in its status block what is missing on macOS and Windows.
@@ -157,3 +156,4 @@ Recommended order:
 ## See Also
 
 - [Language guide](../lang/README.md)
+- [Feature index](../lang/features.md), from a feature to its SEP

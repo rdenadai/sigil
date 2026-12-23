@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Iterator values, tuples, maps, and Unicode strings
 > use the runtime contracts defined by their linked proposals.
 
+**Guide:** [Control Flow](../lang/01-basics/06-control-flow.md). **Example:** [`06-control-flow.sl`](../examples/01-basics/06-control-flow.sl).
+
 ## Overview
 
 Sigil lowers `if`, `else if`, `else`, `loop`, `for`, `break`, and `continue`

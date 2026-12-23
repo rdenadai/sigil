@@ -13,6 +13,8 @@ superseded-by:
 > are implemented as lazy iterator adapters. `to_list` and `reduce` provide
 > materialization and folding terminals.
 
+**Guide:** [Lazy pipelines](../lang/04-expert/07-iterators.md#stages). **Example:** [`27-lazy-pipeline.sl`](../examples/04-expert/27-lazy-pipeline.sl), [`27b-pipeline-stages.sl`](../examples/04-expert/27b-pipeline-stages.sl).
+
 ## Motivation
 
 The pipe operator currently describes scalar forwarding, while collection

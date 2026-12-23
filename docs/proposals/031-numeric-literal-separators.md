@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Numeric separators work across the compiler pipeline,
 > and the normative grammar defines their valid placement.
 
+**Guide:** [Values and Primitive Types](../lang/01-basics/03-values.md). **Example:** [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl).
+
 ## Motivation
 
 Large numeric literals are difficult to review when written as an uninterrupted

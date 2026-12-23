@@ -13,6 +13,8 @@ superseded-by:
 > the operators page. The example file `02-variables.sl` exercises these
 > forms end-to-end through codegen.
 
+**Guide:** [Bindings and Assignment](../lang/01-basics/02-bindings.md). **Example:** [`02-variables.sl`](../examples/01-basics/02-variables.sl).
+
 ## Overview
 
 `let` and `const` introduce named bindings. The current parser accepts an

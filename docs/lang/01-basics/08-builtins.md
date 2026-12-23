@@ -8,7 +8,7 @@ ordinary calls and are available from every source file.
 | Function | Signature | Behavior |
 |---|---|---|
 | `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
-| `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/11-files.md#reading-standard-input). |
+| `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/08-files.md#reading-standard-input). |
 | `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |
@@ -47,11 +47,8 @@ type with E0307, including `None`, `Option[T]`, `Result[T, E]`, records, and
 classes. Print what they hold instead: `print(found ?? 0)` for an option, a
 `match` for a result, a field for a record, and `to_string()` for a class.
 
-`assert` is a statement and `range(...)` is an iterable-producing expression
-used throughout the corpus. See [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl),
-[`03-primitive-types.sl`](../../examples/01-basics/03-primitive-types.sl),
-[`09-ranges.sl`](../../examples/02-intermediate/09-ranges.sl), and the native
-coverage in [`test_native_builtins.py`](../../../tests/e2e/test_native_builtins.py).
+See [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl)
+and [`03-primitive-types.sl`](../../examples/01-basics/03-primitive-types.sl).
 
 A float prints as the shortest decimal that reads back to the same value, the
 rule of Python's `repr`. A `float32` is judged as a `float32`, so
@@ -100,3 +97,5 @@ Records cannot declare methods, so they have no length. String length counts
 Unicode scalar values, and embedded NUL values are preserved.
 
 [Previous: Functions](07-functions.md) | [Basics](README.md) | Next: [Casts](09-casts.md)
+
+Designed in: [SEP-008: Built-in Functions](../../proposals/008-builtins.md).

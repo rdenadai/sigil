@@ -13,6 +13,8 @@ superseded-by:
 > and `range[int64]` values, and callable members. Member conversions without
 > lowering are rejected during semantic analysis.
 
+**Guide:** [Junctions](../lang/03-advanced/04-junctions.md). **Example:** [`18-junctions.sl`](../examples/03-advanced/18-junctions.sl).
+
 ## Overview
 
 Junctions are runtime values containing zero or more ordered members. `any`

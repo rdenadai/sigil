@@ -1,6 +1,5 @@
 ---
 sep: 000
-title: Feature Name
 status: proposed
 proposed: 2026-09-21
 approved:

@@ -27,3 +27,5 @@ result (`-(10m)`). See the executable
 [`19-custom-numeric-literals.sl`](../../examples/03-advanced/19-custom-numeric-literals.sl).
 
 [Previous: Junctions](04-junctions.md) | [Advanced](README.md) | Next: [Generics](06-generics.md)
+
+Designed in: [SEP-020: Custom Numeric Literals](../../proposals/020-custom-numeric-literals.md).

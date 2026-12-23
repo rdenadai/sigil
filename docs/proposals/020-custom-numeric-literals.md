@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Numeric suffix declarations expand in their defining
 > module and are activated elsewhere through named imports.
 
+**Guide:** [Custom Numeric Literals](../lang/03-advanced/05-custom-literals.md). **Example:** [`19-custom-numeric-literals.sl`](../examples/03-advanced/19-custom-numeric-literals.sl).
+
 ## Overview
 
 Custom numeric literals attach an identifier suffix to an integer or floating

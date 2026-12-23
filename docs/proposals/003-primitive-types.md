@@ -11,6 +11,8 @@ superseded-by:
 > **Status:** implemented. Primitive types, including Unicode `char`, are
 > implemented through the compiler and native runtime.
 
+**Guide:** [Values and Primitive Types](../lang/01-basics/03-values.md). **Example:** [`03-primitive-types.sl`](../examples/01-basics/03-primitive-types.sl).
+
 ## Overview
 
 Primitive annotations are recognized by the lexer and accepted by declaration,

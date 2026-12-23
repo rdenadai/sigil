@@ -13,6 +13,8 @@ superseded-by:
 > file functions, and the UTF-8 helpers, and `std.net` provides the TCP client
 > and `resolve`. There is no macOS CI runner, and Windows is future work.
 
+**Guide:** [Async and Await](../lang/04-expert/02-async.md), [`std.io`](../lang/std/io.md), [`std.net`](../lang/std/net.md). **Example:** [`21-async-await.sl`](../examples/04-expert/21-async-await.sl), [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl).
+
 ## Motivation
 
 SEP-022 specifies suspension; SEP-023 defines cold `Task[T]` values and their
@@ -200,7 +202,7 @@ initialized with `input()` runs before `async main`. The readers keep their
 different results at the end of input: `input()` gives `''`, while
 `io.stdin().read_line()` and `io.read_line()` give `Ok(None)` and keep an empty
 line as `Ok('')`. The guide compares them in
-[Reading standard input](../lang/02-intermediate/11-files.md#reading-standard-input).
+[Reading standard input](../lang/02-intermediate/08-files.md#reading-standard-input).
 A program started with a closed stdin, stdout, or stderr gets `/dev/null` in
 its place when the event loop starts, so `io.read_line` then returns `None`.
 `io.read_line` returns a UTF-8 `string` using Sigil's string-decoding rules;

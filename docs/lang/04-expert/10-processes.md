@@ -110,3 +110,5 @@ terminal, and false for files and pipes. Use it to decide whether to print
 colors or progress bars.
 
 [Previous: C functions](09-c-ffi.md) | [Expert](README.md) | Next: [Shared memory](11-shared-memory.md)
+
+Designed in: [SEP-044: Child Processes and Shared Buffers](../../proposals/044-process.md).

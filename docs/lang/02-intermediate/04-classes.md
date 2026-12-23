@@ -129,3 +129,5 @@ This prints `24`. A field without `static` belongs to an instance, so
 `Ticket.name` is an error for it. Generic classes cannot have static fields.
 
 [Previous: Pipes](03-pipes.md) | [Intermediate](README.md) | Next: [Modules](05-modules.md)
+
+Designed in: [SEP-012: Classes](../../proposals/012-classes.md).
