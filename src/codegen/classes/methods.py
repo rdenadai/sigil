@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import Any
 
 from llvmlite import ir
 
@@ -19,6 +20,22 @@ from src.analyzer.types import (
 )
 from src.codegen.ffi import compiler_c_function
 from src.parser.schema import ASTNode, ASTType
+
+
+@dataclass(slots=True)
+class DeclaredMethod:
+    """A class method whose LLVM functions exist, but not yet their bodies."""
+
+    class_name: str
+    node: ASTNode
+    layout_name: str
+    substitutions: dict[str, SemanticType]
+    method_types: tuple[SemanticType, ...]
+    semantic_return: SemanticType
+    constructor_signature: FunctionType | None
+    function: ir.Function
+    # The function that returns the cold Task of an async method.
+    task_factory: ir.Function | None
 
 
 class ClassMethodMixin:
@@ -38,6 +55,7 @@ class ClassMethodMixin:
             type_arguments or any(isinstance(base_type, GenericType) for base_type in getattr(symbol, "base_types", ()))
         )
         emitted_methods = {member.value.fn.name for member in node.children if member.type == ASTType.CLASS_METHOD}
+        methods: list[DeclaredMethod] = []
         if len(symbol.bases) > 1 and not specialized_inheritance:
             for owner_name in reversed(symbol.mro[1:]):
                 owner_node = next(
@@ -56,11 +74,13 @@ class ClassMethodMixin:
                         and member.value.fn.name != "new"
                         and not member.value.is_abstract
                     ):
-                        self._emit_class_method(
-                            owner_name,
-                            member,
-                            layout_name=class_name,
-                            function_name=f"{class_name}.__{owner_name}.{member.value.fn.name}",
+                        methods.append(
+                            self._declare_class_method(
+                                owner_name,
+                                member,
+                                layout_name=class_name,
+                                function_name=f"{class_name}.__{owner_name}.{member.value.fn.name}",
+                            )
                         )
         for method_name in self._class_method_order(symbol):
             owner_name = self._method_owner(source_name, method_name)
@@ -88,16 +108,18 @@ class ClassMethodMixin:
                 continue
             if method_name == "new":
                 continue
-            self._emit_class_method(
-                owner_name,
-                member,
-                layout_name=class_name,
-                function_name=(
-                    f"{class_name}.{method_name}"
-                    if specialized_inheritance
-                    else f"{class_name}.__{owner_name}.{method_name}"
-                ),
-                substitutions=self._mro_substitutions(source_name, substitutions).get(owner_name, {}),
+            methods.append(
+                self._declare_class_method(
+                    owner_name,
+                    member,
+                    layout_name=class_name,
+                    function_name=(
+                        f"{class_name}.{method_name}"
+                        if specialized_inheritance
+                        else f"{class_name}.__{owner_name}.{method_name}"
+                    ),
+                    substitutions=self._mro_substitutions(source_name, substitutions).get(owner_name, {}),
+                )
             )
         declarations = {
             candidate.value: candidate
@@ -121,8 +143,10 @@ class ClassMethodMixin:
                 method_symbol = owner_symbol.methods.get(method.name)
                 if method_symbol is None or not method_symbol.type_parameters:
                     if owner_name == source_name:
-                        self._emit_class_method(
-                            source_name, member, layout_name=class_name, substitutions=substitutions
+                        methods.append(
+                            self._declare_class_method(
+                                source_name, member, layout_name=class_name, substitutions=substitutions
+                            )
                         )
                     continue
                 if self._method_owner(source_name, method.name) != owner_name:
@@ -169,13 +193,18 @@ class ClassMethodMixin:
                         self._register_generic_specialization(  # type: ignore[attr-defined]
                             str(nested_call.value), concrete_arguments, concrete_signature
                         )
-                    self._emit_class_method(
-                        owner_name,
-                        member,
-                        layout_name=class_name,
-                        substitutions=method_substitutions,
-                        function_name=f"{class_name}.{method.name}.{self._specialized_function_suffix(arguments)}",
+                    methods.append(
+                        self._declare_class_method(
+                            owner_name,
+                            member,
+                            layout_name=class_name,
+                            substitutions=method_substitutions,
+                            function_name=f"{class_name}.{method.name}.{self._specialized_function_suffix(arguments)}",
+                        )
                     )
+        # A body may call any method or the constructor of its class, so every declaration comes first.
+        for declared in methods:
+            self._emit_class_method(declared)
         has_required_fields = any(
             self._class_defaults.get(class_name, {}).get(name) is None and not isinstance(field_type, OptionType)
             for name, field_type in self._class_field_types[class_name].items()
@@ -308,54 +337,46 @@ class ClassMethodMixin:
         for index in range(owner_index, len(self._analysis["symbols"][source_name].mro)):
             self._emit_constructor_owner(concrete_name, index, values)
 
-    def _emit_class_method(
-        self,
+    def _declare_class_method(
+        self: Any,
         class_name: str,
         node: ASTNode,
         *,
-        layout_name: str | None = None,
+        layout_name: str,
         function_name: str | None = None,
         substitutions: dict[str, SemanticType] | None = None,
-    ) -> None:
-        """Emit LLVM for a class method or constructor body."""
+    ) -> DeclaredMethod:
+        """Declare the LLVM functions of a class method or constructor."""
         declaration = node.value.fn
-        layout_name = layout_name or class_name
-        self._current_class = self._class_source_name(layout_name)
+        substitutions = substitutions or {}
         class_type = self._class_types[layout_name]
         is_static = node.value.is_static
         is_constructor = declaration.name == "new"
-        parameters = (
-            declaration.params[1:]
-            if not is_static and declaration.params and declaration.params[0].name == "self"
-            else declaration.params
-        )
+        has_receiver = not is_static and bool(declaration.params) and declaration.params[0].name == "self"
         symbol_name = self._class_source_name(class_name)
         symbol = self._analysis["symbols"][symbol_name].methods[declaration.name]
-        method_types = (
-            tuple(self._substitute_type(parameter, substitutions or {}) for parameter in symbol.type.parameters[1:])
-            if not is_static and declaration.params and declaration.params[0].name == "self"
-            else tuple(self._substitute_type(parameter, substitutions or {}) for parameter in symbol.type.parameters)
+        method_types = tuple(
+            self._substitute_type(parameter, substitutions) for parameter in symbol.type.parameters[int(has_receiver) :]
         )
         argument_types = [self._result_payload_llvm_type(parameter) for parameter in method_types]
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
-        semantic_return = self._substitute_type(symbol.type.returns, substitutions or {})
+        semantic_return = self._substitute_type(symbol.type.returns, substitutions)
         # An async method's body returns the eventual result; the method itself returns the cold Task.
         is_async = declaration.is_async and isinstance(semantic_return, TaskType)
         if is_async:
             semantic_return = semantic_return.result
         constructor_signature = (
             replace(
-                self._substitute_type(symbol.type, substitutions or {}),
+                self._substitute_type(symbol.type, substitutions),
                 effects=self._constructor_effects(self._analysis["symbols"][symbol_name]),
             )
             if is_constructor
             else None
         )
-        effectful_constructor = constructor_signature is not None and bool(constructor_signature.effects - {"Blocking"})
         return_type = (
             self._effect_outcome_type(ClassType(layout_name))
-            if effectful_constructor
+            if constructor_signature is not None and constructor_signature.effects - {"Blocking"}
             else class_type.as_pointer()
             if is_constructor
             else self._effect_outcome_type(semantic_return)
@@ -370,13 +391,44 @@ class ClassMethodMixin:
         if is_async:
             function_name = f"{function_name}.async"
         function = ir.Function(self.module, function_type, name=function_name)
+        task_factory = None
         if is_async:
-            # Declared before the body so a recursive call resolves to the factory.
             factory_type = ir.FunctionType(ir.IntType(8).as_pointer(), argument_types)
-            factory = ir.Function(self.module, factory_type, name=public_name)  # type: ignore[attr-defined]
-        if effectful_constructor:
+            task_factory = ir.Function(self.module, factory_type, name=public_name)
+        if is_constructor:
+            self._declared_factory(layout_name, return_type, method_types)
+        return DeclaredMethod(
+            class_name,
+            node,
+            layout_name,
+            substitutions,
+            method_types,
+            semantic_return,
+            constructor_signature,
+            function,
+            task_factory,
+        )
+
+    def _emit_class_method(self, method: DeclaredMethod) -> None:
+        """Emit LLVM for a class method or constructor body."""
+        class_name, node, layout_name = method.class_name, method.node, method.layout_name
+        substitutions, method_types, function = method.substitutions, method.method_types, method.function
+        semantic_return, constructor_signature = method.semantic_return, method.constructor_signature
+        declaration = node.value.fn
+        self._current_class = self._class_source_name(layout_name)
+        class_type = self._class_types[layout_name]
+        is_static = node.value.is_static
+        is_constructor = declaration.name == "new"
+        parameters = (
+            declaration.params[1:]
+            if not is_static and declaration.params and declaration.params[0].name == "self"
+            else declaration.params
+        )
+        symbol_name = self._class_source_name(class_name)
+        symbol = self._analysis["symbols"][symbol_name].methods[declaration.name]
+        if constructor_signature is not None and constructor_signature.effects - {"Blocking"}:
             previous_substitutions = self._type_substitutions
-            self._type_substitutions = substitutions or {}
+            self._type_substitutions = substitutions
             try:
                 if not self._emit_cps_constructor_entry(node, function, constructor_signature, class_name, layout_name):
                     raise self._error("Continuation lowering requires a supported effectful constructor body")
@@ -385,7 +437,7 @@ class ClassMethodMixin:
             self._emit_constructor_factory(layout_name, class_type, function, method_types)
             return
         if not is_constructor and symbol.type.effects - {"Blocking"}:
-            signature = self._substitute_type(symbol.type, substitutions or {})
+            signature = self._substitute_type(symbol.type, substitutions)
             if (
                 not is_static
                 and declaration.params
@@ -405,7 +457,7 @@ class ClassMethodMixin:
             previous_owner_index = self._method_owner_index
             layout_source = self._class_source_name(layout_name)
             self._method_owner_index = self._analysis["symbols"][layout_source].mro.index(class_name.split(".", 1)[0])
-            self._type_substitutions = substitutions or {}
+            self._type_substitutions = substitutions
             try:
                 references = list(self._nodes(node.children))
                 for statement in node.children:
@@ -529,9 +581,9 @@ class ClassMethodMixin:
         self.__dict__["_current_effect_signature"] = (
             signature if not is_constructor and symbol.type.effects - {"Blocking"} else None
         )
-        self._type_substitutions = substitutions or {}
+        self._type_substitutions = substitutions
         previous_task_body = self._in_task_body
-        self._in_task_body = is_async
+        self._in_task_body = method.task_factory is not None
         try:
             emitted_return = self._emit_function_block(node.children, f"{class_name}.{declaration.name}")
         finally:
@@ -565,18 +617,23 @@ class ClassMethodMixin:
                 raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
         if is_constructor:
             self._emit_constructor_factory(layout_name, class_type, function, method_types)
-        if is_async:
+        if method.task_factory is not None:
             kinds = [*([] if is_static else [ClassType(class_name)]), *method_types]
-            self._emit_task_factory(factory, function, kinds, semantic_return)  # type: ignore[attr-defined]
+            self._emit_task_factory(method.task_factory, function, kinds, semantic_return)  # type: ignore[attr-defined]
+
+    def _declared_factory(self: Any, class_name, return_type, parameter_types) -> ir.Function:
+        """Return the constructor factory of a class, declaring it on first use."""
+        name = f"{class_name}.new"
+        return self.module.globals.get(name) or ir.Function(
+            self.module,
+            ir.FunctionType(return_type, [self._result_payload_llvm_type(parameter) for parameter in parameter_types]),
+            name=name,
+        )
 
     def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
         """Emit a constructor factory that allocates and initializes an instance."""
         return_type = initializer.function_type.return_type
-        factory = ir.Function(
-            self.module,
-            ir.FunctionType(return_type, [self._result_payload_llvm_type(parameter) for parameter in parameter_types]),
-            name=f"{class_name}.new",
-        )
+        factory = self._declared_factory(class_name, return_type, parameter_types)
         self._builder = ir.IRBuilder(factory.append_basic_block("entry"))
         malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(

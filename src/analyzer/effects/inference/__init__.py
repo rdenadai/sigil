@@ -59,6 +59,7 @@ class BlockingEffectInference:
         self.infer_blocking()
         self.infer_user_effects()
         self.apply_function_effects()
+        self.apply_method_effects()
         self.apply_constructor_signatures()
 
     # Collection of every callable the prepass tracks.
@@ -621,6 +622,21 @@ class BlockingEffectInference:
             symbol.type = effective
             symbol.signature = effective
 
+    def default_effects(self, name, function):
+        return tuple(
+            frozenset({"Blocking"} if (name, index) in self.blocking_defaults else ())
+            | frozenset(self.user_defaults.get((name, index), ()))
+            for index in range(len(function.params))
+        )
+
+    def apply_method_effects(self):
+        for symbol in self.class_methods.values():
+            function = self.functions[symbol.name].value
+            self.analyzer._method_effects[id(function)] = (
+                frozenset({"Blocking"} if symbol.name in self.blocking else ()),
+                self.default_effects(symbol.name, function),
+            )
+
     def apply_constructor_signatures(self):
         analyzer = self.analyzer
         for (class_name, method_name), symbol in self.class_methods.items():
@@ -659,11 +675,7 @@ class BlockingEffectInference:
                 tuple(param.default for param in node.value.params),
                 analyzer._canonical_effects(node.value.effects)
                 | ({"Blocking"} if symbol.name in self.blocking else set()),
-                tuple(
-                    frozenset({"Blocking"} if (symbol.name, index) in self.blocking_defaults else ())
-                    | frozenset(self.user_defaults.get((symbol.name, index), ()))
-                    for index in range(len(node.value.params))
-                ),
+                self.default_effects(symbol.name, node.value),
             )
             owner.methods["new"] = FunctionSymbol(
                 "new",

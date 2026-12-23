@@ -1,0 +1,190 @@
+"""A class member is visible in every method of the class, whatever the order of the declarations."""
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError, SemanticExceptionGroup
+from src.lexer import Lexer
+from src.parser import Parser
+
+
+def analyze(source: str):
+    return SemanticAnalyzer(Parser(Lexer("order.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+
+def codes(source: str) -> list[str | None]:
+    with pytest.raises((SemanticError, SemanticExceptionGroup)) as caught:
+        analyze(source)
+    error = caught.value
+    return [item.code for item in error.exceptions] if isinstance(error, SemanticExceptionGroup) else [error.code]
+
+
+@pytest.mark.parametrize(
+    "methods",
+    [
+        pytest.param(
+            """    fn new():
+        print(self.count())
+
+    fn count(self) -> int64:
+        return 1
+""",
+            id="constructor",
+        ),
+        pytest.param(
+            """    fn size() -> int64:
+        return self.count()
+
+    fn count() -> int64:
+        return self.n
+""",
+            id="implicit_self",
+        ),
+        pytest.param(
+            """    static fn four() -> int64:
+        return Holder.two() * 2
+
+    static fn two() -> int64:
+        return 2
+""",
+            id="static",
+        ),
+        pytest.param(
+            """    fn text(self) -> string:
+        return self.same('a')
+
+    fn same[T](self, value: T) -> T:
+        return value
+""",
+            id="generic_method",
+        ),
+        pytest.param(
+            """    async fn total(self) -> int64:
+        return await self.part()
+
+    async fn part(self) -> int64:
+        return self.n
+""",
+            id="async",
+        ),
+        pytest.param(
+            """    fn items(self) -> Iterator[int64]:
+        yield from self.more()
+
+    fn more(self) -> Iterator[int64]:
+        yield self.n
+""",
+            id="generator",
+        ),
+    ],
+)
+def test_a_method_can_call_a_later_method(methods: str) -> None:
+    # docs/examples/02-intermediate/11-classes.sl
+    analyze(f"class Holder:\n    n: int64 = 0\n\n{methods}\nfn main() -> None:\n    print('ok')\n")
+
+
+def test_a_field_may_follow_the_methods() -> None:
+    analyze(
+        """class Holder:
+    fn new(n: int64):
+        self.n = n
+
+    n: int64
+
+fn main() -> None:
+    print(Holder(1).n)
+"""
+    )
+
+
+def test_a_constructor_must_take_a_required_field_that_follows_it() -> None:
+    assert codes(
+        """class Holder:
+    fn new():
+        print('new')
+
+    n: int64
+
+fn main() -> None:
+    print(Holder().n)
+"""
+    ) == ["E0378"]
+
+
+READING = """    fn first(self) -> string:
+        return self.second(2)
+
+    fn second(self, left: int32) -> string:
+        if left == 0:
+            return self.read()
+        return self.back(left - 1)
+
+    fn back(self, left: int32) -> string:
+        return self.second(left)
+
+    fn read(self) -> string:
+        return input()
+"""
+
+
+@pytest.mark.parametrize(
+    ("members", "code"),
+    [
+        pytest.param(
+            f"    async fn work(self) -> string:\n        return self.first()\n\n{READING}", "E0374", id="async"
+        ),
+        pytest.param(
+            f"    fn items(self) -> Iterator[string]:\n        yield self.first()\n\n{READING}", "E0328", id="generator"
+        ),
+        pytest.param(
+            """    async fn work(self) -> string:
+        return self.read()
+
+    fn read(self, line: string = input()) -> string:
+        return line
+""",
+            "E0374",
+            id="default",
+        ),
+        pytest.param(
+            """    fn outer(self) -> int32:
+        return self.inner()
+
+    fn inner(self) -> int32 & {Ask}:
+        return perform Ask.ask()
+""",
+            "E0375",
+            id="declared_effect",
+        ),
+    ],
+)
+def test_a_forward_call_has_the_effects_of_its_method(members: str, code: str) -> None:
+    source = f"""effect Ask:
+    fn ask() -> int32:
+        ...
+
+class Reader:
+{members}
+fn main() -> None:
+    print('ok')
+"""
+    assert codes(source) == [code]
+
+
+def test_an_override_cannot_read_input_through_a_later_method() -> None:
+    assert codes(
+        """class Base:
+    fn text(self) -> string:
+        return 'base'
+
+class Reader(Base):
+    override fn text(self) -> string:
+        return self.read()
+
+    fn read(self) -> string:
+        return input()
+
+fn main() -> None:
+    print('ok')
+"""
+    ) == ["E0375"]

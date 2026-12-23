@@ -61,11 +61,15 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 else class_symbol.type
             )
             self.current_scope.define("self", VariableSymbol("self", self_type, is_mutable=True, is_initialized=True))
+            methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
             for member in node.children:
                 if member.type == ASTType.CLASS_ATTRIBUTE:
                     self._visit_ClassAttribute(member, class_symbol)
-                elif member.type == ASTType.CLASS_METHOD:
-                    self._visit_ClassMethod(member, class_symbol)
+            # A method body may call any method of the class, so every signature comes before the first body.
+            for member in methods:
+                self._declare_method(member, class_symbol)
+            for member in methods:
+                self._visit_ClassMethod(member, class_symbol)
         finally:
             self._leave_scope(previous_scope)
             self._type_parameters = saved_type_parameters
@@ -342,8 +346,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         )
         self._record_type(node, attr_type)
 
-    def _visit_ClassMethod(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
-        """Analyze and register a class method."""
+    def _declare_method(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Check a method signature and register it in its class."""
         function = node.value.fn
         self._validate_effect_names(node, function.effects)
         if function.name == "new" and node.value.is_static:
@@ -404,6 +408,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     )
             if any(self._contains_unknown(parameter_type) for parameter_type in parameters):
                 self._raise_error("Constructor 'new' has an unknown parameter type", node, code="E0361")
+        inferred, default_effects = self._method_effects.get(id(function), (frozenset(), ()))
         symbol = FunctionSymbol(
             function.name,
             FunctionType(
@@ -412,7 +417,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 returns,
                 tuple(param.name for param in function.params),
                 tuple(param.default for param in function.params),
-                self._canonical_effects(function.effects),
+                self._canonical_effects(function.effects) | inferred,
+                default_effects,
             ),
             declaration=node,
             is_static=node.value.is_static,
@@ -429,51 +435,64 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 self._raise_error("Abstract methods cannot be static", node, code="E0377")
             if function.name == "new":
                 self._raise_error("Constructor 'new' cannot be abstract", node, code="E0378")
-        inherited_method = None
-        for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
-            inherited = base.methods.get(function.name) if isinstance(base, ClassSymbol) else None
-            if inherited is not None:
-                inherited_method = inherited
-                if inherited.is_static != symbol.is_static:
-                    self._raise_error(f"Override '{function.name}' changes static dispatch", node, code="E0377")
-                inherited_signature = self._substitute_type(
-                    inherited.type, self._base_type_bindings(class_symbol, base_name)
-                )
-                if function.name != "new" and not symbol.type.effects <= inherited_signature.effects:
-                    self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
-                inherited_parameters = (
-                    inherited_signature.parameters if inherited.is_static else inherited_signature.parameters[1:]
-                )
-                overriding_parameters = symbol.type.parameters if symbol.is_static else symbol.type.parameters[1:]
-                if function.name != "new" and (
-                    len(inherited.type_parameters) != len(symbol.type_parameters)
-                    or inherited.type_parameter_bounds != symbol.type_parameter_bounds
-                    or inherited_parameters != overriding_parameters
-                    or inherited_signature.returns != symbol.type.returns
-                    or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
-                    != symbol.type.parameter_names[1 if not symbol.is_static else 0 :]
-                ):
-                    self._raise_error(f"Override '{function.name}' has incompatible signature", node, code="E0377")
-        if function.name != "new" and node.value.is_override != (inherited_method is not None):
+        inherited_methods = self._inherited_methods(class_symbol, function.name)
+        for base_name, inherited in inherited_methods:
+            if inherited.is_static != symbol.is_static:
+                self._raise_error(f"Override '{function.name}' changes static dispatch", node, code="E0377")
+            inherited_signature = self._substitute_type(
+                inherited.type, self._base_type_bindings(class_symbol, base_name)
+            )
+            if function.name != "new" and not symbol.type.effects <= inherited_signature.effects:
+                self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
+            inherited_parameters = (
+                inherited_signature.parameters if inherited.is_static else inherited_signature.parameters[1:]
+            )
+            overriding_parameters = symbol.type.parameters if symbol.is_static else symbol.type.parameters[1:]
+            if function.name != "new" and (
+                len(inherited.type_parameters) != len(symbol.type_parameters)
+                or inherited.type_parameter_bounds != symbol.type_parameter_bounds
+                or inherited_parameters != overriding_parameters
+                or inherited_signature.returns != symbol.type.returns
+                or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
+                != symbol.type.parameter_names[1 if not symbol.is_static else 0 :]
+            ):
+                self._raise_error(f"Override '{function.name}' has incompatible signature", node, code="E0377")
+        if function.name != "new" and node.value.is_override != bool(inherited_methods):
             message = (
                 f"Method '{function.name}' overrides an inherited method and requires 'override'"
-                if inherited_method is not None
+                if inherited_methods
                 else f"'override' is only valid on a method that overrides an inherited method; '{function.name}' does not"
             )
             self._raise_error(message, node, code="E0377")
         class_symbol.methods[function.name] = symbol
+        self._pop_type_parameters()
+
+    def _inherited_methods(self, class_symbol: ClassSymbol, name: str) -> list[tuple[str, FunctionSymbol]]:
+        """Return each base class, nearest first, that declares the method ``name``."""
+        bases = (
+            (base_name, class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name))
+            for base_name in (class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases)
+        )
+        return [
+            (base_name, base.methods[name])
+            for base_name, base in bases
+            if isinstance(base, ClassSymbol) and name in base.methods
+        ]
+
+    def _visit_ClassMethod(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Analyze the body of a method that `_declare_method` registered."""
+        function = node.value.fn
+        symbol = class_symbol.methods[function.name]
+        if symbol.is_abstract:
+            return
+        self._push_type_parameters(tuple(class_symbol.type_parameters) + symbol.type_parameters)
         method_node = ASTNode(
             type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
         )
-        if not symbol.is_abstract:
-            self._visit_function_body(method_node)
-            if "generator_element" in method_node.metadata:
-                node.metadata["generator_element"] = method_node.metadata["generator_element"]
-            if (
-                function.name != "new"
-                and inherited_method is not None
-                and not symbol.type.effects <= inherited_method.type.effects
-            ):
-                self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
+        self._visit_function_body(method_node)
+        if "generator_element" in method_node.metadata:
+            node.metadata["generator_element"] = method_node.metadata["generator_element"]
+        inherited = self._inherited_methods(class_symbol, function.name)
+        if function.name != "new" and inherited and not symbol.type.effects <= inherited[-1][1].type.effects:
+            self._raise_error(f"Override '{function.name}' adds effects to base method", node, code="E0375")
         self._pop_type_parameters()

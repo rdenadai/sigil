@@ -142,6 +142,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._handler_enclosing_functions: list[tuple[str | None, SymbolTable]] = []
         self._current_effects: frozenset[str] = frozenset()
         self._inferred_effects: list[set[str]] = []
+        # Per method declaration: the effects of its body and of its defaults, inferred before any body is analyzed.
+        self._method_effects: dict[int, tuple[frozenset[str], tuple[frozenset[str], ...]]] = {}
         self._collecting_default_effects = False
         self._collecting_initializer_effects = False
         self._in_finally = False
