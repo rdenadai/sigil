@@ -33,6 +33,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     can_assign,
+    takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -216,7 +217,11 @@ class JunctionLiteralAnalyzerMixin:
                     for member in value.members
                 )
             )
-        if getattr(self, "_junction_call_binding", False) and isinstance(value, JunctionType) and target != BOOL:
+        if (
+            getattr(self, "_junction_call_binding", False)
+            and isinstance(value, JunctionType)
+            and not takes_junction(target)
+        ):
             if (
                 isinstance(target, ProtocolType)
                 or isinstance(target, GenericType)

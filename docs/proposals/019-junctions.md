@@ -94,8 +94,9 @@ Omitted method defaults must also resolve to the same declarations on every
 member; identical spelling in different modules is not sufficient.
 
 A function parameter annotated with `any[...]` or `all[...]` receives the
-whole junction. Calls distribute only for parameters expecting ordinary value
-types. If multiple ordinary parameters receive junctions, their values form a
+whole junction, and so does one annotated with `Option[any[...]]` or
+`Option[all[...]]`. Calls distribute only for parameters expecting ordinary
+value types, `Option[string]` among them. If multiple ordinary parameters receive junctions, their values form a
 Cartesian product. The function is checked for every concrete member-type
 combination.
 

@@ -41,6 +41,13 @@ Not every operation produces a single answer. The same program evaluates
 operand is added to each member of the right operand. `any[int32]` describes
 the allowed member type, regardless of how many results it holds.
 
+A result can be absent. `Option[any[string]]` holds a whole junction or `None`,
+in a variable, a field, an argument or a return value:
+
+```sigil
+let labels: Option[any[string]] = tags.label()
+```
+
 ## Supported Operations and Limits
 
 Constructors, operators, calls, class member access, indexing, iteration,
