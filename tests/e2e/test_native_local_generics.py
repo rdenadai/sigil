@@ -288,3 +288,38 @@ fn main() -> None:
 """,
         "r1\nr1\nt1\nk1\nt1\nk1\nr1\n5\n",
     )
+
+
+def test_closures_of_an_effectful_cleanup_are_released_once(tmp_path: Path) -> None:
+    # The leak check of the sanitizer covers a missing release.
+    run_with_asan(
+        tmp_path,
+        ASK
+        + """fn body[T](v: T, flag: bool) -> int32 & {Ask}:
+    let k = `k{1}`
+    try:
+        let n = perform Ask.ask()
+        return n
+    finally:
+        fn show[U](u: U) -> None:
+            print(u)
+            print(k)
+        fn plain() -> None:
+            show([v])
+        show(v)
+        show(1)
+        plain()
+        if flag:
+            let k = `inner{1}`
+            fn show[U](u: U) -> None:
+                print(k)
+            show('x')
+            let f: Callable[int32, None] = show[int32]
+            f(2)
+fn main() -> None:
+    let r: int32 = handle body(`t{3}`, true):
+        effect Ask.ask() => resume 5
+    print(r)
+""",
+        2 * "t3\nk1\n1\nk1\n[t3]\nk1\ninner1\ninner1\n" + "5\n",
+    )
