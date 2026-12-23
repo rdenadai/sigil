@@ -137,6 +137,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._loop_depth = 0
         self._class_stack: list[Any] = []
         self._local_generic_functions: dict[int, ASTNode] = {}  # By id(), with their decorators.
+        self._has_local_defaults = False  # Whether a function declared in a body has a default.
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
         self._predeclared_imports: set[int] = set()
@@ -635,6 +636,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             diagnostics=self.diagnostics,
         )
         result.local_generic_functions = self._local_generic_functions
+        result.has_local_defaults = self._has_local_defaults
         result["uses_generators"] = self._uses_generators
         result["uses_async"] = self._uses_async
         return result

@@ -46,6 +46,10 @@ and those methods may not use a member that follows the field. Top-level values
 are also set in file order: top-level code that builds a class, or calls a
 function, that reads a value declared further down finds it empty.
 
+The default of a field runs once for each object. `items: list[int32] = []` gives
+every object its own list; `items: list[int32] = SHARED` makes all of them hold
+the list of the variable `SHARED`.
+
 `Self` is a type name for the class that declares the method. A constructor
 returns `Self` when no return type is written.
 
