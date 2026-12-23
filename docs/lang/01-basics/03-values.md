@@ -100,8 +100,8 @@ This prints `1`, `false`, and `at 1`. To read the value:
   [Operators](05-operators.md#optional-access-and-fallback).
 
 An `Option[T]` does not convert back to `T`, so `let n: int32 = limit` is
-rejected. `print` and string interpolation reject an `Option`; unwrap it first
-with `??` or `match`.
+rejected; unwrap it first with `??` or `match`. `print(limit)` writes the value,
+or `None`.
 
 [Previous: Bindings](02-bindings.md) | [Basics](README.md) | Next: [Strings](04-strings.md)
 

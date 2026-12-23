@@ -9,11 +9,11 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phase 1 of the [phasing](#phasing) is implemented:
-> protocols that extend others, several bounds, and static requirements. The
-> built-in functions and operators do not use the core protocols yet.
+> **Status:** partial. Phases 1 and 2 of the [phasing](#phasing) are implemented:
+> protocols that extend others, several bounds, static requirements, the text of
+> every value, and `Stringable` and `Sized`. The other core protocols are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl).
 
 ## Overview
 
@@ -359,12 +359,18 @@ generate the same code as today.
 
 ## Current state
 
-Phase 1 is implemented; [SEP-017](017-protocols.md#protocols-that-extend-others)
-and [SEP-021](021-generics.md#bounds) have the rules.
+Phases 1 and 2 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
-Implemented before it: `Stringable` for classes in interpolation, `len(self)` in
-`len(x)` and `T: Sized` as a user protocol, content equality and hashing of
-records, iterators as the value of `iter`.
+- `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
+  `Sized` declares it.
+- Each type has one function that writes its text (`src/codegen/expressions/text.py`).
+  They write to a sink (`src/runtime/text.c`): standard output for `print` of a
+  collection, one string for the rest. The parts of a value allocate nothing.
+- `assert_eq` and `assert_matches` show every value that has a text.
+
+Implemented before them: content equality and hashing of records, iterators as
+the value of `iter`.
 
 ## Dependencies
 
@@ -382,7 +388,7 @@ compare values.
 1. Protocols that extend others, several bounds, and static requirements.
    **Implemented.**
 2. `Stringable` and `Sized` everywhere: `print`, `string`, records, `Option`,
-   `Result`, and the built-in types as bounds.
+   `Result`, and the built-in types as bounds. **Implemented.**
 3. `Equatable` and `Hashable`, with `hash(x)`.
 4. `Comparable`: operators, `min`, `max`, and a stable `sort`.
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
@@ -427,6 +433,25 @@ compare values.
   added to `Both` later would break the caller.
 - **A static requirement cannot perform user effects**, like the other methods of
   the core protocols.
+- **A built-in type satisfies by the shape of the protocol, not by its name.** A
+  protocol of the program that requires only `to_string` or `len` accepts the
+  same built-in types as a bound, as it accepts classes.
+- **A built-in value is not a protocol value.** `let x: Stringable = 1` is an
+  error: a protocol value points to an object or a boxed record. `[T: Stringable]`
+  takes the number without a box. A record can be a `Stringable` value.
+- **The name is that of the declared type.** A variable of class `Shape` prints
+  `Shape` whatever it holds, as long as `Shape` has no `to_string`.
+- **The name of a class satisfies only `Stringable`.** Another protocol that
+  requires `to_string` asks for a method that the author wrote.
+- **A `to_string` that performs an effect or blocks works on a variable or a
+  field**: `print(x)`, `string(x)`, `` `{x}` ``. Inside a list or another value the
+  runtime calls it, where no handler can run, so that is an error. So is an
+  unnamed value such as `print(make())`.
+- **What `to_string` itself prints goes to standard output**, before the text
+  that it is part of.
+- **A core name can be declared or imported again.** The new one hides the core
+  protocol in that module, so that later phases do not break programs.
+- **`std.core` cannot be imported**, because every module has its protocols.
 
 ## Status
 

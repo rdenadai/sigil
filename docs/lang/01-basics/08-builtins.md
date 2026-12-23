@@ -34,20 +34,38 @@ fn main() -> None:
 
 ## What `print` accepts
 
-`print` takes one value of these types:
+`print` takes one value of almost any type:
 
-- numbers (`int8`, `int32`, `int64`, `float32`, `float64`, `complex`), `byte`,
-  `char`, `bool`, and `string`;
-- arrays, lists, sets, maps, and tuples whose elements are printable;
-- junctions such as `any(1, 2)`.
+| Value | Text |
+|---|---|
+| number, `bool`, `byte`, `string` | `5`, `true`, `65`, `abc` |
+| array, list, set, map, tuple | `[a, b]`, `{a: 1}`, `(1, true)`; strings inside have no quotes |
+| record | `Point { x: 1, y: 2 }` |
+| `Option` | the value, or `None` |
+| `Result` | `Ok(1)`, `Err(not found)` |
+| union | the value that it holds |
+| class with `to_string(self) -> string` | what the method returns |
+| any other class | its name, such as `Session` |
+| junction | `any(1, 2)` |
 
-A collection prints its elements without quotes: `print(['a', 'b'])` writes
-`[a, b]` and `print({'a': 1})` writes `{a: 1}`. Analysis rejects every other
-type with E0307, including `None`, `Option[T]`, `Result[T, E]`, records, and
-classes. Print what they hold instead: `print(found ?? 0)` for an option, a
-`match` for a result, a field for a record, and `to_string()` for a class.
+```sigil
+record Point:
+    x: int32
+    y: int32
 
-See [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl)
+fn main() -> None:
+    let start: Option[Point] = Point { x: 1, y: 2 }
+    print(start)                     # Point { x: 1, y: 2 }
+    let line = string([start, None]) # [Point { x: 1, y: 2 }, None]
+    print(`{line}, {len(line)} characters`)
+```
+
+The same text comes from `string(value)`, from `` `{value}` ``, and from
+`value.to_string()`. Functions, iterators, ranges, tasks, and handles such as an
+open file have no text: using one, also inside another value, is error E0307 or
+E0300. The full program is
+[`16e-text-of-values.sl`](../../examples/03-advanced/16e-text-of-values.sl). See
+also [`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl)
 and [`03-primitive-types.sl`](../../examples/01-basics/03-primitive-types.sl).
 
 A float prints as the shortest decimal that reads back to the same value, the
@@ -98,4 +116,4 @@ Unicode scalar values, and embedded NUL values are preserved.
 
 [Previous: Functions](07-functions.md) | [Basics](README.md) | Next: [Casts](09-casts.md)
 
-Designed in: [SEP-008: Built-in Functions](../../proposals/008-builtins.md).
+Designed in: [SEP-008: Built-in Functions](../../proposals/008-builtins.md), [SEP-058: Core Protocols](../../proposals/058-core-protocols.md).

@@ -220,7 +220,8 @@ Coded errors include:
   values that are not iterable.
 - E0302 and E0308 for record fields in every path: literals, field reads,
   field writes, destructuring, and match patterns.
-- E0305 for interpolating a class without `to_string()`.
+- E0300 for interpolating or casting to `string` a value without a text, and
+  E0307 for printing one.
 - E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
   `min`, `max`, builtin methods) and `super(...)` arguments.
 - E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).

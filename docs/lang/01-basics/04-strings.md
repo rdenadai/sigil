@@ -33,13 +33,11 @@ evaluates each expression and inserts its text representation. The braces
 themselves are not part of the output. A `complex` value appears as `print`
 shows it, such as `1+2i`.
 
-An interpolated value must be a number, `bool`, `byte`, `char`, `string`, or a
-class with a `to_string(self) -> string` method, the `Stringable` protocol.
-A generic class, such as `Box[int32]`, follows the same rule. Interpolating a
-class without that method is error E0305. The class value must be a name or a
-field, such as `{item}` or `{self.item}`, not a call. Records, collections, and
-`Option` values are rejected: interpolate their parts, such as `{point.x}` or
-`{found ?? 0}`.
+Every value that `print` accepts can be interpolated, with the same text:
+numbers, collections, records such as `Point { x: 1, y: 2 }`, `Option`, and
+`Result`. See [What `print` accepts](08-builtins.md#what-print-accepts). A class
+gives its own text with a method `to_string(self) -> string`; without one, its
+name appears.
 
 ```sigil
 class Temperature:
@@ -56,8 +54,12 @@ fn main() -> None:
     print(`now: {today}`)
 ```
 
-This prints `now: 21 C`. `print(today)` and `string(today)` are rejected;
-interpolate the value or call `today.to_string()`.
+This prints `now: 21 C`. `print(today)`, `string(today)`, and
+`today.to_string()` give the text of the class alone.
+
+When `to_string` performs an [effect](../04-expert/01-effects.md) or waits for
+input, the value must be a variable or a field, as in `{today}`, and not part of
+another value.
 
 There is no `+` for strings: `'a' + 'b'` is a compile-time error. Use a template,
 or `join` for many parts.

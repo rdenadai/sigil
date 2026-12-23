@@ -17,7 +17,9 @@ superseded-by:
 Protocols define structural behavior requirements. `Self` names the concrete
 receiver type in a protocol method signature. Conformance is checked at
 protocol use sites when a class or field-compatible record is used as a
-protocol value.
+protocol value. A record also has the `to_string` that the compiler gives it, and
+in a bound the built-in types have `to_string` and `len`
+([SEP-058](058-core-protocols.md#what-each-type-has)).
 
 ## Syntax
 
@@ -144,7 +146,7 @@ records.
 **Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an
 implementing method's effective effects must be a subset of those in the
 protocol requirement, including inferred `Blocking`. A pure protocol method
-cannot dispatch to an effectful witness. The compiler-owned `Stringable`
+cannot dispatch to an effectful witness. The core `Stringable`
 protocol is pure; a concrete class with an effectful `to_string()` cannot
 conform to it, although concrete-value interpolation may call that method and
 propagate its effects (SEP-005).
