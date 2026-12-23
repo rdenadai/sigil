@@ -206,6 +206,9 @@ class TypeResolutionMixin:
         if node.type == ASTType.ROW_TYPE:
             return self._row_type_from_ast(node)
         value = node.value
+        if isinstance(value, SemanticType):
+            # A parameter of an implicit constructor, whose type the module of the base has resolved.
+            return value
         if node.type == ASTType.IDENTIFIER:
             if str(value) == "Self":
                 if self._protocol_self_type is not None:
