@@ -62,7 +62,8 @@ def file_state(path: Path) -> tuple[str, int, int, int, int, int]:
 @cache
 def _compiler_states() -> tuple[tuple[str, int, int, int, int, int], ...]:
     """The source files of this compiler and of llvmlite, with the LLVM library that prints the IR."""
-    files = sorted(Path(__file__).resolve().parent.rglob("*.py"))
+    source = Path(__file__).resolve().parent
+    files = [*sorted(source.rglob("*.py")), source / "std" / "core.sl"]  # Every module has the core protocols.
     llvmlite = find_spec("llvmlite")
     for folder in llvmlite.submodule_search_locations or () if llvmlite is not None else ():
         files += sorted(Path(folder).rglob("*.py"))

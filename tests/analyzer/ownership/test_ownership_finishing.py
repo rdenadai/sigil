@@ -261,3 +261,18 @@ def test_exit_ends_every_obligation(tmp_path: Path) -> None:
         "    if stop:\n        exit(1)\n    return a\n\nfn main() -> None:\n    print(f(false))\n"
     )
     assert checked(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "fn f(made: Port) -> None:\n    linear let a: Port = made\n",
+        "fn f[T: Port](made: T) -> None:\n    linear let a = made\n",
+        "fn f[T: Named & Ender](made: T) -> None:\n    linear let a = made\n",
+    ],
+)
+def test_a_parent_protocol_or_one_of_several_bounds_gives_the_mark(header: str) -> None:
+    protocols = "protocol Named:\n    fn name(self) -> string\n\nprotocol Port(Ender, Named):\n    ...\n\n"
+    source = f"{CLASSES}{protocols}{header}    print(a.name())\n"
+    assert messages(f"{source}    a.end()\n") == []
+    assert messages(source) == ["`a` is not finished at the end of `f`"]

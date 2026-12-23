@@ -470,16 +470,16 @@ def test_shared_objects_stay_correct(tmp_path: Path, name: str) -> None:
 
 
 FROZEN_WRITES = {
-    "field": "    let (first, _) = ([box], 1)\n    first.get(0).n := 5\n",
-    "method": "    let (first, _) = (box, 1)\n    first.bump()\n",
+    "field": "    let held = ([box], 1)\n    let (first, _) = held\n    first.get(0).n := 5\n",
+    "method": "    let held = (box, 1)\n    let (first, _) = held\n    first.bump()\n",
     "loop": "    let boxes: tuple[Box, ...] = (box,)\n    for item in boxes:\n        item.bump()\n",
-    "spread": "    let (first, _) = ([box], 1)\n    let own = [...first]\n    own.get(0).bump()\n",
-    "field-of-a-field": "    let (first, _) = (Holder(box, box), 1)\n    first.inside.bump()\n",
-    "protocol-field": "    let (first, _) = (Holder(box, box), 1)\n    first.view.bump()\n",
-    "junction-field": "    let (first, _) = (any(box, Box(2)), 1)\n    first.n := 5\n",
-    "junction-method": "    let (first, _) = (any(box, Box(2)), 1)\n    first.bump()\n",
+    "spread": "    let held = ([box], 1)\n    let (first, _) = held\n    let own = [...first]\n    own.get(0).bump()\n",
+    "field-of-a-field": "    let held = (Holder(box, box), 1)\n    let (first, _) = held\n    first.inside.bump()\n",
+    "protocol-field": "    let held = (Holder(box, box), 1)\n    let (first, _) = held\n    first.view.bump()\n",
+    "junction-field": "    let held = (any(box, Box(2)), 1)\n    let (first, _) = held\n    first.n := 5\n",
+    "junction-method": "    let held = (any(box, Box(2)), 1)\n    let (first, _) = held\n    first.bump()\n",
     "protocol": "    let view: tuple[Bumper, int32] = (box, 1)\n    let (first, _) = view\n    first.bump()\n",
-    "conversion": "    let (first, _) = ([box], 1)\n    let views: list[Bumper] = first\n    views.get(0).bump()\n",
+    "conversion": "    let held = ([box], 1)\n    let (first, _) = held\n    let views: list[Bumper] = first\n    views.get(0).bump()\n",
 }
 
 

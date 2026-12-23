@@ -187,8 +187,11 @@ class CoreCodegenMixin:
             return result
         if expected_type is not None and self._protocol_value_type(expected_type):
             actual_type = self._node_semantic_type(node)
-            if self._protocol_value_type(actual_type):
-                return self._emit_expression(node)
+            if self._protocol_value_type(actual_type):  # type: ignore[attr-defined]
+                value = self._emit_expression(node)
+                if actual_type == expected_type or not self._protocol_ancestors(actual_type):  # type: ignore[attr-defined]
+                    return value
+                return self._emit_parent_protocol_value(value, actual_type, expected_type, self._builder)  # type: ignore[attr-defined]
             if actual_type != expected_type:
                 return self._emit_protocol_value(node, expected_type)
         if (
@@ -586,6 +589,8 @@ class CoreCodegenMixin:
             return value
         if isinstance(source_type, ResultType) and isinstance(target_type, ResultType):
             return self._coerce_result_value(value, source_type, target_type)
+        if source_type is not None and self._protocol_value_type(target_type):  # type: ignore[attr-defined]
+            return self._held_protocol_value(value, source_type, target_type)  # type: ignore[attr-defined]
         if isinstance(target_type, OptionType):
             if source_type == NONE:
                 return ir.Constant(target_llvm, None)
@@ -636,7 +641,7 @@ class CoreCodegenMixin:
         return value
 
     def _coerce_option_value(self, value: ir.Value, source_type: OptionType, target_type: OptionType) -> ir.Value:
-        payload = self._builder.extract_value(value, 1, name="option_source_payload")
+        payload = self._option_payload(value, source_type, self._builder)  # type: ignore[attr-defined]
         if isinstance(source_type.inner, OptionType) and isinstance(target_type.inner, OptionType):
             payload = self._coerce_option_value(payload, source_type.inner, target_type.inner)
         elif isinstance(target_type.inner, OptionType):

@@ -418,6 +418,8 @@ def load_module_graph(
         filename = importer.filename
         if module_name == "std":
             raise ModuleGraphError("'std' is not a module; import a standard module such as 'std.math'", filename, node)
+        if module_name == "std.core":
+            raise ModuleGraphError("every module sees the protocols of 'std.core'; remove the import", filename, node)
         standard = module_name.startswith("std.")
         if importer.name.startswith("std.") and not standard:
             raise ModuleGraphError(
@@ -456,7 +458,7 @@ def load_module_graph(
                     available = sorted(
                         "std." + ".".join(path.relative_to(module_root).with_suffix("").parts)
                         for path in module_root.rglob("*.sl")
-                        if _is_hint_file(path, follow_symlinks=False)
+                        if _is_hint_file(path, follow_symlinks=False) and path.stem != "core"
                     )
                     detail = f"; available: {', '.join(available)}" if available else ""
                 message = f"unknown standard module '{module_name}'{detail}"

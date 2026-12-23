@@ -44,7 +44,9 @@ def test_protocol_method_rejects_missing_or_executable_stub(parse, method: str) 
 
 
 def test_protocol_declaration_preserves_generic_associated_type_and_field(parse) -> None:
-    ast = parse("protocol Container[T]:\n    type Item\n    length: int32\n    fn get(self, index: int32) -> T:\n        ...\n")
+    ast = parse(
+        "protocol Container[T]:\n    type Item\n    length: int32\n    fn get(self, index: int32) -> T:\n        ...\n"
+    )
 
     protocol = ast["body"][0]
     assert protocol.value.name == "Container"
@@ -100,3 +102,53 @@ def test_declarations_parse_type_expression_bounds(parse) -> None:
     bound = ast["body"][1].value.type_parameter_bounds[0]
     assert bound.type == ASTType.GENERIC_TYPE
     assert bound.value == "union"
+
+
+def test_protocol_parents_and_static_methods(parse) -> None:
+    ast = parse(
+        "protocol Shown(Named, app.Source[int32]):\n    static fn make(count: int32) -> Self\n    fn show(self) -> string\n"
+    )
+
+    protocol = ast["body"][0]
+    assert [(parent.type, parent.value) for parent in protocol.value.parents] == [
+        (ASTType.IDENTIFIER, "Named"),
+        (ASTType.GENERIC_TYPE, "app.Source"),
+    ]
+    assert [(method.value.fn.name, method.value.is_static) for method in protocol.children] == [
+        ("make", True),
+        ("show", False),
+    ]
+
+
+@pytest.mark.parametrize("body", ["pass", "..."])
+def test_protocol_that_only_joins_its_parents(parse, body: str) -> None:
+    protocol = parse(f"protocol Both(A, B):\n    {body}\n")["body"][0]
+    assert len(protocol.value.parents) == 2
+    assert protocol.children == []
+
+
+def test_several_bounds(parse) -> None:
+    bound = parse("fn use[T: Named & Source[int32], U](value: T) -> None:\n    pass\n")["body"][0]
+    first, second = bound.value.type_parameter_bounds
+    assert first.type == ASTType.BOUND_LIST
+    assert first.value == "Named & Source[int32]"
+    assert [child.value for child in first.children] == ["Named", "Source"]
+    assert second is None
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("protocol A():\n    pass\n", "Expected a type but got ')'"),
+        ("protocol A(B:\n    pass\n", "Expected ')' but got ':'"),
+        ("protocol A(B,):\n    pass\n", "Expected a type but got ')'"),
+        ("protocol A:\n    static size: int32\n", "Expected 'fn' but got 'size'"),
+        ("protocol A:\n    static fn make(self) -> Self\n", "Expected a name but got 'self'"),
+        ("fn use[T: A &](value: T) -> None:\n    pass\n", "Expected a type but got ']'"),
+        ("fn use[T: & A](value: T) -> None:\n    pass\n", "Expected a type but got '&'"),
+    ],
+)
+def test_parents_statics_and_bounds_that_do_not_parse(parse, source: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as caught:
+        parse(source)
+    assert [message in str(error) for error in caught.value.exceptions] == [True]

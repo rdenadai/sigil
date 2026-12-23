@@ -60,6 +60,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/16-implicit-self-and-positional-super.sl`](02-intermediate/16-implicit-self-and-positional-super.sl) | Implicit `self`; positional `super` for single inheritance; `Self` keyword | passing |
 | [`02-intermediate/17-managed-fields-and-main-status.sl`](02-intermediate/17-managed-fields-and-main-status.sl) | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |
 | [`02-intermediate/18-destructuring.sl`](02-intermediate/18-destructuring.sl) | Tuple, record, and class bindings; assignment and rest | passing |
+| [`02-intermediate/18b-swap-objects.sl`](02-intermediate/18b-swap-objects.sl) | Swap of two lists; names that take the objects of a tuple literal | passing |
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
 | [`02-intermediate/20-tests.sl`](02-intermediate/20-tests.sl) | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
 | [`02-intermediate/20b-property-tests.sl`](02-intermediate/20b-property-tests.sl) | Tests with parameters, and generators with `std.testing`; run with `--test` | passing |
@@ -79,6 +80,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16-protocols.sl`](03-advanced/16-protocols.sl) | Protocols | passing |
 | [`03-advanced/16b-generic-protocol-specializations.sl`](03-advanced/16b-generic-protocol-specializations.sl) | Generic protocol with distinct witness specializations | passing |
 | [`03-advanced/16c-row-types.sl`](03-advanced/16c-row-types.sl) | Row types, closed rows and row tails | passing |
+| [`03-advanced/16d-protocol-parents.sl`](03-advanced/16d-protocol-parents.sl) | Protocols that extend others, several bounds, and static requirements | passing |
+| [`03-advanced/16e-text-of-values.sl`](03-advanced/16e-text-of-values.sl) | The text of records, classes, `Option`, `Result`, and collections; `Stringable` and `Sized` bounds | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |

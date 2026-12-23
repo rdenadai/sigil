@@ -213,8 +213,9 @@ class CollectionCodegenMixin:
         value = self._builder.load(source_slot)
         if source_type == BOOL:
             value = self._builder.trunc(value, ir.IntType(1))
-        nested_collection = (
-            isinstance(source_type, CollectionType)
+        retyped = (
+            self._protocol_value_type(target_type)  # type: ignore[attr-defined]
+            or isinstance(source_type, CollectionType)
             and isinstance(target_type, CollectionType)
             or isinstance(source_type, MapType)
             and isinstance(target_type, MapType)
@@ -231,7 +232,7 @@ class CollectionCodegenMixin:
             and isinstance(target_type, GenericType)
             and self._value_conversion_allocates(source_type, target_type)  # type: ignore[attr-defined]
         )
-        if nested_collection:
+        if retyped:
             convert = self._emit_junction_member_retype_callback(source_type, target_type, preserve_frozen=True)
             self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
             converted = self._builder.load(target_slot)
@@ -245,7 +246,7 @@ class CollectionCodegenMixin:
             self._builder.store(converted, target_slot)
         status = self._builder.call(append, (target, self._void_pointer(target_slot)))
         self._trap_on_runtime_failure(status, "spread_convert_append")  # type: ignore[attr-defined]
-        if nested_collection or converts_union or wraps_option or converts_tuple or converts_record:
+        if retyped or converts_union or wraps_option or converts_tuple or converts_record:
             self._release_expression_temporary(converted, target_type)  # type: ignore[attr-defined]
         self._release_managed(value, source_type)
         self._builder.store(self._builder.add(position, ir.Constant(count_type, 1)), index)

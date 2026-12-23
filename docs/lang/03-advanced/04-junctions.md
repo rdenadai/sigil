@@ -83,7 +83,8 @@ its `any` or `all` mode.
 Supported member conversions include numeric values inside `Option`, `Result`,
 fixed tuples, frozen list, set, array, and map snapshots, and iterator adapters.
 Iterator adapters share the source cursor's consumption state. Fixed tuples of
-printable members can also be printed inside junctions.
+printable members can also be printed inside junctions. `string(value)` and
+`` `{value}` `` give the same text.
 Stored `range[byte]`, `range[int8]`, `range[int32]`, and `range[int64]` values
 and compatible `Callable[...]` members are also supported. Calling a junction
 of callables distributes across its members and ordinary junction arguments.

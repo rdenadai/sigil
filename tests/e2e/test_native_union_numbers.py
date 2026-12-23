@@ -118,3 +118,97 @@ fn main() -> None:
 """,
         "none\ntrue\nfalse\ni1\ntrue\nfalse\nf2.5\ntrue\nfalse\n",
     )
+
+
+def test_spread_literals_keep_the_type_of_each_element(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn show(us: list[Union[int32, float64]]) -> string:
+    let out = ''
+    for u in us:
+        out := `{out}{u is int32 ? 'i' : 'f'}`
+    return out
+fn main() -> None:
+    let a: int32 = 1
+    for n in [1, 2]:
+        let plain: list[Union[int32, float64]] = [...[a, 2.5], 3]
+        print(show(plain))
+        let chosen: list[Union[int32, float64]] = [...(n == 1 ? [a, 2.5] : [2.5, a, a]), 3]
+        print(show(chosen))
+        let missing: Option[list[Union[int32, float64]]] = None
+        let fallback: list[Union[int32, float64]] = [...(missing ?? [a, 2.5]), 3]
+        print(show(fallback))
+        let nested: list[Union[int32, float64]] = [...[...[a, 2.5], 1], 3]
+        print(show(nested))
+        print(show([...[a, 2.5], 3]))
+        let floats: list[float64] = [2.5]
+        let widened: list[float64] = [...[a, 2.5], ...floats, 3]
+        print(widened)
+""",
+        "ifi\nifi\nifi\nifii\nifi\n[1, 2.5, 2.5, 3]\nifi\nfiii\nifi\nifii\nifi\n[1, 2.5, 2.5, 3]\n",
+    )
+
+
+def test_spread_literals_take_the_joined_type(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn show(us: list[Union[int64, string]]) -> string:
+    let out = ''
+    for u in us:
+        out := `{out}{u is int64 ? 'i' : 's'}`
+    return out
+fn main() -> None:
+    let w: int64 = 5
+    for n in [1, 2]:
+        let y: list[Union[int64, string]] = [...[`s{n}`], w]
+        print(show(y))
+        let z = [w, ...[`s{n}`]]
+        print(show(z))
+        print(show([...[], w, ...[`s{n}`], ...[1]]))
+        let o: list[Option[int32]] = [...[n], None, ...[None, 2]]
+        for x in o:
+            print(x ?? 0)
+""",
+        "si\nis\nisi\n1\n0\n0\n2\nsi\nis\nisi\n2\n0\n0\n2\n",
+    )
+
+
+def test_choice_of_numbers_that_enters_a_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn ol(n: int32) -> Option[int64]:
+    return n > 5 ? 9 : None
+fn main() -> None:
+    let w: int64 = 9
+    let f: float32 = 1.5
+    let n = 1
+    let a = [n == 1 ? w : f, `a{n}`]
+    for v in a:
+        match v:
+            x: float32 => print(x)
+            s: string => print(s)
+    let b = n == 1 ? (n == 1 ? w : f) : `b{n}`
+    print(b is float32)
+    let c = match n:
+        2 => `c{n}`
+        _ => n == 1 ? w : 2.5
+    print(c is float32)
+    let d = [(n == 1 ? None : f) ?? 2.5, 'x']
+    print(d.get(0) is float32)
+    let e = [`a{n}`, w, f]
+    print(e.get(1) is int64)
+    let g: list[Union[int64, float32, string]] = [n == 1 ? w : f, `a{n}`]
+    print(g.get(0) is int64)
+    let h: list[Option[Union[float64, string]]] = [n == 1 ? w : f, None, `a{n}`]
+    print(h.len())
+    let i: list[Union[float32, string]] = [n == 1 ? w : f, `a{n}`]
+    print(i.get(0) is float32)
+    let k = match n:
+        1 => 'q'
+        _ => match n:
+            2 => w
+            _ => f
+    print(k is string)
+""",
+        "9\na1\ntrue\ntrue\ntrue\ntrue\ntrue\n3\ntrue\ntrue\n",
+    )

@@ -13,6 +13,7 @@ from typing import Any
 
 from src.analyzer.effects.inference.calls import CallScanner
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.types import (
     ClassType,
     FunctionType,
@@ -107,6 +108,15 @@ class BlockingEffectInference:
                 requirements[function.name] = symbol
                 self.functions[method_name] = source
                 self.prepass_symbols[method_name] = symbol
+
+    def protocol_requirement(self, protocol, name):
+        """Find a method that a protocol, or one that it extends, requires."""
+        for kind in self.analyzer._protocol_closure(protocol.type):
+            symbol = self.analyzer._protocol_symbol(protocol_base(kind).name)
+            found = self.protocol_requirements.get(symbol.name, {}).get(name) or symbol.methods.get(name)
+            if found is not None:
+                return found
+        return None
 
     def collect_class_methods(self):
         for declaration in self.analyzer._ast.get("body", []):
@@ -284,9 +294,8 @@ class BlockingEffectInference:
         if isinstance(kind, TypeParameterType):
             bounds = dict(zip(node.value.type_parameters, node.value.type_parameter_bounds, strict=True))
             bound = bounds.get(kind.name)
-            bound_name = str(bound.value) if isinstance(bound, ASTNode) else bound
-            protocol = self.analyzer.current_scope.lookup(bound_name) if bound_name else None
-            if isinstance(protocol, ProtocolSymbol):
+            protocol = self.analyzer._bound_symbol(bound)
+            if protocol is not None:
                 return protocol.type
         return kind
 

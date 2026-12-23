@@ -212,7 +212,7 @@ def test_failed_assert_matches_reports_the_value_and_the_pattern(tmp_path: Path)
     )
 
 
-def test_failed_assert_matches_on_a_value_print_rejects_shows_the_pattern(tmp_path: Path) -> None:
+def test_failed_assert_matches_shows_a_result(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """fn parse(text: string) -> Result[int32, string]:
@@ -225,7 +225,8 @@ fn main() -> None:
     )
     assert result.returncode == -6
     assert (
-        result.stderr == "assertion failed: assert_matches(parse('x'), Ok(_))\n  --> program.sl:5:5\n  pattern: Ok(_)\n"
+        result.stderr == "assertion failed: assert_matches(parse('x'), Ok(_))\n  --> program.sl:5:5\n"
+        "  value:   Err(bad x)\n  pattern: Ok(_)\n"
     )
 
 

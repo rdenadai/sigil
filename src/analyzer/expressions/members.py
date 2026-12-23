@@ -26,6 +26,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.type_system.bounds import protocol_bindings
 from src.analyzer.type_system.rows import is_row_type
 
 
@@ -77,6 +78,10 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._record_type(node, signature.returns)  # type: ignore[attr-defined]
             return node
         receiver = None if "receiver_type" in node.metadata else self.current_scope.lookup(str(node.value))
+        if (receiver is None or isinstance(receiver.type, TypeParameterType)) and self._names_type_parameter(
+            node, receiver
+        ):
+            return self._visit_static_requirement(node)
         if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
             receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
@@ -122,10 +127,48 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._record_type(member, field_type)
             self._record_type(node, field_type)
             return node
+        visited = self._visit_provided_method(node, receiver, receiver_type)  # type: ignore[attr-defined]
+        if visited is not None:
+            return visited
         visited = self._visit_builtin_member(node, receiver, receiver_type)
         if visited is not None:
             return visited
         return self._visit_protocol_record_or_class_member(node, receiver, receiver_type)
+
+    def _names_type_parameter(self: Any, node: ASTNode, receiver: Any) -> bool:
+        """Report whether `T.member` names the type parameter, and not a variable that hides it."""
+        if "receiver_type" in node.metadata or not node.children:
+            return False
+        parameter = self._lookup_type_parameter(str(node.value))
+        return parameter is not None and (receiver is None or receiver.name == parameter.name == receiver.type.name)
+
+    def _visit_static_requirement(self: Any, node: ASTNode) -> ASTNode:
+        """Analyze `T.default()`, a static method that the bound of `T` requires."""
+        parameter = self._lookup_type_parameter(str(node.value))
+        protocol = self._type_parameter_bound(parameter.name)
+        member = node.children[0]
+        name = str(member.value)
+        method = protocol.methods.get(name) if protocol is not None else None
+        if method is None or member.type != ASTType.CALL_EXPRESSION:
+            self._raise_error(
+                f"Type parameter '{node.value}' has no static method '{name}'",
+                member,
+                code="E0362",
+                help=f"Give '{node.value}' a bound that requires `static fn {name}(...)`",
+            )
+        if not method.is_static:  # type: ignore[union-attr]
+            self._raise_error(f"Method '{name}' must be called on a value of type '{node.value}'", member, code="E0368")
+        bindings = {**protocol_bindings(self._type_parameter_bound_type(parameter.name)), "Self": parameter}
+        signature = self._substitute_type(method.type, bindings)
+        node.metadata["static_type_parameter"] = parameter
+        member.metadata["receiver_type"] = parameter
+        member.metadata["specialized_signature"] = signature
+        member.metadata["default_type_substitutions"] = bindings
+        self._check_call(member, signature, bound=False)
+        self._check_effects(signature.effects, member)
+        self._record_type(member, signature.returns)
+        self._record_type(node, signature.returns)
+        return node
 
     def _visit_module_member_access(self, node: ASTNode, module: ModuleSymbol) -> ASTNode:
         if not node.children:
@@ -354,6 +397,13 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                         if isinstance(self._substitute_type(attribute.type, bindings), JunctionType):
                             return self._call_indexed_junction_field(node, member)
                     self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member, code="E0362")
+                if method.is_static:
+                    self._raise_error(  # type: ignore[attr-defined]
+                        f"Static method '{member_name}' must be called on its type",
+                        member,
+                        code="E0368",
+                        help=f"Write `{receiver_type}.{member_name}(...)`",
+                    )
                 signature = self._substitute_type(method.type, bindings)
                 member.metadata["resolved_method_owner"] = protocol.name
                 member.metadata["specialized_signature"] = signature

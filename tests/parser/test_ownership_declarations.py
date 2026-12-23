@@ -93,6 +93,8 @@ def test_a_method_finishes_its_object(parse: Parse, owner: str, kind: ASTType) -
         ("@finishes(x)\nlet x = 1\n", "@finishes goes only before a function or a method"),
         ("class A:\n    @finishes\n    size: int32\n", "@finishes goes only before a function or a method"),
         ("protocol A:\n    @finishes\n    size: int32\n", "@finishes goes only before a function or a method"),
+        ("protocol A(B):\n    @finishes\n    ...\n", "@finishes goes only before a function or a method"),
+        ("protocol A:\n    @finishes\n    static fn end() -> None\n", "'end' is not called on one"),
         ("class A:\n    @finishes\n    fn new():\n        pass\n", "'new' is not called on one"),
         ("class A:\n    @finishes\n    static fn end() -> None:\n        pass\n", "'end' is not called on one"),
         ("class A:\n    @finishes(self)\n    fn end() -> None:\n        pass\n", "@finishes takes no name"),

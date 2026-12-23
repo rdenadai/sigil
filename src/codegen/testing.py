@@ -7,7 +7,7 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import module_initializer_name
-from src.analyzer.types import BOOL, is_printable
+from src.analyzer.types import BOOL
 from src.codegen.expressions.comparisons import _emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
@@ -55,7 +55,7 @@ class TestingCodegenMixin:
         pointer = ir.IntType(8).as_pointer()
         report = self._assert_runtime("sigil_assert_report", (pointer,))
         self._builder.call(report, (self._assertion_message(node, str(node.value)),))
-        if all(is_printable(kind) for kind in types):
+        if all(self._has_text(kind) for kind in types):
             tracked = list(self._expression_temporaries)
             label = self._assert_runtime("sigil_assert_label", (pointer,))
             for operand, text in zip(operands, ("  left:  ", "  right: "), strict=True):
@@ -82,7 +82,7 @@ class TestingCodegenMixin:
         report = self._assert_runtime("sigil_assert_report", (pointer,))
         self._builder.call(report, (self._assertion_message(node, "assert_matches"),))
         label = self._assert_runtime("sigil_assert_label", (pointer,))
-        if is_printable(kind):
+        if self._has_text(kind):
             # The report reads the value through a hidden local, like assert_eq.
             name = f".sigil.assert.{id(node)}"
             slot = self._entry_alloca(value.type, name)

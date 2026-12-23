@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.symbols import ClassSymbol
+from src.analyzer.symbols import ClassSymbol, protocol_implementation
 from src.analyzer.types import (
     BYTE,
     COMPLEX,
@@ -323,14 +323,9 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
         )
         if not isinstance(source_symbol, ClassSymbol):
             return False
-        if isinstance(target_type, ProtocolType):
-            return protocol_name in source_symbol.protocol_implementations
-        implementation = (
-            source_symbol.protocol_specializations.get(protocol_name, {}).get(source_type.arguments)
-            if isinstance(source_type, GenericType)
-            else None
-        ) or source_symbol.protocol_implementations.get(protocol_name)
-        return implementation == target_type
+        arguments = source_type.arguments if isinstance(source_type, GenericType) else ()
+        implementation = protocol_implementation(source_symbol, protocol_name, arguments)
+        return implementation is not None and (isinstance(target_type, ProtocolType) or implementation == target_type)
 
     def _junction_protocol_witness(self, class_type: SemanticType, protocol_type: SemanticType) -> ir.GlobalVariable:
         class_name = (
@@ -649,19 +644,27 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             option_type = target_type
             while isinstance(option_type, OptionType) and isinstance(class_type, OptionType):
                 option_layers.append((option_type, builder.extract_value(payload, 0)))
-                payload = builder.extract_value(payload, 1)
+                payload = self._option_payload(payload, class_type, builder)  # type: ignore[attr-defined]
                 option_type = option_type.inner
                 class_type = class_type.inner
             while isinstance(option_type, OptionType):
                 option_layers.append((option_type, ir.Constant(ir.IntType(1), 1)))
                 option_type = option_type.inner
-            if not preserve_frozen and not option_layers and isinstance(class_type, (ClassType, GenericType)):
+            if not preserve_frozen and not option_layers:
                 payload = self._snapshot_typeops_value(payload, class_type, builder)  # type: ignore[attr-defined]
                 owns_protocol_snapshot = True
-            witness = self._junction_protocol_witness(class_type, protocol_type)
-            converted = ir.Constant(self._llvm_type(protocol_type), None)
-            converted = builder.insert_value(converted, builder.bitcast(payload, pointer), 0)
-            converted = builder.insert_value(converted, witness, 1)
+            if self._protocol_value_type(class_type):  # type: ignore[attr-defined]
+                converted = self._emit_parent_protocol_value(payload, class_type, protocol_type, builder)  # type: ignore[attr-defined]
+                if not option_layers and not owns_protocol_snapshot:
+                    retain = self.module.globals.get("sigil_class_retain") or ir.Function(
+                        self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_retain"
+                    )
+                    builder.call(retain, (builder.extract_value(converted, 0),))
+            else:
+                witness = self._junction_protocol_witness(class_type, protocol_type)
+                converted = ir.Constant(self._llvm_type(protocol_type), None)
+                converted = builder.insert_value(converted, builder.bitcast(payload, pointer), 0)
+                converted = builder.insert_value(converted, witness, 1)
             for layer_type, present in reversed(option_layers):
                 option = ir.Constant(self._llvm_type(layer_type), None)
                 option = builder.insert_value(option, present, 0)
