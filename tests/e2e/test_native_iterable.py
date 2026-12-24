@@ -310,6 +310,27 @@ def test_spread_of_every_built_in_type(tmp_path: Path) -> None:
     )
 
 
+def test_a_cursor_is_shared_with_the_loop_that_reads_it(tmp_path: Path) -> None:
+    source = """
+    fn total[E, T: Iterable[E]](values: T) -> Result[int32, PipelineError]:
+        let count = 0
+        for value in values:
+            count := count + 1
+        return Ok(count)
+
+    fn main() -> Result[None, PipelineError]:
+        let words = [`a{1}`, `b{2}`, `c{3}`]
+        let cursor = iter(words)
+        print(next(cursor))
+        print(try total(cursor))
+        print(try total(cursor))
+        print(next(cursor))
+        print(try total(iter(words)))
+        return Ok(None)
+    """
+    check(tmp_path, source, "Ok(a1)\n2\n0\nOk(None)\n3\n")
+
+
 def test_a_collection_that_changes_ends_the_loop(tmp_path: Path) -> None:
     source = """
     class Bag:
