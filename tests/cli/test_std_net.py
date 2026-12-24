@@ -115,7 +115,7 @@ def test_an_alias_of_the_type_stays_opaque(tmp_path: Path) -> None:
         ("print(same(stream, other))", "TcpStream values have no =="),
         ("print(stream < other)", "Cannot compare TcpStream with TcpStream"),
         ("print(stream is other)", "Cannot compare identity of TcpStream with TcpStream"),
-        ("print(stream is TcpStream)", "Type test requires a union or Option subject, got TcpStream"),
+        ("print(stream is TcpStream)", "Type test requires a union, Option or protocol subject, got TcpStream"),
         ("print(stream)", "print does not support argument type 'TcpStream'"),
         ("print([stream])", "print does not support argument type 'list[TcpStream]'"),
         ("print(`{stream}`)", "string interpolation does not support value type TcpStream"),

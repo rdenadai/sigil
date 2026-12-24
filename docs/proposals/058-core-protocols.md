@@ -1,21 +1,18 @@
 ---
 sep: 058
-status: partial
+status: implemented
 proposed: 2026-12-23
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 7 of the [phasing](#phasing) are implemented:
-> protocols that extend others, several bounds, static requirements, the text of
-> every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, `Cloneable`,
-> `@derive`, the protocols of collections, those of arithmetic, and `Default`, `Parsable`,
-> and `Bounded`. `Closeable` and `Error` are not.
+> **Status:** implemented. All phases of the [phasing](#phasing) are done. What stays open
+> is in [Known limits](#known-limits).
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl), [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl), [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl), [`16l-errors-of-several-types.sl`](../examples/03-advanced/16l-errors-of-several-types.sl).
 
 ## Overview
 
@@ -695,7 +692,7 @@ generate the same code as today.
 
 ## Current state
 
-Phases 1 to 7 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+All phases are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -775,8 +772,37 @@ Of phase 7, the values that a type creates:
   `src/runtime/cast.c` shares the readers of the conversions.
 - Purity follows the defaults of the parts, and the declared defaults of the fields.
 
+Of phase 8:
+
+- `Closeable` and `Error` are in `src/std/core.sl`.
+- A type test on a protocol value (`src/analyzer/unions/protocol_tests.py`) uses the
+  narrowing and the patterns of unions. For a record it compares the tag of the witness, and
+  for a class the vtable of the object (`src/codegen/union_patterns/members.py`), so it finds
+  the real class of an object that was converted as its base class.
+- `try` converts the error as `return Err(...)` does, also inside `try:` with a `catch`.
+- A module has the witness of a record that it converts and does not name, such as the
+  error of a function of `std`. Before, code generation failed.
+- `Self.make()` is a call of a static method of the class around it
+  ([SEP-012](012-classes.md)).
+
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
+
+## Known limits
+
+- An `Error` has no type test for a type parameter: `x is NotFound` needs a value of type
+  `Error`, not of a type `E: Error`. Give the value to a parameter of type `Error` first.
+- Two records in the arms of one ternary do not join to a protocol:
+  `return late ? A { ... } : B { ... }` is an error for a result of type `Error`. Write two
+  `return` statements. `late ? Err(A { ... }) : Ok(1)` works.
+- An `Option[Error]` has the members `None` and `Error`. Test for `Error` first, or use a
+  `match`, and then for the type.
+- A record has no field of type `Error`, by the rule for every protocol value
+  ([SEP-016](016-records.md)). An error that keeps its cause is a class.
+- `--verify` does not follow a function with a value of a protocol, and says so.
+- An `Error` cannot go to another worker, because it can hold an object. Send the record.
+- `Closeable` has no use in the language itself until there is a statement that closes
+  ([SEP-024](024-regions.md)), and the handles of `std` do not conform.
 
 ## Dependencies
 
@@ -801,7 +827,7 @@ compare values.
    **Implemented.**
 6. `Cloneable`, `clone(x)`, and `@derive`. **Implemented.**
 7. Arithmetic, then `Default`, `Parsable`, and `Bounded`. **Implemented.**
-8. `Closeable`, `Error`, the types of `std`, and enums.
+8. `Closeable`, `Error`, the types of `std`, and enums. **Implemented.**
 
 ## Alternatives considered
 
@@ -1045,7 +1071,7 @@ compare values.
 
 ## Status
 
-Partial. See [Current state](#current-state).
+Implemented. See [Current state](#current-state).
 
 ## See also
 

@@ -10,6 +10,7 @@ from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.conversions import COLLECTION_LITERALS, is_floating, stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
+    is_protocol_value,
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
     comparison_union,
@@ -862,14 +863,20 @@ class ExpressionAnalyzerMixin(
                     code="E0300",
                 )
             expected = self._function_return_types[-1]
-            if not can_assign(expected.error, value_type.error):
+            into_protocol = is_protocol_value(expected.error)
+            if not (
+                self._is_assignable(expected.error, value_type.error, node)  # type: ignore[attr-defined]
+                if into_protocol
+                else can_assign(expected.error, value_type.error)
+            ):
                 self._raise_error(
                     "try expression error type is incompatible with enclosing Result",
                     node,
                     TypeMismatchError,
                     code="E0300",
                 )
-            self._convert_storage(node.children[0], ResultType(value_type.success, expected.error))
+            if not into_protocol:  # The code of `try` makes the protocol value from the error alone.
+                self._convert_storage(node.children[0], ResultType(value_type.success, expected.error))
             return self._record_type(node, value_type.success) and node
         self._require_known(value_type)
         self._raise_error("try expression requires Result value", node, TypeMismatchError, code="E0300")
