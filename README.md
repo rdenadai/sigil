@@ -95,9 +95,9 @@ There is more: [protocols](docs/lang/03-advanced/02-protocols.md),
 ## Install
 
 You need Python 3.13 or later, [uv](https://docs.astral.sh/uv/),
-[LLVM](https://releases.llvm.org/) with `llc` and `opt` on your `PATH`, and a C
-compiler: `cc`, or `clang` on macOS. Programs with `async` code also need
-libuv.
+[LLVM](https://releases.llvm.org/) 20 or later with `llc` and `opt` on your
+`PATH`, and a C compiler: `cc`, or `clang` on macOS. Programs with `async` code
+also need libuv.
 
 ```sh
 git clone https://git.rdenadai.dev/rdenadai/sigil.git

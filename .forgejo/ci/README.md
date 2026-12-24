@@ -2,7 +2,7 @@
 
 The workflow keeps Ubuntu 24.04 for setup-python's Ubuntu binaries and
 the existing LLVM 20 ASan toolchain. The image digest and LLVM package
-version are pinned; other Ubuntu packages follow the signed Jammy archives.
+version are pinned; other Ubuntu packages follow the signed Noble archives.
 When updating Node.js, take the per-architecture archive hashes from its
 official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
