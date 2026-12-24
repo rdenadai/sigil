@@ -89,7 +89,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0366", "Write to a constant, immutable, or captured binding", "002-variables.md"),
     (
         "E0367",
-        "Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, or a field not initialized",
+        "Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, a field not initialized, or a field that a constructor uses before it has a value",
         "002-variables.md",
     ),
     (
@@ -133,4 +133,9 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "025-linear-types.md",
     ),
     ("E0396", "Test parameter without a builtin generator", "054-property-based-testing.md#generators"),
+    (
+        "E0397",
+        "Matrix literal with rows of different shapes, a spread, or too many dimensions",
+        "059-numeric-matrices.md",
+    ),
 )

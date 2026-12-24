@@ -101,6 +101,9 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                     closure.request_type(caller_name, kind)
                 if not symbol.type_parameters:
                     closure.request_constructor(caller_name, symbol)
+            elif isinstance(symbol, RecordSymbol) and not symbol.type_parameters:
+                for field in symbol.fields.values():
+                    closure.request_type(caller_name, field.type)
             elif isinstance(signature := getattr(symbol, "type", None), FunctionType):
                 closure.request_type(caller_name, signature)
         pending = list(caller_analysis["symbols"].values())

@@ -15,6 +15,7 @@ from src.analyzer.types import (
     GenericType,
     JunctionType,
     MapType,
+    MatrixType,
     OptionType,
     RecordType,
     ResultType,
@@ -434,6 +435,9 @@ class RecordCodegenMixin:
         elif isinstance(semantic_type, MapType):
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),))
             name = "sigil_map_copy_frozen"
+        elif isinstance(semantic_type, MatrixType):
+            function_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),))
+            name = "sigil_matrix_copy_frozen"
         elif isinstance(semantic_type, ArrayType):
             runtime = self.module.globals.get("sigil_array_copy_frozen") or ir.Function(
                 self.module,
@@ -566,7 +570,7 @@ class RecordCodegenMixin:
     def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnionType):
             return any(self._record_field_requires_copy(member) for member in semantic_type.members)
-        if isinstance(semantic_type, (CollectionType, MapType, ArrayType, JunctionType)):
+        if isinstance(semantic_type, (CollectionType, MapType, ArrayType, MatrixType, JunctionType)):
             return True
         if self._protocol_value_type(semantic_type):  # type: ignore[attr-defined]
             return True

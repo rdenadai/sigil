@@ -67,8 +67,8 @@ the concrete code of every module and follows these requests through functions,
 classes, and generic methods until no new one appears, so a body may apply any
 generic class or function, of any module, to its own type parameters. A class
 request includes its bases, its fields, and all its methods, called or not. The
-arguments are written, as in `Other[T](value)`; only a class building itself
-with its own parameters may leave them out. A generic local function is
+arguments can be written, as in `Other[T](value)`, or inferred, as in
+`Other(value)`. A generic local function is
 specialized the same way, once for its own arguments and those of the bodies
 around it.
 

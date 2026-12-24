@@ -52,6 +52,17 @@ class JunctionStatementAnalyzerMixin:
                 code="E0300",
             )
 
+    def _reject_branch_without_value(self: Any, branches: list[ASTNode]) -> None:
+        for branch in branches:
+            if branch.type != ASTType.NONE_LITERAL and self._node_type(branch) == NONE:
+                self._raise_error(
+                    "This branch of the ternary has no value",
+                    branch,
+                    TypeMismatchError,
+                    code="E0300",
+                    help="Use an `if` statement to choose what runs, or give the branch a value",
+                )
+
     def _visit_TernaryExpression(self: Any, node: ASTNode) -> ASTNode:
         condition = self._visit_expecting(node.children[0], None)
         condition_type = self._node_type(condition)
@@ -96,6 +107,8 @@ class JunctionStatementAnalyzerMixin:
             )
         else:
             result_type = self._join_arms(node.children[1:], [true_type, false_type])
+        if result_type == NONE or self._expected_expression_type is None:
+            self._reject_branch_without_value(node.children[1:])
         if result_type == NONE:
             self._raise_error("Ternary result cannot be none", node, TypeMismatchError, code="E0373")
         if self._expected_expression_type is None:

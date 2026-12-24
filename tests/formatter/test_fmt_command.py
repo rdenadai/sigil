@@ -141,7 +141,7 @@ def test_a_formatter_failure_names_the_whole_path(
 
 def test_deep_nesting_is_reported_like_a_parse_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     deep, messy = tmp_path / "deep.sl", tmp_path / "messy.sl"
-    deep.write_text("let x = " + "(" * 400 + "1" + ")" * 400 + "\n")
+    deep.write_text("let x = " + "(" * 4000 + "1" + ")" * 4000 + "\n")
     messy.write_text(MESSY)
 
     assert sigil(["fmt", str(deep), str(messy)]) == 1

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from src.formatter.spacing import LAYOUT, join_units, line_units, same_tokens
 from src.lexer import Lexer, Token, TokenIndentation
 from src.lexer.layout import BLOCK_EXPRESSIONS, CLOSING_BRACKETS, OPENING_BRACKETS
-from src.parser import Parser, ParserError
+from src.parser import Parser
 
 INDENT = "    "
 OFF = "# sigil-fmt: off"
@@ -27,15 +27,12 @@ class FormatError(Exception):
 def format_source(source: str, filename: str = "<stdin>") -> str:
     """Return `source` in canonical form.
 
-    Raises the lexer's or parser's ExceptionGroup when the source does not parse or nests too deeply for the
-    parser, and FormatError when the result would change the tokens or the comments.
+    Raises the lexer's or parser's ExceptionGroup when the source does not parse, and FormatError when the
+    result would change the tokens or the comments.
     """
     lines = source.splitlines()
     tokens = Lexer(filename, lines).tokenize()
-    try:
-        Parser(tokens, lines).parse()
-    except RecursionError:
-        raise ExceptionGroup("Parsing errors occurred", [ParserError("Source nests too deeply to parse")]) from None
+    Parser(tokens, lines).parse()
     formatted = _format_lines(lines, tokens)
     try:
         same = _fingerprint(formatted.splitlines(), None) == _fingerprint(lines, tokens)
