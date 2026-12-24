@@ -358,17 +358,11 @@ static void release_graph(void *data) {
     sigil_effect_frame_release(item->continuation);
 }
 
-static void cleanup(void *data) {
-    state *item = data;
-    item->value += 1;
-}
-
 int main(void) {
     state initial = { .value = 1 };
     state *shared = sigil_effect_frame_new_owned(&initial, sizeof(initial), NULL, NULL);
     graph original_values = { sigil_effect_frame_hold(shared), sigil_effect_frame_hold(shared) };
     graph *original = sigil_effect_frame_new_owned(&original_values, sizeof(original_values), clone_graph, release_graph);
-    sigil_effect_frame_set_cleanup_context(original, cleanup, sigil_effect_frame_hold(shared));
     graph *first = sigil_effect_frame_clone(original);
     graph *second = sigil_effect_frame_clone(original);
     assert(first->handler == first->continuation);
@@ -379,7 +373,7 @@ int main(void) {
     assert(second->handler->value == 1 && shared->value == 1);
     state *first_state = sigil_effect_frame_hold(first->handler);
     sigil_effect_frame_release(first);
-    assert(first_state->value == 8 && second->handler->value == 1 && shared->value == 1);
+    assert(first_state->value == 7 && second->handler->value == 1 && shared->value == 1);
     sigil_effect_frame_release(first_state);
     sigil_effect_frame_release(second);
     sigil_effect_frame_release(original);
@@ -462,78 +456,6 @@ int main(void) {
 }
 """)
     output = tmp_path / "park_test"
-    linked = subprocess.run(
-        [
-            "cc",
-            "-std=c11",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-fsanitize=address",
-            "-fno-omit-frame-pointer",
-            "-I",
-            str(ROOT / "src/runtime"),
-            str(source),
-            str(ROOT / "src/runtime/effects.c"),
-            "-no-pie",
-            "-o",
-            str(output),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert linked.returncode == 0, linked.stderr
-    checked = subprocess.run(
-        [str(output)],
-        capture_output=True,
-        text=True,
-        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
-        check=False,
-        timeout=30,
-    )
-    assert checked.returncode == 0, checked.stderr
-
-
-def test_cleanup_context_follows_resumed_frame_without_running_early(tmp_path: Path) -> None:
-    if sys.platform != "linux":
-        pytest.skip("AddressSanitizer link flags are Linux-specific")
-    asan = subprocess.run(["cc", "-print-file-name=libasan.so"], capture_output=True, text=True, check=True)
-    if not Path(asan.stdout.strip()).is_file():
-        pytest.skip("AddressSanitizer runtime is unavailable")
-
-    source = tmp_path / "cleanup_context_test.c"
-    source.write_text("""#include "runtime_internal.h"
-#include <assert.h>
-
-static int frame_cleanups;
-static int clause_cleanups;
-static int context_releases;
-
-static void frame_cleanup(void *data) { (void)data; ++frame_cleanups; }
-static void clause_cleanup(void *data) { assert(*(int *)data == 7); ++clause_cleanups; }
-static void context_release(void *data) { (void)data; ++context_releases; }
-
-int main(void) {
-    int value = 7;
-    void *original = sigil_effect_frame_new_owned(&value, sizeof(value), NULL, NULL);
-    void *context = sigil_effect_frame_new_owned(&value, sizeof(value), NULL, context_release);
-    sigil_effect_frame_set_cleanup(original, frame_cleanup);
-    sigil_effect_frame_set_cleanup_context(original, clause_cleanup, context);
-    void *first = sigil_effect_frame_clone(original);
-    void *second = sigil_effect_frame_clone(original);
-    void *continued = sigil_effect_frame_new_owned(&value, sizeof(value), NULL, NULL);
-    sigil_effect_frame_transfer_cleanup_context(first, continued);
-    sigil_effect_frame_release(first);
-    assert(frame_cleanups == 1 && clause_cleanups == 0 && context_releases == 0);
-    sigil_effect_frame_release(continued);
-    sigil_effect_frame_release(second);
-    sigil_effect_frame_release(original);
-    assert(frame_cleanups == 3 && clause_cleanups == 3 && context_releases == 3);
-    return 0;
-}
-""")
-    output = tmp_path / "cleanup_context_test"
     linked = subprocess.run(
         [
             "cc",

@@ -30,9 +30,13 @@ fn main() -> None:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    handlers = {function.name: str(function) for function in module.functions if ".effect.run." in function.name}
+    handlers = {
+        function.name: str(function)
+        for function in module.functions
+        if ".effect.run." in function.name or ".effect.resume.request." in function.name
+    }
     assert not any("@malloc" in body for body in handlers.values())
-    (request,) = (body for name, body in handlers.items() if name.endswith(".resume"))
+    (request,) = (body for name, body in handlers.items() if ".resume.request." in name)
     assert "call i8* @sigil_effect_frame_new_owned(" in request or "call ptr @sigil_effect_frame_new_owned(" in request
 
 
@@ -63,5 +67,5 @@ fn main() -> None:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     llvm_ir = CodeGenerator(SemanticAnalyzer(ast).analyze()).generate()
     binding.parse_assembly(llvm_ir).verify()
-    assert re.search(r"^define .*\.effect\.run\.\d+\.nested", llvm_ir, re.MULTILINE)
-    assert not re.search(r"call .*\.effect\.run\.\d+\.nested", llvm_ir)
+    handler = re.search(r"\.sigil\.effect\.run\.\d+", llvm_ir).group()
+    assert len(re.findall(rf"{re.escape(handler)}\b", llvm_ir)) == 2  # its definition and the call in `main`

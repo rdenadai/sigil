@@ -167,6 +167,9 @@ EXPECTED_OUTPUTS = {
         "[done, cancelled: ana has only 30]\n{ana: 30, bia: 90}\ndone\ncancelled: ana has only 30\n\n3 names\n"
     ),
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
+    "04-expert/20d-effect-clauses.sl": (
+        "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
+    ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",

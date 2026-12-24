@@ -90,6 +90,7 @@ def _cps_straight_tail_names(self, statements):
                 return None
             if operand.type == ASTType.IDENTIFIER:
                 live.add(operand.value)
+    live |= self._cps_clause_holders()
     return tuple(name for name in self._locals if name in live)
 
 

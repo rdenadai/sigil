@@ -1798,3 +1798,30 @@ def test_native_result_managed_overwrite(tmp_path: Path, result_type: str, initi
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
+
+
+def test_result_local_after_a_try_that_fails(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/17-result-and-try.sl: the `finally` path releases locals that were never assigned.
+    run_with_asan(
+        tmp_path,
+        """fn parse(text: string) -> Result[string, string]:
+    return text.contains('z') ? Err(`bad {text}`) : Ok(`{text}!`)
+
+fn relay(text: string) -> Result[string, string]:
+    try:
+        let first: string = try parse(text)
+        let second: Result[string, string] = parse(first)
+        return Ok(try parse('z'))
+    catch error:
+        return Err(error)
+    finally:
+        print('left')
+
+fn main() -> None:
+    for text in ['a', 'z']:
+        match relay(text):
+            Ok(value) => print(value)
+            Err(error) => print(error)
+""",
+        "left\nbad z\nleft\nbad z\n",
+    )

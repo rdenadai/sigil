@@ -55,7 +55,6 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             call.type != ASTType.CALL_EXPRESSION
             or any(isinstance(access.metadata.get("junction_receiver_expression"), ASTNode) for access in chain[1:])
             or any(argument.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for argument in call.children)
-            or any(call.metadata.get("bound_argument_defaults", ()))
         ):
             return None
         impure = [
@@ -79,11 +78,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             for item in (identifier, binding):
                 self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
                 self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
-            # The surface pass sees the call, not this binding: bind what a template argument interpolates.
-            for offset, staged in enumerate(self._cps_surface_statement(binding)):
-                stages.extend(
-                    self._cps_normalize_statement(staged, f"{position}.argument.{index}.{offset}") or [staged]
-                )
+            stages.extend(self._cps_stage_binding(binding, f"{position}.argument.{index}"))
             arguments.append(identifier)
         if isinstance(receiver, ASTNode):
             # The receiver call runs once, after the arguments, like the rest of the chain.
@@ -112,7 +107,12 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         for node, source in typed:
             self._synthetic_node_types[self._keep_synthetic_node(node)] = self._node_semantic_type(source)
             self._analysis["node_types"][self._keep_synthetic_node(node)] = self._node_semantic_type(source)
-        return [*stages, rebuilt]
+        chain, call = [], rebuilt
+        while call.type == ASTType.CLASS_MEMBER_ACCESS:
+            chain.append(call)
+            call = call.children[0]
+        # Read after the arguments, which may change a field of the chain.
+        return [*stages, *(self._cps_stage_field_receiver(chain, call, position) or [rebuilt])]
 
     def _cps_stage_field_receiver(self, chain, call, position):
         """Bind the field chain an effectful method call ends, such as `shelf.bag.add('x')`, to a local first.
@@ -166,7 +166,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         kind = self._node_semantic_type(receiver)
         self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
         self._analysis["node_types"][self._keep_synthetic_node(binding)] = kind
-        return self._cps_normalize_statement(binding, f"{position}.receiver") or [binding]
+        return self._cps_stage_binding(binding, f"{position}.receiver")
 
     def _cps_normalize_chain_value(self, statement, expression, position):
         """Stage the arguments of a call that ends a member chain, such as `entry.value.contains(perform E.op())`."""
@@ -188,7 +188,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         rewritten = ASTNode(statement.type, statement.value, children, statement.token, dict(statement.metadata))
         self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
         self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
-        return [*stages, rewritten]
+        return [*stages, *(self._cps_normalize_statement(rewritten, f"{position}.chained") or [rewritten])]
 
     def _cps_normalized_operands(self, expression):
         result_type = self._node_semantic_type(expression)

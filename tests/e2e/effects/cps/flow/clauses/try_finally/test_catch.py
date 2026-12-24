@@ -948,8 +948,9 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("Err('failed')", "catch:prefix:owned\n" + "finally:prefix:owned\n" * 3 + "7\n"),
-        ("Ok(2)", "finally:prefix:owned\n" * 3 + "2\n"),
+        # The clause resumed by the outer handler runs its cleanup, and then the one it was cloned from.
+        ("Err('failed')", "catch:prefix:owned\n" + "finally:prefix:owned\n" * 2 + "7\n"),
+        ("Ok(2)", "finally:prefix:owned\n" * 2 + "2\n"),
     ],
 )
 def test_clause_catch_retains_managed_prefix_across_outer_result(tmp_path: Path, source: str, expected: str) -> None:

@@ -98,3 +98,68 @@ def test_consecutive_match_values_grow_linearly() -> None:
     large_size, large_time = _match_cost(8)
     assert large_size < 4 * small_size
     assert large_time < 6 * small_time + 1.0
+
+
+SEQUENCE_SOURCE = """effect Ask:
+    fn next(key: string) -> string:
+        ...
+
+effect Log:
+    fn log(key: string) -> string:
+        ...
+
+fn parse(text: string) -> Result[string, string]:
+    return Ok(text)
+
+fn work() -> Result[string, string] & {Ask}:
+    return Ok(perform Ask.next('k'))
+
+fn run() -> Result[string, string] & {Log}:
+    return handle work():
+        effect Ask.next(key):
+            let text: string = key
+BODY
+            return resume text
+
+fn main() -> None:
+    let result: Result[string, string] = handle run():
+        effect Log.log(key) => resume key
+"""
+
+# docs/examples/04-expert/20d-effect-clauses.sl: a clause holds the statements of a function.
+STATEMENTS = {
+    "loop": "for i in 0..3:\n    let said: string = perform Log.log('i')\n    text := `{text}{said}`",
+    "loop_control": "for i in 0..3:\n    if i == 1:\n        continue\n    text := perform Log.log(text)\n    if text == 'q':\n        break",
+    "loop_resume": "for i in 0..3:\n    resume text",
+    "try_catch": "try:\n    text := perform Log.log(try parse(text))\ncatch error:\n    text := perform Log.log(error)",
+    "try_finally": "try:\n    text := perform Log.log(text)\nfinally:\n    print('done')",
+    "match": "match parse(text):\n    Ok(value) => print(perform Log.log(value))\n    Err(error) => print(error)",
+}
+
+
+def _sequence_ir_size(statement: str, count: int) -> int:
+    body = "\n".join("            " + line for line in statement.split("\n") * count)
+    tokens = Lexer("clause.sl", SEQUENCE_SOURCE.replace("BODY", body).splitlines()).tokenize()
+    return len(CodeGenerator(SemanticAnalyzer(Parser(tokens).parse()).analyze()).generate())
+
+
+@pytest.mark.parametrize("statement", STATEMENTS.values(), ids=STATEMENTS.keys())
+def test_consecutive_statements_grow_linearly(statement: str) -> None:
+    # Each loop that performs multiplied the IR by 4.5: five of them took 17 MB and 30 seconds.
+    started = time.monotonic()
+    assert _sequence_ir_size(statement, 16) < 2.5 * _sequence_ir_size(statement, 8)
+    assert time.monotonic() - started < 10
+
+
+def _nested_ir_size(depth: int) -> int:
+    lines = ["text := perform Log.log(text)"]
+    for index in range(depth):
+        lines = [f"for i{index} in 0..2:", *(f"    {line}" for line in lines), "text := perform Log.log(text)"]
+    tokens = Lexer(
+        "clause.sl", SEQUENCE_SOURCE.replace("BODY", "\n".join(f"            {line}" for line in lines)).splitlines()
+    ).tokenize()
+    return len(CodeGenerator(SemanticAnalyzer(Parser(tokens).parse()).analyze()).generate())
+
+
+def test_nested_loops_do_not_multiply_ir() -> None:
+    assert _nested_ir_size(8) < 3 * _nested_ir_size(4)
