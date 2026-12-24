@@ -33,6 +33,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.iterables import iterated_element
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.element_access import length_function
 from src.codegen.expressions.numeric import NumericBuiltinsCodegenMixin
 from src.codegen.expressions.pipelines import PipelineTerminalsCodegenMixin
 from src.codegen.expressions.printing import CollectionPrintingCodegenMixin
@@ -574,9 +575,12 @@ class BuiltinsCodegenMixin(
         else:
             raise self._error(f"len does not support argument type {semantic_type}")
         value = self._emit_expression(argument)
-        runtime = self.module.globals.get(runtime_name) or ir.Function(
-            self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name=runtime_name
-        )
+        if runtime_name == "sigil_list_len":
+            runtime = length_function(self.module, "list")
+        else:
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name=runtime_name
+            )
         result = self._builder.call(runtime, (value,), name="length")
         self._release_len_argument(argument, value, semantic_type)
         return result
