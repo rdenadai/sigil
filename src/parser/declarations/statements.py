@@ -90,7 +90,9 @@ class DeclarationStatementParserMixin(ParserBase):
             token_n = self._current_token()
             if token_n and token_n.type == TokenKeyword.ASYNC:
                 token_n = self._next_token()
-            is_method = bool(token_n and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION})
+            is_method = self._starts_pure_function() or bool(
+                token_n and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}
+            )
             misplaced = TokenKeyword.CONST if is_method else TokenKeyword.OVERRIDE
             if misplaced in modifiers:
                 place = modifiers[misplaced]
@@ -171,6 +173,7 @@ class DeclarationStatementParserMixin(ParserBase):
     def _protocol_method_signature(self) -> ASTNode:
         """Parse a bodyless protocol method signature."""
         is_static = bool(self._accept({TokenKeyword.STATIC}))
+        is_pure = self._accept_pure()
         is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
         name = self._match(METHOD_NAMES)
@@ -207,8 +210,9 @@ class DeclarationStatementParserMixin(ParserBase):
                     return_type=return_type,
                     return_type_name=return_type_name,
                     return_type_node=return_type_node,
-                    effects=effects,
+                    effects=effects or (),
                     is_async=is_async,
+                    is_pure=is_pure or effects == (),
                 ),
                 is_static=is_static,
             ),
@@ -249,7 +253,12 @@ class DeclarationStatementParserMixin(ParserBase):
         while token := self._next_block_line(depth):
             finishes = self._finishes_method()  # type: ignore[attr-defined]
             token = self._current_token() or token
-            if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC, TokenKeyword.STATIC}:
+            if self._starts_pure_function() or token.type in {
+                TokenKeyword.FN,
+                TokenKeyword.FUNCTION,
+                TokenKeyword.ASYNC,
+                TokenKeyword.STATIC,
+            }:
                 members.append(self._protocol_method_signature())
             elif token.type == TokenLiteral.ELLIPSIS or (
                 token.type == TokenIdentifier.IDENTIFIER
