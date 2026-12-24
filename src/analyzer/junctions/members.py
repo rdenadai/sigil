@@ -16,6 +16,7 @@ from src.analyzer.types import (
     ProtocolType,
     RecordType,
     SemanticType,
+    TypeParameterType,
     takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -124,10 +125,18 @@ class JunctionMemberAnalyzerMixin:
             and (self._is_junction_expression(nested_member) or self._calls_field_of_junction(node))
         ):
             return self._hoist_junction_receiver(node, nested_member)
+        on_super = node.value == "super" and receiver is None and receiver_expression is None
+        if on_super and (own := self.current_scope.lookup("self")) is not None:
+            receiver_type = own.type
         class_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
         scalar_instance_method = (
-            (isinstance(receiver, VariableSymbol) or node.value == "$safe_receiver" or receiver_expression is not None)
-            and isinstance(class_type, (ClassType, ProtocolType))
+            (
+                isinstance(receiver, VariableSymbol)
+                or node.value == "$safe_receiver"
+                or receiver_expression is not None
+                or on_super
+            )
+            and isinstance(class_type, (ClassType, ProtocolType, TypeParameterType))
             and member is not None
             and member.type == ASTType.CALL_EXPRESSION
         )

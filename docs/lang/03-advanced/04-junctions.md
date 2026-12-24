@@ -73,7 +73,8 @@ These operations run once for each member and give a junction of the results:
 - A call with a junction where the function expects one member. A parameter of a
   type such as `any[int32]` takes the whole junction instead. In
   `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
-  write.
+  write. `super.open(any(80, 81))` and a call on a value of type `T: Protocol` do the
+  same.
 - A call of a junction of functions or closures.
 - A read of a field, and a call of a method of a class, a protocol or a collection:
   `users.name`, `users.address.city`, `words.len()`.

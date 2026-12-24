@@ -146,6 +146,19 @@ def test_a_junction_cannot_run_a_function_with_effects_for_each_member(form: str
 
 
 @pytest.mark.parametrize(
+    "caller",
+    [
+        "class Child(Reader):\n    fn go(self) -> int32 & {Ask}:\n        print(super.read(any(1, 2)))\n        return 1\n",
+        "protocol Reads:\n    fn read(self, k: int32) -> int32 & {Ask}\n"
+        "fn go[T: Reads](a: T) -> int32 & {Ask}:\n    print(a.read(any(1, 2)))\n    return 1\n",
+    ],
+)
+def test_super_and_a_bound_cannot_perform_for_each_member(caller: str) -> None:
+    source = JUNCTIONS.replace("FORM", "print(1)") + caller
+    assert errors(source) == [("E0431", *position(source, "read(any(1", "read"))]
+
+
+@pytest.mark.parametrize(
     "form",
     [
         "print(whole(j))",
