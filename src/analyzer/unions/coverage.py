@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from src.analyzer.enums.patterns import coverage_units, unit_labels
 from src.analyzer.type_parts import subject_members
 from src.analyzer.types import (
+    BOOL,
     NONE,
     EnumType,
     GenericType,
@@ -143,8 +144,10 @@ class PatternCoverage:
 
         patterns = [part for _, part in rows if part is not None]
         base = choice if isinstance(choice, str) else choice.wide or choice
-        if isinstance(base, ResultType):
+        if isinstance(base, ResultType) or base == BOOL:
             yield choice, (choice,), [replaced(row, (part,)) for row, part in rows], lambda parts: parts[0]
+        elif kind == BOOL:
+            yield choice, (), [replaced(row, ()) for row, _ in rows], lambda _: shown
         elif isinstance(choice, str):
             assert isinstance(kind, ResultType)
             yield (
@@ -201,6 +204,8 @@ def _choices(kind: SemanticType) -> dict[Choice, tuple[str, Equalities]]:
     """Return the choices of a type, each with a pattern for it and with what it says of the type parameters."""
     if isinstance(kind, ResultType):
         return {"Ok": ("Ok(_)", {}), "Err": ("Err(_)", {})}
+    if kind == BOOL:
+        return {"true": ("true", {}), "false": ("false", {})}
     members = subject_members(kind)
     if members is None and not isinstance(kind, EnumType):
         return {kind: ("_", {})}
@@ -270,6 +275,9 @@ def _selected(
         return
     if pattern.type == ASTType.RESULT_PATTERN and isinstance(kind, ResultType):
         yield str(pattern.value), pattern
+        return
+    if pattern.type == ASTType.BOOLEAN_LITERAL and kind == BOOL:
+        yield str(pattern.value).lower(), pattern
         return
     if "option_absent" in pattern.metadata:
         yield NONE, None

@@ -104,8 +104,9 @@ fn report(result: Result[string, Why]) -> string:
 Without the last arm the compiler says ``the arms do not cover `Err(Broke)` ``. A last
 `_` after these three arms is accepted too: you may leave it out, and you may keep it.
 Only when each arm covers a whole member of a union, an `Option`, or an enum is a `_`
-after all of them error `E0321`. Literals, ranges, and guards cover nothing, so `true`
-and `false` need a `_`. See
+after all of them error `E0321`. The arms `true` and `false`
+cover a `bool`, also inside a tuple or a record. Other literals, ranges, and guards cover
+nothing: a `match` on a number or a string needs a `_`. See
 [Coverage of parts](../../proposals/043-union-type-patterns.md#coverage-of-parts).
 
 A `_` that is the whole pattern matches everything, so that arm comes last,

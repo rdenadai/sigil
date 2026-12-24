@@ -25,6 +25,10 @@ record Pair:
     left: Light
     right: Option[Light]
 
+record Flags:
+    on: bool
+    light: Light
+
 class Holder:
     pub light: Light = Light.Red
 
@@ -62,6 +66,19 @@ COMPLETE = [
     ("Pair", ["Pair { left: Red }", "Pair { right: None }", "Pair { left, right: light: Light }"]),
     ("Pair", ["Pair { left, right }"]),
     ("Pair", ["Pair { left: Red } or Pair { left: Green }", "Pair { left: Amber }"]),
+    # `true` and `false` are the only values of a `bool`.
+    ("bool", ["true", "false"]),
+    ("bool", ["false if value", "true", "false as no"]),
+    ("Option[bool]", ["None", "true or false"]),
+    ("Union[bool, string]", ["true", "text: string", "false"]),
+    ("Result[bool, bool]", ["Ok(false)", "Err(true)", "Ok(true)", "Err(false)"]),
+    ("Result[Option[bool], Light]", ["Err(_)", "Ok(None)", "Ok(true)", "Ok(false)"]),
+    ("tuple[bool, bool]", ["(true, false)", "(false, _)", "(_, true)"]),
+    ("tuple[Light, bool]", ["(Red, true)", "(Amber, _)", "(_, false)", "(Green, true)"]),
+    (
+        "Flags",
+        ["Flags { on: true, light: Red }", "Flags { on: false }", "Flags { light: Amber }", "Flags { light: Green }"],
+    ),
     ("Holder", ["Holder { light: Red }", "Holder { light: Amber }", "Holder { light: Green }"]),
 ]
 
@@ -92,7 +109,8 @@ def test_a_wildcard_after_them_is_accepted(subject: str, arms: list[str]) -> Non
         ),
         ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(Amber, Green)"], "E0376", "`(Amber, Amber)`"),
         ("Pair", ["Pair { left: Red }", "Pair { right: None }"], "E0376", "`Pair { left: Amber, right: Red }`"),
-        ("Result[bool, string]", ["Ok(true)", "Ok(false)", "Err(_)"], "E0376", "`Ok(_)`"),
+        ("tuple[bool, bool]", ["(true, _)", "(false, true)"], "E0376", "`(false, false)`"),
+        ("Result[bool, string]", ["Ok(true)", "Ok(false) if 1 > 2", "Err(_)"], "E0376", "`Ok(false)`"),
     ],
 )
 def test_the_error_names_what_the_arms_leave_out(subject: str, arms: list[str], code: str, missing: str) -> None:

@@ -356,9 +356,9 @@ member of the subject member set. Coverage is per member, not per value:
   all names or `_`, an irrefutable tuple or rest-only list pattern of that
   member, a bare name, and `_`. An OR pattern covers what its alternatives
   cover.
-- Literal, range, and guarded arms never cover a member, with one exception:
-  on an `Option` subject, `None` covers absence, its only value. `true` and
-  `false` arms do not cover `bool`; write `b: bool` or `_`.
+- Literal, range, and guarded arms never cover a member, with two exceptions:
+  on an `Option` subject, `None` covers absence, its only value, and `true` and
+  `false` together cover a `bool`.
 - A missing member is error `E0320`, which lists every missing member. A
   final `_` arm covers all remaining members.
 - An arm that cannot match because earlier arms cover every member it could
@@ -367,8 +367,8 @@ member of the subject member set. Coverage is per member, not per value:
   error.
 - A `match` statement and a `match` expression follow the same rule.
 
-For a `Result`, a tuple, a record, or a class, the arms can cover every value
-[together](#coverage-of-parts). For every other subject type, the existing rule
+For a `bool`, a `Result`, a tuple, a record, or a class, the arms can cover every
+value [together](#coverage-of-parts). For every other subject type, the existing rule
 stays: the final arm must be a catch-all.
 
 ### Coverage of parts
@@ -386,7 +386,7 @@ match read(path):                                # Result[string, Why]
 match (light, waiting):                          # tuple[Light, bool]
     (Red, _) => 'stop'
     (Green, true) => 'go'
-    (Green, _) => 'nobody waits'
+    (Green, false) => 'nobody waits'
 ```
 
 - Such a match may leave out the final `_`, and may also keep it: `_` stays the usual
@@ -397,8 +397,10 @@ match (light, waiting):                          # tuple[Light, bool]
 - A pattern for a member of a union, or for a type that a protocol value can hold,
   covers only that: `(Dog { name }, _)` leaves out the cats of a
   `tuple[Union[Dog, Cat], int32]`, and the other values of a protocol need a name or `_`.
-- Literals, ranges, guards, and list patterns other than `[...rest]` cover nothing,
-  at any depth. Two equal literals are the matter of the
+- `true` and `false` together cover a `bool`, alone and as a part. The pair
+  `(true, _)`, `(false, true)` leaves out `(false, false)`.
+- Other literals, ranges, guards, and list patterns other than `[...rest]` cover
+  nothing, at any depth. Two equal literals are the matter of the
   [linter](036-linter.md), not of this rule.
 - A variant that the type cannot have needs no arm, also inside a part: `Err(Num)`
   covers the error of a `Result[string, Val[int32]]` when the other variants of
@@ -735,10 +737,10 @@ No program that compiles and runs today changes meaning:
   `enum Shape: Circle {...}`. An enum names variants instead of types,
   so two variants can carry the same payload type, but it is a separate
   nominal feature. It reuses the coverage checks of this SEP.
-- **Value-level exhaustiveness** (a full usefulness algorithm, so `true` and
-  `false` cover `bool`). Rejected for now: member-level coverage is simple,
-  predictable, and enough for unions. It can be added later without breaking
-  programs, because it only accepts more.
+- **Value-level exhaustiveness** for numbers and strings, so that `0..=9` and the
+  ranges around it cover an `int32`. Rejected for now: such a match reads better with
+  a last `_`. It can be added later without breaking programs, because it only accepts
+  more. Coverage by value holds for `bool`, whose two values have names.
 - **Dynamic class tests** through an ancestry table in each vtable, so that
   `d: Derived` matches a `Derived` object stored as `Base`. Rejected for this
   SEP: it changes the vtable layout of every class, and it is a downcast,
