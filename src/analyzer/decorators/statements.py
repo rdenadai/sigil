@@ -115,8 +115,8 @@ class DecoratorAnalyzerMixin:
             self._check_effects(decorator_type.effects, wrapper.value)
             bindings: dict[str, str] = {}
             compatible = self._same_decorated_signature(
-                decorator_type.parameters[0], target_type, bindings
-            ) and self._same_decorated_signature(decorator_type.returns, target_type, bindings)
+                decorator_type.parameters[0], target_type, bindings, is_target=True
+            ) and self._same_decorated_signature(decorator_type.returns, target_type, bindings, is_target=True)
             if not compatible:
                 kind = "class" if isinstance(target_type, ClassValueType) else "function"
                 self._raise_error(
@@ -178,7 +178,8 @@ class DecoratorAnalyzerMixin:
         return self._node_type(visited)
 
     @staticmethod
-    def _same_decorated_signature(actual, expected, bindings: dict[str, str]) -> bool:
+    def _same_decorated_signature(actual, expected, bindings: dict[str, str], *, is_target: bool = False) -> bool:
+        """Compare a type of the decorator with the target. The effects of the target itself have their own checks."""
         if isinstance(actual, TypeParameterType) and isinstance(expected, TypeParameterType):
             return bindings.setdefault(actual.name, expected.name) == expected.name
         if type(actual) is not type(expected):
@@ -187,7 +188,8 @@ class DecoratorAnalyzerMixin:
             # Callable annotations model positional types; the original
             # declaration remains public and retains its names and defaults.
             return (
-                len(actual.parameters) == len(expected.parameters)
+                (is_target or (actual.effects, actual.pure) == (expected.effects, expected.pure))
+                and len(actual.parameters) == len(expected.parameters)
                 and all(
                     DecoratorAnalyzerMixin._same_decorated_signature(actual_parameter, expected_parameter, bindings)
                     for actual_parameter, expected_parameter in zip(actual.parameters, expected.parameters, strict=True)

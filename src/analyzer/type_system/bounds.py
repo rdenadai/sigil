@@ -90,8 +90,13 @@ def _is_pure(member: object) -> bool:
     return isinstance(member, FunctionSymbol) and getattr(member.type, "pure", False)
 
 
+def _is_method(member: object) -> bool:
+    return isinstance(member, FunctionSymbol) and isinstance(member.type, FunctionType)
+
+
 def _without_purity(member: Any) -> SemanticType:
-    return replace(member.type, pure=False) if isinstance(member.type, FunctionType) else member.type
+    """The type of a member; whether a method is pure is no difference, but what a field holds is one."""
+    return replace(member.type, pure=False) if _is_method(member) else member.type
 
 
 def _member_kind(member: object) -> str:
@@ -222,7 +227,7 @@ class ProtocolBoundMixin:
 
     @staticmethod
     def _requirement_text(member: Any) -> str:
-        if not isinstance(member.type, FunctionType):
+        if not _is_method(member):
             return f"{member.name}: {member.type}"
         parameters = ", ".join(
             name if name == "self" else f"{name}: {kind}"
