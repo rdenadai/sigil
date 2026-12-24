@@ -19,6 +19,7 @@ from src.analyzer.types import (
     CollectionType,
     EnumType,
     GenericType,
+    JunctionType,
     MapType,
     OptionType,
     ResultType,
@@ -33,6 +34,13 @@ from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTNode, ASTType
 
 
+def stores_junction(place: SemanticType | None) -> bool:
+    """Tell whether an Option, or one in a union, may hold a junction."""
+    if isinstance(place, OptionType):
+        return isinstance(place.inner, JunctionType) or stores_junction(place.inner)
+    return isinstance(place, UnionType) and any(stores_junction(member) for member in place.members)
+
+
 class OpenLiteralAnalyzerMixin(AnalyzerBase):
     """Joins the types of arms and gives open literals the type that was found."""
 
@@ -42,11 +50,9 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         An arm that is `None` makes the result an `Option` of the others. A call that returns None is not such an
         arm: it has no value to hold.
         """
-        declared = self._expected_expression_type
-        if declared is not None and len(set(kinds)) > 1 and self._joins_base_values(kinds, declared):
-            # A union cannot hold these values, so each arm enters the type of the place.
-            if all(self._is_assignable(declared, kind, arm) for arm, kind in zip(arms, kinds, strict=True)):  # type: ignore[attr-defined]
-                return declared
+        entered = self._enter_place(arms, kinds, self._expected_expression_type)
+        if entered is not None:
+            return entered
         absent = [arm.type == ASTType.NONE_LITERAL for arm in arms]
         present = [kind for kind, none in zip(kinds, absent, strict=True) if not none]
         if not any(absent) or not present:
@@ -56,9 +62,23 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         holds_none = any(member == NONE or isinstance(member, OptionType) for member in members)
         return result if holds_none else OptionType(result)
 
+    def _enter_place(
+        self, arms: list[ASTNode], kinds: list[SemanticType], declared: SemanticType | None
+    ) -> SemanticType | None:
+        """Return the declared type for arms that enter it one by one, since a union cannot hold their values."""
+        if declared is None or len(set(kinds)) == 1 or not self._joins_base_values(kinds, declared):
+            return None
+        fits = all(self._is_assignable(declared, kind, arm) for arm, kind in zip(arms, kinds, strict=True))  # type: ignore[attr-defined]
+        return declared if fits else None
+
     @staticmethod
     def _joins_base_values(kinds: list[SemanticType], declared: SemanticType) -> bool:
-        """Tell whether a value of the protocol or generic class that a place takes is beside values of other types."""
+        """Tell whether a value that no union holds is beside values of other types, in a place that takes both.
+
+        It is a junction, or a value of the protocol or generic class of the place.
+        """
+        if stores_junction(declared) and any(isinstance(kind, JunctionType) for kind in kinds):
+            return True
         place, *arms = (kind.inner if isinstance(kind, OptionType) else kind for kind in (declared, *kinds))
         if is_open(declared) or is_row_type(place):
             return False
@@ -240,4 +260,4 @@ _EMPTY_LITERALS = {
 }
 
 
-__all__ = ["OpenLiteralAnalyzerMixin", "builds_result", "without_call_parameters"]
+__all__ = ["OpenLiteralAnalyzerMixin", "builds_result", "stores_junction", "without_call_parameters"]

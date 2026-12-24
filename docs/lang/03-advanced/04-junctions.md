@@ -90,7 +90,8 @@ variable or a field that holds a junction of integers.
 members must be numbers, strings or other simple values, or tuples of them.
 
 An `Option[any[int32]]` holds a whole junction or `None`. Read it as any other
-`Option`, with `if found is any[int32]:` or a match arm `values: any[int32] => ...`.
+`Option`, with `if found is any[int32]:` or a match arm `values: any[int32] => ...`. A ternary can give one or the other to it:
+`let found: Option[any[int32]] = ready ? any(1, 2) : None`.
 
 An `any[int32]` converts to an `any[int64]`, and a junction of a class converts to a
 junction of a protocol that the class follows. The new junction has copies of the

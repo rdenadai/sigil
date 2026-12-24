@@ -103,7 +103,10 @@ value types, `Option[string]` among them. A junction whose members need a wider
 type or a protocol is converted wherever it is stored: in a variable, a field,
 a collection, a tuple, an `Option` or a `Result`. `if value is any[int32]:` and a
 match arm such as `found: any[int32] => ...` read the junction out of an
-`Option[any[int32]]`. If multiple ordinary parameters receive junctions, their values form a
+`Option[any[int32]]`. The branches of a ternary and the arms of a `match` are two junctions of
+one mode, or no junctions. When the place holds a junction and other values, as
+`Option[any[int32]]` and `Union[Option[any[int32]], bool]` do, they can be both:
+`found ? any(1, 2) : None`. If multiple ordinary parameters receive junctions, their values form a
 Cartesian product. The function is checked for every concrete member-type
 combination.
 
