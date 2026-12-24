@@ -147,11 +147,11 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         body_snapshot = self._cleanup_snapshot()
         if index_slot is not None:
             index_name = iterators[0].value
-            index, index_type = self._iterator_loop_index(node, self._builder.load(index_slot))  # type: ignore[attr-defined]
+            index = self._builder.load(index_slot)
             binding_slot = self._entry_alloca(index.type, index_name)
             self._builder.store(index, binding_slot)
             self._locals[index_name] = binding_slot
-            self._local_semantic_types[index_name] = index_type
+            self._local_semantic_types[index_name] = INT64
         value_name = iterators[-1].value
         value_slot = self._entry_alloca(element_llvm, value_name)
         self._builder.store(self._builder.load(output), value_slot)

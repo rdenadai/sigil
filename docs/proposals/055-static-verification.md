@@ -195,7 +195,10 @@ question to the solver stays one about numbers and truth values.
   the function reads. For a list with a known small length the solver gets each element.
 - **Calls and lists.** A pure function cannot change a list (`E0391`). After the call of any other
   function that only its contract describes, nothing is known of a list that the call could
-  reach. A function without a contract is followed, so its changes are exact.
+  reach. A function without a contract is followed, so its changes are exact. Two calls of a pure
+  function with the same arguments give equal lists, but two objects: a change of one is not one
+  of the other. When an argument leads to something that the solver cannot see, as a list in a
+  list or an object in an `Option`, two calls have two unknown results.
 - **Strings** are a length and a number. Two strings are equal when both are the same. No program
   makes 2^64 strings, so each run can give its strings such numbers. The empty string is the only
   one with the length 0. A literal has a number of its own, so everything about it is known. The

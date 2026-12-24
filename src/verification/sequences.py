@@ -49,7 +49,7 @@ class SequencesMixin:
     own: set[int]
 
     def _state(self, fact: str) -> None:
-        """Something that is true whether the program gets here or not."""
+        """Something that is true whether the program gets here or not: what it says of a new value, or of one list."""
         if fact != "true":
             self.script.add_fact(fact)
 
@@ -115,7 +115,7 @@ class SequencesMixin:
 
     def _joined(self: Any, first: Seq, second: Seq) -> Seq:
         length = self.script.binary("+", first.length, second.length)[0]
-        self._state(self._within(length, constant(MOST_LENGTH + 1, INT64)))
+        self._assume(self._within(length, constant(MOST_LENGTH + 1, INT64)))
         return Seq(first.kind, length, Joined(first, second))
 
     def _element(self: Any, node: ASTNode, kind: SemanticType) -> Term:
@@ -148,6 +148,24 @@ class SequencesMixin:
             return (self.cells if cells is None else cells)[value.cell]
         if isinstance(value, Sum) and self._holds_ref(value):
             fields = tuple(part and tuple(self._contents(item, cells) for item in part) for part in value.fields)
+            return Sum(value.kind, value.tag, fields)
+        return value
+
+    def _is_settled(self: Any, value: Term) -> bool:
+        """Whether a term says all of a value: it leads to no list and no object that keeps its name and changes."""
+        if isinstance(value, Sum):
+            return all(self._is_settled(part) for fields in value.fields for part in fields or ())
+        kind = element_of(value.kind) if isinstance(value, Seq) else value.kind
+        return self.program.never_changes(kind)  # type: ignore[no-any-return]
+
+    def _made_again(self: Any, value: Term, contents: Term) -> Term:
+        """An equal value whose lists are other objects, with these elements."""
+        if isinstance(value, Ref):
+            return self._new(contents)  # type: ignore[no-any-return]
+        if isinstance(value, Sum) and self._holds_ref(value):
+            assert isinstance(contents, Sum)
+            pairs = zip(value.fields, contents.fields, strict=True)
+            fields = tuple(one and tuple(map(self._made_again, one, other or ())) for one, other in pairs)
             return Sum(value.kind, value.tag, fields)
         return value
 
@@ -394,7 +412,7 @@ class SequencesMixin:
     def _append(self: Any, cell: int, element: Term) -> None:
         old = self.cells[cell]
         length = self.script.binary("+", old.length, constant(1, INT64))[0]
-        self._state(self._within(length, constant(MOST_LENGTH + 1, INT64)))
+        self._assume(self._within(length, constant(MOST_LENGTH + 1, INT64)))
         self.cells[cell] = Seq(old.kind, length, Changed(old, old.length, element))
 
     def _changeable(self: Any, target: Term, node: ASTNode) -> int:

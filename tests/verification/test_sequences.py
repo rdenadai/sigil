@@ -69,6 +69,10 @@ HELD = "a change of a list that other code can hold"
         "    ensures result == 0\n    return xs.get(2) ^ ys.get(2)\n",
         "pure fn f(xs: list[int32]) -> int32:\n    requires 7 not in xs and xs.len() > 3\n"
         "    ensures result != 7\n    return xs.get(3)\n",
+        # A pure function gives equal lists for the same arguments, which are two objects.
+        "pure fn mk(n: int32) -> list[int32]:\n    ensures result.len() == 1\n    return [n]\n\n"
+        "pure fn f(n: int32) -> bool:\n    ensures result\n    if n > 0:\n        return mk(3) == mk(3)\n"
+        "    let a = mk(3)\n    return a == mk(3) and a.get(0) == mk(3).get(0)\n",
         # An array has a length in its type.
         "pure fn f(a: array[int32, 3], i: int32) -> int32:\n    requires 0 <= i < 3\n    return a.get(i)\n",
         # Two names for one array.
