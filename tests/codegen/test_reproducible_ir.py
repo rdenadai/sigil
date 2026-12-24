@@ -28,13 +28,15 @@ from pathlib import Path
 
 padding = [object() for _ in range(int(sys.argv[1]))]
 
+from src.comptime.runner import Runner
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from tests.test_examples import _example_graph
 
 irs = {}
-for name in sys.argv[2:]:
+runner = Runner(Path(sys.argv[2]), check=False)
+for name in sys.argv[3:]:
     graph = _example_graph(Path(name))
-    irs[name] = compile_module_graph(graph, analyze_module_graph(graph))
+    irs[name] = compile_module_graph(graph, analyze_module_graph(graph, runner))
 print(json.dumps(irs))
 """
 
@@ -262,10 +264,10 @@ fn main() -> None:
 }
 
 
-def _compile_in_separate_runs(paths: list[str]) -> list[dict[str, str]]:
+def _compile_in_separate_runs(paths: list[str], folder: Path) -> list[dict[str, str]]:
     processes = [
         subprocess.Popen(
-            [sys.executable, "-c", COMPILE, str(padding), *paths],
+            [sys.executable, "-c", COMPILE, str(padding), str(folder), *paths],
             cwd=ROOT,
             env={**os.environ, "PYTHONHASHSEED": seed},
             stdout=subprocess.PIPE,
@@ -279,14 +281,14 @@ def _compile_in_separate_runs(paths: list[str]) -> list[dict[str, str]]:
 
 
 @pytest.fixture(scope="module")
-def compiled(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[str]]:
+def compiled(tmp_path_factory: pytest.TempPathFactory, comptime_folder: Path) -> dict[str, list[str]]:
     """Map each case to the IR of every run."""
     directory = tmp_path_factory.mktemp("reproducible")
     paths = {name: name for name in EXAMPLES}
     for name, source in PROGRAMS.items():
         paths[name] = str(directory / f"{name}.sl")
         Path(paths[name]).write_text(source)
-    runs = _compile_in_separate_runs(list(paths.values()))
+    runs = _compile_in_separate_runs(list(paths.values()), comptime_folder)
     return {name: [run[path] for run in runs] for name, path in paths.items()}
 
 
