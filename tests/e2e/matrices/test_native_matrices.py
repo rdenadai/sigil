@@ -359,7 +359,7 @@ async fn main() -> Result[None, MatrixError]:
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.returncode == 1
     assert result.stdout == "[1, 2]\n[3, 4]\n[[2, 4],\n [6, 8],\n [10, 12]]\n[[0.5, 1],\n [1.5, 2],\n [2.5, 3]]\n"
-    assert result.stderr == ("matrix error [conversion]: matrix.from_rows: the value 400 at [1, 1] has no exact int8\n")
+    assert result.stderr == ("matrix error [Conversion]: matrix.from_rows: the value 400 at [1, 1] has no exact int8\n")
     checked = run_asan_binary(asan_binary(tmp_path, tmp_path / "build" / "program.ll"))
     assert (checked.returncode, checked.stdout) == (1, result.stdout)
 

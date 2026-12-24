@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.renamed_names import old_code_help, renamed_member_help
 from src.analyzer.expressions.builtin_members import BuiltinMemberAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
@@ -33,6 +34,16 @@ from src.lexer import TokenIdentifier
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.bounds import protocol_bindings
 from src.analyzer.type_system.rows import is_row_type
+
+
+def _field_call_advice(name: str, attribute: VariableSymbol | None) -> str | None:
+    """Explain a call of a field as if it were a method."""
+    if attribute is None:
+        return None
+    advice = f"'{name}' is a field, not a method"
+    if isinstance(attribute.type, FunctionType):
+        advice += f". To call its function, name it first: `let {name} = ...`"
+    return advice
 
 
 class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
@@ -194,7 +205,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         member_name = str(member.value)
         symbol = module.members.get(member_name)
         if symbol is None:
-            self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member, code="E0362")
+            self._raise_error(
+                f"Unknown member '{member_name}' on module '{module.name}'",
+                member,
+                code="E0362",
+                help=renamed_member_help(module.name, member_name),
+            )
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
         if isinstance(symbol, RefinementSymbol) and member.type == ASTType.CALL_EXPRESSION:
             return self._visit_refinement_call(node, member, symbol)  # type: ignore[attr-defined]
@@ -382,7 +398,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     if attribute is not None and len(member.metadata.get("type_arguments", ())) == 1:
                         if isinstance(self._substitute_type(attribute.type, bindings), JunctionType):
                             return self._call_indexed_junction_field(node, member)
-                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member, code="E0362")
+                    self._raise_error(
+                        f"Unknown member '{member_name}' on '{protocol.name}'",
+                        member,
+                        code="E0362",
+                        help=_field_call_advice(member_name, attribute),
+                    )
                 signature = self._substitute_type(method.type, bindings)
                 member.metadata["resolved_method_owner"] = protocol.name
                 member.metadata["specialized_signature"] = signature
@@ -436,7 +457,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     if attribute is not None and len(member.metadata.get("type_arguments", ())) == 1:
                         if isinstance(self._substitute_type(attribute.type, bindings), JunctionType):
                             return self._call_indexed_junction_field(node, member)
-                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member, code="E0362")
+                    self._raise_error(
+                        f"Unknown member '{member_name}' on '{protocol.name}'",
+                        member,
+                        code="E0362",
+                        help=_field_call_advice(member_name, attribute),
+                    )
                 if method.is_static:
                     self._raise_error(  # type: ignore[attr-defined]
                         f"Static method '{member_name}' must be called on its type",
@@ -484,7 +510,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     member,
                     code="E0308",
                     note=f"Record '{record.name}' does not declare a field named '{member.value}'",
-                    help="Use one of the record's declared fields",
+                    help=old_code_help(record, member) or "Use one of the record's declared fields",
                 )
             bindings = (
                 dict(zip(record.type_parameters, receiver_type.arguments, strict=True))
@@ -542,13 +568,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     and isinstance(self._member_type(class_symbol, receiver_type, member_name), JunctionType)
                 ):
                     return self._call_indexed_junction_field(node, member)
-                help_text = None
-                if attribute is not None:
-                    help_text = f"'{member_name}' is a field, not a method"
-                    if isinstance(self._member_type(class_symbol, receiver_type, member_name), FunctionType):
-                        help_text += f". To call its function, name it first: `let {member_name} = ...`"
                 self._raise_error(
-                    f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362", help=help_text
+                    f"Unknown member '{member_name}' on '{class_symbol.name}'",
+                    member,
+                    code="E0362",
+                    help=_field_call_advice(member_name, attribute),
                 )
             self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):

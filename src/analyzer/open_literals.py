@@ -9,16 +9,20 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from src.analyzer.base import COLLECTION_LITERALS, INSTANCE_MARK, JOINED_VALUES, AnalyzerBase
+from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.schema import SemanticError
 from src.analyzer.open_types import close_type, common_types, is_open, open_parameters
 from src.analyzer.types import (
     ArrayType,
     NONE,
+    ClassType,
     CollectionType,
     EnumType,
     GenericType,
+    JunctionType,
     MapType,
     OptionType,
+    ResultType,
     SemanticType,
     TupleType,
     TypeParameterType,
@@ -26,7 +30,15 @@ from src.analyzer.types import (
     can_assign,
 )
 from src.analyzer.type_parts import component_types
+from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTNode, ASTType
+
+
+def stores_junction(place: SemanticType | None) -> bool:
+    """Tell whether an Option, or one in a union, may hold a junction."""
+    if isinstance(place, OptionType):
+        return isinstance(place.inner, JunctionType) or stores_junction(place.inner)
+    return isinstance(place, UnionType) and any(stores_junction(member) for member in place.members)
 
 
 class OpenLiteralAnalyzerMixin(AnalyzerBase):
@@ -38,6 +50,9 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         An arm that is `None` makes the result an `Option` of the others. A call that returns None is not such an
         arm: it has no value to hold.
         """
+        entered = self._enter_place(arms, kinds, self._expected_expression_type)
+        if entered is not None:
+            return entered
         absent = [arm.type == ASTType.NONE_LITERAL for arm in arms]
         present = [kind for kind, none in zip(kinds, absent, strict=True) if not none]
         if not any(absent) or not present:
@@ -46,6 +61,30 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         members = result.members if isinstance(result, UnionType) else (result,)
         holds_none = any(member == NONE or isinstance(member, OptionType) for member in members)
         return result if holds_none else OptionType(result)
+
+    def _enter_place(
+        self, arms: list[ASTNode], kinds: list[SemanticType], declared: SemanticType | None
+    ) -> SemanticType | None:
+        """Return the declared type for arms that enter it one by one, since a union cannot hold their values."""
+        if declared is None or len(set(kinds)) == 1 or not self._joins_base_values(kinds, declared):
+            return None
+        fits = all(self._is_assignable(declared, kind, arm) for arm, kind in zip(arms, kinds, strict=True))  # type: ignore[attr-defined]
+        return declared if fits else None
+
+    @staticmethod
+    def _joins_base_values(kinds: list[SemanticType], declared: SemanticType) -> bool:
+        """Tell whether a value that no union holds is beside values of other types, in a place that takes both.
+
+        It is a junction, or a value of the protocol or generic class of the place.
+        """
+        if stores_junction(declared) and any(isinstance(kind, JunctionType) for kind in kinds):
+            return True
+        place, *arms = (kind.inner if isinstance(kind, OptionType) else kind for kind in (declared, *kinds))
+        if is_open(declared) or is_row_type(place):
+            return False
+        if is_protocol_value(place):
+            return any(is_protocol_value(arm) and not is_row_type(arm) for arm in arms)
+        return isinstance(place, GenericType) and isinstance(place.base, ClassType) and place in arms
 
     def _type_empty_literal(self, node: ASTNode, expected: SemanticType) -> None:
         """Give an empty literal its declared type, which stays open where a call has yet to infer it."""
@@ -60,6 +99,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
             or node.type == ASTType.TUPLE_LITERAL
+            or builds_result(node)
             or isinstance(kind, EnumType)
             and _names_variant(node)
         )
@@ -118,6 +158,8 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             ]
         if isinstance(kind, ArrayType) and node.type == ASTType.ARRAY_LITERAL:
             return [(child, kind.element) for child in node.children]
+        if isinstance(kind, ResultType) and builds_result(node):
+            return [(child, kind.success if node.value == "Ok" else kind.error) for child in node.children]
         return []
 
     def _report_open_literals(self) -> None:
@@ -197,6 +239,10 @@ def without_call_parameters(kind: SemanticType) -> SemanticType:
     return open_parameters(kind, names) if names else kind
 
 
+def builds_result(node: ASTNode) -> bool:
+    return node.type == ASTType.CALL_EXPRESSION and node.value in {"Ok", "Err"}
+
+
 def _names_variant(node: ASTNode) -> bool:
     """Tell whether an expression may be a variant of an enum: `Tree.Node { ... }`, or `Tree.Leaf` before a visit."""
     if node.type == ASTType.RECORD_LITERAL:
@@ -214,4 +260,4 @@ _EMPTY_LITERALS = {
 }
 
 
-__all__ = ["OpenLiteralAnalyzerMixin", "without_call_parameters"]
+__all__ = ["OpenLiteralAnalyzerMixin", "builds_result", "stores_junction", "without_call_parameters"]

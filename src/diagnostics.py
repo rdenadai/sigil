@@ -36,7 +36,8 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any, TextIO
 
 SCHEMA_VERSION = "sigilc.diagnostics/1"
@@ -141,10 +142,15 @@ def build_diagnostics(exceptions: list[BaseException], file: str | None) -> list
     return [build_diagnostic(sub, file) for exc in exceptions for sub in _flatten(exc)]
 
 
-def render_text(exceptions: list[BaseException], file: str, source: str | None = None) -> str:
-    """Render diagnostics for humans; lexer and parser errors have no code and keep the legacy one-line form."""
+def render_text(
+    exceptions: list[BaseException], file: str, source: str | None = None, paths: Mapping[str, Path] | None = None
+) -> str:
+    """Render diagnostics for humans; lexer and parser errors have no code and keep the legacy one-line form.
+
+    `source` is the text of `file`, and `paths` has the files of the other names that a diagnostic can have.
+    """
     rendered: list[str] = []
-    source_lines = source.splitlines() if source is not None else []
+    sources = {file: source.splitlines() if source is not None else []}
     for exception in exceptions:
         for exc in _flatten(exception):
             diagnostic = build_diagnostic(exc, file)
@@ -168,7 +174,10 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
                 rendered.append(f"  --> {location}")
             if uncoded:
                 continue
-            if column is not None and diagnostic_file == file and line is not None and 1 <= line <= len(source_lines):
+            if diagnostic_file not in sources:
+                sources[diagnostic_file] = _read_lines((paths or {}).get(diagnostic_file))
+            source_lines = sources[diagnostic_file]
+            if column is not None and line is not None and 1 <= line <= len(source_lines):
                 source_line = source_lines[line - 1]
                 gutter_width = max(2, len(str(max(line, len(source_lines)))))
                 separator = f"{'':>{gutter_width}} |"
@@ -188,6 +197,13 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
             if help_text:
                 rendered.append(f"   = help: {help_text}")
     return "\n".join(rendered) + ("\n" if rendered else "")
+
+
+def _read_lines(path: Path | None) -> list[str]:
+    try:
+        return path.read_text(encoding="utf-8").splitlines() if path is not None else []
+    except (OSError, UnicodeError):
+        return []  # The error is complete without its source line.
 
 
 def emit(

@@ -3,24 +3,24 @@
 import std.io as io
 from std.io import IoError
 
+# With `atomic`, the target has its old content or all the new one, whatever happens.
 async fn copy(source: string, target: string) -> Result[int64, IoError]:
-    let data = try await io.read_file(source)
-    try await io.write_file(target, data)
+    let data = try await io.read_bytes(source)
+    try await io.write_bytes(target, data, atomic=true)
     return Ok(len(data))
 
 async fn main() -> Result[None, IoError]:
     let first = '/tmp/sigil-example-first.txt'
     let second = '/tmp/sigil-example-second.txt'
-    try await io.write_file(first, io.encode_utf8('olá'))
+    try await io.write_text(first, 'olá')
 
     let copied = spawn(copy(first, second))
     let pause = spawn(io.sleep(1))
     print(try await copied)
     try await pause
-    # The content is bytes. This gives text.
-    print(io.decode_utf8(try await io.read_file(second)))
+    print(try await io.read_text(second))
 
-    match await io.read_file('/tmp'):
-        Err(error) => print(error.code)
+    match await io.read_text('/tmp'):
+        Err(error) => print(error.reason)
         _ => print('read')
     return Ok(None)

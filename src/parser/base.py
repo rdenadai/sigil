@@ -88,7 +88,13 @@ def _describe_expected(expected: set[Any]) -> str:
     if TokenAnnotationTypes.INT32 in expected:
         return "a type"
     if TokenIdentifier.IDENTIFIER in expected:
-        expected = expected - {TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.SET}
+        # The names of METHOD_NAMES that are types are names, too.
+        expected = expected - {
+            TokenIdentifier.PLACEHOLDER,
+            TokenAnnotationTypes.SET,
+            TokenAnnotationTypes.BOOL,
+            TokenAnnotationTypes.FLOAT32,
+        }
     names = sorted(
         _TOKEN_NAMES.get(kind)
         or (f"'{kind.lower()}'" if isinstance(kind, TokenKeyword) else f"'{kind}'" if len(kind) < 4 else str(kind))
@@ -180,6 +186,8 @@ class ParserBase:
         self._errors: list[ParserError] = []
         # Open `unsafe:` blocks, so a declaration C must see can say why it cannot sit there.
         self._unsafe_blocks = 0
+        # The name and the type parameters of the class whose body is read, which `Self` stands for.
+        self._own_class: tuple[str, tuple[str, ...]] | None = None
         # Depth before each token (and at end of input), even after a cursor jump.
         self._indentation_depths = [0]
         depth = 0

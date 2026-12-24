@@ -16,6 +16,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     GenericType,
+    JunctionType,
     IteratorType,
     MapType,
     MatrixType,
@@ -52,6 +53,7 @@ def _can_compare_element(element: SemanticType, item: SemanticType) -> bool:
         element == item
         or comparison_union(element, item) is element
         or (element in _NUMBERS and item in _NUMBERS and can_assign(element, item))
+        or (isinstance(element, ClassType) and isinstance(item, ClassType) and can_assign(element, item))
         or (isinstance(element, OptionType) and (item == NONE or _can_compare_element(element.inner, item)))
     )
 
@@ -68,6 +70,14 @@ def _membership_candidates(container: SemanticType) -> tuple[tuple[str, Semantic
     if isinstance(container, CollectionType):
         return ((container.name.split("[", 1)[0], container.element),)
     return ()
+
+
+def searched_element(container: SemanticType) -> SemanticType | None:
+    """Return the type of the values that `in` compares in a builtin container, or in each member of a junction."""
+    if isinstance(container, JunctionType):
+        elements = {searched_element(member) for member in container.members}
+        return elements.pop() if len(elements) == 1 else None
+    return next((element for _, element in _membership_candidates(container)), None)
 
 
 def membership_targets(item: SemanticType, container: SemanticType) -> tuple[tuple[str, SemanticType], ...]:

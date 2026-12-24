@@ -10,9 +10,69 @@
  * layout the compiler gives to the Sigil types: a Result is {ok, success, error}
  * and a record is its fields in order. */
 
-/* IoError and NetError */
+/* The reasons of the errors, in the order of the variants in src/std/ (tests/codegen/test_std_reasons.py compares
+ * them). An OTHER is Other { errno }. */
+enum {
+    IO_NOT_FOUND,
+    IO_PERMISSION_DENIED,
+    IO_ALREADY_EXISTS,
+    IO_IS_DIRECTORY,
+    IO_NOT_DIRECTORY,
+    IO_NOT_EMPTY,
+    IO_NO_SPACE,
+    IO_INVALID_DATA,
+    IO_INVALID_ARGUMENT,
+    IO_CLOSED,
+    IO_OTHER
+};
+enum {
+    NET_INVALID_ARGUMENT,
+    NET_DNS_FAILED,
+    NET_CONNECTION_REFUSED,
+    NET_CONNECTION_RESET,
+    NET_NETWORK_UNREACHABLE,
+    NET_TIMED_OUT,
+    NET_CLOSED,
+    NET_BACKPRESSURE,
+    NET_OTHER
+};
+enum {
+    PROCESS_INVALID_ARGUMENT,
+    PROCESS_NOT_FOUND,
+    PROCESS_PERMISSION_DENIED,
+    PROCESS_CLOSED,
+    PROCESS_BACKPRESSURE,
+    PROCESS_OTHER
+};
+enum {
+    SHARED_INVALID_ARGUMENT,
+    SHARED_NOT_FOUND,
+    SHARED_ALREADY_EXISTS,
+    SHARED_PERMISSION_DENIED,
+    SHARED_OTHER
+};
+enum { WORKER_TRAPPED, WORKER_CANCELLED, WORKER_CLOSED, WORKER_INVALID_ARGUMENT, WORKER_OTHER };
+enum { RANDOM_INVALID_ARGUMENT, RANDOM_UNAVAILABLE };
+
+/* Why something failed: the number of a reason, and for an Other its errno, or 0 when the system gave none. */
 typedef struct {
-    sigil_string *code;
+    int32_t reason;
+    int32_t number; /* NO_NUMBER for a reason without fields */
+} cause;
+
+enum { NO_NUMBER = -1 };
+
+static inline cause because(int32_t reason) {
+    return (cause){reason, NO_NUMBER};
+}
+
+static inline cause because_other(int32_t reason, int32_t number) {
+    return (cause){reason, number};
+}
+
+/* IoError, NetError, ProcessError, SharedError, WorkerError and RandomError */
+typedef struct {
+    void *reason;
     sigil_string *message;
 } std_error;
 
@@ -33,8 +93,15 @@ static inline sigil_string *text(const char *value) {
     return sigil_string_from_input((const uint8_t *)value, strlen(value));
 }
 
+/* Takes over the message. */
+static inline std_error new_error(cause why, sigil_string *message) {
+    void *reason = why.number == NO_NUMBER ? sigil_enum_unit((uint64_t)why.reason)
+                                           : sigil_enum_with_number((uint64_t)why.reason, why.number);
+    return (std_error){reason, message};
+}
+
 static inline void release_error(std_error *error) {
-    sigil_string_release(error->code);
+    sigil_enum_release(error->reason);
     sigil_string_release(error->message);
 }
 

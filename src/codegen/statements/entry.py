@@ -13,6 +13,19 @@ from src.parser.schema import ASTType
 
 
 class EntryPointCodegenMixin:
+    def _reason_names(self, error_type):
+        """Return the address of the names of the variants of an error of std, in their order."""
+        pointer = ir.IntType(8).as_pointer()
+        table = self.module.globals.get("sigil.main.reasons")
+        if table is None:
+            variants = self._record_field_types[error_type.name]["reason"].symbol.variants
+            names = [self._static_string(name) for name in variants]
+            table = ir.GlobalVariable(self.module, ir.ArrayType(pointer, len(names)), name="sigil.main.reasons")
+            table.linkage = "private"
+            table.global_constant = True
+            table.initializer = ir.Constant(table.value_type, names)
+        return table.bitcast(pointer)
+
     def _emit_main(self, node):
         """Emit the program main function."""
         if node.value.is_async:

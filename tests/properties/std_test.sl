@@ -51,7 +51,7 @@ test 'a buffer gives back its lines'(lines: list[int32]):
 fn text_of(found: Result[Option[string], io.IoError]) -> string:
     return match found:
         Ok(line) => line ?? 'end'
-        Err(error) => error.code
+        Err(error) => `{error.reason}`
 
 test 'a joined path ends with its name'(folder: string from any_path(), name: string from file_name()):
     assert_eq(path.name(path.join(folder, name)), name)
@@ -77,7 +77,7 @@ test 'shared memory keeps every value'(bits: int64, number: int32, real: float64
     let made = shared.allocate(16)
     match made:
         Ok(buffer) => check_views(buffer, int64(at), bits, number, real)
-        Err(error) => assert_eq(error.code, 'none')
+        Err(error) => assert_eq(`{error.reason}`, 'none')
 
 fn check_views(buffer: shared.SharedBuffer, at: int64, bits: int64, number: int32, real: float64) -> None:
     shared.set_i64(buffer, at, bits)
@@ -91,7 +91,7 @@ test 'shared memory keeps its bytes'(data: list[byte], at: int32 from perform Dr
     let made = shared.allocate(200)
     match made:
         Ok(buffer) => check_bytes(buffer, int64(at), data)
-        Err(error) => assert_eq(error.code, 'none')
+        Err(error) => assert_eq(`{error.reason}`, 'none')
 
 fn check_bytes(buffer: shared.SharedBuffer, at: int64, data: list[byte]) -> None:
     shared.write_bytes(buffer, at, data)

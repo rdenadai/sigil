@@ -795,7 +795,7 @@ def test_analyzer_rejects_ternary_junction_branch_outside_declared_members() -> 
             """
         )
 
-    assert any("Cannot initialize" in str(item) or "Cannot assign" in str(item) for item in error.value.exceptions)
+    assert ["Ternary branch type is not allowed" in str(item) for item in error.value.exceptions] == [True]
 
 
 def test_analyzer_rejects_printing_unsupported_junction_members() -> None:

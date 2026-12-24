@@ -206,7 +206,7 @@ the type, such as `'float64'`. There is no `m[i, j]` in v1.
 
 `convert` has no rounding policy, because the functions `round`, `floor`, `ceil`, and
 `trunc` already choose one: `try m.round().convert[int32]()`. A value that the new type
-cannot hold gives an `Err` with the code `conversion`: a fraction, NaN, or a number out
+cannot hold gives an `Err` with the reason `Conversion`: a fraction, NaN, or a number out
 of range for an integer type, and an integer that a float type cannot hold exactly.
 Between floats the result is the nearest value, as for `float32(x)`; only a finite
 number that is too large for `float32` is an error. A mask converts to 0 and 1. A
@@ -295,9 +295,8 @@ into `float64`. A conversion that could lose a fraction, and one between numbers
 `bool`, is a compile-time error (`E0307`). Float literals in the argument are read in
 the element type.
 
-`MatrixError` is a record with `code` and `message`, like `IoError`, and `main` can
-return it. The codes are `ragged`, `conversion`, `rank`, `length`, `shape`, `size`,
-`memory`, and `overflow`. The message names the function, the index, and the shapes:
+`MatrixError` is a record with a `reason` and a `message`, like `IoError`, and `main` can
+return it. [SEP-061](061-errors-of-the-standard-library.md) lists the reasons. The message names the function, the index, and the shapes:
 `matrix.from_rows: the row at [1] has length 1, but the first row has length 2`.
 A program that uses matrices knows the type without an import of `std.matrix`.
 
@@ -685,7 +684,7 @@ keywords for junctions, and after a dot they are names.
 
 The design distinguishes incompatible shapes, ragged input, out-of-bounds indices,
 invalid dimensions, size overflow, allocation failure, invalid numeric conversion, and
-undefined reductions. A checked function returns `MatrixError`, whose `code` names the
+undefined reductions. A checked function returns `MatrixError`, whose `reason` names the
 kind. Where the program stops, the message on stderr names the operation, the index,
 and the shape, and the next line the position of the call, except for a call through a
 function value:

@@ -43,12 +43,12 @@ KERNEL(product_float64, double, ADD_PRODUCT)
 static const product_kernel KERNELS[] = {NULL,           product_int8,    product_int32,
                                          product_int64, product_float32, product_float64};
 
-/* Returns NULL with a new matrix in `result`, or the code of the problem that the note explains. */
-static const char *multiply(const sigil_matrix *left, const sigil_matrix *right, sigil_matrix **result,
-                            sigil_matrix_note *note) {
+/* Returns MATRIX_FINE with a new matrix in `result`, or the problem that the note explains. */
+static sigil_matrix_problem multiply(const sigil_matrix *left, const sigil_matrix *right, sigil_matrix **result,
+                                     sigil_matrix_note *note) {
     if (left->rank == 0 || right->rank == 0) {
         sigil_matrix_write(note, "a matrix with the shape [] has no axis to multiply over; use * for a number");
-        return "shape";
+        return MATRIX_SHAPE;
     }
     /* A vector is one row on the left and one column on the right, and that axis is not in the result. */
     int64_t left_batch = left->rank > 2 ? left->rank - 2 : 0, right_batch = right->rank > 2 ? right->rank - 2 : 0;
@@ -62,22 +62,21 @@ static const char *multiply(const sigil_matrix *left, const sigil_matrix *right,
         sigil_matrix_write_shape(note, right->rank, right->shape);
         sigil_matrix_write(note, " do not fit together: a row of the first has length %" PRId64
                                  " and a column of the second %" PRId64, inner, height);
-        return "shape";
+        return MATRIX_SHAPE;
     }
     int64_t rank, size, shape[SIGIL_MATRIX_MAX_RANK];
-    const char *problem = sigil_matrix_broadcast(left, left_batch, right, right_batch, &rank, shape, note);
-    if (problem != NULL) return problem;
+    sigil_matrix_problem problem = sigil_matrix_broadcast(left, left_batch, right, right_batch, &rank, shape, note);
+    if (problem != MATRIX_FINE) return problem;
     int64_t batch_rank = rank;
     if (left->rank != 1) shape[rank++] = rows;
     if (right->rank != 1) shape[rank++] = columns;
-    if ((problem = sigil_matrix_check_shape((sigil_matrix_dtype)left->dtype, rank, shape, &size, note)) != NULL) {
-        return problem;
-    }
+    problem = sigil_matrix_check_shape((sigil_matrix_dtype)left->dtype, rank, shape, &size, note);
+    if (problem != MATRIX_FINE) return problem;
     /* Every element starts as zero, which is also the result without an inner element. */
     sigil_matrix *output = sigil_matrix_try_allocate((sigil_matrix_dtype)left->dtype, rank, shape, size);
     if (output == NULL) return sigil_matrix_no_memory(rank, shape, note);
     *result = output;
-    if (size == 0 || inner == 0) return NULL;
+    if (size == 0 || inner == 0) return MATRIX_FINE;
 
     int64_t left_steps[SIGIL_MATRIX_MAX_RANK], right_steps[SIGIL_MATRIX_MAX_RANK], index[SIGIL_MATRIX_MAX_RANK] = {0};
     sigil_matrix_steps(left, left_batch, rows * inner, batch_rank, left_steps);
@@ -93,7 +92,7 @@ static const char *multiply(const sigil_matrix *left, const sigil_matrix *right,
             sigil_matrix_write_position(note, output, position + wrong);
             sigil_matrix_write(note, ": the sum of products does not fit in %s", sigil_matrix_dtype_names[left->dtype]);
             sigil_matrix_release(output);
-            return "overflow";
+            return MATRIX_OVERFLOW;
         }
         for (int64_t axis = batch_rank - 1; axis >= 0; --axis) {
             left_at += left_steps[axis];
@@ -104,14 +103,14 @@ static const char *multiply(const sigil_matrix *left, const sigil_matrix *right,
             index[axis] = 0;
         }
     }
-    return NULL;
+    return MATRIX_FINE;
 }
 
 /* `left.matmul(right)`. */
 sigil_matrix *sigil_matrix_matmul(const sigil_matrix *left, const sigil_matrix *right) {
     sigil_matrix_note note = {0};
     sigil_matrix *result = NULL;
-    if (multiply(left, right, &result, &note) != NULL) sigil_matrix_stop("matrix.matmul", &note);
+    if (multiply(left, right, &result, &note) != MATRIX_FINE) sigil_matrix_stop("matrix.matmul", &note);
     return result;
 }
 
@@ -120,8 +119,8 @@ void sigil_matrix_product(const sigil_string *name, const sigil_matrix *left, co
                           sigil_matrix_result *result) {
     sigil_matrix_note note = {0};
     sigil_matrix *value = NULL;
-    const char *problem = multiply(left, right, &value, &note);
-    if (problem != NULL) {
+    sigil_matrix_problem problem = multiply(left, right, &value, &note);
+    if (problem != MATRIX_FINE) {
         sigil_matrix_fail(result, (const char *)sigil_string_bytes(name), problem, &note);
         return;
     }

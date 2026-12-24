@@ -111,7 +111,8 @@ A refinement `R` of base `B` is a nominal subtype of `B`:
   does not convert to another refinement of `int32` without an entry point.
 - Collections are invariant: `list[Port]` is not a `list[int32]`, since an `append` through
   the second name could add a 0. No conversion copies it. A spread does:
-  `let numbers: list[int32] = [...ports]`.
+  `let numbers: list[int32] = [...ports]`. The elements of a new literal enter the declared
+  element type one by one, so an `Option[Port]` may stand in a `list[Option[int32]]`.
 - Types whose values cannot change follow their parts: `Option[Port]`, `Result[Port, E]`,
   `tuple[Port, string]`, `Iterator[Port]`, and a record `Box[Port]` convert to the same
   type with `int32`.
@@ -170,7 +171,8 @@ Both conversions take one value of type `B`. They work in a pipe (`number |> Por
 through a module (`net.Port(number)`). A value of `B` anywhere else is error `E0300`, whose
 help names the two conversions.
 
-The predicate must be pure (SEP-046) and its type `bool`.
+The predicate must be pure (SEP-046) and its type `bool`. It only reads values: an
+assignment in it is an error (`E0392`), as in a contract (SEP-047).
 
 ### Operations
 
@@ -189,7 +191,9 @@ type `R` takes no `+=`, `-=`, `++`, or `--`, because their result has type `B`.
 
 A name, a field, an element, or a result of type `R` keeps it: `let p = port` declares a
 `Port`. Where a type is built from values, it gets the base type, unless the place asks for
-the refinement: `[port]` is a `list[int32]`, and `let ports: list[Port] = [port]` works. `a ?? b`
+the refinement: `[port]` is a `list[int32]`, and `let ports: list[Port] = [port]` works. The same
+holds for `any(port)` and a place of type `any[Port]`, and for a call `open(any(port, 80))`, which
+checks each member for the parameter of type `Port`. `a ?? b`
 has type `B`, since `b` need not satisfy the predicate, and fits a place of type `R` when `b`
 does. The rest of a destructured tuple (`...rest`) has the base type too.
 

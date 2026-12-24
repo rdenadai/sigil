@@ -40,6 +40,6 @@ async fn main() -> Result[None, ProcessError]:
 
     # A program that does not exist is an error of the start.
     match await process.run('no-such-program'):
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
         _ => print('started')
     return Ok(None)

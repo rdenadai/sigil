@@ -158,6 +158,16 @@ class EqualityAnalyzerMixin(AnalyzerBase):
     def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
         return self._part_bounds.get(name) or super()._type_parameter_bound_type(name)  # type: ignore[misc]
 
+    def _pattern_type(self: Any, written: ASTNode, subject: SemanticType) -> SemanticType:
+        """Return the type written in a pattern, with what the arm knows in the place of a type parameter.
+
+        The type that the whole arm matches keeps its type parameters, so the type of a pattern for it does too.
+        """
+        kind = self._type_from_ast(written)
+        if self._pattern_equalities and subject is not self._pattern_subject:
+            return self._substitute_type(kind, self._pattern_equalities)
+        return kind
+
     def _variant_type(self: Any, subject: EnumType, name: str, pattern: ASTNode) -> SemanticType:
         """Return the record type of the variant that a pattern selects, and note what it says of the subject.
 

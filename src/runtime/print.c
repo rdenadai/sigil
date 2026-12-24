@@ -1,5 +1,5 @@
 #define _DEFAULT_SOURCE
-#include "runtime_internal.h"
+#include "containers_internal.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -160,11 +160,17 @@ void sigil_pipeline_error_report(void *error) {
     fflush(stderr);
 }
 
-/* The error record of a std module that ended async main: `io error [code]: message`. */
-void sigil_std_error_report(const char *kind, const sigil_string *code, const sigil_string *message) {
-    fprintf(stderr, "%s error [", kind);
-    fwrite(sigil_string_bytes(code), 1, (size_t)sigil_string_byte_length(code), stderr);
-    fputs("]: ", stderr);
+void sigil_error_report(const sigil_string *message) {
+    fputs("error: ", stderr);
+    fwrite(sigil_string_bytes(message), 1, (size_t)sigil_string_byte_length(message), stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+/* The error of a std module that ended main: `io error [NotFound]: message`. `names` has those of the reasons. */
+void sigil_std_error_report(const char *kind, const char *const *names, const void *reason,
+                            const sigil_string *message) {
+    fprintf(stderr, "%s error [%s]: ", kind, names[((const sigil_enum *)reason)->tag]);
     fwrite(sigil_string_bytes(message), 1, (size_t)sigil_string_byte_length(message), stderr);
     fputc('\n', stderr);
     fflush(stderr);

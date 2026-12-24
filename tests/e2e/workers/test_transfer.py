@@ -188,6 +188,50 @@ SCENARIOS = {
         sigil_list_release(empty);
         sigil_list_release(empty_copy);
     """,
+    "a set and a map that lost entries": """
+        const char *names[] = {"one", "two", "three", "four", "five"};
+        sigil_set *set = sigil_set_new(&strings, NULL, 0);
+        sigil_map *map = sigil_map_new(&strings, &lists, NULL, NULL, 0);
+        for (int index = 0; index < 5; ++index) {
+            sigil_string *key = text(names[index]);
+            sigil_list *value = list_of(&strings, text("a"), text(names[index]));
+            CHECK(sigil_set_insert(set, &key) && sigil_map_set(map, &key, &value));
+            sigil_string_release(key);
+            sigil_list_release(value);
+        }
+        for (int index = 0; index < 5; index += 3) {
+            sigil_string *key = text(names[index]);
+            sigil_list *removed = NULL;
+            CHECK(sigil_set_discard(set, &key) == SIGIL_MEMBER_CHANGED);
+            CHECK(sigil_map_take(map, &key, &removed) == SIGIL_MEMBER_CHANGED);
+            sigil_string_release(key);
+            sigil_list_release(removed);
+        }
+        CHECK(set->holes.count == 2 && map->holes.count == 2);
+        sigil_set *set_copy = set;
+        sigil_map *map_copy = map;
+        sigil_set_retain(set);
+        sigil_map_retain(map);
+        sigil_transfer(&message_set, &set_copy);
+        sigil_transfer(&message_map, &map_copy);
+        CHECK(set_copy != set && map_copy != map);
+        CHECK(sigil_set_len(set_copy) == 3 && sigil_map_len(map_copy) == 3);
+        CHECK(sigil_set_equals(set, set_copy));
+        sigil_string *kept = text("five");
+        sigil_list *found = NULL;
+        CHECK(sigil_set_contains(set_copy, &kept) && sigil_map_get(map_copy, &kept, &found));
+        sigil_list_release(found);
+        sigil_string_release(kept);
+        /* Each has lost its first and its fourth entry, and loses another one alone. */
+        sigil_string *middle = text("three");
+        CHECK(sigil_set_discard(set_copy, &middle) == SIGIL_MEMBER_CHANGED);
+        CHECK(sigil_set_contains(set, &middle) && !sigil_set_contains(set_copy, &middle));
+        sigil_string_release(middle);
+        sigil_set_release(set_copy);
+        sigil_map_release(map_copy);
+        sigil_message_release(&message_set, &set);
+        sigil_message_release(&message_map, &map);
+    """,
     "many shared objects": """
         void *items[1000];
         sigil_list *outer = sigil_list_new(&strings, NULL, 0);

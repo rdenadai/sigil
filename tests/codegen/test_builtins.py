@@ -352,7 +352,8 @@ def test_codegen_transfers_scalar_receiver_method_result_to_declaration() -> Non
         """
     )
     main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
-    assert main_ir.count('call void @"sigil_junction_retain"') == 1
+    # The result starts with the reference that the declaration takes.
+    assert 'call void @"sigil_junction_retain"' not in main_ir
 
 
 def test_codegen_releases_scalar_method_result_after_chained_member_access() -> None:

@@ -71,8 +71,10 @@ Use `fn main() -> int32` with an integer expression for an explicit status.
 `Ok(None)` exits with status `0`, while `Err(error)` is rendered to stderr and
 exits nonzero. `Result[None, IoError]` works the same way with the record of
 `std.io` (SEP-056), `Result[None, SharedError]` with the one of `std.shared`
-(SEP-044), `Result[None, WorkerError]` with the one of `std.worker` (SEP-045), and
-`Result[None, MatrixError]` with the one of `std.matrix` (SEP-059). `async main` also accepts `Result[None, NetError]`
+(SEP-044), `Result[None, WorkerError]` with the one of `std.worker` (SEP-045),
+`Result[None, MatrixError]` with the one of `std.matrix` (SEP-059), and
+`Result[None, RandomError]` with the one of `std.random` (SEP-060).
+`Result[None, Error]` accepts all of them, and prints only the message (SEP-058). `async main` also accepts `Result[None, NetError]`
 (SEP-040) and `Result[None, ProcessError]` (SEP-044).
 
 An entry file may leave `main` out. The compiler then adds an empty
@@ -197,8 +199,8 @@ or caller locals.
   use that name.
 - Local function names are not hoisted. A call before the declaration is invalid.
 - `lambda => expression` has no parameters.
-- A lambda in a class method cannot capture `self`, directly or through a local
-  alias, because the reference cycle would never be freed. A local taken from
+- A lambda in a class method cannot capture `self`, directly, with `super.name(...)`, or
+  through a local alias, because the reference cycle would never be freed. A local taken from
   `self`, such as `let start = self.base` or the result of one of its methods,
   can be captured when its type shows that the value does not hold the receiver.
   The capture is rejected (`E0381`) when the type leads back to the class of

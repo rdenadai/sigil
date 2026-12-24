@@ -48,7 +48,7 @@ def test_dropping_the_last_alias_ends_pending_operations(tmp_path: Path) -> None
         time.sleep(0.5)
         return len(receive_all(connection)) < 2**24
 
-    expected = "dropping\nclosed\nwrite ended\nwrite ended\nclosed\nclosed\nwrite ended\n"
+    expected = "dropping\nClosed\nwrite ended\nwrite ended\nClosed\nClosed\nwrite ended\n"
     with serve(handler, receive_buffer=4096) as server:
         check(tmp_path, server, source, expected, results=[True])
 

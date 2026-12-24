@@ -68,8 +68,8 @@ the token the error is reported at; lexer errors have no end.
 Structured fix edits are not part of v1. They need a new schema version,
 `sigilc.diagnostics/2`, when the compiler starts to produce them.
 
-Human-readable output shows the source line, an underline under the reported
-token, and note and help text when the analyzer has them.
+Human-readable output shows the source line, also of an imported module, an
+underline under the reported token, and note and help text when the analyzer has them.
 
 ## Semantics
 
@@ -97,10 +97,10 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0312` | Row type in an unsupported position ([SEP-030](030-row-polymorphism.md)) |
 | `E0313` | Type test on a row value ([SEP-030](030-row-polymorphism.md)) |
 | `E0314` | Invalid row tail ([SEP-030](030-row-polymorphism.md)) |
-| `E0320` | `match` does not cover every member of a union or `Option` subject ([SEP-043](043-union-type-patterns.md)) |
+| `E0320` | `match` leaves out a case that a pattern can name ([SEP-043](043-union-type-patterns.md)) |
 | `E0321` | Match arm can never match ([SEP-043](043-union-type-patterns.md)) |
 | `E0322` | Type is not a member of the subject ([SEP-043](043-union-type-patterns.md)) |
-| `E0323` | Type test on a subject that is not a union or `Option` ([SEP-043](043-union-type-patterns.md)) |
+| `E0323` | Type test on a subject that is not a union, `Option`, or protocol value ([SEP-043](043-union-type-patterns.md)) |
 | `E0324` | Ambiguous union member pattern ([SEP-043](043-union-type-patterns.md)) |
 | `E0325` | Union with members that a test cannot tell apart ([SEP-043](043-union-type-patterns.md)) |
 | `E0326` | `yield` outside a generator body (top level, lambda, `finally`, `async fn`), a generator without an `Iterator[T]` return type, or `Iterator[None]` ([SEP-041](041-generators-and-yield.md)) |
@@ -185,6 +185,8 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0429` | Solver for `--verify` missing or failed ([SEP-055](055-static-verification.md)) |
 | `E0430` | `try` or `resume` inside the computation of a `handle` ([SEP-022](022-effects.md#computations)) |
 | `E0431` | Function with effects called for each member of a junction ([SEP-019](019-junctions.md#effects)) |
+| `E0432` | Function without a `decreases` in a recursion with one ([SEP-055](055-static-verification.md#termination)) |
+| `E0433` | `decreases` of a function that does not call itself ([SEP-055](055-static-verification.md#termination)) |
 | `E0435` | Variant with a result type that is not allowed, or in a place that cannot use it ([SEP-050](050-gadts.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
@@ -288,6 +290,7 @@ Coded errors include:
   or errors in strict code.
 - E0430 for `try` and `resume` in the computation of a `handle` (SEP 022), E0431 for
   effects in a call on a junction (SEP 019).
+- E0432 and E0433 for `decreases` of a function (SEP 055).
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

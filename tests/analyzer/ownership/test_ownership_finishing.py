@@ -299,3 +299,57 @@ def test_a_parent_protocol_or_one_of_several_bounds_gives_the_mark(header: str) 
     source = f"{CLASSES}{protocols}{header}    print(a.name())\n"
     assert messages(f"{source}    a.end()\n") == []
     assert messages(source) == ["`a` is not finished at the end of `f`"]
+
+
+ONCE = """\
+class Tx:
+    pub fn add(self, n: int32) -> int32:
+        return n
+
+    @finishes
+    pub fn end(self, n: int32) -> int32:
+        return n
+
+    @finishes
+    pub fn any_of(self, n: any[int32]) -> bool:
+        return n == 1
+
+@finishes(tx)
+fn done[X](tx: X, n: int32) -> int32:
+    return n
+
+fn sum(a: int32, b: int32) -> int32:
+    return a + b
+
+fn f() -> None:
+    {word} let tx = Tx()
+    let few = any(1, 2)
+    print({call})
+"""
+
+
+@pytest.mark.parametrize("word", ["linear", "affine"])
+@pytest.mark.parametrize(
+    ("call", "name"),
+    [
+        ("tx.end(few)", "end"),
+        ("tx.end(n = all(any(1, 2), any(3, 4)))", "end"),
+        ("few |> tx.end", "end"),
+        ("done(tx, few)", "done"),
+        ("done(n = few, tx = tx)", "done"),
+        ("tx |> done(few)", "done"),
+        ("sum(done(tx, few), 1)", "done"),
+    ],
+)
+def test_a_call_for_each_member_of_a_junction_cannot_end_a_variable(word: str, call: str, name: str) -> None:
+    (error,) = errors(ONCE.replace("{word}", word).replace("{call}", call))
+    assert (error.line, error.code) == (23, "E0395")
+    assert error.message == f"`tx` would be finished by `{name}` once for each member of the junction"
+    assert error.help == (
+        f"Evaluate the junction first, or loop over its values, and then call `{name}` with one value"
+    )
+
+
+@pytest.mark.parametrize("call", ["tx.any_of(few)", "sum(tx.end(1), few)", "sum(tx.add(few), tx.end(1))"])
+def test_a_call_that_runs_once_beside_a_junction_ends_the_variable(call: str) -> None:
+    assert messages(ONCE.replace("{word}", "linear").replace("{call}", call)) == []

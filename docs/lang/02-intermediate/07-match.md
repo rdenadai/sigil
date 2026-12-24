@@ -85,10 +85,35 @@ the whole tuple. A `match` subject can be a `perform`; each resumed branch match
 own value.
 
 A final unguarded `_` arm is required unless the final arm is an irrefutable
-tuple pattern or an unguarded rest-only list pattern. A `match` on a `Result`
-needs no `_` when it has the arms `Ok(name)` and `Err(name)`, or `Ok(_)` and
-`Err(_)`. A `match` on a union or an `Option` needs no `_` when its arms cover
-every member; see below.
+tuple pattern or an unguarded rest-only list pattern, or the arms cover every value.
+The arms of a `match` on a `Result`, a tuple, a record, a class, a union, or an
+`Option` can do so together, also with patterns for the parts of the value:
+
+```sigil
+enum Why:
+    Missing { name: string }
+    Broke { code: int32 }
+
+fn report(result: Result[string, Why]) -> string:
+    return match result:
+        Ok(text) => text
+        Err(Missing { name }) => `no file {name}`
+        Err(Broke { code }) => `error {code}`
+```
+
+Without the last arm the error `E0320` names the case and an arm for it:
+
+```text
+   = note: missing case: Err(Broke)
+   = help: Add an arm such as `Err(Broke) => ...`, or a final `_` arm
+```
+
+A last `_` after these three arms is accepted too: you may leave it out, and you may keep it.
+Only when each arm covers a whole member of a union, an `Option`, or an enum is a `_`
+after all of them error `E0321`. The arms `true` and `false`
+cover a `bool`, also inside a tuple or a record. Other literals, ranges, and guards cover
+nothing: a `match` on a number or a string needs a `_`. See
+[Coverage of parts](../../proposals/043-union-type-patterns.md#coverage-of-parts).
 
 A `_` that is the whole pattern matches everything, so that arm comes last,
 unless it has a guard: `_ if ready => ...`. `_ as other` matches everything too
@@ -130,6 +155,10 @@ tuple members, is error `E0324`. Annotate it: `(a, b): tuple[int32, string]`.
 `n: Union[int32, int64]` binds a narrower union of those members. A binding is
 a copy for values and the same handle for lists, sets, maps, and objects.
 
+These patterns also work on a value of a protocol, such as an `Error`, for the records and
+classes that conform to it. Such a `match` always ends with `_`. See
+[Errors and resources](../03-advanced/02-protocols.md#errors-and-resources).
+
 In a literal of a declared union type, each element keeps its own type:
 `let items: list[Union[int32, float64]] = [int32(1), 2.5]` holds an `int32` and a
 `float64`. Without the declaration, both numbers would be `float64`.
@@ -144,13 +173,44 @@ fn present(value: Option[Union[int64, string]]) -> string:
         s: string => `text {s}`
 ```
 
-`Ok(v)` and `Err(e)` select the `Result` member of an `Option[Result[T, E]]`.
-They do not cover the `Result` member on their own, so such a match ends with
-`_`, as a match on a plain `Result` does.
+`Ok(v)` and `Err(e)` select the `Result` member of an `Option[Result[T, E]]`, and
+together they cover it.
 
 A union field can be matched inside a record pattern,
 `Shape { at: p: Point } => ...`. In `catch`, a type pattern needs parentheses:
 `catch (e: ParseError):`.
+
+## Convert a Union
+
+**Status: implemented.** See
+[SEP-043](../../proposals/043-union-type-patterns.md#conversion).
+
+A union can be used without a `match` where every member fits. A
+`Union[Cat, Dog]` is an `Animal` when both classes extend it, and a `Named` when
+both satisfy that protocol. Numbers widen in the same way:
+
+```sigil
+fn find(name: string) -> Union[Cat, Dog]:
+    return name == 'tom' ? Cat(name) : Dog(name)
+
+fn greet(who: Named) -> string:
+    return `hello {who.name()}`
+
+fn main() -> None:
+    let found = find('rex')
+    let pet: Animal = found          # both classes extend Animal
+    print(greet(found))              # both have the method of Named
+    let named: Named = pet.name() == 'tom' ? Cat('a') : Dog('b')
+```
+
+`pet` and `found` hold the same object, and `pet.name()` runs the method of its
+own class. If one member does not fit, the error names it: `Rock, a member of
+Union[Cat, Rock], does not convert to Animal`. Use a `match` to handle that
+member first.
+
+A list is a new list after a conversion, as in
+[Conversion](01-collections.md#conversion). A `list[Union[Cat, Dog]]` becomes a
+`list[Animal]` with the same objects.
 
 ## Match an Enum
 
@@ -188,7 +248,7 @@ code after `assert`. It ends at an assignment to the name, and a loop that
 assigns the name drops it for the whole loop. Fields, calls, and index
 expressions are tested but never narrowed; bind them to a local first.
 
-`is` on a value that is not a union or an `Option` is error `E0323`. `is None`
+`is` on a value that is not a union, an `Option`, or a protocol value is error `E0323`. `is None`
 keeps its meaning on an `Option`; on a union it is error `E0322`, since a union
 never holds `None`. A union whose class members are related by inheritance,
 such as `Union[Base, Derived]`, is error `E0325`.

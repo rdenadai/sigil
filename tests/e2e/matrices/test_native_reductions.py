@@ -169,7 +169,7 @@ let a: Matrix[int8] = m![[100, 1], [1, 2]]
 print(matrix.matmul(a, m![1, 2]))
 print(matrix.matmul(a, a))
 """,
-        "Ok([102, 5])\nErr(MatrixError { code: overflow, message: matrix.matmul: integer overflow at [0, 0]: "
+        "Ok([102, 5])\nErr(MatrixError { reason: Overflow, message: matrix.matmul: integer overflow at [0, 0]: "
         "the sum of products does not fit in int8 })\n",
     )
 

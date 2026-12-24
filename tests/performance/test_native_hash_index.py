@@ -87,3 +87,105 @@ fn main() -> None:
     # 80,000 new indexes took 18 s.
     assert elapsed < 5.0, f"80,000 removals took {elapsed:.2f}s"
     print(f"removals: {elapsed:.2f}s")
+
+
+@pytest.mark.parametrize(
+    "removal",
+    [
+        "items.remove(i)\n        values.remove(i)",
+        "items.remove(i * 7919 % count)\n        values.remove(i * 7919 % count)",
+        # A queue: the first entry leaves, and a new one comes.
+        "for value in values:\n            first := value\n            break\n"
+        "        items.remove(first)\n        values.remove(first)\n"
+        "        items.set(count + i, i)\n        values.add(count + i)",
+    ],
+    ids=["first", "scattered", "queue"],
+)
+def test_the_time_of_a_removal_does_not_grow_with_the_collection(tmp_path: Path, removal: str) -> None:
+    small, large = _times(
+        tmp_path,
+        f"""fn removals(count: int64) -> int64:
+    let items: map[int64, int64] = {{}}
+    let values: set[int64] = {{}}
+    for i in range(count):
+        items.set(i, i)
+        values.add(i)
+    let first: int64 = 0
+    let started = clock()
+    for i in range(count):
+        {removal}
+    return clock() - started
+""",
+    )
+    # Both remove 64,000 entries from a map and a set. When a removal moved the entries after it and numbered the
+    # index again, the large collections took 16 times longer.
+    assert large < small * 5, f"{small} us in small collections, {large} us in large ones"
+    print(f"{small} us in small collections, {large} us in large ones")
+
+
+def test_a_loop_that_removes_elements_takes_linear_time(tmp_path: Path) -> None:
+    small, large = _times(
+        tmp_path,
+        """fn removals(count: int64) -> int64:
+    let values: set[int64] = {}
+    for i in range(count):
+        values.add(i)
+    let started = clock()
+    for value in values:
+        values.remove(value)
+    return clock() - started
+""",
+    )
+    # When each step closed the hole of the last one, the large set took 16 times longer.
+    assert large < small * 5, f"{small} us in small sets, {large} us in a large one"
+    print(f"{small} us in small sets, {large} us in a large one")
+
+
+def test_a_collection_that_was_large_removes_as_fast_as_a_small_one(tmp_path: Path) -> None:
+    small, large = _times(
+        tmp_path,
+        """fn removals(peak: int64) -> int64:
+    let items: map[int64, int64] = {}
+    let values: set[int64] = {}
+    for i in range(peak):
+        items.set(i, i)
+        values.add(i)
+    for i in range(peak - 4):
+        items.remove(i)
+        values.remove(i)
+    let started = clock()
+    # A queue with four entries.
+    for i in range(int64(4000)):
+        items.set(peak + i, i)
+        values.add(peak + i)
+        items.remove(peak - 4 + i)
+        values.remove(peak - 4 + i)
+    return (clock() - started) * peak // 4000
+""",
+    )
+    # The result is the time of 16 times 4,000 steps in both. When every few removals read the whole index, which
+    # stays large, the second one took about 16 times longer.
+    assert large < small * 5, f"{small} us after a small peak, {large} us after a large one"
+    print(f"{small} us after a small peak, {large} us after a large one")
+
+
+def _times(tmp_path: Path, removals: str) -> tuple[int, int]:
+    """The processor time in us of 16 calls of `removals(4000)`, and of one call of `removals(64000)`."""
+    program = tmp_path / "program.sl"
+    program.write_text(f"""extern 'C' fn clock() -> int64
+
+{removals}
+fn main() -> None:
+    let small: int64 = 0
+    for _ in range(16):
+        small += removals(4000)
+    print(small)
+    print(removals(64000))
+""")
+    compilation = compile_program(program, tmp_path / "build")
+    assert compilation.returncode == 0, compilation.stderr
+
+    result = subprocess.run([str(tmp_path / "build/program")], capture_output=True, text=True, check=False, timeout=120)
+    assert result.returncode == 0, result.stderr
+    small, large = map(int, result.stdout.split())
+    return small, large

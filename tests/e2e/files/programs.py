@@ -16,13 +16,13 @@ from std.io import Buffer, File, IoError, Reader, Writer
 
 fn show(result: Result[None, IoError]) -> None:
     match result:
-        Err(error) => print(`{error.code}: {error.message}`)
+        Err(error) => print(`{error.reason}: {error.message}`)
         _ => print('ok')
 
 fn read(path: string) -> None:
     match fs.read_text(path):
         Ok(text) => print(`[{text}]`)
-        Err(error) => print(`{error.code}: {error.message}`)
+        Err(error) => print(`{error.reason}: {error.message}`)
         _ => print('never')
 
 """

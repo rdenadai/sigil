@@ -9,6 +9,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 from src.analyzer.core_methods import core_method_root
 from src.analyzer.expressions.text import base_type
 from src.analyzer.types import BYTE, ORDERED_TYPES, STRING, ClassType, EnumType, RecordType, SemanticType, TupleType
+from src.codegen.record_cells import RecordCellType
 
 _POINTER = ir.IntType(8).as_pointer()
 _ORDER = ir.IntType(32)
@@ -50,7 +51,7 @@ class OrderTypeOpsCodegenMixin:
             return function
         if isinstance(base_type(kind), RecordType):
             layout = self._record_layout_name(kind)
-            fields = self._record_field_types[layout].values()
+            fields = [stored for _, _, stored in self._stored_fields(layout)]
             self._emit_parts_order(builder, fields, self._record_types[layout], function.args)
             return function
         if isinstance(kind, EnumType):
@@ -104,7 +105,11 @@ class OrderTypeOpsCodegenMixin:
         values = [builder.bitcast(address, layout.as_pointer()) for address in addresses]
         zero = ir.Constant(_ORDER, 0)
         for index, element in enumerate(parts):
-            slots = [builder.bitcast(self._part(builder, item, index), _POINTER) for item in values]
+            places = [self._part(builder, item, index) for item in values]
+            if isinstance(element, RecordCellType):
+                places = [self._cell_content_at(builder, place, element) for place in places]
+                element = element.content
+            slots = [builder.bitcast(place, _POINTER) for place in places]
             order = builder.call(self._order_function(element), slots, name="part_order")
             with builder.if_then(builder.icmp_signed("!=", order, zero)):
                 builder.ret(order)

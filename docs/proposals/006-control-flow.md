@@ -49,6 +49,11 @@ loop condition:
 ```
 
 - `loop:` is infinite unless `break` or `return` exits the body.
+- A `loop:` with no `break` that leaves it never ends normally, so a function
+  that returns a value needs no `return` after it. Statements after it never run
+  and are accepted, like those after a `return`. A `break` of an inner loop, and
+  one that no path reaches, do not count. `loop true:` is the same as `loop:`; every
+  other condition, such as a variable or a constant that is `true`, can end the loop.
 - `loop condition:` re-evaluates `condition` before every iteration.
 - The condition must have type `bool`. Truthiness conversion is not
   performed.

@@ -217,7 +217,8 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
         merge_block = function.append_basic_block("ternary_merge")
         self._builder.cbranch(condition, then_block, else_block)
 
-        branch_type = semantic_type if isinstance(semantic_type, OptionType) else None
+        wraps_arms = isinstance(semantic_type, OptionType) or self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
+        branch_type = semantic_type if wraps_arms else None
         previous_temporaries = len(getattr(self, "_expression_temporaries", ()))
         self._builder.position_at_end(then_block)
         true_node = node.children[1]
@@ -289,10 +290,10 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
         left_owned = True
         right_owned = not self._junction_expression_is_borrowed(right_node)
         if not left_is_junction:
-            left_value = self._emit_junction_values(mode, [(left_value, left_type, left_owned)])
+            left_value = self._emit_junction_values(mode, [(left_value, left_type, left_owned)], share=True)
             left_owned = True
         if not right_is_junction:
-            right_value = self._emit_junction_values(mode, [(right_value, right_type, right_owned)])
+            right_value = self._emit_junction_values(mode, [(right_value, right_type, right_owned)], share=True)
             right_owned = True
 
         left_members = left_type.members if left_is_junction else (left_type,)

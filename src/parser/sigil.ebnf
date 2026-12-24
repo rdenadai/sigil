@@ -165,8 +165,8 @@ finishes_method = "@", "finishes", newline;
    member into the public interface; there is no `private` modifier. *)
 member_modifier = "override" | "static" | "pub" | "const";
 class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
-(* `set` is a type name, and also the name of a method, as in `values.set(0, 1)`. *)
-method_name = identifier | "set";
+(* These are type names, and also names of methods, as in `values.set(0, 1)` and `rng.float()`. *)
+method_name = identifier | "set" | "bool" | "float" | "float32";
 (* `from` follows a dot in `Port.from(x)`, a conversion of a refinement type. *)
 (* After a dot no junction or declaration can start, so `mask.all()` and `m.var()` are calls of methods. *)
 member_name = method_name | "from" | "all" | "any" | "var";
@@ -456,7 +456,8 @@ assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rpar
  member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
                  { dot, member_name, [ lbracket, type, { comma, type }, rbracket ] };
 (* A static method of a type of the language: `int32.parse(text)`, `list[int32].default()` (SEP-058). *)
-type_method_call = ( primitive_type | generic_type ), dot, member_name,
+(* `Self` is the class around it: `Self.make()` is `Box[T].make()` in a class `Box[T]`. *)
+type_method_call = ( "Self" | primitive_type | generic_type ), dot, member_name,
                    lparen, [ call_argument, { comma, call_argument } ], rparen;
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
@@ -623,7 +624,8 @@ block = newline, indent, { statement, statement_end }, dedent;
    clause. *)
 function_block = newline, indent, { contract_clause }, statement, statement_end,
                  { statement, statement_end }, dedent;
-contract_clause = ( "requires" | "ensures" ), expression, [ comma, string_literal ], newline;
+contract_clause = ( "requires" | "ensures" ), expression, [ comma, string_literal ], newline
+                | decreases_clause;
 invariant_clause = "invariant", expression, [ comma, string_literal ], newline;
 loop_block = newline, indent, { invariant_clause | decreases_clause }, statement, statement_end,
              { statement, statement_end }, dedent;

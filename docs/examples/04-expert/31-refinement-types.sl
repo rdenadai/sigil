@@ -62,6 +62,8 @@ fn main() -> None:
     let open: list[Port] = [22, next]
     open.append(port)
     print(open)
+    let both: all[Port] = all(port, 443)
+    print(both > 0 ? 'both are ports' : 'never')
 
     print(width(Ordered(Span { low: 3, high: 10 })))
 

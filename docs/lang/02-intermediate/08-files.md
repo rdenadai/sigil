@@ -124,8 +124,8 @@ Three calls read one line of standard input:
 | Call | Use in | A line | Empty line | End of input | Read failure | Bytes that are not UTF-8 |
 |---|---|---|---|---|---|---|
 | `input()` | synchronous code | `string` | `''` | `''` | `''` | become `U+FFFD` |
-| `io.stdin().read_line()` | synchronous code | `Ok(line)` | `Ok('')` | `Ok(None)` | `Err` | `Err` with code `invalid_data`; the line is skipped |
-| `await io.read_line()` | `async fn` | `Ok(line)` | `Ok('')` | `Ok(None)` | `Err` with code `io_failure` | become `U+FFFD` |
+| `io.stdin().read_line()` | synchronous code | `Ok(line)` | `Ok('')` | `Ok(None)` | `Err` | `Err` with the reason `InvalidData`; the line is skipped |
+| `await io.read_line()` | `async fn` | `Ok(line)` | `Ok('')` | `Ok(None)` | `Err` with the reason `Other` | become `U+FFFD` |
 
 All three remove the line ending, `\n` or `\r\n`, and return a last line that
 has no line ending. Every call after the end of input gives the end again.
@@ -210,16 +210,17 @@ This prints `report.tar.gz`, `data/report.tar.zip`, and `../in/a.csv`.
 ## Errors
 
 Every call but `exists`, `is_file`, and `is_dir` returns a `Result` with an
-`IoError`. Use `try` to pass the error on, or look at its `code`:
+`IoError`. Use `try` to pass the error on, or look at its `reason`, a value of the enum
+`IoReason`:
 
 ```sigil
 import std.fs as fs
-from std.io import IoError
+from std.io import IoError, IoReason
 
 fn load(path: string) -> Result[string, IoError]:
     let text = fs.read_text(path)
     return match text:
-        Err(error) if error.code == 'not_found' => Ok('')
+        Err(IoError { reason: IoReason.NotFound }) => Ok('')
         _ => text
 
 fn main() -> Result[None, IoError]:
@@ -229,28 +230,56 @@ fn main() -> Result[None, IoError]:
 ```
 
 A missing file counts as an empty one, so this prints `0`. The second call fails
-with another code, and `main` passes it on:
+for another reason, and `main` passes it on:
 
 ```text
-io error [is_directory]: read_text '/': Is a directory
+io error [IsDirectory]: read_text '/': Is a directory
 ```
 
-When `main` returns the error, the program exits with status 1. `not_found`,
-`already_exists`, and `permission_denied` are the codes you will meet most;
+When `main` returns the error, the program exits with status 1. `NotFound`,
+`AlreadyExists`, and `PermissionDenied` are the reasons you will meet most;
 [`std.fs`](../std/fs.md#errors) lists them all.
 
+A `match` on the reason can tell the user what to do:
+
+```sigil
+import std.fs as fs
+from std.io import IoError
+
+fn advice(error: IoError) -> string:
+    return match error.reason:
+        NotFound => 'check the name'
+        PermissionDenied => 'ask for access'
+        Other { errno } => `the system says {errno}`
+        _ => error.message
+
+fn main() -> None:
+    match fs.read_text('missing.txt'):
+        Ok(text) => print(text)
+        Err(error) => print(advice(error))
+```
+
+This prints `check the name`. `Other` is a failure of the system that has no name in
+`IoReason`; its `errno` is the number that the system gives it. End the `match` with `_`. A
+later version of Sigil can add a reason, and a `match` that names every one then stops
+compiling until you handle the new one.
+
+`fs.exists`, `fs.is_file`, and `fs.is_dir` give a `bool`. `false` means that the path is not
+there, or that your program cannot see it, for example in a folder that belongs to another
+user. When the difference matters, `fs.info(path)` gives the reason.
+
 Do not test with `fs.exists` first to avoid an error: another program can
-change the file in between. Make the call and check the code.
+change the file in between. Make the call and check the reason.
 
 ## Async code
 
 Files stop the whole thread, so `async fn` cannot use them. The compiler
-reports the call. Async code awaits `io.read_file(path)` and
-`io.write_file(path, data)` instead, which read and write whole files as bytes
-while other Tasks run; see [Async](../04-expert/02-async.md). A `Buffer` works
+reports the call. Async code awaits `io.read_text(path)`,
+`io.write_text(path, text)`, `io.read_bytes(path)`, and `io.write_bytes(path, data)` instead,
+which read and write whole files while other Tasks run; see [Async](../04-expert/02-async.md). A `Buffer` works
 everywhere, but not through a `Reader` or `Writer` in async code. `std.path` and
 `fs.current_dir` work everywhere too.
 
 [Previous: Match](07-match.md) | [Intermediate](README.md) | Next: [Testing](09-testing.md)
 
-Designed in: [SEP-056: Files, Paths, and I/O Buffers](../../proposals/056-files-and-io-buffers.md).
+Designed in: [SEP-056: Files, Paths, and I/O Buffers](../../proposals/056-files-and-io-buffers.md), [SEP-061: Errors of the Standard Library](../../proposals/061-errors-of-the-standard-library.md).

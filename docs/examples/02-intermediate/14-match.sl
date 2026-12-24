@@ -21,6 +21,13 @@ fn status(text: string) -> string:
         Ok(_) => 'a number'
         Err(reason) => reason
 
+# `true` and `false` cover a `bool`, also as a part of another value.
+fn door(open: bool, locked: bool) -> string:
+    return match (open, locked):
+        (true, _) => 'open'
+        (false, true) => 'locked'
+        (false, false) => 'closed'
+
 fn main() -> None:
     print(classify(2))
     print(classify(4))
@@ -44,6 +51,9 @@ fn main() -> None:
     print(status('0'))
     print(status('7'))
     print(status(''))
+
+    print(door(true, false))
+    print(door(false, false))
 
     # `_ as name` matches everything and names the value.
     print(match [3, 1, 2]:

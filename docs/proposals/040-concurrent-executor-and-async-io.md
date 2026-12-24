@@ -51,8 +51,10 @@ with `U+FFFD` like `read_line`, and `io.encode_utf8(text: string) -> list[byte]`
 |---|---|
 | `io.sleep(milliseconds: int64)` | `Task[Result[None, IoError]]` |
 | `io.read_line()` | `Task[Result[Option[string], IoError]]` |
-| `io.read_file(path: string)` | `Task[Result[list[byte], IoError]]` |
-| `io.write_file(path: string, data: list[byte])` | `Task[Result[None, IoError]]` |
+| `io.read_bytes(path: string)` | `Task[Result[list[byte], IoError]]` |
+| `io.read_text(path: string)` | `Task[Result[string, IoError]]` |
+| `io.write_bytes(path: string, data: list[byte], atomic: bool = false)` | `Task[Result[None, IoError]]` |
+| `io.write_text(path: string, text: string, atomic: bool = false)` | `Task[Result[None, IoError]]` |
 | `net.resolve(host: string)` | `Task[Result[list[string], NetError]]` |
 | `net.connect(host: string, port: int32)` | `Task[Result[TcpStream, NetError]]` |
 | `net.read(stream: TcpStream, count: int32)` | `Task[Result[Option[list[byte]], NetError]]` |
@@ -68,7 +70,7 @@ of the resolver, until one accepts. When none does, it reports the first
 refusal of an address that answered; an unreachable address counts only when
 every address was unreachable. A host name that is empty, contains a NUL
 character, or is rejected by libuv before any lookup (too long, not encodable)
-gives `invalid_argument`.
+gives `InvalidArgument`.
 
 Reads on one `TcpStream` are serialized FIFO and consume disjoint bytes;
 writes on that stream have a separate FIFO queue and preserve submission
@@ -76,7 +78,7 @@ order. Read and write directions may progress concurrently. An observed
 remote EOF is sticky: subsequent reads return `Ok(None)` until local close.
 `net.read(stream, 0)` returns `Ok([])` without consuming data while the
 stream is open, except that an already-observed EOF returns `Ok(None)`.
-After local close, every new read or write returns `Err` with code `closed`.
+After local close, every new read or write returns `Err` with the reason `Closed`.
 For positive `count`, `net.read` returns `Ok(bytes)` with 1 through
 `count` bytes as soon as data is available; it need not fill the request.
 `Ok(None)` means EOF with no remaining bytes. Buffered bytes are returned
@@ -100,7 +102,7 @@ Each stream has an implementation-defined finite limit on native write chunks
 waiting or in flight (now 16 chunks of 64 KiB). A write is admitted while fewer
 chunks than the limit are taken. One that is larger than the whole limit is
 oversized: it streams through a single place. A write whose first chunk cannot
-be admitted because other writes occupy that limit returns `Err` with stable code `backpressure`:
+be admitted because other writes occupy that limit returns `Err` with the reason `Backpressure`:
 it accepts no bytes and takes no snapshot. The same result applies to a
 second oversized write while an earlier oversized snapshot remains active.
 The caller may await earlier writes and try again. A single write larger than
@@ -111,13 +113,13 @@ oversized input snapshot is admitted per stream at a time. The native limit
 does not bound the memory needed for that one source snapshot; allocation
 failure retains SEP-018's process-level behavior. Further queued writes keep
 their FIFO position, and a full queue can still reject them with
-`backpressure`. Cancelling a queued write frees its native capacity;
+`Backpressure`. Cancelling a queued write frees its native capacity;
 cancelling an in-flight or chunked write stops later chunks but cannot undo
 bytes already accepted locally. A cancelled write Task has no `Result`.
 
 Scheduling `net.close` marks the stream closing: new operations fail with
-`closed`; outstanding accepted writes drain locally in FIFO order and retain
-their individual success/error results; pending reads finish with `closed`.
+`Closed`; outstanding accepted writes drain locally in FIFO order and retain
+their individual success/error results; pending reads finish with `Closed`.
 Then the stream releases its native handle. `net.close` is idempotent.
 Cancelling a pending close forces native shutdown, cancels remaining writes, and releases the
 handle when its final callback completes. A write failure does not prevent
@@ -127,7 +129,7 @@ order, if any; otherwise it
 returns a native close failure, if any, or `Ok(None)`. Each write still retains
 its own result unless cancelled. If an accepted write is cancelled while close
 is pending, close still releases the handle but reports incomplete drain as
-`Err` with code `net_failure` and a cancellation message at that write's FIFO
+`Err` with the reason `Other` and a cancellation message at that write's FIFO
 position; the write Task remains cancelled. A successful close confirms only
 local queue drain, not delivery to the peer. Repeated closes observe the same
 terminal result. Closing a socket that still has unread input resets the
@@ -136,16 +138,16 @@ program that needs them delivered reads until EOF first.
 
 If a pending close is cancelled, no terminal Result exists to repeat. Once
 its forced native shutdown completes, a later `net.close(stream)` returns
-`Err` with code `closed` rather than promising a drain.
+`Err` with the reason `Closed` rather than promising a drain.
 Other close Tasks already pending on that stream also return `Err` with code
-`closed` after the forced shutdown; cancelling one close never reports a
+`Closed` after the forced shutdown; cancelling one close never reports a
 successful drain through another.
 
 The runtime tracks user aliases separately from internal holds by I/O Tasks
 and native callbacks. If the last user alias of a `TcpStream` is dropped with
 no explicit close already scheduled, it starts an implicit native shutdown
 even when pending I/O still holds the stream. Pending reads finish with
-`Err(closed)`; unfinished writes are cancelled, so later chunks stop and any
+`Err(Closed)`; unfinished writes are cancelled, so later chunks stop and any
 awaiters are cancelled under SEP-023. Bytes already accepted locally cannot
 be undone. Internal holds keep the stream and write snapshots alive through
 their final callbacks; the event loop stays alive until native shutdown
@@ -155,7 +157,7 @@ last user alias drops, even if nobody awaits its result. Use
 `await net.close(stream)` to inspect whether accepted writes drained locally.
 A cold Task of `net.read`, `net.write`, or `net.close` is an internal hold, not
 a user alias: it does not keep the connection open, and when it starts after
-the implicit shutdown it returns `Err(closed)`, as does `net.close`. Streams
+the implicit shutdown it returns `Err(Closed)`, as does `net.close`. Streams
 that globals or reference cycles still hold when the program ends are closed
 then, without a drain.
 
@@ -168,17 +170,20 @@ if none is active. If EOF arrives with buffered bytes but no line ending,
 those bytes form a final line for the first active or future reader;
 only the following read returns `None`. This also applies after cancellation
 of an earlier reader, matching synchronous `input()`. Cancelled code is never
-resumed. `io.write_file` overwrites the target; errors and cancellation may
-leave a partial file and do not promise atomic replacement.
-When scheduled, `io.write_file` copies its `list[byte]` input into a native
+resumed. `io.write_bytes` and `io.write_text` overwrite the target; errors and
+cancellation may leave a partial file. With `atomic`, they write a new file
+beside the target, which then takes its name: the target has its old content or
+all the new one, as with `std.fs`. `io.read_text` gives `InvalidData` for bytes
+that are not UTF-8.
+When scheduled, `io.write_bytes` copies its `list[byte]` input into a native
 buffer, so later caller mutations cannot change written bytes. Its worker retains that
 snapshot until its completion callback, even if the Task is cancelled.
 Concurrent writes to the same path have OS-defined ordering. Paths use the
 process working directory and OS permissions, not module import paths.
-`io.read_file` accepts existing regular files; `io.write_file` may create a
+`io.read_bytes` accepts existing regular files; `io.write_bytes` may create a
 regular file or overwrite an existing one. Directories, FIFOs, devices,
 sockets, and symlinks resolving to non-regular files return `Err` with code
-`invalid_argument` (`is_directory` for a directory, per
+`InvalidArgument` (`IsDirectory` for a directory, per
 [SEP-056](056-files-and-io-buffers.md)). The runtime must avoid a blocking open on such paths and
 validate the opened handle's type after opening, including when a path changes
 between checks. A non-regular path must not strand a file worker or delay
@@ -194,7 +199,7 @@ sets `O_NONBLOCK` on fd 0, and process exit does not wait for a reader that is
 still blocked. The thread reads only while a Task waits for a line that is not
 buffered yet, up to 64 KiB at a time, so a program that stops calling
 `io.read_line` leaves the rest of stdin alone. A failed read gives
-`Err(io_failure)` to the first waiting reader; the next reader tries again.
+`Other` to the first waiting reader; the next reader tries again.
 `input()` has its own C library buffer: bytes that it read ahead are lost to a
 later `io.read_line`, so a program should use only one of them. The compiler
 does not enforce this: it rejects `input()` inside an `async fn`, but a global
@@ -212,43 +217,38 @@ as `input()` does today. File and TCP operations preserve arbitrary bytes as
 a new public byte type.
 
 Milliseconds are nonnegative; invalid durations, counts, ports, and paths
-produce `Err` with code `invalid_argument` at run time. This holds for
+produce `Err` with the reason `InvalidArgument` at run time. This holds for
 constant arguments too: the compiler never rejects them. `io.sleep(0)` schedules a next-turn wake-up instead
 of busy-spinning. `net.read` counts must be nonnegative; `net.connect` ports
 must be between 1 and 65535. Empty file paths or DNS hostnames are invalid.
 DNS results are textual addresses; their OS-provided order is not a stability
-guarantee. A lookup with no usable addresses returns `Err` with NetError code
-`dns_failed`. `net.connect` may resolve hostnames internally.
+guarantee. A lookup with no usable addresses returns `Err` with the reason
+`DnsFailed`. `net.connect` may resolve hostnames internally.
 
 ## Typed errors and cancellation
 
-Both error types are nominal records with the familiar SEP-018 shape:
+Both error types are nominal records. [SEP-061](061-errors-of-the-standard-library.md) describes the
+errors of `std`:
 
 ```sigil
 record IoError:
-    code: string
+    reason: IoReason
     message: string
 
 record NetError:
-    code: string
+    reason: NetReason
     message: string
 ```
 
-`IoError` reserves stable codes `invalid_argument`, `not_found`,
-`permission_denied`, `already_exists`, `closed`, and `io_failure`. `NetError`
-reserves `invalid_argument`, `dns_failed`, `connection_refused`,
-`connection_reset`, `network_unreachable`, `timed_out`, `closed`,
-`backpressure`, and `net_failure`. The runtime maps OS errors to these
-platform-independent codes and includes operation context in `message`;
-it does not expose epoll, kqueue,
-IOCP, or libuv error codes as the stable `code` field. Writing to a connection
-that the peer has closed counts as `connection_reset`, and an unreachable host
-as `network_unreachable`. Other failures map to
-`io_failure` or `net_failure` rather than introducing unreviewed stable codes.
+The runtime maps OS errors to the platform-independent reasons of these enums
+and includes operation context in `message`. Writing to a connection
+that the peer has closed counts as `ConnectionReset`, and an unreachable host
+as `NetworkUnreachable`. Every other failure is `Other { errno }`, with the number
+of the system.
 Allocation failure remains a process-level runtime failure as in SEP-018.
 At an async `main` boundary, `Err(IoError)` prints
-`io error [code]: message` and `Err(NetError)` prints
-`net error [code]: message` to stderr, then the process exits with status 1,
+`io error [NotFound]: message` and `Err(NetError)` prints
+`net error [TimedOut]: message` to stderr, then the process exits with status 1,
 as SEP-018 already does for `PipelineError`. A cancelled async `main` prints
 `cancelled` to stderr and exits with status 1.
 
@@ -273,7 +273,7 @@ or DNS operations cannot be interrupted at the OS level; their workers finish,
 but callbacks discard results, keep required buffers alive until completion,
 and never wake cancelled user code. Cancelling a pending TCP Task removes its
 read or write from the queue when possible. Local close wakes pending reads
-with `closed` unless their Tasks were cancelled; admitted writes drain unless
+with `Closed` unless their Tasks were cancelled; admitted writes drain unless
 the close itself is cancelled.
 
 ## Executor and reactor
@@ -353,7 +353,7 @@ CI must verify a clean program using `async fn main`, not merely that libuv
 links. The Forgejo CI configuration currently runs only Ubuntu.
 
 Delivery is phased. Phase 1: `sleep`, `read_line`, the TCP client, and
-`resolve`. Phase 2: `read_file` and `write_file`, after a per-platform
+`resolve`. Phase 2: whole files, after a per-platform
 safe-open proof. On Linux and macOS that proof is `open` with
 `O_NONBLOCK | O_CLOEXEC`, then `fstat` and `S_ISREG`, then clearing
 `O_NONBLOCK`.
@@ -398,7 +398,7 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   `sigil_task_set_eager(task)` makes a cold native Task start inside its
   `spawn` or first `await` instead of from the ready queue. An `await` of such a
   Task always suspends once, even when the operation finished at once, so a
-  loop that retries a write after `backpressure` does not starve the event
+  loop that retries a write after `Backpressure` does not starve the event
   loop.
   A started Task belongs to the innermost join scope of the Task that started
   it, or to the async `main` root scope.
@@ -407,7 +407,7 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   delivery gates). It registers itself with the executor on
   first use. `sigil_task_sleep(milliseconds, result)` returns a cold native Task that
   completes on a libuv timer; cancelling it stops the timer. The std layer
-  validates the duration and returns `Err(invalid_argument)` for negative
+  validates the duration and returns `Err(InvalidArgument)` for negative
   values; the runtime takes any `uint64` and sleeps almost forever on huge
   ones.
 - `src/runtime/std/io.c`: the natives of `std.io` that wait,
@@ -440,10 +440,10 @@ the runtime call it; it is never exposed through FFI. It has three layers:
    with C harnesses.
 3. Add client TCP, then stdin, file, and
    DNS operations. Map native errors into `IoError`/`NetError`; snapshot
-   `io.write_file` input at scheduling and admitted `net.write` input at
+   `io.write_bytes` input at scheduling and admitted `net.write` input at
     admission. Bound native queued chunks, stream a single oversized write
     without requiring user chunking,
-   return `backpressure` if admission is blocked by earlier writes, and
+   return `Backpressure` if admission is blocked by earlier writes, and
     release snapshots after completion or cancellation callbacks. Distinguish
     user aliases from internal I/O holds so last-user-drop shutdown cancels
     pending I/O without waiting for their references to reach zero.
@@ -473,14 +473,14 @@ libuv only for `async main` and async tests. Native Sigil programs in
 `tests/e2e/tasks/test_async_programs.py` cover scheduling, cancellation,
 join scopes, deadlock, and async main under ASan.
 
-`std.io` exports `sleep`, `read_line`, `read_file`, `write_file`,
-`decode_utf8`, `encode_utf8`, and `IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
+`std.io` exports `sleep`, `read_line`, `read_bytes`, `read_text`, `write_bytes`,
+`write_text`, `decode_utf8`, `encode_utf8`, `IoReason`, and `IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
 `tests/e2e/tasks/test_std_io.py` cover overlapping sleeps, cancellation, stdin,
 and errors under ASan, and `tests/performance/` has a sleep fan-out.
 [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) runs end to end.
 
-`std.net` exports `resolve`, `connect`, `read`, `write`, `close`, `NetError`,
-and `TcpStream`, and `async main` can return `Result[None, NetError]`, which
+`std.net` exports `resolve`, `connect`, `read`, `write`, `close`, `NetReason`,
+`NetError`, and `TcpStream`, and `async main` can return `Result[None, NetError]`, which
 completes phase 1. Native tests in `tests/e2e/net/` run Sigil programs against
 loopback servers under ASan, including the example of the
 [user guide](../lang/04-expert/02-async.md), and
@@ -494,15 +494,15 @@ Future work, outside the Linux implementation:
 SEP-022 and SEP-023 own the language syntax and Task type; SEP-013 owns import
 resolution, and SEP-018 owns existing `Result` and `PipelineError` behavior.
 
-Phase 2 is done on Linux. `io.read_file` and `io.write_file` run on a libuv
+Phase 2 is done on Linux. The four file functions run on a libuv
 worker, which opens the path with `O_NONBLOCK | O_NOCTTY | O_CLOEXEC`, checks
 the open descriptor with `fstat`, and only then clears `O_NONBLOCK`. A pipe
-without a writer, a socket, or a device is `invalid_argument` without waiting,
-also when the path changes while it is opened. `write_file` opens without
+without a writer, a socket, or a device is `InvalidArgument` without waiting,
+also when the path changes while it is opened. A write opens without
 `O_TRUNC` and empties the file only after the check, so it never truncates a
 device. A cancelled transfer stops at its next 64 MiB step; the worker frees
 its copies in its callback on the loop thread. The worker shares the copying
-and the error codes of `std.fs` ([SEP-056](056-files-and-io-buffers.md)), so a
+and the reasons of `std.fs` ([SEP-056](056-files-and-io-buffers.md)), so a
 program that runs the event loop also links the file runtime. Native tests in
 `tests/e2e/tasks/test_std_io_files.py` cover the special paths, a path that
 changes kind during the reads, snapshots, cancellation, and many transfers at
