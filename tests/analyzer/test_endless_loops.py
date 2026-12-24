@@ -57,3 +57,10 @@ def test_no_return_is_needed_after_a_loop_that_never_ends(head: str, lines: tupl
 def test_a_loop_that_can_end_needs_a_return_after_it(lines: tuple[str, ...]) -> None:
     assert errors(block(*lines)) == ["Function 'found' must return int32 on all paths"]
     assert errors(block(*lines, "return 0")) == []
+
+
+@pytest.mark.parametrize("lines", [(), ("loop:",)])
+def test_a_loop_that_an_error_leaves_unchecked_adds_no_error(lines: tuple[str, ...]) -> None:
+    pad = "    " * len(lines)
+    branch = ("if n:", "    return 1", "else:", "    loop:", "        n++")
+    assert errors(block(*lines, *(f"{pad}{line}" for line in branch))) == ["If condition requires bool"]
