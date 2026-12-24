@@ -502,6 +502,9 @@ generate the same code as today.
   `iter`, or `clone` with exactly the core signature changes: `==` calls
   `equals`, and so on. This is what its author most likely meant.
 - `list.contains`, `in`, sets, and map keys follow the new `==` of a class.
+- A subclass of a class with a core `clone` needs its own, and a core method cannot have
+  `@finishes`. Both compiled before.
+- `clone` is a built-in name. A function or an import of a program with that name hides it.
 
 ## Current state
 

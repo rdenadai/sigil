@@ -379,3 +379,59 @@ true
 def test_clones_and_derived_methods(name: str, tmp_path: Path) -> None:
     source, output = CASES[name]
     run_with_asan(tmp_path, source, output)
+
+
+def test_derived_methods_of_another_module(tmp_path: Path) -> None:
+    (tmp_path / "shapes.sl").write_text("""@derive(Stringable, Equatable, Hashable, Comparable, Cloneable)
+export class Point:
+    pub x: int32
+    secret: int32 = 3
+
+    pub fn new(x: int32):
+        self.x = x
+
+@derive(Stringable, Comparable, Cloneable)
+export class Wrap[T]:
+    pub value: T
+
+    pub fn new(value: T):
+        self.value = value
+
+@derive(Comparable)
+export record Day:
+    n: int32
+
+export fn twice[T: Cloneable](x: T) -> list[T]:
+    return [clone(x), x.clone()]
+""")
+    source = """from shapes import Point, Wrap, Day, twice
+
+@derive(Stringable, Cloneable)
+class Named(Point):
+    pub names: list[string] = ['a']
+
+    pub fn new(x: int32):
+        super(x)
+
+fn main() -> None:
+    let point = Point(1)
+    let copy = clone(point)
+    copy.x := 5
+    print((point, copy, point < copy, {point, Point(1)}.len()))
+    let wraps = twice(Wrap([point]))
+    point.x := 7
+    print(wraps)
+    print((Wrap(2) > Wrap(1), Day { n: 1 } < Day { n: 2 }))
+    let named = Named(4)
+    let seen: Point = named
+    let other = seen.clone()
+    named.names.append('b')
+    print((named, other))
+"""
+    output = (
+        "(Point { x: 1, secret: 3 }, Point { x: 5, secret: 3 }, true, 1)\n"
+        "[Wrap { value: [Point { x: 1, secret: 3 }] }, Wrap { value: [Point { x: 1, secret: 3 }] }]\n"
+        "(true, true)\n"
+        "(Named { x: 4, secret: 3, names: [a, b] }, Named { x: 4, secret: 3, names: [a] })\n"
+    )
+    run_with_asan(tmp_path, source, output)
