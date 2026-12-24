@@ -6,6 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, VariableSymbol
 from src.analyzer.types import NONE, ClassType, FunctionType
+from src.codegen.contracts import split_contract
 from src.parser.schema import ASTClassMethod, ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 
@@ -163,6 +164,7 @@ class ConstructorCPSCodegenMixin:
     def _emit_cps_constructor_entry(self, node, function, signature, class_name, layout_name):
         declaration = node.value.fn
         class_symbol = self._analysis["symbols"][self._class_source_name(class_name)]
+        contract, node = split_contract(node)
         explicit_super = (
             node.children[0]
             if node.children and node.children[0].type == ASTType.CALL_EXPRESSION and node.children[0].value == "super"
@@ -223,6 +225,8 @@ class ConstructorCPSCodegenMixin:
             constructor_source = ASTNode(
                 ASTType.FUNCTION_DECLARATION, constructor.declaration.value.fn, constructor.declaration.children
             )
+            if constructor.declaration.metadata.get("requires") and constructor.type.effects - {"Blocking"}:
+                return False
             performs = self._function_has_perform(constructor_source) or self._function_has_indirect_effect(
                 constructor.declaration
             )
@@ -476,7 +480,7 @@ class ConstructorCPSCodegenMixin:
             self._synthetic_node_types[self._keep_synthetic_node(target)] = field_type
             self._analysis["node_types"][self._keep_synthetic_node(target)] = field_type
             assignments.append(ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[target, default]))
-        statements = []
+        statements = contract
         inlined_parent = bool(parent_statements)
         body = node.children[1:] if explicit_super is not None else node.children
         parent_super = None

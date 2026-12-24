@@ -31,4 +31,29 @@ static inline void sigil_hash_index_remove(
     for (uint64_t each = 0; each < capacity; ++each) index[each] -= index[each] > removed;
 }
 
+/* Return the first empty slot for an entry that is not in the index. */
+static inline uint64_t sigil_hash_index_free(const uint64_t *index, uint64_t capacity, uint64_t hash) {
+    uint64_t slot = sigil_hash_slot(hash, capacity);
+    while (index[slot] != 0) slot = (slot + 1) & (capacity - 1);
+    return slot;
+}
+
+/* Index `length` entries again. `hash` can call a method that reads the collection, so its old index stays in place. */
+static inline uint64_t *sigil_hash_index_new(
+    uint64_t capacity, const uint8_t *entries, uint64_t length, const sigil_type_ops *ops
+) {
+    uint64_t *index = calloc((size_t)capacity, sizeof(*index));
+    if (index == NULL) return NULL;
+    for (uint64_t each = 0; each < length; ++each) {
+        index[sigil_hash_index_free(index, capacity, ops->hash(entries + each * ops->size))] = each + 1;
+    }
+    return index;
+}
+
+/* Return the capacity that an index needs for one more entry than `length`. */
+static inline uint64_t sigil_hash_index_capacity(uint64_t capacity, uint64_t length) {
+    if (capacity == 0) return 8;
+    return (length + 1) * 10 >= capacity * 7 ? capacity * 2 : capacity;
+}
+
 #endif

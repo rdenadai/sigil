@@ -537,3 +537,48 @@ Crate
 <Crate> Crate Crate
 """,
     )
+
+
+def test_text_member_of_a_value_that_holds_a_type_parameter(tmp_path: Path) -> None:
+    source = """class Money:
+    pub cents: int32 = 5
+    pub fn to_string() -> string:
+        return `{self.cents} cents`
+enum W[T]:
+    N { v: T }
+    Empty
+record Pair[T]:
+    a: T
+    b: T
+fn show[T: Stringable](v: T) -> string:
+    let n = W[T].N { v: v }
+    let e: W[T] = W[T].Empty
+    let p = Pair { a: v, b: v }
+    let o: Option[T] = v
+    return `{[v].to_string()} {(v, 1).to_string()} {n.to_string()} {e.to_string()} {W[T].Empty.to_string()} {p.to_string()} {o.to_string()}`
+fn any_of[T](v: T) -> string:
+    return [v].to_string()
+fn outer[T: Stringable](v: T) -> string:
+    return any_of((v, v))
+class Holder[T: Stringable]:
+    pub items: list[T]
+    pub fn new(items: list[T]):
+        self.items = items
+    pub fn text() -> string:
+        return self.items.to_string()
+fn main() -> None:
+    print(show(1))
+    print(show(Money()))
+    print(outer(Money()))
+    print(outer('a'))
+    print(Holder([Money()]).text())
+    let gone: Option[int32] = None
+    print(show(gone))
+"""
+    expected = (
+        "[1] (1, 1) N { v: 1 } Empty Empty Pair { a: 1, b: 1 } 1\n"
+        "[5 cents] (5 cents, 1) N { v: 5 cents } Empty Empty Pair { a: 5 cents, b: 5 cents } 5 cents\n"
+        "[(5 cents, 5 cents)]\n[(a, a)]\n[5 cents]\n"
+        "[None] (None, 1) N { v: None } Empty Empty Pair { a: None, b: None } None\n"
+    )
+    run_with_asan(tmp_path, source, expected)

@@ -138,8 +138,8 @@ traps rather than invoking an incompatible implementation.
 
 Two values of the same protocol type compare with `==` and `!=`. Values that
 hold records are equal only when both hold the same record type and that
-record's `==` holds. Values that hold classes compare by identity, like class
-`==`. A record value and a class value are never equal. Hashing follows the
+record's `==` holds. Values that hold classes compare like class
+`==`: by identity, or with `equals` ([SEP-058](058-core-protocols.md#rules-for-a-class)). A record value and a class value are never equal. Hashing follows the
 same rule, so protocol values work in sets and as map keys. Sets, map keys and
 `in` used to compare record boxes by identity; they now keep one copy of equal
 records.

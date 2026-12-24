@@ -99,12 +99,14 @@ class TextCodegenMixin:
         return result
 
     def _emit_provided_method(self: Any, node: ASTNode, value: ir.Value, kind: SemanticType) -> ir.Value | None:
-        """Call `to_string` or `len` on a type that has it from the compiler, or return None for other methods."""
+        """Call a method that the type has from the compiler, or return None for one that it declares."""
         if (declared := node.metadata.get("provided_method")) is not None:
             # `self` in an inherited method has the type of its class here, not of the subclass.
             kind = self._substitute_type(declared, self._type_substitutions)
         if node.value == "to_string" and self._provides_text(kind):
             return self._emit_text(value, kind)
+        if node.value in {"equals", "hash"}:
+            return self._emit_provided_equality(node, value, kind, provided=declared is not None)
         if node.value == "len" and isinstance(kind, TupleType):
             if not kind.variadic:
                 return ir.Constant(ir.IntType(64), len(kind.elements))
@@ -141,7 +143,16 @@ class TextCodegenMixin:
         printer = self._text_printer(kind)
         slot = self._entry_alloca(value.type, "text_value")
         self._builder.store(value, slot)
-        return self._collect_text(self._builder, printer, self._builder.bitcast(slot, _POINTER))
+        # The runtime holds a collection that it shows.
+        held = isinstance(kind, (OptionType, ResultType, TupleType, UnionType)) and self._calls_method(
+            kind, "to_string"
+        )
+        if held:
+            self._hold_value(self._builder, kind, slot, release=False)
+        text = self._collect_text(self._builder, printer, self._builder.bitcast(slot, _POINTER))
+        if held:
+            self._hold_value(self._builder, kind, slot, release=True)
+        return text
 
     def _collect_text(self: Any, builder: ir.IRBuilder, printer: ir.Function, address: ir.Value) -> ir.Value:
         builder.call(self._text_runtime("sigil_text_begin", ir.VoidType(), 0), ())

@@ -445,10 +445,19 @@ class DestructuringCodegenMixin:
             result = ir.Constant(self._llvm_type(target_type), None)
             result = self._builder.insert_value(result, ir.Constant(ir.IntType(1), 1), 0)
             return self._builder.insert_value(result, payload, 1)
-        if isinstance(source_type, TupleType) and isinstance(target_type, TupleType):
-            if target_type.variadic and not source_type.variadic:
-                return self._fixed_to_variadic_tuple(value, source_type, target_type)
-            if not source_type.variadic and not target_type.variadic and source_type != target_type:
+        if (
+            isinstance(source_type, TupleType)
+            and isinstance(target_type, TupleType)
+            and not source_type.variadic
+            and source_type != target_type
+        ):
+            # The conversion of one element can drop the tuple from its variable before the next.
+            held = self._calls_method(source_type, "equals")
+            if held:
+                self._retain_managed(value, source_type)
+            if target_type.variadic:
+                result = self._fixed_to_variadic_tuple(value, source_type, target_type)
+            else:
                 result = ir.Constant(self._llvm_type(target_type), None)
                 for index, (source_element, target_element) in enumerate(
                     zip(source_type.elements, target_type.elements, strict=True)
@@ -456,7 +465,9 @@ class DestructuringCodegenMixin:
                     item = self._builder.extract_value(value, index)
                     item = self._prepare_destructuring_assignment_value(item, source_element, target_element)
                     result = self._builder.insert_value(result, item, index)
-                return result
+            if held:
+                self._release_managed(value, source_type)
+            return result
         source_item_type: SemanticType | None = None
         target_item_type: SemanticType | None = None
         if (

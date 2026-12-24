@@ -59,6 +59,7 @@ Designs without a guide page are in the
 | [Protocols](03-advanced/02-protocols.md) | [017](../proposals/017-protocols.md) | [`16-protocols.sl`](../examples/03-advanced/16-protocols.sl) | implemented |
 | [Protocol parents, `static` requirements, `T: A & B`](03-advanced/02-protocols.md#extending-protocols) | [058](../proposals/058-core-protocols.md) | [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl) | partial |
 | [Text of every value, `Stringable` and `Sized` as bounds](03-advanced/02-protocols.md#protocols-that-every-program-has) | [058](../proposals/058-core-protocols.md) | [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl) | partial |
+| [`equals`, `hash`, `Equatable` and `Hashable`](03-advanced/02-protocols.md#equality-and-hashing) | [058](../proposals/058-core-protocols.md) | [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl) | partial |
 | [Generics](03-advanced/06-generics.md) | [021](../proposals/021-generics.md) | [`20-generics.sl`](../examples/03-advanced/20-generics.sl) | implemented |
 | [Row types, `{ name: string, ... }`](03-advanced/07-row-types.md) | [030](../proposals/030-row-polymorphism.md) | [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl) | implemented |
 | [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |
@@ -75,6 +76,7 @@ Designs without a guide page are in the
 | [`pure fn` and `& {}`](04-expert/12-pure-functions.md) | [046](../proposals/046-pure-functions.md) | [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl) | implemented |
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
 | [Linear and affine variables, `@finishes`](04-expert/13-linear-and-affine.md) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | implemented |
+| [`requires`, `ensures`, `invariant`](04-expert/14-contracts.md) | [047](../proposals/047-design-by-contract.md) | [`30-contracts.sl`](../examples/04-expert/30-contracts.sl) | implemented |
 
 ## Sequences and concurrency
 

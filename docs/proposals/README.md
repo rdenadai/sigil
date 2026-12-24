@@ -107,7 +107,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [044](044-process.md) | Child Processes and Shared Buffers | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
 | [045](045-workers-and-isolates.md) | Workers and Isolates | accepted | 2026-12-18 | 2026-12-18 |  | |
 | [046](046-pure-functions.md) | Pure Functions | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
-| [047](047-design-by-contract.md) | Design by Contract | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [047](047-design-by-contract.md) | Design by Contract | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [048](048-refinement-types.md) | Refinement Types | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [050](050-gadts.md) | GADTs | accepted | 2026-12-19 | 2026-12-23 |  | |
@@ -143,7 +143,7 @@ Recommended order:
 
 1. [046](046-pure-functions.md) pure functions (implemented). Termination (`decreases`)
    arrives with SEP-055 and is not a prerequisite.
-2. [047](047-design-by-contract.md) contracts, with runtime checks; then
+2. [047](047-design-by-contract.md) contracts, with runtime checks (implemented); then
    [055](055-static-verification.md), the optional verification track
    (runtime mode first, then the SMT solver).
 3. [049](049-sum-types.md) sum types: implemented.

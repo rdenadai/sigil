@@ -64,6 +64,9 @@ class CastCodegenMixin:
         assertion's source text and location, and trap. Mirrors the runtime contract of
         sigil_assert_fail in src/runtime/print.c.
         """
+        if "contract" in node.metadata:
+            self._emit_contract_check(node)  # type: ignore[attr-defined]
+            return
         condition = self._emit_expression(node.children[0], BOOL)
         function_type = ir.FunctionType(ir.VoidType(), [ir.IntType(8).as_pointer()])
         runtime = self.module.globals.get("sigil_assert_fail") or ir.Function(

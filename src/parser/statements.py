@@ -7,6 +7,8 @@ inheritance; the public ``Parser`` wires this mixin together with
 ``ExpressionParserMixin`` and ``ParserBase``.
 """
 
+from typing import Any
+
 from src.lexer import (
     TokenAnnotationTypes,
     TokenDelimiter,
@@ -23,6 +25,7 @@ from src.parser.constants import (
     TYPE_DEFAULT_FACTORIES,
     TYPE_PARSE,
 )
+from src.parser.contracts import ContractParserMixin
 from src.parser.declarations import DeclarationStatementParserMixin, ExternParserMixin
 from src.parser.matching import MatchParserMixin
 from src.parser.properties import generator_function
@@ -36,7 +39,7 @@ from src.parser.schema import (
 )
 
 
-class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, MatchParserMixin):
+class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin, ExternParserMixin, MatchParserMixin):
     """Statement-level grammar: declarations, control flow, and classes."""
 
     def _assignment(self) -> ASTNode:
@@ -120,7 +123,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         declaration.metadata["ownership"] = word.value
         return declaration
 
-    def _get_wrapped_block(self) -> list[ASTNode]:
+    def _get_wrapped_block(self, clauses: list[ASTNode] | None = None) -> list[ASTNode]:
         """Parse a block of statements wrapped in indentation.
 
         Recovers from individual malformed statements via
@@ -128,6 +131,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         block-level recovery keeps siblings inside the enclosing block
         instead of bubbling the error up and dropping the whole function;
         see tests/parser/test_parser_recovery.py.
+
+        The contract clauses at the start of a function body go to ``clauses``.
         """
         body: list[ASTNode] = []
         block_depth = self._open_block()
@@ -153,6 +158,10 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             elif self._skip_unexpected_indentation(block_depth):
                 continue
             try:
+                if clauses is not None and not body and self._starts_contract_clause({"requires", "ensures"}):
+                    clauses.append(self._contract_clause())
+                    self._expect_line_end(clauses[-1])
+                    continue
                 stmt = self._statement()
             except ParserError as error:
                 self._errors.append(error)
@@ -445,11 +454,22 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
         effects = self._effect_clause()
         has_body = not extern or getattr(self._current_token(), "type", None) == TokenDelimiter.COLON
         body = []
+        clauses: list[ASTNode] = []
         if has_body:
             self._match({TokenDelimiter.COLON})
-            body = self._get_wrapped_block()
+            body = self._get_wrapped_block(clauses)
+        metadata: dict[str, Any] = {"extern_variadic": True} if variadic else {}
+        if clauses:
+            metadata["contract"] = tuple(clauses)
+            if not body:
+                raise ParserError(
+                    "A function needs a statement after its contract",
+                    line=clauses[-1].token.line,
+                    column=clauses[-1].token.column,
+                    code="E0400",
+                )
 
-        return ASTNode(
+        function = ASTNode(
             type=(
                 ASTType.MAIN_DECLARATION
                 if is_main
@@ -471,8 +491,11 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             ),
             children=body,
             token=token_f,
-            metadata={"extern_variadic": True} if variadic else {},
+            metadata=metadata,
         )
+        if clauses:
+            self._ast.setdefault("contracts", []).append(function)
+        return function
 
     def _return_statement(self) -> ASTNode:
         """Parses return statements; the expression is optional."""
