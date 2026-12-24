@@ -183,7 +183,8 @@ def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scen
         assert error in result.stderr, result.stderr
 
 
-def test_asan_instruments_generated_sigil_code(tmp_path: Path) -> None:
+def test_asan_instruments_generated_sigil_code(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(native_harness.ASAN_CACHE_ENV, raising=False)  # A cached build writes no instrumented file.
     run_with_asan(
         tmp_path,
         """fn main() -> None:
@@ -196,7 +197,8 @@ def test_asan_instruments_generated_sigil_code(tmp_path: Path) -> None:
     assert "__asan_" in symbols.stdout
 
 
-def test_asan_instruments_generated_continuation_frame_access(tmp_path: Path) -> None:
+def test_asan_instruments_generated_continuation_frame_access(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(native_harness.ASAN_CACHE_ENV, raising=False)  # A cached build writes no instrumented file.
     # docs/examples/04-expert/20-effects.sl: resumed frames are instrumented.
     run_with_asan(
         tmp_path,
