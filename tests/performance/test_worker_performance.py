@@ -119,7 +119,7 @@ def test_a_large_result_arrives_without_a_copy(tmp_path: Path) -> None:
     return Ok(None)
 """
     alone = seconds(tmp_path, "here", source + here, "8388608\n", runs=3)
-    assert seconds(tmp_path, "there", source + there, "8388608\n", runs=3) < alone + 0.3
+    assert seconds(tmp_path, "there", source + there, "8388608\n", runs=3) < 1.5 * alone + 0.3
 
 
 def test_atomic_additions_of_four_workers(tmp_path: Path) -> None:

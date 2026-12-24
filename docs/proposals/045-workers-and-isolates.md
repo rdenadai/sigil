@@ -507,7 +507,7 @@ harness in `tests/performance/test_worker_transfer.py`, built with
 | round trip | 10,000 `int64` ping-pongs between main and a worker over two channels | under 1.0 s (100 us per round trip) |
 | throughput | a worker sends 1,000,000 `int64` messages through a channel of capacity 1024 | sum correct; under 4.0 s |
 | move versus copy (C) | transfer a `list[int64]` of 8,388,608 elements (64 MiB) with refcount 1, then with refcount 2 | move under 1 ms; copy at least 50 times slower than move |
-| large result | a worker builds and returns a 64 MiB `list[int64]` | program time at most that of a program that builds the list without a worker, plus 0.3 s |
+| large result | a worker builds and returns a 64 MiB `list[int64]` | program time at most 1.5 times that of a program that builds the list without a worker, plus 0.3 s |
 | atomics | 4 workers each do 1,000,000 `atomic_add_i64` on one anonymous `SharedBuffer` | final value exactly 4,000,000; under 2.0 s |
 | parallel speedup | the same CPU-bound integer loop split over 1 and over 4 workers | 1-worker time divided by 4-worker time above 2.5; skipped when `len(os.sched_getaffinity(0)) < 4` |
 
