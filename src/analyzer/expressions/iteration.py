@@ -224,11 +224,7 @@ class IterationAnalyzerMixin:
             return None
         if isinstance(listed, MapType) or listed == STRING:
             return self._requirement(name, (getattr(listed, "key", STRING),), BOOL)
-        if (
-            not isinstance(listed, (ArrayType, CollectionType))
-            or not self._can_contain(listed.element)
-            or not self._has_equality(listed.element, hashed=False)
-        ):
+        if not isinstance(listed, (ArrayType, CollectionType)) or not self._has_equality(listed.element, hashed=False):
             return None
         return self._requirement(name, (listed.element,), BOOL)
 

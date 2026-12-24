@@ -89,7 +89,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08b-collection-iteration-and-control-flow.sl": "0: Ana\n1: Bia\n",
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
     "02-intermediate/08e-list-methods.sl": (
-        "true\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
+        "true\ntrue\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08i-shared-objects.sl": "true\ntrue\n1\n0\n",

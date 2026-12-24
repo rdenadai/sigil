@@ -109,7 +109,7 @@ def test_an_alias_of_the_type_stays_opaque(tmp_path: Path) -> None:
         ("print([stream] == [other])", "TcpStream values have no =="),
         ("print((stream, 1) == (other, 1))", "TcpStream values have no =="),
         ("print(stream in [other])", "TcpStream values have no =="),
-        ("print([stream].contains(other))", "list.contains does not support element type TcpStream"),
+        ("print([stream].contains(other))", "TcpStream values have no =="),
         ("print(any(stream, other) == stream)", "TcpStream values have no =="),
         ("assert stream == other", "TcpStream values have no =="),
         ("print(same(stream, other))", "TcpStream values have no =="),

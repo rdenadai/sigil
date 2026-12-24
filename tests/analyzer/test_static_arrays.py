@@ -233,8 +233,8 @@ def test_static_array_contains_returns_bool() -> None:
     assert result["diagnostics"] == []
 
 
-def test_static_array_contains_rejects_nested_arrays() -> None:
-    ast = parse_source(
+def test_static_array_contains_accepts_nested_arrays() -> None:
+    result = analyze(
         """
         fn main() -> None:
             let values: array[array[int32, 1], 2] = ![![1], ![2]]
@@ -242,10 +242,7 @@ def test_static_array_contains_rejects_nested_arrays() -> None:
         """
     )
 
-    with pytest.RaisesGroup(
-        semantic_diagnostic(TypeMismatchError, "array.contains does not support element type array[int32, 1]")
-    ):
-        SemanticAnalyzer(ast).analyze()
+    assert result["diagnostics"] == []
 
 
 @pytest.mark.parametrize("operator", ["and", "or"])
