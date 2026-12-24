@@ -205,15 +205,15 @@ class ClassMethodMixin:
         class_name = symbol.codegen_name or symbol.name
         if type_arguments:
             class_name = self._specialized_class_name(class_name, type_arguments)
-        has_required_fields = any(
-            self._class_defaults.get(class_name, {}).get(name) is None and not isinstance(field_type, OptionType)
+        required = {
+            name
             for name, field_type in self._class_field_types[class_name].items()
-            if name in symbol.attributes
-        )
-        if symbol.methods.get("new") is None and not symbol.is_abstract and not has_required_fields:
+            if self._class_defaults.get(class_name, {}).get(name) is None and not isinstance(field_type, OptionType)
+        }
+        if symbol.methods.get("new") is None and not symbol.is_abstract and not symbol.attributes.keys() & required:
             if self._constructor_effects(symbol) - {"Blocking"}:
                 self._emit_cps_implicit_constructor(class_name, self._class_types[class_name], symbol)
-            elif self._module_name is not None:
+            elif self._module_name is not None and not required:
                 substitutions = dict(zip(symbol.type_parameters, type_arguments, strict=True))
                 self._emit_implicit_class_constructor(class_name, symbol, substitutions)
 

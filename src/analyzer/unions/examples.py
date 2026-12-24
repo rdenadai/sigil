@@ -28,10 +28,11 @@ class PatternExampleMixin(UnionMemberMixin):
             errors = len(self.diagnostics)
             try:
                 lines = ["match value:", f"    {text} => 1"]
-                pattern = Parser(Lexer("<example>", lines).tokenize()).parse()["body"][0].children[0].children[0]
+                arm = Parser(Lexer("<example>", lines).tokenize()).parse()["body"][0].children[0]
+                pattern = arm.children[0]
                 # The analyzer keeps facts by the identity of a node, so the node must not be freed.
-                node.metadata.setdefault("examples", []).append(pattern)
-                self._analyze_pattern(pattern, subject)  # type: ignore[attr-defined]
+                node.metadata.setdefault("examples", []).append(arm)
+                self._analyze_arm_pattern(arm, subject)  # type: ignore[attr-defined]
                 covered = self._pattern_coverage(pattern, coverage["members"])[1]  # type: ignore[attr-defined]
             except (SemanticError, ParserError, ExceptionGroup):
                 covered = frozenset()

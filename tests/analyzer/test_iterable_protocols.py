@@ -213,6 +213,7 @@ def test_a_type_without_the_bound_is_named() -> None:
         ("let items = try to_list(bag)", "iter"),
         ("let items = try to_list(reversed(bag))", "reversed"),
         ("let found = 1 in bag", "contains"),
+        ("let found = any(1, 2) in bag", "contains"),
     ],
 )
 def test_purity_follows_the_hidden_call(tmp_path: Path, statement: str, called: str) -> None:

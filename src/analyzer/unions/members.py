@@ -101,11 +101,7 @@ class UnionMemberMixin(AnalyzerBase):
         selected = self._type_from_ast(type_node)
         present = tuple(member for member in members if member != NONE)
         wanted = selected_members(selected)
-        if (
-            isinstance(selected, (UnknownType, JunctionType))
-            or selected == NONE
-            or any(member not in present for member in wanted)
-        ):
+        if isinstance(selected, UnknownType) or selected == NONE or any(member not in present for member in wanted):
             name = str(type_node.value) if isinstance(selected, UnknownType) else str(selected)
             self._raise_error(
                 f"{name} is not a member of {subject}",

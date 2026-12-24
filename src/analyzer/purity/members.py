@@ -58,6 +58,8 @@ class MemberScannerMixin:
         member = node.children[0]
         if (requirement := data.get("static_requirement")) is not None:
             return self.call_requirement(member, None, self.arguments(member, member.children), requirement)
+        if "static_type" in data:
+            return self.static_value(node)
         if "module_member_call" in data or "module_class_static_call" in data:
             while member.type != ASTType.CALL_EXPRESSION:
                 member = member.children[0]
@@ -234,7 +236,7 @@ class MemberScannerMixin:
         elif signature_of(method).pure:
             leak = None
         elif isinstance(kind, TypeParameterType):
-            leak = (kind.name, str(member.value))
+            leak = (self.fact_name(kind), str(member.value))
             self.add((BOUND_CALL, *leak), member, text)
         else:
             help = f"Declare '{member.value}' with `pure fn` in the protocol '{kind}'"
@@ -349,7 +351,8 @@ class MemberScannerMixin:
                 for fact in self.program.facts(unit).promised(name).found:
                     # A call of the method gives its own type parameters.
                     if fact[0] == PROMISE and fact[1] not in method.type_parameters:
-                        self.bound_call(fact, self.type_argument(fact[1], types), node, self.calls(symbol.name), unit)
+                        for argument in self.type_arguments(fact[1], types):
+                            self.bound_call(fact, argument, node, self.calls(symbol.name), unit)
 
     def call_super(self: Any, node: ASTNode, children: Sequence[ASTNode]) -> None:
         """Call the constructors that can come next. A named argument can be for any of them."""

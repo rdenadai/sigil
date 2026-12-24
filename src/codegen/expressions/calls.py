@@ -125,7 +125,7 @@ class CallsCodegenMixin:
     ) -> ir.Value:
         """Emit LLVM for member access and method dispatch."""
         node.metadata.pop("owned_typeops_result", None)
-        if "static_type_parameter" in node.metadata:
+        if "static_type" in node.metadata:
             return self._emit_static_requirement(node)  # type: ignore[attr-defined]
         if node.metadata.get("module_value_access"):
             symbol = node.metadata["module_value_symbol"]

@@ -248,6 +248,68 @@ int sigil_parse_bool_value(const sigil_string *input, const char *file, sigil_pl
     return value;
 }
 
+static sigil_string *parse_error(const sigil_string *input, const char *target) {
+    char suffix[24];
+    if (has_embedded_nul(input)) {
+        char message[64];
+        int length = snprintf(message, sizeof(message), "cannot parse string containing NUL as %s", target);
+        return sigil_string_new((const uint8_t *)message, (uint64_t)length, UINT64_MAX);
+    }
+    static const char prefix[] = "cannot parse '";
+    size_t start = sizeof(prefix) - 1, text = (size_t)sigil_string_byte_length(input);
+    size_t end = (size_t)snprintf(suffix, sizeof(suffix), "' as %s", target);
+    uint8_t *message = text > SIZE_MAX - start - end ? NULL : malloc(start + text + end);
+    if (message == NULL) sigil_abort_oom();
+    memcpy(message, prefix, start);
+    if (text != 0) memcpy(message + start, sigil_string_bytes(input), text);
+    memcpy(message + start + text, suffix, end);
+    sigil_string *error = sigil_string_new(message, start + text + end, UINT64_MAX);
+    free(message);
+    return error;
+}
+
+/* `T.parse(text)`: what the conversion of a text accepts, without stopping the program. The number of each type is
+   the one that code generation gives it. */
+uint8_t sigil_try_parse(const sigil_string *input, uint32_t kind, void *value, sigil_string **error) {
+    static const char *const names[] = {"bool", "byte", "int8", "int32", "int64", "float32", "float64", "char"};
+    char *text = has_embedded_nul(input) ? NULL : sigil_string_to_cstr(input);
+    int32_t narrow = 0;
+    double real = 0.0;
+    int valid = 0;
+    switch (kind) {
+        case 0:
+            valid = text != NULL && (strcmp(text, "true") == 0 || strcmp(text, "false") == 0);
+            *(uint8_t *)value = valid && text[0] == 't';
+            break;
+        case 1:
+            valid = parse_int32(text, &narrow) && narrow >= 0 && narrow <= UINT8_MAX;
+            *(uint8_t *)value = (uint8_t)narrow;
+            break;
+        case 2:
+            valid = parse_int32(text, &narrow) && narrow >= INT8_MIN && narrow <= INT8_MAX;
+            *(int8_t *)value = (int8_t)narrow;
+            break;
+        case 3:
+            valid = parse_int32(text, value);
+            break;
+        case 4:
+            valid = parse_int64(text, value);
+            break;
+        case 5:
+            valid = parse_float(text, 1, &real);
+            *(float *)value = (float)real;
+            break;
+        case 6:
+            valid = parse_float(text, 0, value);
+            break;
+        default:
+            valid = sigil_string_to_scalar(input, value);
+    }
+    free(text);
+    *error = valid ? NULL : parse_error(input, names[kind]);
+    return (uint8_t)valid;
+}
+
 sigil_string *sigil_format_i32(int32_t value) {
     char *text = format_value(0, &value);
     sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);

@@ -227,7 +227,7 @@ class AssignabilityMixin:
                 check(member)
             return
         if isinstance(semantic_type, EnumType):
-            for name in semantic_type.symbol.variants:
+            for name in semantic_type.variants():
                 for field_type in semantic_type.fields(name).values():
                     check(field_type)
             return

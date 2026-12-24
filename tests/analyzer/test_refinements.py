@@ -121,7 +121,7 @@ def test_values_that_fit(tmp_path: Path, body: str) -> None:
         ("let a: Pair = (1, 2)", "E0300", "Cannot use tuple[int32, int32] as Pair without a check"),
         ("p += 1", "E0300", "Cannot assign int32 to Port"),
         ("p++", "E0300", "Cannot assign int32 to Port"),
-        ("let a: Port = Port.parse(1)", "E0362", "The type 'Port' has no member 'parse'"),
+        ("let a: Port = Port.read(1)", "E0362", "The type 'Port' has no member 'read'"),
         ("let a = Port(1, 2)", "E0306", "'Port' takes one value to check"),
         ("let a = Port.from()", "E0306", "'Port.from' takes one value to check"),
         ("let a = p is Port", "E0323", "Type test requires a union or Option subject, got int32"),

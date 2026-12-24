@@ -206,7 +206,8 @@ protocol_field = identifier, colon, type, newline;
 enum_declaration = "enum", identifier, [ type_parameters ], colon, enum_block;
 enum_block = indent, enum_variant, { enum_variant }, dedent;
 enum_variant = identifier, [ lbrace, record_field_inline,
-               { comma, record_field_inline }, [ comma ], rbrace ], newline;
+               { comma, record_field_inline }, [ comma ], rbrace ],
+               [ arrow, type ], newline;
 record_field_inline = identifier, [ colon, type ], [ equal, expression ];
 struct_declaration = "struct", identifier, [ type_parameters ], colon,
                     record_block;
@@ -399,6 +400,7 @@ factor = junction_literal
         | call_expression
         | record_literal
         | member_access
+        | type_method_call
         | lambda_expression
         | collection_literal
         | tuple_literal
@@ -453,6 +455,9 @@ assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rpar
    they start with: `v['c'.len()]`, `v[{1, 2}.len()]`, `v[int32(x)]`. *)
  member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
                  { dot, member_name, [ lbracket, type, { comma, type }, rbracket ] };
+(* A static method of a type of the language: `int32.parse(text)`, `list[int32].default()` (SEP-058). *)
+type_method_call = ( primitive_type | generic_type ), dot, member_name,
+                   lparen, [ call_argument, { comma, call_argument } ], rparen;
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                      [ arrow, function_return_type ], [ effect_clause ],

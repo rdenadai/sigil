@@ -375,7 +375,8 @@ def compile_module_graph(
         and symbol.c_function is not None
         and not symbol.c_function.export
     }
-    worker_program = "std.worker" in graph.modules
+    # Code that runs while another program is compiled has one thread.
+    worker_program = "std.worker" in graph.modules and generator is None
     variables: list[str] = []
     # A function of any module can replace a field, so each module must know every name.
     # Releasing the last reference to a started generator runs its `finally`.

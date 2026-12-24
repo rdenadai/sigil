@@ -94,6 +94,22 @@ def test_a_type_parameter_needs_the_bound(bound: str, note: str, help: str) -> N
     assert (error.code, error.note, error.help) == ("E0300", note, help)
 
 
+@pytest.mark.parametrize(
+    ("protocol", "body"),
+    [
+        ("Addable", "print(a + a == a)"),
+        ("Comparable", "print(a < a)"),
+        ("Cloneable", "clone(a)"),
+        ("Iterable", "for x in a:\n        print(1)"),
+    ],
+)
+def test_the_help_does_not_name_a_protocol_that_the_module_hides(protocol: str, body: str) -> None:
+    function = f"fn use[T](a: T) -> None:\n    {body}\n\n"
+    assert f"[T: {protocol}" in str(failure(function + MAIN).help)
+    hidden = f"protocol {protocol}:\n    fn other(self) -> int32\n\n"
+    assert failure(hidden + function + MAIN).help is None
+
+
 def test_two_protocol_values_have_no_arithmetic() -> None:
     error = failure(f"fn sum(a: Addable, b: Addable) -> None:\n    a + b\n\n{MAIN}")
     assert (error.code, error.note) == (

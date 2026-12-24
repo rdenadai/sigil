@@ -121,7 +121,7 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
 
 def is_decided(condition: ASTNode) -> bool:
     """Whether `constant` can tell what a condition of `value` gives for every literal."""
-    if condition.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.BINARY_EXPRESSION}:
+    if condition.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.BINARY_EXPRESSION, ASTType.JUNCTION_LITERAL}:
         return False
     if condition.type == ASTType.CALL_EXPRESSION and condition.value != "len":
         return False

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from itertools import product
 from typing import Any
 
 from src.analyzer.comptime import merged_integer
+from src.analyzer.expressions.static_values import COMPILER_TYPES
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -114,12 +116,14 @@ class JunctionOperatorAnalyzerMixin:
             mode = right.mode
         else:
             return self._binary_result(operator, left, right, node)
-        results = tuple(
-            self._distribute_binary_type(operator, left_member, right_member, node)
-            for left_member in left_members
-            for right_member in right_members
-        )
-        return JunctionType(mode, results)
+        results = []
+        calls = []
+        for left_member, right_member in product(left_members, right_members):
+            results.append(self._distribute_binary_type(operator, left_member, right_member, node))
+            calls.append(node.metadata.pop("container_call", None))
+        if any(calls):
+            node.metadata["container_call"] = tuple(calls)  # The `contains` of each pair of members.
+        return JunctionType(mode, tuple(results))
 
     def _visit_UnaryExpression(self: Any, node: ASTNode) -> ASTNode:
         operand_node = node.children[0]
@@ -253,7 +257,9 @@ class JunctionOperatorAnalyzerMixin:
         while isinstance(symbol, ModuleSymbol) and owner.children:
             owner = owner.children[0]
             symbol = symbol.members.get(str(owner.value))
-        names_type = isinstance(symbol, (ClassSymbol, EnumSymbol)) or symbol is None and reference.value == "ptr"
+        names_type = isinstance(symbol, (ClassSymbol, EnumSymbol, RecordSymbol)) or (
+            symbol is None and reference.value in {"ptr", *COMPILER_TYPES}
+        )
         argument = self._ambiguous_type_argument(raw_argument) if names_type and not owner.children else None
         if argument is None:
             return

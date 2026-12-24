@@ -37,7 +37,7 @@ _RUN_BY = {
     **{name: code for name, (_, code) in ARITHMETIC.items()},
 }
 # The methods that `@derive` can write.
-DERIVED = {"to_string", "equals", "hash", "compare", "clone", "add", "subtract", "negate"}
+DERIVED = {"to_string", "equals", "hash", "compare", "clone", "add", "subtract", "negate", "default"}
 # A derived `clone` calls it to make an object from the copies of the fields. A program cannot write this name.
 NEW_FROM_FIELDS = "$from_fields"
 

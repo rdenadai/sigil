@@ -20,6 +20,7 @@ from src.analyzer.symbols import (
 from src.analyzer.types import (
     EntryType,
     EnumType,
+    FunctionType,
     GenericType,
     JunctionType,
     ProtocolType,
@@ -87,6 +88,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             node, receiver
         ):
             return self._visit_static_requirement(node)
+        if receiver is None and "receiver_type" not in node.metadata and (kind := self._named_type(node)) is not None:  # type: ignore[attr-defined]
+            return self._visit_static_value(node, node.children[0], kind)  # type: ignore[attr-defined]
         if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
             receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
@@ -105,6 +108,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return self._visit_module_member_access(node, receiver)
         if isinstance(receiver, RefinementSymbol) and node.children:
             return self._visit_refinement_member(node, node.children[0], receiver)  # type: ignore[attr-defined]
+        if isinstance(receiver, RecordSymbol) and node.children and "receiver_type" not in node.metadata:
+            return self._visit_static_value(node, node.children[0], self._named_record(node, receiver))  # type: ignore[attr-defined]
         if isinstance(receiver, EnumSymbol) and node.children:
             return self._visit_variant_access(node, receiver, node.children[0], str(node.value))  # type: ignore[attr-defined]
         if isinstance(receiver, ClassSymbol) and node.value != "self" and node.children:
@@ -170,7 +175,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._raise_error(f"Method '{name}' must be called on a value of type '{node.value}'", member, code="E0368")
         bindings = {**protocol_bindings(self._type_parameter_bound_type(parameter.name)), "Self": parameter}
         signature = self._substitute_type(method.type, bindings)
-        node.metadata["static_type_parameter"] = parameter
+        node.metadata["static_type"] = parameter
         node.metadata["static_requirement"] = method
         member.metadata["receiver_type"] = parameter
         member.metadata["specialized_signature"] = signature
@@ -217,6 +222,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     node.metadata["module_class_static_symbol"] = symbol
                 self._record_type(node, self._value_type(member))  # type: ignore[attr-defined]
                 return node
+            if isinstance(symbol, RecordSymbol):
+                return self._visit_static_value(node, member.children[0], self._named_record(member, symbol))  # type: ignore[attr-defined]
             if not isinstance(symbol, ModuleSymbol):
                 member.metadata["receiver_type"] = symbol.type
                 member.metadata["receiver_symbol"] = symbol
@@ -535,7 +542,14 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     and isinstance(self._member_type(class_symbol, receiver_type, member_name), JunctionType)
                 ):
                     return self._call_indexed_junction_field(node, member)
-                self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362")
+                help_text = None
+                if attribute is not None:
+                    help_text = f"'{member_name}' is a field, not a method"
+                    if isinstance(self._member_type(class_symbol, receiver_type, member_name), FunctionType):
+                        help_text += f". To call its function, name it first: `let {member_name} = ...`"
+                self._raise_error(
+                    f"Unknown member '{member_name}' on '{class_symbol.name}'", member, code="E0362", help=help_text
+                )
             self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member, code="E0368")
@@ -545,6 +559,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     member,
                     code="E0368",
                 )
+            if method.is_static and member_name == "default":
+                self._require_derived(receiver_type, member_name, member, "E0362")  # type: ignore[attr-defined]
             bindings = self._class_type_bindings(receiver_type, class_symbol)
             # Before the types of the receiver, which may have parameters of the caller with these names.
             signature, own = self._call_instance(method.type, method)  # type: ignore[attr-defined]

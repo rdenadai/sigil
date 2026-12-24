@@ -2,7 +2,8 @@
 
 from collections.abc import Iterator
 
-from src.analyzer.types import NONE, OptionType, SemanticType, UnionType
+from src.analyzer.types import NONE, TO_BASE, OptionType, SemanticType, TypeParameterType, UnionType, substitute_type
+from src.parser.schema import ASTNode, ASTType
 
 _PARTS = (
     "instance",
@@ -42,6 +43,36 @@ def component_types(semantic_type: object) -> Iterator[object]:
         current = pending.pop()
         yield current
         pending.extend(direct_parts(current))
+
+
+def arm_is_live(arm: ASTNode, bindings: dict[str, SemanticType]) -> bool:
+    """Tell whether a specialization with these type arguments can run a match arm, or an alternative of its pattern.
+
+    A variant with a result type needs pairs of types to be the same; see src/analyzer/enums/equalities.py. A
+    refinement counts as its base, since the compiled program has one specialization for both.
+    """
+    return _hold(arm.metadata.get("needs", ()), bindings)
+
+
+def _hold(needs: tuple, bindings: dict[str, SemanticType]) -> bool:
+    for need in needs:
+        if isinstance(need, list):  # The needs of each alternative.
+            if not any(_hold(alternative, bindings) for alternative in need):
+                return False
+            continue
+        actual, required = (substitute_type(kind, bindings) for kind in need)
+        if any(isinstance(part, TypeParameterType) for part in component_types(actual)):
+            continue  # Only a specialization decides it.
+        if substitute_type(actual, TO_BASE) != substitute_type(required, TO_BASE):
+            return False
+    return True
+
+
+def live_arms(node: ASTNode, bindings: dict[str, SemanticType]) -> list[ASTNode]:
+    """Return the children of a node, for a match without the arms that a specialization never runs."""
+    if node.type not in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT}:
+        return node.children
+    return [arm for arm in node.children if arm_is_live(arm, bindings)]
 
 
 def holds_refinement(kind: SemanticType) -> bool:

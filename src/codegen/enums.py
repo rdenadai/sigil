@@ -101,7 +101,10 @@ class EnumCodegenMixin:
         value = builder.load(builder.bitcast(address, _POINTER.as_pointer()))
         done = builder.append_basic_block("done")
         switch = builder.switch(self._enum_tag(builder, value), done)
+        possible = kind.variants()
         for tag, (name, variant) in enumerate(kind.symbol.variants.items()):
+            if name not in possible:
+                continue
             block = builder.append_basic_block("variant")
             switch.add_case(ir.Constant(_COUNT, tag), block)
             builder.position_at_end(block)

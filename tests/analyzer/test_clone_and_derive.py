@@ -140,7 +140,6 @@ def test_an_inherited_field_without_the_protocol_is_an_error_at_the_attribute() 
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("@derive(Default)\nclass A:\n    x: int32 = 1\n", "'Default' cannot be derived yet"),
         ("@derive(Printable)\nclass A:\n    x: int32 = 1\n", "'Printable' cannot be derived"),
         ("@derive(Equatable)\nrecord A:\n    x: int32\n", "Every record is Equatable already"),
         ("@derive(Cloneable)\nenum A:\n    B\n", "Every enum is Cloneable already"),
@@ -166,6 +165,21 @@ def test_an_inherited_field_without_the_protocol_is_an_error_at_the_attribute() 
 def test_what_cannot_be_derived(source: str, message: str) -> None:
     error = failure(f"{source}\n{MAIN}")
     assert (error.code, error.message) == ("E0410", message)
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "record A:\n    x: list[int32] = [1]",
+        "class A:\n    pub x: list[int32] = [1]",
+        "class A[T]:\n    pub x: list[T] = []",
+    ],
+)
+def test_a_failed_derive_is_one_error(tmp_path: Path, declaration: str) -> None:
+    value = "A {}" if declaration.startswith("record") else "A[int32]()" if "[T]" in declaration else "A()"
+    uses = f"let all_ = [{value}]", "all_.sort()", f"print({value} < {value})"
+    found = errors(tmp_path, in_main(f"@derive(Comparable)\n{declaration}\n\n", *uses))
+    assert [message for _, _, message in found] == ["'A' cannot derive Comparable: the field 'x' does not have it"]
 
 
 def test_a_method_of_the_class_wins() -> None:

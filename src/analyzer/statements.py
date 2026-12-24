@@ -114,7 +114,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
         value_node = node.children[0] if node.children else ASTNode(type=ASTType.NONE_LITERAL, token=node.token)
         previous_expected = self._expected_expression_type
-        declared_hint = self._declared_type(node.value)
+        annotated = node.value.declared_type is not None or node.value.type_name is not None
+        # Without a type, a declaration reads as one of type None.
+        declared_hint = (
+            self._declared_type(node.value) if annotated or node.value.var_type != TokenAnnotationTypes.NONE else None
+        )
         self._expected_expression_type = (
             declared_hint
             if isinstance(declared_hint, FunctionType)
@@ -122,7 +126,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and declared_hint.wide is not None
             or isinstance(declared_hint, ResultType)
             or isinstance(declared_hint, OptionType)
-            or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
+            or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType, TypeParameterType))
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
             or value_node.type in {ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}

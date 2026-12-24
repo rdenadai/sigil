@@ -377,6 +377,10 @@ void *sigil_range_iterator_new_i8(int32_t start, int32_t stop, int32_t step, uin
 void *sigil_range_iterator_new_byte(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
 void sigil_range_retain(void *value);
 void sigil_range_release(void *value);
+uint8_t sigil_range_equals(const void *left, const void *right);
+uint8_t sigil_range_equals_i64(const void *left, const void *right);
+uint64_t sigil_range_hash(const void *value);
+uint64_t sigil_range_hash_i64(const void *value);
 uint8_t sigil_iterator_next(void *value, void *output);
 /* Turn a new iterator over a list, tuple, array, string or range, so that it starts at the last element. */
 void sigil_iterator_reverse(void *value);
@@ -456,6 +460,9 @@ sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops 
                                 void (*convert)(const void *source, void *target));
 sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigil_type_ops *target_ops,
                                            void (*convert)(const void *source, void *target));
+/* An array whose elements `sigil_array_put` gives before any other use. */
+sigil_array *sigil_array_new_unset(const sigil_type_ops *ops, uint64_t length);
+void sigil_array_put(sigil_array *array, uint64_t index, const void *value);
 void sigil_array_retain(sigil_array *array);
 void sigil_array_release(sigil_array *array);
 uint64_t sigil_array_len(const sigil_array *array);

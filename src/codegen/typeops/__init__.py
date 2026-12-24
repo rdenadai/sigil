@@ -42,6 +42,7 @@ from src.codegen.typeops.cloning import CloneTypeOpsCodegenMixin
 from src.codegen.typeops.ordering import OrderTypeOpsCodegenMixin
 from src.codegen.typeops.persistent import PersistentTypeOpsCodegenMixin
 from src.codegen.typeops.scalars import ScalarTypeOpsCodegenMixin
+from src.codegen.typeops.static_values import StaticValueCodegenMixin
 from src.codegen.union_typeops import UnionTypeOpsCodegenMixin, union_member_inline
 
 __all__ = ["TypeOpsCodegenMixin"]
@@ -54,6 +55,7 @@ class TypeOpsCodegenMixin(
     ArithmeticTypeOpsCodegenMixin,
     OrderTypeOpsCodegenMixin,
     CloneTypeOpsCodegenMixin,
+    StaticValueCodegenMixin,
     PersistentTypeOpsCodegenMixin,
     ScalarTypeOpsCodegenMixin,
     UnionTypeOpsCodegenMixin,

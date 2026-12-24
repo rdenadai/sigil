@@ -492,7 +492,8 @@ def test_codegen_coerces_assignable_result_return_type() -> None:
         """
     )
 
-    assert "coerce_result_merge" in ir_text
+    # The value and the error are widened.
+    assert ir_text.count("sext i32") == 2
     binding.parse_assembly(ir_text).verify()
 
 
