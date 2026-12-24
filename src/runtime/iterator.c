@@ -15,6 +15,7 @@ struct SigilIterator {
     uint8_t range_format;
     uint8_t map;
     uint8_t string;
+    uint8_t reversed;
     uint8_t adapter;
     uint8_t adapter_error;
     uint8_t adapter_error_code;
@@ -143,6 +144,7 @@ static void *sigil_iterator_new(
     iterator->range = 0;
     iterator->range_format = 0;
     iterator->map = 0;
+    iterator->reversed = 0;
     iterator->string = 0;
     iterator->adapter = 0;
     iterator->adapter_error = 0;
@@ -171,6 +173,7 @@ void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_
     iterator->range = 1;
     iterator->range_format = 0;
     iterator->map = 0;
+    iterator->reversed = 0;
     iterator->adapter = 0;
     iterator->adapter_error = 0;
     iterator->adapter_error_code = 0;
@@ -435,6 +438,7 @@ static void *sigil_adapter_new(void *source, const sigil_type_ops *ops, int64_t 
     iterator->captured_version = 0;
     iterator->range = 0;
     iterator->map = 0;
+    iterator->reversed = 0;
     iterator->adapter = 1;
     iterator->adapter_error = count < 0 ? 2 : 0;
     iterator->adapter_error_code = count < 0
@@ -511,6 +515,32 @@ void *sigil_skip_iterator_new(void *source, const sigil_type_ops *ops, int64_t c
     return sigil_adapter_new(source, ops, count, 1);
 }
 
+static void range_store(const struct SigilIterator *iterator, int64_t value, void *output) {
+    if (iterator->range_format == 1) *(int64_t *)output = value;
+    else if (iterator->range_format == 2) *(int8_t *)output = (int8_t)value;
+    else if (iterator->range_format == 3) *(uint8_t *)output = (uint8_t)value;
+    else *(int32_t *)output = (int32_t)value;
+}
+
+void sigil_iterator_reverse(void *value) {
+    struct SigilIterator *iterator = value;
+    iterator->reversed = 1;
+    if (iterator->string) {
+        iterator->byte_offset = sigil_string_byte_length(iterator->source);
+    }
+    if (!iterator->range) return;
+    uint8_t up = iterator->step > 0;
+    uint64_t start = (uint64_t)iterator->current, stop = (uint64_t)iterator->stop;
+    uint64_t stride = up ? (uint64_t)iterator->step : 0 - (uint64_t)iterator->step;
+    uint8_t empty = up ? iterator->current > iterator->stop : iterator->current < iterator->stop;
+    if (empty || (iterator->current == iterator->stop && !iterator->inclusive)) {
+        iterator->done = 1;
+        return;
+    }
+    uint64_t distance = up ? stop - start : start - stop;
+    iterator->index = (iterator->inclusive ? distance : distance - 1) / stride;
+}
+
 uint8_t sigil_iterator_next(void *value, void *output) {
     struct SigilIterator *iterator = value;
     if (iterator == NULL) {
@@ -525,14 +555,19 @@ uint8_t sigil_iterator_next(void *value, void *output) {
     }
     if (iterator->range) {
         if (iterator->done) return 0;
+        if (iterator->reversed) {
+            /* `index` counts the steps from the start, so that no sum overflows. */
+            uint64_t offset = iterator->index * (uint64_t)iterator->step;
+            range_store(iterator, (int64_t)((uint64_t)iterator->current + offset), output);
+            if (iterator->index == 0) iterator->done = 1;
+            else --iterator->index;
+            return 1;
+        }
         uint8_t in_bounds = iterator->step > 0
             ? (iterator->inclusive ? iterator->current <= iterator->stop : iterator->current < iterator->stop)
             : (iterator->inclusive ? iterator->current >= iterator->stop : iterator->current > iterator->stop);
         if (!in_bounds) return 0;
-        if (iterator->range_format == 1) *(int64_t *)output = iterator->current;
-        else if (iterator->range_format == 2) *(int8_t *)output = (int8_t)iterator->current;
-        else if (iterator->range_format == 3) *(uint8_t *)output = (uint8_t)iterator->current;
-        else *(int32_t *)output = (int32_t)iterator->current;
+        range_store(iterator, iterator->current, output);
         if ((iterator->step > 0 && iterator->current > INT64_MAX - iterator->step) ||
             (iterator->step < 0 && iterator->current < INT64_MIN - iterator->step)) {
             iterator->done = 1;
@@ -567,14 +602,33 @@ uint8_t sigil_iterator_next(void *value, void *output) {
         return 0;
     }
     if (iterator->string) {
+        if (iterator->reversed) {
+            iterator->byte_offset = sigil_string_previous_scalar(iterator->source, iterator->byte_offset, output);
+            iterator->index += 1;
+            return 1;
+        }
         uint64_t next_offset = sigil_string_next_scalar(iterator->source, iterator->byte_offset, output);
         if (next_offset == 0) return 0;
         iterator->byte_offset = next_offset;
     } else {
-        iterator->get(iterator->source, iterator->index, output);
+        uint64_t last = iterator->length(iterator->source) - 1;
+        iterator->get(iterator->source, iterator->reversed ? last - iterator->index : iterator->index, output);
     }
     iterator->index += 1;
     return 1;
+}
+
+sigil_list *sigil_iterator_to_list(void *value, const sigil_type_ops *ops) {
+    sigil_list *result = sigil_list_new(ops, NULL, 0);
+    void *element = malloc((size_t)ops->size);
+    if (result == NULL || element == NULL) sigil_abort_oom();
+    while (sigil_iterator_next(value, element) == 1) {
+        if (!sigil_list_append(result, element)) __builtin_trap();
+        if (ops->release != NULL) ops->release(element);
+    }
+    free(element);
+    sigil_iterator_release(value);
+    return result;
 }
 
 void sigil_iterator_retain(void *value) {

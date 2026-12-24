@@ -1,8 +1,6 @@
 # Matrices
 
-**Status: partial.** Matrices can be created, read, changed, printed, compared, and
-converted, and have arithmetic, comparisons, `matmul`, sums, and sorting. Some functions are not implemented yet; see
-[SEP-059](../../proposals/059-numeric-matrices.md).
+**Status: implemented.**
 
 A matrix holds numbers of one type in one block of memory, with a shape. Write one
 with `m![`, without a space:
@@ -60,7 +58,8 @@ go into a `Matrix[float64]`, because a large one would be rounded.
 | `sum()`, `mean()`, ... | see [Sums and other reductions](#sums-and-other-reductions) |
 | `both(other)`, `either(other)`, `negated()` | see [Comparisons and masks](#comparisons-and-masks) |
 | `sqrt()`, `clip(lower, upper)`, `convert[T]()`, ... | see [Mathematics](#mathematics) |
-| `reshape(shape)`, `sort(axis)`, ... | see [Shape and order](#shape-and-order) |
+| `reshape(shape)`, `flip(axis)`, ... | see [Shapes and joins](#shapes-and-joins) |
+| `sort(axis)`, `unique()`, ... | see [Order and search](#order-and-search) |
 
 `get` and `set` take one index for each dimension. A wrong index stops the program:
 
@@ -223,7 +222,8 @@ true
 ```
 
 `both`, `either` and `negated` combine masks; `and`, `or` and `not` are for one `bool`.
-`matrix.where` takes each element from its second or third argument.
+`matrix.where` takes each element from its second or third argument. For floats that a
+calculation rounded, `matrix.isclose(a, b).all()` is the comparison to use, not `==`.
 
 ## Mathematics
 
@@ -251,43 +251,95 @@ This prints:
 Err(MatrixError { code: conversion, message: matrix.convert: the value 1.5 at [0] has no exact int32 })
 ```
 
-## Shape and order
+## Shapes and joins
 
 ```sigil
+import std.matrix as matrix
+
 fn main() -> None:
-    let m = m![[3, 1, 2], [6, 5, 4]]
-    print(m.reshape([3, 2]))
-    print(m.sort(axis=1))
-    print(m.argsort(axis=1))
+    let m = m![[1, 2], [3, 4], [5, 6]]
+    print(m.reshape([2, 3]))
+    print(m.sum(axis=1).squeeze(1))
+    print(matrix.concatenate([m, m![[7, 8]]], axis=0))
+    print(matrix.stack([m, m], axis=0).shape())
 ```
 
 This prints:
 
 ```text
-[[3, 1],
- [2, 6],
- [5, 4]]
 [[1, 2, 3],
  [4, 5, 6]]
-[[1, 2, 0],
- [2, 1, 0]]
+[3, 7, 11]
+[[1, 2],
+ [3, 4],
+ [5, 6],
+ [7, 8]]
+[2, 3, 2]
 ```
 
-`sort` and `argsort` return a new matrix and need an axis; NaN comes last. `reshape` needs
-the same number of elements, and `permute_axes([1, 0])` puts the dimensions in another
-order. None of them changes `m`.
+| Method | Result |
+|---|---|
+| `reshape(shape)` | the same elements in another shape |
+| `permute_axes([1, 0])` | the dimensions in another order |
+| `squeeze(axis)` | without a dimension that has the length 1 |
+| `expand_dims(axis)` | with a new dimension of the length 1 |
+| `flip(axis)` | the axis in reverse |
+| `repeat(count, axis)` | each entry of the axis `count` times |
+| `diagonal()` | the elements `[0, 0]`, `[1, 1]`, ... of a table |
+
+`concatenate` joins along an axis that exists, and `stack` along a new one. All of them
+copy, and none changes `m`.
+
+## Order and search
+
+```sigil
+fn main() -> None:
+    let m = m![[3, 1, 2], [6, 1, 4]]
+    print(m.sort(axis=1))
+    print(m.argsort(axis=1))
+    let values = m.unique()
+    print(values)
+    print(values.searchsorted(m![2, 5]))
+    print(m![0, 7, 0, 8].nonzero())
+```
+
+This prints:
+
+```text
+[[1, 2, 3],
+ [1, 4, 6]]
+[[1, 2, 0],
+ [1, 2, 0]]
+[1, 2, 3, 4, 6]
+[1, 4]
+[[1],
+ [3]]
+```
+
+`sort` and `argsort` need an axis, and put NaN last. `searchsorted` tells how many elements
+of a sorted vector come before each value. `nonzero` gives the indices of each element that
+is not zero, one row for each. On a mask it finds the true elements.
 
 ## Create a matrix with a shape
 
-[`std.matrix`](../std/matrix.md) has the functions that take a shape or values:
+[`std.matrix`](../std/matrix.md#constructors) has the functions that take a shape or a range:
 
 ```sigil
 import std.matrix as matrix
 
 fn main() -> None:
     print(matrix.zeros[int32]([2, 2]))
-    let halves = matrix.full([3], 0.5)
-    print(matrix.ones_like(halves))
+    print(matrix.arange(0, 1, 0.25))
+    print(matrix.linspace(0, 1, 5))
+```
+
+This prints:
+
+```text
+[[0, 0],
+ [0, 0]]
+[0, 0.25, 0.5, 0.75]
+[0, 0.25, 0.5, 0.75, 1]
 ```
 
 The element type is the one in brackets, or the declared one, or `float64`.
@@ -319,8 +371,9 @@ The last line prints an `Err`, because the second row is shorter. `to_array` and
 The programs are
 [`24-matrices.sl`](../../examples/02-intermediate/24-matrices.sl),
 [`24b-matrix-arithmetic.sl`](../../examples/02-intermediate/24b-matrix-arithmetic.sl),
-[`24c-matrix-products.sl`](../../examples/02-intermediate/24c-matrix-products.sl) and
-[`24d-matrix-masks.sl`](../../examples/02-intermediate/24d-matrix-masks.sl).
+[`24c-matrix-products.sl`](../../examples/02-intermediate/24c-matrix-products.sl),
+[`24d-matrix-masks.sl`](../../examples/02-intermediate/24d-matrix-masks.sl) and
+[`24e-matrix-shapes.sl`](../../examples/02-intermediate/24e-matrix-shapes.sl).
 
 [Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
 

@@ -160,6 +160,11 @@ Good properties compare two ways to get one answer, or undo what was done:
 `parse(format(value))` is `value`, sorting twice changes nothing, a fast function
 agrees with a slow and simple one. Avoid repeating the code under test.
 
+Some failures need one exact number, which random values almost never hit. With the
+solver z3 installed, `sigil test --verify` also asks it for arguments that make the test
+fail, and runs them first. This works for the code that
+[static verification](../04-expert/17-static-verification.md#what-it-can-follow) can follow.
+
 ### Where the values come from
 
 | Type | Values |
@@ -170,6 +175,7 @@ agrees with a slow and simple one. Avoid repeating the code under test.
 | `list`, `set`, `map` | empty at first, up to 99 elements in later cases |
 | `tuple[T, ...]` | the same, but with at least one element |
 | `array`, `tuple`, `Option`, `Result`, `Union` | made of the types above |
+| a [refinement type](../04-expert/15-refinement-types.md) of one of these | only values that satisfy the condition |
 
 Any other type needs a generator after `from`. That is an expression, usually a call
 of a function that performs `Draw` from [`std.testing`](../std/testing.md):
@@ -184,9 +190,27 @@ test 'a throw is never 0'(first: int32 from dice(), second: int32 from dice()):
     assert first * second > 0
 ```
 
-The generator of an `Option[T]` or `Union[T, ...]` parameter must return that type, not `T`.
+A literal takes the type of the parameter: `size: int8 from 3`. A function that makes an
+`Option[T]` or a `Union[T, ...]` must return that type, not `T`.
 
-Without a generator, such a parameter is error `E0396`. Run
+A refinement type is the shortest way to say which values a test needs:
+
+```sigil
+type Port = int32 where 1 <= value <= 65535
+
+test 'an address names its port'(port: Port):
+    assert port > 0
+```
+
+The generator reads limits like these, those of `len(value)`, and `value % 2 == 0`.
+A limit can be a constant, as in `value < LIMIT`.
+With another condition it makes values until one is valid. When almost none is, the test
+fails with `could not generate valid values`, and needs a generator.
+
+This also suits a function with a [`requires`](../04-expert/14-contracts.md): a call that
+breaks it fails the test, so give the parameter a type that keeps to it.
+
+Without a generator, a parameter of a type that is not in the table is error `E0396`. Run
 [`20b-property-tests.sl`](../../examples/02-intermediate/20b-property-tests.sl) for a
 complete program.
 

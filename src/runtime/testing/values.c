@@ -2,6 +2,7 @@
 #include "property.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 
 /* The builtin generators of property tests, and the text of the values they make. Both walk the shape
@@ -76,11 +77,20 @@ static size_t encode_utf8(uint32_t scalar, uint8_t out[4]) {
     return length;
 }
 
-static sigil_string *generate_string(unsigned depth) {
+/* The elements that a condition requires or refuses come without the question. */
+static uint8_t next_limited(element_loop *loop, uint64_t length, const refinement *limits) {
+    if (limits == NULL) return next_element(loop);
+    if (length < limits->shortest) return 1;
+    if (length >= limits->longest) return 0;
+    if (loop->wanted > limits->longest - length) loop->wanted = limits->longest - length;
+    return next_element(loop);
+}
+
+static sigil_string *generate_string(unsigned depth, const refinement *limits) {
     text_buffer text = {0};
     uint64_t length = 0;
     element_loop loop = start_elements(depth);
-    while (next_element(&loop)) {
+    while (next_limited(&loop, length, limits)) {
         uint8_t encoded[4];
         size_t size = encode_utf8(choose_char(), encoded);
         sigil_text_add(&text, (const char *)encoded, size);
@@ -160,14 +170,14 @@ static void generate_union_member(const shape *member, uint8_t *place, unsigned 
     memcpy(place, &slot, sizeof(slot));
 }
 
-static void *generate_items(const shape *shape, unsigned depth) {
+static void *generate_items(const shape *shape, unsigned depth, const refinement *limits) {
     const struct shape *element = shape->parts[0];
     sigil_list *items = sigil_list_new(element->ops, NULL, 0);
     if (items == NULL) sigil_abort_oom();
     element_loop loop = start_elements(depth);
     /* A tuple without a fixed length still has a first element. */
     uint64_t required = shape->kind == SHAPE_ARRAY ? shape->length : shape->kind == SHAPE_VARIADIC_TUPLE;
-    for (uint64_t index = 0; index < required || (shape->kind != SHAPE_ARRAY && next_element(&loop)); ++index) {
+    for (uint64_t index = 0; index < required || (shape->kind != SHAPE_ARRAY && next_limited(&loop, index, limits)); ++index) {
         void *slot = new_slot(element);
         sigil_generate(element, slot, depth + 1);
         if (!sigil_list_append(items, slot)) sigil_abort_oom();
@@ -206,42 +216,64 @@ static void *generate_map(const shape *shape, unsigned depth) {
     return map;
 }
 
-void sigil_generate(const shape *shape, void *value, unsigned depth) {
+/* An integer of a type with these ends, or of the part of it that a condition leaves. */
+static int64_t choose_integer(int64_t low, int64_t high, const refinement *limits) {
+    int64_t number;
+    uint8_t is_given = sigil_next_suggestion(&number);
+    if (limits == NULL) return is_given ? sigil_choose_given_integer(number, low, high) : sigil_choose_integer(low, high);
+    /* A smaller factor is a simpler value, so the shrinker moves from one multiple to the next. */
+    int64_t factor = is_given ? sigil_choose_given_integer(number / limits->step - (number % limits->step < 0),
+                                                           limits->low, limits->high)
+                              : sigil_choose_integer(limits->low, limits->high);
+    return factor * limits->step + limits->remainder;
+}
+
+static double choose_real(uint8_t is_float32, const refinement *limits) {
+    if (limits == NULL || !isfinite(limits->high_float - limits->low_float)) return choose_float(is_float32);
+    static const uint8_t kinds[] = {0, 0, 0, 0, 0, 0, 1, 2};
+    uint64_t kind = sigil_choice(2, kinds[sigil_random_up_to(7)]);
+    return kind == 0 ? sigil_draw_float64(limits->low_float, limits->high_float)
+                     : kind == 1 ? limits->low_float : limits->high_float;
+}
+
+static void generate_any(const shape *shape, void *value, unsigned depth, const refinement *limits) {
     uint8_t *bytes = value;
     switch ((shape_kind)shape->kind) {
-        case SHAPE_BOOL:
-            *bytes = (uint8_t)sigil_choice(1, sigil_random_up_to(1));
+        case SHAPE_BOOL: {
+            int64_t given = 0;
+            *bytes = (uint8_t)sigil_choice(1, sigil_next_suggestion(&given) ? given != 0 : sigil_random_up_to(1));
             break;
+        }
         case SHAPE_BYTE:
-            *bytes = (uint8_t)sigil_choose_integer(0, UINT8_MAX);
+            *bytes = (uint8_t)choose_integer(0, UINT8_MAX, limits);
             break;
         case SHAPE_INT8:
-            *(int8_t *)value = (int8_t)sigil_choose_integer(INT8_MIN, INT8_MAX);
+            *(int8_t *)value = (int8_t)choose_integer(INT8_MIN, INT8_MAX, limits);
             break;
         case SHAPE_INT32:
-            *(int32_t *)value = (int32_t)sigil_choose_integer(INT32_MIN, INT32_MAX);
+            *(int32_t *)value = (int32_t)choose_integer(INT32_MIN, INT32_MAX, limits);
             break;
         case SHAPE_INT64:
-            *(int64_t *)value = sigil_choose_integer(INT64_MIN, INT64_MAX);
+            *(int64_t *)value = choose_integer(INT64_MIN, INT64_MAX, limits);
             break;
         case SHAPE_CHAR:
             *(uint32_t *)value = choose_char();
             break;
         case SHAPE_FLOAT32:
-            *(float *)value = (float)choose_float(1);
+            *(float *)value = (float)choose_real(1, limits);
             break;
         case SHAPE_FLOAT64:
-            *(double *)value = choose_float(0);
+            *(double *)value = choose_real(0, limits);
             break;
         case SHAPE_STRING:
-            *(sigil_string **)value = generate_string(depth);
+            *(sigil_string **)value = generate_string(depth, limits);
             break;
         case SHAPE_LIST:
-            *(void **)value = generate_items(shape, depth);
+            *(void **)value = generate_items(shape, depth, limits);
             break;
         case SHAPE_ARRAY:
         case SHAPE_VARIADIC_TUPLE: {
-            sigil_list *items = generate_items(shape, depth);
+            sigil_list *items = generate_items(shape, depth, limits);
             const sigil_type_ops *ops = shape->parts[0]->ops;
             *(void **)value = shape->kind == SHAPE_ARRAY ? (void *)sigil_array_new(ops, items->data, items->length)
                                                          : (void *)sigil_tuple_new(ops, items->data, items->length);
@@ -281,6 +313,36 @@ void sigil_generate(const shape *shape, void *value, unsigned depth) {
         case SHAPE_OPAQUE:
             break; /* None has one value; the analyzer refuses the others */
     }
+}
+
+/* After this many refused values the condition is one that a random value almost never satisfies. */
+enum { MOST_ATTEMPTS = 10000 };
+
+void sigil_generate(const shape *shape, void *value, unsigned depth) {
+    const refinement *condition = shape->refinement;
+    if (condition == NULL) {
+        generate_any(shape, value, depth, NULL);
+        return;
+    }
+    uint64_t mark = sigil_choices_mark();
+    uint64_t before = sigil_grow_values(0);
+    sigil_grow_values(before);
+    uint8_t is_empty = condition->low > condition->high || condition->low_float > condition->high_float ||
+                       condition->shortest > condition->longest;
+    for (uint64_t attempt = 1;; ++attempt) {
+        if (is_empty) sigil_no_valid_value(condition->name, condition->condition, 0);
+        generate_any(shape, value, attempt < 100 ? depth : 0, condition);
+        if (condition->holds(value)) break;
+        if (shape->ops->release != NULL) shape->ops->release(value);
+        memset(value, 0, (size_t)shape->ops->size);
+        sigil_choices_reject(mark);
+        if (attempt == MOST_ATTEMPTS || sigil_refused_too_long()) {
+            sigil_no_valid_value(condition->name, condition->condition, attempt);
+        }
+        /* The first cases, and collections inside others, can be too small for the condition. */
+        sigil_grow_values(attempt > before ? attempt : before);
+    }
+    sigil_grow_values(before);
 }
 
 /* A builtin generator of one parameter. */
@@ -403,13 +465,26 @@ static void show_float(double value, uint8_t is_float32, text_buffer *text) {
     if (number[strcspn(number, ".e")] == '\0') add(text, ".0");
 }
 
+static const char *written_name(const shape *shape) {
+    return shape->refinement == NULL ? shape->name : shape->refinement->name;
+}
+
+/* Only a literal of a scalar becomes a value of a refinement type by itself. */
+static uint8_t needs_conversion(const shape *shape, const void *value) {
+    if (shape->refinement == NULL) return 0;
+    if (shape->kind == SHAPE_FLOAT32) return !isfinite(*(const float *)value);
+    if (shape->kind == SHAPE_FLOAT64) return !isfinite(*(const double *)value);
+    return shape->kind == SHAPE_BYTE || shape->kind >= SHAPE_LIST;
+}
+
 /* In a union a bare number could be another member, so its type goes with it. */
 static void show_union_member(const shape *member, const uint8_t *place, text_buffer *text) {
     uint8_t is_float = member->kind == SHAPE_FLOAT32 || member->kind == SHAPE_FLOAT64;
     double number = member->kind == SHAPE_FLOAT32 ? *(const float *)place : is_float ? *(const double *)place : 0;
     uint8_t needs_type = (member->kind >= SHAPE_INT8 && member->kind <= SHAPE_INT64) || (is_float && number - number == 0);
+    if (needs_conversion(member, place)) needs_type = 0;
     if (needs_type) {
-        add(text, member->name);
+        add(text, written_name(member));
         add(text, "(");
     }
     sigil_show(member, place, text);
@@ -422,7 +497,7 @@ static void show_number(int64_t number, text_buffer *text) {
     add(text, digits);
 }
 
-void sigil_show(const shape *shape, const void *value, text_buffer *text) {
+static void show_any(const shape *shape, const void *value, text_buffer *text) {
     const uint8_t *bytes = value;
     switch ((shape_kind)shape->kind) {
         case SHAPE_OPAQUE:
@@ -511,4 +586,14 @@ void sigil_show(const shape *shape, const void *value, text_buffer *text) {
             show_union_member(shape->parts[*bytes], bytes + shape->offsets[*bytes], text);
             break;
     }
+}
+
+void sigil_show(const shape *shape, const void *value, text_buffer *text) {
+    uint8_t converts = needs_conversion(shape, value);
+    if (converts) {
+        add(text, shape->refinement->name);
+        add(text, "(");
+    }
+    show_any(shape, value, text);
+    if (converts) add(text, ")");
 }

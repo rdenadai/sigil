@@ -24,6 +24,9 @@ that could round it, such as an `int64` beside a `float64`
 ([SEP-009](../../proposals/009-collections.md) has the rule). A union cannot hold
 `None`, so `[1, None]` needs a declared type such as `list[Option[int32]]`.
 
+With a declared type, each number takes it: in `let sizes: list[int8] = [size(), 9]` the 9
+is an `int8`. Without one, `[size(), 9]` is a `list[int32]`.
+
 Map keys and set elements must be hashable; records can be keys when their
 fields are hashable. A list, a set or a map can change, so it is not accepted. Use
 a tuple, such as `set[tuple[int32, int32]]`. An object can be a key. It is found by
@@ -81,11 +84,11 @@ new list from a filter.
 
 | Type | Available now | Current limitation |
 |---|---|---|
-| `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time. |
+| `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time, by a literal or a [`comptime`](../04-expert/18-comptime.md) value. |
 | `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains` takes scalars, strings, objects, and records, which compare by content. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
-| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
+| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `len()`, `get(index)`, `contains(value)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
 
 ### List Methods
 
@@ -180,6 +183,7 @@ fn main() -> None:
 This also makes trees possible: a class can have a field such as
 `steps: list[Task]`. See
 [`08i-shared-objects.sl`](../../examples/02-intermediate/08i-shared-objects.sl).
+[`clone(today)`](../03-advanced/02-protocols.md#copies) copies the list and its objects.
 
 The same holds for a list, set, or map inside another collection. Changing the list that `get` returns changes the list in the map, which
 makes grouping by key short:
@@ -260,6 +264,9 @@ for examples of each collection literal.
 List spread inserts the elements of another list instead of adding that list
 as one nested element. In `[first, ...more, last]`, Sigil evaluates and copies
 each contribution into the new list from left to right. The
+source can also be a set, an array, a `tuple[T, ...]`, a string, or a range, and an
+[object or an iterator](../03-advanced/02-protocols.md#iteration) in a function that
+returns `Result[..., PipelineError]`. The
 elements join the type of the new list like the elements beside them: a
 `list[int32]` in `[...numbers, 'text']` gives a `list[Union[int32, string]]`, and
 its elements convert to `int64` in a `list[int64]` destination. See

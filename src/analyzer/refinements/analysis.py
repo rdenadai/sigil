@@ -18,16 +18,19 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.analyzer.contracts.folding import LENGTHS, constant
 from src.analyzer.contracts.lowering import call_node, identifier_node
 from src.analyzer.contracts.names import REFINEMENT_ERROR, check_name, clause_name, convert_name
 from src.analyzer.conversions import arms_of
-from src.analyzer.refinements.types import changing_part, refined_type
+from src.analyzer.refinements.domain import domain_of
+from src.analyzer.refinements.types import UncheckedLiteral, changing_part, refined_type
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.statements import INTEGER_LIMITS
 from src.analyzer.symbols import FunctionSymbol, RefinementSymbol, qualified_codegen_name
 from src.analyzer.type_parts import holds_refinement
-from src.analyzer.types import ClassType, OptionType, SemanticType, UnionType, UnknownType, can_assign
+from src.analyzer.types import FLOAT32, FLOAT64, ClassType, OptionType, SemanticType, UnionType, UnknownType, can_assign
+from src.comptime.values import VALUE_TYPE
 from src.lexer import TokenAnnotationTypes, TokenOperator
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
@@ -38,7 +41,14 @@ _LITERALS = {
     ASTType.BYTE_LITERAL,
     ASTType.CHAR_LITERAL,
     ASTType.STRING_LITERAL,
+    ASTType.COMPTIME_EXPRESSION,
 }
+
+
+def signed_literal(node: ASTNode) -> bool:
+    """Tell whether a value is one scalar literal, with or without a minus."""
+    negative = node.type == ASTType.UNARY_EXPRESSION and node.value == TokenOperator.MINUS
+    return (node.children[0] if negative else node).type in _LITERALS
 
 
 class RefinementAnalyzerMixin:
@@ -97,6 +107,7 @@ class RefinementAnalyzerMixin:
         base_symbol = getattr(base, "symbol", None)
         entry = self._entry(clause, clause_name(name, "where", 1), {"value": written.value})
         entry.metadata["owner"] = name
+        entry.metadata["module"] = self._module_namespace
         entry.metadata["text"] = clause.metadata["source_text"]
         entry.metadata["source_text"] = f"{name} requires {clause.metadata['source_text']}"
         symbol = RefinementSymbol(
@@ -183,6 +194,7 @@ class RefinementAnalyzerMixin:
 
     def _bind_refinements(self: Any) -> None:
         """Keep the functions of each refinement with it, where a module that imports the type finds them."""
+        self._read_module_constants()
         for symbol in list(self.current_scope.symbols.values()):
             if isinstance(symbol, RefinementSymbol) and symbol.check is None:
                 base = getattr(symbol.type.parent, "symbol", None)
@@ -190,6 +202,11 @@ class RefinementAnalyzerMixin:
                 symbol.checks = (*(base.checks if base is not None else ()), own)
                 symbol.check = self.current_scope.lookup(check_name(symbol.name))
                 symbol.convert = self.current_scope.lookup(convert_name(symbol.name))
+                symbol.domain = domain_of(
+                    (clause.metadata["condition"] for clause in symbol.clauses),
+                    is_float=symbol.type.wide in {FLOAT32, FLOAT64},
+                    knows_len=bool(self._known_lengths()),
+                )
 
     def _visit_RefinementDeclaration(self: Any, node: ASTNode) -> None:
         symbol = self.current_scope.lookup(node.value)
@@ -251,7 +268,7 @@ class RefinementAnalyzerMixin:
                 self._record_type(node, expected)
             return
         if isinstance(target, UnionType):
-            target = self._refined_member(target, actual)
+            target = self._refined_member(target, actual) or self._literal_member(node, target)
         if target is None or not holds_refinement(target):
             return
         if node.type == ASTType.COALESCE_EXPRESSION:
@@ -296,10 +313,16 @@ class RefinementAnalyzerMixin:
             self._record_type(node, target)
             return
         symbol: Any = getattr(target, "symbol", None)
-        negative = node.type == ASTType.UNARY_EXPRESSION and node.value == TokenOperator.MINUS
         number = self._constant_integer(node)
         fixed = number is not None and self._is_fixed_integer(node)
-        if not fixed and (node.children[0] if negative else node).type not in _LITERALS:
+        written = node.children[0] if node.type == ASTType.UNARY_EXPRESSION else node
+        # Only a build knows the value of some `comptime` expressions, and a check accepts them.
+        unknown = (
+            number is UNKNOWN_INTEGER
+            or written.type == ASTType.COMPTIME_EXPRESSION
+            and VALUE_TYPE not in written.metadata
+        )
+        if not fixed and not signed_literal(node):
             self._reject_unchecked(node, target, actual, symbol.name)
         self._contextualize_literal(node, wide)
         if wide in INTEGER_LIMITS and fixed:
@@ -313,6 +336,9 @@ class RefinementAnalyzerMixin:
         if converted:
             self._wrap_conversion(node, self._node_type(node))
             self._record_type(node, wide)
+        if unknown:
+            self._record_type(node, target)
+            return
         given = number if fixed else constant(node.children[0] if converted else node, {})
         values = {**self._known_lengths(), **({} if given is None else {"value": given})}
         answers = [constant(clause.metadata["condition"], values) for clause in symbol.clauses]
@@ -325,6 +351,7 @@ class RefinementAnalyzerMixin:
         literal = ASTNode(node.type, node.value, node.children, node.token, node.metadata)
         self._record_type(literal, wide)
         self._visit_refinement_call(node, call_node(symbol.name, [literal], (), node.token), symbol)
+        self.unchecked_literals.append(UncheckedLiteral(node, literal, symbol, given))
 
     def _reject_refined_value(self: Any, node: ASTNode, clause: ASTNode, value: object, name: str) -> None:
         text = "This value" if value is None else str(value).lower() if isinstance(value, bool) else repr(value)
@@ -354,4 +381,4 @@ class RefinementAnalyzerMixin:
         )
 
 
-__all__ = ["RefinementAnalyzerMixin"]
+__all__ = ["RefinementAnalyzerMixin", "signed_literal"]

@@ -18,10 +18,11 @@ from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
-from src.analyzer.contracts.folding import COMPARISONS, Constant, constant
+from src.analyzer.comptime import UNKNOWN_INTEGER
+from src.analyzer.contracts.folding import COMPARISONS, MODULE_CONSTANT, Constant, constant
 from src.analyzer.contracts.names import body_name, check_name, clause_name, method_owner, shown
-from src.analyzer.symbols import ClassSymbol, RecordSymbol, qualified_codegen_name
-from src.analyzer.types import SemanticType
+from src.analyzer.symbols import ClassSymbol, RecordSymbol, VariableSymbol, qualified_codegen_name
+from src.analyzer.types import FLOAT32, FLOAT64, SemanticType
 from src.lexer import TokenAnnotationTypes, TokenKeyword, TokenLiteral
 from src.parser.schema import (
     ASTClassMethod,
@@ -136,10 +137,12 @@ class ContractLoweringMixin:
             if node.type == ASTType.RECORD_DECLARATION:
                 made.extend(self._lower_record(node))
                 continue
+            entries = len(self._contract_entries)
             helpers = self._lower_function(node)
             if id(node) in top_level:
                 made.extend(helpers)
             else:
+                del self._contract_entries[entries:]  # A local can hide a constant of the module.
                 # Inside of the function, so that its body can call the function again.
                 for helper in helpers:
                     helper.value.type_parameters = helper.value.type_parameter_bounds = ()
@@ -204,12 +207,11 @@ class ContractLoweringMixin:
             entries.append(entry)
         return entries, helpers
 
-    @staticmethod
-    def _entry(clause: ASTNode, check: str, types: dict[str, TokenAnnotationTypes | None]) -> ASTNode:
+    def _entry(self: Any, clause: ASTNode, check: str, types: dict[str, TokenAnnotationTypes | None]) -> ASTNode:
         """What the callers, the overrides and the reports of a clause need to know."""
         condition = clause.children[0]
         simple = {name for name, kind in types.items() if kind in _SIMPLE}
-        return ASTNode(
+        entry = ASTNode(
             ASTType.CONTRACT_CLAUSE,
             clause.value,
             token=clause.token,
@@ -222,6 +224,50 @@ class ContractLoweringMixin:
                 "can_stop": not _only_compares(condition, simple),
             },
         )
+        self._contract_entries.append(entry)
+        return entry
+
+    def _read_module_constants(self: Any) -> None:
+        """Let the constant folder see the values of the module constants that the conditions name."""
+        declared = {}
+        if self._contract_entries:
+            for node in map(self._decorated_declaration, self._ast.get("body", [])):
+                if node.type == ASTType.CONSTANT_DECLARATION:
+                    declared[node.value.name] = node
+        for entry in self._contract_entries:
+            pending = [entry.metadata["condition"]]
+            while pending:
+                node = pending.pop()
+                pending.extend(node.children)
+                if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                    continue
+                if node.value in entry.metadata["names"]:
+                    continue
+                name = ".".join(str(part.value) for part in (node, *node.children))
+                value = self._module_constant(name, declared.get(name))
+                if value is not None:
+                    node.metadata[MODULE_CONSTANT] = value
+        self._contract_entries.clear()
+
+    def _module_constant(self: Any, name: str, node: ASTNode | None) -> Constant | None:
+        value: Constant | None
+        if node is None:
+            symbol = self.current_scope.lookup(name)
+            if not isinstance(symbol, VariableSymbol) or not symbol.is_const:
+                return None
+            value, kind = symbol.compile_time_integer, symbol.type
+            value = symbol.compile_time_value if value is None else value
+            is_float = kind in {FLOAT32, FLOAT64}
+        else:
+            kind = node.value.var_type
+            if kind not in {*_SIMPLE, TokenAnnotationTypes.INT8, TokenAnnotationTypes.NONE}:
+                return None
+            value = self._top_level_compile_time_values.get(name)
+            value = constant(node.children[0], {}) if value is None else value
+            is_float = kind in {TokenAnnotationTypes.FLOAT32, TokenAnnotationTypes.FLOAT64}
+        if value is UNKNOWN_INTEGER:
+            return None
+        return float(value) if is_float and type(value) is int else value
 
     @staticmethod
     def _returns_none(function: ASTFunctionDeclaration) -> bool:

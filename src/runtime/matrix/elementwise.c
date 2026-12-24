@@ -1,4 +1,4 @@
-/* Arithmetic, comparisons and choices between the elements of matrices, with broadcasting. */
+/* Arithmetic and comparisons between the elements of matrices, with broadcasting. */
 #include "kernels.h"
 
 #include <math.h>
@@ -320,55 +320,4 @@ sigil_matrix *sigil_matrix_both(sigil_matrix *left, sigil_matrix *right) {
 
 sigil_matrix *sigil_matrix_either(sigil_matrix *left, sigil_matrix *right) {
     return combine_or_stop("matrix.either", EITHER, left, right);
-}
-
-/* choice */
-
-#define CHOOSE(TYPE)                                                                                  \
-    {                                                                                                 \
-        TYPE *out = (void *)(result->data + (size_t)position * bytes);                                \
-        const uint8_t *chosen = mask->data + at[0];                                                   \
-        const TYPE *a = (const void *)(first->data + (size_t)at[1] * bytes);                          \
-        const TYPE *b = (const void *)(second->data + (size_t)at[2] * bytes);                         \
-        for (int64_t i = 0; i < length; ++i) out[i] = chosen[i * run[0]] ? a[i * run[1]] : b[i * run[2]]; \
-    }
-
-/* `matrix.where(mask, first, second)`. */
-sigil_matrix *sigil_matrix_where(const sigil_matrix *mask, const sigil_matrix *first, const sigil_matrix *second) {
-    sigil_matrix_note note = {0};
-    int64_t rank, size, shape[SIGIL_MATRIX_MAX_RANK];
-    if (sigil_matrix_broadcast(mask, mask->rank, first, first->rank, &rank, shape, &note)) {
-        sigil_matrix_stop("matrix.where", &note);
-    }
-    /* Only the shape of this one is read. */
-    sigil_matrix *both = sigil_matrix_try_reserve(SIGIL_MATRIX_BOOL, rank, shape, 0);
-    if (both == NULL) sigil_abort_oom();
-    if (sigil_matrix_broadcast(both, rank, second, second->rank, &rank, shape, &note) ||
-        sigil_matrix_check_shape((sigil_matrix_dtype)first->dtype, rank, shape, &size, &note)) {
-        sigil_matrix_stop("matrix.where", &note);
-    }
-    sigil_matrix_release(both);
-    sigil_matrix *result = sigil_matrix_allocate("matrix.where", (sigil_matrix_dtype)first->dtype, rank, shape);
-    if (size == 0) return result;
-
-    const sigil_matrix *operands[] = {mask, first, second};
-    int64_t steps[3][SIGIL_MATRIX_MAX_RANK] = {{0}}, index[SIGIL_MATRIX_MAX_RANK] = {0}, at[3] = {0}, run[3];
-    for (int side = 0; side < 3; ++side) {
-        sigil_matrix_steps(operands[side], operands[side]->rank, 1, rank, steps[side]);
-        run[side] = rank == 0 ? 0 : steps[side][rank - 1];
-    }
-    int64_t length = rank == 0 ? 1 : shape[rank - 1];
-    size_t bytes = sigil_matrix_element_sizes[first->dtype];
-    for (int64_t position = 0; position < size; position += length) {
-        if (bytes == 1) CHOOSE(uint8_t)
-        else if (bytes == 4) CHOOSE(uint32_t)
-        else CHOOSE(uint64_t)
-        for (int64_t axis = rank - 2; axis >= 0; --axis) {
-            for (int side = 0; side < 3; ++side) at[side] += steps[side][axis];
-            if (++index[axis] < shape[axis]) break;
-            for (int side = 0; side < 3; ++side) at[side] -= steps[side][axis] * shape[axis];
-            index[axis] = 0;
-        }
-    }
-    return result;
 }

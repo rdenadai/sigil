@@ -21,6 +21,8 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
 )
+from src.comptime.values import VALUE
+from src.parser.schema import ASTNode
 
 
 class _Refined:
@@ -68,6 +70,23 @@ _KINDS: dict[type, type] = {
 }
 
 
+@dataclass(slots=True)
+class UncheckedLiteral:
+    """A literal in a place of a refined type whose condition the analyzer could not decide."""
+
+    node: ASTNode  # The call of the check, which stands for the literal.
+    literal: ASTNode
+    symbol: Any
+    # The value when it is a number, a bool or a string.
+    value: Any
+
+    @property
+    def key(self) -> tuple[str, str]:
+        # A record or a tuple of `comptime` has its value only here.
+        whole = self.literal.metadata.get(VALUE) or self.literal.value
+        return self.symbol.codegen_name, f"{self.literal.type} {self.value!r} {whole}"
+
+
 def refined_type(name: str, base: SemanticType) -> SemanticType | None:
     """Return the refined type of this name, or None when no refinement can have this base."""
     if changing_part(base) is not None:
@@ -97,4 +116,4 @@ def erase(kind: SemanticType) -> None:
     object.__setattr__(kind, "name", kind.wide.name)
 
 
-__all__ = ["changing_part", "erase", "refined_type"]
+__all__ = ["UncheckedLiteral", "changing_part", "erase", "refined_type"]

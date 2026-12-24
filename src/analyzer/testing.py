@@ -40,6 +40,9 @@ GENERATED_SCALARS = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT
 
 def without_generator(kind: SemanticType) -> SemanticType | None:
     """The first part of a type that no builtin generator makes, or None when there is one for all of it."""
+    if kind.wide is not None:
+        missing = without_generator(kind.wide)
+        return kind if missing == kind.wide else missing
     if kind in GENERATED_SCALARS:
         return None
     parts: tuple[SemanticType, ...]
@@ -112,6 +115,7 @@ class TestingAnalyzerMixin:
         )
         symbol = FunctionSymbol(name, FunctionType(name, (), returns), declaration=generator, codegen_name=codegen_name)
         self.current_scope.define(name, symbol)
+        errors = len(self.diagnostics)
         self._visit_FunctionDeclaration(generator)
         if isinstance(symbol.type, FunctionType) and symbol.type.effects:
             self._raise_error(
@@ -122,7 +126,8 @@ class TestingAnalyzerMixin:
         # Codegen does not wrap the result of a `handle` in an Option or a Union.
         source = generator.children[0].children[0].children[0]
         given = self._node_type(source)
-        if isinstance(returns, (OptionType, UnionType)) and given not in (returns, NONE, UNKNOWN):
+        fits = given in (returns, NONE, UNKNOWN) or len(self.diagnostics) > errors  # Or the reason is reported.
+        if isinstance(returns, (OptionType, UnionType)) and not fits:
             self._raise_error(
                 f"The generator gives {given}, not {returns}",
                 source,

@@ -1,27 +1,29 @@
 ---
 sep: 051
-status: accepted
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Compile-Time Execution
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
+> **Status:** implemented on Linux and macOS: `comptime`, the evaluation of known calls in
+> optimized builds, the conditions of refinement types and the lint rule. Windows is left.
 > Builds on [SEP-046](046-pure-functions.md).
+
+**Guide:** [Compile-Time Values](../lang/04-expert/18-comptime.md). **Example:** [`33-comptime.sl`](../examples/04-expert/33-comptime.sl).
 
 ## Motivation
 
 Some values are known before the program runs but are tedious or
 error-prone to write by hand: lookup tables, array sizes derived from other
 constants, precomputed CRC or sine tables, parsed configuration embedded in
-the binary. Today the compiler computes only what its constant folder
-understands: literals, integer expressions, and bindings with a known value,
-as used for array lengths ([SEP-009](009-collections.md)). Anything that
-needs a function call is computed at run time, and cannot be an array
-length.
+the binary. The constant folder understands only literals, integer
+expressions, and bindings with a known value, as used for array lengths
+([SEP-009](009-collections.md)). Without this SEP, anything that needs a
+function call is computed at run time, and cannot be an array length.
 
 `comptime expr` asks the compiler to evaluate `expr` during compilation:
 
@@ -42,8 +44,7 @@ evaluator"; this SEP provides that evaluator, without changing SEP-020.
 
 ## Syntax
 
-`comptime` is already a reserved lexer keyword with no grammar production
-(the parser rejects it today). This SEP gives it one:
+`comptime` is a keyword with one grammar production:
 
 ```ebnf
 comptime_expression = "comptime", unary_expression;
@@ -66,49 +67,113 @@ The operand of `comptime` must:
 
 - have an empty effective effect set (SEP-046): no `print`, no global
   writes, no user effects, no `Blocking`;
-- not read a module `let` binding whose value is not known at compile time;
-- only call Sigil functions with bodies, or `std` natives marked
-  compile-time safe (for example most of `std.math`,
-  [SEP-042](042-standard-library-modules.md)).
+- not read a module `let` binding, even one that nothing changes. "Nothing
+  changes it" is a fact about the whole program, so a new line in another
+  module could break the expression;
+- only call Sigil functions with bodies, or natives without effects, such as
+  those of `std.math` ([SEP-042](042-standard-library-modules.md)). A C
+  function and async code cannot run.
 
-Arguments may be literals, other `comptime` results, `const` bindings with
-known values, and generic type arguments.
+Arguments may be literals, other `comptime` results, constants of any module,
+and a local `const` whose initializer meets the same rules. A parameter, `self`,
+a local `let`, a local function and a type parameter of the function around the
+expression have no value yet.
+
+A constant of the module can hold an object or a collection. When the program changes a part of
+it, the expression cannot read it: its value would depend on the moment.
+
+The operand has no expected type, because the value exists before the place is
+analyzed. `comptime 0.1` is a `float32`, also where a `float64` is expected; the
+place then widens it by the normal rules.
 
 ### What a result can be
 
-v1 restricts results to values the compiler can embed as constants:
+A result is a value that a literal can write, with parts that are such values again:
 
-- scalars (`bool`, `byte`, `char`, integers, floats);
-- `string`;
-- `array[T, N]` of the above, and nested arrays.
+| Type | In the program |
+|---|---|
+| `bool`, `byte`, `char`, integers, floats, `string` | a literal |
+| `array[T, N]`, `list[T]`, `set[T]`, `map[K, V]` | a new collection each time the expression runs |
+| `tuple[A, B]`, `tuple[T, ...]`, `Option[T]` | a literal |
+| a record or an enum, generic or not | a literal with all fields |
 
-The function may use lists, maps, classes, and any other value internally;
-only the result is restricted. Records, tuples, and lists as results are an
-open question.
+Each other type is `E0407`: an object of a class, a protocol value, a function, an iterator, a
+range, a `complex`, a matrix, a `Union` and a `Result`. An object has an identity, which a copy
+would lose. A function that returns a `Result` can handle the error before it returns, or
+fail an `assert`, which stops the build.
+
+The function may use any value internally; only the result is restricted.
+
+**A collection is new at each use.** A `comptime` expression stands for its literal, and
+`[1, 2]` in a program makes a new list each time it runs. So does `comptime numbers()`: a
+function that changes the list which it got does not change what the next call gets. A
+`const` of the module runs its expression once, and holds that one list. The rules for a
+change of a constant are those of [SEP-009](009-collections.md).
+
+**Equal parts replace a shared part.** A value is written part by part, so two places of
+the result that held one list hold two equal lists. Only a change of one of them can show
+the difference.
+
+**The parts keep what made them.** An enum keeps its variant, a map and a set keep their
+order, and a float keeps every bit. The `invariant` of a record held when the function
+built it, and the program does not check it again.
+
+A result of a refinement type has its base type, and so has a part of a collection and a
+type argument: a function that returns `list[Port]` gives a `list[int32]`.
+`const P: Port = comptime next(80)` checks the value again, in the compiler; a collection
+has no such check. A field of a record keeps the type of its declaration.
+
+A value can have at most 1 MiB, and 64 values inside each other, as the nodes of a chain
+that an enum builds. A part that is reached twice counts twice. A collection of scalars,
+and a map from scalars to scalars, is data of the program, so a large table costs no code.
 
 ### Where results are used
 
 A `comptime` value is a compile-time constant. It can be an array length,
 an argument to another `comptime` call, a literal adopted by a refinement
 type ([SEP-048](048-refinement-types.md)), or an ordinary value embedded in
-the program's read-only data.
+the program's read-only data. The names of a tuple pattern are constants too: after
+`const (WIDTH, HEIGHT) = comptime size()`, `WIDTH` can be an array length.
 
 ### Failure and limits
 
-A trap, failed `assert`, or contract violation during evaluation is a
-compile error at the `comptime` expression, with the evaluation's message
-and the call chain.
+A trap, failed `assert`, or contract violation ([SEP-047](047-design-by-contract.md))
+during evaluation is a compile error at the `comptime` expression, with the
+evaluation's message and the call chain:
+
+```text
+error[E0408]: the evaluation failed: contract violated: requires x % 2 == 0: x must be even
+  --> main.sl:14:11
+   |
+14 | const A = comptime wrap(8)
+   |           ^^^^^^^^
+   = note: at main.sl:3:5, caller: main.sl:7:12, blame: caller, in 'half', called by 'wrap'
+```
+
+| Code | Meaning |
+|---|---|
+| `E0405` | a value that the operand needs is not known at compile time |
+| `E0406` | the operand has an effect |
+| `E0407` | the type of the result cannot be embedded |
+| `E0408` | the evaluation failed |
+| `E0409` | the evaluation exceeds a limit |
 
 Evaluation runs with fixed limits, each a compile error when exceeded:
 
 | Limit | Default |
 |---|---|
-| wall-clock time per module | 10 s |
+| processor time per module | 10 s |
 | memory | 256 MiB |
 | native stack (recursion depth) | 8 MiB |
+| size of a value | 1 MiB |
+| values inside each other | 64 |
 
-The limits are enforced by running the evaluation in a separate process
-(see below), not by counting instructions in the evaluator.
+The limits are enforced by running each evaluation in a process of its own
+(see below), not by counting instructions in the evaluator. Memory and stack are
+limits of one expression. The time is the processor time of the evaluated code alone,
+so a loaded machine, the start of the process and the code generation do not decide what
+compiles. A process that does not end at all is stopped after 600 seconds. macOS does not enforce the limit of memory; the time
+limit still applies there.
 
 ### Automatic evaluation
 
@@ -145,7 +210,20 @@ means, which programs compile, or which errors they report:
 - **It has a small budget.** The generated code counts function entries and
   loop iterations, and stops at a fixed number per call and per module. A count
   gives the same result on every machine, so builds stay reproducible. The
-  limits of the child process still apply as a safety net.
+  limits of the child process still apply as a safety net. The budget is 10
+  million steps for a call, and 50 million steps and 256 calls for a module.
+
+Three more rules keep the meaning of the program:
+
+- A call of a generic function qualifies only with explicit type arguments, since
+  the place of the call can decide the others.
+- A stage of a pipe does not qualify, because it gets another argument.
+- A `string` of more than 4096 bytes stays a call, so that a program does not grow
+  by a copy at each place.
+
+Only calls of functions are looked at, with or without the name of a module, and
+not calls of methods. When a call qualifies, the calls in its arguments are a part
+of it.
 
 LLVM already folds simple arithmetic calls at `-O3`. This step adds what LLVM
 gives up on: long loops, recursion, and functions that build strings, lists, or
@@ -162,10 +240,13 @@ runs any code for this: they look at effects and known arguments only.
 **Where a constant is required**, the error names the fix:
 
 ```text
-error: array length 'SIZE' is not known at compile time
-  --> table.sl:4:24
-help: 'square' is pure and its argument is known; write 'comptime square(8)'
+error[E0380]: Array length must be a non-negative compile-time integer
+  --> table.sl:5:13
+   = help: Write `comptime square(8)` as the value of 'SIZE' to compute it at compile time
 ```
+
+The effects of a function are not known yet when a type is resolved, so the help
+does not promise them. `comptime` itself reports an effect.
 
 **Elsewhere**, a lint rule ([SEP-036](036-linter.md)) reports the candidates
 that are worth a change:
@@ -177,7 +258,7 @@ that are worth a change:
 ```text
 warning[L0401]: this call can run at compile time
   --> table.sl:1:14
-help: write 'comptime square(8)'
+   = help: write `comptime square(...)`
 ```
 
 It reports a call that qualifies for automatic evaluation in two places: the
@@ -190,17 +271,41 @@ limit, which `comptime` then reports as an error.
 
 ### Implementation: JIT through llvmlite
 
-The recommended implementation reuses the existing pipeline:
+The implementation in `src/comptime/` reuses the pipeline, before the analysis of
+the program:
 
-1. The analyzer collects every `comptime` expression of a module in
-   dependency order (a `comptime` that needs another's result as an array
-   length waits for it).
-2. Codegen emits a small LLVM module with one function per expression,
-   plus the functions they call, exactly as for a normal build.
-3. A child process loads the module through llvmlite's MCJIT execution
-   engine (already part of the `llvmlite` dependency), links the prebuilt C
-   runtime, runs each function, and writes the results back as data.
-4. The parent embeds the results as constants and continues analysis.
+1. The compiler collects every `comptime` expression in dependency order (a
+   `comptime` that needs another's result waits for it).
+2. It cuts a slice out of the program: the declarations that the operands reach by
+   name, and one constant for each operand. The slice goes through the normal
+   analysis, which finds effects and types, and the normal code generation.
+3. A child process loads the code through llvmlite's MCJIT execution engine
+   (already part of the `llvmlite` dependency) with the C runtime as a shared
+   library. It runs each expression in a fork, and writes the results back as
+   data. The code counts its steps and notes its calls, for the budget and for
+   the call chain.
+4. The parent puts the values in the syntax tree as literals, and the analysis of
+   the program starts.
+
+An array length can depend on a value, so a value must be known before the types.
+That is why the evaluation does not wait for the analysis of the program. A slice
+also means that an error elsewhere in the program does not stop an evaluation.
+
+The build folder keeps the shared library and the last 512 values in
+`.sigil-comptime/`. The key of a value is a hash of the slice and of the compiler,
+so a change that the expression does not reach costs nothing. An optimized build
+does not keep the values of calls without `comptime`: what it evaluates must not
+depend on an earlier build.
+
+A module without `comptime` pays for one look at a flag that the parser sets.
+
+The condition of a refinement type ([SEP-048](048-refinement-types.md)) is evaluated for
+the literals that enter it, when the analyzer cannot decide it: it calls a function
+or computes. The conditions of a module
+run together after the analysis, each
+with `value` as a constant and a limit of 10,000,000 steps. `false` is `E0401`; after
+`true`, the program has no check. When an evaluation fails, the check stays in the
+program. `--check` does this only with the library of a build.
 
 Because the code is the code that codegen would emit, numeric semantics
 match the target: checked integer overflow, `//` and `%` rounding, float
@@ -209,9 +314,9 @@ rounding and NaN behavior, and byte traps are those of
 second definition.
 
 The child process gives time, memory, and stack limits that the OS enforces,
-and isolates a crash in evaluated code from the compiler. One child serves a
-whole module, so the cost is one process start plus JIT time per module that
-uses `comptime`, not per expression.
+and isolates a crash in evaluated code from the compiler. One child serves the
+expressions of a module that can run together, so the cost is about one process
+start plus JIT time per module that uses `comptime`, not per expression.
 
 ### Cross-compilation
 
@@ -224,11 +329,25 @@ option, not on v1.
 
 ### `--check` and the editor
 
-`--check` must not write files (AGENTS.md). JIT evaluation runs in memory,
-but it needs the C runtime as a loadable library. If the runtime library is
-not already built, `--check` skips evaluation and reports a `comptime` value
-as unknown; uses that require it (an array length) are reported as "unknown
-until build" rather than as errors.
+`--check` runs on each keystroke, and must not write files (AGENTS.md). It
+evaluates, because a wrong length or a failed `assert` is worth a report, with
+three rules:
+
+- It reads the shared library and the values that a build left in the build
+  folder, and writes nothing. A known value needs no child process.
+- Without the library, it does not evaluate.
+- All evaluations of one check have 2 seconds together, by the clock. More is no
+  error: the values are unknown.
+
+A value that a check cannot get is unknown, and an unknown value is no error: the check
+accepts it wherever some value of its type is valid. An unknown array length equals every
+other length. An unknown integer fits an `int8`, an unknown value satisfies the condition of
+a refinement type, and an unknown divisor or step is not zero. Its type is known, so a
+`string` in the place of a `Port` is still an error. A build always evaluates, so it
+reports what a check could not.
+
+A build follows the same rule for the value of an expression that failed, so it reports
+that failure and not what follows from it.
 
 ### Proof by computation
 
@@ -254,8 +373,7 @@ types, and reflection over types is out of scope.
   Required.
 - [SEP-009](009-collections.md) and [SEP-002](002-variables.md): known
   values and array lengths, which `comptime` results extend.
-- [SEP-042](042-standard-library-modules.md): natives marked compile-time
-  safe.
+- [SEP-042](042-standard-library-modules.md): natives without effects.
 
 Optional: [SEP-036](036-linter.md), for the lint rule, and
 [SEP-055](055-static-verification.md), for proof by computation.
@@ -265,12 +383,12 @@ Termination is not required: the time limit stops a looping evaluation.
 
 1. **MVP:** `comptime` on calls with scalar and string results, JIT in a
    child process, limits, diagnostics, array lengths from `comptime`, and the
-   help text that suggests `comptime` where a constant is required.
-2. Array results; compile-time-safe `std.math` natives; the lint rule `L0401`.
-3. Automatic evaluation in optimized builds.
-4. Predicate evaluation for refinement literals (SEP-048).
-5. Records and tuples as results; caching of results across builds by
-   function hash.
+   help text that suggests `comptime` where a constant is required. Done.
+2. Array results; `std.math` natives; the lint rule `L0401`. Done.
+3. Automatic evaluation in optimized builds. Done.
+4. Predicate evaluation for refinement literals (SEP-048). Done.
+5. Records, enums, tuples, `Option` and collections as results; results are kept across
+   builds. Done.
 
 ## Alternatives considered
 
@@ -284,7 +402,16 @@ Termination is not required: the time limit stops a looping evaluation.
   runaway allocation in evaluated code would kill the compiler or the
   editor's language server, and no OS limit applies.
 - **Instruction counting instead of a timeout.** Deterministic. Rejected for
-  v1: it needs instrumentation in emitted code. Open question.
+  the limits of `comptime`: a limit in steps says nothing to the user, and an
+  explicit request may take its time. Automatic evaluation counts, because there
+  the machine must not decide what the program contains.
+- **Evaluate during the analysis of the program**, where an expression stands.
+  Rejected: a type can need the value before the function that computes it is
+  analyzed, and the analysis rewrites the tree that code generation reads.
+- **One frozen collection for all uses of a `comptime` list.** No copy at each use.
+  Rejected: the type `list[T]` promises methods that change it, so a change would trap
+  far from the `comptime`. The [persistent collections](053-persistent-collections.md)
+  are for values that are shared.
 - **Make every `const` compile-time.** Rejected: it changes when existing
   initializers run and which programs compile.
 - **Let an automatically evaluated value be a constant**, usable as an array
@@ -297,21 +424,20 @@ Termination is not required: the time limit stops a looping evaluation.
 
 ## Open questions
 
-- Are wall-clock limits acceptable for reproducible builds, or is
-  instruction counting needed so a slow machine never fails a build that
-  passes elsewhere?
-- How do `--check` and the language server obtain a built runtime library
-  without writing files?
-- Which result types after v1: records, tuples, lists, maps?
-- Should results be cached across builds, keyed by the hash of the evaluated
-  functions?
+- Should a result keep a refinement type in its parts, as `list[Port]`?
+- Should a `comptime` in a generic function run once for each type argument? It
+  cannot name a type parameter now.
 - Should SEP-020 literal conversions run through `comptime` when their
   conversion is pure?
 
 ## Status
 
-Accepted. `comptime` is a reserved lexer keyword; no compiler stage
-implements it.
+Implemented (2026-12-24): the explicit `comptime` with every result type above, its
+limits, the automatic evaluation in optimized builds, the conditions of refinement types,
+the suggestions and the behavior of `--check`.
+
+Left: systems without `fork`. On Windows, `comptime` is the error `E0405`, and an
+optimized build evaluates no call.
 
 ## See also
 

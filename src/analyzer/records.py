@@ -8,6 +8,7 @@ from typing import Any
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
 from src.analyzer.open_types import is_open
+from src.analyzer.place_help import place_help
 from src.analyzer.types import (
     CALLABLE,
     BOOL,
@@ -266,7 +267,7 @@ class RecordAnalyzerMixin:
                             TypeMismatchError,
                             code="E0303",
                             note=f"{record.noun} field '{declaration.name}' is declared as {field_type}",
-                            help=f"Provide a value of type {field_type}",
+                            help=place_help(value, value_type, field_type, f"Provide a value of type {field_type}"),
                         )
                     self._convert_storage(value, field_type)
                 record.fields[declaration.name] = VariableSymbol(
@@ -514,6 +515,8 @@ class RecordAnalyzerMixin:
                 continue
             field = self._record_field(record, str(field_node.value))
             expected = self._substitute_type(field.type, bindings)
+            if self._contains_type_parameter(expected):  # type: ignore[attr-defined]
+                field_node.metadata["deferred_field_type"] = expected
             self._close_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             self._contextualize_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             actual = self._placed_type(field_node.children[0], expected)  # type: ignore[attr-defined]
@@ -524,7 +527,7 @@ class RecordAnalyzerMixin:
                     TypeMismatchError,
                     code="E0303",
                     note=f"{record.noun} field '{field.name}' is declared as {expected}",
-                    help=f"Pass a value of type {expected}",
+                    help=place_help(field_node.children[0], actual, expected, f"Pass a value of type {expected}"),
                 )
             self._convert_storage(field_node.children[0], expected)
         if not record.enum:  # the type of an enum has them

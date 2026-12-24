@@ -80,6 +80,7 @@ for index, value in iterable:
 | `tuple[T, ...]` | element | `index, element` |
 | `string` | `char` | `index, char` |
 | `Iterator[T]` | next element | `index, next element` |
+| a class, protocol value, or type parameter with `iter(self) -> Iterator[T]` | as `Iterator[T]` | as `Iterator[T]` |
 
 The index is an `int32` for arrays, lists, sets, and tuples, and an `int64` for
 strings and iterators. A map needs `iter(...)`. A fixed tuple is not iterable
@@ -90,7 +91,8 @@ continuation bytes. `Iterator[T]` binding behavior is
 specified by SEP 028; its two-binding form supplies a generated `int64` pull
 index and the current element, not tuple destructuring.
 
-An Iterator loop is fallible. Its enclosing function must return a compatible
+A loop over an object calls its `iter` once and reads the iterator
+([SEP-058](058-core-protocols.md#iteration)). An Iterator loop is fallible. Its enclosing function must return a compatible
 `Result[..., PipelineError]`; exhaustion is normal, while iterator failure is
 propagated after releasing the current owned item and loop locals. A direct loop
 over a collection, a range, or a string is not fallible.

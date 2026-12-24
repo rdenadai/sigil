@@ -53,6 +53,9 @@ def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
         pytest.param("let x:int32=a+b*c\n", "let x: int32 = a + b * c\n", id="binary-operators-and-annotations"),
         pytest.param("let y = f(1 ,2,3)\n", "let y = f(1, 2, 3)\n", id="commas"),
         pytest.param("let a=m![ [1,2],[3 , -4] ]\n", "let a = m![[1, 2], [3, -4]]\n", id="matrix-literal"),
+        pytest.param(
+            "let v = comptime   f( 1 )+comptime (a+b)\n", "let v = comptime f(1) + comptime (a + b)\n", id="comptime"
+        ),
         pytest.param("let z = -x\nlet w = f(-1, a - -b)\n", "let z = -x\nlet w = f(-1, a - -b)\n", id="unary-minus"),
         pytest.param("let r = x>0 ? 1:2\n", "let r = x > 0 ? 1 : 2\n", id="ternary-colon"),
         pytest.param("let m = {a : 1}\n", "let m = {a: 1}\n", id="map-colon"),

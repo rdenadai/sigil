@@ -224,6 +224,24 @@ sigil_list *sigil_list_retype_preserving(const sigil_list *source, const sigil_t
     return sigil_list_retype_impl(source, target_ops, convert, true);
 }
 
+/* A copy for `clone`: each element goes through `clone`, or is kept when that is NULL. */
+sigil_list *sigil_list_clone(const sigil_list *source, void (*clone)(void *target, const void *source)) {
+    if (clone == NULL) return sigil_list_tail(source, 0);
+    sigil_list *copy = sigil_list_new(&source->ops, NULL, 0);
+    if (copy == NULL) sigil_abort_oom();
+    if (source->length == 0) return copy;
+    copy->data = sigil_payload_alloc(&copy->ops, source->length);
+    if (copy->data == NULL) sigil_abort_oom();
+    copy->capacity = source->length;
+    sigil_list_hold(source);
+    for (uint64_t i = 0; i < source->length; ++i) {
+        clone(sigil_list_at(copy, i), sigil_list_at(source, i));
+        copy->length = i + 1;
+    }
+    sigil_list_drop(source);
+    return copy;
+}
+
 void sigil_list_retain(sigil_list *list) {
     if (list != NULL) {
         ++list->refcount;
@@ -436,7 +454,7 @@ static int32_t sigil_compare_string(const void *left, const void *right) {
     return sigil_string_compare(*(sigil_string *const *)left, *(sigil_string *const *)right);
 }
 
-/* The order matches ORDERED_TYPES in src/analyzer/types.py. */
+/* The order matches ORDERED_TYPES in src/analyzer/types/compatibility.py. */
 static const sigil_compare sigil_comparisons[] = {
     sigil_compare_byte,    sigil_compare_int8,    sigil_compare_int32, sigil_compare_int64,
     sigil_compare_float32, sigil_compare_float64, sigil_compare_char,  sigil_compare_string,

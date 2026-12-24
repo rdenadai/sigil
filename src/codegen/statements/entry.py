@@ -64,7 +64,9 @@ class EntryPointCodegenMixin:
             self._builder.call(ir.Function(self.module, start_type, "sigil_env_start"), (count, values))
 
     def _emit_module_initializer(self) -> None:
-        function_name = module_initializer_name(self._module_name)
+        self._emit_initializer_function(module_initializer_name(self._module_name), self._ast.get("body", []))
+
+    def _emit_initializer_function(self, function_name: str, statements: list) -> None:
         function = ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
@@ -81,7 +83,7 @@ class EntryPointCodegenMixin:
         self._is_main = False
         self._module_initializing = True
         try:
-            for statement in self._ast.get("body", []):
+            for statement in statements:
                 if statement.type in {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_DECLARATION}:
                     self._emit_decorator_initializer_call(statement)
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:

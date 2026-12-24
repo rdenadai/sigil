@@ -22,8 +22,8 @@ from src.analyzer.types import (
     union_member_for_value,
 )
 from src.analyzer.unary_ternary import signed_integer_literal
+from src.analyzer.unions.examples import PatternExampleMixin
 from src.analyzer.unions.members import (
-    UnionMemberMixin,
     display_member,
     selected_members,
     subject_members,
@@ -45,7 +45,7 @@ _SHAPE_NAMES: dict[object, str] = {
 }
 
 
-class UnionPatternAnalyzerMixin(UnionMemberMixin):
+class UnionPatternAnalyzerMixin(PatternExampleMixin):
     """Type patterns, member selection, and coverage for ``match`` on unions and Options."""
 
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
@@ -261,26 +261,21 @@ class UnionPatternAnalyzerMixin(UnionMemberMixin):
             node.metadata["covers_all_members"] = True
             return
         labels = coverage["labels"]
-        if missing[0] in labels:
-            example = labels[missing[0]][1]
-        else:
-            example = "None" if missing[0] == NONE else f"{_binding_hint(missing[0])}: {missing[0]}"
+        example = self._arm_example(missing[0], coverage, node, subject_type)
         kind = "variant" if isinstance(subject_type, EnumType) else "member"
         written = [labels[member][0] if member in labels else display_member(member) for member in missing]
+        if len(set(written)) < len(written):  # Variants of `G[int32]` and of `G[string]` in one union.
+            written = [
+                f"{labels[member][0]}: {labels[member][2]}" if member in labels else str(member) for member in missing
+            ]
         self._raise_error(
             f"match does not cover every {kind} of {subject_type}",
             node,
             TypeMismatchError,
             code="E0320",
             note=f"missing {kind}{'s' if len(missing) > 1 else ''}: {', '.join(written)}",
-            help=f"Add an arm such as `{example} => ...`, or a final `_` arm",
+            help=f"Add an arm such as `{example} => ...`, or a final `_` arm" if example else "Add a final `_` arm",
         )
-
-
-def _binding_hint(member: SemanticType) -> str:
-    base = member.base if isinstance(member, GenericType) else member
-    text = str(base).split("[", 1)[0]
-    return (text[:1] or "v").lower()
 
 
 __all__ = ["UnionPatternAnalyzerMixin"]

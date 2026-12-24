@@ -7,6 +7,7 @@ from operator import eq, floordiv, ge, gt, le, lt, mod, ne
 from struct import pack, unpack
 from typing import Any
 
+from src.comptime.values import VALUE_TYPE
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
@@ -14,6 +15,8 @@ from src.parser.schema import ASTNode, ASTType
 Constant = bool | int | float | str
 # With this name among the values, `len` of a string is known too. No source can spell it.
 LENGTHS = ".len"
+# The metadata of a name in a condition that is a constant of a module: its value.
+MODULE_CONSTANT = "module_constant"
 
 COMPARISONS = {
     TokenOperator.EQUAL_EQUAL: eq,
@@ -58,6 +61,8 @@ def _compare(operator: object, left: Constant | None, right: Constant | None) ->
 
 def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
     """Return the value of an expression whose names have these values, or None if only a run can tell."""
+    if MODULE_CONSTANT in node.metadata:
+        return node.metadata[MODULE_CONSTANT]
     if node.type == ASTType.BOOLEAN_LITERAL:
         return node.value == "true"
     if node.type == ASTType.STRING_LITERAL:
@@ -69,6 +74,8 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
             return None
     if node.type == ASTType.FLOAT_LITERAL:
         return float(str(node.value).replace("_", ""))
+    if node.type == ASTType.COMPTIME_EXPRESSION and VALUE_TYPE in node.metadata:
+        return constant(node.children[0], {})
     if node.type == ASTType.IDENTIFIER:
         return values.get(str(node.value))
     if node.type == ASTType.CALL_EXPRESSION and node.value == "len" and LENGTHS in values and len(node.children) == 1:
@@ -98,8 +105,8 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
     if len(operands) != 2:
         return None
     left, right = operands
-    # Arithmetic has one operator for each operand after the first.
-    operator = node.value[0] if isinstance(node.value, list) else node.value
+    # The analysis writes the operands of arithmetic around its operator.
+    operator = node.value[1] if isinstance(node.value, list) else node.value
     if operator in {TokenKeyword.AND, TokenKeyword.OR}:
         # A left side that is not known can stop the program, so the right side decides nothing alone.
         if isinstance(left, bool) and left is (operator == TokenKeyword.OR):
@@ -110,3 +117,14 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
             return _DIVISIONS[operator](left, right)
         return None
     return _compare(operator, left, right)
+
+
+def is_decided(condition: ASTNode) -> bool:
+    """Whether `constant` can tell what a condition of `value` gives for every literal."""
+    if condition.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.BINARY_EXPRESSION}:
+        return False
+    if condition.type == ASTType.CALL_EXPRESSION and condition.value != "len":
+        return False
+    if condition.type == ASTType.IDENTIFIER and condition.value != "value":
+        return False
+    return all(map(is_decided, condition.children))

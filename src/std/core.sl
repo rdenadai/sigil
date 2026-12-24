@@ -25,3 +25,29 @@ export protocol Hashable(Equatable):
 # negative when self comes before other, zero when they are equal in order, and positive after it.
 export protocol Comparable:
     fn compare(self, other: Self) -> int32
+
+# clone(x) gives a value that shares nothing that can change with x.
+export protocol Cloneable:
+    fn clone(self) -> Self
+
+# for x in value, iter(value), the stages of a pipeline, and [...value] pull from this iterator.
+export protocol Iterable[T]:
+    fn iter(self) -> Iterator[T]
+
+# reversed(value) gives the elements from the last to the first.
+export protocol Reversible[T]:
+    fn reversed(self) -> Iterator[T]
+
+# x in value and x not in value.
+export protocol Container[T]:
+    fn contains(self, value: T) -> bool
+
+# The element at an index, from 0. Sigil has no index syntax.
+export protocol Indexable[T]:
+    fn get(self, index: int64) -> T
+
+export protocol Collection[T](Sized, Iterable[T], Container[T]):
+    pass
+
+export protocol Sequence[T](Collection[T], Reversible[T], Indexable[T]):
+    pass

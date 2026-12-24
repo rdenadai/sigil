@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.conversions import COLLECTION_LITERALS, merges_keys
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, linkable_codegen_name
 from src.analyzer.open_types import close_type, is_open
@@ -24,6 +25,7 @@ from src.analyzer.types import (
     TupleType,
 )
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.comptime.values import VALUE_TYPE
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -51,8 +53,7 @@ class DestructuringAnalyzerMixin:
         self._visit_ClassMemberAccess(access)
         self._merge_optional_constructor_fields(constructor_fields)
         for symbol, original in zip(variables, before, strict=True):
-            if symbol.compile_time_integer != original:
-                self._set_compile_time_integer(symbol, None)
+            self._set_compile_time_integer(symbol, merged_integer(symbol.compile_time_integer, original))
         member_type = self._value_type(access)
         node.metadata["safe_member_access"] = access
         self._record_type(node, member_type if isinstance(member_type, OptionType) else OptionType(member_type))
@@ -99,8 +100,7 @@ class DestructuringAnalyzerMixin:
                     self._validate_literal_range(kind, right, current)
                     self._merge_optional_constructor_fields(fields)
                     for symbol, original in zip(variables, before, strict=True):
-                        if symbol.compile_time_integer != original:
-                            self._set_compile_time_integer(symbol, None)
+                        self._set_compile_time_integer(symbol, merged_integer(symbol.compile_time_integer, original))
                     if not self._is_assignable(kind, self._node_type(right), right):
                         self._raise_error(
                             "Fallback type of ?? must match Option payload",
@@ -220,7 +220,7 @@ class DestructuringAnalyzerMixin:
 
     @staticmethod
     def _known_ordered_comparison(left, right, operator):
-        if left is None or right is None:
+        if left is None or right is None or UNKNOWN_INTEGER in (left, right):
             return None
         op = getattr(operator, "value", operator)
         return {"<": left < right, "<=": left <= right, ">": left > right, ">=": left >= right}.get(op)
@@ -442,6 +442,10 @@ class DestructuringAnalyzerMixin:
             )
             return {str(pattern.value): number} if number is not None else {}
         constants: dict[str, int] = {}
+        if value.type == ASTType.COMPTIME_EXPRESSION:
+            if VALUE_TYPE not in value.metadata:
+                return self._unknown_integers(pattern, value)  # type: ignore[attr-defined]
+            value = value.children[0]
         if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:
             for child, item in zip(pattern.children, value.children):
                 constants.update(self._destructuring_constant_values(child, item))

@@ -26,17 +26,8 @@ from src.analyzer.types import (
     can_assign,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.type_parts import subject_members
 from src.analyzer.type_system.rows import is_row_type
-
-
-def subject_members(subject: SemanticType) -> tuple[SemanticType, ...] | None:
-    """Return the members a type pattern or type test selects from; ``NONE`` stands for absence."""
-    if isinstance(subject, UnionType):
-        return subject.members
-    if isinstance(subject, OptionType):
-        inner = subject.inner
-        return (NONE, *(inner.members if isinstance(inner, UnionType) else (inner,)))
-    return None
 
 
 def selected_members(selected: SemanticType) -> tuple[SemanticType, ...]:
@@ -64,16 +55,6 @@ def remaining_type(subject: SemanticType, selected: SemanticType) -> SemanticTyp
 
 def display_member(member: SemanticType) -> str:
     return "None" if member == NONE else str(member)
-
-
-def union_use_help(source: object, target: object, default: str | None) -> str | None:
-    """Suggest taking a member out when a union is used where one of its members is expected."""
-    if not isinstance(source, UnionType):
-        return default
-    wanted = target.members if isinstance(target, UnionType) else (target,)
-    if not set(wanted) <= set(source.members):
-        return default
-    return f"Take the {target} member out with `match` or an `is {target}` test"
 
 
 class UnionMemberMixin(AnalyzerBase):

@@ -4,13 +4,13 @@ Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
 
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, compile_program
 from tests.e2e.net.servers import DOUBLED, IMPORTS, MAIN, echo, serve
+from tests.performance.processor_time import cpu_seconds
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
@@ -36,9 +36,9 @@ def test_an_echoed_transfer_costs_a_copy_per_byte(tmp_path: Path) -> None:
         compilation = compile_program(source, build_dir)
         assert compilation.returncode == 0, compilation.stderr
 
-        started = time.perf_counter()
+        started = cpu_seconds()
         result = subprocess.run([str(build_dir / "transfer")], capture_output=True, text=True, check=False, timeout=60)
-        elapsed = time.perf_counter() - started
+        elapsed = cpu_seconds() - started
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"{2**26}\n"

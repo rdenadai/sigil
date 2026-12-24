@@ -32,6 +32,9 @@ A decorator of a function with a user effect names the effect in its parameter
 type, such as `Callable[string] & {Ask}`. Its result type names it too, unless
 the decorator handles the effect.
 
+`@derive(...)`, `@finishes`, and `@repr(C)` are attributes of the compiler and call nothing.
+[Derived methods](../03-advanced/02-protocols.md#derived-methods) describes the first.
+
 See [`13-decorators.sl`](../../examples/02-intermediate/13-decorators.sl) for
 an executable example with a closure-backed function decorator and class
 registration. Imported-module decorators are covered by native integration

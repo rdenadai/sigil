@@ -25,7 +25,8 @@ remain binary. See
 [`09-chained-comparisons.sl`](../../examples/01-basics/09-chained-comparisons.sl).
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
-`'é' in 'café'`. On a map, `in` tests the keys. Use `is` and `is not` for
+`'é' in 'café'`. On a map, `in` tests the keys. An object
+answers with its method [`contains`](../03-advanced/02-protocols.md#iteration). Use `is` and `is not` for
 reference identity or to check whether an optional value is `None`. With a type on the right, `is` tests the
 member a union holds: `value is Point` is true when `value` holds a `Point`, and
 narrows `value` in the code the test guards. See

@@ -5,11 +5,12 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.core_methods import RETURNS, core_signature, is_clone_override, is_core_method
 from src.analyzer.ownership import finished_parameter
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.type_system.bounds import bound_text
-from src.analyzer.unions.members import union_use_help
+from src.analyzer.place_help import place_help
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -49,6 +50,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 if id(member) not in self._declared_methods:
                     self._declare_method(member, class_symbol)
             self._check_hash_method(class_symbol)  # type: ignore[attr-defined]
+            self._check_clone_method(class_symbol, node)  # type: ignore[attr-defined]
+            self._check_derived_fields(node, class_symbol)  # type: ignore[attr-defined]
             for member in methods:
                 self._visit_ClassMethod(member, class_symbol)
         self._record_type(node, class_symbol.type)
@@ -265,6 +268,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             # The parent asks for a pure method, whatever its child writes.
             signature = replace(signature, pure=True)
         method = FunctionSymbol(function.name, signature, declaration=member, is_static=member.value.is_static)
+        self._reject_finishing_operation(method, core_signature(method), member)  # type: ignore[attr-defined]
         self._check_same_requirement(protocol, function.name, method, member, "its own body")  # type: ignore[attr-defined]
         protocol.methods[function.name] = method
 
@@ -306,6 +310,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                             parameter.default,
                             TypeMismatchError,
                             code="E0300",
+                            help=place_help(default, default_type, parameter_type, None),
                         )
                     self._convert_storage(default, parameter_type)
                 else:
@@ -454,7 +459,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 node,
                 TypeMismatchError,
                 code="E0300",
-                help=union_use_help(value_type, attr_type, f"Provide a value of type {attr_type}"),
+                help=place_help(value, value_type, attr_type, f"Provide a value of type {attr_type}"),
             )
         if value is not None and not synthetic_none:
             if (
@@ -592,6 +597,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 != tuple(map(bound_text, symbol.type_parameter_bounds))
                 or inherited_parameters != overriding_parameters
                 or inherited_signature.returns != symbol.type.returns
+                and not is_clone_override(class_symbol, symbol, inherited)
                 or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
                 != symbol.type.parameter_names[1 if not symbol.is_static else 0 :]
             ):
@@ -617,6 +623,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     code="E0377",
                     help=f"Mark '{function.name}' in the base class; every override then ends the object",
                 )
+        self._reject_finishing_operation(  # type: ignore[attr-defined]
+            symbol, function.name in RETURNS and is_core_method(class_symbol, symbol), node
+        )
         class_symbol.methods[function.name] = symbol
         # An abstract method has no body whose visit would check its types again.
         if not symbol.is_abstract:
@@ -654,7 +663,11 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         method_node = ASTNode(
             type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
         )
-        self._visit_function_body(method_node)
+        self._writing_derived = "derived" in node.metadata
+        try:
+            self._visit_function_body(method_node)
+        finally:
+            self._writing_derived = False
         if "generator_element" in method_node.metadata:
             node.metadata["generator_element"] = method_node.metadata["generator_element"]
         inherited = self._inherited_methods(class_symbol, function.name)

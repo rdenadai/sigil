@@ -73,6 +73,7 @@ PersistentVector[T]
   set(i, x) -> PersistentVector[T]                  append(x) -> PersistentVector[T]
   last() -> Option[T]         pop() -> PersistentVector[T]
   to_list() -> list[T]        iter() -> Iterator[T]
+  contains(x) -> bool         reversed() -> Iterator[T]
 
 PersistentMap[K, V]
   new(items: map[K, V])       len() -> int64        get(k, fallback) -> V
@@ -96,7 +97,9 @@ An invalid index traps, as for lists: `Runtime error: PersistentVector.get: inde
 reads its receiver and returns a new value.
 
 `iter()` is a generator ([SEP-041](041-generators-and-yield.md)), so the
-types work with `for`, `transform`, and `|>` through `v.iter()`.
+types work with `for`, `transform`, `|>`, and `[...v]` directly
+([SEP-058](058-core-protocols.md#iteration)). `PersistentVector[T]` is a `Sequence[T]`,
+and `PersistentSet[T]` a `Collection[T]`.
 Because a version never changes, iteration never reports `source_mutated`.
 
 ### Structural sharing and ownership
@@ -225,6 +228,8 @@ time.
   Required, with the type-parameter exception for two natives.
 - [SEP-021](021-generics.md): generic classes.
 - [SEP-041](041-generators-and-yield.md): `iter()`.
+- [SEP-058](058-core-protocols.md#cloning): `clone(v)` is `v` itself, or a collection with
+  clones of the elements when those can change.
 - [SEP-046](046-pure-functions.md): pure methods. Optional; the module works
   without `pure`, which only documents and checks it.
 

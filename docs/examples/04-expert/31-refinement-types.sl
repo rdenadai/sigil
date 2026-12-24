@@ -5,6 +5,12 @@ type Name = string where 0 < len(value) <= 12
 # A refinement can narrow another one: a value satisfies both conditions.
 type UserPort = Port where value >= 1024
 
+# The condition can call a pure function. For a literal, the compiler runs it.
+type Even = int32 where is_even(value)
+
+pure fn is_even(number: int32) -> bool:
+    return number % 2 == 0
+
 record Span:
     low: int32
     high: int32
@@ -34,6 +40,11 @@ fn show(name: string, port: int32) -> None:
         Err(error) => `{error.type_name} {error.message}`
     )
 
+# `sigil test` calls this with many names and ports, all of them valid.
+test 'an address ends with its port'(name: Name, port: Port):
+    let shown = address(Server { name: name, port: port })
+    assert shown.ends_with(`:{port}`) and len(shown) > 2
+
 fn main() -> None:
     # The compiler checks a literal: `let port: Port = 0` does not compile.
     let port: Port = 8080
@@ -53,3 +64,7 @@ fn main() -> None:
     print(open)
 
     print(width(Ordered(Span { low: 3, high: 10 })))
+
+    # `let seats: Even = 5` does not compile either.
+    let seats: Even = 6
+    print(seats // 2)

@@ -216,6 +216,14 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.matrix": {
         "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
         "fill": ({"operation": STRING, "shape": _INDICES, "value": _T}, MatrixType(_T), "sigil_matrix_fill"),
+        "sequence": ({"start": _T, "stop": _T, "step": _T}, MatrixType(_T), "sigil_matrix_arange"),
+        "spaced": ({"start": _T, "stop": _T, "count": INT64}, MatrixType(_T), "sigil_matrix_linspace"),
+        "identity": ({"size": INT64}, MatrixType(_T), "sigil_matrix_eye"),
+        "join": (
+            {"operation": STRING, "matrices": CollectionType("list", MatrixType(_T)), "axis": INT64, "stacked": INT32},
+            MatrixType(_T),
+            "sigil_matrix_join",
+        ),
         "nest": ({"operation": STRING, "values": _V}, _MATRIX_RESULT, "sigil_matrix_nest"),
         "flat": ({"operation": STRING, "values": _V, "shape": _INDICES}, _MATRIX_RESULT, "sigil_matrix_flat"),
         "combine": (
@@ -243,6 +251,11 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
             MatrixType(_T),
             "sigil_matrix_where",
         ),
+        "close": (
+            {"a": MatrixType(_T), "b": MatrixType(_T), "rtol": FLOAT64, "atol": FLOAT64},
+            MatrixType(BOOL),
+            "sigil_matrix_isclose",
+        ),
         "test": ({"operation": STRING, "finite": BOOL, "m": MatrixType(_T)}, MatrixType(BOOL), "sigil_matrix_test"),
     },
     "std.collections": {
@@ -252,6 +265,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         # The hash and the equality of map keys and set elements.
         "hash_of": ({"value": _T}, INT64, "sigil_value_hash"),
         "values_equal": ({"left": _T, "right": _T}, BOOL, "sigil_values_equal"),
+        # What `clone` gives. It ends the program for a type without a copy, whose collection has none either.
+        "clone_of": ({"value": _T}, _T, "sigil_value_clone"),
     },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),

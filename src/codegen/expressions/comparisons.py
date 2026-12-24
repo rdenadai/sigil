@@ -11,6 +11,7 @@ from src.analyzer.expressions.comparisons import (
     membership_targets,
     protocol_membership_element,
 )
+from src.analyzer.iterables import CONTAINER, NEEDLE
 from src.analyzer.types import BOOL, BYTE, COMPLEX, NONE, STRING, OptionType, SemanticType, UnionType
 from src.parser.schema import ASTNode
 
@@ -20,13 +21,16 @@ if TYPE_CHECKING:
 
 def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
     needle = None
-    if operator in MEMBERSHIP_OPERATORS:
+    call = node.metadata.get("container_call")
+    if operator in MEMBERSHIP_OPERATORS and call is None:
         item_type, container_type = (_operand_type(codegen, child) for child in node.children)
         needle = protocol_membership_element(item_type, container_type, codegen._protocol_ancestors(item_type))
     values, types, temporaries = emit_owned_operands(codegen, node, needle)
     left, right = values
     left_type, right_type = types
-    if operator in MEMBERSHIP_OPERATORS:
+    if call is not None:
+        result = _emit_container_call(codegen, call, values, types)
+    elif operator in MEMBERSHIP_OPERATORS:
         result = _emit_membership(codegen, left, right, left_type, right_type)
     else:
         result = _emit_identity(codegen, left, right, left_type, right_type)
@@ -117,6 +121,22 @@ def emit_owned_operands(
         values.append(value)
         types.append(kind)
     return values, types, temporaries
+
+
+def _emit_container_call(
+    codegen: CodeGenerator, call: ASTNode, values: list[ir.Value], types: list[SemanticType]
+) -> ir.Value:
+    """Call `contains` of an object on the operands, which the caller holds, as on two variables."""
+    slots, kinds = codegen._locals, codegen._local_semantic_types
+    for name, value, kind in zip((NEEDLE, CONTAINER), values, types, strict=True):
+        slots[name] = codegen._entry_alloca(value.type, "membership_operand")
+        codegen._builder.store(value, slots[name])
+        kinds[name] = kind
+    try:
+        return codegen._emit_expression(call)
+    finally:
+        for name in (NEEDLE, CONTAINER):
+            del slots[name], kinds[name]
 
 
 def _emit_membership(

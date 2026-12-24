@@ -7,6 +7,7 @@ from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
 from src.analyzer.ownership.marks import finished_parameter
+from src.analyzer.core_methods import NEW_FROM_FIELDS
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, REACHABLE, Cell, Root, join
 from src.analyzer.purity.facts import (
     BLOCKING,
@@ -28,7 +29,7 @@ from src.analyzer.purity.facts import (
     signature_of,
 )
 from src.analyzer.purity.frames import Frame, LocalCall, Specialized, ValueCall
-from src.analyzer.purity.texts import HASH, OPEN_TYPES, OPERATIONS
+from src.analyzer.purity.texts import CLONE, HASH, OPEN_TYPES, OPERATIONS
 from src.analyzer.standard import PURE_NATIVES, changes_its_argument
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -376,6 +377,14 @@ class CallScannerMixin:
             return self.call_indexed(node, children)
         if name == "super":
             return self.call_super(node, children)
+        if name == NEW_FROM_FIELDS:
+            made = Cell()
+            for field, value in zip(
+                node.metadata["fields"], [self.expression(child) for child in children], strict=True
+            ):
+                if value is not None:
+                    join(made.field(field), value)
+            return made
         symbol = node.metadata.get("resolved_symbol") or self.home.current_scope.lookup(name)
         known, value = self.lookup(name)
         if known and value is not None:
@@ -604,7 +613,7 @@ class CallScannerMixin:
             self.add((BLOCKING,), node, "calls 'input', which reads the keyboard")
             return None
         first = values[0] if values else None
-        element = self.element(first, children[0]) if children else None
+        element = self.element(first, self.type_of(children[0])) if children else None
         if name in _CALLBACKS:
             return self.call_stage(node, name, children, values)
         if name in _ITERATORS:
@@ -635,7 +644,7 @@ class CallScannerMixin:
         source, callback = values[0], values[-1]
         kind = self.type_of(children[-1])
         self.consume(source, children[0], node)
-        element = self.element(source, children[0])
+        element = self.element(source, self.type_of(children[0]))
         seed = values[1] if name == "reduce" else None
         given = {"0": element} if name != "reduce" else {"0": seed, "1": element}
         late = name in {"transform", "filter"}
@@ -671,6 +680,8 @@ class CallScannerMixin:
             self.write(next(iter(arguments.values()), None), node, text)
         elif symbol.native_intrinsic == "sigil_value_hash":
             self.operate(HASH, (arguments.get("value"),), bindings.get("T"), node)
+        elif symbol.native_intrinsic == "sigil_value_clone":
+            return self.operate(CLONE, (arguments.get("value"),), bindings.get("T"), node)
         elif symbol.native_intrinsic == "sigil_values_equal":
             self.compare(arguments.get("left"), arguments.get("right"), bindings.get("T"), node)
         return Cell()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.core_methods import SIGNATURES, core_signature
+from src.analyzer.core_methods import DERIVED, SIGNATURES, core_signature
 from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, persistent_arguments
@@ -139,10 +139,10 @@ class ProtocolConformanceMixin:
                 if not self._takes_self(protocol):
                     return  # A protocol value has the members of its own protocol and of the parents.
                 note = f"A method takes another 'Self', and two values of '{value_type}' can have different types"
-            if protocol is not None and self._provides_protocol(protocol, value_type):
+            if protocol is not None and self._provides_protocol(protocol, value_type, protocol_arguments):
                 if error_code == "E0304":
                     return  # A bound: the specialized code calls the operation of the type.
-                self._reject_unboxed_value(protocol_type, value_type, node)
+                self._reject_unboxed_value(bound, value_type, node)
             self._raise_error(
                 f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
                 node,
@@ -163,6 +163,8 @@ class ProtocolConformanceMixin:
                 code=error_code,
                 help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
+        for name in protocol_symbol.methods.keys() & DERIVED:
+            self._require_derived(value_type, name, node, error_code)
         bindings, inferred_bindings, concrete_bindings = self._class_protocol_bindings(
             protocol_type,
             protocol_symbol,

@@ -14,7 +14,7 @@ from src.codegen.matrix.layout import call_runtime, dtype_code, load_dimension, 
 from src.parser.schema import ASTNode, ASTType
 
 _INDICES = CollectionType("list", INT64)
-_OPERAND_METHODS = {"matmul", "both", "either", "reshape", "permute_axes"}
+_OPERAND_METHODS = {"matmul", "both", "either", "reshape", "permute_axes", "searchsorted"}
 
 
 def _written_indices(argument: ASTNode) -> bool:
@@ -63,8 +63,8 @@ class MatrixMemberCodegenMixin:
         elif name == "pow":
             exponent = self._emit_expression(arguments[0], element)
             operands.append(self._builder.fpext(exponent, ir.DoubleType()) if element == FLOAT32 else exponent)
-        elif arguments:  # an axis
-            operands.append(self._emit_member_index(arguments[0]))
+        else:  # an axis, or a count
+            operands.extend(self._emit_member_index(argument) for argument in arguments)
         result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, operands)
         return self._mark_owned_typeops_result(node, result)
 

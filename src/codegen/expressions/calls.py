@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.iterables import as_list
 from src.analyzer.expressions.builtin_members import has_builtin_methods
 from src.analyzer.expressions.text import PROVIDED_METHODS
 from src.codegen.expressions.lifetimes import REPLACED_CALLEE, REPLACED_RECEIVER, keep_value
@@ -360,6 +361,8 @@ class CallsCodegenMixin:
                 raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
         if REPLACED_RECEIVER in node.metadata:
             receiver = keep_value(self, receiver, receiver_type)
+        if member.value in {"contains", "get"}:
+            receiver_type = as_list(receiver_type)  # type: ignore[arg-type]
         if (
             has_builtin_methods(receiver_type)
             and member.type == ASTType.CALL_EXPRESSION
@@ -406,6 +409,8 @@ class CallsCodegenMixin:
         if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:
+                if member.value == "clone":
+                    self._mark_owned_typeops_result(node, provided)  # type: ignore[attr-defined]
                 return provided
         if receiver_type is not None and self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)

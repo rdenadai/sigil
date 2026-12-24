@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,10 @@ class PropertyReport:
     counterexample: dict[str, str] | None = None
     flaky: bool = False
     saved: bool = False
+    # Whether the arguments came from the solver, with `--verify`.
+    solved: bool = False
     too_large: bool = False
+    no_value: bool = False
     choices: list[int] = field(default_factory=list)
 
     def as_json(self) -> dict[str, Any]:
@@ -55,6 +59,7 @@ class PropertyReport:
             "counterexample": self.counterexample,
             "flaky": self.flaky,
             "saved": self.saved,
+            "solved": self.solved,
         }
 
     def lines(self, reproduce: str) -> list[str]:
@@ -65,8 +70,15 @@ class PropertyReport:
                 f"flaky: case {self.cases} failed, and passed when it ran again alone",
                 "it may depend on the cases before it, or on something outside the test",
             ]
+        elif self.no_value:
+            found = [
+                f"could not generate valid values for case {self.cases}",
+                "give the parameter a generator, as in `port: Port from ports()`",
+            ]
         elif self.saved:
             found = ["property failed on the counterexample saved by an earlier run"]
+        elif self.solved:
+            found = ["property failed on a counterexample of the solver"]
         elif self.too_large:
             found = [f"property failed after {count}; the case is too large to shrink"]
         elif self.counterexample is None:
@@ -88,8 +100,12 @@ def run_property(
     *,
     failures: Path,
     capture: bool,
+    suggested: Sequence[list[int]] = (),
 ) -> tuple[Ending, PropertyReport]:
-    """Run the cases of one test; a failure comes back as its simplest case, with the output of that case."""
+    """Run the cases of one test; a failure comes back as its simplest case, with the output of that case.
+
+    `suggested` has arguments with which the test may fail. They run before the made-up cases.
+    """
     process, folder = property_process(executable, test)
     saved = _SavedFailures(failures, name)
     with ending_with_its_cases(), folder:
@@ -103,13 +119,22 @@ def run_property(
                     saved.store(report)
                     return ending, report
             saved.forget()
+        for arguments in suggested:
+            ending = process.try_arguments(arguments, CASE_SECONDS)
+            if not ending.passed and ending.choices:
+                ending, report = _shrunk(process, ending, PropertyReport(settings.seed, 1, solved=True), settings)
+                if not report.flaky:
+                    saved.store(report)
+                    return ending, report
         ending = process.run_cases(settings.seed, 0, settings.cases, seconds, capture=capture)
         if ending.passed:
             return ending, PropertyReport(settings.seed, settings.cases)
         if ending.case is None or ending.case == PASSED:
             # It failed outside the cases: in the initializer of a module, or after the last one.
             return ending, PropertyReport(settings.seed, 0 if ending.case is None else settings.cases)
-        report = PropertyReport(settings.seed, ending.case + 1)
+        report = PropertyReport(settings.seed, ending.case + 1, no_value=not ending.has_value)
+        if report.no_value:
+            return ending, report
         alone = process.run_cases(settings.seed, ending.case, 1, CASE_SECONDS, show=True)
         if alone.passed:
             # A slow property that ran out of time is not a flaky one: the case is only where it stopped.

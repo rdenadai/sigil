@@ -257,3 +257,93 @@ export class Shape:
     ]
     [error] = found(tmp_path, f"{imports}{override}        requires by > 1\n        return by\n", shapes=shapes)
     assert error[:2] == ("E0400", 4)
+
+
+NAMED = """\
+import config
+from config import TOP
+const LIMIT = 10
+const NAME = 'x'
+type Small = int32 where 0 < value < LIMIT
+type Large = int32 where value >= TOP
+type Other = string where value != NAME
+fn low(n: int32) -> int32:
+    requires n < LIMIT
+    return n
+class Tank:
+    pub fn fill(self, n: int32) -> int32:
+        requires n < config.TOP
+        return n
+class Deep(Tank):
+    pub override fn fill(self, n: int32) -> int32:
+        return n
+record Row:
+    size: int32
+    invariant size < LIMIT
+fn hidden(LIMIT: int32) -> int32:
+    requires LIMIT < 100
+    fn inner(n: int32) -> int32:
+        requires n < LIMIT
+        return n
+    return inner(50)
+fn main() -> None:
+    print(hidden(60))
+"""
+
+
+@pytest.mark.parametrize(
+    ("valid", "broken", "message"),
+    [
+        ("let a: Small = 9", "let a: Small = 10", "10 is not a valid Small: requires 0 < value < LIMIT"),
+        ("let a: Large = 40", "let a: Large = 39", "39 is not a valid Large: requires value >= TOP"),
+        ("let a: Other = 'y'", "let a: Other = 'x'", "'x' is not a valid Other: requires value != NAME"),
+        ("low(9)", "low(10)", "This call breaks the contract of 'low': requires n < LIMIT"),
+        ("Tank().fill(39)", "Tank().fill(40)", "This call breaks the contract of 'fill': requires n < config.TOP"),
+        ("Deep().fill(39)", "Deep().fill(40)", "This call breaks the contract of 'fill': requires n < config.TOP"),
+        (
+            "print(Row { size: 9 })",
+            "print(Row { size: 10 })",
+            "This value breaks the contract of 'Row': invariant size < LIMIT",
+        ),
+    ],
+)
+def test_the_condition_reads_a_constant(tmp_path: Path, valid: str, broken: str, message: str) -> None:
+    line = NAMED.count("\n") + 1
+    assert errors(tmp_path, f"{NAMED}    {valid}\n", config="export const TOP = 40\n") == []
+    assert errors(tmp_path, f"{NAMED}    {broken}\n", config="export const TOP = 40\n") == [("E0401", line, message)]
+
+
+IMPORTED = """\
+export const RATE: float64 = -1
+export const SCALE = 2.5
+export const OPEN = false
+export const NAME = 'x'
+export const COMPUTED = (1 + 1) * 2 - 1
+export const LEFT = 17 % 10
+"""
+
+
+@pytest.mark.parametrize(
+    ("condition", "valid", "broken"),
+    [
+        ("float64 where value > RATE", "0.5", "-1.0"),
+        ("float64 where value > config.RATE", "0.5", "-1.0"),
+        ("float32 where value < SCALE", "2.0", "2.5"),
+        ("string where value != NAME", "'y'", "'x'"),
+        ("string where value != config.NAME", "'y'", "'x'"),
+        ("bool where value != OPEN", "true", "false"),
+        ("int32 where value > config.COMPUTED", "4", "3"),
+        ("int32 where value > config.LEFT", "8", "7"),
+    ],
+)
+def test_the_condition_reads_an_imported_constant(tmp_path: Path, condition: str, valid: str, broken: str) -> None:
+    # `again` exports the names a second time.
+    start = f"import config\nfrom again import RATE, SCALE, OPEN, NAME\ntype Tested = {condition}\nlet a: Tested = "
+    modules = {
+        "config": IMPORTED,
+        "again": "from config import RATE, SCALE, OPEN, NAME\nexport RATE, SCALE, OPEN, NAME\n",
+    }
+    assert errors(tmp_path, f"{start}{valid}\n", **modules) == []
+    [(code, line, message)] = errors(tmp_path, f"{start}{broken}\n", **modules)
+    assert (code, line) == ("E0401", 4)
+    assert message.startswith(f"{broken} is not a valid Tested")

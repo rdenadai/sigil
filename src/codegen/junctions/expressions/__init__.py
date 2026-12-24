@@ -135,6 +135,9 @@ class JunctionCodegenMixin(
         source_type = self._node_semantic_type(source_node)
         temporary_start = len(getattr(self, "_expression_temporaries", ()))
         source = self._emit_expression(source_node, source_type)
+        if owned := self._type_ops_contains_complex(source_type):  # type: ignore[attr-defined]
+            # A complex literal lives in this frame, and the release below would free it.
+            source = self._own_expression_result(source_node, source, source_type)  # type: ignore[attr-defined]
         name = str(node.value)
         previous_slot = self._locals.get(name)
         previous_type = self._local_semantic_types.get(name)
@@ -142,7 +145,10 @@ class JunctionCodegenMixin(
         self._builder.store(source, slot)
         self._locals[name] = slot
         self._local_semantic_types[name] = source_type
-        self._track_owned_receiver(source_node, source, source_type)
+        if owned:
+            self._track_expression_temporary(source, source_type)  # type: ignore[attr-defined]
+        else:
+            self._track_owned_receiver(source_node, source, source_type)
         try:
             result = (
                 self._emit_scalar_receiver_distributed_method(node)

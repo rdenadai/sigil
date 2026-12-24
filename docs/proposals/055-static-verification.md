@@ -1,6 +1,6 @@
 ---
 sep: 055
-status: accepted
+status: partial
 proposed: 2026-12-19
 approved: 2026-12-23
 implemented:
@@ -9,10 +9,12 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
-> An optional layer over
+> **Status:** partial. `--verify` proves integer code without loops and recursion;
+> see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
+
+**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl).
 
 ## Motivation
 
@@ -172,15 +174,26 @@ These follow Dafny's design and are not in v1.
 | strict | `@verify(strict)` on a function, or `mode = "strict"` under `[verify]` in `sigil.toml` ([SEP-039](039-package-manager.md)) | compile error |
 
 `@verify(strict)` is an attribute that the compiler owns, like `@repr(C)`
-([SEP-038](038-ffi.md)). It is not a decorator call, and nothing runs for it.
+([SEP-038](038-ffi.md)). It is not a decorator call, and nothing runs for it. It goes
+before a function at the top of a file. A decorator of the program can still be
+called `verify`: only this exact form is the attribute.
 
-In every mode, a proven obligation removes its runtime check. An unproven one
+A build or a run of a program with strict code verifies that code without
+`--verify`, so it needs the solver. In strict code everything that is not a proof is an
+error: a counterexample, a limit, a contradiction, and code that is not modelled.
+`mode = "strict"` applies to the files of the project, never to its dependencies.
+
+In every mode, a proven obligation removes its runtime check (not implemented yet: today
+every check stays). An unproven one
 keeps it, also with `--optimize`: only a proof removes a check. In the default
 mode nothing is proven, so the program behaves exactly as SEP-047 and SEP-048
 define.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
-then only from the cache plus a small resource limit per obligation.
+then from the cache, plus a small resource limit for what the cache does not
+have. A plain `--check` does not verify strict code, so an editor never waits for a
+solver. `sigil test` proves nothing either: there `--verify` only looks for
+counterexamples of property tests.
 
 ## Solver
 
@@ -199,28 +212,36 @@ such.
 
 `sigil.toml` may pin the solver version (`[verify] solver = "z3 4.13"`). Strict
 mode then refuses another version, since a different one can fail to prove the
-same fact.
+same fact. `z3 4.13` accepts 4.13 and all its patch versions.
 
 Each obligation is hashed (its SMT-LIB2 text plus the solver name and
 version). Results are cached in the build directory, so an unchanged
 function is not re-verified. `--check` reads the cache but never writes it.
 
+There is one file for each program, `.<name>.proofs.json`. It has only the answers that
+the last build used, and a digest, so that a damaged file is ignored. A proof and a
+counterexample count for every limit. "Unknown" counts only for a limit that is not
+larger than the one it came from, and an answer that hit the clock is never saved. The
+file is trusted like the other files of the build directory: someone who can change
+it can also change the program there.
+
 ## Diagnostics
 
 Verification is a new diagnostics stage, `verify`, in the `sigilc.diagnostics/1`
-envelope ([SEP-034](034-structured-diagnostics.md)). Its E-codes are reserved
-later, when the first obligation kinds land. A failed obligation reports the
+envelope ([SEP-034](034-structured-diagnostics.md)), with the codes `E0425` to
+`E0429`. A failed obligation reports the
 source clause, the path to it, and, when the solver returns a model, a
 counterexample in source terms:
 
 ```text
-warning: could not prove 'requires amount <= account.balance'
-  --> bank.sl:14:12
-  counterexample: account.balance = 0, amount = 1
+warning[E0425]: cannot prove that `requires x >= 0` holds
+  --> main.sl:8:16
+   = note: counterexample: x = -1
 ```
 
-A counterexample can be replayed as a property test
-([SEP-054](054-property-based-testing.md)).
+`sigil test --verify` looks for counterexamples of property tests and runs them
+([SEP-054](054-property-based-testing.md)). A `test` is not verified otherwise,
+because no build has it.
 
 ## Soundness boundaries
 
@@ -287,15 +308,70 @@ Settled when the SEP was accepted (2026-12-23):
 - **Unproven checks stay**, also with `--optimize`.
 - **Strict mode is `@verify(strict)`**, an attribute owned by the compiler.
 
-## Open questions
+Settled by the first version of `--verify` (2026-12-24):
 
-- How should counterexamples map bit-vectors and sequences back to source values
-  readably? The solver MVP decides it with real examples.
+- **Counterexamples** show the parameters as Sigil values, and the result of each
+  call that only its contract describes: `x = 3, half(3) = 1`. How to show
+  sequences is open until they are modelled.
+- **Never proven by silence.** A function with one part that has no exact
+  translation is reported as not verified (`E0427`), as a whole.
+- **Contradictions are reported** (`E0428`): assumptions that can never hold
+  together, and the `ensures` of a called function that no result can keep. A
+  branch that cannot run is not a contradiction.
+- **A failed check is a fact for what follows it**, because the program stops
+  there. This is sound only while the runtime checks stay, so the removal of
+  proven checks must not use a fact that was not proven.
+- **Clauses can stop too.** An overflow or a division by zero in a clause is an
+  obligation like the others.
+- **A build with `--verify` or strict code always verifies**: it does not use a cached
+  build, only the saved answers.
+- **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
+  that is about 1 and 10 seconds.
+- **Dependencies are not verified**, with or without strict mode: only their authors
+  can change them. Their contracts still count at each call.
 
 ## Status
 
-Accepted. No compiler stage implements verification. Runtime checking, the
-default mode, is defined by SEP-047 and SEP-048.
+Partial. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
+`sigil build --verify` run z3 (tested with 4.8.12 and 5.5). It looks at functions
+that are `pure`, have a contract, or call a function that has one. No runtime check
+is removed yet.
+
+Modelled, with the exact behaviour of the compiled program (a test compares each
+operation with native code, for all pairs of `int8` and `byte`, and at the edges of
+the wider types):
+
+| Area | What |
+|---|---|
+| types | `bool`, `byte`, `int8`, `int32`, `int64`, and refinements of them; `Option`, `Result`, and enums, also generic ones |
+| arithmetic | `+`, `-`, `*` and `-x` that trap on overflow; `//` and `%` that round down, and trap on 0 and on the overflow of the lowest number `// -1` |
+| bits | `&`, `\|`, `^`, `~`; `<<` and `>>`, which trap on an invalid count |
+| comparisons | all six, chained ones, `and`, `or`, `not`, with their lazy evaluation |
+| conversions | widening, narrowing (which drops bits), to `byte` (which traps), to `bool` |
+| builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
+| code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
+| values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
+| calls | by contract when the function has one; otherwise the body is followed |
+
+A value with cases is a tag and the fields of each case. A field whose type has no
+translation, and what lies more than three levels inside an unknown value, is hidden: a
+program can hold it and pass it on, but the use of it is `E0427`. Two hidden values are
+never taken for the same one. An arm of a `match` runs only if no earlier one matched, and
+that one of them does match is an obligation too, so nothing rests on the check of the
+analyzer.
+
+Not modelled, and so `E0427`: loops, recursion, tuples, `Union`, `try`, a variant with
+omitted or reordered fields, `**`, `/`, floats, strings,
+collections, records, classes, methods, generic and async functions, effects,
+functions inside functions, decorated functions, named, default and spread arguments,
+module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
+assignment, and code outside functions.
+
+The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
+
+Missing: removal of proven checks, cvc5, and phases 3 to 5, except for strict mode and the facts of enums,
+`Option`, and `Result`. The default mode, runtime checking, is
+defined by SEP-047 and SEP-048.
 
 ## See also
 

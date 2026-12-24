@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from src.analyzer.conversions import arms_of
 from src.analyzer.open_types import is_open
+from src.analyzer.statements import INTEGER_LIMITS
 from src.analyzer.types import (
+    BYTE,
     FLOAT32,
     FLOAT64,
     INT8,
@@ -14,6 +17,7 @@ from src.analyzer.types import (
     OptionType,
     SemanticType,
     TupleType,
+    UnionType,
     can_assign,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -25,12 +29,67 @@ def _holds_int8(kind: object) -> bool:
         return True
     nested = [getattr(kind, name, None) for name in ("inner", "element", "key", "value")]
     return any(
-        _holds_int8(item) for item in (*nested, *getattr(kind, "elements", ())) if isinstance(item, SemanticType)
+        _holds_int8(item)
+        for item in (*nested, *getattr(kind, "elements", ()), *getattr(kind, "members", ()))
+        if isinstance(item, SemanticType)
     )
+
+
+_COLLECTIONS = {
+    ASTType.TUPLE_LITERAL,
+    ASTType.LIST_LITERAL,
+    ASTType.SET_LITERAL,
+    ASTType.ARRAY_LITERAL,
+    ASTType.MAP_LITERAL,
+}
 
 
 class LiteralContextAnalyzerMixin:
     """Retypes literals that were visited before the type of their place was known."""
+
+    def _literal_member(self, value, expected):
+        """Return the member of a union whose type a collection literal takes, or ``expected`` when there is none.
+
+        ``[1]`` is a ``list[int32]`` by itself, and only the other types that its elements can take tell that a
+        ``Union[list[int8], string]`` holds it.
+        """
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        if not isinstance(expected, UnionType) or value.type not in _COLLECTIONS:
+            return expected
+        if any(can_assign(member, self._node_type(value)) for member in expected.members):
+            return expected
+        return next((member for member in expected.members if self._can_become(value, member)), expected)
+
+    def _can_become(self, value, kind):
+        """Tell whether a literal can have this type. A condition of a refinement is not part of the answer."""
+        while isinstance(kind, OptionType) and value.type != ASTType.NONE_LITERAL:
+            kind = kind.inner
+        kind = kind.wide or kind
+        if isinstance(kind, UnionType):
+            return any(self._can_become(value, member) for member in kind.members)
+        slots = self._literal_slots(value, kind)
+        if slots is None:
+            source = self._own_type(value)
+            if kind in INTEGER_LIMITS and source in INTEGER_LIMITS and kind != BYTE:
+                number, (lowest, highest) = self._constant_integer(value), INTEGER_LIMITS[kind]
+                return can_assign(kind, source) or number is not None and lowest <= number <= highest
+            return can_assign(kind, source)
+        written = self._node_type(value)
+        if type(written) is not type(kind) or written.name.split("[")[0] != kind.name.split("[")[0]:
+            return False
+        if isinstance(kind, TupleType) and not kind.variadic and len(kind.elements) != len(value.children):
+            return False
+        return all(
+            can_assign(kind, self._node_type(child))
+            if child.type == ASTType.SPREAD_EXPRESSION
+            else self._can_become(child, part)
+            for child, part, _ in slots
+        )
+
+    def _own_type(self, value):
+        """Return the type of an element before the literals beside it made it wider."""
+        return self._value_type(value.children[0] if value.metadata.get("implicit_conversion") else value)
 
     def _contextualize_spread_literals(self, argument, parameters, position):
         source = argument.children[0]
@@ -42,8 +101,7 @@ class LiteralContextAnalyzerMixin:
                 continue
             expected = parameters[index]
             self._close_literal(item, expected)
-            while isinstance(expected, OptionType):
-                expected = expected.inner
+            expected = self._literal_member(item, expected)
             if not item.children and (
                 item.type == ASTType.LIST_LITERAL
                 and isinstance(expected, CollectionType)
@@ -137,15 +195,10 @@ class LiteralContextAnalyzerMixin:
         if value.type == ASTType.MATRIX_LITERAL:
             self._close_literal(value, expected)
             return
+        expected = self._literal_member(value, expected)
         if not _holds_int8(expected) or can_assign(expected, self._node_type(value)):
             return
-        if value.type not in {
-            ASTType.TUPLE_LITERAL,
-            ASTType.LIST_LITERAL,
-            ASTType.SET_LITERAL,
-            ASTType.ARRAY_LITERAL,
-            ASTType.MAP_LITERAL,
-        }:
+        if value.type not in _COLLECTIONS:
             self._contextualize_integer_literal(value, expected)
             return
         wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
@@ -155,6 +208,21 @@ class LiteralContextAnalyzerMixin:
     def _contextualize_integer_literal(self, item, expected):
         while isinstance(expected, OptionType):
             expected = expected.inner
+        own = self._own_type(item)
+        if isinstance(expected, UnionType) and INT8 in expected.members and not can_assign(expected, own):
+            expected = INT8
+        if expected == INT8 and item.metadata.get("implicit_conversion"):
+            # ``[small(), 9]`` is a list[int32] by itself, so ``small()`` was widened to stand beside the 9.
+            self._restore_converted_operand(item)
+            self._record_type(item, own)
+        if own == INT8:
+            return
+        if expected == INT8 and (arms := arms_of(item)):
+            for arm in arms:
+                self._contextualize_integer_literal(arm, expected)
+            if all(self._node_type(arm) == INT8 for arm in arms):
+                self._record_type(item, INT8)
+            return
         literal = item.type == ASTType.INTEGER_LITERAL or (
             item.type == ASTType.UNARY_EXPRESSION
             and len(item.children) == 1

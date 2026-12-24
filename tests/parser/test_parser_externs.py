@@ -76,9 +76,9 @@ def test_repr_c_attribute_marks_a_record(parse, prefix: str) -> None:
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("@repr(Rust)\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
-        ("@trace\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
-        ("@repr(C, D)\nrecord Point:\n    x: int32\n", "only the @repr(C) attribute"),
+        ("@repr(Rust)\nrecord Point:\n    x: int32\n", "only the attributes @repr(C) and @derive"),
+        ("@trace\nrecord Point:\n    x: int32\n", "only the attributes @repr(C) and @derive"),
+        ("@repr(C, D)\nrecord Point:\n    x: int32\n", "only the attributes @repr(C) and @derive"),
         ("fn main() -> int32:\n    @repr(C)\n    record Point:\n        x: int32\n    return 0\n", "module top level"),
     ],
 )

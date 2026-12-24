@@ -1,12 +1,11 @@
 """Nested short-circuit effects for docs/examples/02-intermediate/18-destructuring.sl."""
 
 from pathlib import Path
-import subprocess
-import sys
+
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -720,13 +719,7 @@ fn main() -> None:
     print(result)
 """
     )
-    result = subprocess.run(
-        [sys.executable, "-m", "src.main", str(program), "--build-dir", str(tmp_path / "build"), "--optimize", "--run"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+    result = compile_program(program, tmp_path / "build", "--optimize", "--run")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "9\n7\n"
     optimized_ir = (tmp_path / "build/optimized_opt.ll").read_text()

@@ -852,3 +852,68 @@ fn main() -> None:
 """,
         "true\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n",
     )
+
+
+def test_a_collection_literal_takes_the_type_of_the_member_that_can_hold_it(tmp_path: Path) -> None:
+    source = """\
+type Port = int32 where value > 0
+type Word = string where len(value) > 0
+fn f(x: Union[list[int8], string]) -> None:
+    print(x)
+record R:
+    a: Union[list[int8], string]
+fn g() -> Option[Union[list[Port], string]]:
+    return [3]
+fn main() -> None:
+    let z: Union[list[int64], string] = [1]
+    let a: Union[list[int8], string] = [1]
+    let b: Union[list[Port], string] = [1]
+    let c: Union[int32, tuple[Port, bool], list[Word]] = (9, true)
+    let d: Union[int32, tuple[Port, bool], list[Word]] = ['a']
+    let e: Union[map[string, int8], set[Port]] = {'a': 1}
+    let h: Union[map[string, int8], set[Port]] = {4}
+    let i: Union[list[int8], list[Word]] = ['q']
+    let j: Union[list[int8], list[Word]] = [-3]
+    let k: list[Union[list[int8], string]] = [[1], 'a']
+    let l: Union[tuple[int8, int8], string] = (1, 2)
+    let m: Union[list[list[int8]], string] = [[1], []]
+    f([1])
+    let r = R { a: [1] }
+    a := [2]
+    k.append([5])
+    print(z)
+    print(b)
+    print(c)
+    print(d)
+    print(e)
+    print(h)
+    print(i)
+    print(j)
+    print(k)
+    print(l)
+    print(m)
+    print(r.a)
+    print(a)
+    let n: list[int8] = [1]
+    n := [2]
+    print(n)
+    print(g())
+"""
+    expected = """\
+[1]
+[1]
+(9, true)
+[a]
+{a: 1}
+{4}
+[q]
+[-3]
+[[1], a, [5]]
+(1, 2)
+[[1], []]
+[1]
+[2]
+[2]
+[3]
+"""
+    run_with_asan(tmp_path, source, "[1]\n" + expected)

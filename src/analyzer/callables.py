@@ -5,22 +5,20 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from src.analyzer.core_methods import NEW_FROM_FIELDS
+from src.analyzer.iterables import iterated_element
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.standard import LITERAL_CHOICES
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RefinementSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
-    ArrayType,
     BOOL,
-    CHAR,
     ClassType,
-    EntryType,
     CollectionType,
     INT32,
     INT8,
     INT64,
     IteratorType,
-    MapType,
     NONE,
     FunctionType,
     GenericType,
@@ -29,7 +27,6 @@ from src.analyzer.types import (
     ProtocolType,
     RangeType,
     ResultType,
-    STRING,
     TupleType,
     TypeParameterType,
     SemanticType,
@@ -37,6 +34,10 @@ from src.analyzer.types import (
     can_assign,
 )
 from src.parser.schema import ASTNode, ASTType
+
+
+# The builtins that read their first argument as an iterator.
+_STAGES = frozenset({"take", "skip", "transform", "filter", "to_list", "reduce", "each"})
 
 
 class CallableAnalyzerMixin:
@@ -73,6 +74,8 @@ class CallableAnalyzerMixin:
                 self._check_effects(signature.effects, node)
             self._record_type(node, NONE)
             return node
+        if node.value == NEW_FROM_FIELDS:
+            return self._visit_new_from_fields(node)  # type: ignore[attr-defined]
         symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
         if symbol is not None:
             node.metadata["resolved_symbol"] = symbol
@@ -124,6 +127,10 @@ class CallableAnalyzerMixin:
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
             if node.value == "hash":
                 return self._visit_hash_call(node)  # type: ignore[attr-defined]
+            if node.value == "clone":
+                return self._visit_clone_call(node)  # type: ignore[attr-defined]
+            if node.value == "reversed":
+                return self._visit_reversed_call(node)  # type: ignore[attr-defined]
             spreads = [argument for argument in node.children if argument.type == ASTType.SPREAD_EXPRESSION]
             multi_spread = bool(
                 spreads
@@ -172,6 +179,8 @@ class CallableAnalyzerMixin:
                         visited = self._visit_expecting(argument, callback)  # type: ignore[attr-defined]
                     else:
                         visited = self._safe_visit(argument)
+                    if not arguments and node.value in _STAGES and argument.type != ASTType.SPREAD_EXPRESSION:
+                        visited = self._iterate_source(node, visited)  # type: ignore[attr-defined]
                     arguments.append(visited)
                     if multi_spread and node.value in {"range", "take", "skip"}:
                         builtin_integer_snapshots[id(visited)] = self._constant_integer(visited)
@@ -227,7 +236,7 @@ class CallableAnalyzerMixin:
             signature, own = self._call_instance(signature, symbol)  # type: ignore[attr-defined]
             visited = self._c_callback_view(signature) if callbacks else signature  # type: ignore[attr-defined]
             constructor = self._begin_matrix_call(node, symbol)  # type: ignore[attr-defined]
-            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, own))
+            arguments = self._visit_call_arguments(node, self._explicit_signature(node, visited, own), symbol, own)
             if constructor is not None:
                 self._end_matrix_call(node, constructor)  # type: ignore[attr-defined]
             if callbacks:
@@ -286,6 +295,21 @@ class CallableAnalyzerMixin:
                 )
             for argument in arguments:
                 self._require_known(self._node_type(argument))  # type: ignore[attr-defined]
+            if node.value == "iter" and not spreads:
+                message = "iter requires a variadic tuple, list, set, array, range, or string"
+                iterated = self._iterated(arguments[0], message)  # type: ignore[attr-defined]
+                if isinstance(self._node_type(iterated), IteratorType):  # type: ignore[attr-defined]
+                    # The iterator of an object, or an iterator, which is its own.
+                    if iterated is arguments[0]:
+                        return self._visit_method_of_call(node, iterated, "iter", visited=True)
+                    node.type, node.value, node.children, node.metadata = (
+                        iterated.type,
+                        iterated.value,
+                        iterated.children,
+                        iterated.metadata,
+                    )
+                    self._record_type(node, self._node_type(iterated))  # type: ignore[attr-defined]
+                    return node
             if node.value not in {"print", "min", "max", "abs", "len", "range", "next"}:  # The others iterate.
                 self._reject_complex_iteration(node, self._node_type(arguments[0]))  # type: ignore[attr-defined]
             if node.value == "range" and len(arguments) == 3:
@@ -293,21 +317,7 @@ class CallableAnalyzerMixin:
                 if builtin_integer_snapshots.get(id(step), self._constant_integer(step)) == 0:
                     self._raise_error("range step cannot be zero", step, TypeMismatchError, code="E0380")
             if node.value == "iter":
-                source_type = self._node_type(arguments[0])
-                valid_tuple = isinstance(source_type, TupleType) and source_type.variadic and source_type.elements
-                valid_collection = isinstance(source_type, CollectionType) and source_type.name.startswith(
-                    ("list[", "set[")
-                )
-                valid_array = isinstance(source_type, ArrayType)
-                valid_map = isinstance(source_type, MapType)
-                if (
-                    not valid_tuple
-                    and not valid_collection
-                    and not valid_map
-                    and not valid_array
-                    and not isinstance(source_type, (RangeType,))
-                    and source_type != STRING
-                ):
+                if self._iterator_element_type(self._node_type(arguments[0])) is None:
                     self._raise_error(
                         "iter requires a variadic tuple, list, set, array, range, or string",
                         node,
@@ -438,21 +448,9 @@ class CallableAnalyzerMixin:
             # One int64 bound makes an int64 range, so `range(len(values))` works; int32 bounds widen.
             wide = any(self._node_type(argument) == INT64 for argument in arguments)
             result_type = RangeType(INT64 if wide else INT32)
-        elif is_builtin_call and node.value == "iter" and arguments:
-            source_type = self._node_type(arguments[0])
-            element_type = (
-                source_type.elements[0]
-                if isinstance(source_type, TupleType)
-                else CHAR
-                if source_type == STRING
-                else EntryType(source_type.key, source_type.value)
-                if isinstance(source_type, MapType)
-                else source_type.element
-            )
-            result_type = IteratorType(element_type)
         elif is_builtin_call and node.value == "next" and arguments:
             result_type = ResultType(OptionType(self._node_type(arguments[0]).element), ClassType("PipelineError"))
-        elif is_adapter_builtin and arguments:
+        elif is_builtin_call and (node.value == "iter" or is_adapter_builtin) and arguments:
             result_type = IteratorType(self._iterator_element_type(self._node_type(arguments[0])))
         elif is_callback_builtin and arguments:
             source_type = self._node_type(arguments[0])
@@ -501,7 +499,13 @@ class CallableAnalyzerMixin:
         return True
 
     def _visit_method_of_call(
-        self: Any, node: ASTNode, receiver: ASTNode, method: str, metadata: dict[str, Any] | None = None
+        self: Any,
+        node: ASTNode,
+        receiver: ASTNode,
+        method: str,
+        metadata: dict[str, Any] | None = None,
+        *,
+        visited: bool = False,
     ) -> ASTNode:
         """Analyze `len(value)` as the call `value.len()`, rewriting the node in place."""
         call = ASTNode(type=ASTType.CALL_EXPRESSION, value=method, token=node.token, metadata=metadata or {})
@@ -513,6 +517,7 @@ class CallableAnalyzerMixin:
         else:
             node.value = f"__{method}_receiver_{node.token.line}_{node.token.column}"
             node.metadata["junction_receiver_expression"] = receiver
+            node.metadata["visited_receiver"] = visited
         return self.visit(node)
 
     def _stage_callback_type(self, node: ASTNode, arguments: list[ASTNode]) -> SemanticType | None:
@@ -530,21 +535,7 @@ class CallableAnalyzerMixin:
 
     @staticmethod
     def _iterator_element_type(source_type: SemanticType) -> SemanticType | None:
-        if isinstance(source_type, IteratorType):
-            return source_type.element
-        if isinstance(source_type, TupleType) and source_type.variadic and source_type.elements:
-            return source_type.elements[0]
-        if isinstance(source_type, CollectionType) and source_type.name.startswith(("list[", "set[")):
-            return source_type.element
-        if isinstance(source_type, ArrayType):
-            return source_type.element
-        if isinstance(source_type, MapType):
-            return EntryType(source_type.key, source_type.value)
-        if isinstance(source_type, RangeType):
-            return source_type.element
-        if source_type == STRING:
-            return CHAR
-        return None
+        return iterated_element(source_type)
 
     def _check_literal_choices(
         self, node: ASTNode, signature: FunctionType, choices: dict[str, frozenset[str]]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.comptime import merged_integer
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -71,8 +72,9 @@ class JunctionOperatorAnalyzerMixin:
                 for symbol, original in zip(symbols, before, strict=True):
                     if skipped:
                         self._set_compile_time_integer(symbol, original)  # type: ignore[attr-defined]
-                    elif literal is None and symbol.compile_time_integer != original:
-                        self._set_compile_time_integer(symbol, None)  # type: ignore[attr-defined]
+                    elif literal is None:
+                        value = merged_integer(symbol.compile_time_integer, original)
+                        self._set_compile_time_integer(symbol, value)  # type: ignore[attr-defined]
         if isinstance(left_type, UnknownType) or isinstance(right_type, UnknownType):
             return self._record_type(node, UnknownType("junction operation operand")) and node
 

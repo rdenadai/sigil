@@ -1,19 +1,20 @@
 ---
 sep: 054
-status: partial
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Property-Based Testing
 
-> **Status:** partial. Tests with parameters, builtin and explicit generators,
-> shrinking, reports, and saved counterexamples work on Linux. Generators for
-> refinement types ([SEP-048](048-refinement-types.md)) are not written yet: a parameter
-> of such a type names its own, or is error `E0396`. Extends the test
-> runner of [SEP-037](037-test-runner.md).
+> **Status:** implemented. Tests with parameters, builtin and explicit generators,
+> shrinking, reports, and saved counterexamples work on Linux. A parameter of a
+> refinement type ([SEP-048](048-refinement-types.md)) gets valid values only. With
+> `--verify` the counterexamples of a solver
+> ([SEP-055](055-static-verification.md)) run first. Extends the test runner of
+> [SEP-037](037-test-runner.md).
 
 **Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.testing`](../lang/std/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
 
@@ -98,7 +99,8 @@ handler clauses always write it after the effect: `Draw.int32`.
 **Builtin generators** exist for `bool`, `byte`, `char`, `int8`, `int32`,
 `int64`, `float32`, `float64`, `string`, `list[T]`, `set[T]`, `map[K, V]`,
 `array[T, N]`, tuples, `Option[T]`, `Result[T, E]`, and `Union[...]` of
-generable members. Integer generators favor small values and the edges
+generable members, and for a refinement of any of these (see
+[Refinements](#refinements-contracts-purity)). Integer generators favor small values and the edges
 (`0`, `-1`, minimum, maximum). Float generators include `0.0`, `-0.0`, and
 infinities, but not NaN: it is not equal to itself, so it would break every
 property that uses `==`. An explicit generator can return it. Collection sizes
@@ -135,9 +137,9 @@ built on it: `list_of(element)`, `one_of(generators)`, and
 `frequency(weights, generators)`, which take generator functions. The compiler
 puts the expression after `from` in a function of its own, with a handler for
 `Draw` that reads from the case's choice sequence. The file need not import
-`Draw` for that. For a parameter of type `Option[T]` or `Union[T, ...]` the generator
-must return that type; one that returns `T` is error `E0300`. No new mocking or generator syntax is needed: this is the same
-mechanism SEP-037 uses for mocks.
+`Draw` for that. A literal takes the type of the parameter. For a parameter of type `Option[T]` or `Union[T, ...]` the generator
+function must return that type; one that returns `T` is error `E0300`. No new mocking
+or generator syntax is needed: this is the same mechanism SEP-037 uses for mocks.
 
 Generators for records, classes, and enums are not derived
 automatically; automatic derivation is out of scope for this SEP.
@@ -205,6 +207,17 @@ first and forgets it once it passes. With `--seed` a run depends on the seed alo
 The old seed may give other cases after an edit of the test, so the report of a saved
 case prints the command without `--seed`.
 
+### Counterexamples of a solver
+
+`sigil test --verify` first asks z3 ([SEP-055](055-static-verification.md)) for
+arguments that make a test fail. It does so for each test that gets all its values from
+the builtin generators and uses only what SEP-055 models; the others run as always. The
+arguments are only candidates, because of a function with a contract the solver knows no
+more than that contract. So the runner tries each one as a case, before the made-up
+cases. A case that fails is shrunk, reported, and saved like any other. A case that passes
+changes nothing. This finds what random values almost never hit, as in
+`assert_ne(id, 987654321012345)`.
+
 ### Reporting
 
 ```text
@@ -237,7 +250,8 @@ loop, or of the shrunk case:
  "status": "fail", "exit": -6, "stdout": "", "stderr": "...",
  "message": "killed by signal SIGABRT",
  "property": {"seed": 42, "cases": 37, "shrinks": 12,
-              "counterexample": {"items": "[0, 1]"}, "flaky": false, "saved": false}}
+              "counterexample": {"items": "[0, 1]"}, "flaky": false, "saved": false,
+              "solved": false}}
 ```
 
 ### Runtime PRNG
@@ -250,12 +264,29 @@ the same generator, so that a seed means one thing in Sigil.
 
 ### Refinements, contracts, purity
 
-- A parameter of refinement type ([SEP-048](048-refinement-types.md)) is
-  generated from its base and filtered by the predicate in v1. Too many
-  rejections fail the test with "could not generate valid values"; an
-  explicit generator fixes that. Smarter refinement generators are a later
-  step.
-- A contract violation inside a property is a failure like an assertion.
+- A parameter of a refinement type ([SEP-048](048-refinement-types.md)) gets
+  valid values only, also inside another type, as in `list[Port]` or
+  `Option[Port]`. The compiler reads the simple limits of the condition, the
+  parts joined by `and` that compare `value` or its length with a literal or
+  a constant that the compiler knows ([SEP-047](047-design-by-contract.md)), or
+  that have the form `value % n == r`, and the generator draws inside them.
+  `1 <= value <= 65535` and `value % 2 == 0` therefore refuse nothing. Any other
+  part is a filter: the generator makes another value until the condition
+  holds.
+- After 10,000 refused values in a row, or 5 seconds of them in one case, the
+  test fails with "could not generate valid values" and the condition. Such a
+  run ends at once: there is no case to make smaller or to save. An explicit
+  generator fixes it. A condition that contradicts itself, as in
+  `value > 5 and value < 3`, fails without an attempt.
+- A smaller case whose values break a condition is no candidate, so a
+  counterexample is always valid. The report shows a value as an expression
+  of the refinement: a plain literal where that is enough, and
+  `Pair((101, 'abc'))` for a tuple.
+- A contract violation inside a property is a failure like an assertion,
+  whether the test broke a `requires` or the function its `ensures`. The place of
+  the clause and the side to blame decide whether two are the same failure. A test
+  has no way to skip a case: a parameter of a refinement type, or a generator,
+  gives only the values that a `requires` allows.
 - Generators may perform `Draw` only. Other effects in a generator are
   rejected, `Blocking` too, so a case depends only on its sequence.
 
@@ -266,8 +297,7 @@ the same generator, so that a seed means one thing in Sigil.
 - [SEP-022](022-effects.md): the `Draw` effect and its handler.
 - [SEP-042](042-standard-library-modules.md): `std.testing`.
 - [SEP-049](049-sum-types.md): enums as generated values. Optional.
-- [SEP-048](048-refinement-types.md): refinement generators. Optional, later
-  step.
+- [SEP-048](048-refinement-types.md): refinement types. Optional.
 
 Optional: [SEP-055](055-static-verification.md); solver counterexamples can
 seed cases. Property testing is complete without it.
@@ -283,7 +313,7 @@ seed cases. Property testing is complete without it.
 4. A saved failure database, so a fixed counterexample is replayed first on
    the next run.
 
-Phases 1, 2, and 4 are implemented.
+Implemented: all four phases.
 
 This SEP can start early and in parallel with the rest of the series; it
 needs no new type-system feature.
@@ -310,12 +340,14 @@ Settled when the SEP was accepted (2026-12-23):
 - **"Same failure"** is the assertion location or the kind of trap.
 - **100 cases by default.** A time budget would make a run depend on the
   machine; `--cases` raises the number, for example in a nightly job.
+- **No `assume`.** A condition on the input belongs to its type or its
+  generator, where a filter that refuses too much is reported.
 - **Properties are tests only.** A fact that belongs to a function is a
   contract ([SEP-047](047-design-by-contract.md)).
 
 ## Status
 
-Partial, 2026-12-23. Implemented on Linux:
+Implemented on Linux, 2026-12-24:
 
 - the grammar, the generator functions (`src/parser/properties.py`), and `E0396`;
 - `std.testing` (`src/std/testing.sl`);
@@ -323,14 +355,17 @@ Partial, 2026-12-23. Implemented on Linux:
   driven by one constant per type that describes its values
   (`src/codegen/properties.py`);
 - the runner, shrinking, and saved counterexamples in `src/properties/`;
-- text and JSON reports, `--cases`, `--seed`, and `--max-shrinks`.
+- text and JSON reports, `--cases`, `--seed`, and `--max-shrinks`;
+- values of refinement types: `src/analyzer/refinements/domain.py` reads the
+  limits of a condition, and `src/runtime/testing/values.c` draws and filters;
+- the arguments that a solver finds, with `--verify`: `src/verification/tests.py`
+  asks for them, and `src/runtime/testing/choices.c` turns them into choices.
 
 `tests/properties/` holds property tests of the builtin types and the standard
 library, written in Sigil.
 
-Missing: generators for refinement types (SEP-048), and seeding from
-SEP-055 counterexamples. A builtin generator for enums
-([SEP-049](049-sum-types.md)) is not written yet; a test names its own.
+Records, classes, and enums ([SEP-049](049-sum-types.md)) have no builtin generator, as
+decided above; a test names its own.
 
 ## See also
 

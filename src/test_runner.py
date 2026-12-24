@@ -16,7 +16,7 @@ import shlex
 import signal
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, TextIO
@@ -27,6 +27,7 @@ from src.build_cache import BuildCache, CachedBuild, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project, source_files
 from src.cli.toolchain import LinkOptions
+from src.comptime.runner import Runner
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
@@ -51,6 +52,8 @@ class TestBinary:
     properties: frozenset[int]
     # The folder of this build, where no other build replaces the executable before it runs.
     files: BuildFiles
+    # Arguments with which a property may fail, by the index of the test: the solver found them with `--verify`.
+    suggested: dict[int, list[list[int]]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -103,6 +106,7 @@ def _build(
     optimize: bool,
     link: LinkOptions,
     found: list[dict[str, Any]] | None = None,
+    verify: bool = False,
 ) -> TestBinary | None:
     """Compile one file in test mode; report its diagnostics and return None when it does not compile.
 
@@ -131,6 +135,7 @@ def _build(
         ast = Parser(Lexer(filename=display, lines=lines).tokenize(), lines).parse()
         project = find_project(source_path)
         root = project.root if project is not None else None
+        packages = load_packages(source_path, project, source)
         graph = load_module_graph(
             source_path,
             ast,
@@ -140,14 +145,22 @@ def _build(
             root=root,
             entry_filename=display,
             display=display_path,
-            packages=load_packages(source_path, project, source),
+            packages=packages,
         )
         key = cache_key(graph, optimize=optimize, test_mode=True)
-        cached = build_cache.load(key)
+        cached = None if verify else build_cache.load(key)
         if cached is None:
-            analyses = analyze_module_graph(graph)
+            analyses = analyze_module_graph(graph, Runner(build_dir, check=False), optimize=optimize)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
+    suggested: dict[int, list[list[int]]] = {}
+    if verify and not errors:
+        from src.verification import SolverError, refuted_tests, solver_finding
+
+        try:
+            suggested = refuted_tests(graph, analyses)
+        except SolverError as error:
+            errors.append(solver_finding(error))
     if errors:
         if found is not None:
             found.extend(diagnostics.build_diagnostics(errors, display))
@@ -216,7 +229,7 @@ def _build(
         files.publish(names_written, keep=stem)
         if not built:
             files.remove()
-    return TestBinary(path, executable, names, display, properties, files) if built else None
+    return TestBinary(path, executable, names, display, properties, files, suggested) if built else None
 
 
 def _describe_status(returncode: int) -> str:
@@ -259,12 +272,15 @@ def _run_cases(binary: TestBinary, index: int, settings: PropertySettings, *, ca
         TEST_TIMEOUT,
         failures=binary.files.folder / f"{binary.executable.name}.failures.json",
         capture=capture,
+        suggested=binary.suggested.get(index, ()),
     )
     if ending.exit is None:
         endless = report.counterexample is not None or report.flaky
         status = (
             f"timed out: the case takes more than {CASE_SECONDS}s" if endless else f"timed out after {TEST_TIMEOUT}s"
         )
+    elif report.no_value:
+        status = "could not generate valid values"
     elif ending.exit == 0 and not ending.passed:
         status = "the program ended with exit status 0 in the middle of a case"
     else:
@@ -276,7 +292,7 @@ def _run_cases(binary: TestBinary, index: int, settings: PropertySettings, *, ca
 def _reproduce_command(failure: Outcome, report: PropertyReport) -> str:
     # The filter names one property; quoting keeps the shell away from its text.
     command = f"sigil test {shlex.quote(failure.binary.display)} --filter={shlex.quote(failure.name)}"
-    if report.saved:
+    if report.saved or report.solved:
         # The next run starts with the saved case; the old seed may not reach it after an edit of the file.
         return command
     cases = f" --cases {report.cases}" if report.cases > DEFAULT_CASES else ""
@@ -327,6 +343,7 @@ def run_tests(
     fail_fast: bool = False,
     json_output: bool = False,
     properties: PropertySettings | None = None,
+    verify: bool = False,
 ) -> int:
     """Compile every test file first, then run each selected test; return 0 only when all of them pass.
 
@@ -353,6 +370,7 @@ def run_tests(
             link=link,
             fail_fast=fail_fast,
             properties=properties or PropertySettings(secrets.randbits(64)),
+            verify=verify,
         )
     except SystemExit as stopped:
         # A failed opt, llc, or link reports on stderr and exits; JSON mode still owes its envelope.
@@ -377,6 +395,7 @@ def _run_all(
     link: LinkOptions,
     fail_fast: bool,
     properties: PropertySettings,
+    verify: bool,
 ) -> int:
     sources = discover(target)
     for source in sources:
@@ -387,7 +406,7 @@ def _run_all(
     binaries: list[TestBinary] = []
     try:
         for source in sources:
-            binary = _build(source, base, build_dir, optimize=optimize, link=link, found=found)
+            binary = _build(source, base, build_dir, optimize=optimize, link=link, found=found, verify=verify)
             if binary is None:
                 return 1
             binaries.append(binary)

@@ -17,13 +17,14 @@ from src.analyzer.purity.facts import (
     UNKNOWN,
     signature_of,
 )
-from src.analyzer.purity.texts import COMPARE, EQUALS, HASH, OPERATIONS, TO_STRING
+from src.analyzer.purity.texts import CLONE, COMPARE, EQUALS, HASH, OPERATIONS, TO_STRING
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
     GenericType,
+    IteratorType,
     JunctionType,
     MapType,
     ProtocolType,
@@ -126,10 +127,15 @@ class MemberScannerMixin:
             return self.call_builtin_method(name, data["builtin_member"], receiver, arguments, node)
         if "provided_method" in data:
             kind = data["provided_method"]
+            if name in {"iter", "reversed"}:
+                return self.iterator_of(receiver, member, kind)
             if name == EQUALS:
                 self.compare(receiver, next(iter(arguments.values()), None), kind, member)
             elif name == COMPARE:
                 self.order(receiver, next(iter(arguments.values()), None), kind, member)
+            elif name == CLONE:
+                self.copy_keys(receiver, kind, member)
+                return self.operate(CLONE, (receiver,), kind, member)
             elif name in {HASH, TO_STRING}:
                 self.operate(name, (receiver,), kind, member)
             return None
@@ -144,6 +150,15 @@ class MemberScannerMixin:
             return self.construct(owner, data.get("receiver_type"), arguments, member)
         kind = data.get("receiver_type")
         return self.call_class_method(method, kind, arguments, member, bindings, around=data.get("super_class"))
+
+    def iterator_of(self: Any, source: Cell | None, node: ASTNode, kind: SemanticType) -> Cell | None:
+        """The iterator that `x.iter()` or `x.reversed()` makes of a built-in type. That of an iterator is itself."""
+        if isinstance(kind, IteratorType):
+            return source
+        result = Cell()
+        if (element := self.element(source, kind)) is not None:
+            join(result.field(ELEMENT), element)
+        return result
 
     def call_class_method(
         self: Any,

@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
-from llvmlite import ir
+from typing import Any
 
-from src.analyzer.types import BOOL, CollectionType, GenericType, MapType, OptionType, TupleType, UnionType
+from llvmlite import binding, ir
+
+from src.analyzer.iterables import iterated_element
+from src.analyzer.types import (
+    BOOL,
+    CollectionType,
+    GenericType,
+    MapType,
+    OptionType,
+    SemanticType,
+    TupleType,
+    UnionType,
+)
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_string_value
 
@@ -98,6 +110,9 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(values)
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
         )
@@ -109,7 +124,7 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="list",
         )
@@ -142,6 +157,11 @@ class CollectionCodegenMixin:
             source_type = self._substitute_type(self._analysis["node_types"].get(id(source)), self._type_substitutions)
             convert = not spread and self._value_conversion_allocates(source_type, element)  # type: ignore[attr-defined]
             value = self._emit_expression(source, None if spread else source_type if convert else element)
+            if spread and not (isinstance(source_type, CollectionType) and source_type.name.startswith("list[")):
+                value, source_type = self._emit_listed_spread(source, value, source_type)
+                self._append_spread(result, value, source_type.element, element)
+                self._release_managed(value, source_type)
+                continue
             if spread and isinstance(source_type, CollectionType) and source_type.element != element:
                 self._emit_converted_list_spread(result, value, source_type.element, element)
                 if source.type not in {
@@ -182,6 +202,32 @@ class CollectionCodegenMixin:
                     self._release_managed(value, kind)
         self._forget_expression_temporary(result)  # type: ignore[attr-defined]
         return result
+
+    def _append_spread(self: Any, target: ir.Value, source: ir.Value, kind: object, element: object) -> None:
+        """Append the elements of a list to another, converted when the types differ."""
+        if kind != element:
+            self._emit_converted_list_spread(target, source, kind, element)
+            return
+        pointer = ir.IntType(8).as_pointer()
+        extend = self.module.globals.get("sigil_list_extend") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8), (pointer, pointer)), name="sigil_list_extend"
+        )
+        self._trap_on_runtime_failure(self._builder.call(extend, (target, source)), "spread_list")
+
+    def _emit_listed_spread(self: Any, source: ASTNode, value: ir.Value, kind: SemanticType) -> tuple[ir.Value, Any]:
+        """Copy the elements of a set, array, tuple, string or range into a new list, which the caller releases."""
+        pointer = ir.IntType(8).as_pointer()
+        iterator = self._new_iterator(kind, value)
+        element = iterated_element(kind)
+        assert element is not None
+        collect = self.module.globals.get("sigil_iterator_to_list") or ir.Function(
+            self.module, ir.FunctionType(pointer, (pointer, pointer)), name="sigil_iterator_to_list"
+        )
+        operations = self._void_pointer(self._type_ops_descriptor(element))
+        result = self._builder.call(collect, (iterator, operations), name="spread_items")
+        if not self._operand_is_borrowed(source):
+            self._release_expression_temporary(value, kind)
+        return result, CollectionType("list", element)
 
     def _emit_converted_list_spread(self, target, source, source_type, target_type):
         pointer = ir.IntType(8).as_pointer()
@@ -255,6 +301,8 @@ class CollectionCodegenMixin:
 
     def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
+        if "comptime_data" in node.metadata:
+            return self._new_array(element, *self._emit_scalar_data(node.metadata["comptime_data"], element_type))
         values = [self._emit_literal_element(child, element) for child in node.children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
@@ -268,23 +316,7 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
-        runtime = self.module.globals.get("sigil_array_new") or ir.Function(
-            self.module,
-            ir.FunctionType(
-                ir.IntType(8).as_pointer(),
-                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64)),
-            ),
-            name="sigil_array_new",
-        )
-        result = self._builder.call(
-            runtime,
-            (
-                self._void_pointer(self._type_ops_descriptor(element)),
-                self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
-            ),
-            name="array",
-        )
+        result = self._new_array(element, data, len(values))
         for child, value in zip(node.children, values, strict=True):
             if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
@@ -293,6 +325,36 @@ class CollectionCodegenMixin:
                     self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
         return result
+
+    def _new_array(self: Any, element: object, data: ir.Value, length: int) -> ir.Value:
+        runtime = self.module.globals.get("sigil_array_new") or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64)),
+            ),
+            name="sigil_array_new",
+        )
+        return self._builder.call(
+            runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(element)),
+                self._void_pointer(data),
+                ir.Constant(ir.IntType(64), length),
+            ),
+            name="array",
+        )
+
+    def _emit_scalar_data(self: Any, data: bytes, element_type: ir.Type) -> tuple[ir.Value, int]:
+        """Put the scalars of a collection that the compiler computed in the program; return them and their number."""
+        size = element_type.get_abi_size(binding.create_target_data(self.module.data_layout))
+        storage = ir.ArrayType(ir.IntType(8), len(data))
+        values = ir.GlobalVariable(self.module, storage, name=self.module.get_unique_name("comptime_data"))
+        values.global_constant = True
+        values.linkage = "private"
+        values.align = 8
+        values.initializer = ir.Constant(storage, bytearray(data))
+        return self._builder.bitcast(values, ir.IntType(8).as_pointer()), len(data) // size
 
     def _emit_tuple(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
@@ -323,6 +385,9 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(values)
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime = self.module.globals.get("sigil_tuple_new") or ir.Function(
             self.module,
             ir.FunctionType(
@@ -335,7 +400,7 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element, allow_complex=True)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="tuple",
         )
@@ -389,6 +454,9 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(values)
+        if "comptime_data" in node.metadata:
+            data, count = self._emit_scalar_data(node.metadata["comptime_data"], element_type)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
         )
@@ -401,7 +469,7 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
                 self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="set",
         )
@@ -445,6 +513,11 @@ class CollectionCodegenMixin:
             if entries
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
+        count = len(entries)
+        if "comptime_data" in node.metadata:
+            keys, values = node.metadata["comptime_data"]
+            key_data, count = self._emit_scalar_data(keys, key_llvm)
+            value_data, _ = self._emit_scalar_data(values, value_llvm)
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(),
             (
@@ -471,7 +544,7 @@ class CollectionCodegenMixin:
                 self._void_pointer(self._type_ops_descriptor(value_type)),
                 self._void_pointer(key_data),
                 self._void_pointer(value_data),
-                ir.Constant(ir.IntType(64), len(entries)),
+                ir.Constant(ir.IntType(64), count),
             ),
             name="map",
         )

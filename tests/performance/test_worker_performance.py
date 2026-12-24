@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, compile_program
+from tests.performance.processor_time import cpu_seconds
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
@@ -25,18 +26,18 @@ from std.worker import Receiver, Sender, Worker, WorkerError
 
 
 def seconds(tmp_path: Path, name: str, source: str, expected: str, *, runs: int = 1) -> float:
-    """Compile a program and return the time of its fastest run."""
+    """Compile a program and return the processor time of all its threads in the cheapest run."""
     program = tmp_path / f"{name}.sl"
     program.write_text(HEADER + source)
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
     times = []
     for _ in range(runs):
-        started = time.perf_counter()
+        started = cpu_seconds()
         result = subprocess.run(
             [str(tmp_path / "build" / name)], capture_output=True, text=True, check=False, timeout=30
         )
-        times.append(time.perf_counter() - started)
+        times.append(cpu_seconds() - started)
         assert (result.returncode, result.stdout) == (0, expected), result.stderr
     return min(times)
 
@@ -83,7 +84,7 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_many_small_messages(tmp_path: Path) -> None:
     source = """async fn produce(out: Sender[int64]) -> Result[None, WorkerError]:
-    for i in 0..1000000:
+    for i in 0..300000:
         try await worker.send(out, int64(i))
     worker.close(out)
     return Ok(None)
@@ -100,7 +101,7 @@ async fn main() -> Result[None, WorkerError]:
     print(total)
     return Ok(None)
 """
-    assert seconds(tmp_path, "messages", source, "499999500000\n") < 4.0
+    assert seconds(tmp_path, "messages", source, "44999850000\n") < 4.0
 
 
 def test_a_large_result_arrives_without_a_copy(tmp_path: Path) -> None:

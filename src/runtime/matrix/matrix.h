@@ -15,7 +15,7 @@ typedef struct sigil_matrix {
     int64_t shape[];
 } sigil_matrix;
 
-/* The element types, in the order of MATRIX_ELEMENTS in src/analyzer/types.py. A bool takes one byte. */
+/* The element types, in the order of MATRIX_ELEMENTS in src/analyzer/types/compatibility.py. A bool takes one byte. */
 typedef enum {
     SIGIL_MATRIX_BOOL,
     SIGIL_MATRIX_INT8,

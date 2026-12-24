@@ -99,6 +99,8 @@ class ModuleGraph:
     root_name: str
     modules: dict[str, ModuleUnit]
     initialization_order: tuple[str, ...]
+    # Whether the only module here is a part of a larger program, where its types have the name of the module.
+    is_part: bool = False
 
 
 def _import_draw(ast: dict[str, Any]) -> None:

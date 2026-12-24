@@ -104,8 +104,9 @@ When every value of a record must satisfy the condition, write an
 [`invariant`](14-contracts.md) in the record instead.
 
 The condition is one expression of type `bool`. It can read constants of the module and call
-[pure functions](12-pure-functions.md). When it does either, a literal is checked when the
-program runs, and not by the compiler.
+[pure functions](12-pure-functions.md). For a literal, the compiler runs the condition itself,
+as [`comptime`](18-comptime.md) does. When it cannot, because the condition takes too long,
+the program checks the literal when it runs.
 
 ## In collections and other types
 
@@ -131,9 +132,12 @@ the value 80 says which of the two it is.
 ## Where it does not go
 
 A C function, a `@repr(C)` record, and a `Matrix` use the base type, because their values
-can come from outside or change without a check. A
-[property test](../02-intermediate/09-testing.md#property-tests) needs a generator for a
-parameter: `test 'opens'(port: Port from ports())`.
+can come from outside or change without a check.
+
+## In a property test
+
+A parameter of a [property test](../02-intermediate/09-testing.md#property-tests) gets
+only valid values: `test 'opens'(port: Port)` runs with ports from 1 to 65535.
 
 Run [`31-refinement-types.sl`](../../examples/04-expert/31-refinement-types.sl) for a complete program.
 

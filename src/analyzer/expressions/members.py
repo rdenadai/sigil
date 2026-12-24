@@ -71,7 +71,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member.metadata["super_class"] = current.unique_name  # the class whose order has this owner
             self._called_methods[id(member)] = method
             if method.type_parameters:
-                self._visit_call_arguments(member, self._explicit_signature(member, signature, own))  # type: ignore[attr-defined]
+                self._visit_call_arguments(member, self._explicit_signature(member, signature, own), method, own)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)  # type: ignore[attr-defined]
             elif bindings:
                 member.metadata["specialized_signature"] = signature
@@ -548,7 +548,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if bindings and any(signature.defaults):
                 member.metadata["default_type_substitutions"] = bindings
             if method.type_parameters:
-                self._visit_call_arguments(member, self._explicit_signature(member, signature, own))  # type: ignore[attr-defined]
+                self._visit_call_arguments(member, self._explicit_signature(member, signature, own), method, own)  # type: ignore[attr-defined]
                 signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)
@@ -672,7 +672,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         node: ASTNode,
         member_kind: str,
     ) -> None:
-        if member_symbol.is_pub:
+        if member_symbol.is_pub or self._writing_derived:  # type: ignore[attr-defined]
             return
         owner = class_symbol
         member_table = "methods" if isinstance(member_symbol, FunctionSymbol) else "attributes"

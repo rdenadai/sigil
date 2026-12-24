@@ -59,7 +59,7 @@ sigil build main.sl          # writes build/main
 | `header` | `<name>.h`, which declares the exports |
 
 See [Export a function to C](../04-expert/09-c-ffi.md#export-a-function-to-c). It
-also takes the [build options](#build-options).
+also takes the [build options](#build-options), and `--verify` as `sigil check` does.
 
 ## `sigil check`
 
@@ -71,6 +71,10 @@ sigil check --format=json main.sl
 Checks syntax and types. It writes nothing, needs no LLVM, and exits 1 when it
 finds an error. With `--format=json` it prints one object for editors and exits 0,
 also when it finds errors; see [Errors for tools](errors.md#errors-for-tools).
+
+`--verify` also tries to prove contracts and refinement types with the solver z3, and
+warns about what it cannot prove. See
+[Static verification](../04-expert/17-static-verification.md).
 
 ## `sigil test`
 
@@ -88,6 +92,7 @@ sigil test .                 # every file with tests in this folder
 | `--cases N` | run each [property test](../02-intermediate/09-testing.md#property-tests) with N cases (default 100) |
 | `--seed S` | make the same cases as an earlier run with this seed (default: random, and printed) |
 | `--max-shrinks N` | try at most N simpler cases for each failure (default 1000) |
+| `--verify` | also let the solver z3 look for arguments that make a property test fail |
 
 It exits 1 when a test fails. It also takes the [build options](#build-options),
 without `--verbose`. See [Testing](../02-intermediate/09-testing.md).
@@ -199,7 +204,7 @@ stable; use `sigil` for everything else.
 - `--test` takes `--filter`, `--fail-fast`, `--no-capture`, `--format=json`,
   `--cases`, `--seed`, and `--max-shrinks`.
 - `--emit`, `--build-dir`, `--link-lib`, `--link-search`, `--link-arg`,
-  `--optimize` (or `--optm`), and `--verbose` work as above.
+  `--optimize` (or `--optm`), `--verify`, and `--verbose` work as above.
 - The file must end in `.sl`.
 
 [Language guide](../README.md)

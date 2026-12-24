@@ -143,7 +143,7 @@ fn main() -> int32:
         assert any("Final tuple pattern must be irrefutable" in str(item) for item in error.value.exceptions)
 
 
-@pytest.mark.parametrize("source", ["1", "(1, 2)", "{1, 2}"])
+@pytest.mark.parametrize("source", ["1", "(1, 2)", "{1: 2}"])
 def test_list_spread_requires_a_list(parse, source):
     ast = parse(f"fn main() -> None:\n    let values = [...{source}]\n")
     with pytest.raises(ExceptionGroup) as error:

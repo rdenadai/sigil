@@ -52,7 +52,7 @@ jobs:
           esac
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates curl git libsqlite3-0 libuv1-dev pkg-config "llvm-14=$llvm_version" xz-utils
+            build-essential ca-certificates curl git libsqlite3-0 libuv1-dev pkg-config "llvm-14=$llvm_version" xz-utils z3
           printf '%s\n' "$LLVM_BIN" >> "$GITHUB_PATH"
 
           node_release="node-${node_version}-linux-${node_arch}"
@@ -126,7 +126,7 @@ jobs:
         run: |
           echo "CPUs: $(nproc)"
           COVERAGE_FILE=.coverage.native SIGIL_ASAN_LOG=asan-runs.log \
-            uv run pytest tests -m "e2e and not performance" -n auto --maxprocesses=8 --durations=20 --junitxml=effects.xml \
+            uv run pytest tests -m "e2e and not performance" -n auto --maxprocesses=8 -rs --durations=20 --junitxml=effects.xml \
             --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
       - name: Verify effects test execution
