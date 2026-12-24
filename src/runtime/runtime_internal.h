@@ -370,6 +370,10 @@ void *sigil_range_iterator_new_i8(int32_t start, int32_t stop, int32_t step, uin
 void *sigil_range_iterator_new_byte(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
 void sigil_range_retain(void *value);
 void sigil_range_release(void *value);
+uint8_t sigil_range_equals(const void *left, const void *right);
+uint8_t sigil_range_equals_i64(const void *left, const void *right);
+uint64_t sigil_range_hash(const void *value);
+uint64_t sigil_range_hash_i64(const void *value);
 uint8_t sigil_iterator_next(void *value, void *output);
 /* Turn a new iterator over a list, tuple, array, string or range, so that it starts at the last element. */
 void sigil_iterator_reverse(void *value);

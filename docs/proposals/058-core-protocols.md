@@ -262,6 +262,7 @@ hides the core one in its module.
 | `map` | both | both | no | no | yes | entries | keys | both |
 | `Matrix` | elements | elements | no | no | | | | yes |
 | tuples | elements | elements | elements | elements | yes | variadic | variadic | elements |
+| ranges | no | yes | yes | no | | yes | | yes |
 | `Option`, `Result` | contents | contents | contents | no | | | | contents |
 | records, enums | fields | fields | fields | with `@derive` | | | | yes |
 | classes, by default | name | identity | identity | no | no | no | no | no |
@@ -765,8 +766,11 @@ compare values.
   ([SEP-017](017-protocols.md)), and `a == b` is `false`.
 - **`x.equals(y)` and `x.hash()` work on every type that has the operation**, as
   `x.to_string()` does, so generic code can use either form.
-- **Functions, iterators, ranges, tasks, and junctions are not `Equatable`.** `==`
-  between two functions still compares identity.
+- **Functions, iterators, tasks, and junctions are not `Equatable`.**
+- **A range compares by content**: the start, the stop, the step, and whether the stop is
+  included. It compared by identity before, so `(0..3) == (0..3)` was `false` for a value
+  that cannot change. Comparing the elements, as Python does, was the alternative: `0..3`
+  would equal `0..=2`, and all empty ranges would be equal.
 - **`hash(x)` gives no promise between runs or versions.** It is only equal for
   equal values in one run.
 - **Tuples use the total order of `compare` for `<` too.** Comparing the float
