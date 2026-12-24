@@ -151,3 +151,71 @@ def test_a_union_converts_in_each_place(tmp_path: Path, places: dict[str, str]) 
             main += f"    print(`{kind} {place}: {{show{n}(run{number}('q'))}} {{show{n}(run{number}('z'))}}`)\n"
             expected += f"{kind} {place}: {for_q} {for_z}\n"
     run_with_asan(tmp_path, source + "fn main() -> None:\n" + main, expected)
+
+
+# For each type: the value for the text `q` and the value for another text. Each value holds an object or a function
+# inside a union, or beside a complex value.
+HELD = {
+    "Union[Option[A], B]": ("A(s)", "B(s)"),
+    "Union[Option[Named], int32]": ("A(s)", "1"),
+    "Option[Option[Named]]": ("A(s)", "None"),
+    "Union[tuple[Named, A], int32]": ("(A(s), A(s))", "1"),
+    "tuple[complex, A]": ("(2i, A(s))", "(1i, A(s))"),
+    "tuple[complex, Option[Named]]": ("(2i, A(s))", "(1i, None)"),
+    "Result[A, complex]": ("Ok(A(s))", "Err(2i)"),
+    "tuple[complex, Callable[int32, int32]]": ("(2i, small)", "(1i, lambda n: int32 -> int32 => n + 1)"),
+}
+
+
+def test_a_value_that_holds_an_object_crosses_each_perform(tmp_path: Path) -> None:
+    source, main = DECLARATIONS, ""
+    for n, (kind, (first, other)) in enumerate(HELD.items()):
+        source += f"""effect Give{n}:
+    fn give(v: {kind}) -> {kind}:
+        ...
+fn make{n}(s: string) -> {kind}:
+    return s == 'q' ? {first} : {other}
+fn work{n}(s: string) -> {kind} & {{Step, Give{n}}}:
+    let u = make{n}(s)
+    perform Step.next()
+    let w = perform Give{n}.give(u)
+    try:
+        perform Step.next()
+    finally:
+        u := w
+    return u
+fn run{n}(s: string) -> None:
+    let kept = handle work{n}(s):
+        effect Step.next():
+            let once = resume None
+            return resume None
+        effect Give{n}.give(v):
+            let once = resume v
+            return resume make{n}(s)
+    let stopped = handle work{n}(s):
+        effect Step.next() => resume None
+        effect Give{n}.give(v):
+            abort v
+    print({n})
+"""
+        main += f"    run{n}('q')\n    run{n}('z')\n"
+    run_with_asan(tmp_path, source + "fn main() -> None:\n" + main, "".join(f"{n}\n{n}\n" for n in range(len(HELD))))
+
+
+def test_each_element_of_a_tuple_converts(tmp_path: Path) -> None:
+    source = f"""{DECLARATIONS}
+fn results(s: string) -> tuple[Result[A, complex], ...]:
+    return (Err(2i), Ok(A(s)))
+fn options() -> tuple[Option[float64], ...]:
+    return (1.5, None)
+fn numbers() -> tuple[Union[int32, float32], ...]:
+    return (small(1), half(5))
+fn main() -> None:
+    let named: tuple[Result[Named, complex], ...] = results('a')
+    let absent: tuple[Option[complex], ...] = options()
+    let wide: tuple[complex, ...] = numbers()
+    print(len(named))
+    print(absent)
+    print(wide)
+"""
+    run_with_asan(tmp_path, source, "2\n(1.5+0i, None)\n(1+0i, 2.5+0i)\n")
