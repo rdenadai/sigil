@@ -23,6 +23,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.unions.examples import PatternExampleMixin
+from src.analyzer.unions.protocol_tests import hides_type
 from src.analyzer.unions.members import (
     display_member,
     selected_members,
@@ -51,12 +52,16 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
         members = subject_members(subject_type)
         if pattern.type == ASTType.TYPE_PATTERN:
-            if members is None:
+            if members is None and not hides_type(subject_type):
                 self._require_member_subject(subject_type, pattern)
             selected = self._resolve_member_type(pattern.metadata["pattern_type"], subject_type, pattern)
             pattern.metadata["union_select"] = selected
             self._record_type(pattern, subject_type)
             return self._analyze_pattern(pattern.children[0], selected)
+        if pattern.type == ASTType.STRUCT_PATTERN and hides_type(subject_type):
+            selected = self._held_pattern_type(pattern, subject_type)
+            pattern.metadata["union_select"] = selected
+            return super()._analyze_pattern(pattern, selected)  # type: ignore[misc]
         if members is None or pattern.type in {
             ASTType.WILDCARD_PATTERN,
             ASTType.IDENTIFIER_PATTERN,
@@ -85,7 +90,7 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
         literal_type = self._node_type(self._safe_visit(pattern))
         if isinstance(literal_type, UnknownType):
             return {}
-        member = union_member_for_value(literal_type, UnionType(present))
+        member = union_member_for_value(literal_type, UnionType(present)) or self._int8_member(present, pattern)
         if member is None or member in {INT8, INT32, INT64} and literal_type not in {INT8, INT32, INT64}:
             self._raise_error(
                 f"No member of {subject_type} holds a {literal_type} literal",
@@ -96,9 +101,16 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
                 help="Match a literal of one of the members",
             )
         if member != literal_type:
-            self._record_type(pattern, member)
+            self._adopt_operand_type(pattern, member)  # type: ignore[attr-defined]
         pattern.metadata["union_select"] = member
         return {}
+
+    @staticmethod
+    def _int8_member(present: tuple[SemanticType, ...], *literals: ASTNode) -> SemanticType | None:
+        """`int8` when it is a member that holds these numbers. No wider member took them before."""
+        numbers = [signed_integer_literal(literal) for literal in literals]
+        fits = all(number is not None and -128 <= number <= 127 for number in numbers)
+        return INT8 if INT8 in present and fits else None
 
     def _analyze_member_range(
         self, pattern: ASTNode, subject_type: SemanticType, present: tuple[SemanticType, ...]
@@ -106,9 +118,11 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
         left, right = pattern.children
         endpoint_types = {self._node_type(self._safe_visit(left)), self._node_type(self._safe_visit(right))}
         integers = [member for member in (INT32, INT64, INT8) if member in present]
-        member = next(
+        member: SemanticType | None = next(
             (kind for kind in integers if all(can_assign(kind, endpoint) for endpoint in endpoint_types)), None
         )
+        if member is None:
+            member = self._int8_member(present, left, right)
         if member is None:
             self._raise_error(
                 f"No integer member of {subject_type} holds this range",
@@ -125,7 +139,7 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
         if left_value > right_value:  # type: ignore[operator]
             self._raise_error("Match range start must not exceed its end", pattern, TypeMismatchError, code="E0376")
         for endpoint in (left, right):
-            self._record_type(endpoint, member)  # type: ignore[arg-type]
+            self._adopt_operand_type(endpoint, member)  # type: ignore[attr-defined]
         pattern.metadata["union_select"] = member
         return {}
 

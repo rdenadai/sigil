@@ -7,6 +7,7 @@ from dataclasses import replace
 from src.analyzer.base import JOINED_VALUES
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
+from src.analyzer.contracts.loops import EARLY_CHECKS
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.contracts.folding import constant
 from src.analyzer.expressions.comparisons import is_protocol_value
@@ -1151,6 +1152,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if not never_runs:
             for symbol in symbols:
                 self._set_compile_time_integer(symbol, None)
+        for check in node.metadata.get(EARLY_CHECKS, ()):
+            self._safe_visit(check)
         self._loop_depth += 1
         try:
             self._visit_scoped_children(node.children)
@@ -1243,6 +1246,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self.current_scope.define(
                     iterator.value, VariableSymbol(iterator.value, binding_type, is_mutable=True, is_initialized=True)
                 )
+        self._check_named_variables(node, iterable_type)  # type: ignore[attr-defined]
         for child in node.children[iterable_index + 1 :]:
             self._safe_visit(child)
         self._loop_depth -= 1

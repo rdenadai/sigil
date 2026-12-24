@@ -177,6 +177,10 @@ EXPECTED_OUTPUTS = {
         "Err(cannot parse 'yes' as bool)\n250\nOk(8080)\nErr(Port requires value > 0)\n255\nSettings { host: localhost, retries: 0, tags: [] }\n"
         "[first]\n80\n[]\n"
     ),
+    "03-advanced/16l-errors-of-several-types.sl": (
+        "closed\nloaded 7\nwrite a size: no size\nuse at most 999\nwait longer than 30 seconds\n"
+        "check the path: not_found\nthe file is closed: false\nlate: true\n1\n0\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -348,9 +352,10 @@ EXPECTED_OUTPUTS = {
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
     "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"
     "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n3\n",
+    "04-expert/30b-loop-contracts.sl": "5050\n9\n35\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
-    "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n",
+    "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n5050\n",
 }
 
 

@@ -41,6 +41,21 @@ pure fn average(speed: Speed) -> Option[int32]:
         Moving { distance, time } if time > 0 => distance // time
         _ => None
 
+# The solver knows nothing of the earlier iterations of a loop but its `invariant`. With `decreases` it also proves
+# that the loop ends.
+pure fn sum_to(n: int32) -> int64:
+    requires n >= 0
+    ensures result == int64(n) * (int64(n) + 1) // 2
+    let total: int64 = 0
+    let i = 0
+    loop i < n:
+        invariant 0 <= i <= n
+        invariant total == int64(i) * (int64(i) + 1) // 2
+        decreases n - i
+        i += 1
+        total += int64(i)
+    return total
+
 fn main() -> None:
     print(middle(2147483000, 2147483646))
     print(clamp(250))
@@ -49,3 +64,4 @@ fn main() -> None:
     print(share(clamp(90), 4))
     print(average(Speed.Moving { distance: 90, time: 4 }) ?? 0)
     print(average(Speed.Stopped) is None)
+    print(sum_to(100))

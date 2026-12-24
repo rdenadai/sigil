@@ -12,12 +12,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.analyzer.contracts.names import body_name, shown
 from src.analyzer.symbols import VariableSymbol, source_names
 from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, OptionType, SemanticType
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
+from src.verification.calls import BEFORE, CallShown, CallsMixin, is_contract, written
+from src.verification.loops import Loop, LoopsMixin
 from src.verification.program import NotModelled, Program, Subject
 from src.verification.script import (
     COMPARISONS,
@@ -33,11 +34,12 @@ from src.verification.script import (
 )
 from src.verification.sums import SumsMixin, is_sum
 
+# The text and the node of an obligation, which stay the same when the function is followed again.
+Key = tuple[int, str]
+NO_KEY: Key = (0, "")
 # Enough for a long function, and a bound for calls that repeat their work in each other.
 MOST_STEPS = 20_000
 _NAMES: dict[object, str] = {
-    ASTType.LOOP_STATEMENT: "a loop",
-    ASTType.FOR_STATEMENT: "a loop",
     ASTType.FUNCTION_DECLARATION: "a function inside another one",
     ASTType.LAMBDA_EXPRESSION: "a lambda",
     ASTType.DESTRUCTURING_DECLARATION: "destructuring",
@@ -59,16 +61,6 @@ _WIDER: dict[SemanticType, set[SemanticType]] = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class CallShown:
-    """A call that is known by its contract only, for the counterexample."""
-
-    name: str
-    arguments: tuple[Term, ...]
-    result: Term
-    path: str
-
-
 @dataclass(slots=True)
 class Obligation:
     """What must hold where the program gets to `node`, given the first `facts` lines of the script."""
@@ -84,6 +76,10 @@ class Obligation:
     before: int = 0
     place: str | None = None
     message: str | None = None
+    # The variables of the loops before it, and whether it is inside of one.
+    states: tuple[tuple[str, Term], ...] = ()
+    in_loop: bool = False
+    key: Key = NO_KEY
 
 
 @dataclass(slots=True)
@@ -92,6 +88,9 @@ class Conditions:
     obligations: list[Obligation]
     parameters: list[tuple[str, Term]]
     calls: list[CallShown]
+    partial: bool
+    # The operations of the function itself that can stop it, with what must hold so that they do not.
+    traps: dict[Key, tuple[ASTNode, set[Key]]]
 
 
 @dataclass(slots=True)
@@ -102,25 +101,30 @@ class _Frame:
     returns: SemanticType
     scopes: list[dict[str, int]] = field(default_factory=lambda: [{}])
     results: list[tuple[str, Term | None]] = field(default_factory=list)
+    loops: list[Loop] = field(default_factory=list)
 
 
-def _is_contract(node: ASTNode, *kinds: str) -> bool:
-    clause = node.metadata.get("contract") if node.type == ASTType.ASSERT_STATEMENT else None
-    return clause is not None and clause.value in kinds
-
-
-_BEFORE = ("requires", "where", "invariant")
-
-
-class _Follower(SumsMixin):
-    def __init__(self, program: Program) -> None:
+class _Follower(CallsMixin, LoopsMixin, SumsMixin):
+    def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
         self.program = program
+        # The obligations without a proof that must not count as facts.
+        self.refused = refused
+        self.traps: dict[Key, tuple[ASTNode, set[Key]]] = {}
         self.script = Script()
         self.obligations: list[Obligation] = []
         self.parameters: list[tuple[str, Term]] = []
         self.calls: list[CallShown] = []
         self.path = "true"
         self.cells: dict[int, Term] = {}
+        # The declared type of a cell whose type has a condition.
+        self.kinds: dict[int, SemanticType] = {}
+        # What the variables of the loops so far had before the test that was followed, by their names.
+        self.states: dict[str, Term] = {}
+        # How many loops were followed, and how many are around the followed code.
+        self.loops = 0
+        self.inside = 0
+        # Whether a loop has nothing that shows that it ends.
+        self.partial = False
         self.frame: _Frame
         self._cell = 0
         self._steps = 0
@@ -137,11 +141,14 @@ class _Follower(SumsMixin):
         if goal != "true":
             self.script.add_fact(goal if self.path == "true" else f"(=> {self.path} {goal})")
 
-    def _oblige(self, goal: str, text: str, node: ASTNode, message: str | None = None) -> None:
+    def _oblige(self, goal: str, text: str, node: ASTNode, message: str | None = None, trap: str = "") -> None:
+        key = id(node), text
+        if trap and not self._trusting and self._site is None and (not self._open or self._is_own(self._open[-1])):
+            self.traps.setdefault((id(node), trap), (node, set()))[1].add(key)
         if not self._trusting and goal != "true":
             place = None
             if self._site is not None and node is not self._site:
-                name = shown(self._open[-1].value.name) if self._open else ""
+                name = written(self._open[-1].value.name) if self._open else ""
                 place = f"in '{name}', at {node.token.filename}:{node.token.line}" if node.token else None
                 node = self._site
             self.obligations.append(
@@ -154,13 +161,17 @@ class _Follower(SumsMixin):
                     len(self.calls),
                     place=place,
                     message=message,
+                    states=tuple(self.states.items()),
+                    in_loop=self.inside > 0,
+                    key=key,
                 )
             )
-        self._assume(goal)
+        if key not in self.refused:
+            self._assume(goal)
 
     def _require(self, checks: list[Check], node: ASTNode) -> None:
         for check in checks:
-            self._oblige(check.goal, check.text, node)
+            self._oblige(check.goal, check.text, node, trap=check.trap)
 
     def _check_consistency(self, text: str, node: ASTNode, before: int) -> None:
         """Ask whether the facts since `before` can hold, because everything follows from a contradiction."""
@@ -200,17 +211,17 @@ class _Follower(SumsMixin):
             self.parameters.append((parameter.name, value))
         self._open.append(node)
         self._enter(node, subject.symbol, values)
-        clause = next((child for child in node.children if _is_contract(child, *_BEFORE)), node)
+        clause = next((child for child in node.children if is_contract(child, *BEFORE)), node)
         waiting = True
         for child in node.children:
-            if _is_contract(child, *_BEFORE):
+            if is_contract(child, *BEFORE):
                 # The clause itself must not stop, and what it says holds from here.
                 self._assume(self._boolean(child.children[0]))
                 continue
             if waiting:
                 self._check_consistency(f"the assumptions of '{subject.name}'", clause, start)
                 waiting = False
-            if _is_contract(child, "ensures"):
+            if is_contract(child, "ensures"):
                 self._clause(child, child)
             else:
                 self._statement(child)
@@ -218,8 +229,8 @@ class _Follower(SumsMixin):
     def _enter(self, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> None:
         returns = symbol.type.returns
         self.frame = _Frame(self.program.types(declaration), returns.wide or returns)
-        for parameter, value in zip(declaration.value.params, arguments, strict=True):
-            self._declare(parameter.name, value)
+        for parameter, value, kind in zip(declaration.value.params, arguments, symbol.type.parameters, strict=True):
+            self._declare(parameter.name, value, kind)
 
     def _clause(self, node: ASTNode, site: ASTNode) -> None:
         clause = node.metadata["contract"]
@@ -241,8 +252,10 @@ class _Follower(SumsMixin):
 
     # Names.
 
-    def _declare(self, name: str, value: Term) -> None:
+    def _declare(self, name: str, value: Term, kind: SemanticType | None = None) -> None:
         self._cell += 1
+        if kind is not None and kind.wide is not None:
+            self.kinds[self._cell] = kind
         self.cells[self._cell] = value
         self.frame.scopes[-1][name] = self._cell
 
@@ -280,8 +293,9 @@ class _Follower(SumsMixin):
         if node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
             if len(node.children) != 1:
                 raise NotModelled("a declaration without a value", node)
-            kind = self._modelled(node.metadata["declared_symbol"].type, node)
-            self._declare(node.value.name, self._convert(node.children[0], kind))
+            declared = node.metadata["declared_symbol"].type
+            kind = self._modelled(declared, node)
+            self._declare(node.value.name, self._convert(node.children[0], kind), declared)
         elif node.type == ASTType.RETURN_STATEMENT:
             if self.frame.returns == NONE:
                 if node.children and node.children[0].type != ASTType.NONE_LITERAL:
@@ -296,6 +310,12 @@ class _Follower(SumsMixin):
             self._oblige(self._boolean(node.children[0]), f"`{node.metadata['source_text']}`", node)
         elif node.type == ASTType.CONDITIONAL_STATEMENT:
             self._conditional(node.children)
+        elif node.type in {ASTType.LOOP_STATEMENT, ASTType.FOR_STATEMENT}:
+            self._loop(node)
+        elif node.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
+            self._jump(node)
+        elif node.type == ASTType.ASSERT_STATEMENT and "loop" in node.metadata:
+            self._measure_check(node)
         else:
             self._expression(node)
 
@@ -561,168 +581,22 @@ class _Follower(SumsMixin):
         self.cells[cell] = value
         return value
 
-    # Calls.
 
-    def _call(self, node: ASTNode) -> Term | None:
-        if "assert_comparison" in node.metadata:
-            holds = self._boolean(node.metadata["assert_comparison"])
-            self._oblige(holds, f"`{node.metadata['source_text']}`", node)
-            return None
-        symbol: Any = node.metadata.get("resolved_symbol")
-        if any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children):
-            raise NotModelled("a call with a named or a spread argument", node)
-        if getattr(symbol, "is_builtin", False):
-            return self._builtin(node)
-        name = shown(source_names(str(node.value)))
-        if not self.program.follows(symbol):
-            raise NotModelled(f"the call of '{name}'", node)
-        declaration = symbol.declaration
-        function = declaration.value
-        if function.is_async or function.type_parameters or function.effects:
-            raise NotModelled(f"the call of '{name}'", node)
-        arguments = []
-        defaults = node.metadata["bound_argument_defaults"]
-        kinds = symbol.type.parameters
-        for argument, omitted, kind in zip(node.metadata["bound_arguments"], defaults, kinds, strict=True):
-            if omitted:
-                raise NotModelled(f"the call of '{name}' without an argument that has a default", node)
-            arguments.append(self._convert(argument, self._modelled(kind, argument)))
-        site = self._site
-        if site is None and not self._is_own(declaration):
-            self._site = node
-        if any("contract" in child.metadata for child in declaration.children):
-            result = self._by_contract(node, declaration, symbol, arguments)
-        else:
-            result = self._inline(declaration, symbol, arguments)
-        self._site = site
-        return result
-
-    def _is_own(self, declaration: ASTNode) -> bool:
-        """Whether a function was made from the verified one: its body, or a clause of its contract."""
-        own = self._open[0] if self._open else None
-        return (
-            own is not None
-            and shown(declaration.value.name) == own.value.name
-            and self.program.types(declaration) is self.program.types(own)
-        )
-
-    def _builtin(self, node: ASTNode) -> Term | None:
-        name = str(node.value)
-        if name == "print" and len(node.children) == 1:
-            self._printed(node.children[0])
-            return None
-        if name in {"Ok", "Err"}:
-            return self._outcome(node)
-        if name not in {"abs", "min", "max"}:
-            raise NotModelled(f"the call of '{name}'", node)
-        kind = self._kind(node)
-        values = [self._value(child) for child in node.children]
-        if kind == BOOL or any(value.kind != kind for value in values) or len(values) != 1 + (name != "abs"):
-            raise NotModelled(f"the call of '{name}'", node)
-        if name != "abs":
-            first = self.script.compare("<" if name == "min" else ">", *values).term
-            return self.script.choose(first, *values)
-        if kind == BYTE:
-            return values[0]
-        negated, check = self.script.negate(values[0])
-        self._oblige(check.goal, f"the absolute value fits {kind}", node)
-        return self.script.choose(self.script.compare("<", values[0], constant(0, kind)).term, negated, values[0])
-
-    def _printed(self, node: ASTNode) -> None:
-        """Follow what `print` shows. Text itself cannot stop the program."""
-        if node.type == ASTType.STRING_TEMPLATE:
-            for part in node.children:
-                self._printed(part)
-        elif node.type != ASTType.STRING_LITERAL:
-            self._any(node)
-
-    def _inline(self, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
-        """Follow the body of a function in place of its call."""
-        if any(declaration is item for item in self._open):
-            raise NotModelled(f"'{shown(declaration.value.name)}', which calls itself", self._site or declaration)
-        frame, path = self.frame if hasattr(self, "frame") else None, self.path
-        self._open.append(declaration)
-        self._enter(declaration, symbol, arguments)
-        self._statements(declaration.children)
-        results = self.frame.results
-        returns = self.frame.returns
-        self._open.pop()
-        if frame is not None:
-            self.frame = frame
-        # A check that fails stops the program, so whoever gets here took one of the ways out.
-        self.path = path
-        if returns == NONE:
-            return None
-        if not results or results[0][1] is None:
-            raise NotModelled(f"'{shown(declaration.value.name)}', which does not return", self._site or declaration)
-        *others, (_, value) = results
-        for taken, other in reversed(others):
-            assert value is not None and other is not None
-            value = self.script.choose(taken, other, value)
-        return value
-
-    def _by_contract(self, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
-        """Use the contract of a function in place of its body: the caller keeps `requires`, and gets `ensures`."""
-        name = shown(declaration.value.name)
-        in_clause = any(shown(item.value.name) != item.value.name for item in self._open) or self._trusting
-        if in_clause and self.program.may_not_end(declaration):
-            raise NotModelled(f"'{name}' in a condition, which may not end", node)
-        frame = self.frame
-        site = self._site or node
-        self._enter(declaration, symbol, arguments)
-        self._open.append(declaration)
-        body = body_name(declaration.value.name)
-        returned: Term | None = None
-        asked = len(self.script.lines)
-        for child in declaration.children:
-            if _is_contract(child, *_BEFORE):
-                self._clause(child, site)
-                asked = len(self.script.lines)
-            elif _is_contract(child, "ensures"):
-                trusting, self._trusting = self._trusting, True
-                self._assume(self._boolean(child.children[0]))
-                self._trusting = trusting
-            elif child.type == ASTType.VARIABLE_DECLARATION or child.type == ASTType.RETURN_STATEMENT:
-                source = child.children[0]
-                if source.type == ASTType.CALL_EXPRESSION and source.value == body:
-                    returned = self._result(symbol, declaration, arguments)
-                else:
-                    returned = self._any(source)
-                if child.type == ASTType.VARIABLE_DECLARATION and returned is not None:
-                    self._declare(child.value.name, returned)
-            elif not (child.type == ASTType.CALL_EXPRESSION and child.value == body):
-                raise NotModelled(f"the call of '{name}'", node)
-        self._open.pop()
-        self.frame = frame
-        self._check_consistency(f"the contract of '{name}'", site, asked)
-        return returned
-
-    def _result(self, symbol: Any, declaration: ASTNode, arguments: list[Term]) -> Term | None:
-        """A value of which only the contract is known. A pure function gives the same one for the same arguments."""
-        returns = symbol.type.returns
-        if (returns.wide or returns) == NONE:
-            return None
-        key = (id(declaration), tuple(arguments))
-        result = self._results.get(key) if declaration.value.is_pure else None
-        if result is None:
-            self._modelled(returns, declaration)
-            result = self._declared(returns)
-            self._results[key] = result
-            name = shown(source_names(declaration.value.name))
-            self.calls.append(CallShown(name, tuple(arguments), result, self.path))
-        else:
-            self._assume_refinement(returns, result)
-        return result
-
-
-def conditions(program: Program, module: str, subject: Subject) -> Conditions:
+def conditions(program: Program, module: str, subject: Subject, refused: frozenset[Key] = frozenset()) -> Conditions:
     """Return what has to hold in a function; raise `NotModelled` when a part of it has no exact translation."""
-    follower = _Follower(program)
+    follower = _Follower(program, refused)
     try:
         follower.follow(module, subject)
     except RecursionError:
         raise NotModelled("an expression that nests too deeply", subject.node) from None
-    return Conditions(follower.script, follower.obligations, follower.parameters, follower.calls)
+    return Conditions(
+        follower.script,
+        follower.obligations,
+        follower.parameters,
+        follower.calls,
+        follower.partial,
+        follower.traps,
+    )
 
 
-__all__ = ["Conditions", "Obligation", "conditions"]
+__all__ = ["NO_KEY", "Conditions", "Key", "Obligation", "conditions"]

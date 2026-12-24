@@ -201,7 +201,7 @@ fn f(v: Union[Base, string]) -> bool:
     ],
 )
 def test_type_test_requires_a_union_or_option(source: str) -> None:
-    assert_error(source, "E0323", "requires a union or Option subject")
+    assert_error(source, "E0323", "requires a union, Option or protocol subject")
 
 
 def test_ambiguous_shapes_need_an_annotation() -> None:

@@ -180,6 +180,8 @@ class ParserBase:
         self._errors: list[ParserError] = []
         # Open `unsafe:` blocks, so a declaration C must see can say why it cannot sit there.
         self._unsafe_blocks = 0
+        # The name and the type parameters of the class whose body is read, which `Self` stands for.
+        self._own_class: tuple[str, tuple[str, ...]] | None = None
         # Depth before each token (and at end of input), even after a cursor jump.
         self._indentation_depths = [0]
         depth = 0
@@ -458,9 +460,10 @@ class ParserBase:
                 help_text = f"This '{token.value}' has no opening bracket"
             elif token.type == TokenDelimiter.COMMA:
                 help_text = "A tuple needs parentheses: `(first, second)`"
-            elif previous.value in {"requires", "ensures", "invariant"}:
+            elif previous.value in {"requires", "ensures", "invariant", "decreases"}:
                 help_text = (
-                    "A contract goes before the other statements of a function, and after the fields of a record"
+                    "A contract goes before the other statements of a function or a loop, and after the fields of a "
+                    "record"
                 )
             elif last is not None and last.token is previous and last.type == ASTType.IDENTIFIER:
                 if getattr(self._previous_token(), "type", None) == TokenDelimiter.COLON:

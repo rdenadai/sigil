@@ -2,6 +2,7 @@
 
 from llvmlite import ir
 
+from src.analyzer.contracts.loops import body_of, checks_of
 from src.analyzer.types import BOOL, BYTE, INT8, INT32
 from src.parser.schema import ASTType
 
@@ -12,7 +13,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
     def _emit_cps_loop(self, loop, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue):
         iterable = loop.children[1]
         element = self._node_semantic_type(iterable).element
-        body_statements = loop.children[2:]
+        body_statements = body_of(loop)
         inline_call = False
         if not cleanup:
             iterator = loop.children[0].value
@@ -126,6 +127,11 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             self._builder.branch(condition_block)
             self._builder.position_at_end(condition_block)
             cursor = self._builder.load(index_slot)
+            if checks_of(loop):
+                checked_slot = self._entry_alloca(self._llvm_type(element), iterator)
+                self._locals[iterator], self._local_semantic_types[iterator] = checked_slot, element
+                self._emit_range_checks(loop, cursor, checked_slot)
+                del self._locals[iterator], self._local_semantic_types[iterator]
             condition = self._builder.select(
                 self._builder.icmp_signed(">", loop_function.args[2], zero),
                 self._builder.select(
@@ -167,13 +173,28 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             self._local_semantic_types[iterator] = element
             iteration_tracking = self._cleanup_snapshot()
 
+            def finish(active_parent):
+                saved_tracking = self._save_managed_tracking()
+                saved_names = self._locals.copy()
+                saved_types = self._local_semantic_types.copy()
+                if checks_of(loop):
+                    # The next value of the variable does not fit in its type.
+                    self._emit_loop_checks(loop, value=False)
+                break_loop(active_parent)
+                self._restore_managed_tracking(saved_tracking)
+                self._locals = saved_names
+                self._local_semantic_types = saved_types
+
             def repeat(active_parent):
                 self._cps_leave_loop_scope(carried)
                 finished = self._builder.function.append_basic_block("effect_loop_final")
                 advance = self._builder.function.append_basic_block("effect_loop_advance")
                 self._builder.cbranch(
                     self._builder.and_(
-                        self._builder.load(self._locals[inclusive_name]),
+                        # With a contract, the test runs after the last iteration too.
+                        ir.Constant(ir.IntType(1), 0)
+                        if checks_of(loop)
+                        else self._builder.load(self._locals[inclusive_name]),
                         self._builder.icmp_signed(
                             "==",
                             self._builder.load(self._locals[cursor_name]),
@@ -184,14 +205,8 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                     advance,
                 )
                 self._builder.position_at_end(finished)
-                saved_tracking = self._save_managed_tracking()
-                saved_names = self._locals.copy()
-                saved_types = self._local_semantic_types.copy()
-                break_loop(active_parent)
+                finish(active_parent)
                 self._builder.position_at_end(advance)
-                self._restore_managed_tracking(saved_tracking)
-                self._locals = saved_names
-                self._local_semantic_types = saved_types
                 step_value = self._builder.load(self._locals[step_name])
                 add_name = f"llvm.sadd.with.overflow.i{integer.width}"
                 add = self.module.globals.get(add_name) or ir.Function(
@@ -205,14 +220,8 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 advance = self._builder.function.append_basic_block("effect_loop_next")
                 self._builder.cbranch(self._builder.extract_value(advanced, 1), overflow, advance)
                 self._builder.position_at_end(overflow)
-                saved_tracking = self._save_managed_tracking()
-                saved_names = self._locals.copy()
-                saved_types = self._local_semantic_types.copy()
-                break_loop(active_parent)
+                finish(active_parent)
                 self._builder.position_at_end(advance)
-                self._restore_managed_tracking(saved_tracking)
-                self._locals = saved_names
-                self._local_semantic_types = saved_types
                 if self._cps_loop_branch_back(quiet, active_parent, ((cursor_name, following),)):
                     return
                 arguments = (
@@ -285,6 +294,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             head = loop_function.append_basic_block("effect_loop_head")
             self._builder.branch(head)
             self._builder.position_at_end(head)
+            self._emit_loop_checks(loop)
             body = loop_function.append_basic_block("effect_loop_body")
             completed = loop_function.append_basic_block("effect_loop_done")
             if loop.value is None:
@@ -327,7 +337,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             )
             try:
                 self._emit_cps_sequence(
-                    loop.children,
+                    body_of(loop),
                     function,
                     repeat,
                     cleanup=cleanup,

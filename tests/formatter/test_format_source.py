@@ -76,6 +76,10 @@ def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
             "fn f(x: int32) -> int32:\n    requires (x+1)>0,'x'\n    ensures   -x<result\n    return x\n",
             "fn f(x: int32) -> int32:\n    requires (x + 1) > 0, 'x'\n    ensures -x < result\n    return x\n",
         ),
+        (
+            "fn f() -> None:\n    loop i<3:\n        invariant (i+1)>0,'x'\n        decreases   -(i)\n        i+=1\n",
+            "fn f() -> None:\n    loop i < 3:\n        invariant (i + 1) > 0, 'x'\n        decreases -(i)\n        i += 1\n",
+        ),
         pytest.param(
             "type  A=int32 where (value%2)==0\nexport type B=int32 where  -value<3\n",
             "type A = int32 where (value % 2) == 0\nexport type B = int32 where -value < 3\n",

@@ -160,7 +160,7 @@ def test_shared_library_links_a_pic_object_and_exports_only_c_exports(
     assert run_main(monkeypatch, str(source), "--build-dir", str(build), "--emit=shared", "--link-lib=m") == 0
 
     assert "-relocation-model=pic" in calls[0]
-    assert compiled == [["-fPIC"]]
+    assert compiled == [[]]  # Every object of the runtime is position independent; see test_toolchain.py.
     link = calls[-1]
     assert link[:4] == ["cc", "-shared", str(build / "mathlib.o"), "runtime.o"]
     assert link[-2:] == ["-o", str(build / "libmathlib.so")]

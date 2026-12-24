@@ -110,3 +110,41 @@ def measured(tmp_path: Path, source: str) -> float:
     microseconds, correct = result.stdout.split()
     assert correct == "true"
     return int(microseconds) / 1e6
+
+
+@pytest.mark.parametrize(
+    ("start", "update"),
+    [
+        (VECTOR, "set(i * 7919 % 100000, i)"),
+        (VECTOR, "append(i)"),
+        (MAP, "set(i * 7919 % 100000, i)"),
+        (MAP, "remove(i)"),
+    ],
+    ids=["vector-set", "vector-append", "map-set", "map-remove"],
+)
+def test_an_update_of_the_only_version_changes_it_in_place(tmp_path: Path, start: str, update: str) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text(
+        f"""from std.collections import PersistentMap, PersistentVector
+
+extern 'C' fn clock() -> int64
+
+fn main() -> None:{start}
+    let started = clock()
+    for i in range(int64(50000)):
+        let before = value
+        value := before.{update}
+    let copied = clock() - started
+    started := clock()
+    for i in range(int64(50000), 100000):
+        value := value.{update}
+    print(`{{copied}} {{clock() - started}} {{value.len()}}`)
+"""
+    )
+    compilation = compile_program(program, tmp_path / "build", "--optimize")
+    assert compilation.returncode == 0, compilation.stderr
+    result = subprocess.run([str(tmp_path / "build/program")], capture_output=True, text=True, check=True, timeout=60)
+    copied, changed, _ = map(int, result.stdout.split())
+    # A copied path takes 4 to 11 times as long. Both loops run in one process, so a busy machine slows both.
+    print(f"copied {copied} us, in place {changed} us")
+    assert changed < copied * 0.6

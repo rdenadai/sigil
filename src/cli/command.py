@@ -19,6 +19,7 @@ from os.path import isfile
 from pathlib import Path
 from tempfile import mkdtemp
 
+from src.cli.proofs import add_removal_argument
 from src.cli.toolchain import add_emit_argument, add_link_arguments, link_options
 from src.packages.commands import PACKAGE_COMMANDS, add_package_commands, prepare, run_package_command
 from src.properties import add_property_arguments, property_settings
@@ -53,6 +54,7 @@ def _parser() -> ArgumentParser:
     build.add_argument("--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR")
     add_emit_argument(build)
     _add_verify_argument(build)
+    add_removal_argument(build)
     build.add_argument("file", type=Path, help="Program to compile")
 
     check = commands.add_parser("check", help="Stop after semantic analysis; write nothing")

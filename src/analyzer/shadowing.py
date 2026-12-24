@@ -10,6 +10,7 @@ from typing import Any
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 DECLARATIONS = {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION, ASTType.FUNCTION_DECLARATION}
+PATTERNS = {ASTType.BINDING_PATTERN, ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}
 # Nodes whose value is the name of a variable, not of a member, an argument or a literal.
 NAMES = {
     ASTType.BINDING_PATTERN,
@@ -76,6 +77,25 @@ def _rename(roots: list[ASTNode], name: str, unique: str) -> None:
             pending.extend(item)
         elif type(item).__module__ == ASTNode.__module__ and is_dataclass(item):
             pending.extend(getattr(item, field.name) for field in fields(item))
+
+
+def uses_variable(root: ASTNode, name: str) -> bool:
+    """Whether an expression reads a variable of the scope around it."""
+    pending: list[Any] = [root]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, ASTNode):
+            if item.type in NAMES and item.value == name:
+                return True
+            if item.type != ASTType.MATCH_ARM or not _binds(item.children[0], name):
+                pending.extend(_visible_parts(item, name))
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+    return False
+
+
+def _binds(pattern: ASTNode, name: str) -> bool:
+    return (pattern.type in PATTERNS and pattern.value == name) or any(_binds(part, name) for part in pattern.children)
 
 
 def _visible_parts(node: ASTNode, name: str) -> Iterable[Any]:

@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ResultType,
 )
 from src.analyzer.generators import GENERATOR_BODY_RESULT
+from src.analyzer.core_protocols import ERROR
 from src.analyzer.standard import STD_ERRORS
 from src.codegen.statements.generators import ENVIRONMENT
 from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
@@ -24,15 +25,16 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class FunctionsCodegenMixin:
-    def _main_result_status(self, value, std_error=None):
-        """Report an Err on stderr and return the exit status; `std_error` names the std module of an error record.
+    def _main_result_status(self, value, error_type=None):
+        """Report an Err on stderr and return the exit status; `error_type` is the error type of an `async main`.
 
         A synchronous main owns its error record and releases it here; a Task releases the one of `async main`.
         """
         owned_error = None
-        if std_error is None and isinstance(self._current_return_type, ResultType):
-            std_error = STD_ERRORS.get(self._current_return_type.error)
-            owned_error = self._current_return_type.error if std_error is not None else None
+        if error_type is None and isinstance(self._current_return_type, ResultType):
+            error_type = self._current_return_type.error
+            owned_error = error_type if error_type == ERROR or error_type in STD_ERRORS else None
+        std_error = STD_ERRORS.get(error_type)
         tag = self._builder.extract_value(value, 0, name="main_result_tag")
         is_ok = self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1))
         error = self._builder.extract_value(value, 2, name="main_result_error")
@@ -45,6 +47,15 @@ class FunctionsCodegenMixin:
             name = "sigil_std_error_report"
             arguments = [self._emit_string(std_error)]
             arguments += [self._builder.extract_value(error, index) for index in range(2)]
+        elif error_type == ERROR:
+            name = "sigil_error_report"
+            data, witness = (self._builder.extract_value(error, index) for index in range(2))
+            slot = self._protocol_slots[ERROR.name]["message.read"]
+            read = self._builder.load(
+                self._builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)])
+            )
+            reader = ir.FunctionType(pointer, (pointer,)).as_pointer()
+            arguments = [self._builder.call(self._builder.bitcast(read, reader), (data,), name="error_message")]
         else:
             name = "sigil_pipeline_error_report"
             arguments = [self._builder.bitcast(error, pointer, name="main_result_error_pointer")]

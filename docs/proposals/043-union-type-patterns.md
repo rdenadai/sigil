@@ -486,7 +486,8 @@ released when the arm ends, on every exit: fallthrough, `return`, `break`,
   and testing `o` inside the arm. On other types they keep their SEP-004
   meaning.
 - A junction subject is error `E0323` (see [Junctions](#junctions)).
-- A subject whose static type is not a union or an `Option` is error `E0323`.
+- A subject whose static type is not a union, an `Option`, or a protocol is error `E0323`.
+  [SEP-017](017-protocols.md#type-tests) has the rules for a protocol value.
   The answer would be known at compile time, and inside a generic body the
   answer would differ between specializations.
 
@@ -625,7 +626,7 @@ a free block so that other work on `E0309` and later does not collide.
 | `E0320` | `match` does not cover every member of a union or `Option` subject |
 | `E0321` | Arm can never match: earlier arms cover every member it selects |
 | `E0322` | Type is not a member of the subject; also `is None`, `is not None`, and a `None` pattern on a union subject |
-| `E0323` | Type test on a subject that is not a union or `Option` (includes junctions and type parameters) |
+| `E0323` | Type test on a subject that is not a union, `Option`, or protocol value (includes junctions and type parameters) |
 | `E0324` | Ambiguous member: annotate the tuple, list, or generic record pattern |
 | `E0325` | Union has two class members related by inheritance, or a refinement type and a type that converts with its base ([SEP-048](048-refinement-types.md)), wherever the type is written or inferred |
 

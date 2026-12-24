@@ -16,7 +16,7 @@ class UnionMatchCodegenMixin(UnionMemberCodegenMixin):
 
     def _pattern_selection(self: Any, pattern: ASTNode, subject: SemanticType) -> SemanticType | None:
         selected = pattern.metadata.get("union_select")
-        if selected is None or not isinstance(subject, (UnionType, OptionType)):
+        if selected is None or not (isinstance(subject, (UnionType, OptionType)) or self._protocol_value_type(subject)):
             return None
         return self._selected_type(selected)
 
