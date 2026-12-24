@@ -146,4 +146,9 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "047-design-by-contract.md",
     ),
     ("E0415", "Source nests too deeply", "034-structured-diagnostics.md#nesting-limit"),
+    ("E0425", "Contract, refinement or possible trap that `--verify` could not prove", "055-static-verification.md"),
+    ("E0426", "Limit of the solver reached before `--verify` could decide", "055-static-verification.md"),
+    ("E0427", "Code that `--verify` does not model", "055-static-verification.md"),
+    ("E0428", "Clauses that contradict each other", "055-static-verification.md"),
+    ("E0429", "Solver for `--verify` missing or failed", "055-static-verification.md"),
 )

@@ -8,7 +8,7 @@ tooling (VS Code, etc.). The envelope is a single JSON object on stdout:
         "file": "src/main.py",
         "diagnostics": [
             {
-                "stage": "lexer" | "parser" | "analyzer" | "lint",
+                "stage": "lexer" | "parser" | "analyzer" | "lint" | "verify",
                 "severity": "error" | "warning",
                 "code": "E0300" | "type-mismatch" | null,
                 "message": "Unterminated string literal",
@@ -27,7 +27,8 @@ The schema version lets clients reject unknown versions without parsing.
 ``note`` and ``help`` are optional v1 additions: clients must tolerate keys
 they do not know, and a missing key means null. ``sigil lint`` adds the
 ``lint`` stage and the optional ``rule`` key, the rule's kebab-case name; it
-sets the envelope ``file`` to null when it lints several paths.
+sets the envelope ``file`` to null when it lints several paths. ``--verify``
+adds the ``verify`` stage.
 """
 
 from __future__ import annotations
