@@ -335,8 +335,10 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         """Let a numeric literal take the floating type its value is declared with.
 
         Arithmetic made only of literals passes the type to its operands. Mixed arithmetic
-        does not: its literals take the type of the operand they meet.
+        does not: its literals take the type of the operand they meet. A `match` keeps the type for its arms.
         """
+        if node.type == ASTType.MATCH_EXPRESSION:
+            node.metadata["declared_type"] = kind
         while isinstance(kind, OptionType):
             kind = kind.inner
         kind = kind and (kind.wide or kind)

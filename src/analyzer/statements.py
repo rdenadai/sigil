@@ -121,7 +121,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and declared_hint.wide is not None
             or isinstance(declared_hint, ResultType)
             or isinstance(declared_hint, OptionType)
-            or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
+            or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType, TypeParameterType))
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
             or value_node.type in {ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}
@@ -131,9 +131,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
         )
-        self._declare_wide_literal(value_node, declared_hint)
-        if value_node.type == ASTType.MATCH_EXPRESSION and declared_hint != NONE:
-            value_node.metadata["declared_type"] = declared_hint
+        self._declare_wide_literal(value_node, None if declared_hint == NONE else declared_hint)
         try:
             value = self._safe_visit(value_node)
         finally:
