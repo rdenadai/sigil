@@ -22,6 +22,7 @@ from src.analyzer.types import (
     JunctionType,
     SemanticType,
     STRING,
+    TaskType,
     TupleType,
     takes_junction,
 )
@@ -105,7 +106,8 @@ class JunctionCallAnalyzerMixin:
         callables = self._junction_callable_members(symbol.type)
         if callables:
             self._check_callable_junction_members(node, callables)
-            self._check_member_effects(node, frozenset().union(*(member.effects for member in callables)))
+            for member in callables:
+                self._check_member_call(node, member.effects, member.returns)
             signature = callables[0]
             previous_binding = getattr(self, "_junction_call_binding", False)
             self._junction_call_binding = True
@@ -234,8 +236,16 @@ class JunctionCallAnalyzerMixin:
                     code="E0382",
                 )
 
-    def _check_member_effects(self: Any, node: ASTNode, effects: Iterable[str]) -> None:
+    def _check_member_call(self: Any, node: ASTNode, effects: Iterable[str], returns: SemanticType) -> None:
         """Reject a call that the runtime makes for each member of a junction and that can suspend."""
+        if isinstance(returns, TaskType):
+            self._raise_error(
+                "The call would start one Task for each member of the junction, and nothing can await them",
+                node,
+                TypeMismatchError,
+                code="E0382",
+                help="Keep the values in a list, and loop over it with one Task for each value",
+            )
         performed = sorted(effect for effect in effects if effect != "Blocking")
         if performed:
             self._raise_error(
@@ -274,7 +284,7 @@ class JunctionCallAnalyzerMixin:
             if isinstance(argument_type, JunctionType) and not takes_junction(parameter_type):
                 distributed.append((parameter_index, argument_type))
         if distributed:
-            self._check_member_effects(node, node.metadata.get("callee_effects", ()))
+            self._check_member_call(node, node.metadata.get("callee_effects", ()), self._node_type(visited))
             defaults = node.metadata.get("bound_argument_defaults", ())
             for index, is_default in enumerate(defaults):
                 if is_default and self._junction_default_references(bound_arguments[index], names):

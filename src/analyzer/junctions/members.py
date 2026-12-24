@@ -57,7 +57,7 @@ class JunctionMemberAnalyzerMixin:
         plan, result_type = self._analyze_junction_member_access(node, receiver_type)
         if member is not None and member.type == ASTType.CALL_EXPRESSION and plan[0] == "junction":
             for call in self._junction_leaf_calls(plan):
-                self._check_member_effects(member, call.metadata.get("callee_effects", ()))
+                self._check_member_call(member, call.metadata.get("callee_effects", ()), self._node_type(call))
         if (
             node.children
             and node.children[0].type == ASTType.CALL_EXPRESSION
@@ -221,7 +221,7 @@ class JunctionMemberAnalyzerMixin:
         distributed = self._distributed_method_arguments(member, source_indices, bound_types)
         if not distributed:
             return visited
-        self._check_member_effects(member, member.metadata.get("callee_effects", ()))
+        self._check_member_call(member, member.metadata.get("callee_effects", ()), self._node_type(member))
         names = member.metadata.get("bound_argument_names", ())
         defaults = member.metadata.get("bound_argument_defaults", ())
         if any(

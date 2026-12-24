@@ -213,6 +213,13 @@ A call that distributes cannot run a function, method, constructor, or callable
 with effects of its own for each member. The analyzer reports `E0431` at the call.
 A parameter that takes the whole junction makes one call, which may have effects.
 
+### Async functions
+
+A call that distributes cannot start one `Task` for each member: nothing can await
+an `any[Task[...]]`. The analyzer reports `E0382` at the call. Keep the values in a
+list, and loop over it with one `Task` for each value. A parameter that takes the
+whole junction makes one call, which gives one `Task`.
+
 ### Printing and failure behavior
 
 `print`, `string()`, and interpolation format junctions as `any(1, 'x')` or `all(1, 2)`, preserving member

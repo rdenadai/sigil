@@ -183,8 +183,6 @@ fn work(tag: string) -> string & {Ask}:
     let b = perform Ask.next()
     print(maybe)
     return `{tag}{b}`
-async fn later(v: Union[int32, string]) -> string:
-    return show(v)
 async fn main() -> None:
     let n = 1
     print(show(any(n, `m{n}`)))
@@ -193,7 +191,6 @@ async fn main() -> None:
             let once = resume 3
             return resume 4
     print(r)
-    let tasks = later(any(n, `a{n}`))
 """
     runs = "".join(
         f"any('n{a}', 't1{a}', '[{item}]')\n" + f"any('t1{a}', 'none')\n" * 2 for a in (3, 4) for item in (3, 4)

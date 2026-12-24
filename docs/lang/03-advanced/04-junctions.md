@@ -122,6 +122,10 @@ These are errors when you compile:
   for each member (`E0431`). Handle the effect inside the function, or keep the
   values in a list and loop over it. The parts of a junction may perform:
   `any(perform Ask.next(1), 2)`, `values > perform Ask.next(2)`.
+- A call that would start an [async function](../04-expert/02-async.md) once for each member
+  (`E0382`), because nothing can await a junction of Tasks. Keep the values in a list,
+  and loop over it with one Task for each value. An async function with a parameter
+  such as `any[int32]` takes the whole junction, and is allowed.
 - A call that ends a [`linear` or `affine`](../04-expert/13-linear-and-affine.md)
   variable once for each member (`E0395`).
 

@@ -24,7 +24,6 @@ from src.analyzer.types import (
     GenericType,
     EnumType,
     HandleType,
-    JunctionType,
     MapType,
     MatrixType,
     RecordType,
@@ -287,7 +286,6 @@ class TaskAnalyzerMixin:
                 node,
                 TypeMismatchError,
                 code="E0300",
-                **_junction_of_tasks(value, value_type),
             )
         self._record_type(node, value_type.result)
         return node
@@ -331,7 +329,6 @@ class TaskAnalyzerMixin:
                 node,
                 TypeMismatchError,
                 code="E0307",
-                **_junction_of_tasks(task, task_type),
             )
         self._record_type(node, task_type if name == "spawn" else NONE)
         return node
@@ -413,19 +410,6 @@ def _type_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
         for item in value if isinstance(value, tuple) else (value,):
             if isinstance(item, SemanticType):
                 yield item
-
-
-def _junction_of_tasks(call: ASTNode, kind: SemanticType) -> dict[str, str]:
-    """The note and the help for a call that a junction made into several calls of an async function."""
-    calls = (call, *call.children)
-    if not isinstance(kind, JunctionType) or not any(
-        "junction_distributed_arguments" in node.metadata or "junction_member_plan" in node.metadata for node in calls
-    ):
-        return {}
-    return {
-        "note": "The call runs once for each member of the junction, so its result is a junction of Tasks",
-        "help": "Keep the values in a list, and loop over it with one Task for each value",
-    }
 
 
 def _lexical_nodes(nodes: Iterable[Any]) -> Iterator[ASTNode]:
