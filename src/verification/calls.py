@@ -8,10 +8,10 @@ from typing import Any
 
 from src.analyzer.contracts.names import body_name, checked_name, is_again, is_check, is_clause
 from src.analyzer.symbols import source_names
-from src.analyzer.types import BOOL, BYTE, NONE
+from src.analyzer.types import BOOL, BYTE, NONE, STRING
 from src.parser.schema import ASTNode, ASTType
 from src.verification.program import NotModelled, contract_code
-from src.verification.script import Seq, Term, constant
+from src.verification.script import Seq, Sum, Term, constant
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +122,8 @@ class CallsMixin:
             length = self._contents(self._any(node.children[0]))
             if isinstance(length, Seq):
                 return length.length
+            if isinstance(length, Sum) and length.kind == STRING:
+                return self._text_length(length)
         if name not in {"abs", "min", "max"}:
             raise NotModelled(f"the call of '{name}'", node)
         kind = self._kind(node)

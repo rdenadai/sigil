@@ -134,6 +134,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/31-refinement-types.sl`](04-expert/31-refinement-types.sl) | Types with a condition over a number, a string, a record, and another such type; `Name.from` with `try`; a property test with valid values | passing |
 | [`04-expert/32-static-verification.sl`](04-expert/32-static-verification.sl) | Contracts and a refinement that `--verify` proves with z3 | passing |
 | [`04-expert/32a-verified-lists.sl`](04-expert/32a-verified-lists.sl) | Records, lists and arrays that `--verify` proves with z3 | passing |
+| [`04-expert/32b-verified-strings.sl`](04-expert/32b-verified-strings.sl) | Strings that `--verify` proves with z3 | passing |
 | [`04-expert/33-comptime.sl`](04-expert/33-comptime.sl) | `comptime`: values, tables and records that the compiler computes, an array length from a function, and a fact that the build proves | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable

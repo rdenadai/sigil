@@ -197,6 +197,8 @@ class Script:
         self.first_product: int | None = None
         self.first_hard_product: int | None = None
         self._names = 0
+        # The number of each string of the source, with the empty one first.
+        self.texts = {"": 0}
         # The bounds of a term that are narrower than its type, as after a conversion to a wider one.
         self._bounds: dict[str, tuple[int, int]] = {}
 

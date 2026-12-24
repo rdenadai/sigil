@@ -96,7 +96,7 @@ def test_arithmetic_that_always_fits_makes_no_obligation() -> None:
         ),
         ("    let s = 0\n    loop s < x:\n        s++\n    return s", "the operator `++` here"),
         ("    return x ** 2", "the operator `**`"),
-        ("    let s = `{x}`\n    return x", "a value of type string"),
+        ("    let s = string(x)\n    return x", "a conversion from int32 to string"),
         ("    return other(value=x)", "a call with a named or a spread argument"),
         ("    return x |> other", "a pipe"),
         ("    let s = x\n    s++\n    return s", "the operator `++` here"),

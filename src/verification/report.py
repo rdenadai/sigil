@@ -220,7 +220,7 @@ class Verifier:
         return Finding("E0426", f"the solver could not {what}", obligation.node, note=reason)
 
     def _counterexample(self, calls: list[Any], obligation: Obligation, answer: Answer) -> tuple[str, bool]:
-        text = Shown(answer.values, self._found.cases).text
+        text = Shown(answer.values, self._found.cases, self._found.script.texts).text
         parts = [f"{name} = {text(value)}" for name, value in self._found.parameters]
         made = [
             f"{call.name}({', '.join(map(text, call.arguments))}) = {text(call.result)}"

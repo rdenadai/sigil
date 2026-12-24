@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.symbols import source_names
-from src.analyzer.types import BOOL, NONE, EnumType, OptionType, SemanticType, TupleType
+from src.analyzer.types import BOOL, NONE, STRING, EnumType, OptionType, SemanticType, TupleType
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.program import RECEIVER, NotModelled, is_product
@@ -47,7 +47,7 @@ class ProductsMixin:
         return self._built(kind, index, tuple(given[name] for name in kinds))
 
     def _default(self: Any, node: ASTNode, kind: SemanticType, name: str, part: SemanticType) -> Term:
-        """The value of a field that a literal leaves out: a number, a truth value or `None`."""
+        """The value of a field that a literal leaves out: a number, a truth value, a string or `None`."""
         symbol = self.program.record(kind)
         fields = symbol.declaration.children if symbol is not None else []
         field = next((child for child in fields if child.value.name == name and child.children), None)
@@ -58,6 +58,8 @@ class ProductsMixin:
             return self._built(plain, 0, ())
         if default.type == ASTType.BOOLEAN_LITERAL and plain == BOOL:
             return boolean(str(default.value) == "true")
+        if default.type == ASTType.STRING_LITERAL and plain == STRING:
+            return self._literal(default)
         if number is None or plain not in WIDTHS or not limits(plain)[0] <= number <= limits(plain)[1]:
             raise NotModelled(f"the default of the field '{name}'", node)
         return constant(number, plain)
@@ -95,10 +97,12 @@ class ProductsMixin:
             value = self._any(node.metadata[RECEIVER])
         else:
             cell = self._find(str(node.value))
-            if cell is None:
-                raise NotModelled(f"the variable '{source_names(str(node.value))}' of the module", node)
-            value = self.cells[cell]
             symbol = node.metadata.get("resolved_local_receiver") or node.metadata.get("receiver_symbol")
+            value = (
+                self._constant_text(node.metadata.get("resolved_receiver_symbol")) if cell is None else self.cells[cell]
+            )
+            if value is None:
+                raise NotModelled(f"the variable '{source_names(str(node.value))}' of the module", node)
             kind = symbol.type.wide or symbol.type if symbol is not None else value.kind
             if kind != value.kind:
                 value = self._narrowed(value, node, kind)
@@ -123,6 +127,8 @@ class ProductsMixin:
     def _method(self: Any, call: ASTNode, value: Term, node: ASTNode) -> Term | None:
         if isinstance(value, Ref | Seq):
             return self._list_method(call, value, node)
+        if call.value == "len" and isinstance(value, Sum) and value.kind == STRING:
+            return self._text_length(value)
         if call.value == "clone" and "provided_method" in call.metadata and not call.children:
             if isinstance(value, Sum) and is_product(value.kind) and self.program.runs_no_method(value.kind):
                 return value

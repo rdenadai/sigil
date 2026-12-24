@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.analyzer.symbols import VariableSymbol, source_names
-from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, OptionType, SemanticType
+from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, STRING, OptionType, SemanticType
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
@@ -37,6 +37,7 @@ from src.verification.script import (
 )
 from src.verification.sequences import SequencesMixin
 from src.verification.sums import SumsMixin, is_sum
+from src.verification.text import TextMixin
 
 # The text and the node of an obligation, which stay the same when the function is followed again.
 Key = tuple[int, str]
@@ -127,7 +128,7 @@ class _Frame:
     loops: list[Loop] = field(default_factory=list)
 
 
-class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin):
+class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin, TextMixin):
     def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
         self.program = program
         # The obligations without a proof that must not count as facts.
@@ -297,8 +298,12 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
         self._oblige(goal, text, site, clause.metadata.get("message"))
 
     def _assume_refinement(self, kind: SemanticType, value: Term) -> None:
-        if kind.wide is None:
-            return
+        if kind.wide == STRING:
+            self._attempt(lambda: self._assume_checks(kind, value))
+        elif kind.wide is not None:
+            self._assume_checks(kind, value)
+
+    def _assume_checks(self, kind: SemanticType, value: Term) -> None:
         trusting, self._trusting = self._trusting, True
         for check in kind.symbol.checks:  # type: ignore[attr-defined]
             if not self.program.follows(check):
@@ -329,7 +334,7 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
     @staticmethod
     def _modelled(kind: SemanticType, node: ASTNode) -> SemanticType:
         kind = kind.wide or kind
-        if kind != BOOL and kind not in WIDTHS and not is_sum(kind) and not is_list(kind):
+        if kind not in {BOOL, STRING, *WIDTHS} and not is_sum(kind) and not is_list(kind):
             raise NotModelled(f"a value of type {source_names(str(kind))}", node)
         return kind
 
@@ -470,6 +475,10 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
                 return self._number(literal_eval(f"b'{node.value}'")[0], node)
             case ASTType.BOOLEAN_LITERAL:
                 return boolean(str(node.value) == "true")
+            case ASTType.STRING_LITERAL:
+                return self._literal(node)
+            case ASTType.STRING_TEMPLATE:
+                return self._template(node)
             case ASTType.IDENTIFIER:
                 return self._identifier(node)
             case ASTType.UNARY_EXPRESSION:
@@ -518,11 +527,13 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
         value = self.cells[cell]
         return value if self._kind(node) == value.kind else self._narrowed(value, node)
 
-    def _global(self, node: ASTNode) -> Value:
+    def _global(self, node: ASTNode) -> Term:
         symbol = node.metadata.get("resolved_symbol")
-        if isinstance(symbol, VariableSymbol) and symbol.is_const and symbol.compile_time_integer is not None:
-            if self._modelled(symbol.type, node) == self._kind(node):
+        if isinstance(symbol, VariableSymbol) and symbol.is_const:
+            if symbol.compile_time_integer is not None and self._modelled(symbol.type, node) == self._kind(node):
                 return self._number(symbol.compile_time_integer, node)
+            if symbol.type == STRING and (found := self._constant_text(symbol)) is not None:
+                return found
         raise NotModelled(f"the variable '{source_names(str(node.value))}' of the module", node)
 
     def _unary(self, node: ASTNode) -> Value:
@@ -629,8 +640,8 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
 
     def _cast(self, node: ASTNode) -> Value:
         value, kind = self._value(node.children[0]), self._kind(node)
-        if value.kind == BOOL != kind:
-            raise NotModelled(f"a conversion from bool to {kind}", node)
+        if value.kind == BOOL != kind or kind == STRING:
+            raise NotModelled(f"a conversion from {value.kind} to {kind}", node)
         result, checks = self.script.cast(value, kind)
         self._require(checks, node)
         return result

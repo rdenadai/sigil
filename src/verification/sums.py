@@ -1,7 +1,7 @@
 """Values with cases, `Option`, `Result` and enums, and the code that makes and reads them.
 
 Such a value is a tag and the fields of each case. A case that the value can never be has no fields. A field that has no
-exact translation, as a string, is hidden: a program can carry it around, but whoever reads it is not verified.
+exact translation, as a float, is hidden: a program can carry it around, but whoever reads it is not verified.
 """
 
 from __future__ import annotations
@@ -11,7 +11,19 @@ from functools import reduce
 from typing import Any
 
 from src.analyzer.unary_ternary import signed_integer_literal
-from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, EnumType, OptionType, ResultType, SemanticType
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    EnumType,
+    OptionType,
+    ResultType,
+    SemanticType,
+)
 from src.analyzer.symbols import source_names
 from src.lexer import TokenOperator
 from src.parser.schema import ASTNode, ASTType
@@ -69,6 +81,8 @@ class SumsMixin:
             value = self.script.declare(wide)
         elif is_list(wide):
             value = self._unknown_list(wide, lists)
+        elif wide == STRING:
+            value = self._unknown_text()
         else:
             return self.script.hide(wide)
         self._assume_refinement(kind, value)
@@ -257,6 +271,8 @@ class SumsMixin:
                 return self.script.both(
                     above, self.script.compare(operator, value, constant(last, value.kind)).term
                 ), {}
+            case ASTType.STRING_LITERAL:
+                return self._same(value, self._literal(pattern), pattern), {}
             case ASTType.INTEGER_LITERAL | ASTType.BOOLEAN_LITERAL | ASTType.BYTE_LITERAL | ASTType.UNARY_EXPRESSION:
                 return self._same(value, self._value(pattern), pattern), {}
         raise NotModelled("this pattern", pattern)

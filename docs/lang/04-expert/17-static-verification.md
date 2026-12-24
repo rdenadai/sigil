@@ -238,15 +238,34 @@ list that the call could reach, except what its `ensures` says.
 
 Use `clone()` to keep a list for yourself.
 
+## Strings
+
+Of a string the solver knows `len`, and whether it is equal to another one. It knows a literal
+completely:
+
+```sigil
+type Name = string where 0 < value.len() <= 20
+
+pure fn share(name: Name, points: int64) -> int64:
+    return points // name.len()
+
+pure fn code(answer: string) -> int32:
+    ensures (answer == 'yes') == (result == 1)
+    return answer == 'yes' ? 1 : 0
+```
+
+It knows nothing of the text of a template like `` `{x}` ``. Other methods, such as `trim`, the order of
+strings, and a `for` over the characters give `E0427`.
+
 ## What it can follow
 
 Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, `Option`,
-`Result`, enums, records, tuples, lists, and arrays. Local variables, assignments, `if`, `match`, `return`, `assert`,
+`Result`, enums, records, tuples, lists, arrays, and strings. Local variables, assignments, `if`, `match`, `return`, `assert`,
 `loop`, `for` over a range like `0..n`, a list or an array, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
-except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats, strings,
+except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats,
 maps, sets, classes, methods, and generic functions.
 
-An enum may still have a field of another type, such as a `string`. A function can test
+An enum may still have a field of another type, such as a `float64`. A function can test
 which variant it has, and only the use of that field gives `E0427`. A counterexample shows
 it as `...`:
 
@@ -254,8 +273,9 @@ it as `...`:
    = note: counterexample: shape = Shape.Named { name: ... }
 ```
 
-Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl) and
-[`32a-verified-lists.sl`](../../examples/04-expert/32a-verified-lists.sl) for complete programs.
+Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl),
+[`32a-verified-lists.sl`](../../examples/04-expert/32a-verified-lists.sl), and
+[`32b-verified-strings.sl`](../../examples/04-expert/32b-verified-strings.sl) for complete programs.
 
 [Previous: Workers](16-workers.md) | [Expert](README.md) | Next: [Compile-time values](18-comptime.md)
 

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from src.analyzer.symbols import source_names
-from src.analyzer.types import BOOL, BYTE, NONE, EnumType, SemanticType, TupleType
+from src.analyzer.types import BOOL, BYTE, NONE, STRING, EnumType, SemanticType, TupleType
 from src.verification.program import Cases, is_product
 from src.verification.script import (
     WIDTHS,
@@ -24,6 +24,7 @@ from src.verification.script import (
 
 # A longer list only shows its length.
 _MOST_SHOWN = 8
+_ESCAPES = {"\\": "\\\\", "'": "\\'", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\0": "\\0"}
 
 
 def number_of(value: int, kind: SemanticType) -> int:
@@ -63,9 +64,10 @@ def leaves(value: Term) -> list[Value]:
 class Shown:
     """Writes values, given the numbers of the solver by their names."""
 
-    def __init__(self, values: dict[str, int], cases: Callable[[SemanticType], Cases]) -> None:
+    def __init__(self, values: dict[str, int], cases: Callable[[SemanticType], Cases], texts: dict[str, int]) -> None:
         self._values = values
         self._cases = cases
+        self._texts = {(len(text), number): text for text, number in texts.items()}
 
     def _number(self, value: Value) -> int | None:
         if value.term.startswith("(_ bv"):
@@ -80,13 +82,23 @@ class Shown:
         if isinstance(value, Hidden):
             return "None" if value.kind == NONE else "..."
         if isinstance(value, Sum):
-            return self._case(value)
+            return self._string(value) if value.kind == STRING else self._case(value)
         if isinstance(value, Seq):
             return self._list(value)
         found = self._number(value) if isinstance(value, Value) else None
         if found is None:
             return "?"
         return ("true" if found else "false") if value.kind == BOOL else str(found)
+
+    def _string(self, value: Sum) -> str:
+        """The solver knows the text only when it is one of the source."""
+        length, identity = (self._number(part) for part in value.fields[0] or () if isinstance(part, Value))
+        if length is None or identity is None:
+            return "?"
+        known = self._texts.get((length, identity))
+        if known is None:
+            return f"'...' with {length} character{'' if length == 1 else 's'}"
+        return "'" + "".join(_ESCAPES.get(character, character) for character in known) + "'"
 
     def _case(self, value: Sum) -> str:
         """The solver knows the case as a number."""

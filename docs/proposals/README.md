@@ -147,7 +147,7 @@ Recommended order:
    arrives with SEP-055 and is not a prerequisite.
 2. [047](047-design-by-contract.md) contracts, with runtime checks (implemented); then
    [055](055-static-verification.md), the optional verification track
-   (partial: `--verify` proves code over integers, enums, records, and lists, and `--verify=remove` leaves
+   (partial: `--verify` proves code over integers, enums, records, lists, and strings, and `--verify=remove` leaves
    out the proven checks).
 3. [049](049-sum-types.md) sum types: implemented.
 4. [048](048-refinement-types.md) refinement types (implemented).

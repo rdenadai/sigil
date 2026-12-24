@@ -47,6 +47,17 @@ fn add(items: list[int8], value: int8) -> list[int8]:
         return [value]
     return items
 
+const WORD = 'ab'
+
+record Word:
+    text: string = 'b'
+    size: int8
+
+pure fn word(n: int8) -> string:
+    if n > 100:
+        return ''
+    return n > 0 ? 'a\\n' : n < -9 ? 'b' : WORD
+
 fn put(items: array[int8, 2], value: int8) -> None:
     if value == 0:
         return None
@@ -174,5 +185,34 @@ FUNCTIONS: dict[str, tuple[list[str], str, str]] = {
         _TWO,
         "int8",
         "let c = a\n    let d = [c := c // b, c := c + 1]\n    d.set(c := c - 2, c)\n    return d.get(0) + d.get(1)",
+    ),
+    "string_length": (_TWO, "int8", "return a // int8(word(b).len() + len('\\u{1f600}') - 1)"),
+    "string_equality": (_TWO, "bool", "return word(a) == word(b) or word(a) == '\\u{61}b' and word(b) != ''"),
+    "string_match": (
+        _TWO,
+        "int8",
+        "return match word(a):\n        'a\\n' or 'c' => 1 // b\n        '' if b > 3 => 2\n        _ => int8(word(a).len())",
+    ),
+    "string_fields": (
+        _TWO,
+        "bool",
+        "let w = a > b ? Word { size: a } : Word { text: word(b), size: a }\n"
+        "    return w == Word { text: 'ab', size: b } or w.text == 'b'",
+    ),
+    "string_list": (
+        _TWO,
+        "int8",
+        "let c = [word(a), WORD]\n    c.append(word(b))\n    c.set(1, 'b')\n"
+        "    return 'ab' in c ? 1 : c.contains('') ? 2 : c.get(0) in ['b'] ? 3 : 4",
+    ),
+    "string_template": (
+        _TWO,
+        "int8",
+        "let s = `{a // b} {word(a)}`\n    let t = `ab`\n    return t == word(b) ? 1 : 0",
+    ),
+    "string_option": (
+        _TWO,
+        "int8",
+        "let s: Option[string] = a > 0 ? word(b) : None\n    return (s ?? 'a').len() == 1 ? 2 : match s:\n        'ab' => b\n        _ => 3",
     ),
 }

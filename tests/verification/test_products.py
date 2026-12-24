@@ -27,7 +27,7 @@ record Span:
     invariant first <= last
 
 record Line:
-    name: string
+    name: float64
     span: Span
 
 record Box[T]:
@@ -112,7 +112,7 @@ def test_not_proven(tmp_path: Path, function: str, message: str, note: str | Non
     ("function", "reason"),
     [
         ("pure fn f(b: Full[int32]) -> int32:\n    return b.count\n", "the invariant of Full[int32]"),
-        ("pure fn f(l: Line) -> bool:\n    return l == l\n", "a comparison of values that hold a string"),
+        ("pure fn f(l: Line) -> bool:\n    return l == l\n", "a comparison of values that hold a float64"),
         ("pure fn f(c: Cat) -> int32:\n    return c.age\n", "a value of type Cat"),
         ("pure fn f(b: Box[Cat]) -> bool:\n    let c = b.clone()\n    return true\n", "the call of 'clone'"),
         ("pure fn f(p: Point) -> bool:\n    return p.equals(p)\n", "the call of 'equals'"),

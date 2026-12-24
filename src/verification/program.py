@@ -48,6 +48,8 @@ _ENDS = {
     ASTType.INTEGER_LITERAL,
     ASTType.BYTE_LITERAL,
     ASTType.BOOLEAN_LITERAL,
+    ASTType.STRING_LITERAL,
+    ASTType.STRING_TEMPLATE,
     ASTType.IDENTIFIER,
     ASTType.UNARY_EXPRESSION,
     ASTType.BINARY_EXPRESSION,
@@ -84,9 +86,9 @@ _ENDS = {
     ASTType.DESTRUCTURING_ASSIGNMENT,
 }
 
-# The methods of a list that verification follows.
+# The methods of a list or a string that verification follows.
 _LIST_METHODS = {f"{kind}.{name}" for kind in ("list", "array") for name in ("get", "set", "contains", "append", "len")}
-_LIST_METHODS.add("collection.len")
+_LIST_METHODS |= {"collection.len", "string.len"}
 
 Cases = list[tuple[str, dict[str, SemanticType]]]
 
@@ -332,11 +334,15 @@ class Program:
         return node.value == "clone" and isinstance(kind, SemanticType) and self.runs_no_method(kind)
 
     def _runs_method(self, node: ASTNode, types: dict[int, SemanticType]) -> bool:
-        """Whether a comparison or a builtin function calls a method of a class, which no node shows."""
+        """Whether a comparison, a template or a builtin function calls a method of a class, which no node shows."""
         if node.type == ASTType.CALL_EXPRESSION:
             if not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False):
                 return False
-        elif node.type not in {ASTType.LOGICAL_EXPRESSION, ASTType.CHAINED_COMPARISON_EXPRESSION}:
+        elif node.type not in {
+            ASTType.LOGICAL_EXPRESSION,
+            ASTType.CHAINED_COMPARISON_EXPRESSION,
+            ASTType.STRING_TEMPLATE,
+        }:
             return False
         return any(
             child.type != ASTType.NONE_LITERAL and not self.runs_no_method(types.get(id(child)))
