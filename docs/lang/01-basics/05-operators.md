@@ -104,6 +104,9 @@ Runtime error: division by zero
 The exit status is not zero. A float division by zero does not stop the program: it
 gives `inf`, `-inf` or `nan`.
 
+Calls that go too deep, such as a function that always calls itself, end the program
+with `Runtime error: stack overflow`, without a position.
+
 ## Choose between two values
 
 `condition ? first : second` evaluates only the branch that it selects:

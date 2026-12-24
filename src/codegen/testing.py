@@ -116,6 +116,7 @@ class TestingCodegenMixin:
         self._builder.position_at_end(unknown)
         self._builder.ret(ir.Constant(int32, 2))
         self._builder.position_at_end(select)
+        self._emit_stack_watch()
         atoi = compiler_c_function(self.module, "atoi")
         index = self._builder.call(atoi, (self._builder.load(self._builder.gep(argv, (ir.Constant(int32, 1),))),))
         # The test index is not an argument of the program.

@@ -58,6 +58,14 @@ typedef uint64_t sigil_place;
 void sigil_report_at(const char *file, sigil_place place, const char *format, ...);
 /* A change of a frozen or a held value on this thread has printed its reason. */
 extern _Thread_local uint8_t sigil_change_refused;
+/* The clause of a contract that runs on this thread, for the report of a stop inside of it. Safe in a signal handler. */
+void sigil_contract_report_clause(void);
+/* The report of a stack overflow (stack.c): `main` starts it, and so does each thread that runs a fiber. */
+void sigil_stack_watch(void);
+void sigil_stack_watch_thread(void);
+void sigil_stack_leave_thread(void);
+/* Whether the fiber that runs overflowed its stack at an address; fiber.c sets it. */
+extern uint8_t (*_Atomic sigil_fiber_overflowed)(uintptr_t address);
 /* End the report of a failed assertion of this thread, if it has one. */
 void sigil_assert_return_stdout(void);
 
