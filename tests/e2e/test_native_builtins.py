@@ -9,6 +9,7 @@ Skipped when the native toolchain (llc, cc) is unavailable.
 
 from __future__ import annotations
 
+import re
 import shutil
 import signal
 import subprocess
@@ -180,7 +181,11 @@ def test_integer_shift_and_power_invalid_values_trap(tmp_path: Path, source: str
 """,
     )
     assert result.returncode != 0
-    assert result.stderr == ""
+    assert re.fullmatch(
+        r"Runtime error: (the shift count is .*|integer power with a negative exponent|integer overflow)\n"
+        r"  --> program\.sl:2:\d+\n",
+        result.stderr,
+    )
 
 
 @pytest.mark.parametrize("operator", ["//", "%"])
@@ -192,7 +197,7 @@ def test_byte_division_by_zero_traps(tmp_path: Path, operator: str) -> None:
 """,
     )
     assert result.returncode != 0
-    assert result.stderr == ""
+    assert result.stderr == "Runtime error: division by zero\n  --> program.sl:2:29\n"
 
 
 def test_complex_components_accept_float32_and_byte(tmp_path: Path) -> None:
@@ -266,7 +271,10 @@ def test_byte_conversion_traps_out_of_range(tmp_path: Path, source: str) -> None
 """,
     )
     assert result.returncode != 0
-    assert result.stderr == ""
+    assert re.fullmatch(
+        r"Runtime error: the (float )?value does not fit (byte|the integer type)\n  --> program\.sl:2:23\n",
+        result.stderr,
+    )
 
 
 def test_byte_conversion_accepts_range_boundaries(tmp_path: Path) -> None:
@@ -290,7 +298,7 @@ def test_byte_conversion_traps_negative_int8(tmp_path: Path) -> None:
 """,
     )
     assert result.returncode != 0
-    assert result.stderr == ""
+    assert result.stderr == "Runtime error: the value does not fit byte\n  --> program.sl:3:26\n"
 
 
 def test_len_string(tmp_path: Path) -> None:

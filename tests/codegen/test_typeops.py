@@ -189,7 +189,7 @@ def test_complex_typeops_copy_aborts_when_allocation_fails() -> None:
     copy_ir = ir_text.split('define void @".sigil.typeops.complex.copy"', 1)[1].split("\ndefine ", 1)[0]
 
     assert "icmp eq i8*" in copy_ir
-    assert 'call void @"abort"()' in copy_ir
+    assert 'call void @"sigil_out_of_memory"()' in copy_ir
     assert "unreachable" in copy_ir
 
 

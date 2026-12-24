@@ -28,6 +28,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
 )
+from src.lexer import TokenIdentifier
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.bounds import protocol_bindings
 from src.analyzer.type_system.rows import is_row_type
@@ -311,7 +312,19 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             node.metadata["resolved_symbol"] = symbol
         return node
 
-    def _call_indexed_junction_field(self, node: ASTNode, member: ASTNode) -> ASTNode:
+    def _call_indexed_junction_field(self: Any, node: ASTNode, member: ASTNode) -> ASTNode:
+        # The parser read `box.calls[i](1)` and `box.calls[item.at](1)` as calls with a type argument.
+        argument = member.metadata["type_arguments"][0]
+        if argument.type != ASTType.IDENTIFIER or argument.token.type != TokenIdentifier.IDENTIFIER:
+            self._raise_error(
+                "Callable junctions do not accept type arguments", argument, TypeMismatchError, code="E0382"
+            )
+        first, *rest = str(argument.value).split(".")
+        selected: list[ASTNode] = []
+        for name in reversed(rest):
+            selected = [ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=name, children=selected, token=argument.token)]
+        if selected:
+            argument = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=first, children=selected, token=argument.token)
         field = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=member.value, token=member.token)
         field_access = ASTNode(
             type=ASTType.CLASS_MEMBER_ACCESS,
@@ -322,14 +335,14 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         )
         index = ASTNode(
             type=ASTType.INDEX_EXPRESSION,
-            children=[field_access, member.metadata["type_arguments"][0]],
+            children=[field_access, argument],
             token=member.token,
         )
         node.type = ASTType.CALL_EXPRESSION
         node.value = "__junction_index_call"
         node.children = member.children
         node.metadata = {"junction_callable_receiver_expression": index}
-        return getattr(self, "visit")(node)
+        return self.visit(node)
 
     def _visit_protocol_record_or_class_member(
         self, node: ASTNode, receiver: object, receiver_type: SemanticType

@@ -282,11 +282,7 @@ class MethodTypeOpsCodegenMixin:
         other = adapter.args[1]
         # Like the method of a class, it takes a value of its own type only.
         with builder.if_then(builder.icmp_unsigned("!=", self._protocol_witness_slot(builder, other, 4), tag)):
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            builder.call(trap, ())
-            builder.unreachable()
+            builder.branch(self._trap_target("self_mismatch", builder))
         if method == "compare":
             box = self._record_box_types[layout].as_pointer()
             boxes = [builder.bitcast(item, box) for item in (adapter.args[0], builder.extract_value(other, 0))]

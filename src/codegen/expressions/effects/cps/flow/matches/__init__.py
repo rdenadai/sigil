@@ -502,11 +502,7 @@ class MatchCPSCodegenMixin:
             self._builder.position_at_end(next_arm)
         if subject_owned:
             self._release_managed(subject, subject_type)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
+        self._emit_trap()
 
     def _cps_match_type_fits(self, node, expected):
         kind = self._node_semantic_type(node)
@@ -659,8 +655,4 @@ class MatchCPSCodegenMixin:
             self._builder.position_at_end(next_arm)
         if subject_owned:
             self._release_managed(subject, subject_type)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
+        self._emit_trap()

@@ -153,17 +153,10 @@ class CastCodegenMixin:
             )
             output = self._builder.alloca(ir.IntType(32), name="string_as_char")
             valid = self._builder.call(runtime, (source, output), name="string_char_valid")
-            valid = self._builder.icmp_unsigned("!=", valid, ir.Constant(ir.IntType(8), 0), name="string_char_is_valid")
-            invalid_block = self._builder.function.append_basic_block("invalid_string_char")
-            continue_block = self._builder.function.append_basic_block("after_string_char")
-            self._builder.cbranch(valid, continue_block, invalid_block)
-            invalid_builder = ir.IRBuilder(invalid_block)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+            invalid = self._builder.icmp_unsigned(
+                "==", valid, ir.Constant(ir.IntType(8), 0), name="string_char_is_invalid"
             )
-            invalid_builder.call(trap, ())
-            invalid_builder.unreachable()
-            self._builder.position_at_end(continue_block)
+            self._trap_if(invalid, "invalid_string_char")  # type: ignore[attr-defined]
             return self._builder.load(output)
         if target_type in (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64):
             return self._cast_numeric(target_type, source, node)
@@ -237,16 +230,7 @@ class CastCodegenMixin:
         below = self._builder.fcmp_ordered("<", source, lower_value, name="cast_below_min")
         above = self._builder.fcmp_ordered(">=", source, upper_value, name="cast_at_max_plus_one")
         invalid = self._builder.or_(is_nan, self._builder.or_(below, above), name="cast_invalid_float")
-        trap_block = self._builder.function.append_basic_block("trap_invalid_float_cast")
-        continue_block = self._builder.function.append_basic_block("after_float_cast_guard")
-        self._builder.cbranch(invalid, trap_block, continue_block)
-        trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
-        self._builder.position_at_end(continue_block)
+        self._trap_if(invalid, "invalid_float_cast")  # type: ignore[attr-defined]
 
     def _cast_int_to_int(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         target_llvm_type = _CAST_TO_LLVM_TYPE[target_type]
@@ -271,16 +255,7 @@ class CastCodegenMixin:
         if source.type.width > 8:
             above = self._builder.icmp_signed(">=", source, ir.Constant(source.type, 256), name="cast_byte_at_max")
             invalid = self._builder.or_(below, above, name="cast_invalid_int")
-        trap_block = self._builder.function.append_basic_block("trap_invalid_byte_cast")
-        continue_block = self._builder.function.append_basic_block("after_byte_cast_guard")
-        self._builder.cbranch(invalid, trap_block, continue_block)
-        trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
-        self._builder.position_at_end(continue_block)
+        self._trap_if(invalid, "invalid_byte_cast")  # type: ignore[attr-defined]
 
     def _cast_float_to_float(self, target_type: SemanticType, source: ir.Value) -> ir.Value:
         if isinstance(source.type, ir.FloatType) and target_type == FLOAT64:
@@ -306,16 +281,7 @@ class CastCodegenMixin:
         below = self._builder.icmp_signed("<", value, ir.Constant(value.type, lower), name="cast_int_below_min")
         above = self._builder.icmp_signed(">=", value, ir.Constant(value.type, upper), name="cast_int_at_max")
         invalid = self._builder.or_(below, above, name="cast_invalid_int")
-        trap_block = self._builder.function.append_basic_block("trap_invalid_int_cast")
-        continue_block = self._builder.function.append_basic_block("after_int_cast_guard")
-        self._builder.cbranch(invalid, trap_block, continue_block)
-        trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
-        self._builder.position_at_end(continue_block)
+        self._trap_if(invalid, "invalid_int_cast")  # type: ignore[attr-defined]
 
     def _cast_string_to_float(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         runtime_name = "sigil_parse_f32_value" if target_type == FLOAT32 else "sigil_parse_f64_value"

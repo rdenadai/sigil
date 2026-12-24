@@ -645,9 +645,8 @@ class AssignmentsCodegenMixin:
             present = self._builder.extract_value(left, 0, name="compound_option_present")
             payload = self._builder.extract_value(left, 1, name="compound_option_payload")
             present_block = self._builder.function.append_basic_block("compound_option_present")
-            none_block = self._builder.function.append_basic_block("compound_option_none")
             merge_block = self._builder.function.append_basic_block("compound_option_merge")
-            self._builder.cbranch(present, present_block, none_block)
+            self._builder.cbranch(present, present_block, self._trap_target("compound_option_none"))
 
             self._builder.position_at_end(present_block)
             payload_result = self._emit_scalar_compound_value(operator, payload, right, semantic_type.inner, right_type)
@@ -659,13 +658,6 @@ class AssignmentsCodegenMixin:
             present_value = self._builder.insert_value(present_value, payload_result, 1)
             present_exit = self._builder.block
             self._builder.branch(merge_block)
-
-            self._builder.position_at_end(none_block)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
-            self._builder.unreachable()
 
             self._builder.position_at_end(merge_block)
             result = self._builder.phi(self._llvm_type(semantic_type), name="compound_option_value")

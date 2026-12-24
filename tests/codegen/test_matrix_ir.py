@@ -38,11 +38,12 @@ def function(ir_text: str, name: str) -> str:
 def test_a_written_index_list_is_never_built(tmp_path: Path) -> None:
     ir_text, options = compile_program(tmp_path, LOOP)
     calls = set(re.findall(r'call [^@\n]*@"?([\w.]+)', function(ir_text, "total")))
-    # The only call about an element is the one that stops the program for a wrong index.
+    # No other call is about an element: these stop the program, for a wrong index and for a step of zero.
     assert {name for name in calls if name.startswith("sigil_")} == {
         "sigil_matrix_retain",
         "sigil_matrix_release",
         "sigil_matrix_access_error",
+        "sigil_trap_report",
     }
     assert options["matrices"]
 

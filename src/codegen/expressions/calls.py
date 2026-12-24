@@ -746,35 +746,26 @@ class CallsCodegenMixin:
 
     def _trap_on_runtime_failure(self, result, name: str, error_args=None, error_condition=None) -> None:
         success = self._builder.icmp_unsigned("!=", result, ir.Constant(result.type, 0), name=f"{name}_ok")
-        trap_block = self._builder.function.append_basic_block(f"{name}_trap")
         continue_block = self._builder.function.append_basic_block(f"{name}_continue")
-        self._builder.cbranch(success, continue_block, trap_block)
-        self._builder.position_at_end(trap_block)
+        if error_args is None:
+            self._builder.cbranch(success, continue_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
+            self._builder.position_at_end(continue_block)
+            return
+        failure_block = self._builder.function.append_basic_block(f"{name}_failure")
+        self._builder.cbranch(success, continue_block, failure_block)
+        self._builder.position_at_end(failure_block)
         if error_condition is not None:
             message_block = self._builder.function.append_basic_block(f"{name}_invalid_index")
-            other_block = self._builder.function.append_basic_block(f"{name}_other_failure")
-            self._builder.cbranch(error_condition, message_block, other_block)
-            self._builder.position_at_end(other_block)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
-            self._builder.unreachable()
+            self._builder.cbranch(error_condition, message_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
             self._builder.position_at_end(message_block)
-        if error_args is not None:
-            pointer = ir.IntType(8).as_pointer()
-            i64 = ir.IntType(64)
-            runtime = self.module.globals.get("sigil_runtime_error") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (pointer, i64, i64, ir.IntType(32))),
-                name="sigil_runtime_error",
-            )
-            self._builder.call(runtime, error_args)
-        else:
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
+        pointer = ir.IntType(8).as_pointer()
+        i64 = ir.IntType(64)
+        runtime = self.module.globals.get("sigil_runtime_error") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (pointer, i64, i64, ir.IntType(32))),
+            name="sigil_runtime_error",
+        )
+        self._builder.call(runtime, error_args)
         self._builder.unreachable()
         self._builder.position_at_end(continue_block)
 
