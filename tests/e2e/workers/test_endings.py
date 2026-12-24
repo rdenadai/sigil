@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import resource
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -555,7 +556,17 @@ def test_spawn_reports_that_main_has_no_event_loop(tmp_path: Path) -> None:
 
 
 def test_spawn_reports_that_a_worker_has_no_stack(tmp_path: Path) -> None:
+    # `main` needs less than 2 MiB, and the stack of a worker 8, so no thread starts.
+    result = _limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_DATA, 6 << 20)
+    assert (result.returncode, result.stdout.splitlines()[-2:]) == (0, ["Other { errno: 12 }"] * 2), result.stderr
+
+
+def test_workers_that_use_all_the_memory_end_with_a_message(tmp_path: Path) -> None:
     result = _limited(build(tmp_path, CROWD.replace("COUNT", "100")), resource.RLIMIT_AS, 400 << 20)
+    if result.returncode == -signal.SIGABRT:
+        # The order of the threads decides which allocation is the first to fail. A small one ends the program.
+        assert "Runtime error: out of memory" in result.stderr.splitlines()
+        return
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
     # ENOMEM from the memory of the stack, or EAGAIN from the thread.

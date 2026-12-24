@@ -81,8 +81,7 @@ class TaskFrameCodegenMixin:
             if result_type == NONE:
                 builder.ret(ir.Constant(POINTER, None))
                 return
-            malloc = self._task_runtime("malloc", POINTER, (ir.IntType(64),))
-            box = builder.call(malloc, (self._size_of(builder, result.type),))
+            box = self._emit_malloc(self._size_of(builder, result.type), "task_result")
             builder.store(result, builder.bitcast(box, result.type.as_pointer()))
             builder.ret(box)
 
@@ -119,8 +118,7 @@ class TaskFrameCodegenMixin:
         """Copy `arguments` into a new frame and return a cold Task that calls `body` with them."""
         frame_type, entry, release_frame, release_result = self._task_callbacks(body, kinds, result_type)
         builder = self._builder
-        malloc = self._task_runtime("malloc", POINTER, (ir.IntType(64),))
-        frame = builder.call(malloc, (self._size_of(builder, frame_type),), name="task_frame")
+        frame = self._emit_malloc(self._size_of(builder, frame_type), "task_frame")
         typed = builder.bitcast(frame, frame_type.as_pointer())
         for index, (argument, kind) in enumerate(zip(arguments, kinds, strict=True)):
             field = builder.gep(typed, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)])
