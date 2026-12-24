@@ -206,7 +206,8 @@ fn main() -> None:
         effect Choice.second() => resume 10
     print(result)
 """,
-        "owned\ncleanup\nowned\n" + "cleanup\n" * 4 + "99\n",
+        # The outer resume copies the request that `first` holds too, so its `finally` runs twice more.
+        "owned\ncleanup\nowned\n" + "cleanup\n" * 6 + "99\n",
     )
 
 

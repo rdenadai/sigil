@@ -95,3 +95,121 @@ def test_clause_finally_does_not_limit_depth(tmp_path: Path, protected: str) -> 
 )
 def test_clause_finally_runs_once_per_resume(tmp_path: Path, protected: str, outer: str, expected: str) -> None:
     run_with_asan(tmp_path, _program(protected, 3, outer), expected)
+
+
+# An outer resume copies the requests that the clauses hold, and drops the original from the newest to the oldest.
+FORWARDED_TWICE = """effect Out:
+    fn o(t: string) -> string:
+        ...
+
+effect Ask:
+    fn next(key: string) -> string:
+        ...
+
+fn work(p: string) -> string & {Ask}:
+    let n: string = '1'
+    try:
+        perform Ask.next('1')
+        n := '2'
+        perform Ask.next('2')
+    finally:
+        print(`fin {n}`)
+    print('end')
+    return 'r'
+
+fn relay(p: string) -> string & {Out}:
+    return handle work(p):
+        effect Ask.next(k):
+            let x: string = perform Out.o(k)
+            return resume x
+
+fn main() -> None:
+    let r = handle relay('p'):
+        effect Out.o(t) => resume t
+    print(r)
+"""
+
+FORWARDED_AFTER_COPY = """effect Out:
+    fn o(t: string) -> string:
+        ...
+
+effect Ask:
+    fn next(key: string) -> string:
+        ...
+
+fn work(p: string) -> string & {Ask}:
+    try:
+        perform Ask.next('A')
+        print('done A')
+    finally:
+        print('fin A')
+    perform Ask.next('B')
+    return 'r'
+
+fn relay(p: string) -> string & {Out}:
+    return handle work(p):
+        effect Ask.next(k):
+            if k == 'B':
+                let c: string = perform Out.o(k)
+                return resume c
+            resume k
+            print('again')
+            return resume k
+
+fn main() -> None:
+    let r = handle relay('p'):
+        effect Out.o(t) => resume t
+    print(r)
+"""
+
+# Each forward of one clause leaves an original: every one drops `n` before `a`.
+FORWARDED_IN_A_ROW = """effect Ask:
+    fn next(k: string) -> string:
+        ...
+    fn num(k: string) -> string:
+        ...
+effect Out:
+    fn o(k: string) -> string:
+        ...
+fn work() -> string & {Ask}:
+    try:
+        perform Ask.next('a')
+    finally:
+        print('fin a')
+    try:
+        perform Ask.num('n')
+    finally:
+        print('fin n')
+    return 'end'
+fn run() -> string & {Out}:
+    return handle work():
+        effect Ask.next(k):
+            let r1: string = resume '1'
+            print('between')
+            let r2: string = resume '2'
+            return r1
+        effect Ask.num(k):
+            perform Out.o('x')
+            print('mid')
+            perform Out.o('y')
+            return resume '1'
+fn main() -> None:
+    print(handle run():
+        effect Out.o(t) => resume t)
+"""
+
+
+@pytest.mark.parametrize(
+    ("program", "expected"),
+    [
+        pytest.param(FORWARDED_TWICE, "fin 1\nfin 2\nend\nfin 2\nfin 2\nfin 1\nr\n", id="order"),
+        pytest.param(FORWARDED_AFTER_COPY, "done A\nfin A\nagain\ndone A\nfin A\nfin A\nfin A\nr\n", id="count"),
+        pytest.param(
+            FORWARDED_IN_A_ROW,
+            "fin a\nmid\nfin n\nfin n\nbetween\nfin a\nmid\nfin n\nfin n\nfin a\n" + "fin n\nfin a\n" * 4 + "end\n",
+            id="originals",
+        ),
+    ],
+)
+def test_forwarding_copies_held_requests(tmp_path: Path, program: str, expected: str) -> None:
+    run_with_asan(tmp_path, program, expected)

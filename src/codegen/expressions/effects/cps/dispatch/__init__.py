@@ -7,8 +7,6 @@ outer handler moves the whole stack into the suspended frame.
 
 from llvmlite import ir
 
-from src.parser.schema import ASTNode, ASTType
-
 from .frames import (
     COMPLETED,
     CONTINUATION,
@@ -23,49 +21,28 @@ from .frames import (
 
 
 class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
-    def _cps_dispatch_terminal_clause(self, clause):
-        """Normalize a clause made of one terminal action, or return ``None``."""
-        statements = self._cps_clause_statements(clause)
-        if len(statements) != 1:
-            return None
-        terminal = statements[0]
-        action = terminal.children[0] if terminal.type == ASTType.RETURN_STATEMENT and terminal.children else terminal
-        if action.type == ASTType.RESUME_EXPRESSION:
-            expression = action.children[0]
-            terminal = ASTNode(ASTType.RETURN_STATEMENT, children=[action], token=action.token)
-        elif action.type == ASTType.ABORT_EXPRESSION:
-            expression, terminal = action.children[0], action
-        elif terminal.type == ASTType.RETURN_STATEMENT and terminal.children:
-            expression = action
-        else:
-            return None
-        if not self._handle_computation_is_pure(expression):
-            return None
-        metadata = {**clause.metadata, "cps_clause_statements": [terminal]}
-        return ASTNode(clause.type, clause.value, [terminal], clause.token, metadata)
-
-    def _cps_dispatch_clauses(self, node, signature, *, forwards):
-        """Return the clauses the loop can run, or ``None`` when one of them has an unsupported shape."""
-        clauses = []
+    def _emit_cps_dispatch_clauses(self, node, result_type, layout, captures):
+        """Emit each clause as the action of its operation, or return None when one has an unsupported shape."""
+        actions = []
         for clause in node.children[1:]:
-            if not (forwards and self._cps_clause_forwards_perform(clause)) and not self._cps_clause_flow_supported(
-                clause, signature
-            ):
-                clause = self._cps_dispatch_terminal_clause(clause)
-                if clause is None:
-                    return None
-            clauses.append(clause)
-        return clauses or None
+            function = self._emit_cps_clause(clause, result_type, layout, captures)
+            if function is None:
+                return None
+            effect = str(clause.metadata.get("resolved_effect", clause.value[0]))
+            actions.append(((effect, str(clause.value[1])), function))
+        return actions or None
 
     def _cps_dispatch_layouts(self, node, signature):
         effects = signature.effects | self._cps_clause_outward_effects(node.children[1:])
+        # An operation of a clause leaves through the function that holds the `handle`.
+        effects |= getattr(getattr(self, "_current_effect_signature", None), "effects", frozenset())
         return {
             (name, operation): layout
             for name in sorted(effects - {"Blocking"})
             for operation, layout in self._effect_symbol(name).operations.items()
         }
 
-    def _emit_dispatched_handle(self, node, clauses, step, signature, handler, *, forwards, propagates, shared):
+    def _emit_dispatched_handle(self, node, actions, step, signature, handler, *, propagates, shared):
         """Run ``step`` under the handler.
 
         ``handler`` holds its environment, layout and captures. The caller of a
@@ -81,54 +58,17 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
         loop = ir.Function(
             self.module, ir.FunctionType(outcome_type, (outcome_type, pointer, pointer, flag, flag)), name=name
         )
-        # A clause loop that resumes still enters the handler natively.
-        runner = ir.Function(
-            self.module,
-            ir.FunctionType(outcome_type, (outcome_type, pointer) if captures else (outcome_type,)),
-            name=f"{name}.nested",
-        )
-        loop.linkage = runner.linkage = "private"
-        saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
-        saved_shared = getattr(self, "_cps_shared_handler", None)
-        saved_request = self._cps_resume_request
+        loop.linkage = "private"
+        saved_builder = self._builder
         try:
-            self._builder = ir.IRBuilder(runner.append_basic_block("entry"))
-            self._builder.ret(
-                self._builder.call(
-                    loop,
-                    (
-                        runner.args[0],
-                        runner.args[1] if captures else null,
-                        null,
-                        ir.Constant(flag, 0),
-                        ir.Constant(flag, 0),
-                    ),
-                )
-            )
             suspend = (
                 self._emit_cps_dispatch_suspend(f"{name}.suspend", loop, self._cps_dispatch_layouts(node, signature))
                 if propagates
                 else None
             )
-            self._cps_resume_request = self._emit_cps_resume_request(f"{name}.resume", outcome_type)
-            actions = []
-            for index, clause in enumerate(clauses):
-                operation = (str(clause.metadata.get("resolved_effect", clause.value[0])), str(clause.value[1]))
-                if forwards and self._cps_clause_forwards_perform(clause):
-                    performed = clause.children[0].children[0]
-                    action = (
-                        str(performed.metadata.get("resolved_effect", performed.value[0])),
-                        str(performed.value[1]),
-                    )
-                else:
-                    action = self._emit_cps_dispatch_clause(
-                        f"{name}.clause.{index}", clause, runner, signature, layout, captures
-                    )
-                actions.append((operation, action))
             self._emit_cps_dispatch_loop(loop, suspend, actions)
         finally:
-            self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
-            self._cps_shared_handler, self._cps_resume_request = saved_shared, saved_request
+            self._builder = saved_builder
         root = ir.Constant(flag, 1)
         result = self._builder.call(loop, (step, environment if captures else null, null, ir.Constant(flag, 0), root))
         if not shared:
@@ -136,27 +76,6 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
         if not propagates:
             return self._builder.extract_value(result, 1)
         return self._cps_dispatch_boundary(result, root)
-
-    def _emit_cps_dispatch_clause(self, name, clause, runner, signature, layout, captures):
-        pointer = ir.IntType(8).as_pointer()
-        function = ir.Function(
-            self.module, ir.FunctionType(runner.function_type.return_type, (pointer, pointer)), name=name
-        )
-        function.linkage = "private"
-        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
-        self._locals, self._local_semantic_types = {}, {}
-        self._cps_restore_handler_captures(function, layout, captures)
-        self._cps_shared_handler = (
-            (layout, {name: (index, self._locals[name]) for index, (name, _, _) in enumerate(captures)})
-            if captures
-            else None
-        )
-        self._builder.ret(
-            self._emit_cps_clause_flow(
-                clause, runner, function.args[0], signature, function.args[1] if captures else None
-            )
-        )
-        return function
 
     def _emit_cps_dispatch_loop(self, loop, suspend, actions):
         pointer = ir.IntType(8).as_pointer()
@@ -221,11 +140,8 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
                 following,
             )
             self._builder.position_at_end(matched)
-            if isinstance(action, tuple):
-                leave(request, self._effect_operation_name(*action), 0)
-            else:
-                self._builder.store(self._builder.call(action, (request, environment)), current_slot)
-                self._builder.branch(settle)
+            self._builder.store(self._builder.call(action, (request, environment)), current_slot)
+            self._builder.branch(settle)
             self._builder.position_at_end(following)
         leave(request, performed, 0)
 
@@ -283,7 +199,6 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
                 self._builder.extract_value(current, 1),
             ),
         )
-        self._cps_transfer_cleanup_context(popped, continued)
         self._builder.store(continued, current_slot)
         self._builder.call(release, (popped,))
         self._builder.branch(settle)

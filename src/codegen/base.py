@@ -46,7 +46,6 @@ from src.analyzer.types import (
     UnknownType,
     is_c_pointer,
 )
-from src.codegen.expressions.lowering.effects import handled_functions_first
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.union_typeops import union_member_inline
 from src.specialization.base_fields import DisplacedFields, displaced_fields
@@ -135,6 +134,8 @@ class CodegenBase:
         # Where a failed `try` goes in a function with effects: the LLVM function it runs in, its cleanup and its
         # frame, and the enclosing `catch`, called with the error and the frame.
         self._cps_error_exit: tuple[ir.Function, list[ASTNode] | None, ir.Value | None] | None = None
+        # The local that holds the request a handler clause resumes, in the functions of that clause.
+        self._cps_request: str | None = None
         self._cps_catch: Callable[[ir.Value, ir.Value | None], None] | None = None
         # The last statement that an eligibility check looked at: the one it rejects, for the error message.
         self._cps_checked_statement: ASTNode | None = None
@@ -250,7 +251,6 @@ class CodegenBase:
         name_locals_apart(
             body, self._analysis["symbols"], has_local_defaults=getattr(self._analysis, "has_local_defaults", False)
         )
-        self._cps_hoist_clause_resumes(body)  # type: ignore[attr-defined]
         self._generic_specialization_index = None
         self._effect_function_sources = {
             node.value.name: node for node in body if node.type == ASTType.FUNCTION_DECLARATION
@@ -370,7 +370,7 @@ class CodegenBase:
                     self._emit_vtable(self._specialized_class_name(class_name, type_arguments))
         self._emit_protocol_witnesses()
         function_specializations = None
-        for node in handled_functions_first(self._ast.get("body", [])):
+        for node in self._ast.get("body", []):
             if node.type == ASTType.FUNCTION_DECLARATION:
                 declaration = node.value
                 symbol = self._analysis["symbols"].get(declaration.name)
@@ -380,7 +380,7 @@ class CodegenBase:
                     isinstance(original_signature, FunctionType)
                     and bool(original_signature.effects - {"Blocking"})
                     and (self._function_has_perform(node) or self._function_has_indirect_effect(node))
-                ) and (type_parameters or not self._function_cps_forwardable(node)):
+                ):
                     function_name = getattr(symbol, "codegen_name", None) or declaration.name
                     if type_parameters:
                         previous = self._type_substitutions
@@ -392,10 +392,7 @@ class CodegenBase:
                                 specialized_name = self._specialized_function_name(function_name, arguments)
                                 if id(node) in self._decorator_chains:
                                     specialized_name = f"{specialized_name}.__decorated_original"
-                                if self._function_cps_forwardable(node):
-                                    self._emit_function(node, signature, specialized_name, self._type_substitutions)
-                                else:
-                                    self._emit_effect_trap(node, specialized_name, signature)
+                                self._emit_effect_trap(node, specialized_name, signature)
                         finally:
                             self._type_substitutions = previous
                     else:

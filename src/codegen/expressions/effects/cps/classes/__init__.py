@@ -2,9 +2,9 @@
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
+from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import ClassType, FunctionType, GenericType, ProtocolType
-from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
+from src.parser.schema import ASTNode, ASTType
 
 from .constructors import ConstructorCPSCodegenMixin
 
@@ -24,129 +24,6 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             return self._class_mro_symbol(receiver, owner_name)
         return self._analysis["symbols"].get(owner_name)
 
-    def _emit_cps_method_argument_handle(self, node):
-        access = node.children[0]
-        if access.type != ASTType.CLASS_MEMBER_ACCESS or not access.children or len(node.children) < 2:
-            return None
-        method = access.children[0]
-        bound = method.metadata.get("bound_arguments", method.children)
-        source_indices = method.metadata.get("bound_argument_source_indices", list(range(len(method.children))))
-        omitted = method.metadata.get("bound_argument_defaults", [False] * len(bound))
-        if (
-            method.type != ASTType.CALL_EXPRESSION
-            or not any(
-                child.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(child) is not None
-                for argument in bound
-                for child in self._nodes(argument)
-            )
-            or len(source_indices) != len(method.children)
-            or sorted(source_indices) != [index for index, used in enumerate(omitted) if not used]
-        ):
-            return None
-        result_type = self._node_semantic_type(access)
-        if not self._cps_supported_operation_result(result_type):
-            return None
-        referenced = {str(access.value)}
-        referenced.update(
-            str(child.value)
-            for argument, used in zip(bound, omitted, strict=True)
-            if not used
-            for child in self._nodes(argument)
-            if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-        )
-        captures = [(name, kind) for name, kind in self._local_semantic_types.items() if name in referenced]
-        name = f".sigil.effect.method.args.{len(self.module.globals)}"
-        bindings = []
-        identifiers = [None] * len(bound)
-        effects = set()
-        names = method.metadata.get("bound_argument_names", ())
-        renamed = {"self": access.value}
-        for index in [*source_indices, *[position for position, used in enumerate(omitted) if used]]:
-            argument = bound[index]
-            if omitted[index]:
-                argument = self._rename_parent_parameter(argument, renamed)
-            kind = method.metadata["bound_argument_types"][index]
-            binding_name = f"{name}.argument.{index}"
-            identifier = ASTNode(ASTType.IDENTIFIER, binding_name, token=argument.token)
-            binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(binding_name, None), [argument])
-            for item in (identifier, binding):
-                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
-                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
-            if self._cps_normalized_prefix(argument):
-                bindings.append(binding)
-            else:
-                staged = self._cps_normalize_statement(binding, f"{name}.{index}")
-                if staged is None:
-                    return None
-                bindings.extend(staged)
-            for child in self._nodes(argument):
-                if child.type == ASTType.PERFORM_EXPRESSION:
-                    effects.add(str(child.metadata.get("resolved_effect", child.value[0])))
-                elif (effectful := self._cps_effectful_call(child)) is not None:
-                    effects.update(effectful.effects)
-            identifiers[index] = identifier
-            if index < len(names):
-                renamed[names[index]] = binding_name
-        owner = self._method_owner_symbol(method)
-        method_symbol = (
-            owner.methods.get(str(method.value)) if isinstance(owner, (ClassSymbol, ProtocolSymbol)) else None
-        )
-        if method_symbol is None:
-            return None
-        method_signature = method.metadata.get("specialized_signature") or method_symbol.type
-        effects.update(method_signature.effects)
-        rebound = ASTNode(
-            ASTType.CALL_EXPRESSION,
-            method.value,
-            identifiers,
-            method.token,
-            {
-                **method.metadata,
-                "specialized_signature": method_signature,
-                "bound_arguments": identifiers,
-                "bound_argument_defaults": [False] * len(identifiers),
-                "bound_argument_source_indices": list(range(len(identifiers))),
-            },
-        )
-        self._synthetic_node_types[self._keep_synthetic_node(rebound)] = result_type
-        self._analysis["node_types"][self._keep_synthetic_node(rebound)] = result_type
-        expression = ASTNode(ASTType.CLASS_MEMBER_ACCESS, access.value, [rebound], access.token, dict(access.metadata))
-        self._synthetic_node_types[self._keep_synthetic_node(expression)] = result_type
-        self._analysis["node_types"][self._keep_synthetic_node(expression)] = result_type
-        signature = FunctionType(
-            name,
-            tuple(kind for _, kind in captures),
-            result_type,
-            parameter_names=tuple(capture for capture, _ in captures),
-            effects=frozenset(effects),
-        )
-        returned = ASTNode(ASTType.RETURN_STATEMENT, children=[expression])
-        tail = self._cps_normalize_statement(returned, f"{name}.return") or [returned]
-        source = ASTNode(
-            ASTType.FUNCTION_DECLARATION,
-            ASTFunctionDeclaration(name, [ASTTypeValue(capture, None) for capture, _ in captures], None),
-            [*bindings, *tail],
-            metadata={"cps_normalized": True},
-        )
-        function = ir.Function(self.module, self._callable_function_type(signature), name=name)
-        if not self._emit_simple_effect_entry(source, function, signature):
-            return None
-        arguments = []
-        for capture, kind in captures:
-            argument = ASTNode(ASTType.IDENTIFIER, capture)
-            self._synthetic_node_types[self._keep_synthetic_node(argument)] = kind
-            self._analysis["node_types"][self._keep_synthetic_node(argument)] = kind
-            arguments.append(argument)
-        call = ASTNode(
-            ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
-        )
-        self._synthetic_node_types[self._keep_synthetic_node(call)] = result_type
-        self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type
-        handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        return self._emit_runtime_effect_handle(handled)
-
     def _cps_pure_class_constructor(self, node):
         symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
         return (
@@ -160,45 +37,6 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             and "new" not in symbol.methods
             and not self._constructor_effects(symbol) - {"Blocking"}
         )
-
-    def _cps_class_field_assignment_is_pure(self, statement):
-        return (
-            statement.type == ASTType.ASSIGNMENT_EXPRESSION
-            and statement.children[0].type == ASTType.CLASS_MEMBER_ACCESS
-            and isinstance(self._local_semantic_types.get(str(statement.children[0].value)), ClassType)
-            and self._handle_computation_is_pure(statement.children[1])
-        )
-
-    def _emit_pure_method_handle(self, node):
-        access = node.children[0]
-        if access.type != ASTType.CLASS_MEMBER_ACCESS or not access.children:
-            return None
-        member = access.children[0]
-        if member.type != ASTType.CALL_EXPRESSION:
-            return None
-        receiver = self._analysis["symbols"].get(str(access.value))
-        receiver_type = self._local_semantic_types.get(str(access.value)) or getattr(receiver, "type", None)
-        owner_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
-        owner = self._analysis["symbols"].get(getattr(owner_type, "name", None))
-        if not isinstance(owner, (ClassSymbol, ProtocolSymbol)):
-            return None
-        method = owner.methods.get(str(member.value))
-        if method is None:
-            return None
-        signature = member.metadata.get("specialized_signature") or method.type
-        if not isinstance(signature, FunctionType) or signature.effects - {"Blocking"}:
-            return None
-        if any(not self._handle_computation_is_pure(argument) for argument in member.children):
-            return None
-        omitted = member.metadata.get("bound_argument_defaults")
-        if (
-            omitted is None
-            and any(signature.default_effects)
-            or omitted is not None
-            and any(used and effects for used, effects in zip(omitted, signature.default_effects, strict=False))
-        ):
-            return None
-        return self._emit_expression(access)
 
     def _effectful_base_method_contract(self, class_name, method_name):
         concrete = self._class_symbol_by_name(class_name)
@@ -234,12 +72,6 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         finally:
             self._builder = saved_builder
         return adapter
-
-    def _emit_static_effect_entry(self, node, function, signature):
-        """Lower a static effectful method, whose parameters start the LLVM arguments: no receiver, no environment."""
-        return self._emit_scalar_expression_entry(
-            node, function, signature, argument_offset=0
-        ) or self._emit_linear_cps_entry(node, function, signature, argument_offset=0)
 
     def _cps_member_receiver_type(self, member):
         """Read the receiver type the analyzer recorded, for a local receiver the frame does not track yet."""
@@ -291,6 +123,9 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         member = node.children[0] if node.children else None
         if member is None or member.type != ASTType.CALL_EXPRESSION:
             return None
+        held = node.metadata.get("junction_receiver_expression")
+        if isinstance(held, ASTNode) and not self._handle_computation_is_pure(held):
+            return None
         if node.metadata.get("module_member_call"):
             symbol = member.metadata.get("resolved_symbol")
             if isinstance(symbol, ClassSymbol):
@@ -298,8 +133,11 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             signature = member.metadata.get("specialized_signature") or getattr(symbol, "type", None)
             return signature if isinstance(signature, FunctionType) and signature.effects - {"Blocking"} else None
         receiver = self._analysis["symbols"].get(str(node.value))
+        # The check of a function runs before its parameters are locals, so the analyzer's receiver comes first.
+        local = getattr(node.metadata.get("resolved_local_receiver"), "type", None)
         receiver_type = (
-            (getattr(self, "_local_semantic_types", None) or {}).get(str(node.value))
+            (self._substitute_type(local, self._type_substitutions) if local is not None else None)
+            or (getattr(self, "_local_semantic_types", None) or {}).get(str(node.value))
             or node.metadata.get("receiver_type")
             or self._cps_member_receiver_type(member)
             or getattr(receiver, "type", None)
@@ -336,13 +174,7 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             return None
         if any(not self._handle_computation_is_pure(argument) for argument in member.children):
             return None
-        omitted = member.metadata.get("bound_argument_defaults")
-        if (
-            omitted is None
-            and any(signature.default_effects)
-            or omitted is not None
-            and any(used and effects for used, effects in zip(omitted, signature.default_effects, strict=False))
-        ):
+        if self._cps_default_suspends(member, signature):
             return None
         class_name = class_symbol.codegen_name or class_symbol.name
         if isinstance(receiver_type, GenericType) and receiver_type.base.name in {
