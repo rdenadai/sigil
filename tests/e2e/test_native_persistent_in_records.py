@@ -258,6 +258,79 @@ fn main() -> None:
     run_with_asan(tmp_path, IMPORT + source, "1\n2 2\ntrue\ntrue\n1\nb\n")
 
 
+def test_fields_rows_patterns_try_and_nested_keys(tmp_path: Path) -> None:
+    source = """record S:
+    v: PersistentVector[string]
+    n: int32 = 0
+
+class Store:
+    static first: S = S { v: PersistentVector(['static']) }
+    pub state: S
+    fn new(state: S):
+        self.state = state
+    pub fn put(self, text: string) -> None:
+        self.state := S { ...self.state, v: self.state.v.append(text) }
+
+protocol HasV:
+    v: PersistentVector[string]
+
+fn rows(x: { v: PersistentVector[string], ... }) -> int64:
+    return x.v.len()
+
+fn proto(x: HasV) -> int64:
+    return x.v.len()
+
+fn load(ok: bool) -> Result[S, string]:
+    if not ok:
+        return Err('no')
+    return Ok(S { v: PersistentVector(['ok']) })
+
+fn first(ok: bool) -> Result[tuple[S, PersistentSet[int32]], string]:
+    let s = try load(ok)
+    return Ok((s, PersistentSet({1})))
+
+fn main() -> Result[None, PipelineError]:
+    let store = Store(S { v: PersistentVector(['a']) })
+    let old = store.state
+    store.put('b')
+    store.put('c')
+    print(`{old.v.len()} {store.state.v.len()} {Store.first.v.get(0)}`)
+    print(`{rows(old)} {proto(store.state)}`)
+    for t in store.state.v.iter() |> filter(lambda t => t != 'b'):
+        print(t)
+    match store.state:
+        S { v, n: 0 } => print(v.last() ?? 'none')
+        _ => print('other')
+    match first(true):
+        Ok((s, k)) => print(`{s.v.get(0)} {k.len()}`)
+        Err(e) => print(e)
+    match first(false):
+        Ok(_) => print('ok')
+        Err(e) => print(e)
+    let S { v: taken, ..._ } = store.state
+    print(taken.len())
+    let holder: tuple[Store, int32] = (store, 1)
+    store.put('d')
+    let (copy, _) = holder
+    print(`{copy.state.v.len()} {store.state.v.len()}`)
+    let queue: list[S] = []
+    loop queue.len() < 3:
+        queue.append(S { v: store.state.v.append(`q{queue.len()}`), n: int32(queue.len()) })
+    print(queue.contains(S { v: store.state.v.append('q1'), n: 1 }))
+    let a: Option[S] = None
+    print(((a ?? queue.get(0)).v.len()))
+    let m: PersistentMap[S, PersistentMap[string, S]] = PersistentMap({old: PersistentMap({'x': old})})
+    print(m == m.set(old, PersistentMap({'x': S { v: PersistentVector(['a']) }})))
+    print(m.get(S { v: PersistentVector(['a']) }, PersistentMap({})).get('x', store.state).v.len())
+    let deep = PersistentSet({PersistentSet({PersistentSet({1})})})
+    print(deep.contains(PersistentSet({PersistentSet({1})})))
+    print(old == old and (old, deep) == (old, deep) and old != store.state)
+    return Ok(None)
+"""
+    expected = "1 3 static\n1 3\na\nc\nc\nok 1\nno\n3\n3 4\ntrue\n5\ntrue\n1\ntrue\ntrue\n"
+    run_with_asan(tmp_path, IMPORT + source, expected)
+
+
 def test_records_of_another_module(tmp_path: Path) -> None:
     (tmp_path / "state.sl").write_text("""module state
 from std.collections import PersistentMap, PersistentVector
