@@ -4,10 +4,8 @@
 #include "../runtime_internal.h"
 
 #include <errno.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <unistd.h>
 
 /* Windows Fibers are deferred (SEP-040); refuse to build rather than misbehave. */
 #if defined(_WIN32)
@@ -49,7 +47,6 @@
 #define SIGIL_FIBER_STACK_SIZE ((size_t)1 << 20)
 /* Unmapped space below the stack: a multiple of every page size, wide enough that a large frame cannot skip it. */
 #define SIGIL_FIBER_GUARD_SIZE ((size_t)1 << 16)
-#define SIGIL_SIGNAL_STACK_SIZE ((size_t)1 << 16)
 /* Finished stacks kept for reuse: mapping a fresh stack costs several system calls. */
 #define SIGIL_FIBER_STACK_CACHE 16
 
@@ -195,48 +192,10 @@ uint8_t sigil_fiber_is_finished(const sigil_fiber *fiber) {
     return fiber->state == FIBER_FINISHED;
 }
 
-/* Explains a fault in the running fiber's guard, then lets the signal end the process as it would have. */
-static void report_fault(int signal_number, siginfo_t *info, void *context) {
-    (void)context;
-    static const char message[] = "stack overflow in a Task, a generator or a worker\n";
+/* Whether the running fiber reached the guard below its stack. The handler of a fault asks. */
+static uint8_t overflowed(uintptr_t address) {
     const sigil_fiber *fiber = sigil_fiber_current();
-    uintptr_t address = (uintptr_t)info->si_addr;
-    if (fiber != NULL && address >= (uintptr_t)fiber->mapping && address < (uintptr_t)fiber->stack_bottom) {
-        ssize_t written = write(STDERR_FILENO, message, sizeof(message) - 1);
-        (void)written;
-    }
-    signal(signal_number, SIG_DFL);
-    raise(signal_number);
-}
-
-static _Thread_local void *signal_stack;
-
-/* The handler needs a stack of its own, per thread. A handler that is already set, such as ASan's, stays. */
-static void install_fault_report(void) {
-    static _Thread_local uint8_t installed;
-    if (installed) return;
-    installed = 1;
-    stack_t stack;
-    if (sigaltstack(NULL, &stack) != 0) return;
-    if (stack.ss_flags & SS_DISABLE) {
-        void *memory = mmap(NULL, SIGIL_SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (memory == MAP_FAILED) return;
-        stack = (stack_t){.ss_sp = memory, .ss_size = SIGIL_SIGNAL_STACK_SIZE};
-        if (sigaltstack(&stack, NULL) != 0) return;
-        signal_stack = memory;
-    }
-    /* macOS reports a protected page as SIGBUS. */
-    static const int signals[] = {SIGSEGV, SIGBUS};
-    for (size_t index = 0; index < sizeof(signals) / sizeof(*signals); ++index) {
-        struct sigaction action;
-        if (sigaction(signals[index], NULL, &action) != 0 || (action.sa_flags & SA_SIGINFO) ||
-            action.sa_handler != SIG_DFL) {
-            continue;
-        }
-        action = (struct sigaction){.sa_sigaction = report_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK};
-        sigemptyset(&action.sa_mask);
-        sigaction(signals[index], &action, NULL);
-    }
+    return fiber != NULL && address >= (uintptr_t)fiber->mapping && address < (uintptr_t)fiber->stack_bottom;
 }
 
 static size_t mapping_size_of(size_t stack_size) {
@@ -244,13 +203,14 @@ static size_t mapping_size_of(size_t stack_size) {
 }
 
 void sigil_fiber_thread_start(void) {
-    install_fault_report();
+    sigil_fiber_overflowed = overflowed;
+    sigil_stack_watch_thread();
 }
 
 /* NULL with `errno` when the system has no memory for it. */
 static void *map_stack(size_t mapping_size) {
     if (mapping_size == mapping_size_of(SIGIL_FIBER_STACK_SIZE) && cached_stacks > 0) return stack_cache[--cached_stacks];
-    install_fault_report();
+    sigil_fiber_thread_start();
     int flags = MAP_PRIVATE | MAP_ANONYMOUS;
 #ifdef MAP_NORESERVE
     flags |= MAP_NORESERVE;
@@ -346,11 +306,7 @@ void sigil_fiber_abandon(void) {
 
 void sigil_fiber_thread_end(void) {
     while (cached_stacks > 0) munmap(stack_cache[--cached_stacks], mapping_size_of(SIGIL_FIBER_STACK_SIZE));
-    if (signal_stack == NULL) return;
-    stack_t none = {.ss_flags = SS_DISABLE};
-    sigaltstack(&none, NULL);
-    munmap(signal_stack, SIGIL_SIGNAL_STACK_SIZE);
-    signal_stack = NULL;
+    sigil_stack_leave_thread();
 }
 
 void sigil_fiber_free(sigil_fiber *fiber) {

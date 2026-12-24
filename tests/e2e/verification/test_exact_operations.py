@@ -423,27 +423,20 @@ class _Model:
         """Compare what the solver says with the compiled program, for the edges of each type."""
         table = dict(zip(_rows(self.kinds, _all), native, strict=True))
         rows = _rows(self.kinds, _sampled)
-        nested = ""
-        for line in self.lines:
-            name, _, rest = line.removeprefix("(define-fun ").partition(" () ")
-            term = rest.removeprefix("Bool ") if rest.startswith("Bool") else rest.partition(") ")[2]
-            nested += f"(let (({name} {term[:-1]})) "
-        closing = ")" * len(self.lines)
-        header = " ".join(
-            f"({name} {sort(KINDS[kind])})" for name, kind in zip(self.parameters, self.kinds, strict=True)
-        )
-        script = [
-            f"(define-fun fine ({header}) Bool {nested}{self.fine}{closing})",
-            f"(define-fun value ({header}) {sort(KINDS[self.result])} {nested}{self.value}{closing})",
-        ]
+        script = []
         for row in rows:
-            arguments = " ".join(map(_literal, row, self.kinds))
             expected = table[row]
-            same = "true" if expected is None else f"(= (value {arguments}) {_literal(expected, self.result)})"
-            script.append(f"(simplify (and (= (fine {arguments}) {str(expected is not None).lower()}) {same}))")
+            same = "true" if expected is None else f"(= {self.value} {_literal(expected, self.result)})"
+            # The arguments are definitions of their own. As parameters of one function, z3 4.8.12 runs out of memory.
+            arguments = (
+                f"(define-fun {name} () {sort(KINDS[kind])} {_literal(value, kind)})"
+                for name, kind, value in zip(self.parameters, self.kinds, row, strict=True)
+            )
+            checked = f"(simplify (and (= {self.fine} {str(expected is not None).lower()}) {same}))"
+            script += ["(push)", *arguments, *self.lines, checked, "(pop)"]
         done = subprocess.run(["z3", "-in"], input="\n".join(script), capture_output=True, text=True, check=False)
         answers = done.stdout.split()
-        assert len(answers) == len(rows), done.stdout[:500]
+        assert len(answers) == len(rows), done.stdout[:500] + done.stderr[:500]
         return _shown([(row, "another", table[row]) for row, same in zip(rows, answers, strict=True) if same != "true"])
 
 

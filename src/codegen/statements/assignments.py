@@ -147,18 +147,21 @@ class AssignmentsCodegenMixin:
             self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
         self._builder.store(value, field_pointer)
 
-    def _refuse_frozen_object(self, receiver, builder) -> None:
+    def _refuse_frozen_object(self, receiver, builder, *, adapter: bool = False) -> None:
         """Stop the program when the object belongs to a tuple, a record or a junction.
 
-        The top bit of the reference count marks a frozen object.
+        The top bit of the reference count marks a frozen object. A write through a protocol or a junction runs in an
+        adapter, which belongs to no position.
         """
         header = builder.load(builder.bitcast(receiver, ir.IntType(64).as_pointer()), name="object_header")
         frozen = builder.icmp_signed("<", header, ir.Constant(ir.IntType(64), 0), name="object_is_frozen")
+        pointer, number = ir.IntType(8).as_pointer(), ir.IntType(64)
+        place = (pointer(None), number(0)) if adapter else self._source_place_arguments()  # type: ignore[attr-defined]
         with builder.if_then(frozen, likely=False):
             refuse = self.module.globals.get("sigil_class_refuse_frozen") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="sigil_class_refuse_frozen"
+                self.module, ir.FunctionType(ir.VoidType(), (pointer, number)), name="sigil_class_refuse_frozen"
             )
-            builder.call(refuse, ())
+            builder.call(refuse, place)
 
     def _emit_none_declaration(self, node):
         """Run a None initializer for its effects; the binding holds the i8 placeholder a None literal lowers to."""

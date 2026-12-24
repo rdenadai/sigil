@@ -111,6 +111,78 @@ def test_an_invalid_operation_prints_its_message(tmp_path: Path, operation: str)
     assert result.stderr == f"Runtime error: {message}\n{place}"
 
 
+HOLDER = """import std.matrix as matrix
+from std.matrix import linspace
+
+class Item:
+    pub n: int32 = 1
+
+protocol HasN:
+    n: int32
+
+fn use(at: int32, m: Matrix[int32], items: list[int32]) -> None:
+"""
+# An operation of the runtime, the message, and the column of the operation.
+RUNTIME_OPERATIONS = {
+    "list-get": ("print(items.get(at))", "Runtime error: list.get: index 7 out of range for length 1", 11),
+    "list-insert": ("items.insert(at, 1)", "Runtime error: list.insert: index 7 out of range for length 1", 5),
+    "list-remove": ("print(items.remove(at))", "Runtime error: list.remove: index 7 out of range for length 1", 11),
+    "split": ("print('a'.split(''))", "Runtime error: string.split: separator must not be empty", 15),
+    "int32": ("print(int32(`x{at}`))", "cannot parse 'x7' as int32", 11),
+    "byte": ("print(byte(`x{at}`))", "cannot parse 'x7' as int32", 11),
+    "float64": ("print(float64(`x{at}`))", "cannot parse 'x7' as float64", 11),
+    "bool": ("print(bool(`x{at}`))", "cannot parse 'x7' as bool", 11),
+    "matrix-get": (
+        "print(m.get([at, 0]))",
+        "Runtime error: matrix.get: index 7 out of range for axis 0 with length 2",
+        11,
+    ),
+    "matrix-list": (
+        "let q: list[int64] = [9, 9]; print(m.get(q))",
+        "Runtime error: matrix.get: index 9 out of range for axis 0 with length 2",
+        11,
+    ),
+    "matrix-axis": ("print(m.sum(4))", "Runtime error: matrix.sum: axis 4 out of range for the shape [2, 2]", 11),
+    "matrix-function": (
+        "print(matrix.eye[int32](-1))",
+        "Runtime error: matrix.eye: dimension 0 is negative in the shape [-1, -1]",
+        11,
+    ),
+    "matrix-imported-function": (
+        "print(linspace[float64](0.0, 1.0, -1))",
+        "Runtime error: matrix.linspace: dimension 0 is negative in the shape [-1]",
+        11,
+    ),
+    # Nobody knows where a function value was written, and the position of the call before it would be wrong.
+    "matrix-value": (
+        "let make = matrix.eye[int32]; print(matrix.ones[int32]([1]).sum(0)); print(make(-1))",
+        "Runtime error: matrix.eye: dimension 0 is negative in the shape [-1, -1]",
+        0,
+    ),
+    "frozen-object": (
+        "let row = (Item(),); let (kept,) = row; kept.n := 2",
+        "cannot change a frozen object",
+        12,
+    ),
+    "frozen-by-protocol": (
+        "let row = (Item(),); let (kept,) = row; let seen: HasN = kept; seen.n := 2",
+        "cannot change a frozen object",
+        0,
+    ),
+}
+
+
+@pytest.mark.parametrize("operation", RUNTIME_OPERATIONS)
+def test_an_operation_of_the_runtime_says_where_it_failed(tmp_path: Path, operation: str) -> None:
+    body, message, column = RUNTIME_OPERATIONS[operation]
+    call = "fn main() -> None:\n    use(7, matrix.ones[int32]([2, 2]), [1])\n"
+
+    result = run_program(tmp_path, f"{HOLDER}{_lines(body)}\n{call}", capture_native_output=True)
+
+    place = f"  --> program.sl:{HOLDER.count(chr(10)) + 1 + body.count('; ')}:{column}\n" if column else ""
+    assert (result.returncode, result.stderr) == (-6 if "parse" in message else 1, f"{message}\n{place}")
+
+
 HANDLED = """effect Ask:
     fn ask(n: int32) -> int32:
         ...

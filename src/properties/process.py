@@ -57,7 +57,8 @@ class Ending:
         contracts = CONTRACT_PLACE.findall(self.stderr)
         if contracts and self.exit == -signal.SIGABRT:
             return ("contract", *contracts[-1])
-        lines = self.stderr.strip().splitlines()
+        # The position of the failure follows its message.
+        lines = [line for line in self.stderr.strip().splitlines() if not line.startswith("  --> ")]
         # The program can print anything before it crashes; only a runtime that stopped it says why.
         reason = VARYING.sub("#", lines[-1]) if lines and self.exit in {1, -signal.SIGABRT} else ""
         return ("exit", self.exit, reason)

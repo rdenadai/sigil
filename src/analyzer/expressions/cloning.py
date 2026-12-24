@@ -82,12 +82,14 @@ class CloneAnalyzerMixin:
         protocol = self._type_symbol(base)
         if isinstance(protocol, ProtocolSymbol) and core_signature(protocol.methods.get("clone")):
             return None
-        return f"'{kind}' does not require 'clone'", "Extend `Cloneable` in the protocol"
+        return f"'{kind}' does not require 'clone'", "Extend `Cloneable` in the protocol" if self._names_core_protocol(
+            "Cloneable"
+        ) else None
 
     def _parameter_clone_problem(self: Any, kind: TypeParameterType) -> _Problem | None:
         if self._writing_derived or core_signature(self._bound_method(kind, "clone")):
             return None
-        return f"'{kind}' can be a type without a copy", f"Declare it as [{kind}: Cloneable]"
+        return f"'{kind}' can be a type without a copy", self._bound_advice(kind, "Cloneable")
 
     def _class_clone_problem(self: Any, kind: SemanticType) -> _Problem | None:
         symbol = self._type_symbol(base_type(kind))

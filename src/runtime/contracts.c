@@ -35,7 +35,7 @@ static void put_error(const char *text) {
     if (write(STDERR_FILENO, text, (unsigned)length) < 0) return;
 }
 
-static void report_running_clause(void) {
+void sigil_contract_report_clause(void) {
     const char *clause = running_clause;
     if (clause == NULL) return;
     running_clause = NULL;
@@ -45,7 +45,7 @@ static void report_running_clause(void) {
 }
 
 static void report_signal(int number) {
-    report_running_clause();
+    sigil_contract_report_clause();
     signal(number, SIG_DFL);
     raise(number);
 }
@@ -61,7 +61,7 @@ const char *sigil_contract_enter(const char *clause) {
             /* A program or a sanitizer that has its own handler keeps it. */
             if (previous != SIG_DFL && previous != SIG_ERR) signal(stops[index], previous);
         }
-        atexit(report_running_clause);
+        atexit(sigil_contract_report_clause);
     }
     running_clause = clause;
     return outer;

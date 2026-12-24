@@ -42,6 +42,7 @@ def test_a_written_index_list_is_never_built(tmp_path: Path) -> None:
     assert {name for name in calls if name.startswith("sigil_")} == {
         "sigil_matrix_retain",
         "sigil_matrix_release",
+        "sigil_matrix_at",
         "sigil_matrix_access_error",
         "sigil_trap_report",
     }

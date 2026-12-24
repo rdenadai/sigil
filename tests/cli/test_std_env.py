@@ -40,7 +40,8 @@ def test_main_hands_its_arguments_to_std_env_first(tmp_path: Path, main: str) ->
     ir_text = compile_module_graph(graph, analyses)
     entry = ir_text[ir_text.index("define i32 @main(i32 %.1, i8** %.2)") :]
     first_call = entry[entry.index("call ") :]
-    assert first_call.startswith("call void @sigil_env_start(i32 %.1, i8** %.2)")
+    first_calls = "call void @sigil_stack_watch()\n  call void @sigil_env_start(i32 %.1, i8** %.2)"
+    assert first_call.startswith(first_calls)
 
 
 def test_tests_run_without_arguments(tmp_path: Path) -> None:

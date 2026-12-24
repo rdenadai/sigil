@@ -154,6 +154,8 @@ class CloneTypeOpsCodegenMixin:
 
     def _emit_new_from_fields(self: Any, node: ASTNode) -> ir.Value:
         """Make an object of the class of the method, whose fields take the emitted values. No constructor runs."""
+        if "default_fields" in node.metadata:
+            return self._emit_default_object(node)
         builder = self._builder
         kind = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
         layout, _ = self._class_layout_candidates(kind)

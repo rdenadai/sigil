@@ -424,6 +424,12 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             # The arms entered a union of their own types, which is not the one that the declaration asks for.
             self._leave_union(node)
         in_union = isinstance(_without_options(target), UnionType)
+        if arms and not in_union and isinstance(_without_options(source), UnionType):
+            # The union only held arms of different types. Each one enters the type that takes the choice.
+            for arm in arms:
+                self._convert_storage(arm, target, element=element, key=key)
+            self._record_type(node, target)
+            return
         # An int64 arm beside a float32 one has to become a float32 before a union can hold it.
         whole = in_union and not all(can_assign(target, self._node_type(arm)) for arm in arms)
         by_arm = in_union and not whole and node.type == ASTType.TERNARY_EXPRESSION

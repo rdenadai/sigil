@@ -65,6 +65,7 @@ go into a `Matrix[float64]`, because a large one would be rounded.
 
 ```text
 Runtime error: matrix.get: index 5 out of range for axis 0 with length 2
+  --> table.sl:9:11
 ```
 
 There is no `len`: use `size()` or `shape()`. An index list written in the call, such
@@ -106,6 +107,7 @@ every column. Other shapes stop the program:
 
 ```text
 Runtime error: matrix +: the shapes [2, 3] and [2] do not fit together: axis 1 of the result would need length 3 and 2
+  --> table.sl:12:13
 ```
 
 - Both sides need the same element type. A number written in the program takes the

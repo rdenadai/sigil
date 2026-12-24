@@ -27,6 +27,7 @@ from src.analyzer.expressions.pipes import keep_call, outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.expressions.arithmetic import ArithmeticAnalyzerMixin
 from src.analyzer.expressions.cloning import CloneAnalyzerMixin
+from src.analyzer.expressions.static_values import StaticValueAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.iteration import IterationAnalyzerMixin
 from src.analyzer.expressions.ordering import ORDER_OPERATORS, OrderAnalyzerMixin
@@ -102,6 +103,7 @@ class ExpressionAnalyzerMixin(
     StringTemplateAnalyzerMixin,
     EqualityAnalyzerMixin,
     CloneAnalyzerMixin,
+    StaticValueAnalyzerMixin,
     ArithmeticAnalyzerMixin,
     OrderAnalyzerMixin,
     IterationAnalyzerMixin,

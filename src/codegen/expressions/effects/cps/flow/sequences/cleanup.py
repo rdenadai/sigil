@@ -4,7 +4,6 @@ from llvmlite import ir
 
 from src.analyzer.type_parts import live_arms
 from src.analyzer.types import (
-    BOOL,
     STRING,
     ArrayType,
     ClassType,
@@ -23,15 +22,22 @@ def _cps_cleanup_operand_supported(self, expression, types):
 
 
 def _cleanup_names_available(self, nodes, available_types):
-    """Report whether cleanup reads only frame variables, module variables and its own lambda parameters."""
+    """Report whether cleanup reads only frame and module variables, and those that its lambdas and patterns bind."""
     available = set(available_types)
     read = set()
     for child in self._nodes(nodes):
         if child.type == ASTType.LAMBDA_EXPRESSION:
             available.update(parameter.name for parameter in child.value.params)
+        elif child.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN, ASTType.BINDING_PATTERN}:
+            available.add(child.value)
         elif child.type == ASTType.IDENTIFIER and "codegen_name" not in child.metadata:
             read.add(child.value)
     return read <= available
+
+
+def _module_variable(pattern):
+    """Report whether a name on the left of a destructuring assignment is a variable of the module."""
+    return getattr(pattern.metadata.get("resolved_symbol"), "codegen_name", None) is not None
 
 
 def _cps_catches_all(self, statement):
@@ -83,7 +89,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 if leaf.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN} and leaf.value != "_":
                     if statement.type == ASTType.DESTRUCTURING_DECLARATION:
                         available_types[str(leaf.value)] = self._node_semantic_type(leaf)
-                    elif leaf.value not in available_types:
+                    elif leaf.value not in available_types and not _module_variable(leaf):
                         return False
         elif statement.type == ASTType.FUNCTION_DECLARATION:
             # A handler in another generic function lowers this block without the types of the body it is from.
@@ -98,8 +104,12 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             if self._type_substitutions:
                 kind = self._substitute_type(kind, self._type_substitutions)
             receiver = available_types.get(target.value)
+            holder = target.metadata.get("junction_receiver_expression")
             field_target = (
-                target.type == ASTType.CLASS_MEMBER_ACCESS
+                holder is not None
+                and self._cps_cleanup_expression_is_synchronous(holder)
+                and _cleanup_names_available(self, holder, available_types)
+                or target.type == ASTType.CLASS_MEMBER_ACCESS
                 and (
                     isinstance(receiver, ClassType)
                     or isinstance(receiver, GenericType)
@@ -111,6 +121,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             )
             if (
                 not field_target
+                and "codegen_name" not in target.metadata
                 and (target.type != ASTType.IDENTIFIER or target.value not in available_types)
                 or not self._cps_cleanup_expression_is_synchronous(value)
                 or not self._cps_supported_operation_result(kind)
@@ -167,7 +178,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
             if (
                 condition is not None
                 and (
-                    self._node_semantic_type(condition) != BOOL
+                    not self._cps_condition_type(self._node_semantic_type(condition))
                     or not self._cps_cleanup_operand_supported(condition, available_types)
                     or not _cleanup_names_available(self, condition, available_types)
                 )
@@ -211,13 +222,15 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                         return False
                 else:
                     return False
+        elif statement.type == ASTType.ELLIPSIS_LITERAL:
+            continue
         elif statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             if not in_loop:
                 return False
         elif statement.type == ASTType.ASSERT_STATEMENT:
             if (
                 len(statement.children) != 1
-                or self._node_semantic_type(statement.children[0]) != BOOL
+                or not self._cps_condition_type(self._node_semantic_type(statement.children[0]))
                 or not self._cps_cleanup_operand_supported(statement.children[0], available_types)
             ):
                 return False

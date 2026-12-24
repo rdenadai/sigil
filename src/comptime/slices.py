@@ -11,15 +11,13 @@ from dataclasses import dataclass, field, fields, is_dataclass, replace
 from hashlib import sha256
 from typing import Any
 
-from src.comptime.names import Item, ModuleNames, Site, declaration_of
+from src.comptime.names import LITERAL, Item, ModuleNames, Site, declaration_of, module_alias
 from src.lexer.token import Token, TokenAnnotationTypes
 from src.module_graph import ModuleGraph
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 # No name of a program has a `$`.
 PROBE = "$comptime."
-_FIRST_MEMBER = {ASTType.CLASS_MEMBER_ACCESS: 0, ASTType.SAFE_MEMBER_EXPRESSION: 1}
-_READS = {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}
 
 
 def clone(value: Any, copies: dict[int, ASTNode] | None = None) -> Any:
@@ -138,12 +136,11 @@ class Slice:
             return node
         if node.type == ASTType.IMPORT_STATEMENT:
             if not node.children:
-                alias = node.metadata.get("alias") or str(node.value).split(".")[0]
-                return node if alias in names and str(node.value) in self.items else None
-            children = [child for child in node.children if child.value[1] in names]
+                return node if module_alias(node) in names and str(node.value) in self.items else None
+            children = [child for child in node.children if names & {child.value[1], f"{LITERAL}{child.value[1]}"}]
             return replace(node, children=children) if children else None
         if node.type == ASTType.EXPORT_DECLARATION and node.value == "names":
-            children = [child for child in node.children if child.value in names]
+            children = [child for child in node.children if names & {child.value, f"{LITERAL}{child.value}"}]
             return replace(node, children=children) if children else None
         return node if any(item.node is node for item in self.items.get(module, {}).values()) else None
 
@@ -159,39 +156,17 @@ class Slice:
 
 def probe(site: Site, index: int) -> list[ASTNode]:
     """The declarations that hold the value of a site, and the local constants that it reads, in a module."""
-    renamed = {node.value.name: f"{PROBE}{index}.{node.value.name}" for node in site.constants}
-    nodes = []
-    for constant in site.constants:
-        node = clone(constant)
-        node.value.name = renamed[node.value.name]
-        node.children = [_renamed(child, renamed) for child in node.children]
-        nodes.append(node)
+    # Two constants in different blocks can have one name, and a name in the operand can be another thing.
+    names = {id(node): f"{PROBE}{index}.{number}.{node.value.name}" for number, node in enumerate(site.constants)}
+    copies: dict[int, ASTNode] = {}
+    nodes = [clone(constant, copies) for constant in site.constants]
+    for constant, node in zip(site.constants, nodes, strict=True):
+        node.value.name = names[id(constant)]
     declaration = ASTDeclaration(f"{PROBE}{index}", TokenAnnotationTypes.NONE)
-    operand = _renamed(clone(site.operand), renamed)
+    operand = clone(site.operand, copies)
+    for read, constant in site.reads.items():
+        copies[read].value = names[id(constant)]
     return [*nodes, ASTNode(ASTType.CONSTANT_DECLARATION, declaration, [operand], site.node.token)]
-
-
-def _renamed(value: Any, names: dict[str, str], *, member: bool = False) -> Any:
-    """Rename the local constants that a copied tree reads. The tree binds none of these names itself."""
-    if not names:
-        return value
-    if isinstance(value, ASTNode):
-        if value.type in _READS and isinstance(value.value, str):
-            value.value = value.value if member else names.get(value.value, value.value)
-        else:
-            value.value = _renamed(value.value, names)
-        # The name of a member is no variable, but the arguments of a method are read.
-        first = _FIRST_MEMBER.get(ASTType(value.type), len(value.children))
-        value.children = [_renamed(child, names, member=index >= first) for index, child in enumerate(value.children)]
-        value.metadata = _renamed(value.metadata, names)
-    elif isinstance(value, (list, tuple)):
-        return type(value)(_renamed(item, names) for item in value)
-    elif isinstance(value, dict):
-        return {key: _renamed(item, names) for key, item in value.items()}
-    elif is_dataclass(value) and not isinstance(value, (type, Token)):
-        parts = {part.name: getattr(value, part.name) for part in fields(value)}
-        return replace(value, **{name: _renamed(part, names) for name, part in parts.items()})
-    return value
 
 
 def slice_of(modules: dict[str, ModuleNames], sites: Iterable[Site]) -> Slice:
@@ -230,16 +205,17 @@ def slice_of(modules: dict[str, ModuleNames], sites: Iterable[Site]) -> Slice:
             if (item := read.items.get(name)) is not None and id(item) not in found.items[module]:
                 found.items[module][id(item)] = item
                 need(module, {*item.names, *item.declared}, item.members)
-            for source, original in read.imports.get(name, ()):
+            for source, original, path in read.imports.get(name.removeprefix(LITERAL), ()):
                 target = modules.get(source)
                 if target is None:
                     continue
                 if source.startswith("std."):
                     need(source, {"*"}, ())
                 elif original is not None:
-                    need(source, {original}, ())
+                    need(source, {original, f"{LITERAL}{original}"}, ())
                 else:
-                    need(source, found.members[module] & (target.items.keys() | target.imports.keys()), ())
+                    inside = (member for member in found.members[module] if member.startswith(f"{path}."))
+                    need(source, {member.removeprefix(f"{path}.").split(".")[0] for member in inside}, ())
     return found
 
 

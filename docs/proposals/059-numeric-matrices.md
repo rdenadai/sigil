@@ -687,12 +687,16 @@ The design distinguishes incompatible shapes, ragged input, out-of-bounds indice
 invalid dimensions, size overflow, allocation failure, invalid numeric conversion, and
 undefined reductions. A checked function returns `MatrixError`, whose `code` names the
 kind. Where the program stops, the message on stderr names the operation, the index,
-and the shape:
+and the shape, and the next line the position of the call, except for a call through a
+function value:
 
 ```text
 Runtime error: matrix.get: index 5 out of range for axis 0 with length 2
+  --> table.sl:9:11
 Runtime error: matrix.set: got 1 index for the shape [2, 3]
+  --> table.sl:10:5
 Runtime error: matrix.zeros: dimension 0 is negative in the shape [-1]
+  --> table.sl:11:11
 ```
 
 No error path may expose uninitialized elements or leak partially constructed
