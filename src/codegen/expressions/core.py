@@ -270,6 +270,8 @@ class CoreCodegenMixin:
             )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
+            # A conversion marks its result as owned; the read itself, emitted again for another instance, is not.
+            node.metadata.pop("owned_typeops_result", None)
             value = emit_identifier(self, node, semantic_type)
             if REPLACED_READ in node.metadata:
                 return keep_value(self, value, semantic_type)

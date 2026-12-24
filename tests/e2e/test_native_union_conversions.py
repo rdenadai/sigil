@@ -228,3 +228,44 @@ fn main() -> None:
     print(wide)
 """
     run_with_asan(tmp_path, source, "2\n(1.5+0i, None)\n(1+0i, 2.5+0i)\n")
+
+
+def test_a_stored_value_converts_to_a_union_member_for_an_effect(tmp_path: Path) -> None:
+    source = f"""{DECLARATIONS}
+effect Send:
+    fn send(v: Union[tuple[A, Named], bool]) -> None:
+        ...
+fn work(s: string) -> Union[tuple[A, Named], bool] & {{Send}}:
+    let pair = (A(s), A(s))
+    perform Send.send(pair)
+    perform Send.send(pair)
+    return pair
+fn main() -> None:
+    let kept = handle work('q'):
+        effect Send.send(v):
+            let once = resume None
+            return resume None
+    let stopped = handle work('q'):
+        effect Send.send(v):
+            let other = (A('w'), A('w'))
+            abort other
+    print(1)
+"""
+    run_with_asan(tmp_path, source, "1\n")
+
+
+def test_a_generic_function_converts_a_stored_value_in_each_instance(tmp_path: Path) -> None:
+    source = f"""{DECLARATIONS}
+fn keep[T](s: string, t: T) -> T:
+    let pair = (A(s), A(s))
+    let one: Union[tuple[A, Named], bool] = pair
+    let (left, _) = pair
+    let items = [A(s)]
+    let many: Union[list[Named], bool] = items
+    print(`{{left.tag}} {{len(items)}} {{one is bool}} {{many is bool}}`)
+    return t
+fn main() -> None:
+    print(keep('q', 1))
+    print(keep('z', 'text'))
+"""
+    run_with_asan(tmp_path, source, "q 1 false false\n1\nz 1 false false\ntext\n")
