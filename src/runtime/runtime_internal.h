@@ -463,6 +463,9 @@ void sigil_class_release_restore(sigil_release_state state);
 void sigil_class_refuse_frozen(void);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);
+/* The printers called between the two write to the string that the second one returns. */
+void sigil_text_begin(void);
+sigil_string *sigil_text_end(void);
 void sigil_print_string_value(const sigil_string *value);
 void sigil_put_bytes(const void *bytes, uint64_t length);
 void sigil_put(const char *text);

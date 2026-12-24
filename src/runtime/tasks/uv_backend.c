@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <uv.h>
 
@@ -58,6 +59,21 @@ void sigil_uv_before_close(void (*close_handles)(void)) {
     while (index < CLOSERS && close_open_handles[index] != NULL && close_open_handles[index] != close_handles) ++index;
     if (index == CLOSERS) abort();
     close_open_handles[index] = close_handles;
+}
+
+static void reap_child(uv_handle_t *handle, void *argument) {
+    (void)argument;
+    if (handle->type == UV_PROCESS) waitpid(uv_process_get_pid((uv_process_t *)handle), NULL, 0);
+}
+
+/* The loop itself stays: its signal pipe is on a list of libuv, and only callbacks could take it off. */
+void sigil_uv_abandon(void) {
+    if (loop == NULL) return;
+    for (size_t index = 0; index < CLOSERS && close_open_handles[index] != NULL; ++index) {
+        close_open_handles[index]();
+    }
+    uv_walk(loop, reap_child, NULL);
+    loop = NULL;
 }
 
 typedef struct {

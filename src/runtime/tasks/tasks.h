@@ -89,6 +89,8 @@ struct uv_loop_s *sigil_uv_loop(void);
 /* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
  * Registering the same function again changes nothing; the runtime registers at most three. */
 void sigil_uv_before_close(void (*close_handles)(void));
+/* Close what the loop of this thread has open, after a trap: no callback runs and no Task goes on. */
+void sigil_uv_abandon(void);
 /* A cold native Task that completes with `result` after `milliseconds`. The Task never releases
  * `result`, so it must be static or NULL. The std layer validates the duration: values near
  * UINT64_MAX sleep almost forever. */

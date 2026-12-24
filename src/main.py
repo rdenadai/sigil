@@ -108,6 +108,10 @@ ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_env_", re.MULTILINE)
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
+# The threads of std.worker, linked only into programs that import it.
+WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/worker.c")
+WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_worker_", re.MULTILINE)
+
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
 PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")
 PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MULTILINE)
@@ -152,6 +156,12 @@ def shared_memory_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
 
 
+def worker_runtime_inputs() -> list[str]:
+    """Return the C sources of std.worker; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in WORKER_RUNTIME_SOURCES]
+
+
 def property_runtime_inputs() -> list[str]:
     """Return the C sources of property tests; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -171,7 +181,8 @@ def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
 def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False) -> dict[str, bool]:
     """The runtime arguments of `link_program` for an analyzed graph and its linked LLVM IR."""
     # A native that waits creates Tasks even when no Sigil code uses async syntax.
-    waits = EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
+    workers = WORKER_SYMBOLS.search(llvm_ir) is not None
+    waits = workers or EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
     uses_async = waits or any(module.get("uses_async") for module in analyses.values())
     return {
         "async_runtime": uses_async,
@@ -179,6 +190,7 @@ def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_m
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        "workers": workers,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
     }
@@ -240,6 +252,7 @@ def link_program(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    workers: bool = False,
     properties: bool = False,
     generators: bool = False,
 ) -> bool:
@@ -260,6 +273,7 @@ def link_program(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        workers=workers,
         properties=properties,
         generators=generators,
     )
@@ -281,6 +295,7 @@ def _runtime_sources(
     files: bool,
     environment: bool,
     shared_memory: bool,
+    workers: bool,
     properties: bool,
     generators: bool,
 ) -> tuple[list[str], list[str], LinkOptions]:
@@ -303,6 +318,9 @@ def _runtime_sources(
         if sys.platform.startswith("linux"):
             # glibc before 2.34 has shm_open in a library of its own.
             libraries = libraries.extended(LinkOptions(("rt",)))
+    if workers:
+        cflags = [*cflags, "-pthread"]
+        inputs += worker_runtime_inputs()
     if properties:
         inputs += property_runtime_inputs()
     if generators:
@@ -321,6 +339,7 @@ def archive_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    workers: bool = False,
     properties: bool = False,
     generators: bool = False,
 ) -> bool:
@@ -339,6 +358,7 @@ def archive_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        workers=workers,
         properties=properties,
         generators=generators,
     )
@@ -369,6 +389,7 @@ def shared_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    workers: bool = False,
     properties: bool = False,
     generators: bool = False,
 ) -> bool:
@@ -389,6 +410,7 @@ def shared_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        workers=workers,
         properties=properties,
         generators=generators,
     )

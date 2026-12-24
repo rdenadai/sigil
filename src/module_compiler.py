@@ -244,6 +244,7 @@ def compile_module_graph(
     from llvmlite import binding  # type: ignore[import-untyped]
 
     from src.codegen import CodeGenerator
+    from src.codegen.workers import isolate_workers
 
     llvm_modules = []
     exports = bool(c_exports(graph, analyses))
@@ -256,6 +257,8 @@ def compile_module_graph(
         and symbol.c_function is not None
         and not symbol.c_function.export
     }
+    worker_program = "std.worker" in graph.modules
+    variables: list[str] = []
     for name in graph.initialization_order:
         share_inherited_types(analyses[name], analyses)
         generator = CodeGenerator(
@@ -265,8 +268,10 @@ def compile_module_graph(
             test_mode=test_mode and name == graph.root_name,
             ffi_init=exports and name == graph.root_name,
             c_imports=c_imports,
+            worker_program=worker_program,
         )
         llvm_modules.append(binding.parse_assembly(generator.generate()))
+        variables += generator.variable_names
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
@@ -288,6 +293,8 @@ def compile_module_graph(
         for value in [*linked_module.functions, *linked_module.global_variables]:
             if not value.is_declaration and value.name not in public and not value.name.startswith("llvm."):
                 value.linkage = binding.Linkage.internal
+    if worker_program:
+        return isolate_workers(str(linked_module), frozenset(variables), library=library)
     return str(linked_module)
 
 

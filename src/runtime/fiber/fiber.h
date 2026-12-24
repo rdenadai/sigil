@@ -38,6 +38,8 @@ void sigil_fiber_free(sigil_fiber *fiber);
 /* Leave every fiber of this thread as it is and go back to the thread's own stack, after the resume that
  * is active there. Nothing may resume or free the fibers that were running. */
 _Noreturn void sigil_fiber_abandon(void);
+/* Free a fiber that sigil_fiber_abandon left. */
+void sigil_fiber_discard(sigil_fiber *fiber);
 /* Release what fibers keep for the thread, before the thread ends. */
 void sigil_fiber_thread_end(void);
 

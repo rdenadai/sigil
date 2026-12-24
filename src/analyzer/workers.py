@@ -65,7 +65,7 @@ class WorkerAnalyzerMixin:
         native = symbol.native_intrinsic if isinstance(symbol, FunctionSymbol) else None
         entry = self._check_worker_entry(node) if native == SPAWN else None
         if entry is not None:
-            node.metadata["resolved_symbol"] = _accepting_effects(symbol, entry.type.effects)
+            node.metadata["resolved_symbol"] = _spawn_for(symbol, entry)
         super()._visit_CallExpression(node)  # type: ignore[misc]
         if native in CROSSINGS:
             types = node.metadata.get("resolved_type_arguments", ())
@@ -205,14 +205,17 @@ class WorkerAnalyzerMixin:
         return next((problem for problem in problems if problem is not None), None)
 
 
-def _accepting_effects(spawn: FunctionSymbol, effects: frozenset[str]) -> FunctionSymbol:
-    """The native for one entry: a function type has fixed effects, and an entry may block or not."""
-    assert isinstance(spawn.type, FunctionType)
+def _spawn_for(spawn: FunctionSymbol, entry: FunctionSymbol) -> FunctionSymbol:
+    """The native for one entry. A function type has fixed effects, and an entry may block or not.
+
+    The entry alone decides the type of the argument, so a literal such as `[]` or `5` becomes what the entry takes.
+    """
+    assert isinstance(spawn.type, FunctionType) and isinstance(entry.type, FunctionType)
     expected, argument = spawn.type.parameters
     assert isinstance(expected, FunctionType)
-    if expected.effects == effects:
-        return spawn
-    signature = replace(spawn.type, parameters=(replace(expected, effects=effects), argument))
+    if not entry.type_parameters:
+        argument = entry.type.parameters[0]
+    signature = replace(spawn.type, parameters=(replace(expected, effects=entry.type.effects), argument))
     return replace(spawn, type=signature, signature=signature)
 
 

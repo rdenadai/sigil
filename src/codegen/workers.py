@@ -1,0 +1,283 @@
+"""Lowering of std.worker, and what a program with workers needs from every module.
+
+A worker is a thread with a runtime of its own: the variables of the modules are thread-local, and each worker
+initializes them before its entry and releases them at its end. A program that does not import std.worker has none
+of this code. The C side is in src/runtime/workers.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from llvmlite import ir  # type: ignore[import-untyped]
+
+from src.analyzer.symbols import FunctionSymbol, module_initializer_name
+from src.analyzer.standard import WORKER_ERROR
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    CHAR,
+    COMPLEX,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    ArrayType,
+    CollectionType,
+    FunctionType,
+    GenericType,
+    HandleType,
+    MapType,
+    OptionType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TaskType,
+    TupleType,
+    UnionType,
+)
+from src.analyzer.workers import SPAWN
+from src.codegen.union_typeops import union_inline_index
+
+WORKER_START = "sigil.worker.start"
+WORKER_END = "sigil.worker.end"
+WORKER_TRAP = "sigil_worker_trap"
+
+_POINTER = ir.IntType(8).as_pointer()
+_NULL = ir.Constant(_POINTER, None)
+_INT32 = ir.IntType(32)
+_INT64 = ir.IntType(64)
+# The structs of src/runtime/workers/transfer.h and workers.h.
+_PART = ir.LiteralStructType((_INT64, _POINTER))
+_SHAPE = ir.LiteralStructType((_INT32, _INT32, _POINTER, _POINTER))
+_MESSAGE = ir.LiteralStructType((_POINTER, _POINTER))
+_ENTRY = ir.LiteralStructType((_POINTER, _POINTER, _POINTER, _POINTER, _POINTER, ir.IntType(8)))
+_REPLY = ir.LiteralStructType((_POINTER, _INT64, _INT64))
+_PLAIN = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64})
+_THUNK = ir.FunctionType(ir.VoidType(), (_POINTER, _POINTER, _POINTER))
+_STRING, _COMPLEX, _LIST, _SET, _ARRAY, _MAP, _STRUCT, _OPTION, _RESULT, _UNION, _HANDLE = range(11)
+
+
+def _release_name(module_name: str) -> str:
+    return f"{module_initializer_name(module_name)}.release"
+
+
+class WorkerCodegenMixin:
+    # Set for every module of a program that imports std.worker.
+    _worker_program: bool
+
+    def _emit_worker_module(self: Any) -> None:
+        """Emit the function that releases the variables of this module at the end of a worker."""
+        release = self._runtime_function(_release_name(self._module_name), ir.VoidType())
+        self._with_builder(release, self._release_module_variables)
+        if not self._module_initializers:
+            return
+        for name, functions in (
+            (WORKER_START, map(module_initializer_name, self._module_initializers)),
+            (WORKER_END, map(_release_name, reversed(self._module_initializers))),
+        ):
+            builder = ir.IRBuilder(self._runtime_function(name, ir.VoidType()).append_basic_block("entry"))
+            for function in functions:
+                builder.call(self._runtime_function(function, ir.VoidType()), ())
+            builder.ret_void()
+
+    def _release_module_variables(self: Any, builder: ir.IRBuilder) -> None:
+        for slot, kind in reversed(self._module_variables):
+            self._release_task_value(builder.load(slot), kind)
+        builder.ret_void()
+
+    def _emit_worker_native(
+        self: Any,
+        symbol: FunctionSymbol,
+        arguments: list[ir.Value],
+        temporaries: list[tuple[ir.Value, SemanticType]],
+        types: tuple[SemanticType, ...],
+    ) -> ir.Value:
+        """Call a native of std.worker. A value that crosses goes with a reference of its own."""
+        native = symbol.native_intrinsic
+        assert native is not None and symbol.signature is not None
+        bindings = dict(zip(symbol.type_parameters, types, strict=True))
+        returns = self._llvm_type(self._substitute_type(symbol.signature.returns, bindings))
+        if native != SPAWN:
+            if native == "sigil_worker_join":
+                arguments = [*arguments, self._worker_reply(types[0])]
+            function = self._task_runtime(native, returns, tuple(argument.type for argument in arguments))
+            result = self._builder.call(function, arguments)
+            self._release_call_temporaries(temporaries)
+            return result
+        entry, argument = arguments
+        kind, returned = types
+        argument = self._retain_task_value(argument, kind)
+        self._release_call_temporaries(temporaries)
+        result_slot = self._entry_alloca(returns, "worker_result")
+        spawn = self._task_runtime(native, ir.VoidType(), (_POINTER,) * 4)
+        function = self._builder.bitcast(self._builder.extract_value(entry, 0), _POINTER)
+        self._builder.call(
+            spawn,
+            (
+                self._worker_entry(kind, returned),
+                function,
+                self._worker_value(argument, "worker_argument"),
+                self._builder.bitcast(result_slot, _POINTER),
+            ),
+        )
+        return self._builder.load(result_slot, name="worker")
+
+    def _worker_value(self: Any, value: ir.Value, name: str) -> ir.Value:
+        slot = self._entry_alloca(value.type, name)
+        self._builder.store(value, slot)
+        return self._builder.bitcast(slot, _POINTER)
+
+    def _worker_constant(self: Any, name: str, layout: ir.Type) -> tuple[ir.GlobalVariable, bool]:
+        """Return the constant of a name, and whether it still needs a value."""
+        known = self.module.globals.get(name)
+        if isinstance(known, ir.GlobalVariable):
+            return known, False
+        constant = ir.GlobalVariable(self.module, layout, name=name)
+        constant.linkage = "internal"
+        constant.global_constant = True
+        return constant, True
+
+    def _worker_entry(self: Any, kind: SemanticType, returned: SemanticType) -> ir.Constant:
+        """Describe how a worker calls an entry of this signature."""
+        constant, is_new = self._worker_constant(f".sigil.worker.entry.{kind}.{returned}", _ENTRY)
+        if is_new:
+            is_async = isinstance(returned, TaskType)
+            result = returned.result if isinstance(returned, TaskType) else returned
+            pointers = (
+                self._worker_thunk(kind, returned).bitcast(_POINTER),
+                self._runtime_function(WORKER_START, ir.VoidType()).bitcast(_POINTER),
+                self._runtime_function(WORKER_END, ir.VoidType()).bitcast(_POINTER),
+                self._message_type(kind),
+                self._message_type(result),
+            )
+            constant.initializer = ir.Constant(_ENTRY, [*pointers, ir.Constant(ir.IntType(8), int(is_async))])
+        return constant.bitcast(_POINTER)
+
+    def _worker_thunk(self: Any, kind: SemanticType, returned: SemanticType) -> ir.Function:
+        """Emit the function that calls an entry with the argument in one slot, and puts its result in another."""
+        thunk = ir.Function(self.module, _THUNK, name=f".sigil.worker.call.{kind}.{returned}")
+        thunk.linkage = "internal"
+        builder = ir.IRBuilder(thunk.append_basic_block("entry"))
+        function, argument, result = thunk.args
+        entry_type = self._callable_function_type(FunctionType("callable", (kind,), returned))
+        parameter = builder.load(builder.bitcast(argument, entry_type.args[1].as_pointer()))
+        value = builder.call(builder.bitcast(function, entry_type.as_pointer()), (_NULL, parameter))
+        if returned != NONE:
+            builder.store(value, builder.bitcast(result, value.type.as_pointer()))
+        builder.ret_void()
+        return thunk
+
+    def _worker_reply(self: Any, returned: SemanticType) -> ir.Constant:
+        """Describe the Result that a Task of std.worker completes with."""
+        kind = ResultType(returned, WORKER_ERROR)
+        constant, is_new = self._worker_constant(f".sigil.worker.reply.{returned}", _REPLY)
+        if is_new:
+            ops = self._type_ops_descriptor(kind, allow_complex=True).bitcast(_POINTER)
+            layout = self._llvm_type(kind)
+            constant.initializer = ir.Constant(_REPLY, [ops, _offset(layout, 1), _offset(layout, 2)])
+        return constant.bitcast(_POINTER)
+
+    def _message_type(self: Any, kind: SemanticType) -> ir.Constant:
+        constant, is_new = self._worker_constant(f".sigil.worker.message.{kind}", _MESSAGE)
+        if is_new:
+            ops = self._type_ops_descriptor(kind, allow_complex=True).bitcast(_POINTER)
+            constant.initializer = ir.Constant(_MESSAGE, [ops, self._message_shape(kind)])
+        return constant.bitcast(_POINTER)
+
+    def _message_shape(self: Any, kind: SemanticType) -> ir.Constant:
+        """Return what sigil_transfer needs to know about a type, or null when the value has no pointer in it."""
+        number, parts = self._shape_parts_of(kind)
+        if number is None or self._is_plain(kind):
+            return _NULL
+        constant, is_new = self._worker_constant(f".sigil.worker.shape.{kind}", _SHAPE)
+        if not is_new:
+            return constant.bitcast(_POINTER)
+        # A union stores the two numbers of a complex, not a pointer to them.
+        shapes = [
+            (offset, _NULL if number == _UNION and part == COMPLEX else self._message_shape(part))
+            for offset, part in parts
+        ]
+        table = _NULL
+        if shapes:
+            layout = ir.ArrayType(_PART, len(shapes))
+            array, _ = self._worker_constant(f"{constant.name}.parts", layout)
+            array.initializer = ir.Constant(layout, [ir.Constant(_PART, part) for part in shapes])
+            table = array.bitcast(_POINTER)
+        share = _NULL
+        if isinstance(kind, HandleType):
+            share = self._task_runtime(f"{kind.runtime}_share", _POINTER, (_POINTER,)).bitcast(_POINTER)
+        constant.initializer = ir.Constant(
+            _SHAPE, [ir.Constant(_INT32, number), ir.Constant(_INT32, len(shapes)), table, share]
+        )
+        return constant.bitcast(_POINTER)
+
+    def _is_plain(self: Any, kind: SemanticType) -> bool:
+        number, parts = self._shape_parts_of(kind)
+        if number in {_STRUCT, _OPTION, _RESULT, _UNION}:
+            return all(self._is_plain(part) or number == _UNION and part == COMPLEX for _, part in parts)
+        return number is None
+
+    def _shape_parts_of(self: Any, kind: SemanticType) -> tuple[int | None, list[tuple[ir.Constant, SemanticType]]]:
+        zero = ir.Constant(_INT64, 0)
+        if kind in {STRING, COMPLEX}:
+            return (_STRING if kind == STRING else _COMPLEX), []
+        if isinstance(kind, HandleType):
+            return _HANDLE, []
+        if isinstance(kind, MapType):
+            return _MAP, [(zero, kind.key), (zero, kind.value)]
+        if isinstance(kind, ArrayType):
+            return _ARRAY, [(zero, kind.element)]
+        if isinstance(kind, CollectionType):
+            return (_SET if kind.name.startswith("set[") else _LIST), [(zero, kind.element)]
+        if isinstance(kind, TupleType) and kind.variadic:
+            return _LIST, [(zero, kind.elements[0])]
+        if isinstance(kind, TupleType):
+            return _STRUCT, self._parts_at(kind, list(enumerate(kind.elements)))
+        if isinstance(kind, OptionType):
+            return _OPTION, self._parts_at(kind, [(1, kind.inner)])
+        if isinstance(kind, ResultType):
+            return _RESULT, self._parts_at(kind, [(1, kind.success), (2, kind.error)])
+        if isinstance(kind, UnionType):
+            return _UNION, self._parts_at(kind, [(union_inline_index(kind, part) or 1, part) for part in kind.members])
+        if isinstance(kind, RecordType) or isinstance(kind, GenericType) and isinstance(kind.base, RecordType):
+            name = self._record_layout_name(kind)
+            types = self._record_field_types[name]
+            return _STRUCT, self._parts_at(kind, [(index, types[f]) for f, index in self._record_fields[name].items()])
+        if kind not in _PLAIN:
+            raise self._error(f"A value of type '{kind}' cannot go to another worker")
+        return None, []
+
+    def _parts_at(
+        self: Any, kind: SemanticType, parts: list[tuple[int, SemanticType]]
+    ) -> list[tuple[ir.Constant, SemanticType]]:
+        layout = self._llvm_type(kind)
+        return [(_offset(layout, index), part) for index, part in parts]
+
+
+def _offset(layout: ir.Type, index: int) -> ir.Constant:
+    start = ir.Constant(layout.as_pointer(), None)
+    return start.gep([ir.Constant(_INT32, 0), ir.Constant(_INT32, index)]).ptrtoint(_INT64)
+
+
+_GLOBAL = re.compile(r'^@("?)([^"\n]+?)\1 = ((?:(?!global |constant )\S+ )*)(?=global )', re.MULTILINE)
+
+
+def isolate_workers(llvm_ir: str, variables: frozenset[str], *, library: bool) -> str:
+    """Give each worker its own variables, and let a trap end only the worker.
+
+    llvmlite has no way to write a thread-local variable.
+    """
+    storage = "thread_local" if library else "thread_local(localexec)"
+
+    def replace(match: re.Match[str]) -> str:
+        return f"{match[0]}{storage} " if match[2] in variables else match[0]
+
+    return _GLOBAL.sub(replace, llvm_ir).replace("@llvm.trap()", f"@{WORKER_TRAP}()")
+
+
+__all__ = ["WorkerCodegenMixin", "isolate_workers"]

@@ -29,7 +29,7 @@ from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these records, matched by std module identity, never by bare name.
 ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR)
-SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR)
+SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR, WORKER_ERROR)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
     {
@@ -134,7 +134,7 @@ class TaskAnalyzerMixin:
             )
         return (
             "main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
-            "or Result[None, SharedError]"
+            "Result[None, SharedError], or Result[None, WorkerError]"
         )
 
     def _held_handle(self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()) -> str | None:

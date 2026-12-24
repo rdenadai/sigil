@@ -94,6 +94,7 @@ class CodegenBase:
         test_mode: bool = False,
         ffi_init: bool = False,
         c_imports: dict[str, FunctionSymbol] | None = None,
+        worker_program: bool = False,
     ):
         """Initialize code generation from a successful analysis result.
 
@@ -101,6 +102,7 @@ class CodegenBase:
         otherwise test declarations are left out. With ``ffi_init`` the module defines the run-once initializer
         that C exports call; the root module of a program with exports does. ``c_imports`` maps the wrapper name
         of every C import of the program to its symbol; by default the module knows only its own imports.
+        ``worker_program`` is set for every module of a program that imports std.worker.
         """
         if not isinstance(analysis, AnalysisResult):
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")
@@ -123,6 +125,9 @@ class CodegenBase:
         self._test_mode = test_mode
         self._ffi_init = ffi_init
         self._c_imports = c_imports
+        self._worker_program = worker_program
+        # The variables of this module, which every worker has for itself.
+        self._module_variables: list[tuple[ir.GlobalVariable, SemanticType]] = []
         self._module_initializing = False
         self._synthetic_node_types: dict[int, object] = {}
         self._synthetic_nodes: list[ASTNode] = []
@@ -318,6 +323,7 @@ class CodegenBase:
                     callable_type = self._callable_value_type(signature)
                     slot = ir.GlobalVariable(self.module, callable_type, name=f"{specialized_name}.decorated")
                     slot.initializer = ir.Constant(callable_type, None)
+                    self._module_variables.append((slot, signature))
                     self._decorated_function_slots[specialized_name] = slot
                     self._decorated_function_signatures[specialized_name] = signature
                     self._decorated_function_source_names[specialized_name] = self._specialized_function_name(
@@ -339,6 +345,7 @@ class CodegenBase:
                 callable_type = self._callable_value_type(symbol.type)
                 slot = ir.GlobalVariable(self.module, callable_type, name=f"{function_name}.decorated")
                 slot.initializer = ir.Constant(callable_type, None)
+                self._module_variables.append((slot, symbol.type))
                 self._decorated_function_slots[function_name] = slot
                 self._decorated_function_signatures[function_name] = symbol.type
                 self._decorated_function_source_names[function_name] = declaration.name
@@ -438,8 +445,15 @@ class CodegenBase:
             self._emit_main(main)
         self._emit_c_exports()  # type: ignore[attr-defined]
         self._emit_c_import_wrappers()  # type: ignore[attr-defined]
+        if self._worker_program:
+            self._emit_worker_module()  # type: ignore[attr-defined]
         self._move_stack_slots_to_entry()
         return str(self.module)
+
+    @property
+    def variable_names(self) -> list[str]:
+        """The LLVM names of the variables of this module."""
+        return [slot.name for slot, _ in self._module_variables]
 
     def _move_stack_slots_to_entry(self) -> None:
         """Reserve each stack slot once per call.
@@ -476,6 +490,7 @@ class CodegenBase:
                     llvm_type = self._result_payload_llvm_type(symbol.type)
                     global_value = ir.GlobalVariable(self.module, llvm_type, name=symbol.codegen_name)
                     global_value.initializer = ir.Constant(llvm_type, None)
+                    self._module_variables.append((global_value, symbol.type))
                 continue
             if node.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 continue
@@ -493,6 +508,7 @@ class CodegenBase:
             )
             global_value = ir.GlobalVariable(self.module, llvm_type, name=codegen_name)
             global_value.initializer = ir.Constant(llvm_type, None)
+            self._module_variables.append((global_value, semantic_type))
 
     def _analysis_class_symbols(self):
         return iter_class_symbols(self._analysis)

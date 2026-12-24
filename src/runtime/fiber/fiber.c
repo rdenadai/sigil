@@ -339,6 +339,10 @@ void sigil_fiber_thread_end(void) {
 void sigil_fiber_free(sigil_fiber *fiber) {
     if (fiber == NULL) return;
     if (fiber->state != FIBER_NEW && fiber->state != FIBER_FINISHED) abort();
+    sigil_fiber_discard(fiber);
+}
+
+void sigil_fiber_discard(sigil_fiber *fiber) {
 #ifdef SIGIL_FIBER_ASAN
     __asan_unpoison_memory_region(fiber->stack_bottom, fiber->stack_size);
 #endif
