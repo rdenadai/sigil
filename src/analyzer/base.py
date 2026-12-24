@@ -223,6 +223,8 @@ class AnalyzerBase(
         self._uses_generators = False
         # Protocols without `to_string` whose values the module shows as text. Their witnesses have to give it.
         self._shown_protocols: set[str] = set()
+        self._comparable_types: set[SemanticType] = set()
+        self._class_keys: dict[str, tuple[ClassSymbol, ASTNode | None, str]] = {}
         # Whether a generic body shows a value whose type its specialization gives, so any protocol can be shown.
         self._shows_type_parameters = False
         # One entry per function, lambda, or test body: True while it is async.
@@ -557,6 +559,9 @@ class AnalyzerBase(
             pending_nodes.extend(body_node.children)
             if isinstance(body_node.value, ASTNode):
                 pending_nodes.append(body_node.value)
+            for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
+                if isinstance(receiver := body_node.metadata.get(key), ASTNode):
+                    pending_nodes.append(receiver)
         return called
 
     def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:

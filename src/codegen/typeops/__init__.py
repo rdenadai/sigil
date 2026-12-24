@@ -36,6 +36,7 @@ from src.analyzer.types import (
 from src.codegen.statements.shared_ownership import memoized_by_type
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
+from src.codegen.typeops.methods import MethodTypeOpsCodegenMixin
 from src.codegen.typeops.persistent import PersistentTypeOpsCodegenMixin
 from src.codegen.typeops.scalars import ScalarTypeOpsCodegenMixin
 from src.codegen.union_typeops import UnionTypeOpsCodegenMixin, union_member_inline
@@ -46,6 +47,7 @@ __all__ = ["TypeOpsCodegenMixin"]
 class TypeOpsCodegenMixin(
     AggregateTypeOpsCodegenMixin,
     HandleTypeOpsCodegenMixin,
+    MethodTypeOpsCodegenMixin,
     PersistentTypeOpsCodegenMixin,
     ScalarTypeOpsCodegenMixin,
     UnionTypeOpsCodegenMixin,
@@ -193,7 +195,19 @@ class TypeOpsCodegenMixin(
             )
         else:
             content_equal = declared[4]
-        self._type_ops_callbacks_cache[semantic_type] = (*declared, content_equal)
+            if (
+                isinstance(semantic_type, UnionType) or self._protocol_value_type(semantic_type)  # type: ignore[attr-defined]
+            ) and self._calls_method(semantic_type, "equals"):
+                content_equal = self._new_type_ops_function(
+                    f".sigil.typeops.{suffix}.content_equal", ir.IntType(1), (pointer, pointer)
+                )
+        held_copy = None
+        if self._copy_runs_methods(semantic_type):
+            held_copy = self._new_type_ops_function(
+                f".sigil.typeops.{suffix}.held_copy", ir.VoidType(), (pointer, pointer)
+            )
+        # A value that contains its own type calls these while they have no body.
+        self._type_ops_callbacks_cache[semantic_type] = (held_copy or declared[0], *declared[1:], content_equal)
         if semantic_type == COMPLEX:
             callbacks = self._emit_complex_type_ops()
         elif self._protocol_value_type(semantic_type):
@@ -239,6 +253,9 @@ class TypeOpsCodegenMixin(
         else:
             raise self._error(f"TypeOps does not support '{semantic_type}' yet")
         content_equal = self._emit_content_equal(semantic_type, callbacks)
+        if held_copy is not None:
+            self._emit_held_copy(held_copy, semantic_type, callbacks)
+            callbacks = (held_copy, *callbacks[1:])
         callbacks = (*callbacks, content_equal)
         self._type_ops_callbacks_cache[semantic_type] = callbacks
         return callbacks
@@ -278,6 +295,10 @@ class TypeOpsCodegenMixin(
                 for field_type in (self._record_field_types[layout_name][field_name],)
             ]
             return self._emit_sequence_content_equal(str(semantic_type), self._record_types[layout_name], fields)
+        if self._compares_content_by_method(semantic_type):
+            if isinstance(semantic_type, UnionType):
+                return self._emit_union_type_ops(semantic_type, content=True)[0]
+            return self._emit_same_handle(semantic_type)
         if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):

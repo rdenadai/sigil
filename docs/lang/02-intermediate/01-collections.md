@@ -26,7 +26,9 @@ that could round it, such as an `int64` beside a `float64`
 
 Map keys and set elements must be hashable; records can be keys when their
 fields are hashable. A list, a set or a map can change, so it is not accepted. Use
-a tuple, such as `set[tuple[int32, int32]]`.
+a tuple, such as `set[tuple[int32, int32]]`. An object can be a key. It is found by
+identity, or by the methods `equals` and `hash` of its class: see
+[Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing).
 
 ## Empty Literals
 

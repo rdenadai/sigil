@@ -459,12 +459,17 @@ class RecordCodegenMixin:
                     name="sigil_tuple_copy_frozen",
                 )
                 return self._builder.call(runtime, (value,), name="tuple_field_copy")  # type: ignore[attr-defined]
+            held = self._copy_runs_methods(semantic_type)  # type: ignore[attr-defined]
+            if held:
+                self._retain_managed(value, semantic_type)  # type: ignore[attr-defined]
             result = ir.Constant(self._llvm_type(semantic_type), None)
             for index, child_type in enumerate(semantic_type.elements):
                 child = self._builder.extract_value(value, index)
                 result = self._builder.insert_value(
                     result, self._copy_frozen_record_field(child, child_type, retain_borrowed=retain_borrowed), index
                 )
+            if held:
+                self._release_managed(value, semantic_type)  # type: ignore[attr-defined]
             return result
         elif isinstance(semantic_type, OptionType):
             if not self._record_field_requires_copy(semantic_type.inner):

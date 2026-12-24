@@ -1,0 +1,5 @@
+Pair { left: Leaf { size: 1, name: left }, right: Empty }
+Many { items: [Many { items: [], count: 7 }], count: 2 }
+First { size: 4 }
+Own { first: 5, last: 9 }
+[(Left { first: 6, last: 9 }, Right { first: 7, last: 9 })]
