@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.analyzer.comptime import merged_integer
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -198,7 +199,7 @@ class UnaryTernaryAnalyzerMixin:
         if condition.type == ASTType.BOOLEAN_LITERAL:
             selected = after_true if str(condition.value).lower() == "true" else after_false
         else:
-            selected = [left if left == right else None for left, right in zip(after_true, after_false, strict=True)]
+            selected = list(map(merged_integer, after_true, after_false))
         for symbol, value in zip(variables, selected, strict=True):
             self._set_compile_time_integer(symbol, value)  # type: ignore[attr-defined]
         return true_value, false_value

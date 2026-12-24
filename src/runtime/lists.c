@@ -436,7 +436,7 @@ static int32_t sigil_compare_string(const void *left, const void *right) {
     return sigil_string_compare(*(sigil_string *const *)left, *(sigil_string *const *)right);
 }
 
-/* The order matches ORDERED_TYPES in src/analyzer/types.py. */
+/* The order matches ORDERED_TYPES in src/analyzer/types/compatibility.py. */
 static const sigil_compare sigil_comparisons[] = {
     sigil_compare_byte,    sigil_compare_int8,    sigil_compare_int32, sigil_compare_int64,
     sigil_compare_float32, sigil_compare_float64, sigil_compare_char,  sigil_compare_string,

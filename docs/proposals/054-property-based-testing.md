@@ -255,7 +255,8 @@ the same generator, so that a seed means one thing in Sigil.
 - A parameter of a refinement type ([SEP-048](048-refinement-types.md)) gets
   valid values only, also inside another type, as in `list[Port]` or
   `Option[Port]`. The compiler reads the simple limits of the condition, the
-  parts joined by `and` that compare `value` or its length with a literal, or
+  parts joined by `and` that compare `value` or its length with a literal or
+  a constant that the compiler knows ([SEP-047](047-design-by-contract.md)), or
   that have the form `value % n == r`, and the generator draws inside them.
   `1 <= value <= 65535` and `value % 2 == 0` therefore refuse nothing. Any other
   part is a filter: the generator makes another value until the condition

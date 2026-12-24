@@ -363,6 +363,37 @@ const L: Letter = comptime first()
 fn go(n: int64) -> bool:
     return n > int64(comptime twice(4)) and comptime twice(3) == 6
 """,
+    "paths with equal values": """
+fn go(c: bool, o: Option[int32]) -> int8:
+    let a = comptime twice(2)
+    if c:
+        a := 4
+    let b = 4
+    if c and o is None:
+        b := comptime twice(2)
+    let d = 4
+    let e = c ? d++ : 4
+    d := comptime twice(2)
+    let f = match a:
+        1 => d
+        _ => 4
+    match a:
+        1 => d := 4
+        _ => d := comptime twice(2)
+    let kept: array[int8, 3] = ![a, b, d]
+    return kept.get(0)
+""",
+    "chained comparison": """
+fn go() -> int8:
+    let n = 5
+    let m = 5
+    if 1 < comptime twice(2) < n++ and 9 < comptime twice(2) < m++:
+        print(n)
+    let sizes: array[int32, n] = ![1, 2, 3, 4, 5, 6]
+    let others: array[int32, m] = ![1, 2, 3, 4, 5]
+    let kept: array[int8, 2] = ![n, m]
+    return kept.get(0)
+""",
 }
 VALID_PROGRAMS = {
     name: f"{_DECLARATIONS}{program}\nfn main() -> None:\n    print(1)\n" for name, program in _PROGRAMS.items()

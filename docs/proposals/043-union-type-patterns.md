@@ -87,7 +87,7 @@ The design builds on these facts. They were checked against `main` and the
 open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
 
 - `Union[A, B]` is a type form. The analyzer stores its members sorted by name
-  and removes duplicates (`UnionType` in `src/analyzer/types.py`).
+  and removes duplicates (`UnionType` in `src/analyzer/types/composite.py`).
 - A value converts into a union by choosing one member: the exact type if it
   is a member, else the first numeric member it widens to in the order
   `int32`, `int64`, `float32`, `float64`, `complex`, else the first member it

@@ -135,8 +135,9 @@ every type.
    error[E0401]: 70000 is not a valid Port: requires 1 <= value <= 65535
    ```
 
-   When the predicate calls a function or reads a constant of the module, the constant
-   folder cannot decide it, and the compiler evaluates the predicate for the literal as
+   The folder also knows the constants of the module, and imported integers. When the
+   predicate calls a function or computes, it cannot decide it, and the compiler
+   evaluates the predicate for the literal as
    [SEP-051](051-compile-time-execution.md) describes. A literal that satisfies it needs no
    check in the program. One whose evaluation fails, or takes too many steps,
    becomes a checked conversion at runtime, with the same trap as `R(x)`. So does each one

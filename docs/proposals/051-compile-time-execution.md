@@ -273,8 +273,9 @@ depend on an earlier build.
 A module without `comptime` pays for one look at a flag that the parser sets.
 
 The condition of a refinement type ([SEP-048](048-refinement-types.md)) is evaluated for
-the literals that enter it, when the analyzer cannot decide it: it calls a function, reads
-a constant, or computes. The conditions of a module run together after the analysis, each
+the literals that enter it, when the analyzer cannot decide it: it calls a function,
+reads an imported constant that is no integer, or computes. The conditions of a module
+run together after the analysis, each
 with `value` as a constant and a limit of 10,000,000 steps. `false` is `E0401`; after
 `true`, the program has no check. When an evaluation fails, the check stays in the
 program. `--check` does this only with the library of a build.

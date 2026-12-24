@@ -194,6 +194,7 @@ class RefinementAnalyzerMixin:
 
     def _bind_refinements(self: Any) -> None:
         """Keep the functions of each refinement with it, where a module that imports the type finds them."""
+        self._read_module_constants()
         for symbol in list(self.current_scope.symbols.values()):
             if isinstance(symbol, RefinementSymbol) and symbol.check is None:
                 base = getattr(symbol.type.parent, "symbol", None)

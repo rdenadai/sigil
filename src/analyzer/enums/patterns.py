@@ -9,7 +9,7 @@ from src.analyzer.enums.declarations import has_fields
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol
 from src.analyzer.types import EnumType, GenericType, SemanticType
-from src.analyzer.unions.members import subject_members
+from src.analyzer.type_parts import subject_members
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -24,16 +24,17 @@ def coverage_units(members: tuple[SemanticType, ...]) -> tuple[SemanticType, ...
     )
 
 
-def unit_labels(members: tuple[SemanticType, ...], *, qualified: bool) -> dict[SemanticType, tuple[str, str]]:
-    """How messages write each variant, and a pattern for it."""
-    labels: dict[SemanticType, tuple[str, str]] = {}
+def unit_labels(
+    members: tuple[SemanticType, ...], *, qualified: bool
+) -> dict[SemanticType, tuple[str, RecordSymbol, EnumType]]:
+    """How messages write each variant, with its declaration and its enum."""
+    labels: dict[SemanticType, tuple[str, RecordSymbol, EnumType]] = {}
     for member in members:
         if not isinstance(member, EnumType):
             continue
         for name, record in member.symbol.variants.items():
             written = f"{member.symbol.name}.{name}" if qualified else name
-            fields = f" {{ {', '.join(record.fields)} }}" if record.fields else ""
-            labels[member.variant(name)] = (written, written + fields)
+            labels[member.variant(name)] = (written, record, member)
     return labels
 
 
