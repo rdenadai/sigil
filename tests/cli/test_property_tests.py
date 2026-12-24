@@ -66,6 +66,20 @@ def test_parameters_without_one_fail(tmp_path: Path, parameters: str, code: str,
     assert (error.code, message in str(error)) == (code, True), str(error)
 
 
+@pytest.mark.parametrize(
+    ("parameter", "message"),
+    [
+        ("a: Option[int8] from 400", "Value 400 out of range for int8"),
+        ("a: Option[list[int8]] from [400]", "Value 400 out of range for int8"),
+        ("a: Union[int8, string] from 400", "Value 400 out of range for int8"),
+    ],
+)
+def test_a_literal_that_does_not_fit_has_one_error(tmp_path: Path, parameter: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as caught:
+        analyze(tmp_path, with_test(parameter))
+    assert [error.message for error in caught.value.exceptions] == [message]
+
+
 def test_the_answers_to_draw_are_private(tmp_path: Path) -> None:
     imported = errors(tmp_path, "from std.testing import draw_int32\n\nfn main() -> None:\n    print(1)\n")
     assert "Unknown symbol 'draw_int32' in module 'std.testing'" in imported
