@@ -55,6 +55,20 @@ test "one":
     small(1)
     assert true
 """.replace('"', "'"),
+    "in-the-clause-of-a-handler": """\
+effect Ask:
+    fn ask(n: int32) -> int32:
+        ...
+fn asks() -> int32 & {Ask}:
+    return perform Ask.ask(1)
+fn f() -> int32:
+    return handle asks():
+        effect Ask.ask(n):
+            small(1)
+            let first = resume n
+            small(2)
+            return first
+""",
     "with-named-and-spread-arguments": """\
 fn f() -> None:
     small(n=1, m=2)

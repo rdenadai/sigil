@@ -70,7 +70,27 @@ fn tried(n: int32) -> Result[int32, string]:
         print('end')
     return Ok(n)
 
+effect Choice:
+    fn pick(most: int32) -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let picked = perform Choice.pick(3)
+    small(2)
+    return picked * 10
+
+fn both() -> int32:
+    return handle choose():
+        effect Choice.pick(most):
+            small(most)
+            let first = resume 1
+            proofs.small(first)
+            let second = resume most
+            small(2)
+            return first + second
+
 fn main() -> None:
+    print(both())
     for i in 0..3:
         invariant i >= 0
         small(i)
