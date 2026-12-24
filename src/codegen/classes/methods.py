@@ -22,6 +22,20 @@ from src.parser.schema import ASTNode, ASTType
 from src.specialization.base_fields import calls_super, has_several_bases
 
 
+# Without parts, these do not name the object.
+_LITERALS = {
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.NUMBER_LITERAL,
+    ASTType.INTEGER_LITERAL,
+    ASTType.FLOAT_LITERAL,
+    ASTType.STRING_LITERAL,
+    ASTType.NONE_LITERAL,
+    ASTType.LIST_LITERAL,
+    ASTType.SET_LITERAL,
+    ASTType.MAP_LITERAL,
+}
+
+
 @dataclass(slots=True)
 class DeclaredMethod:
     """A class method whose LLVM functions exist, but not yet their bodies."""
@@ -247,7 +261,18 @@ class ClassMethodMixin:
         )
         default = self._class_defaults.get(layout_name, {}).get(field_name) or ASTNode(ASTType.NONE_LITERAL, None)
         previous_substitutions = self._type_substitutions
+        previous = self._locals, self._local_semantic_types, self._default_values
+        previous_class, previous_index = self._current_class, self._method_owner_index
         self._type_substitutions = self._default_bindings(layout_name, field_name)
+        if default.children or default.type not in _LITERALS:
+            # The default can use the object that it is for, and `super` follows the class that declares the field.
+            slot = self._entry_alloca(receiver.type, "self")
+            self._builder.store(receiver, slot)
+            self._locals = {**self._locals, "self": slot}
+            self._local_semantic_types = {**self._local_semantic_types, "self": ClassType(layout_name)}
+            self._default_values = {name: value for name, value in self._default_values.items() if name != "self"}
+            self._current_class = self._class_source_name(layout_name)
+            self._method_owner_index = self._default_owner_index(layout_name, field_name)
         try:
             value = self._emit_expression(default, field_type)
             value, retyped = self._retype_junction_value(default, value, field_type)
@@ -257,6 +282,8 @@ class ClassMethodMixin:
                 value = self._own_expression_result(default, value, field_type)
         finally:
             self._type_substitutions = previous_substitutions
+            self._locals, self._local_semantic_types, self._default_values = previous
+            self._current_class, self._method_owner_index = previous_class, previous_index
         self._builder.store(value, field_pointer)
 
     def _emit_constructor_owner(

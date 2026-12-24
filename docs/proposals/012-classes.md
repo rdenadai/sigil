@@ -86,6 +86,11 @@ argument, a stored or returned value, a text, or a name in a local function.
   the `new` of the subclass sets, the error is at the `super(...)` of the subclass, or at
   the class if it has none. The same holds when the base uses `self` as a value.
 
+**Code without an object.** `self` and `super` are an error (`E0361`) in a `static`
+method, with its defaults and contracts, and in the default of a static field. The
+same holds for the defaults and the `requires` of `new`, which run before the object
+exists. The initializer of a field and the defaults of other methods can use them.
+
 **Effect typing ([SEP-022](022-effects.md)):** field
 initializers selected for the concrete layout after C3 and field redeclarations
 run before the `new` body. Only their effects contribute to construction: an

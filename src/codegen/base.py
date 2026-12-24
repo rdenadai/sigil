@@ -163,6 +163,7 @@ class CodegenBase(LlvmTypeMixin):
         self._constructor_initialized_fields: set[str] = set()
         self._constructor_inline_exit = None
         self._method_owner_index: int | None = None
+        self._current_class: str | None = None
         self._lambda_counter = 0
         # True while emitting the body of an async function, where a Task may suspend.
         self._in_task_body = False

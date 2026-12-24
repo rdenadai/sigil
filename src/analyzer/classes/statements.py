@@ -1,10 +1,10 @@
 """Semantic visitors for class declarations and members."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 
-from src.analyzer.base import AnalyzerBase
+from src.analyzer.base import BEFORE_OBJECT_HELP, STATIC_HELP, AnalyzerBase
 from src.analyzer.core_methods import ARITHMETIC, RETURNS, core_signature, is_clone_override, is_core_method
 from src.analyzer.ownership import finished_parameter
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -695,7 +695,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         if function.name in ARITHMETIC and self._writing_derived and class_symbol.type_parameters:
             self._derived_bound = self._core_protocol(node.metadata["derived"])  # type: ignore[attr-defined]
         try:
-            self._visit_function_body(method_node)
+            help = BEFORE_OBJECT_HELP if "before_object" in node.metadata else STATIC_HELP
+            with self._without_object(help) if node.value.is_static else nullcontext():
+                self._visit_function_body(method_node)
         finally:
             self._writing_derived = False
             self._derived_bound = None
