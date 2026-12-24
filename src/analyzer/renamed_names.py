@@ -38,6 +38,6 @@ def old_code_help(record: RecordSymbol, field: ASTNode) -> str | None:
     variant = "".join(part.capitalize() for part in code.split("_"))
     if variant in reason.symbol.variants:
         return f"Compare 'reason' with {enum}.{variant} instead, and import {enum}"
-    if code == f"{STD_ERRORS[record.type]}_failure":
+    if code == f"{STD_ERRORS[record.type]}_failure" and "Other" in reason.symbol.variants:
         return f"Match 'reason' instead, with `Other {{ errno }}` of {enum} for this code"
     return f"Use 'reason', a value of the enum {enum}, such as {enum}.{next(iter(reason.symbol.variants))}"
