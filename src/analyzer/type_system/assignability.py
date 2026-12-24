@@ -184,7 +184,8 @@ class AssignabilityMixin:
             isinstance(target, OptionType)
             and value != NONE
             and isinstance(
-                target.inner.base if isinstance(target.inner, GenericType) else target.inner, (ClassType, ProtocolType)
+                target.inner.base if isinstance(target.inner, GenericType) else target.inner,
+                (ArrayType, ClassType, CollectionType, MapType, ProtocolType, TupleType),
             )
             and not isinstance(value, UnionType)
         ):
