@@ -257,9 +257,10 @@ for examples of each collection literal.
 
 List spread inserts the elements of another list instead of adding that list
 as one nested element. In `[first, ...more, last]`, Sigil evaluates and copies
-each contribution into the new list from left to right. Spread sources must
-have compatible element types, such as `list[int32]` and `list[int64]` in a
-`list[int64]` destination. See
+each contribution into the new list from left to right. The
+elements join the type of the new list like the elements beside them: a
+`list[int32]` in `[...numbers, 'text']` gives a `list[Union[int32, string]]`, and
+its elements convert to `int64` in a `list[int64]` destination. See
 [SEP-033](../../proposals/033-surface-ergonomics.md) and
 [`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
 
