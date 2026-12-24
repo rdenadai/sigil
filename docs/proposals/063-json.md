@@ -32,18 +32,18 @@ from std.json import Json
 
 fn main() -> Result[None, Error]:
     let person = try json.parse('{"name": "Ana", "age": 41}')   # map[string, Json]
-    person.set('city', 'Rio')
-    print(person.keys())                         # [name, age, city]
-    print(try json.write(person))                # {"name":"Ana","age":41,"city":"Rio"}
+    print(`Hello, {person.get('name')}!`)        # Hello, Ana!
+    person.set('age', 42)
+    person.set('tags', ['new', 'gift'])
+    print(try json.dump(person))                 # {"name":"Ana","age":42,"tags":["new","gift"]}
 
     let order: map[string, Json] = {
         'id': 7,
         'paid': true,
         'note': None,
-        'tags': ['new', 'gift'],
         'address': {'city': 'Rio', 'number': 10},
     }
-    print(try json.write(order, indent=2))
+    print(try json.dump(order, indent=2))
     return Ok(None)
 ```
 
@@ -62,52 +62,49 @@ Json = Option[Union[bool, int64, float64, string, list[Json], map[string, Json]]
 | `true`, `false` | `bool` |
 | `null` | `None` |
 
-So a value of the map is read as any other `Option` and `Union`
-([SEP-043](043-union-type-patterns.md)):
-
-```sigil
-let age = person.get('age', None)
-if age is int64:
-    print(age + 1)
-
-fn describe(value: Json) -> string:
-    return match value:
-        None => 'nothing'
-        text: string => text
-        items: list[Json] => `{items.len()} items`
-        fields: map[string, Json] => `{fields.len()} fields`
-        _ => 'a number or a bool'
-```
-
 | Function | Result |
 |---|---|
 | `parse(text: string)` | `Result[map[string, Json], JsonError]`; a document that is not an object is an error |
 | `parse_value(text: string)` | `Result[Json, JsonError]`, for a document of any form, such as an array |
-| `write(value: Json, indent: int32 = 0)` | `Result[string, JsonError]`; a `map[string, Json]` is a `Json` |
-| `get_text`, `get_boolean`, `get_integer`, `get_number`, `get_list`, `get_map` | `(fields: map[string, Json], name: string)`, a field that must be there with one type: `string`, `bool`, `int64`, `float64`, `list[Json]`, `map[string, Json]` |
+| `dump(value: Json, indent: int32 = 0)` | `Result[string, JsonError]`; a `map[string, Json]` is a `Json` |
 
-The `get_` functions make the common case one line with a useful error:
+### Reading and changing a field
+
+There is one `get` and one `set`, those of every map. The value decides its type:
+
+- `person.set('age', 42)` stores a number, `person.set('tags', ['new'])` a list, and
+  `person.set('note', None)` a `null`. The program never names the JSON type.
+- `person.get('age')` gives the value that is there, with the type that it has. A field that is
+  missing gives `None`, or the fallback: `person.get('age', 0)`.
+
+A template and `print` take the value as it is. Where one type is needed, a check gives it, as for
+any other `Option` and `Union` ([SEP-043](043-union-type-patterns.md)):
 
 ```sigil
-let name = try json.get_text(person, 'name')
-let city = try json.get_text(try json.get_map(person, 'address'), 'city')
+let age = person.get('age')
+if age is int64:
+    print(age + 1)
+
+let name = match person.get('name'):
+    text: string => text
+    _ => 'nobody'
 ```
 
-The error is `expected an integer in 'age' but got a text`, or `no field 'age'`. `get_number`
-takes an `int64` too, when a `float64` holds it exactly.
+A document with a known form does not need these checks: stage 2 reads it into a record, and
+every field has its type.
 
 ### What is new in the language
 
-Everything above works today, up to a fixed depth: a `map[string, Option[Union[...]]]` takes
-the literal with mixed values, converts, prints, and compares. What is missing is a union that
-contains itself, because `Json` has no last level.
+Everything above works today, up to a fixed depth, with two exceptions.
 
-The compiler gets this one type, under the name that `std.json` exports. `Json` is equal to
-its union, one level at a time: it converts, narrows, and matches with the rules that the
-union has. It takes no more memory than a union of today, because a list and a map are
-references. A program still cannot declare such a name itself: `type Name = B` without `where`
-stays an error ([SEP-048](048-refinement-types.md)). If other types need it, a SEP of its own
-can open it.
+1. **A union that contains itself**, because `Json` has no last level. The compiler gets this one
+   type, under the name that `std.json` exports. `Json` is equal to its union, one level at a
+   time: it converts, narrows, and matches with the rules that the union has. It takes no more
+   memory than a union of today, because a list and a map are references. A program still cannot
+   declare such a name itself: `type Name = B` without `where` stays an error
+   ([SEP-048](048-refinement-types.md)). If other types need it, a SEP of its own can open it.
+2. **`get` with one argument.** Today `map.get` always needs a fallback. For every map whose
+   values are an `Option`, not only for JSON, the fallback becomes `None` when it is left out.
 
 ### Reading
 
@@ -138,7 +135,7 @@ export record JsonError:
 
 The line and the column start at 1, and the column counts characters. They are part of the
 message too: `line 3, column 14: expected ',' or '}' but got a text`. An error that comes from a
-value and not from a text, such as those of `get_text`, has 0 in both.
+value and not from a text, such as those of `dump`, has 0 in both.
 
 ### Writing
 
@@ -149,31 +146,23 @@ value and not from a text, such as those of `get_text`, has 0 in both.
 - A `float64` uses the shortest text that reads back to the same value
   ([SEP-008](008-builtins.md)), with `.0` when it has no fraction: `2.0` gives `2.0`, which is
   a `float64` again when it is read.
-- NaN and infinity have no JSON form. They are the only error of `write`, next to more than
+- NaN and infinity have no JSON form. They are the only error of `dump`, next to more than
   128 levels, which `parse` could not read.
 
-So `parse_value(write(x))` is equal to `x`, for each `x` that `write` accepts.
+So `parse_value(dump(x))` is equal to `x`, for each `x` that `dump` accepts.
 
 ## Stage 2: records
 
-With stage 1, a program turns a map into a record by hand:
+With stage 1, a program turns a map into a record by hand, one check for each field:
 
 ```sigil
 record Address:
     city: string
 
-record Person:
-    name: string
-    address: Address
-
-fn address(fields: map[string, Json]) -> Result[Address, JsonError]:
-    return Ok(Address { city: try json.get_text(fields, 'city') })
-
-fn person(fields: map[string, Json]) -> Result[Person, JsonError]:
-    return Ok(Person {
-        name: try json.get_text(fields, 'name'),
-        address: try address(try json.get_map(fields, 'address')),
-    })
+fn address(fields: map[string, Json]) -> Option[Address]:
+    return match fields.get('city'):
+        city: string => Address { city: city }
+        _ => None
 ```
 
 This is safe and dull. `@derive` can write it:
@@ -189,15 +178,15 @@ record Person:
     email: Option[string]
 
 fn main() -> Result[None, Error]:
-    let person = try json.read[Person](text)
-    print(try json.write(person))
+    let person = try json.parse_as[Person](text)
+    print(try json.dump(person))
     return Ok(None)
 ```
 
 - `FromJson` requires `static fn from_json(value: Json) -> Result[Self, JsonError]`, and
   `ToJson` requires `fn to_json(self) -> Json`. A class can have them by hand, and a function
   can ask for them as a bound.
-- `read[T: FromJson](text)` is `parse_value` and then `T.from_json`. `write` accepts every
+- `parse_as[T: FromJson](text)` is `parse_value` and then `T.from_json`. `dump` accepts every
   `ToJson`, and `Json` is one, so the calls of stage 1 stay valid.
 - `bool`, the numbers, `string`, `Option`, `list`, `map[string, T]`, and `Json` have both
   protocols when their parts have them.
@@ -238,18 +227,21 @@ Stage 2 starts after stage 1 is in use, and can change without breaking it.
   convert it.
 - **A `float64` for all numbers**, as in JavaScript. It changes the ids of many services.
 - **The last key wins**, as in Python and JavaScript. See above.
-- **A class, or a type under `map`, with methods**: `person.text('name')`. Shorter calls, but
-  another type to learn, and a map of the program would need a conversion.
+- **One function for each type of a field**, `get_text`, `get_integer`, and so on. More names to
+  learn than the one `get` of a map, and stage 2 does the same for a whole document.
+- **A class, or a type under `map`, with methods**: `person.text('name')`. Another type to learn,
+  and a map of the program would need a conversion.
+- **`read` and `write`** as names. In `std.io` they work on files, and these work on a text.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
-| An integer over `int64`: an error, or a `float64` that is not exact? | an error |
-| The type that contains itself: only `Json`, or every program can declare one? | only `Json` for now |
-| The same key twice: an error, or the last one? | an error |
-| NaN in `write`: an error, or `null`? | an error; `null` loses it without a word |
-| Unknown fields in stage 2: ignored, or an error? | ignored |
+| An integer over `int64` | an error, not a `float64` that is not exact |
+| A type that contains itself | only `Json` for now |
+| The same key twice | an error |
+| NaN in `dump` | an error; `null` loses it without a word |
+| Unknown fields in stage 2 | ignored |
 
 ## Not included
 
