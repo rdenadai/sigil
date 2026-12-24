@@ -116,6 +116,7 @@ WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:worker|sender|receiver)_"
 MATRIX_RUNTIME_SOURCES = (
     "matrix/matrix.c",
     "matrix/elementwise.c",
+    "matrix/choose.c",
     "matrix/map.c",
     "matrix/arrange.c",
     "matrix/sort.c",
