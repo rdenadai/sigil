@@ -22,6 +22,7 @@ from src.analyzer.float_range import fits_float, float_value
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
+from src.analyzer.expressions.pipes import outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
@@ -1000,13 +1001,13 @@ class ExpressionAnalyzerMixin(
         # Visiting an expression can return a copy, but code generation emits the node in the tree.
         left, rhs = node.children
         self._safe_visit(left)
-        if left.type == ASTType.PIPE_EXPRESSION:
-            # The lowered stage visits its piped value again, which would double the work at every stage.
-            self._analyzed_pipes.add(id(left))
+        # The lowered stage visits its piped value again, which would double the work at every pipe in it.
+        analyzed = {id(pipe) for pipe in outer_pipes(left)} - self._analyzed_pipes
+        self._analyzed_pipes |= analyzed
         try:
             return self._visit_pipe_stage(node, left, rhs)
         finally:
-            self._analyzed_pipes.discard(id(left))
+            self._analyzed_pipes -= analyzed
 
     def _visit_pipe_stage(self, node: ASTNode, left: ASTNode, rhs: ASTNode) -> ASTNode:
         """Analyze one stage of a pipe, whose piped value ``left`` is already analyzed."""
@@ -1119,13 +1120,14 @@ class ExpressionAnalyzerMixin(
 
     def _replace_placeholder(self, node: ASTNode, value: ASTNode) -> ASTNode:
         if node.type == ASTType.IDENTIFIER and node.value == "_":
-            if id(value) not in self._analyzed_pipes:
-                return deepcopy(value)
             # A conversion rewrites its operand in place, so each placeholder needs a node of its own.
-            piped = ASTNode(value.type, value.value, value.children, value.token, dict(value.metadata))
-            self._record_copied_type(piped, self._node_type(value))
-            self._analyzed_pipes.add(id(piped))
-            return piped
+            copies = {}
+            for pipe in outer_pipes(value):
+                piped = ASTNode(pipe.type, pipe.value, pipe.children, pipe.token, dict(pipe.metadata))
+                self._record_copied_type(piped, self._node_type(pipe))
+                self._analyzed_pipes.add(id(piped))
+                copies[id(pipe)] = piped
+            return deepcopy(value, copies)
         clone = deepcopy(node)
         clone.children = [self._replace_placeholder(child, value) for child in node.children]
         return clone

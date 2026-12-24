@@ -138,4 +138,5 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "Matrix literal with rows of different shapes, a spread, or too many dimensions",
         "059-numeric-matrices.md",
     ),
+    ("E0415", "Source nests too deeply", "034-structured-diagnostics.md#nesting-limit"),
 )

@@ -91,7 +91,10 @@ class UnaryTernaryAnalyzerMixin:
             node.children[0].metadata["signed_literal_operand"] = True
             self._safe_visit(node.children[0])
             return self._record_integer_constant(node)
-        operand = self._safe_visit(node.children[0])
+        return self._analyze_unary_operand(node, self._safe_visit(node.children[0]))
+
+    def _analyze_unary_operand(self, node: ASTNode, operand: ASTNode) -> ASTNode:
+        """Analyze a unary operator whose operand is already analyzed."""
         operand_type = self._node_type(operand) if isinstance(operand, ASTNode) else UnknownType()
         if isinstance(operand_type, UnknownType):
             return self._record_type(node, operand_type) and node
