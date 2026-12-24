@@ -50,8 +50,9 @@ needed.
 | `reduce(start, f)` | `Result[A, PipelineError]`: `f(total, value)` repeated from `start` | everything |
 | `each(f)` | `Result[None, PipelineError]`: calls `f` for each value | everything |
 
-A source is a list, set, array, map, range, string, variadic tuple, or another
-iterator. A string gives `char` values, and a map gives entries with `key` and
+A source is a list, set, array, map, range, string, variadic tuple, another
+iterator, or an object of a class with
+[`iter(self) -> Iterator[T]`](../03-advanced/02-protocols.md#iteration). A string gives `char` values, and a map gives entries with `key` and
 `value`:
 
 ```sigil
@@ -84,7 +85,8 @@ iterator, consuming items through either variable advances the same cursor.
 To read a collection from the beginning again, create a new iterator from the
 collection, rather than assigning the old iterator to a new variable.
 [`26-iterators.sl`](../../examples/04-expert/26-iterators.sl) shows `for`
-consuming iterators made from a list and a range.
+consuming iterators made from a list and a range. `reversed(values)` is an iterator
+that starts at the last element.
 
 An `Iterator[int32]` can be passed where an `Iterator[int64]` is expected. Each
 item is converted when it is requested, and both iterators share one position.

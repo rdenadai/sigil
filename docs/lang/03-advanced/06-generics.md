@@ -29,7 +29,8 @@ protocol examples.
 Type parameters are inferred from arguments when possible. Add an explicit
 specialization, as `Box[int32]` does above, when inference is ambiguous. A plain
 value given for an `Option[T]` parameter decides `T` when nothing else does.
-A declared type also selects it: `let box: Box[int64] = Box(3)` builds a
+A parameter that only a bound names, such as `E` in `[E, T: Iterable[E]]`, comes from
+the type that satisfies the bound. A declared type also selects it: `let box: Box[int64] = Box(3)` builds a
 `Box[int64]`. Generic classes are invariant, so `Box[int32]` is not assignable
 to `Box[int64]`.
 
