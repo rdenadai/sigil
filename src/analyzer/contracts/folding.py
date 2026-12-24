@@ -9,7 +9,7 @@ from typing import Any
 
 from src.comptime.values import VALUE_TYPE
 from src.lexer import TokenKeyword, TokenOperator
-from src.lexer.scanners import decode_integer_literal
+from src.lexer.scanners import decode_integer_literal, decode_string_value
 from src.parser.schema import ASTNode, ASTType
 
 Constant = bool | int | float | str
@@ -66,7 +66,10 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
     if node.type == ASTType.BOOLEAN_LITERAL:
         return node.value == "true"
     if node.type == ASTType.STRING_LITERAL:
-        return str(node.value)
+        try:
+            return decode_string_value(str(node.value))
+        except ValueError:
+            return None
     if node.type == ASTType.INTEGER_LITERAL:
         try:
             return decode_integer_literal(str(node.value))

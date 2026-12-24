@@ -236,3 +236,11 @@ def test_the_compiled_program_has_the_base_type(tmp_path: Path) -> None:
     kind = analysis["symbols"]["ports"].type
     erase_refinements(analyses)
     assert kind == MapType(INT32, CollectionType("list", INT32))
+
+
+@pytest.mark.parametrize(("literal", "fits"), [("\\n", True), ("\\u{41}", True), ("ab", False), ("\\\\n", False)])
+def test_a_literal_is_checked_with_the_text_that_it_stands_for(tmp_path: Path, literal: str, fits: bool) -> None:
+    source = f"type One = string where len(value) == 1\n\nfn main() -> None:\n    let one: One = '{literal}'\n"
+    assert errors(tmp_path, source) == (
+        [] if fits else [("E0401", 4, f"'{literal}' is not a valid One: requires len(value) == 1")]
+    )
