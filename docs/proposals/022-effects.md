@@ -75,6 +75,12 @@ by another resume. `return abort value` means the same as `abort value`.
 `return` inside a handler clause exits that clause, not the surrounding
 function. A handler without a perform returns its computation's ordinary
 result. A `handle` used as a statement discards that result.
+The result converts as a call result does: a `handle` that ends in an `int32`
+may be returned as `Option[int32]`, stored in a wider number, or passed as a
+union, protocol or base class. One gap is left: a function with effects of its
+own cannot yet return a value as a union, protocol, base class or a `Result`
+with another success type, or declare a local of a union or protocol type from
+a call or a `handle` with effects.
 
 ## Semantics
 
@@ -114,6 +120,15 @@ already resumed: `finally` runs once per continuation copy. A resumed clone
 that completed ran it when it completed; the abort runs it for each clone
 still active and for the original frame.
 [`20-effects.sl`](../examples/04-expert/20-effects.sl) shows the order.
+
+A computation that suspends to an outer handler takes with it every inner
+handler that it passes: the clauses that still have code to run, the original
+frames that they retain, and the variables around the `handle` that the clauses
+use. Each outer `resume` copies all of these, and only the heap objects stay
+shared. The original is dropped after the copy is done, the newest frame first,
+and runs its due `finally` blocks like any abandoned frame. A clause that forwards its
+operation once therefore leaves one more run of the `finally` of the handled
+computation, and of each frame that an enclosing clause retains.
 
 Synchronous `finally` cleanup cannot suspend. A direct `perform` or a call
 whose effective effects include a user-declared effect is rejected in a
@@ -296,17 +311,23 @@ One-shot frame park/wake hooks are available for
 SEP-023. A `try/catch` around a performed `Result` in an effectful function
 is covered by [`20b-effects-result-catch.sl`](../examples/04-expert/20b-effects-result-catch.sl).
 A `try` may be an operand beside a `perform`, and may appear in a branch, a loop,
-or a condition; its error reaches the enclosing `catch`. In a handler clause, a
-`match` may read any value, and an arm may use the value of a `resume`. A
-`try/catch` there runs in place when it neither resumes nor suspends and its last
-`catch` takes every error; otherwise each of its paths must return. A `try` in a
-clause needs such a `catch`: match on the `Result` to end the clause with an error.
+or a condition; its error reaches the enclosing `catch`.
+A handler clause is compiled as a function with effects in which `resume` is one
+more operation, so it accepts the statements and expressions that such a function
+does: loops with `break` and `continue`, `match`, `try/catch/finally`, local
+functions, nested handlers, and `resume` inside a larger expression. The program
+[`20d-effect-clauses.sl`](../examples/04-expert/20d-effect-clauses.sl) shows it.
+As in a function, a `try` in a clause needs a `Result`: the handle result must be
+one, and a `try` that no `catch` of the clause takes ends the clause with its error.
+The computation may be any expression, such as `handle f(perform E.read()):`.
+The computation and the clauses read and write the variables of the function
+around the `handle` in place, so each sees what the other assigned. A second
+`resume` starts from the same suspended computation, but from the current values
+of these variables: only the state inside the computation is copied. When an
+outer clause resumes a computation that contains the whole `handle`, that copy
+has its own variables too.
 The synchronous effects gate covers types with a supported clone-safe native
-value ABI; a value type without one is rejected at compile time. A clause may use the value of a `resume`
-inside a larger expression, such as `total := total + resume k`, a call
-argument, a condition, or a string template, and a clause loop may bind or
-assign `resume` values of any type with a clone-safe layout, also inside the
-arms of a branch, and may return a `resume` from a branch. A handler keeps its pending resumes on the heap, so a long loop may
+value ABI; a value type without one is rejected at compile time. A handler keeps its pending resumes on the heap, so a long loop may
 use `finally`, call other functions, forward operations, and suspend without
 exhausting the native stack. Iterations of an effectful loop that do not
 perform run in place, so 200,000 quiet iterations complete. A clause loop that
@@ -319,6 +340,41 @@ evaluation order and short-circuiting. Effectful loops may iterate lists of
 tuples or records, a `handle` may be an operand inside an effectful function,
 an effectful local lambda body may perform anywhere in its expression, and
 clause locals may wrap a record or class in an `Option`.
+A function with effects may declare local functions, with or without effects of
+their own; a local function keeps the values it captured while its caller is
+suspended.
+A method call may suspend in its receiver, in an argument, in an omitted
+default, and in the method itself, each with effects of its own. It may stand
+wherever an expression may: `(perform E.read()).len()`,
+`self.store.save(perform E.read())`, and `resume t.get()` in a clause, or the
+guard of a `match` arm. A receiver that suspends, or that constructs an object,
+runs before the arguments, as in code without effects.
+A `handle` may also be a statement of its own, which drops its value.
+
+Some forms are not lowered yet:
+
+- `resume` or `try` inside a computation that is more than one call or
+  `perform`, such as `handle f(resume k):` or
+  `handle f(try parse(perform E.read())):`;
+- named arguments of a method that is reached through a field, as in
+  `self.store.save(text=perform E.read())`;
+- a template that performs as a named argument, or in the list that a `for`
+  reads;
+- a nested ternary of lambdas that performs, or one that a function returns;
+- a method of a protocol value or bound with an argument that performs, in a
+  generic function.
+
+The compiler rejects them when it generates code, so `--check` does not report
+them. A `let` before the statement avoids them. The compiler also checks that each effect that leaves a function is
+one that the function declares, so a form that the lowering gets wrong is an
+error with a line, not a program that stops.
+
+A clause that runs code after its `resume` stays suspended until the rest of the
+computation ends. When such a clause also performs an operation of an outer
+handler, each outer `resume` copies all the clauses that are waiting. A loop that
+does this at each iteration therefore costs time and memory that grow with the
+square of its length: 2,000 iterations use about 820 MB. A clause that returns
+its `resume`, or that does not forward, does not have this cost.
 Operation arguments and results may be unions of any members with a native
 union layout: scalars, `complex`, `string`, collections, records, generic
 records, tuples, options, and classes. These unions pass through `perform`,
@@ -334,17 +390,6 @@ and returns support `complex` and unions, including nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
 A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
-
-The check accepts these forms, but the compiler does not lower them yet. The
-error names the line; moving part of the code into its own function avoids it:
-
-- a `??` whose right side is a string template that performs, or a `perform`
-  with an argument that performs;
-- a local `fn` declared in a function with effects;
-- in a handler clause, a `try/catch` that resumes or performs in its `try` block
-  and does not end each path with a `return`;
-- in a loop of a handler clause, `break` or `continue` inside a `catch`, a
-  `match` arm that resumes, and an assignment that follows a discarded `perform`.
 
 ## Edge Cases
 

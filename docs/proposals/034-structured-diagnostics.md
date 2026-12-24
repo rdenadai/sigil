@@ -136,7 +136,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0364` | Value is not callable |
 | `E0365` | Invalid assignment target |
 | `E0366` | Write to a constant, immutable, or captured binding ([SEP-002](002-variables.md)) |
-| `E0367` | Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, or a field not initialized ([SEP-002](002-variables.md)) |
+| `E0367` | Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, a field not initialized, or a field that a constructor uses before it has a value ([SEP-002](002-variables.md)) |
 | `E0368` | Member not accessible here: private, static through an instance, or an instance member through its class ([SEP-012](012-classes.md)) |
 | `E0369` | Return rule broken: a path without a return, or a wrong `main` or iterator-loop return type |
 | `E0370` | `break`, `continue`, or `return` outside its construct or inside `finally` ([SEP-006](006-control-flow.md)) |

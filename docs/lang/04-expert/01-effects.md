@@ -47,6 +47,10 @@ compiler-owned `Blocking` effect, which cannot be performed directly. A function
 without an effect clause can still print or change a variable of the module; to
 rule that out too, declare it as a [pure function](12-pure-functions.md).
 
+A `handle` is an expression, and its result converts as a call result does: a
+function that returns `Option[string]` can return a `handle` that ends in a
+`string`.
+
 ## Abort, Resume Again, and Clean Up
 
 A handler can also `abort` the handled computation with a compatible value
@@ -60,6 +64,51 @@ See [`20-effects.sl`](../../examples/04-expert/20-effects.sl) for abort and
 multi-shot examples, and
 [`20b-effects-result-catch.sl`](../../examples/04-expert/20b-effects-result-catch.sl)
 for interaction with `Result` recovery.
+
+A clause holds the same statements as a function with effects. This one skips the
+lines that do not parse, asks an outer handler to report each of them, and
+resumes with the first good line. `at` belongs to the function around the
+`handle`, so the next request goes on where this one stopped:
+
+```sigil
+fn answer(lines: list[string]) -> Result[string, string] & {Audit}:
+    let at: int32 = 0
+    return handle greet():
+        effect Lines.next(prompt):
+            for i in at..int32(lines.len()):
+                at := i + 1
+                try:
+                    return resume (try parse(lines.get(i)))
+                catch error:
+                    perform Audit.note(`{prompt}: {error}`)
+                    continue
+            return abort Err(`no {prompt}`)
+```
+
+The full program is
+[`20d-effect-clauses.sl`](../../examples/04-expert/20d-effect-clauses.sl). A
+`try` that no `catch` of the clause takes ends the clause with the error, as it
+ends a function.
+
+The clauses and the handled expression use the variables of the function around the
+`handle` in place. Here the clause changes `seen` before the template reads it, so
+the program prints `one, one`:
+
+```sigil
+let seen: string = 'none'
+let text: string = handle `{perform Lines.next('first')}, {seen}`:
+    effect Lines.next(prompt):
+        seen := 'one'
+        return resume 'one'
+print(text)
+```
+
+A clause that performs an operation of an outer handler and still has code to run
+after its `resume` is copied by each outer `resume`. Avoid this in a loop of
+thousands of iterations: its time and memory grow with the square of the length.
+
+A function with effects, or a clause, may declare local functions, with or without
+effects of their own. They keep the values they captured while the function waits.
 
 Each completed clone and the discarded original run their due `finally` once.
 This also holds when a clause aborts after an outer clause has resumed more
@@ -80,6 +129,10 @@ let stopped: int32 = handle guarded():
 print(stopped)
 ```
 
+The same count holds when a clause performs an operation of an outer handler,
+as `answer` does above: the outer `resume` runs a copy of all that is suspended,
+the clause included, and the original runs its `finally` when it is dropped.
+
 The full program is in
 [`20-effects.sl`](../../examples/04-expert/20-effects.sl).
 
@@ -96,7 +149,9 @@ When a call at the end of a member chain, such as `box.items.append(perform
 Name.get())`, has an argument that performs, the argument runs before the chain
 is read, so a clause that reassigns `box.items` makes the call reach the new
 list. A chain that starts with a call, such as `box.me().items.append(perform
-Name.get())`, runs that call once, after every argument.
+Name.get())`, runs that call once, after every argument. When that call performs,
+or constructs an object, as in `Box(name).add(perform Name.get())`, it runs
+first, as in code without effects.
 
 ## Surface ergonomics
 

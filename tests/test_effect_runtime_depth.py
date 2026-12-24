@@ -31,11 +31,8 @@ static int events[32], count;
 static int deep_clones;
 static int depth_limit = 50000;
 static node *live_root;
-static node *reentrant_node;
-static node *expected_context;
 static void record(int event) { assert(count < 32); events[count++] = event; }
 static void cleanup(void *data) { record(100 + ((node *)data)->id); }
-static void context_cleanup(void *data) { record(200 + ((node *)data)->id); }
 static void release_node(void *data) {
     node *n = data;
     if (n->id == 2 && live_root != NULL) assert(live_root->id == 1);
@@ -48,28 +45,21 @@ static void clone_node(void *data) {
     if (n->id == 10) ++deep_clones;
     n->child = sigil_effect_frame_clone(n->child);
 }
-static void noop(void *data) { (void)data; }
 static node *make_node(int id, node *child) {
     node value = {id, child};
     return sigil_effect_frame_new_owned(&value, sizeof(value), clone_node, release_node);
 }
 static void depth(const char *mode) {
     node *head = NULL;
-    node *tail = NULL;
     int callback = strncmp(mode, "callback", 8) == 0;
-    int context = strncmp(mode, "context", 7) == 0;
     for (int i = 0; i < depth_limit; i++) {
         node *next = make_node(10, callback ? head : NULL);
-        if (tail == NULL) tail = next;
-        if (context && head != NULL) {
-            sigil_effect_frame_set_cleanup_context(next, noop, head);
-        } else if (!callback && !context) {
+        if (!callback) {
             sigil_effect_frame_set_ancestor(next, head);
             sigil_effect_frame_release(head);
         }
         head = next;
     }
-    if (!callback && !context) sigil_effect_frame_set_cleanup_context(head, noop, sigil_effect_frame_hold(tail));
     if (strstr(mode, "release") == NULL) {
         node *copy = sigil_effect_frame_clone(head);
         assert(deep_clones == depth_limit);
@@ -82,19 +72,18 @@ static void aliases_and_order(void) {
     node *root = make_node(1, sigil_effect_frame_hold(shared));
     sigil_effect_frame_set_ancestor(root, shared);
     sigil_effect_frame_set_cleanup(root, cleanup);
-    sigil_effect_frame_set_cleanup_context(root, context_cleanup, sigil_effect_frame_hold(shared));
     node *copy = sigil_effect_frame_clone(root);
     node *copy_shared = sigil_effect_frame_hold(copy->child);
     sigil_effect_frame_release(copy);
-    assert(count == 4);
-    assert(events[0] == 101 && events[1] == 202 && events[2] == 301 && events[3] == 401);
+    assert(count == 3);
+    assert(events[0] == 101 && events[1] == 301 && events[2] == 401);
     sigil_effect_frame_release(copy_shared);
-    assert(count == 6 && events[4] == 302 && events[5] == 402);
+    assert(count == 5 && events[3] == 302 && events[4] == 402);
     count = 0;
     sigil_effect_frame_release(root);
-    assert(count == 4);
+    assert(count == 3);
     sigil_effect_frame_release(shared);
-    assert(count == 6);
+    assert(count == 5);
 }
 static void synchronous_release(void) {
     node *child = make_node(2, NULL);
@@ -117,32 +106,6 @@ static void ancestor_order(void) {
     assert(events[0] == 101 && events[1] == 301 && events[2] == 401);
     assert(events[3] == 102 && events[4] == 302 && events[5] == 402);
 }
-static void reentrant_cleanup(void *data) {
-    context_cleanup(data);
-    sigil_effect_frame_release(reentrant_node);
-    record(703);
-}
-static void context_order(void) {
-    node *root = make_node(1, NULL);
-    node *child = make_node(2, NULL);
-    node *nested = make_node(3, NULL);
-    node *ancestor = make_node(4, NULL);
-    reentrant_node = make_node(5, NULL);
-    sigil_effect_frame_set_cleanup(root, cleanup);
-    sigil_effect_frame_set_cleanup(child, cleanup);
-    sigil_effect_frame_set_cleanup(nested, cleanup);
-    sigil_effect_frame_set_cleanup(ancestor, cleanup);
-    sigil_effect_frame_set_cleanup_context(child, reentrant_cleanup, nested);
-    sigil_effect_frame_set_cleanup_context(root, context_cleanup, child);
-    sigil_effect_frame_set_cleanup_context(root, context_cleanup, sigil_effect_frame_hold(ancestor));
-    sigil_effect_frame_set_ancestor(root, ancestor);
-    sigil_effect_frame_release(ancestor);
-    sigil_effect_frame_release(root);
-    int expected[] = {101, 202, 102, 203, 305, 405, 703, 103, 303, 403,
-                      302, 402, 204, 301, 401, 104, 304, 404};
-    assert(count == (int)(sizeof(expected) / sizeof(expected[0])));
-    for (int i = 0; i < count; i++) assert(events[i] == expected[i]);
-}
 static void ordered_clone(void *data) {
     node *n = data;
     record(500 + n->id);
@@ -154,17 +117,15 @@ static node *ordered_node(int id, node *child) {
 }
 static void clone_order_and_alias(void) {
     node *ancestor = ordered_node(2, NULL);
-    node *context = ordered_node(3, sigil_effect_frame_hold(ancestor));
-    node *root = ordered_node(1, NULL);
+    node *root = ordered_node(1, ordered_node(3, sigil_effect_frame_hold(ancestor)));
     sigil_effect_frame_set_ancestor(root, ancestor);
-    sigil_effect_frame_set_cleanup_context(root, context_cleanup, context);
     node *copy = sigil_effect_frame_clone(root);
-    assert(count == 3 && events[0] == 501 && events[1] == 502 && events[2] == 503);
+    assert(count == 3 && events[0] == 501 && events[1] == 503 && events[2] == 502);
     count = 0;
     sigil_effect_frame_release(copy);
-    assert(count == 7);
-    assert(events[0] == 203 && events[1] == 303 && events[2] == 403);
-    assert(events[3] == 301 && events[4] == 401 && events[5] == 302 && events[6] == 402);
+    assert(count == 6);
+    assert(events[0] == 301 && events[1] == 303 && events[2] == 403 && events[3] == 401);
+    assert(events[4] == 302 && events[5] == 402);
     count = 0;
     sigil_effect_frame_release(root);
     sigil_effect_frame_release(ancestor);
@@ -183,23 +144,6 @@ static void clone_cycle(void) {
     sigil_effect_frame_release(copy);
     sigil_effect_frame_release(root);
     sigil_effect_frame_release(root);
-}
-static void verify_context(void *data) { assert(data == expected_context); }
-static void clone_context_cycle(void) {
-    node *root = make_node(1, NULL);
-    sigil_effect_frame_set_cleanup_context(root, verify_context, sigil_effect_frame_hold(root));
-    node *copy = sigil_effect_frame_clone(root);
-    assert(copy != root);
-    node *holder = make_node(10, NULL);
-    sigil_effect_frame_transfer_cleanup_context(copy, holder);
-    expected_context = copy;
-    sigil_effect_frame_release(copy);
-    sigil_effect_frame_release(holder);
-    holder = make_node(10, NULL);
-    sigil_effect_frame_transfer_cleanup_context(root, holder);
-    expected_context = root;
-    sigil_effect_frame_release(root);
-    sigil_effect_frame_release(holder);
 }
 static void deferred_clone(void *data) {
     node *n = data;
@@ -246,13 +190,9 @@ static void deferred_aliases(void) {
     node *copy = sigil_effect_frame_clone(root);
     assert(copy->child != child && copy->child->child != shared);
     node *copy_shared = copy->child->child;
-    sigil_effect_frame_set_cleanup_context(copy, verify_context, sigil_effect_frame_hold(copy_shared));
-    expected_context = copy_shared;
     node *again = sigil_effect_frame_clone(copy);
-    expected_context = again->child->child;
-    assert(expected_context != copy_shared);
+    assert(again->child->child != copy_shared);
     sigil_effect_frame_release(again);
-    expected_context = copy_shared;
     sigil_effect_frame_release(copy);
     count = 0;
     sigil_effect_frame_release(root);
@@ -267,6 +207,22 @@ static void cloning_cleanup(void *data) {
     assert(copy->child->child != reentrant_source->child->child);
     sigil_effect_frame_release(copy);
     record(700);
+}
+static void deferred_outer(void) {
+    /* 1 owns 2, which owns 3. 3 lives outside the copied computation, so both copies share it. */
+    node *outer = deferred_node(3, NULL);
+    node *root = deferred_node(1, deferred_node(2, sigil_effect_frame_hold(outer)));
+    void *shared[] = {outer};
+    node *copy = sigil_effect_frame_clone_inside(root, shared, 1);
+    assert(copy->child != root->child && copy->child->child == outer);
+    node *all = sigil_effect_frame_clone(root);
+    assert(all->child->child != outer);
+    sigil_effect_frame_release(all);
+    sigil_effect_frame_release(copy);
+    sigil_effect_frame_release(root);
+    count = 0;
+    sigil_effect_frame_release(outer);
+    assert(count == 1 && events[0] == 303);
 }
 static void deferred_reentrant(void) {
     /* The cleanup belongs to a nested child, so it runs while 1 is released. */
@@ -303,12 +259,11 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "aliases") == 0) aliases_and_order();
     else if (strcmp(argv[1], "synchronous") == 0) synchronous_release();
     else if (strcmp(argv[1], "ancestor_order") == 0) ancestor_order();
-    else if (strcmp(argv[1], "context_order") == 0) context_order();
     else if (strcmp(argv[1], "clone_order") == 0) clone_order_and_alias();
     else if (strcmp(argv[1], "clone_cycle") == 0) clone_cycle();
-    else if (strcmp(argv[1], "clone_context_cycle") == 0) clone_context_cycle();
     else if (strcmp(argv[1], "deferred_order") == 0) deferred_order();
     else if (strcmp(argv[1], "deferred_aliases") == 0) deferred_aliases();
+    else if (strcmp(argv[1], "deferred_outer") == 0) deferred_outer();
     else if (strcmp(argv[1], "deferred_reentrant") == 0) deferred_reentrant();
     else if (strcmp(argv[1], "deferred_depth") == 0) deferred_depth();
     else if (strcmp(argv[1], "deferred_outside_operation") == 0) deferred_outside_operation();
@@ -344,18 +299,15 @@ int main(int argc, char **argv) {
         "aliases",
         "synchronous",
         "ancestor_order",
-        "context_order",
         "clone_order",
         "clone_cycle",
-        "clone_context_cycle",
         "release",
         "clone",
         "callback_release",
         "callback_clone",
-        "context_release",
-        "context_clone",
         "deferred_order",
         "deferred_aliases",
+        "deferred_outer",
         "deferred_reentrant",
         "deferred_depth",
         "deferred_outside_operation",
@@ -400,15 +352,12 @@ def test_ancestor_release_keeps_descendant_alive(frame_program: Path, tmp_path: 
     )
     for mode in (
         "ancestor_order",
-        "context_order",
         "clone_order",
         "clone_cycle",
-        "clone_context_cycle",
         "clone",
-        "context_release",
-        "context_clone",
         "deferred_order",
         "deferred_aliases",
+        "deferred_outer",
         "deferred_reentrant",
         "deferred_depth",
         "deferred_outside_operation",

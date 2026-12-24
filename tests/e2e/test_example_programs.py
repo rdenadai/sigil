@@ -156,6 +156,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/23-persistent-collections.sl": (
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
+        "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
     ),
     "02-intermediate/24b-matrix-arithmetic.sl": (
         "[[10, 25, 40],\n [55, 70, 85]]\n[[11, 22, 33],\n [41, 52, 63]]\n[[10, 20, 30],\n [400, 500, 600]]\n"
@@ -205,6 +206,9 @@ EXPECTED_OUTPUTS = {
         "[done, cancelled: ana has only 30]\n{ana: 30, bia: 90}\ndone\ncancelled: ana has only 30\n\n3 names\n"
     ),
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
+    "04-expert/20d-effect-clauses.sl": (
+        "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
+    ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",

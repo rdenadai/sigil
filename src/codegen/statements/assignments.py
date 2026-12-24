@@ -235,7 +235,7 @@ class AssignmentsCodegenMixin:
                     FunctionType,
                 ),
             )
-            or isinstance(declared_type, OptionType)
+            or isinstance(declared_type, (OptionType, ResultType, UnionType))
             and self._managed_value_needs_traversal(declared_type)
             or declared_type == STRING
             or self._protocol_value_type(declared_type)

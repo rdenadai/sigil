@@ -133,7 +133,7 @@ cat file.sl | sigil fmt --stdin
 ## Edge cases
 
 - Parse errors leave files unchanged.
-- Source that nests too deeply for the parser, such as hundreds of nested
+- Source that nests too deeply for the parser, such as thousands of nested
   parentheses, is reported as a parse error and left unchanged.
 - `--stdin` does not read or write project files.
 - An opted-out region keeps its source text except for its indentation.

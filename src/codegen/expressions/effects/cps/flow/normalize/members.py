@@ -1,0 +1,176 @@
+"""Give a method call that suspends inside a larger expression a statement of its own."""
+
+from src.analyzer.symbols import ClassSymbol
+from src.analyzer.types import NONE
+from src.lexer import TokenKeyword
+from src.parser.schema import ASTDeclaration, ASTNode, ASTType
+
+# Expressions that evaluate every child, left to right, before their own work.
+_EAGER = {
+    ASTType.ABORT_EXPRESSION,
+    ASTType.ARRAY_LITERAL,
+    ASTType.BINARY_EXPRESSION,
+    ASTType.CALL_EXPRESSION,
+    ASTType.CAST_EXPRESSION,
+    ASTType.LIST_LITERAL,
+    ASTType.MATRIX_LITERAL,
+    ASTType.PERFORM_EXPRESSION,
+    ASTType.RECORD_LITERAL,
+    ASTType.SET_LITERAL,
+    ASTType.STRING_TEMPLATE,
+    ASTType.TRY_EXPRESSION,
+    ASTType.TUPLE_LITERAL,
+    ASTType.UNARY_EXPRESSION,
+}
+# Expressions that always evaluate their first child, and perhaps not the other ones.
+_FIRST = {ASTType.COALESCE_EXPRESSION, ASTType.TERNARY_EXPRESSION}
+_WRAPPERS = {ASTType.NAMED_ARGUMENT, ASTType.RECORD_FIELD, ASTType.SPREAD_EXPRESSION}
+_CONSTANTS = {
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.BYTE_LITERAL,
+    ASTType.CHAR_LITERAL,
+    ASTType.FLOAT_LITERAL,
+    ASTType.INTEGER_LITERAL,
+    ASTType.LAMBDA_EXPRESSION,
+    ASTType.STRING_LITERAL,
+}
+# Where each statement holds the value that it evaluates.
+_VALUES = {
+    ASTType.ASSIGNMENT_EXPRESSION: 1,
+    ASTType.CONSTANT_DECLARATION: 0,
+    ASTType.DESTRUCTURING_ASSIGNMENT: 0,
+    ASTType.DESTRUCTURING_DECLARATION: 0,
+    ASTType.RETURN_STATEMENT: 0,
+    ASTType.VARIABLE_DECLARATION: 0,
+}
+
+
+def _evaluated(node):
+    """Return the operands that `node` always evaluates, in order."""
+    if node.type == ASTType.LOGICAL_EXPRESSION:
+        return node.children[:1] if node.value in {TokenKeyword.AND, TokenKeyword.OR} else node.children
+    if node.type in _FIRST:
+        return node.children[:1]
+    return node.children if node.type in _EAGER else ()
+
+
+class MemberCPSCodegenMixin:
+    def _cps_staged_member(self, node):
+        """Report a method call that needs a statement of its own: it suspends before the method runs.
+
+        That is in its receiver, in an argument or in a default. The lowering of a statement handles each.
+        """
+        if node.type != ASTType.CLASS_MEMBER_ACCESS or not node.children or self._handle_computation_is_pure(node):
+            return False
+        if isinstance(node.metadata.get("junction_receiver_expression"), ASTNode):
+            return True
+        return node.children[0].type != ASTType.CALL_EXPRESSION or self._cps_staged_arguments(node)
+
+    def _cps_constructs_receiver(self, node, receiver):
+        """Report a new object that reads its arguments before an argument or a default of the method suspends."""
+        return isinstance(receiver.metadata.get("resolved_symbol"), ClassSymbol) and self._cps_staged_arguments(node)
+
+    def _cps_staged_arguments(self, node):
+        call = node.children[0]
+        if call.type != ASTType.CALL_EXPRESSION:
+            return False
+        return any(call.metadata.get("bound_argument_defaults") or ()) or any(
+            not self._handle_computation_is_pure(argument) for argument in call.children
+        )
+
+    def _cps_holds_member(self, node):
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if current.type in _WRAPPERS:
+                current = current.children[0]
+            if self._cps_staged_member(current):
+                return True
+            pending.extend(_evaluated(current))
+        return False
+
+    def _cps_stage_members(self, statement, position):
+        """Bind each such call below the value of a statement, and what the value evaluates before it.
+
+        Returns None when the statement has none.
+        """
+        if statement.type == ASTType.HANDLE_EXPRESSION or self._cps_staged_member(statement):
+            stages = []
+            name = self._cps_bind_operand(statement, stages, position).value  # The program drops the value.
+            last = stages[-1]
+            if (
+                self._node_semantic_type(statement) == NONE
+                and last.type == ASTType.VARIABLE_DECLARATION
+                and last.value.name == name
+                and self._handle_computation_is_pure(last.children[0])
+            ):
+                stages[-1] = last.children[0]  # There is no value left to hold.
+            return stages
+        index = _VALUES.get(statement.type)
+        if index is None:
+            value = statement if statement.type in _EAGER else None
+        else:
+            value = statement.children[index] if len(statement.children) > index else None
+        if value is None:
+            return None
+        stages = []
+        if (
+            value.type == ASTType.COALESCE_EXPRESSION
+            and value.children[0].type == ASTType.SAFE_MEMBER_EXPRESSION
+            and self._cps_holds_member(value.children[1])
+        ):
+            # The lowering of `?.` takes only a simple fallback, so the fallback applies to a local.
+            left = self._cps_bind_operand(value.children[0], stages, position)
+            rebuilt = self._cps_rebuild(value, children=[left, value.children[1]])
+        elif any(self._cps_holds_member(operand) for operand in _evaluated(value)):
+            rebuilt = self._cps_stage_operands(value, stages, position)
+        else:
+            return None
+        if index is None:
+            statement = rebuilt
+        else:
+            statement = self._cps_rebuild(
+                statement, children=[*statement.children[:index], rebuilt, *statement.children[index + 1 :]]
+            )
+        return [*stages, *(self._cps_normalize_statement(statement, f"{position}.members") or [statement])]
+
+    def _cps_stage_operands(self, node, stages, position):
+        """Return a copy of `node` whose operands do not hold such a call. `stages` gets the statements before it."""
+        operands = _evaluated(node)
+        last = max((index for index, operand in enumerate(operands) if self._cps_holds_member(operand)), default=-1)
+        children = list(node.children)
+        replaced = {}
+        for index, operand in enumerate(operands[: last + 1]):
+            inner = operand.children[0] if operand.type in _WRAPPERS else operand
+            if inner.type in _CONSTANTS:
+                continue
+            if index < last or self._cps_staged_member(inner):
+                staged = self._cps_bind_operand(inner, stages, position)
+            else:
+                staged = self._cps_stage_operands(inner, stages, position)
+            children[index] = staged if inner is operand else self._cps_rebuild(operand, children=[staged])
+            replaced[id(inner)] = staged
+        rebuilt = self._cps_rebuild(node, children=children)
+        bound = rebuilt.metadata.get("bound_arguments")
+        if bound is not None:
+            # The list of arguments leaves out the name of a named argument.
+            rebuilt.metadata["bound_arguments"] = [replaced.get(id(item), item) for item in bound]
+        return rebuilt
+
+    def _cps_bind_operand(self, expression, stages, position):
+        name = f".sigil.effect.member.{position}.{len(stages)}"
+        kind = self._node_semantic_type(expression)
+        identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
+        for item in (identifier, binding):
+            self._cps_surface_type(item, kind)
+        stages.extend(self._cps_stage_binding(binding, f"{position}.member.{len(stages)}"))
+        return identifier
+
+    def _cps_stage_binding(self, binding, position):
+        """Normalize a declaration that this pass made. The surface pass did not see it as a statement."""
+        return [
+            staged
+            for offset, statement in enumerate(self._cps_surface_statement(binding))
+            for staged in self._cps_normalize_statement(statement, f"{position}.{offset}") or [statement]
+        ]

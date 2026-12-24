@@ -37,6 +37,7 @@ from src.analyzer.symbols import (
     RecordSymbol,
     VariableSymbol,
     linkable_codegen_name,
+    persistent_arguments,
     qualified_codegen_name,
 )
 from src.analyzer.types import (
@@ -863,6 +864,9 @@ class SemanticAnalyzer(
             elif isinstance(semantic_type, UnionType):
                 for member in semantic_type.members:
                     visit_type(member, path, node)
+            else:
+                for argument in persistent_arguments(semantic_type) or ():
+                    visit_type(argument, path, node)
 
         for symbol in unique_records.values():
             node = symbol.declaration or nodes[symbol.name]
@@ -896,6 +900,11 @@ class SemanticAnalyzer(
                 name = class_type.base.name
             if (frozen and (class_type, True) in path) or too_deep_to_specialize(class_type):
                 self._raise_error(f"Recursive class field involving '{name}'", node, code="E0379")
+            if (held := persistent_arguments(class_type)) is not None:
+                # Its nodes refer only to older nodes, so a copy ends when the copies of its elements do.
+                for argument in held:
+                    visit_type(argument, path, frozen)
+                return
             symbol = classes.get(name)
             if symbol is None or (class_type, frozen) in finite or (class_type, frozen) in path:
                 return

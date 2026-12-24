@@ -6,7 +6,6 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import (
-    INT32,
     NONE,
     FunctionType,
     ResultType,
@@ -137,7 +136,7 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
             element is None
             and not capture_names
             and signature.effects - {"Blocking"}
-            and self._emit_simple_effect_entry(node, function, signature)
+            and self._emit_linear_cps_entry(node, function, signature)  # type: ignore[attr-defined]
         ):
             closure_type = self._callable_value_type(signature)
             closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="local_function")
@@ -163,8 +162,8 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
         saved_pending_finally = getattr(self, "_pending_finally_values", [])
         saved_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
-        self._locals = {}
-        self._local_semantic_types = {}
+        self._locals = {}  # type: ignore[var-annotated]
+        self._local_semantic_types = {}  # type: ignore[var-annotated]
         self._active_captures = {}
         self._list_locals, self._set_locals, self._map_locals = [], [], []
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
@@ -191,35 +190,33 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
         self._bind_own_closure(node, body_nodes, function.args[0], task_factory or public)
         self._in_task_body = task_factory is not None
         saved_inline, self._constructor_inline = self._constructor_inline, False
-        offset = 1
-        for parameter, argument, parameter_type in zip(
-            declaration.params, function.args[offset:], signature.parameters, strict=True
-        ):
-            slot = self._builder.alloca(argument.type, name=parameter.name)
-            if self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
-                argument = self._acquire_value(argument, parameter_type)  # type: ignore[attr-defined]
-            else:
-                self._retain_managed(argument, parameter_type)  # type: ignore[attr-defined]
-            self._builder.store(argument, slot)
-            self._locals[parameter.name] = slot
-            self._local_semantic_types[parameter.name] = parameter_type
-            self._track_managed_local(slot, parameter_type)  # type: ignore[attr-defined]
-        emitted = False
-        if (
-            signature.effects - {"Blocking"}
-            and len(node.children) == 1
-            and node.children[0].type == ASTType.RETURN_STATEMENT
-            and node.children[0].children
-            and (
-                node.children[0].children[0].type == ASTType.PERFORM_EXPRESSION
-                or node.children[0].children[0].type == ASTType.BINARY_EXPRESSION
-                and node.children[0].children[0].value == "+"
-                and node.children[0].children[0].children[0].type == ASTType.PERFORM_EXPRESSION
+        if signature.effects - {"Blocking"}:
+            # Its continuations outlive this call, so it receives its captures, and itself for recursion, as values.
+            itself = ir.Constant(self._callable_value_type(signature), None)  # type: ignore[attr-defined]
+            itself = self._builder.insert_value(itself, public, 0)
+            itself = self._builder.insert_value(itself, function.args[0], 1)
+            closures = {declaration.name: (itself, signature)}
+            for own, slot in self._locals.items():
+                closures[own] = self._builder.load(slot), self._local_semantic_types[own]
+            outcome = self._emit_captured_cps_body(  # type: ignore[attr-defined]
+                node, node.children, function, signature, function.args[1:], closures
             )
-        ):
-            operation = ASTNode(ASTType.LAMBDA_EXPRESSION, declaration, [node.children[0].children[0]], node.token)
-            emitted = self._emit_lambda_cps_entry(operation, function, signature)
-        if not emitted:
+            self._builder.ret(outcome)
+            emitted = True
+        else:
+            offset = 1
+            for parameter, argument, parameter_type in zip(
+                declaration.params, function.args[offset:], signature.parameters, strict=True
+            ):
+                slot = self._builder.alloca(argument.type, name=parameter.name)
+                if self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
+                    argument = self._acquire_value(argument, parameter_type)  # type: ignore[attr-defined]
+                else:
+                    self._retain_managed(argument, parameter_type)  # type: ignore[attr-defined]
+                self._builder.store(argument, slot)
+                self._locals[parameter.name] = slot
+                self._local_semantic_types[parameter.name] = parameter_type
+                self._track_managed_local(slot, parameter_type)  # type: ignore[attr-defined]
             emitted = self._emit_function_block(node.children, name)
         if element is not None:
             self._finish_generator(  # type: ignore[attr-defined]
@@ -427,52 +424,8 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
                 self._retain_managed(self._builder.load(slot, name="lambda_parameter"), parameter_type)
             self._active_lambda_parameters.append((slot, parameter_type))
         body = node.children[0]
-        called = body.metadata.get("resolved_symbol") if body.type == ASTType.CALL_EXPRESSION else None
-        called_signature = body.metadata.get("specialized_signature") or getattr(called, "type", None)
-        forwards_effect = (
-            isinstance(called_signature, FunctionType)
-            and bool(called_signature.effects - {"Blocking"})
-            and all(self._handle_computation_is_pure(argument) for argument in body.children)
-        )
-        mapped_call = body.children[0] if body.type == ASTType.BINARY_EXPRESSION else None
-        mapped_symbol = mapped_call.metadata.get("resolved_symbol") if mapped_call is not None else None
-        mapped_signature = getattr(mapped_symbol, "type", None)
-        mapped_source = self._effect_source(mapped_call) if mapped_call is not None else None
-        mapped_function = (
-            self.module.globals.get(mapped_symbol.codegen_name or mapped_symbol.name)
-            if mapped_source is not None
-            else None
-        )
-        maps_effect = (
-            body.type == ASTType.BINARY_EXPRESSION
-            and body.value == "+"
-            and mapped_call.type == ASTType.CALL_EXPRESSION
-            and isinstance(mapped_signature, FunctionType)
-            and bool(mapped_signature.effects - {"Blocking"})
-            and all(self._handle_computation_is_pure(argument) for argument in mapped_call.children)
-            and (
-                body.children[1].type in {ASTType.IDENTIFIER, ASTType.INTEGER_LITERAL}
-                or body.children[1].type == ASTType.BINARY_EXPRESSION
-                and self._handle_computation_is_pure(body.children[1])
-                and all(
-                    child.type != ASTType.IDENTIFIER or child.value in self._active_captures
-                    for child in self._nodes(body.children[1])
-                )
-                and not any(child.type == ASTType.CALL_EXPRESSION for child in self._nodes(body.children[1]))
-            )
-            and self._node_semantic_type(body.children[1]) == INT32
-            and isinstance(mapped_function, ir.Function)
-            and bool(mapped_function.blocks)
-        )
-        if signature.effects - {"Blocking"} and (
-            body.type == ASTType.PERFORM_EXPRESSION
-            or body.type == ASTType.BINARY_EXPRESSION
-            and body.children[0].type == ASTType.PERFORM_EXPRESSION
-            or not self._handle_computation_is_pure(body)
-            and not (forwards_effect or maps_effect)
-        ):
-            if not self._emit_lambda_cps_entry(node, function, signature):
-                raise self._error("Continuation lowering does not support this effectful lambda")
+        if signature.effects - {"Blocking"} and not self._handle_computation_is_pure(body):
+            self._emit_lambda_cps_body(node, function, signature)  # type: ignore[attr-defined]
         else:
             # As for the value of a return statement. The value of `try` is wrapped below.
             converts = body.type in {

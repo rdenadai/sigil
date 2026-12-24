@@ -232,3 +232,86 @@ fn main() -> None:
 """,
         "root right7 3 left7 2\n",
     )
+
+
+def test_an_omitted_super_uses_the_defaults_in_every_subclass(tmp_path):
+    # docs/examples/02-intermediate/15-constructors-and-c3.sl: `M` keeps its `a`, and `A` uses the default.
+    run_with_asan(
+        tmp_path,
+        """fn show(n: int32) -> string:
+    print(`eval {n}`)
+    return `v{n}`
+class A:
+    pub a: string = ''
+    fn new(a: string = 'default'):
+        self.a := a
+class M(A):
+    pub m: string = ''
+    fn new(a: string):
+        self.m := a
+class B(M):
+    pub b: int32 = 0
+    fn new(b: int32):
+        super(show(b))
+        self.b := b
+class Tail(B):
+    pub t: int32 = 0
+class Spread(M):
+    pub s: int32 = 0
+    fn new(a: string):
+        super(...(a,))
+fn main() -> None:
+    for x in [M(`m{0}`), B(1), Tail(2), Spread(`s{3}`)]:
+        print(`{x.a} {x.m}`)
+""",
+        "eval 1\neval 2\ndefault m0\ndefault v1\ndefault v2\ndefault s3\n",
+    )
+
+
+def test_an_effectful_constructor_does_not_take_the_value_of_another(tmp_path):
+    # docs/examples/04-expert/20-effects.sl: `A` performs, and its `a` is not the one of `M`.
+    run_with_asan(
+        tmp_path,
+        """effect Log:
+    fn write(m: string) -> int32:
+        ...
+class A:
+    pub a: int32 = 0
+    fn new(a: int32 = 9) -> Self & {Log}:
+        let k = perform Log.write('A')
+        self.a := a
+class M(A):
+    pub m: int32 = 5
+    fn new(a: int32) -> Self & {Log}:
+        self.m := a
+class B(M):
+    pub b: int32 = 0
+    fn new(b: int32) -> Self & {Log}:
+        super(b)
+        self.b := b
+class G(B):
+    pub g: int32 = 0
+    fn new(a: int32) -> Self & {Log}:
+        super(a)
+fn f(n: int32) -> int32 & {Log}:
+    let x = B(n)
+    return x.a
+fn g(n: int32) -> int32 & {Log}:
+    let x = G(n)
+    return x.a
+fn h(n: int32) -> int32 & {Log}:
+    let x = M(n)
+    return x.a
+fn main() -> None:
+    let a = handle f(1):
+        effect Log.write(m) => resume 7
+    print(a)
+    let c = handle h(1):
+        effect Log.write(m) => resume 7
+    print(c)
+    let b = handle g(1):
+        effect Log.write(m) => resume 7
+    print(b)
+""",
+        "9\n9\n9\n",
+    )
