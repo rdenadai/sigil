@@ -384,6 +384,7 @@ fn main() -> None:
 
 def test_an_operand_that_fails_and_a_second_resume_keep_the_cells(tmp_path: Path) -> None:
     source = """record Big:
+    s: string
     a: tuple[string, string, string, string, string, string]
     b: tuple[string, string, string, string, string, string]
     c: tuple[string, string, string, string, string, string]
@@ -396,7 +397,7 @@ effect Ask:
         ...
 fn big(s: string) -> Big:
     let t = (`{s}1`, 'b', 'c', 'd', 'e', 'f')
-    return Big { a: t, b: t, c: t }
+    return Big { s: `{s}0`, a: t, b: t, c: t }
 fn number(good: bool) -> Result[int32, string]:
     return good ? Ok(1) : Err('no')
 fn two(good: bool) -> Result[Two, string]:
@@ -404,7 +405,7 @@ fn two(good: bool) -> Result[Two, string]:
 fn work() -> string & {Ask}:
     let kept = big('k')
     let t = Two { x: kept, y: big('z'), n: perform Ask.n(kept) }
-    return `{t.x.a[0]}{t.y.b[1]}{t.n}`
+    return `{t.x.s}{t.y.s}{t.n}`
 fn main() -> None:
     match two(false):
         Ok(_) => print('made')
@@ -414,6 +415,6 @@ fn main() -> None:
         effect Ask.n(b):
             let first = resume 1
             let second = resume 2
-            return `{first}|{second}|{b.a[0]}`)
+            return `{first}|{second}|{b.s}`)
 """
-    run_with_asan(tmp_path, source, "no\ntrue\nk1b1|k1b2|k1\n")
+    run_with_asan(tmp_path, source, "no\ntrue\nk0z01|k0z02|k0\n")
