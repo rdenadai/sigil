@@ -1,0 +1,100 @@
+# Benchmarks
+
+Twelve Sigil programs and a runner that measures how long they take to compile and to run. They compare Sigil with
+Sigil: two commits, or two sets of flags. They say nothing about other languages, and no CI job fails because of a time.
+
+| Program | What it exercises |
+|---|---|
+| `collatz` | checked integer arithmetic and branches that the processor cannot predict |
+| `array_scan` | `get` and `set` by index in an `array`: sum, filter, prefix sum |
+| `list_scan` | the same work in a `list` |
+| `sort_search` | the `sort` of a list, and a binary search written in Sigil |
+| `histogram` | reads and writes of a `map`, with few and with many keys |
+| `graph_bfs` | lists in a list, and a list that grows as a queue |
+| `text_parse` | templates, `split`, `trim`, and text read as numbers |
+| `objects` | method calls that write to fields, and an object made in each step |
+| `calls` | recursion, and a closure called through a parameter |
+| `results` | `Result` with `try` and `match`; two calls in seven fail |
+| `matrix_product` | `Matrix` with `get` and `set`, and `matmul` |
+| `nbody` | `float64` in small arrays |
+
+Each program takes its size as an argument, so the compiler cannot compute the result, and prints a checksum.
+`models.py` has the same work in Python. The runner compares the two before it measures, and after every run.
+`tests/e2e/test_benchmarks.py` does it at small sizes.
+
+## Measure
+
+From the root of the repository, on Linux or macOS:
+
+```sh
+uv run python benchmarks/run.py --flag=--optimize --output new.json
+uv run python benchmarks/run.py collatz nbody --repeats 20
+```
+
+Ten samples of everything take about two minutes. In each round the runner compiles and runs every program once, in a
+new random order. It records, for each sample:
+
+- the CPU time and the wall time. A compilation includes `opt`, `llc` and the C compiler, but not the C runtime, which
+  is built before the first sample.
+- the peak memory. The kernel never reports less than the peak of the runner itself, shown as `< 18 MiB`.
+
+The JSON file has every sample, the commit, the flags, the processor, the versions of the tools, and the load of the
+machine in each round. It does not have the name of the machine or of the user.
+
+## Compare
+
+To compare two commits, measure the compiler of another checkout with the programs of this one:
+
+```sh
+uv run python benchmarks/run.py --flag=--optimize --compiler ../main --output old.json
+uv run python benchmarks/run.py --flag=--optimize --output new.json
+uv run python benchmarks/run.py --compare old.json new.json
+```
+
+Each cell is new / old, so 0.50 is half the time. It says `noise` when the middle halves of the two sets of samples
+overlap, or when the medians differ by less than 3%. Otherwise it says `better` or `worse`.
+
+This is a simple rule, not a proof. Two files come from two moments, and a laptop that is hot or busy can be three times
+slower for a minute. The runner also times a fixed piece of Python in each round, and `--compare` warns when that one
+or the load changed. Even so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 of 22 times,
+up to 1.33. Measure on a quiet machine, and measure a small difference again in the other order.
+
+## Example
+
+Times depend on the machine: these show only what the output looks like. A laptop, while other programs ran:
+
+```text
+9343c33656a5 --optimize on Intel(R) Core(TM) i7-8750H CPU @ 2.20GHz, load 6.0
+                           run CPU    run wall    run peak         compile CPU  compile wall
+array_scan          0.456 s +-  4%     0.456 s    < 18 MiB      0.766 s +-  2%       0.766 s
+calls               0.451 s +-  2%     0.452 s    < 18 MiB      0.589 s +-  6%       0.589 s
+collatz             0.459 s +-  2%     0.460 s    < 18 MiB      0.538 s +-  7%       0.538 s
+graph_bfs           0.251 s +- 11%     0.252 s      60 MiB      0.598 s +-  5%       0.598 s
+histogram           0.446 s +-  4%     0.447 s    < 18 MiB      0.553 s +-  4%       0.552 s
+list_scan           0.439 s +-  5%     0.439 s    < 18 MiB      0.581 s +-  5%       0.581 s
+matrix_product      0.216 s +-  5%     0.216 s    < 18 MiB      0.676 s +-  5%       0.676 s
+nbody               0.475 s +-  6%     0.475 s    < 18 MiB      0.693 s +-  4%       0.693 s
+objects             0.463 s +-  4%     0.463 s    < 18 MiB      0.583 s +-  4%       0.583 s
+results             0.185 s +- 28%     0.185 s    < 18 MiB      0.544 s +-  2%       0.544 s
+sort_search         0.475 s +-  6%     0.475 s    < 18 MiB      0.593 s +-  7%       0.592 s
+text_parse          0.449 s +-  4%     0.450 s      58 MiB      0.571 s +-  8%       0.570 s
+```
+
+Without `--optimize` (old, at a load of 3.8) and with it (new, at 6.0):
+
+```text
+new / old
+                         run CPU        run peak     compile CPU
+array_scan           0.62 better     not visible      1.12 worse
+calls                0.84 better     not visible      1.34 worse
+collatz              0.52 better     not visible      1.29 worse
+graph_bfs            0.73 better      1.00 noise      1.21 worse
+histogram            0.51 better     not visible      1.20 worse
+list_scan            0.58 better     not visible      1.30 worse
+matrix_product       0.57 better     not visible      1.23 worse
+nbody                0.73 better     not visible      1.18 worse
+objects              0.72 better     not visible      1.23 worse
+results              0.58 better     not visible      1.24 worse
+sort_search          0.70 better     not visible      1.28 worse
+text_parse           0.67 better      1.00 noise      1.14 worse
+```
