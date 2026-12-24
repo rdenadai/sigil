@@ -20,7 +20,7 @@ OPAQUE_TYPES = (FunctionType, IteratorType, ProtocolType, TaskType, TypeParamete
 class ReceiverCaptureAnalyzerMixin(AnalyzerBase):
     def _reject_receiver_capture(self, node: ASTNode) -> None:
         """Reject a lambda that names `self`, or a local taken from `self` whose value can own it."""
-        if not self._class_stack:
+        if not self._class_stack or self.current_scope.lookup("self") is None:
             return
         parameters = {parameter.name for parameter in node.value.params}
         descendants = list(node.children)
