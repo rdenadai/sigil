@@ -300,6 +300,51 @@ def test_in_calls_contains(tmp_path: Path) -> None:
     )
 
 
+def test_in_converts_the_value_as_a_call_does(tmp_path: Path) -> None:
+    source = """type Step = int32 where value > 0
+
+class Steps:
+    pub fn contains(self, value: list[Step]) -> bool:
+        return value.get(0) == 1
+class Pairs:
+    pub fn contains(self, value: tuple[string, Step]) -> bool:
+        return last(value) == 1
+fn last(pair: tuple[string, Step]) -> Step:
+    let (_, step) = pair
+    return step
+class Wide:
+    pub fn contains(self, value: list[int64]) -> bool:
+        return value.get(0) == 1
+class Held[T]:
+    pub value: T
+    pub fn new(value: T):
+        self.value = value
+    pub fn contains(self, value: Option[T]) -> bool:
+        return value is None
+class Below(Held[tuple[Step, int64]]):
+    pub level: Step = 2
+class Both:
+    pub fn contains(self, value: Union[string, int64]) -> bool:
+        return match value:
+            text: string => text == 'a'
+            number: int64 => number == 4
+
+fn bound[T: Container[list[Step]]](steps: T, step: Step) -> bool:
+    return [1] in steps and [step] not in steps
+
+fn held(steps: Container[list[Step]]) -> bool:
+    return [1] in steps
+
+fn main() -> None:
+    let step: Step = 2
+    print((bound(Steps(), step), held(Steps()), [1] in Wide()))
+    print((('x', step) in Pairs(), ('x', 1) in Pairs()))
+    print(((step, 2) in Below((1, 1)), None in Below((1, 1))))
+    print(('a' in Both(), 4 in Both(), int64(5) in Both()))
+"""
+    check(tmp_path, source, "(true, true, true)\n(false, true)\n(false, true)\n(true, true, false)\n")
+
+
 def test_in_with_a_junction_calls_contains_for_each_member(tmp_path: Path) -> None:
     source = """class Box[T]:
     pub items: list[T]
