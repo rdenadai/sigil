@@ -105,10 +105,10 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [042](042-standard-library-modules.md) | Standard Library Modules | implemented | 2026-12-16 | 2026-12-17 | 2026-12-18 | |
 | [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
 | [044](044-process.md) | Child Processes and Shared Buffers | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
-| [045](045-workers-and-isolates.md) | Workers and Isolates | accepted | 2026-12-18 | 2026-12-18 |  | |
+| [045](045-workers-and-isolates.md) | Workers and Isolates | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
 | [046](046-pure-functions.md) | Pure Functions | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [047](047-design-by-contract.md) | Design by Contract | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
-| [048](048-refinement-types.md) | Refinement Types | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [048](048-refinement-types.md) | Refinement Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [050](050-gadts.md) | GADTs | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [051](051-compile-time-execution.md) | Compile-Time Execution | accepted | 2026-12-19 | 2026-12-23 |  | |
@@ -147,10 +147,9 @@ Recommended order:
    [055](055-static-verification.md), the optional verification track
    (runtime mode first, then the SMT solver).
 3. [049](049-sum-types.md) sum types: implemented.
-4. [048](048-refinement-types.md) refinement types.
+4. [048](048-refinement-types.md) refinement types (implemented).
 5. [054](054-property-based-testing.md) property-based testing; it needs no
-   type-system change. Only its refinement generators are left, which wait for
-   SEP-048.
+   type-system change. Only its refinement generators are left.
 6. [051](051-compile-time-execution.md) compile-time execution.
 7. [050](050-gadts.md) GADTs, the most expensive analyzer work.
 8. [053](053-persistent-collections.md) persistent collections and

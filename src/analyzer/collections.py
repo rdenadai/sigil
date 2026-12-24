@@ -82,7 +82,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                     self._raise_error("List spread requires a list source", child, TypeMismatchError, code="E0300")
                     source = CollectionType("list", UnknownType())
                 self._record_type(child, source)
-                elements.append(source.element)
+                elements.append(source.element.wide or source.element)
             else:
                 element = declared.element if declared is not None else None
                 elements.append(self._node_type(self._visit_declared(child, element)))

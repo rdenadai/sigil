@@ -71,7 +71,7 @@ class LiteralContextAnalyzerMixin:
                         wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[child.children[0]], token=child.token)
                         nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=child.token)
                         self._contextualize_spread_literals(nested, (expected,), 0)
-                        self._record_type(child, self._node_type(child.children[0]))
+                        self._record_type(child, self._value_type(child.children[0]))
                 direct = [child for child in item.children if child.type != ASTType.SPREAD_EXPRESSION]
                 children = ASTNode(type=ASTType.TUPLE_LITERAL, children=direct, token=item.token)
                 nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[children], token=item.token)

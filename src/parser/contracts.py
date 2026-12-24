@@ -1,6 +1,6 @@
-"""Contract clauses: `requires` and `ensures` of a function, and `invariant` of a record."""
+"""Contract clauses: `requires` and `ensures` of a function, `invariant` of a record, and `where` of a type."""
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenIndentation, TokenLiteral, TokenOperator
+from src.lexer import TokenDelimiter, TokenIdentifier, TokenIndentation, TokenKeyword, TokenLiteral, TokenOperator
 from src.parser.base import ParserBase
 from src.parser.schema import ASTNode, ASTType, ParserError
 
@@ -36,6 +36,28 @@ class ContractParserMixin(ParserBase):
         if self._accept({TokenDelimiter.COMMA}):
             metadata["message"] = str(self._match({TokenLiteral.STRING}).value)
         return ASTNode(ASTType.CONTRACT_CLAUSE, token.value, [condition], token, metadata)
+
+    def _refinement_declaration(self) -> ASTNode:
+        """Parse `type Port = int32 where 1 <= value <= 65535`; `where` is a keyword only here."""
+        start = self._match({TokenKeyword.TYPE})
+        name = self._match({TokenIdentifier.IDENTIFIER})
+        self._match({TokenOperator.EQUAL})
+        base = self._parse_type()  # type: ignore[attr-defined]
+        where = self._current_token()
+        if where is None or where.type != TokenIdentifier.IDENTIFIER or where.value != "where":
+            raise ParserError(
+                f"The type '{name.value}' needs a condition",
+                line=start.line,
+                column=start.column,
+                code="E0400",
+                help=f"Write what every value satisfies, as in `type {name.value} = int32 where value > 0`",
+            )
+        self._advance()
+        first = self.pos
+        condition = self._expression()  # type: ignore[attr-defined]
+        source = self._source_text(first) or "the condition of the type"
+        clause = ASTNode(ASTType.CONTRACT_CLAUSE, "where", [condition], where, {"source_text": source})
+        return ASTNode(ASTType.REFINEMENT_DECLARATION, name.value, [], start, {"base": base, "where": clause})
 
     def _reject_field_after_invariant(self) -> None:
         token = self._current_token()

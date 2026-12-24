@@ -8,8 +8,6 @@
  * the release, so the body runs its cleanup and returns. Pulls nest: a
  * generator body may pull another generator, never itself. */
 
-#include <stdio.h>
-
 #include "../runtime_internal.h"
 #include "fiber.h"
 
@@ -41,12 +39,8 @@ void sigil_generator_fail(const sigil_pipeline_error_value *error);
 static _Thread_local sigil_generator *running_generator;
 
 static void die(const char *message) {
-    /* Keep the output printed before the failure: abort does not flush stdio. */
-    fflush(stdout);
-    fputs(message, stderr);
-    fputc('\n', stderr);
-    fflush(stderr);
-    abort();
+    sigil_report("%s", message);
+    sigil_stop(SIGIL_ABORT);
 }
 
 static void generator_main(void *argument) {

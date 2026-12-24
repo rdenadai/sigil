@@ -93,7 +93,8 @@ _CALLEE_END = frozenset(
 )
 _OPENERS = frozenset({TokenDelimiter.LPAREN, TokenDelimiter.LBRACKET, TokenDelimiter.LBRACE})
 _CLOSERS = frozenset({TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE})
-# A contract clause, such as `requires (a or b) != c`, is no call. Its word is a name in every other place.
+# A contract clause, such as `requires (a or b) != c`, is no call. Its word is a name in every other place, as is the
+# `where` of a refinement type.
 _CLAUSES = frozenset({"requires", "ensures", "invariant"})
 _AFTER_CLAUSE = frozenset({TokenDelimiter.LPAREN, TokenOperator.MINUS})
 _NO_SPACE_BEFORE = frozenset(
@@ -151,14 +152,14 @@ def join_units(units: list[Unit], depth: int, before: Token | None) -> str:
     ternaries: dict[int, int] = {}  # Pending `?` per bracket depth; the matching `:` is spaced.
     previous: Unit | None = None
     previous_binary = False
-    clause = bool(units) and before is None and units[0].text in _CLAUSES
+    clause = _clause_word(units) if before is None else None
     for unit in units:
         kind = unit.token.type
         binary = kind in _BINARY or (kind == TokenOperator.EQUAL and depth == 0)
         if kind in _CONTEXTUAL:
             last = before if previous is None else previous.token
             binary = last is not None and ends_operand(last)
-        starts_clause = clause and previous is units[0] and unit.spaced_before and kind in _AFTER_CLAUSE
+        starts_clause = clause is not None and previous is clause and unit.spaced_before and kind in _AFTER_CLAUSE
         if kind == TokenOperator.QUESTION:
             ternaries[depth] = ternaries.get(depth, 0) + 1
         elif kind == TokenDelimiter.COLON and ternaries.get(depth, 0):
@@ -176,6 +177,15 @@ def join_units(units: list[Unit], depth: int, before: Token | None) -> str:
             depth = max(depth - 1, 0)
         previous, previous_binary = unit, binary
     return "".join(parts)
+
+
+def _clause_word(units: list[Unit]) -> Unit | None:
+    """Return the word that a condition follows, in the first line of a statement."""
+    if units and units[0].text in _CLAUSES:
+        return units[0]
+    if any(unit.token.type == TokenKeyword.TYPE for unit in units[:2]):
+        return next((unit for unit in units if unit.text == "where"), None)
+    return None
 
 
 def _gap(left: Unit, left_binary: bool, right: Unit, right_binary: bool) -> str:

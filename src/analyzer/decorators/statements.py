@@ -23,6 +23,7 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnionType,
+    WorkerHandleType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -215,6 +216,7 @@ class DecoratorAnalyzerMixin:
             EnumType: ("name", "arguments"),
             IteratorType: ("element",),
             TaskType: ("result",),
+            WorkerHandleType: ("element",),
             MatrixType: ("element",),
             MapType: ("key", "value"),
             OptionType: ("inner",),

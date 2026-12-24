@@ -305,12 +305,12 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
 }
 
 uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind) {
-    if (frozen) fprintf(stderr, "cannot change a frozen %s\n", kind);
+    if (frozen) sigil_report("cannot change a frozen %s", kind);
     return frozen;
 }
 
 uint8_t sigil_refuse_change(uint8_t frozen, uint32_t held, const char *kind) {
-    if (held != 0) fprintf(stderr, "cannot change a %s while a method of its elements runs\n", kind);
+    if (held != 0) sigil_report("cannot change a %s while a method of its elements runs", kind);
     return held != 0 || sigil_refuse_frozen(frozen, kind);
 }
 

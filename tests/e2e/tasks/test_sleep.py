@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP
-from tests.e2e.tasks.c_harness import EXECUTOR, FIBER, MODES, UV_BACKEND, build_c, run_binary
+from tests.e2e.tasks.c_harness import EXECUTOR, FIBER, MODES, RUNTIME, UV_BACKEND, build_c, run_binary
 from tests.e2e.tasks.tasks_c import PRELUDE
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -139,7 +139,13 @@ int main(int argc, char **argv) {
 @pytest.fixture(scope="module", params=MODES)
 def sleep_binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("sleep")
-    return build_c(directory, PRELUDE + SCENARIOS, [FIBER, EXECUTOR, UV_BACKEND], asan=request.param, libuv=True)
+    return build_c(
+        directory,
+        PRELUDE + SCENARIOS,
+        [FIBER, EXECUTOR, UV_BACKEND, *sorted(RUNTIME.glob("*.c"))],
+        asan=request.param,
+        libuv=True,
+    )
 
 
 def test_sleeps_overlap_on_one_loop(sleep_binary: Path) -> None:

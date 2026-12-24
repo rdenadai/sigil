@@ -38,6 +38,7 @@ from src.analyzer.symbols import (
     ProtocolSymbol,
     EnumSymbol,
     RecordSymbol,
+    RefinementSymbol,
     VariableSymbol,
 )
 from src.analyzer.open_types import close_type, is_open
@@ -54,6 +55,7 @@ from src.analyzer.types import (
     INT64,
     NONE,
     STRING,
+    TO_BASE,
     UNKNOWN,
     CollectionType,
     FunctionType,
@@ -73,6 +75,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
     can_assign,
+    substitute_type,
     is_printable,
     promote_numeric,
 )
@@ -124,7 +127,7 @@ class ExpressionAnalyzerMixin(
     def _visit_NamedArgument(self, node: ASTNode) -> ASTNode:
         """Analyze and record the type of a named argument."""
         value = self._safe_visit(node.children[0])
-        self._record_type(node, self._node_type(value))
+        self._record_type(node, self._value_type(value))
         return node
 
     def _visit_literal(self, node: ASTNode) -> ASTNode:
@@ -197,7 +200,12 @@ class ExpressionAnalyzerMixin(
     _visit_CallableLiteral = _visit_literal
 
     def _reject_type_value(self, symbol: object, name: str, node: ASTNode) -> NoReturn:
-        construction = {ClassSymbol: "(...)", RecordSymbol: " { ... }", EnumSymbol: ".Variant"}.get(type(symbol))
+        construction = {
+            ClassSymbol: "(...)",
+            RecordSymbol: " { ... }",
+            EnumSymbol: ".Variant",
+            RefinementSymbol: "(...)",
+        }.get(type(symbol))
         self._raise_error(
             f"'{name}' names a type, not a value",
             node,
@@ -214,7 +222,7 @@ class ExpressionAnalyzerMixin(
             self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
         node.metadata["resolved_symbol"] = symbol
         if isinstance(symbol, FunctionSymbol):
-            self._reject_variadic_c_value(symbol, node)  # type: ignore[attr-defined]
+            self._reject_call_only_value(symbol, node)  # type: ignore[attr-defined]
             if symbol.codegen_name is not None:
                 node.metadata["codegen_name"] = symbol.codegen_name
             if isinstance(symbol.declaration, ASTNode):
@@ -378,6 +386,8 @@ class ExpressionAnalyzerMixin(
                     self._node_type(child) if child.type == ASTType.MATRIX_LITERAL else kind
                     for child, kind in zip(node.children, (left, right), strict=True)
                 )
+        if left != right and operator in {"==", "!="} | MEMBERSHIP_OPERATORS:
+            left, right = substitute_type(left, TO_BASE), substitute_type(right, TO_BASE)
         integers = {BYTE, INT8, INT32, INT64}
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
         if operator in {"and", "or"}:
@@ -422,6 +432,8 @@ class ExpressionAnalyzerMixin(
                     f"Cannot compare identity of {left} with {right}", node, TypeMismatchError, code="E0300"
                 )
             return BOOL
+        if isinstance(left, MatrixType) or isinstance(right, MatrixType):
+            return self._matrix_operation(operator, left, right, node)  # type: ignore[attr-defined]
         if operator in {"<", "<=", ">", ">="}:
             if left != right or left not in ORDERED_TYPES:
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
@@ -511,7 +523,7 @@ class ExpressionAnalyzerMixin(
             self._checking_assignment_target = previous_target
             if id(left) in self._error_nodes:
                 # The target already reported its error; checking it again would repeat it.
-                self._record_type(node, self._node_type(left))
+                self._record_type(node, self._value_type(left))
                 return node
             if left.metadata.get("module_member"):
                 symbol = left.metadata.get("resolved_symbol")
@@ -533,6 +545,8 @@ class ExpressionAnalyzerMixin(
                     self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")
                 if assignment_operator == ":=" and not symbol.is_initialized:
                     self._raise_error("Cannot reassign an uninitialized variable with ':='", node, code="E0367")
+                if assignment_operator in {"=", ":="}:
+                    right_type = self._placed_type(right, symbol.type)  # type: ignore[attr-defined]
                 assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
                 if not self._is_assignable(symbol.type, assigned_type, node):
                     self._raise_error(
@@ -702,6 +716,8 @@ class ExpressionAnalyzerMixin(
                 if self.node_types.get(node_id) is original_type:
                     self.node_types[node_id] = symbol.type
         self._record_type(left, symbol.type)
+        if assignment_operator in {"=", ":="}:
+            right_type = self._placed_type(right, symbol.type)  # type: ignore[attr-defined]
         assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
         constant_narrowing = False
         if symbol.type in {INT8, INT32, INT64} and right_type in {INT8, INT32, INT64}:
@@ -728,6 +744,7 @@ class ExpressionAnalyzerMixin(
         """Give a literal assigned to a field the field's numeric type, as an argument gets its parameter's."""
         if operator in {"=", ":="}:
             self._contextualize_literal(value, target)  # type: ignore[attr-defined]
+            return self._placed_type(value, target)  # type: ignore[attr-defined]
         return self._node_type(value)
 
     def _compound_assignment_type(
@@ -738,10 +755,12 @@ class ExpressionAnalyzerMixin(
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
         for operand_type in (payload_type, value_type):
             self._require_known(operand_type)
+        refined = payload_type.wide
+        payload_type = refined or payload_type
         result = self._binary_result(operator[:-1], payload_type, value_type, node)
-        if result == COMPLEX and payload_type != COMPLEX:
-            self._raise_error(f"Cannot assign complex to {target_type}", node, TypeMismatchError, code="E0300")
-        return target_type
+        if result != payload_type and (result == COMPLEX or isinstance(result, MatrixType)):
+            self._raise_error(f"Cannot assign {result} to {target_type}", node, TypeMismatchError, code="E0300")
+        return refined or target_type  # The result of an operation has no refinement.
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
         from src.analyzer.types import can_cast
@@ -882,7 +901,7 @@ class ExpressionAnalyzerMixin(
         try:
             self._safe_visit(node.children[0])
             if infers_return:
-                return_type = self._node_type(node.children[0])
+                return_type = self._value_type(node.children[0])
             else:
                 self._check_lambda_body(node.children[0], return_type)
         finally:
@@ -918,9 +937,9 @@ class ExpressionAnalyzerMixin(
         if expected == NONE:
             return  # The body runs for its effects and its value is dropped.
         self._contextualize_literal(body, expected)  # type: ignore[attr-defined]
-        actual = self._node_type(body)
         if body.type == ASTType.TRY_EXPRESSION and isinstance(expected, ResultType):
             expected = expected.success  # A successful `try` is wrapped in Ok again.
+        actual = self._placed_type(body, expected)  # type: ignore[attr-defined]
         if not self._is_assignable(expected, actual, body):
             self._raise_error(
                 f"Cannot return {actual} from lambda returning {expected}",
@@ -1046,8 +1065,8 @@ class ExpressionAnalyzerMixin(
             lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value=rhs.value, children=[left], token=node.token)
             result = self._visit_CallExpression(lowered)
             node.metadata.update(lowered.metadata)
-            self._record_type(rhs, self._node_type(result))
-            self._record_type(node, self._node_type(result))
+            self._record_type(rhs, self._value_type(result))
+            self._record_type(node, self._value_type(result))
             return result
         if rhs.type == ASTType.CALL_EXPRESSION:
             lowered = ASTNode(
@@ -1062,8 +1081,8 @@ class ExpressionAnalyzerMixin(
             result = self._visit_CallExpression(lowered)
             rhs.value = lowered.value
             node.metadata.update(lowered.metadata)
-            self._record_type(rhs, self._node_type(result))
-            self._record_type(node, self._node_type(result))
+            self._record_type(rhs, self._value_type(result))
+            self._record_type(node, self._value_type(result))
             return result
         if rhs.type == ASTType.CLASS_MEMBER_ACCESS:
             lowered = self._pipe_member_call(rhs, left)
@@ -1077,7 +1096,7 @@ class ExpressionAnalyzerMixin(
                 if not original.children or original.type == ASTType.CALL_EXPRESSION:
                     break
                 original, analyzed = original.children[0], analyzed.children[0]
-            self._record_type(node, self._node_type(result))
+            self._record_type(node, self._value_type(result))
             return result
         lowered_rhs = self._replace_placeholder(rhs, left)
         result = self._safe_visit(lowered_rhs)
@@ -1091,7 +1110,7 @@ class ExpressionAnalyzerMixin(
         if placeholders == {FLOAT64}:
             # The placeholders are copies of the piped value, so a literal takes the type they found.
             self._widen_literals(left, FLOAT64)
-        self._record_type(node, self._node_type(result))
+        self._record_type(node, self._value_type(result))
         return result
 
     def _pipe_member_call(self, member: ASTNode, value: ASTNode) -> ASTNode:
@@ -1285,14 +1304,14 @@ class ExpressionAnalyzerMixin(
                         self._pending_callable_default_checks.append((node, callable_symbol))
                 bound_arguments[index] = default
             argument = bound_arguments[index]
-            argument_type = self._node_type(argument)
+            argument_type = self._value_type(argument)  # type: ignore[arg-type]
             if not supplied[index]:
                 argument_type = self._substitute_type(
                     argument_type, node.metadata.get("default_type_substitutions", {})
                 )
             elif argument is not None:
                 self._close_literal(argument, expected)  # type: ignore[attr-defined]
-                argument_type = self._node_type(argument)
+                argument_type = self._placed_type(argument, expected)  # type: ignore[attr-defined]
             if not self._is_assignable(expected, argument_type, argument):
                 self._raise_error(
                     f"Argument {index + 1} expects {expected}, got {argument_type}",

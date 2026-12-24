@@ -27,6 +27,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     JunctionType,
+    MatrixType,
     ProtocolType,
     RecordType,
     ResultType,
@@ -40,11 +41,16 @@ from src.parser.schema import ASTNode, ASTType
 
 class JunctionOperatorAnalyzerMixin:
     def _visit_BinaryExpression(self: Any, node: ASTNode) -> ASTNode:
-        left = self._safe_visit(node.children[0])
+        previous_expected = self._expected_expression_type
+        if node.children[0].type == ASTType.MATRIX_LITERAL:
+            self._expected_expression_type = None  # The other operand, or else the expected type, decides later.
+        try:
+            left = self._safe_visit(node.children[0])
+        finally:
+            self._expected_expression_type = previous_expected
         left_type = self._node_type(left)
         left_integer = self._constant_integer(left)  # type: ignore[attr-defined]
-        previous_expected = self._expected_expression_type
-        if isinstance(left_type, ResultType):
+        if isinstance(left_type, (MatrixType, ResultType)) and left.type != ASTType.MATRIX_LITERAL:
             self._expected_expression_type = left_type
         logical = node.type == ASTType.LOGICAL_EXPRESSION
         symbols = self._written_constant_symbols([node.children[1]]) if logical else []  # type: ignore[attr-defined]

@@ -6,9 +6,11 @@ has the statements of the source. Each clause is a pure function of its own, suc
 
 import re
 
+# The error of a refinement type, in a file that need not import it.
+REFINEMENT_ERROR = "$RefinementError"
 _MARK = "$contract$"
 # The owner of a method also has the name of its module, which a message leaves out.
-_CLAUSE = re.compile(r"'(?:\w*__)?([\w$]+)\$contract\$(requires|ensures|invariant)\d+'")
+_CLAUSE = re.compile(r"'(?:\w*__)?([\w$]+)\$contract\$(requires|ensures|invariant|where)\d+'")
 _MADE = re.compile(r"(?:\w*__)?([\w$]+)\$contract\$\w+")
 
 
@@ -16,8 +18,13 @@ def body_name(function: str) -> str:
     return f"{function}{_MARK}body"
 
 
-def check_name(record: str) -> str:
-    return f"{record}{_MARK}check"
+def check_name(checked: str) -> str:
+    """The function that takes a value of a record or of a refinement type, checks it, and returns it."""
+    return f"{checked}{_MARK}check"
+
+
+def convert_name(refinement: str) -> str:
+    return f"{refinement}{_MARK}from"
 
 
 def clause_name(owner: str, kind: str, number: int) -> str:

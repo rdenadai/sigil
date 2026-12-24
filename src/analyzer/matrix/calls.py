@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.matrix.elements import matrix_source_problem
+from src.analyzer.expressions.literal_operands import literal_chain
+from src.analyzer.matrix.elements import matrix_quotient_element, matrix_source_problem
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import qualified_codegen_name
 from src.analyzer.types import (
     FLOAT32,
     FLOAT64,
+    MATRIX_ELEMENTS,
     ArrayType,
     CollectionType,
     MatrixType,
@@ -37,6 +39,18 @@ _CONSTRUCTORS = {
     qualified_codegen_name("std.matrix", name): name
     for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like")
 }
+# What the functions on existing matrices need from the elements.
+_NEEDS = {
+    **dict.fromkeys(("add", "subtract", "multiply", "divide", "matmul", "minimum", "maximum"), "numbers"),
+    **dict.fromkeys(("less", "less_equal", "greater", "greater_equal"), "numbers"),
+    **dict.fromkeys(("atan2", "is_nan", "is_finite"), "floats"),
+    **dict.fromkeys(("equal", "not_equal", "where")),
+}
+_OPERATIONS = {qualified_codegen_name("std.matrix", name): name for name in _NEEDS}
+# These return a matrix of the element type that they take.
+_KEEPS_ELEMENT = {"add", "subtract", "multiply", "matmul", "minimum", "maximum", "atan2", "where"}
+# The names of the matrices, where they are not `a` and `b`.
+_OPERANDS = {"where": ("mask", "when_true", "when_false"), "atan2": ("y", "x"), "is_nan": ("m",), "is_finite": ("m",)}
 _LISTS = {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
 # The position of the argument that becomes an element.
 _ELEMENT_ARGUMENTS = {"scalar": 0, "full": 1, "full_like": 1}
@@ -55,6 +69,13 @@ def _argument(node: ASTNode, position: int, name: str) -> ASTNode | None:
         elif index == position:
             return argument
     return None
+
+
+def _operands(node: ASTNode, name: str) -> list[ASTNode] | None:
+    """Return the matrices and numbers of a call, or None when one is missing."""
+    found = [_argument(node, position, part) for position, part in enumerate(_OPERANDS.get(name, ("a", "b")))]
+    operands = [operand for operand in found if operand is not None]
+    return operands if len(operands) == len(found) else None
 
 
 def _source_argument(node: ASTNode, name: str) -> ASTNode | None:
@@ -93,10 +114,11 @@ def _typed_literal(node: ASTNode, element: SemanticType) -> SemanticType | None:
 
 class MatrixCallAnalyzerMixin:
     def _begin_matrix_call(self: Any, node: ASTNode, symbol: object) -> str | None:
-        """Choose the element type before the arguments are visited. Return the name of a matrix constructor."""
-        name = _CONSTRUCTORS.get(getattr(symbol, "codegen_name", None) or "")
+        """Choose the element type before the arguments are visited. Return the name of the function."""
+        codegen_name = getattr(symbol, "codegen_name", None) or ""
+        name = _CONSTRUCTORS.get(codegen_name)
         if name is None:
-            return None
+            return _OPERATIONS.get(codegen_name)
         written = node.metadata.setdefault("written_matrix_element", node.metadata.get("type_arguments", ()))
         if len(written) > 1:
             self._raise_error(
@@ -134,6 +156,8 @@ class MatrixCallAnalyzerMixin:
 
     def _end_matrix_call(self: Any, node: ASTNode, name: str) -> None:
         """Check the arguments against the element type, and find what a nested source holds."""
+        if name in _OPERATIONS.values():
+            return self._end_matrix_operation(node, name)
         element = self._type_from_ast(node.metadata["type_arguments"][0])
         position = _ELEMENT_ARGUMENTS.get(name)
         if position is not None:
@@ -146,6 +170,69 @@ class MatrixCallAnalyzerMixin:
         self._check_matrix_source(name, element, kind, source)
         node.metadata["matrix_source"] = name, element, kind
         node.metadata["type_arguments"] = (node.metadata["type_arguments"][0], _written(kind, node))
+
+    def _end_matrix_operation(self: Any, node: ASTNode, name: str) -> None:
+        """Give literals and numbers the element type of the matrices, and check that the elements fit the function."""
+        written = node.metadata.setdefault("written_matrix_element", node.metadata.get("type_arguments", ()))
+        if len(written) > 1:
+            self._raise_error(
+                f"Function '{node.value}' expects 1 type argument(s), got {len(written)}", node, code="E0372"
+            )
+        operands = _operands(node, name)
+        if operands is None:
+            return  # The check of the call reports it.
+        if name == "where":
+            operands = operands[1:]
+        kinds = [self._node_type(operand) for operand in operands]
+        element = self._type_from_ast(written[0]) if written else self._operand_element(name, operands, kinds)
+        if element is None:
+            return
+        self._check_matrix_elements(operands[0], name, _NEEDS[name], element)
+        for operand, kind in zip(operands, kinds, strict=True):
+            if operand.type == ASTType.MATRIX_LITERAL:
+                self._retype_matrix_literal(operand, MatrixType(element))
+            elif kind in MATRIX_ELEMENTS and name != "matmul":
+                self._wrap_matrix_scalar(node, operand, kind, element)
+        self._check_known_shapes(node, _operands(node, name), product=name == "matmul")
+        results = (matrix_quotient_element(element),) if name == "divide" else ()
+        node.metadata["type_arguments"] = tuple(_written(kind, node) for kind in (element, *results))
+
+    def _operand_element(
+        self: Any, name: str, operands: list[ASTNode], kinds: list[SemanticType]
+    ) -> SemanticType | None:
+        """Choose the element type: from a matrix, else what the place expects, else from a literal matrix."""
+        pairs = list(zip(operands, kinds, strict=True))
+        matrices = [kind.element for node, kind in pairs if isinstance(kind, MatrixType)]
+        for node, kind in pairs:
+            if isinstance(kind, MatrixType) and node.type != ASTType.MATRIX_LITERAL:
+                return kind.element
+        if not matrices and (name != "where" or any(kind not in MATRIX_ELEMENTS for kind in kinds)):
+            return None
+        expected = self._expected_expression_type if name in _KEEPS_ELEMENT else None
+        known = self._known_matrix_element(expected.success if isinstance(expected, ResultType) else expected)
+        numbers = [kind for node, kind in pairs if not isinstance(kind, MatrixType) and literal_chain(node) is None]
+        return known or next(iter((*matrices, *numbers)), FLOAT64)
+
+    def _wrap_matrix_scalar(
+        self: Any, call: ASTNode, operand: ASTNode, kind: SemanticType, element: SemanticType
+    ) -> None:
+        """Put a number into a matrix without an axis, which broadcasts to every shape."""
+        if kind != element and literal_chain(operand) is None:
+            self._raise_error(
+                f"Cannot use {kind} with {MatrixType(element)}",
+                operand,
+                TypeMismatchError,
+                code="E0300",
+                help=f"Convert it explicitly, as in `{element}(value)`",
+            )
+        scalar = ASTNode(type=ASTType.MATRIX_LITERAL, value=[], children=[operand], token=operand.token)
+        self._type_matrix_literal(scalar, element)
+        for index, child in enumerate(call.children):
+            if child is operand:
+                call.children[index] = scalar
+            elif child.type == ASTType.NAMED_ARGUMENT and child.children[0] is operand:
+                child.children[0] = scalar
+                self._record_type(child, MatrixType(element))
 
     def _check_matrix_source(self: Any, name: str, element: SemanticType, kind: SemanticType, node: ASTNode) -> None:
         if isinstance(element, (TypeParameterType, UnknownType)):

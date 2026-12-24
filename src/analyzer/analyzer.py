@@ -66,6 +66,7 @@ from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.contracts import ContractLoweringMixin
+from src.analyzer.refinements.analysis import RefinementAnalyzerMixin
 from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
@@ -73,10 +74,12 @@ from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
 from src.analyzer.matrix.calls import MatrixCallAnalyzerMixin
 from src.analyzer.matrix.literals import MatrixLiteralAnalyzerMixin
 from src.analyzer.matrix.methods import MatrixTargetAnalyzerMixin
+from src.analyzer.matrix.operators import MatrixOperatorAnalyzerMixin
 from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
 from src.analyzer.present_values import PresentValueAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
 from src.analyzer.unions import UnionAnalyzerMixin
+from src.analyzer.workers import WorkerAnalyzerMixin
 
 DEFINITIONS = {
     ASTType.FUNCTION_DECLARATION,
@@ -99,9 +102,11 @@ CALLS = {
 class SemanticAnalyzer(
     PurityRequestMixin,
     ContractLoweringMixin,
+    RefinementAnalyzerMixin,
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
+    WorkerAnalyzerMixin,
     TaskAnalyzerMixin,
     EnumPatternAnalyzerMixin,
     UnionAnalyzerMixin,
@@ -110,6 +115,7 @@ class SemanticAnalyzer(
     MatrixLiteralAnalyzerMixin,
     MatrixCallAnalyzerMixin,
     MatrixTargetAnalyzerMixin,
+    MatrixOperatorAnalyzerMixin,
     OwnershipAnalyzerMixin,
     PresentValueAnalyzerMixin,
     DestructuringAnalyzerMixin,
@@ -493,13 +499,12 @@ class SemanticAnalyzer(
                     for argument, argument_node in zip(arguments, base_node.children, strict=True):
                         if argument.name == "Unknown" and argument_node.type == ASTType.IDENTIFIER:
                             self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
-                    self._validate_type_parameter_bounds(
-                        base_symbol,
-                        dict(zip(base_symbol.type_parameters, arguments, strict=True)),
-                        base_node,
-                    )
+                    bindings = dict(zip(base_symbol.type_parameters, arguments, strict=True))
+                    self._validate_type_parameter_bounds(base_symbol, bindings, base_node)
+                    if arguments and not any(map(self._contains_type_parameter, arguments)):
+                        self._deferred_generic_class_checks.append((base_symbol, bindings, base_node))
                     base_types.append(GenericType(base_symbol.type, arguments) if arguments else base_symbol.type)
-                    substitutions.append(dict(zip(base_symbol.type_parameters, arguments, strict=True)))
+                    substitutions.append(bindings)
                 symbol.base_types = tuple(base_types)
                 symbol.base_substitutions = tuple(substitutions)
                 symbol.base_symbols = {}
@@ -590,6 +595,7 @@ class SemanticAnalyzer(
         self._predeclare_protocols()
         self._predeclare_records()
         self._predeclare_enums()
+        self._declare_refinements()
         self._predeclare_classes()
         self._lower_contracts()
         self._lower_row_tails()
@@ -597,6 +603,7 @@ class SemanticAnalyzer(
         self._predeclare_compile_time_values()
         self._predeclare_effect_functions()
         self._bind_record_checks()
+        self._bind_refinements()
         self._predeclare_numeric_literals()
         if self.diagnostics:
             return self._finish()

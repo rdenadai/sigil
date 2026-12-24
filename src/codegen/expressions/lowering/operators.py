@@ -123,6 +123,9 @@ def emit_binary(codegen: CoreCodegenMixin, node: ASTNode, llvm_type: ir.Type) ->
         if isinstance(node.value, list) and len(node.value) == 3
         else (node.value.value if hasattr(node.value, "value") else str(node.value))
     )
+    result_type = codegen._node_semantic_type(node)
+    if isinstance(result_type, MatrixType):
+        return codegen._emit_matrix_binary(node, operator)  # type: ignore[attr-defined]
     left = codegen._emit_expression(node.children[0])
     right = codegen._emit_expression(node.children[1])
     complex_operands = {

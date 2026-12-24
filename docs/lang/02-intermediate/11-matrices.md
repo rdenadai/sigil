@@ -1,7 +1,7 @@
 # Matrices
 
 **Status: partial.** Matrices can be created, read, changed, printed, compared, and
-converted. Arithmetic, `matmul`, and sums are not implemented yet; see
+converted, and have arithmetic, comparisons, `matmul`, sums, and sorting. Some functions are not implemented yet; see
 [SEP-059](../../proposals/059-numeric-matrices.md).
 
 A matrix holds numbers of one type in one block of memory, with a shape. Write one
@@ -54,6 +54,13 @@ go into a `Matrix[float64]`, because a large one would be rounded.
 | `get(indices)` | the element at `[row, column]` |
 | `set(indices, value)` | changes that element |
 | `copy()` | an independent matrix |
+| `negate()`, `abs()` | a new matrix, see [Arithmetic](#arithmetic) |
+| `transpose()` | a new matrix with the dimensions in reverse order |
+| `matmul(other)` | the [matrix product](#matrix-product) |
+| `sum()`, `mean()`, ... | see [Sums and other reductions](#sums-and-other-reductions) |
+| `both(other)`, `either(other)`, `negated()` | see [Comparisons and masks](#comparisons-and-masks) |
+| `sqrt()`, `clip(lower, upper)`, `convert[T]()`, ... | see [Mathematics](#mathematics) |
+| `reshape(shape)`, `sort(axis)`, ... | see [Shape and order](#shape-and-order) |
 
 `get` and `set` take one index for each dimension. A wrong index stops the program:
 
@@ -70,6 +77,205 @@ other, as with a [list](01-collections.md). A record or a tuple keeps a frozen c
 are one matrix. A matrix cannot be a map key.
 
 `print` shows a matrix with more than 1000 elements in short, with `...` in the middle.
+
+## Arithmetic
+
+`+`, `-`, `*` and `/` work on every element, with a number or with another matrix:
+
+```sigil
+fn main() -> None:
+    let prices = m![[10, 20, 30], [40, 50, 60]]
+    print(prices * 1.5)
+    print(prices + m![1, 2, 3])
+    print(prices * m![[1], [10]])
+```
+
+This prints:
+
+```text
+[[15, 30, 45],
+ [60, 75, 90]]
+[[11, 22, 33],
+ [41, 52, 63]]
+[[10, 20, 30],
+ [400, 500, 600]]
+```
+
+The second and third line *broadcast*: the shapes are lined up at their last dimension,
+and a length of 1, or a missing dimension, repeats. So a row fits every row, and a column
+every column. Other shapes stop the program:
+
+```text
+Runtime error: matrix +: the shapes [2, 3] and [2] do not fit together: axis 1 of the result would need length 3 and 2
+```
+
+- Both sides need the same element type. A number written in the program takes the
+  type of the matrix; a variable needs a conversion, such as `m * float64(n)`.
+- Integers stay integers, and an overflow stops the program. Only `/` gives `float64`.
+- An operator makes a new matrix, and so does `m += 1`: another name for the old
+  matrix does not see the change.
+- `m.negate()` and `m.abs()` change the sign of the elements.
+- `*` is never the matrix product; that is [`matmul`](#matrix-product).
+
+When the shapes or the values come from outside, `matrix.add`, `subtract`, `multiply`
+and `divide` of [`std.matrix`](../std/matrix.md#arithmetic) return a `Result` instead of
+stopping the program.
+
+## Matrix product
+
+`a.matmul(b)` multiplies the rows of `a` by the columns of `b`. A vector works on both
+sides:
+
+```sigil
+fn main() -> None:
+    let samples = m![[1, 2], [3, 4], [5, 6]]
+    let weights = m![0.5, 1]
+    print(samples.matmul(weights))
+    print(samples.transpose().matmul(samples))
+    print(weights.matmul(weights).get([]))
+```
+
+This prints:
+
+```text
+[2.5, 5.5, 8.5]
+[[35, 44],
+ [44, 56]]
+1.25
+```
+
+Two vectors give a matrix without an axis, and `get([])` reads its only element. With more
+than two dimensions, the last two are the matrices, and the others broadcast.
+`matrix.matmul(a, b)` returns a `Result` when the shapes come from outside.
+
+## Sums and other reductions
+
+| Method | Result without an axis |
+| --- | --- |
+| `sum()`, `prod()` | a number of the element type |
+| `min()`, `max()` | the smallest or largest element |
+| `mean()` | the average: `float64`, or `float32` for `Matrix[float32]` |
+| `argmin()`, `argmax()` | the position of the first smallest or largest element, an `int64` |
+| `all()`, `any()` | a `bool`, only for `Matrix[bool]` |
+
+With an axis, such as `sum(0)` or `sum(axis=0)`, they reduce that dimension and return a
+matrix. The dimension stays with the length 1, so the result broadcasts with the matrix:
+
+```sigil
+fn main() -> None:
+    let samples = m![[1, 2], [3, 4], [5, 6]]
+    print(samples.sum())
+    print(samples.mean(axis=0))
+    print(samples - samples.mean(axis=0))
+    print(samples.max(axis=1))
+```
+
+This prints:
+
+```text
+21
+[[3, 4]]
+[[-2, -2],
+ [0, 0],
+ [2, 2]]
+[[2],
+ [4],
+ [6]]
+```
+
+- The sum of an integer matrix keeps the element type, and an overflow stops the program.
+- A NaN in the elements makes the result NaN, and `argmin` and `argmax` give its position.
+- The sum of nothing is 0 and the product 1. The smallest element or the mean of nothing
+  stops the program, so check `m.size()` first.
+
+The variance and the standard deviation are `var()` and `std()`, with the same optional
+axis. They divide by the number of elements; `std(ddof=1)` divides by one less, as for a
+sample. `cumsum(axis)` and `cumprod(axis)` keep every step, so the shape stays.
+
+## Comparisons and masks
+
+`==` compares two matrices as a whole and gives one `bool`. To compare each element, use
+a function of [`std.matrix`](../std/matrix.md#comparisons-and-choices). It gives a *mask*,
+a `Matrix[bool]`:
+
+```sigil
+import std.matrix as matrix
+
+fn main() -> None:
+    let readings = m![[1.5, -2, 4], [9, 0.25, 16]]
+    let high = matrix.greater(readings, 1)
+    print(high)
+    print(high.both(matrix.less(readings, 10)))
+    print(high.any())
+    print(matrix.where(high, readings, 0))
+```
+
+This prints:
+
+```text
+[[true, false, true],
+ [true, false, true]]
+[[true, false, true],
+ [true, false, false]]
+true
+[[1.5, 0, 4],
+ [9, 0, 16]]
+```
+
+`both`, `either` and `negated` combine masks; `and`, `or` and `not` are for one `bool`.
+`matrix.where` takes each element from its second or third argument.
+
+## Mathematics
+
+`sqrt`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`,
+`acos`, `atan`, `floor`, `ceil`, `trunc`, `round` and `pow(exponent)` are methods of a
+matrix of floats, and work as in [`std.math`](../std/math.md). `m.clip(lower, upper)`
+keeps the elements between two numbers.
+
+`convert` changes the element type. It returns a `Result`, because a value may not fit:
+
+```sigil
+from std.matrix import MatrixError
+
+fn main() -> Result[None, MatrixError]:
+    let readings = m![1.5, 2.25]
+    print(try readings.round().convert[int32]())
+    print(readings.convert[int32]())
+    return Ok(None)
+```
+
+This prints:
+
+```text
+[2, 2]
+Err(MatrixError { code: conversion, message: matrix.convert: the value 1.5 at [0] has no exact int32 })
+```
+
+## Shape and order
+
+```sigil
+fn main() -> None:
+    let m = m![[3, 1, 2], [6, 5, 4]]
+    print(m.reshape([3, 2]))
+    print(m.sort(axis=1))
+    print(m.argsort(axis=1))
+```
+
+This prints:
+
+```text
+[[3, 1],
+ [2, 6],
+ [5, 4]]
+[[1, 2, 3],
+ [4, 5, 6]]
+[[1, 2, 0],
+ [2, 1, 0]]
+```
+
+`sort` and `argsort` return a new matrix and need an axis; NaN comes last. `reshape` needs
+the same number of elements, and `permute_axes([1, 0])` puts the dimensions in another
+order. None of them changes `m`.
 
 ## Create a matrix with a shape
 
@@ -110,8 +316,11 @@ The last line prints an `Err`, because the second row is shorter. `to_array` and
 `to_nested` need a declared type, which gives the lengths or the depth.
 [`std.matrix`](../std/matrix.md#conversions) lists all conversions.
 
-The program is
-[`24-matrices.sl`](../../examples/02-intermediate/24-matrices.sl).
+The programs are
+[`24-matrices.sl`](../../examples/02-intermediate/24-matrices.sl),
+[`24b-matrix-arithmetic.sl`](../../examples/02-intermediate/24b-matrix-arithmetic.sl),
+[`24c-matrix-products.sl`](../../examples/02-intermediate/24c-matrix-products.sl) and
+[`24d-matrix-masks.sl`](../../examples/02-intermediate/24d-matrix-masks.sl).
 
 [Previous: Packages](10-packages.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
 

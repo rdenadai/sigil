@@ -58,7 +58,7 @@ class JunctionAssignmentAnalyzerMixin:
         compound = operator != ":="
 
         right = self._safe_visit(node.children[1])
-        right_type = self._node_type(right)
+        right_type = self._node_type(right) if compound else self._value_type(right)
         if isinstance(right_type, JunctionType):
             self._raise_error("Junction-valued assignment is not supported", node, TypeMismatchError, code="E0382")
 

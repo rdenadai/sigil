@@ -27,6 +27,7 @@ typedef struct {
 
 /* sleep */
 
+/* Every sleep returns this one; nothing writes to it. */
 static none_result slept = {.ok = 1};
 
 static void reject_sleep(sigil_task *task, void *env) {
@@ -242,6 +243,12 @@ static void serve_readers(void) {
 
 static void start_read_line(sigil_task *task, void *env) {
     line_reader *reader = env;
+    if (sigil_in_worker()) {
+        line_result *result = allocate(sizeof(*result));
+        result->error = (std_error){text("invalid_argument"), text("read_line: only the main thread can read stdin")};
+        sigil_task_complete(task, result);
+        return;
+    }
     reader->task = task;
     reader->previous = lines.last;
     *(lines.last != NULL ? &lines.last->next : &lines.first) = reader;

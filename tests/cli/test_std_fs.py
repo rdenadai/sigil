@@ -124,7 +124,8 @@ def test_a_synchronous_main_returns_the_error_of_std_io(tmp_path: Path, error: s
     else:
         assert (
             "main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
-            "Result[None, SharedError], or Result[None, MatrixError]" in errors(tmp_path, source)
+            "Result[None, SharedError], Result[None, WorkerError], or Result[None, MatrixError]"
+            in errors(tmp_path, source)
         )
 
 

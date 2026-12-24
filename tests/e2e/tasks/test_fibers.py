@@ -3,9 +3,12 @@
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP
-from tests.e2e.tasks.c_harness import FIBER, MODES, run_c
+from tests.e2e.tasks.c_harness import FIBER, MODES, RUNTIME, run_c
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+# The rest of the runtime reports the failures of a fiber.
+SOURCES = [FIBER, *sorted(RUNTIME.glob("*.c"))]
 
 # docs/examples/04-expert/21-async-await.sl: Tasks run on these fibers.
 ROUND_TRIPS = r"""
@@ -210,32 +213,32 @@ int main(void) {
 
 @pytest.mark.parametrize("asan", MODES)
 def test_fiber_round_trips_keep_locals_and_order(tmp_path, asan: bool) -> None:
-    result = run_c(tmp_path, ROUND_TRIPS, [FIBER], asan=asan)
+    result = run_c(tmp_path, ROUND_TRIPS, SOURCES, asan=asan)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1 2 3 4 6 "
 
 
 @pytest.mark.parametrize("asan", MODES)
 def test_optimized_fibers_keep_registers_and_rounding_mode(tmp_path, asan: bool) -> None:
-    result = run_c(tmp_path, LIVE_REGISTERS, [FIBER], asan=asan, optimize=True)
+    result = run_c(tmp_path, LIVE_REGISTERS, SOURCES, asan=asan, optimize=True)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "ok\n"
 
 
 @pytest.mark.parametrize("asan", MODES)
 def test_fiber_runs_deep_recursion_and_nested_fibers(tmp_path, asan: bool) -> None:
-    result = run_c(tmp_path, DEEP_AND_NESTED, [FIBER], asan=asan)
+    result = run_c(tmp_path, DEEP_AND_NESTED, SOURCES, asan=asan)
     assert result.returncode == 0, result.stderr
     assert result.stdout == "4000 3\n"
 
 
 @pytest.mark.parametrize("asan", MODES)
 def test_many_fibers_interleave(tmp_path, asan: bool) -> None:
-    result = run_c(tmp_path, MANY, [FIBER], asan=asan)
+    result = run_c(tmp_path, MANY, SOURCES, asan=asan)
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"{5 * sum(range(2000))}\n"
 
 
 def test_resuming_a_running_fiber_traps(tmp_path) -> None:
-    result = run_c(tmp_path, SELF_RESUME, [FIBER], asan=False)
+    result = run_c(tmp_path, SELF_RESUME, SOURCES, asan=False)
     assert result.returncode != 0

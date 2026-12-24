@@ -15,13 +15,13 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "strcmp": (("pointer", "pointer"), "i32"),
 }
 
-# Symbols that the C runtime, async runtime included, takes from the C library: `nm -u` of its objects, without
+# Symbols that the C runtime, the parts for async code and workers included, takes from the C library: `nm -u` of its objects, without
 # the symbols they define and without names that start with `_`. glibc's `__isoc23_` aliases count as the plain
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
     {
         "abort", "aligned_alloc", "atexit", "exit", "calloc", "chmod", "clearerr", "clock_gettime", "close", "closedir", "dup2",
-        "environ", "fchmod", "fchown", "fclose", "fcntl", "fdopen", "fdopendir", "feof", "ferror", "fflush", "fgetc", "fileno",
+        "environ", "fchmod", "fchown", "fclose", "fcntl", "fdopen", "fdopendir", "feof", "ferror", "fflush", "fileno",
         "fprintf", "fputc", "fputs", "fread", "free", "fseeko", "fstat", "fsync", "ftello", "ftruncate", "fwrite",
         "getcwd", "getdelim", "getenv", "getpid", "htons", "lstat", "malloc", "memchr", "memcmp", "memcpy", "memmove",
         "memset", "mkdir", "mkdtemp", "mmap", "mprotect", "munmap", "nanosleep", "open", "openat", "opendir", "poll",
@@ -36,7 +36,13 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write", "write",
         "access", "isatty", "kill", "sprintf", "uv_pipe_init", "uv_process_get_pid", "uv_process_kill", "uv_spawn",
         "newlocale", "strtod_l", "strtof_l", "geteuid", "posix_fallocate", "shm_open", "shm_unlink", "fopen",
-        "pwrite", "strtoull", "getppid", "prctl", "vsnprintf",
+        "pwrite", "strtoull", "getppid", "prctl", "dup", "flockfile", "freelocale", "funlockfile", "getc_unlocked",
+        "pthread_attr_destroy", "pthread_attr_init", "pthread_attr_setdetachstate", "pthread_attr_setstacksize",
+        "pthread_cond_destroy", "pthread_cond_init", "pthread_cond_signal", "pthread_cond_wait", "pthread_create",
+        "pthread_mutex_destroy", "pthread_mutex_init", "pthread_mutex_lock", "pthread_mutex_unlock",
+        "putc_unlocked", "sched_getaffinity", "vfprintf", "vsnprintf", "waitpid",
+        "acos", "asin", "atan", "atan2", "ceil", "cos", "exp", "expm1", "floor", "log",
+        "log10", "log1p", "log2", "pow", "rint", "sin", "sqrt", "tan", "trunc",
     }
 )  # fmt: skip
 # What libuv calls for its loop, sockets, DNS lookups and child processes. An export in the program replaces it there too.

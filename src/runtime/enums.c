@@ -1,18 +1,4 @@
-#include "runtime_internal.h"
-
-/* An enum value is one pointer to a cell. The cell starts like a class object, with a count and a table whose
- * first entry destroys it, so the last release of a long chain goes through the same list and does not recurse.
- * A variant without fields is one static cell with the count 0, which never changes and is never freed. */
-typedef struct {
-    uint64_t count;
-    const void *const *table;
-    uint64_t tag;
-    unsigned char fields[];
-} sigil_enum;
-
-static const sigil_type_ops *sigil_enum_fields(const sigil_enum *value) {
-    return value->table == NULL ? NULL : value->table[1];
-}
+#include "containers_internal.h"
 
 /* Move the fields into a new cell. */
 void *sigil_enum_new(const void *const *table, uint64_t tag, const void *fields) {

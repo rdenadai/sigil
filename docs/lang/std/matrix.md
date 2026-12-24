@@ -1,7 +1,7 @@
 # `std.matrix`: Create and Convert Matrices
 
-**Status: partial.** Constructors and conversions work. Arithmetic, comparisons,
-`matmul`, and reductions are not implemented yet; see
+**Status: partial.** The functions on this page work. Others, such as `linspace` and
+`concatenate`, are not implemented yet; see
 [SEP-059](../../proposals/059-numeric-matrices.md).
 
 [Matrices](../02-intermediate/11-matrices.md) explains the type `Matrix[T]` and its
@@ -41,6 +41,47 @@ fn full_like[T](m: Matrix[T], value: T) -> Matrix[T]
 - A shape can have a zero, as in `[0, 3]`, and at most 32 dimensions.
 - The `*_like` functions take the shape and the element type of `m`.
 - A negative dimension, or a shape that does not fit in memory, stops the program.
+
+## Arithmetic
+
+The [operators of a matrix](../02-intermediate/11-matrices.md#arithmetic) and
+[`a.matmul(b)`](../02-intermediate/11-matrices.md#matrix-product) stop the program when there
+is no result. These functions do the same work and return an `Err` instead:
+
+```text
+fn add[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
+fn subtract[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
+fn multiply[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
+fn divide[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]
+fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]
+```
+
+`T` is the element type of `a` and `b`. `Q` is `T` for floats and `float64` for integers;
+the compiler fills it in, so `matrix.divide[int32](a, b)` names only `T`. All but `matmul`
+take a number in place of a matrix, as in `matrix.add(m, 1)`.
+
+## Comparisons and choices
+
+```text
+fn equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn not_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn less[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn less_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn greater[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn greater_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]
+fn is_nan[T](m: Matrix[T]) -> Matrix[bool]
+fn is_finite[T](m: Matrix[T]) -> Matrix[bool]
+
+fn minimum[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T]
+fn maximum[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T]
+fn where[T](mask: Matrix[bool], when_true: Matrix[T], when_false: Matrix[T]) -> Matrix[T]
+fn atan2[T](y: Matrix[T], x: Matrix[T]) -> Matrix[T]
+```
+
+- They broadcast, and take a number in place of a matrix: `matrix.greater(m, 0)`.
+- Shapes that do not fit stop the program. There is no form that returns a `Result`.
+- `equal` and `not_equal` also compare masks. `is_nan`, `is_finite` and `atan2` need floats.
+- `minimum` and `maximum` give NaN when one of the two elements is NaN.
 
 ## Conversions
 
@@ -95,10 +136,11 @@ prints `matrix error [code]: message` and exits with status 1.
 | Code | Meaning |
 |---|---|
 | `ragged` | two rows of one level have different lengths |
-| `conversion` | an integer has no exact value in the element type |
+| `conversion` | an integer has no exact value in the element type, or in `float64` for `divide` |
+| `overflow` | the result of an integer operation does not fit in the element type |
 | `rank` | the matrix has another number of dimensions |
 | `length` | an array has another length, or a shape another number of elements |
-| `shape` | a dimension is negative, or there are more than 32 |
+| `shape` | a dimension is negative, there are more than 32, or two shapes do not fit together |
 | `size` | the number of elements is too large for any memory |
 | `memory` | there is not enough memory |
 

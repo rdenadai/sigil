@@ -14,6 +14,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     GenericType,
+    MatrixType,
     ProtocolType,
     RecordType,
     UnknownType,
@@ -152,6 +153,9 @@ class UnaryTernaryAnalyzerMixin:
                         self._raise_error(
                             "Postfix increment requires mutable target", node, TypeMismatchError, code="E0366"
                         )
+            place = self._value_type(operand)  # type: ignore[attr-defined]
+            if place.wide is not None:
+                self._raise_error(f"Cannot assign {operand_type} to {place}", node, TypeMismatchError, code="E0300")
             if operand_type not in NUMERIC_TYPES:
                 self._raise_error("Postfix increment requires numeric target", node, TypeMismatchError, code="E0300")
             if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol):
@@ -172,7 +176,11 @@ class UnaryTernaryAnalyzerMixin:
             self._raise_error("Unary '-' requires signed numeric operand", node, TypeMismatchError, code="E0300")
         elif operand_type not in NUMERIC_TYPES:
             self._raise_error(
-                f"Unary operator requires numeric operand, got {operand_type}", node, TypeMismatchError, code="E0300"
+                f"Unary operator requires numeric operand, got {operand_type}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                help="Use `m.negate()`" if isinstance(operand_type, MatrixType) else None,
             )
         else:
             result_type = operand_type
