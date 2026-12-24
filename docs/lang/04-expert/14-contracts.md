@@ -104,8 +104,8 @@ class Unique(Queue):
         ...
 ```
 
-A constructor takes `requires`, which runs before `super(...)`. It takes no `ensures`: a
-class has no invariant, because its methods change the fields one at a time.
+A constructor takes `requires`, which runs before `super(...)` and cannot use `self`.
+It takes no `ensures`: a class has no invariant, because its methods change the fields one at a time.
 
 ## Loops
 

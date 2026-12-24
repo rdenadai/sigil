@@ -52,6 +52,22 @@ class CallableAnalyzerMixin:
             return self._nested_result_context(semantic_type.inner)
         return None
 
+    def _becomes_constructor_call(self: Any, node: ASTNode, symbol: ClassSymbol) -> bool:
+        """Turn `Door.new(1)`, where ``node`` names the class, into `Door(1)`."""
+        call = node.children[0] if node.type == ASTType.CLASS_MEMBER_ACCESS and node.children else None
+        if (
+            call is None
+            or node.value == "self"
+            or call.type != ASTType.CALL_EXPRESSION
+            or call.value != "new"
+            or "type_arguments" in call.metadata
+            or self._find_method(symbol, "new") is None
+        ):
+            return False
+        node.type, node.children = ASTType.CALL_EXPRESSION, call.children
+        node.metadata["resolved_symbol"] = symbol
+        return True
+
     def _visit_CallExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a call expression and bind its arguments."""
         if node.value == "super":

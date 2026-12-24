@@ -28,17 +28,11 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     can_assign,
+    takes_junction,
 )
 from src.analyzer.type_parts import component_types
 from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTNode, ASTType
-
-
-def stores_junction(place: SemanticType | None) -> bool:
-    """Tell whether an Option, or one in a union, may hold a junction."""
-    if isinstance(place, OptionType):
-        return isinstance(place.inner, JunctionType) or stores_junction(place.inner)
-    return isinstance(place, UnionType) and any(stores_junction(member) for member in place.members)
 
 
 class OpenLiteralAnalyzerMixin(AnalyzerBase):
@@ -77,7 +71,8 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
 
         It is a junction, or a value of the protocol or generic class of the place.
         """
-        if stores_junction(declared) and any(isinstance(kind, JunctionType) for kind in kinds):
+        stores_junction = isinstance(declared, (OptionType, UnionType)) and takes_junction(declared)
+        if stores_junction and any(isinstance(kind, JunctionType) for kind in kinds):
             return True
         place, *arms = (kind.inner if isinstance(kind, OptionType) else kind for kind in (declared, *kinds))
         if is_open(declared) or is_row_type(place):
@@ -196,7 +191,9 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         advice = f"Give it a type, as in `let empty: {example} = {text}`"
         if isinstance(kind, EnumType) and literal.children:
             advice = f"Give its type arguments: write `{example}.{variant}` in place of `{text}`"
-        self._raise_error(message, literal, code="E0373", help=advice)
+        fitting = literal.metadata.get("fitting_members", ())
+        note = f"It fits {' and '.join(map(str, fitting))}" if fitting else None
+        self._raise_error(message, literal, code="E0373", help=advice, note=note)
 
     def _open_literal(self, node: ASTNode) -> ASTNode | None:
         """Find the first empty literal inside a value that still has no type."""
@@ -260,4 +257,4 @@ _EMPTY_LITERALS = {
 }
 
 
-__all__ = ["OpenLiteralAnalyzerMixin", "builds_result", "stores_junction", "without_call_parameters"]
+__all__ = ["OpenLiteralAnalyzerMixin", "builds_result", "without_call_parameters"]

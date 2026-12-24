@@ -388,15 +388,23 @@ class ClassLayoutMixin:
         arguments = tuple(bindings.get(owner_name, {}).get(parameter) for parameter in owner.type_parameters)
         return self._specialized_class_name(name, arguments) if arguments else name
 
+    def _default_owner_index(self: Any, layout_name: str, field_name: str) -> int:
+        """Return the place, in the order of a class, of the class that declares a field."""
+        symbol = self._class_symbol_by_name(layout_name.split(".", 1)[0])
+        for index, owner_name in enumerate(getattr(symbol, "mro", ())):
+            owner = self._class_mro_symbol(symbol, owner_name)
+            if owner is not None and field_name in owner.attributes:
+                return index
+        return 0
+
     def _default_bindings(self: Any, layout_name: str, field_name: str) -> dict[str, SemanticType]:
         """Return the type arguments of the class that declares a field, for its default value."""
         symbol = self._class_symbol_by_name(layout_name.split(".", 1)[0])
         own = self._class_type_substitutions.get(layout_name, {})
-        for owner_name in getattr(symbol, "mro", ()):
-            owner = self._class_mro_symbol(symbol, owner_name)
-            if owner is not None and field_name in owner.attributes:
-                return self._mro_substitutions(layout_name, own).get(owner_name, {})
-        return own
+        if not getattr(symbol, "mro", ()):
+            return own
+        owner = symbol.mro[self._default_owner_index(layout_name, field_name)]
+        return self._mro_substitutions(layout_name, own).get(owner, {})
 
     def _class_source_name(self, class_name: str) -> str:
         base_name = class_name.split("[", 1)[0]

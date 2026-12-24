@@ -35,7 +35,7 @@ class JunctionCodegenMixin(
             )
             result = self._builder.call(runtime, (value,), name="junction_boolean_collapse")
             if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION} or (
-                self._junction_member_expression_owned(node)
+                self._junction_member_expression_owned(node) or self._member_access_returns_call(node)
             ):
                 if node.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
@@ -63,6 +63,10 @@ class JunctionCodegenMixin(
             if node.metadata.get("junction_receiver_expression") is not None:
                 return self._emit_temporary_junction_member_access(node)
             return self._emit_junction_member_call(node)  # type: ignore[attr-defined]
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            distributed = self._emit_distributed_member_call(node)  # type: ignore[attr-defined]
+            if distributed is not None:
+                return distributed
         if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.metadata.get("junction_member_write_plan"):
             return self._emit_assignment(node)
         if node.type == ASTType.CALL_EXPRESSION and any(node.metadata.get(key) is not None for key in RECEIVERS):
