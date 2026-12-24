@@ -22,6 +22,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     can_assign,
+    entered_type,
 )
 from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenOperator
@@ -59,7 +60,10 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         else:
             element = expected.element if isinstance(expected, (CollectionType, ArrayType)) else None
             kinds = (element,) * len(nodes)
-        return tuple(self._node_type(self._visit_declared(node, kind)) for node, kind in zip(nodes, kinds, strict=True))
+        return tuple(
+            entered_type(self._node_type(self._visit_declared(node, kind)), kind)
+            for node, kind in zip(nodes, kinds, strict=True)
+        )
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
         elements: list[SemanticType] = []
@@ -90,10 +94,11 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                     )
                     source = CollectionType("list", UnknownType())
                 self._record_type(child, source)
-                elements.append(source.element.wide or source.element)
+                kind = source.element.wide or source.element
+                elements.append(entered_type(kind, declared.element if declared is not None else None))
             else:
                 element = declared.element if declared is not None else None
-                elements.append(self._node_type(self._visit_declared(child, element)))
+                elements.append(entered_type(self._node_type(self._visit_declared(child, element)), element))
         if not elements and declared is not None:
             self._type_empty_literal(node, declared)  # type: ignore[attr-defined]
             return node
@@ -186,11 +191,12 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             return node
         keys: list[SemanticType] = []
         values: list[SemanticType] = []
+        key, value = (expected.key, expected.value) if isinstance(expected, MapType) else (None, None)
         for entry in node.children:
-            self._visit_declared(entry.children[0], expected.key if isinstance(expected, MapType) else None)
-            self._visit_declared(entry.children[1], expected.value if isinstance(expected, MapType) else None)
-            keys.append(self._node_type(entry.children[0]))
-            values.append(self._node_type(entry.children[1]))
+            self._visit_declared(entry.children[0], key)
+            self._visit_declared(entry.children[1], value)
+            keys.append(entered_type(self._node_type(entry.children[0]), key))
+            values.append(entered_type(self._node_type(entry.children[1]), value))
         key_type = self._common_elements(tuple(keys), node)
         value_type = self._common_elements(tuple(values), node)
         if isinstance(expected, MapType):

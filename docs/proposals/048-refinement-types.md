@@ -111,7 +111,8 @@ A refinement `R` of base `B` is a nominal subtype of `B`:
   does not convert to another refinement of `int32` without an entry point.
 - Collections are invariant: `list[Port]` is not a `list[int32]`, since an `append` through
   the second name could add a 0. No conversion copies it. A spread does:
-  `let numbers: list[int32] = [...ports]`.
+  `let numbers: list[int32] = [...ports]`. The elements of a new literal enter the declared
+  element type one by one, so an `Option[Port]` may stand in a `list[Option[int32]]`.
 - Types whose values cannot change follow their parts: `Option[Port]`, `Result[Port, E]`,
   `tuple[Port, string]`, `Iterator[Port]`, and a record `Box[Port]` convert to the same
   type with `int32`.
