@@ -137,6 +137,69 @@ def test_arms_cover_the_parts_of_a_generic_value() -> None:
     assert _errors("Result[T, Option[Light]]", ["Ok(v)", "Err(None)", "Err(_: Light)"], "[T]") == []
 
 
+GADTS = """enum Val[T]:
+    Num { value: int32 } -> Val[int32]
+    Truth { yes: bool } -> Val[bool]
+    Less { inner: Val[T] }
+
+record Pair[T]:
+    a: Val[T]
+    b: Val[T]
+
+"""
+
+
+def _gadt_errors(subject: str, arms: list[str]) -> list:
+    rows = "".join(f"        {arm} => {index}\n" for index, arm in enumerate(arms))
+    errors = _analyze(f"{GADTS}fn inspect[T](value: {subject}) -> int32:\n    return match value:\n{rows}")
+    return [(error.code, error.note) for error in errors]
+
+
+# docs/examples/03-advanced/15h-gadts.sl
+@pytest.mark.parametrize(
+    ("subject", "arms"),
+    [
+        # A variant that the type cannot have needs no arm, at any depth.
+        ("Result[string, Val[int32]]", ["Ok(_)", "Err(Num)", "Err(Less)"]),
+        ("Option[Result[Val[bool], string]]", ["None", "Ok(Truth)", "Ok(Less)", "Err(_)"]),
+        ("tuple[Val[int32], Val[bool]]", ["(Num, Truth)", "(Less, _)", "(_, Less)"]),
+        ("Pair[bool]", ["Pair { a: Truth }", "Pair { a: Less }"]),
+        ("Result[Val[T], string]", ["Ok(Num)", "Ok(Truth)", "Ok(Less)", "Err(_)"]),
+        # A variant in one place says which variants another place can have.
+        ("tuple[Val[T], Val[T]]", ["(Num, Num)", "(Truth, Truth)", "(Less, _)", "(_, Less)"]),
+        ("Pair[T]", ["Pair { a: Num, b: Num }", "Pair { a: Less }", "Pair { a: Truth, b: Truth }", "Pair { b: Less }"]),
+        (
+            "tuple[Val[T], Result[Option[Val[T]], string]]",
+            ["(Num, Ok(Num))", "(Truth, _)", "(Less, _)", "(Num, Err(_))", "(_, Ok(None))", "(_, Ok(Less))"],
+        ),
+        (
+            "tuple[Option[Val[T]], Val[T]]",
+            ["(None, _)", "(_: Val[int32], Num)", "(_, Less)", "(Truth, Truth)", "(Less, _)"],
+        ),
+    ],
+)
+def test_variants_that_a_type_cannot_have_need_no_arm(subject: str, arms: list[str]) -> None:
+    assert _gadt_errors(subject, arms) == []
+    assert _gadt_errors(subject, [*arms, "_"]) == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms", "missing"),
+    [
+        ("Result[string, Val[int32]]", ["Ok(_)", "Err(Num)"], "`Err(Less)`"),
+        ("tuple[Val[T], Val[T]]", ["(Num, Num)", "(Less, _)", "(_, Less)"], "`(Truth, Truth)`"),
+        # The first `a` can still be a `Truth`: only the second arm knows that `T` is `int32`.
+        (
+            "tuple[Val[T], Pair[T]]",
+            ["(_, Pair { a: Num })", "(Num, Pair { a: _ })", "(Less, _)"],
+            "`(Truth, Pair { a: Truth })`",
+        ),
+    ],
+)
+def test_what_one_arm_knows_does_not_cover_the_others(subject: str, arms: list[str], missing: str) -> None:
+    assert _gadt_errors(subject, arms) == [("E0376", f"the arms do not cover {missing}")]
+
+
 def _wide(count: int) -> str:
     return "enum Wide:\n" + "".join(f"    V{index}\n" for index in range(count)) + "\n"
 

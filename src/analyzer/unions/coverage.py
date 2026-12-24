@@ -2,6 +2,9 @@
 
 The arms are rows of patterns, and each step splits the rows by the choices that one column of patterns names.
 A choice that no row names is one step for all such choices, so a wide enum costs one step for each arm.
+
+A variant with a result type also says what the type parameters around the match are. The other columns then lose the
+variants that no value has together with it.
 """
 
 from __future__ import annotations
@@ -12,7 +15,15 @@ from itertools import islice
 
 from src.analyzer.enums.patterns import coverage_units, unit_labels
 from src.analyzer.type_parts import subject_members
-from src.analyzer.types import NONE, EnumType, ResultType, SemanticType, TupleType
+from src.analyzer.types import (
+    NONE,
+    EnumType,
+    GenericType,
+    ResultType,
+    SemanticType,
+    TupleType,
+    substitute_type,
+)
 from src.analyzer.unions.members import selected_members
 from src.parser.schema import ASTNode, ASTType
 
@@ -23,6 +34,8 @@ MAXIMUM_STEPS = 20_000
 type Choice = SemanticType | str
 # An arm and its patterns for the columns that are still open. None matches every value.
 type Row = tuple[int, tuple[ASTNode | None, ...]]
+# What the variants in some patterns say of the type parameters around the match.
+type Equalities = dict[str, SemanticType]
 
 
 class TooManySteps(Exception):
@@ -34,20 +47,21 @@ class PatternCoverage:
     """What the arms of a match leave out, for each choice of the subject."""
 
     guarded: frozenset[int]
+    equalities: list[Equalities]  # Those of each arm.
     missing: dict[Choice, str] = field(default_factory=dict)
     _known: dict[tuple, list[str] | None] = field(default_factory=dict)
-    _choices: dict[SemanticType, dict[Choice, str]] = field(default_factory=dict)
+    _choices: dict[SemanticType, dict[Choice, tuple[str, Equalities]]] = field(default_factory=dict)
     _steps: int = 0
 
     def find(self, rows: list[Row], kind: SemanticType) -> None:
         """Fill `missing` with a pattern for each choice that some value of it leaves to no arm."""
-        for choice, columns, chosen, written in self._split(rows, 0, (kind,), every=True):
-            left_out = self._left_out(chosen, columns)
+        for choice, columns, chosen, written in self._split(rows, 0, (kind,), {}, every=True):
+            left_out = self._left_out(chosen, columns, self._choices[kind.wide or kind][choice][1])
             if left_out is not None:
                 self.missing.setdefault(choice, written(left_out))
 
-    def _left_out(self, rows: list[Row], columns: tuple[SemanticType, ...]) -> list[str] | None:
-        """Return patterns for a value that no row matches, or None."""
+    def _left_out(self, rows: list[Row], columns: tuple[SemanticType, ...], known: Equalities) -> list[str] | None:
+        """Return patterns for a value that no row matches, or None. The `known` types hold for the value."""
         self._steps += 1 + len(rows)
         if self._steps > MAXIMUM_STEPS:
             raise TooManySteps
@@ -59,39 +73,54 @@ class PatternCoverage:
         else:
             if not rows:
                 return ["_"] * len(columns)
-        key = tuple((arm, *map(id, patterns)) for arm, patterns in live)
+        if known:
+            columns = tuple(substitute_type(kind, known) for kind in columns)
+        key = (columns, *((arm, *map(id, patterns)) for arm, patterns in live))
         if key not in self._known:
-            self._known[key] = self._explored(live, columns)
+            self._known[key] = self._explored(live, columns, known)
         return self._known[key]
 
-    def _explored(self, live: list[Row], columns: tuple[SemanticType, ...]) -> list[str] | None:
+    def _explored(self, live: list[Row], columns: tuple[SemanticType, ...], known: Equalities) -> list[str] | None:
         column = next((index for index, pattern in enumerate(live[0][1]) if pattern is not None), None)
         if column is None:
-            return self._left_out(live[1:], columns) if live[0][0] in self.guarded else None
+            return self._left_out(live[1:], columns, known) if live[0][0] in self.guarded else None
         example = None
-        for _, inner, chosen, written in self._split(live, column, columns):
-            left_out = self._left_out(chosen, (*columns[:column], *inner, *columns[column + 1 :]))
+        choices = self._choices_of(columns[column])
+        for choice, inner, chosen, written in self._split(live, column, columns, known):
+            said = choices[choice][1]
+            if said:
+                said = {name: substitute_type(kind, said) for name, kind in known.items()} | said
+            left_out = self._left_out(chosen, (*columns[:column], *inner, *columns[column + 1 :]), said or known)
             if left_out is not None and example is None:
                 end = column + len(inner)
                 example = [*left_out[:column], written(left_out[column:end]), *left_out[end:]]
         return example
 
+    def _choices_of(self, kind: SemanticType) -> dict[Choice, tuple[str, Equalities]]:
+        if (kind := kind.wide or kind) not in self._choices:
+            self._choices[kind] = _choices(kind)
+        return self._choices[kind]
+
     def _split(
-        self, rows: list[Row], column: int, columns: tuple[SemanticType, ...], *, every: bool = False
+        self,
+        rows: list[Row],
+        column: int,
+        columns: tuple[SemanticType, ...],
+        known: Equalities,
+        *,
+        every: bool = False,
     ) -> Iterator[tuple]:
         """Yield each choice of the column with the columns of its parts, its rows, and how to write its pattern."""
         kind = columns[column].wide or columns[column]
-        choices = self._choices.get(kind)
-        if choices is None:
-            choices = self._choices[kind] = _choices(kind)
+        choices = self._choices_of(kind)
         named: dict[Choice, list[tuple[int, ASTNode | None]]] = {}
         everywhere: list[int] = []
-        for position, (_, patterns) in enumerate(rows):
+        for position, (arm, patterns) in enumerate(rows):
             pattern = patterns[column]
             if pattern is None:
                 everywhere.append(position)
                 continue
-            for choice, part in _selected(pattern, kind):
+            for choice, part in _selected(pattern, kind, (self.equalities[arm], known)):
                 if choice in choices:  # An arm can also name a value that this type does not have.
                     named.setdefault(choice, []).append((position, part))
         others = (choice for choice in choices if choice not in named)
@@ -99,7 +128,7 @@ class PatternCoverage:
             written = named.get(choice, [])
             merged = sorted([*((position, None) for position in everywhere), *written], key=lambda item: item[0])
             yield from self._parts(
-                choice, kind, [(rows[position], part) for position, part in merged], column, choices[choice]
+                choice, kind, [(rows[position], part) for position, part in merged], column, choices[choice][0]
             )
 
     @staticmethod
@@ -135,8 +164,10 @@ class PatternCoverage:
                 lambda parts: f"({', '.join(parts)}{', ..._' if base.variadic else ''})",
             )
         elif patterns and all(part.type == ASTType.STRUCT_PATTERN for part in patterns):
+            arguments = base.arguments if isinstance(base, GenericType) else ()
+            bindings = dict(zip(patterns[0].metadata.get("type_parameters", ()), arguments, strict=False))
             fields = {
-                str(item.value): item.metadata["field_type"]
+                str(item.value): substitute_type(item.metadata["field_type"], bindings)
                 for part in patterns
                 for item in part.children
                 if item.type != ASTType.REST_PATTERN
@@ -165,19 +196,24 @@ class PatternCoverage:
             yield choice, (), [row for _, row in everywhere], lambda _: shown
 
 
-def _choices(kind: SemanticType) -> dict[Choice, str]:
-    """Return the choices of a type, each with a pattern for it."""
+def _choices(kind: SemanticType) -> dict[Choice, tuple[str, Equalities]]:
+    """Return the choices of a type, each with a pattern for it and with what it says of the type parameters."""
     if isinstance(kind, ResultType):
-        return {"Ok": "Ok(_)", "Err": "Err(_)"}
+        return {"Ok": ("Ok(_)", {}), "Err": ("Err(_)", {})}
     members = subject_members(kind)
     if members is None and not isinstance(kind, EnumType):
-        return {kind: "_"}
+        return {kind: ("_", {})}
     present = [member for member in members or (kind,) if member != NONE]
     labels = unit_labels(tuple(present), qualified=len(present) > 1)
-    return {
-        choice: labels[choice][0] if choice in labels else "None" if choice == NONE else f"_: {choice}"
-        for choice in coverage_units(members or (kind,))
-    }
+    choices: dict[Choice, tuple[str, Equalities]] = {}
+    for choice in coverage_units(members or (kind,)):
+        if choice in labels:
+            written, record, enum = labels[choice]
+            solution = record.solve(enum.arguments) if enum.arguments else None
+            choices[choice] = written, solution.equalities if solution else {}
+        else:
+            choices[choice] = "None" if choice == NONE else f"_: {choice}", {}
+    return choices
 
 
 def _open(pattern: ASTNode) -> ASTNode | None:
@@ -191,7 +227,21 @@ def _open(pattern: ASTNode) -> ASTNode | None:
     return pattern
 
 
-def _selected(pattern: ASTNode, kind: SemanticType) -> Iterator[tuple[Choice, ASTNode | None]]:
+def _members_of(kind: SemanticType, selected: SemanticType, facts: tuple[Equalities, ...]) -> list[SemanticType]:
+    """Return the members of a type that a pattern selects: it can write their types with what its arm knows."""
+
+    def known(member: SemanticType) -> SemanticType:
+        for equalities in facts:
+            member = substitute_type(member, equalities)
+        return member
+
+    chosen = {known(member) for member in selected_members(selected)}
+    return [member for member in subject_members(kind) or (kind,) if known(member) in chosen]
+
+
+def _selected(
+    pattern: ASTNode, kind: SemanticType, facts: tuple[Equalities, ...]
+) -> Iterator[tuple[Choice, ASTNode | None]]:
     """Yield each choice that a pattern names, with the pattern for its parts."""
     opened = _open(pattern)
     if opened is None:
@@ -201,7 +251,7 @@ def _selected(pattern: ASTNode, kind: SemanticType) -> Iterator[tuple[Choice, AS
     pattern = opened
     if pattern.type == ASTType.OR_PATTERN:
         for item in pattern.children:
-            yield from _selected(item, kind)
+            yield from _selected(item, kind, facts)
         return
     if pattern.type == ASTType.RESULT_PATTERN and isinstance(kind, ResultType):
         yield str(pattern.value), pattern
@@ -210,23 +260,27 @@ def _selected(pattern: ASTNode, kind: SemanticType) -> Iterator[tuple[Choice, AS
         yield NONE, None
         return
     if pattern.type == ASTType.TYPE_PATTERN:
-        selected = pattern.metadata["union_select"]
+        members = _members_of(kind, pattern.metadata["union_select"], facts)
         head = _open(pattern.children[0])
         if head is None:
-            yield from ((choice, None) for choice in coverage_units(selected_members(selected)))
-        elif isinstance(selected, ResultType):
-            yield selected, head
-        else:
-            yield from _selected(head, selected)
+            yield from ((choice, None) for choice in coverage_units(tuple(members)))
+            return
+        for member in members:
+            if isinstance(member, ResultType):
+                yield member, head
+            else:
+                yield from _selected(head, member, facts)
         return
-    member = kind if subject_members(kind) is None else pattern.metadata.get("union_select", kind)
-    if "enum_variant" in pattern.metadata and isinstance(member, EnumType):
-        yield member.variant(pattern.metadata["enum_variant"]), pattern
-    else:
-        whole = pattern.type == ASTType.LIST_PATTERN and [item.type for item in pattern.children] == [
-            ASTType.REST_PATTERN
-        ]
-        yield member, None if whole else pattern
+    whole = pattern.type == ASTType.LIST_PATTERN and [item.type for item in pattern.children] == [ASTType.REST_PATTERN]
+    for member in (
+        [kind]
+        if subject_members(kind) is None
+        else _members_of(kind, pattern.metadata.get("union_select", kind), facts)
+    ):
+        if "enum_variant" in pattern.metadata and isinstance(member, EnumType):
+            yield member.variant(pattern.metadata["enum_variant"]), pattern
+        else:
+            yield member, None if whole else pattern
 
 
 def _filled(parts: list[ASTNode | None], width: int) -> tuple[ASTNode | None, ...]:
@@ -240,7 +294,10 @@ def _fields(pattern: ASTNode | None, names: dict[str, SemanticType]) -> tuple[AS
 
 def missing_parts(arms: list[ASTNode], kind: SemanticType) -> dict[Choice, str] | None:
     """Return a pattern for each choice of a `kind` that the arms leave out, or None when it needs too many steps."""
-    coverage = PatternCoverage(frozenset(index for index, arm in enumerate(arms) if len(arm.children) == 3))
+    coverage = PatternCoverage(
+        frozenset(index for index, arm in enumerate(arms) if len(arm.children) == 3),
+        [arm.metadata.get("equalities") or {} for arm in arms],
+    )
     rows: list[Row] = [(index, (_open(arm.children[0]),)) for index, arm in enumerate(arms)]
     if any(pattern is None and index not in coverage.guarded for index, (pattern,) in rows):
         return {}

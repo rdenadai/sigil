@@ -309,6 +309,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
     ) -> dict[str, SemanticType]:
         pattern.metadata["irrefutable_nominal"] = True
         pattern.metadata["irrefutable_record"] = True
+        pattern.metadata["type_parameters"] = record.type_parameters
         substitutions = (
             dict(zip(record.type_parameters, subject_type.arguments, strict=True))
             if isinstance(subject_type, GenericType)
@@ -333,7 +334,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     help=f"Use one of the {record.noun.lower()}'s declared fields",
                 )
             field_type = self._substitute_type(attribute.type, substitutions)  # type: ignore[attr-defined]
-            field.metadata["field_type"] = field_type
+            field.metadata["field_type"] = attribute.type  # The coverage has its own substitutions.
             self._merge_pattern_bindings(record_bindings, self._analyze_pattern(field.children[0], field_type), field)
         rest_type = self._record_rest_type(pattern, subject_type, record)  # type: ignore[attr-defined]
         if rest_type is not None:

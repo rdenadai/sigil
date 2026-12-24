@@ -157,7 +157,7 @@ parameter, such as `extra: T` or `items: list[T]`. After the arm, `T` is unknown
 
 - When the type of the subject is known, only the variants that can build it need an arm.
   A `match` on an `Expr[bool]` has none for `IntLit` and `Add`; an arm for one is the
-  error `E0321`.
+  error `E0321`. The same holds for an `Expr[bool]` inside a `Result`, a tuple, or a record.
 - Each arm is compared with the type that the `match` must have. Return the `match`, or
   give the variable a type: `let result: T = match expr:`. Without one, arms of different
   types are the error `E0373`.

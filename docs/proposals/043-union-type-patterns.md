@@ -397,6 +397,11 @@ match (light, waiting):                          # tuple[Light, bool]
 - Literals, ranges, guards, and list patterns other than `[...rest]` cover nothing,
   at any depth. Two equal literals are the matter of the
   [linter](036-linter.md), not of this rule.
+- A variant that the type cannot have needs no arm, also inside a part: `Err(Num)`
+  covers the error of a `Result[string, Val[int32]]` when the other variants of
+  `Val` build other types. A variant in one part also says what the other parts can
+  be. For a `tuple[Val[T], Val[T]]`, `(Num, Num)` and `(Truth, Truth)` are enough
+  when no other pair has one `T`. See [SEP-050](050-gadts.md#impossible-variants).
 - When a part is missing, the error writes a pattern for it: `Err(Broke)` or
   `(Green, _)`. The code is `E0320` for a union, an `Option`, or an enum, and
   `E0376` for the other types.
