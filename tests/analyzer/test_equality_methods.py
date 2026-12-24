@@ -1,9 +1,11 @@
 """Which classes compare and hash with their own methods, and the errors of the others."""
 
+from pathlib import Path
 from textwrap import dedent
 
 import pytest
 
+from tests.analyzer.purity.programs import errors
 from tests.analyzer.test_core_protocols import analyze, failure
 
 # Coverage: docs/examples/03-advanced/16f-equality-and-hashing.sl
@@ -76,6 +78,24 @@ fn code[T](value: T) -> int64:
 """
     message = f"{use} type '{kind}' is not hashable"
     assert error_in_main(ONLY_EQUALS + helpers, statement) == ("E0305", message, NO_HASH, HASH)
+
+
+@pytest.mark.parametrize("statement", ["print({items}.len())", "print(hash(items))", "print(need(items))"])
+@pytest.mark.parametrize(("element", "value"), [("list[int32]", "[1]"), ("Key", "Key()")])
+def test_a_persistent_collection_is_a_key_only_with_its_elements(
+    tmp_path: Path, statement: str, element: str, value: str
+) -> None:
+    source = dedent(f"""
+        from std.collections import PersistentVector
+        fn need[T: Hashable](value: T) -> int64:
+            return value.hash()
+        fn main() -> None:
+            let items = PersistentVector[{element}]([{value}])
+            {statement}
+    """)
+    ((code, _, message),) = errors(tmp_path, source.replace("fn need", f"{ONLY_EQUALS}fn need", 1))
+    assert code == "E0305"
+    assert message.endswith(f"type '{element}' is not hashable")
 
 
 def test_the_methods_can_follow_the_use_as_a_key() -> None:
@@ -159,6 +179,7 @@ def test_wrong_uses(statement: str, code: str, message: str) -> None:
         ("list[int32]", "Hashable"),
         ("map[string, int32]", "Hashable"),
         ("tuple[int32, list[int32]]", "Hashable"),
+        ("Matrix[int32]", "Hashable"),
     ],
 )
 def test_types_without_the_protocol(kind: str, bound: str) -> None:

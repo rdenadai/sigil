@@ -6,7 +6,7 @@ from typing import Any
 
 from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, persistent_arguments
 from src.analyzer.types import (
     ClassType,
     FunctionType,
@@ -380,6 +380,8 @@ class ProtocolConformanceMixin:
                 continue
             if error_code == "E0304" and self._uses_identity(protocol_symbol, name, class_symbol):
                 continue
+            if name == "hash" and persistent_arguments(value_type) is not None:
+                self._validate_hashable_key(value_type, node, use="Hashed value")
             owner_name, owner = self._protocol_member_owner(
                 protocol_type, class_symbol, "method", name, node, error_code
             )
