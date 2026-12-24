@@ -23,7 +23,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0312", "Row type in an unsupported position", "030-row-polymorphism.md"),
     ("E0313", "Type test on a row value", "030-row-polymorphism.md"),
     ("E0314", "Invalid row tail", "030-row-polymorphism.md"),
-    ("E0320", "`match` does not cover every member of a union or `Option` subject", "043-union-type-patterns.md"),
+    ("E0320", "`match` leaves out a case that a pattern can name", "043-union-type-patterns.md"),
     ("E0321", "Match arm can never match", "043-union-type-patterns.md"),
     ("E0322", "Type is not a member of the subject", "043-union-type-patterns.md"),
     ("E0323", "Type test on a subject that is not a union, `Option`, or protocol value", "043-union-type-patterns.md"),

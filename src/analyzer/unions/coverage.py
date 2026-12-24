@@ -145,7 +145,12 @@ class PatternCoverage:
         patterns = [part for _, part in rows if part is not None]
         base = choice if isinstance(choice, str) else choice.wide or choice
         if isinstance(base, ResultType) or base == BOOL:
-            yield choice, (choice,), [replaced(row, (part,)) for row, part in rows], lambda parts: parts[0]
+            yield (
+                choice,
+                (choice,),
+                [replaced(row, (part,)) for row, part in rows],
+                lambda parts: _shown(parts, parts[0], shown),
+            )
         elif kind == BOOL:
             yield choice, (), [replaced(row, ()) for row, _ in rows], lambda _: shown
         elif isinstance(choice, str):
@@ -165,7 +170,7 @@ class PatternCoverage:
                     replaced(row, _filled([_open(item) for item in part.children] if part else [], len(columns)))
                     for row, part in rows
                 ],
-                lambda parts: f"({', '.join(parts)}{', ..._' if base.variadic else ''})",
+                lambda parts: _shown(parts, f"({', '.join(parts)}{', ..._' if base.variadic else ''})", shown),
             )
         elif patterns and all(part.type == ASTType.STRUCT_PATTERN for part in patterns):
             arguments = base.arguments if isinstance(base, GenericType) else ()
@@ -179,9 +184,8 @@ class PatternCoverage:
             name = str(patterns[0].value)
 
             def written(parts: list[str]) -> str:
-                shown = [f"{key}: {part}" for key, part in zip(fields, parts, strict=True) if part != "_"]
-                rest = ["..._"] if len(shown) < len(fields) else []
-                return f"{name} {{ {', '.join([*shown, *rest])} }}" if shown else name
+                given = [f"{key}: {part}" for key, part in zip(fields, parts, strict=True) if part != "_"]
+                return _shown(parts, f"{name} {{ {', '.join(given)} }}", shown)
 
             yield (
                 choice,
@@ -234,6 +238,11 @@ def _different(others: list[Choice], choices: dict[Choice, tuple[str, Equalities
             said.append(equalities)
             different.append(choice)
     return different
+
+
+def _shown(parts: list[str], written: str, whole: str) -> str:
+    """Write a pattern with its parts, or the one for every value of the choice when all of them are `_`."""
+    return whole if all(part == "_" for part in parts) else written
 
 
 def _open(pattern: ASTNode) -> ASTNode | None:

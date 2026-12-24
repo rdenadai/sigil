@@ -101,8 +101,14 @@ fn report(result: Result[string, Why]) -> string:
         Err(Broke { code }) => `error {code}`
 ```
 
-Without the last arm the compiler says ``the arms do not cover `Err(Broke)` ``. A last
-`_` after these three arms is accepted too: you may leave it out, and you may keep it.
+Without the last arm the error `E0320` names the case and an arm for it:
+
+```text
+   = note: missing case: Err(Broke)
+   = help: Add an arm such as `Err(Broke) => ...`, or a final `_` arm
+```
+
+A last `_` after these three arms is accepted too: you may leave it out, and you may keep it.
 Only when each arm covers a whole member of a union, an `Option`, or an enum is a `_`
 after all of them error `E0321`. The arms `true` and `false`
 cover a `bool`, also inside a tuple or a record. Other literals, ranges, and guards cover

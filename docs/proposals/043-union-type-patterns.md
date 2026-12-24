@@ -407,9 +407,10 @@ match (light, waiting):                          # tuple[Light, bool]
   `Val` build other types. A variant in one part also says what the other parts can
   be. For a `tuple[Val[T], Val[T]]`, `(Num, Num)` and `(Truth, Truth)` are enough
   when no other pair has one `T`. See [SEP-050](050-gadts.md#impossible-variants).
-- When a part is missing, the error writes a pattern for it: `Err(Broke)` or
-  `(Green, _)`. The code is `E0320` for a union, an `Option`, or an enum, and
-  `E0376` for the other types.
+- An incomplete match is error `E0320`, and the error writes a missing case as a
+  pattern: `Err(Broke)` or `(Green, false)`. A match that ends with no `_` is `E0376`
+  only when no pattern can name what is missing: on a number, a string, a list, a
+  protocol value, or a tuple, record, or class where such parts alone are open.
 - The analyzer splits the arms by the choices that they name, and all the choices
   that no arm names count as one. The work can still double with each column of a
   wide tuple. After a fixed number of steps the analyzer stops, and only arms that
@@ -621,7 +622,7 @@ a free block so that other work on `E0309` and later does not collide.
 
 | Code | Meaning |
 |---|---|
-| `E0320` | `match` does not cover every member of a union or `Option` subject |
+| `E0320` | `match` does not cover every member of a union or `Option`, every variant of an enum, or every case of another subject |
 | `E0321` | Arm can never match: earlier arms cover every member it selects |
 | `E0322` | Type is not a member of the subject; also `is None`, `is not None`, and a `None` pattern on a union subject |
 | `E0323` | Type test on a subject that is not a union, `Option`, or protocol value (includes junctions and type parameters) |

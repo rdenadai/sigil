@@ -48,7 +48,8 @@ block.
   or a rest-only list pattern. See [SEP-033](033-surface-ergonomics.md).
   A match whose arms cover every value of a `bool`, a `Result`, a tuple, a record, or a class
   needs none of these, and may still end with one: see [SEP-043](043-union-type-patterns.md#coverage-of-parts).
-  A bare name as the final arm still needs `_ as name` there.
+  A bare name as the final arm still needs `_ as name` there. Without one of these,
+  a missing case that a pattern can name is error `E0320`, and any other one `E0376`.
 - Identifier patterns bind the matched value into the arm body and
   any guard on the same arm.
 - OR-pattern alternatives must define the same bindings with the same types.

@@ -96,9 +96,9 @@ def test_a_wildcard_after_them_is_accepted(subject: str, arms: list[str]) -> Non
 @pytest.mark.parametrize(
     ("subject", "arms", "code", "missing"),
     [
-        ("Result[int32, Why]", ["Ok(n)", "Err(Missing)"], "E0376", "`Err(Broke)`"),
-        ("Result[int32, Why]", ["Ok(n)", "Err(Missing)", "Err(Broke { code: 1 })"], "E0376", "`Err(Broke)`"),
-        ("Result[int32, Why]", ["Ok(n) if n > 1", "Err(Missing)", "Err(Broke)"], "E0376", "`Ok(_)`"),
+        ("Result[int32, Why]", ["Ok(n)", "Err(Missing)"], "E0320", "Err(Broke)"),
+        ("Result[int32, Why]", ["Ok(n)", "Err(Missing)", "Err(Broke { code: 1 })"], "E0320", "Err(Broke)"),
+        ("Result[int32, Why]", ["Ok(n) if n > 1", "Err(Missing)", "Err(Broke)"], "E0320", "Ok(_)"),
         ("Option[Result[int32, Why]]", ["None", "Ok(n)", "Err(Missing)"], "E0320", "Err(Broke)"),
         ("Job", ["Waiting", "Ended { result: Ok(n) }"], "E0320", "Ended { result: Err(_) }"),
         (
@@ -107,10 +107,10 @@ def test_a_wildcard_after_them_is_accepted(subject: str, arms: list[str]) -> Non
             "E0320",
             "Ended { result: Err(Missing) }",
         ),
-        ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(Amber, Green)"], "E0376", "`(Amber, Amber)`"),
-        ("Pair", ["Pair { left: Red }", "Pair { right: None }"], "E0376", "`Pair { left: Amber, right: Red }`"),
-        ("tuple[bool, bool]", ["(true, _)", "(false, true)"], "E0376", "`(false, false)`"),
-        ("Result[bool, string]", ["Ok(true)", "Ok(false) if 1 > 2", "Err(_)"], "E0376", "`Ok(false)`"),
+        ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(Amber, Green)"], "E0320", "(Amber, Amber)"),
+        ("Pair", ["Pair { left: Red }", "Pair { right: None }"], "E0320", "Pair { left: Amber, right: Red }"),
+        ("tuple[bool, bool]", ["(true, _)", "(false, true)"], "E0320", "(false, false)"),
+        ("Result[bool, string]", ["Ok(true)", "Ok(false) if 1 > 2", "Err(_)"], "E0320", "Ok(false)"),
     ],
 )
 def test_the_error_names_what_the_arms_leave_out(subject: str, arms: list[str], code: str, missing: str) -> None:
@@ -118,6 +118,45 @@ def test_the_error_names_what_the_arms_leave_out(subject: str, arms: list[str], 
     assert found == code
     assert error.note.endswith(missing)
     assert _errors(subject, [*arms, "_"]) == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms", "missing", "example"),
+    [
+        ("Result[Light, string]", ["Ok(Red)"], "cases: Ok(Amber), Err(_)", "Ok(Amber)"),
+        ("bool", ["true if value"], "cases: true, false", "true"),
+        ("Option[bool]", ["None", "true"], "member: false", "false"),
+        (
+            "tuple[Option[Result[int32, bool]], bool]",
+            ["(None, _)", "(Ok(_), _)", "(Err(true), _)", "(_, true)"],
+            "case: (Err(false), false)",
+            "(Err(false), false)",
+        ),
+        ("Pair", ["Pair { right: None }"], "case: Pair { right: Red }", "Pair { right: Red }"),
+        ("Result[tuple[int32, string], bool]", ["Err(_)", "Ok((1, _))"], "case: Ok(_)", "Ok(_)"),
+    ],
+)
+def test_the_help_writes_an_arm_that_compiles(subject: str, arms: list[str], missing: str, example: str) -> None:
+    [(code, _, error)] = _errors(subject, arms)
+    assert (code, error.note) == ("E0320", f"missing {missing}")
+    assert error.help == f"Add an arm such as `{example} => ...`, or a final `_` arm"
+    assert [error.note for _, _, error in _errors(subject, [*arms, example])] != [error.note]
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms"),
+    [
+        ("int32", ["1", "2..=9"]),
+        ("string", ["'a'"]),
+        ("float64", ["1.5"]),
+        ("list[bool]", ["[]", "[true]", "[false, ..._]"]),
+        ("tuple[int32, string]", ["(1, _)"]),
+    ],
+)
+def test_a_type_with_too_many_values_needs_a_wildcard(subject: str, arms: list[str]) -> None:
+    [(code, _, error)] = _errors(subject, arms)
+    assert code == "E0376"
+    assert error.note == f"Literals, ranges and lists of a fixed length do not cover every {subject}"
 
 
 @pytest.mark.parametrize(
@@ -204,22 +243,23 @@ def test_variants_that_a_type_cannot_have_need_no_arm(subject: str, arms: list[s
 @pytest.mark.parametrize(
     ("subject", "arms", "missing"),
     [
-        ("Result[string, Val[int32]]", ["Ok(_)", "Err(Num)"], "`Err(Less)`"),
-        ("tuple[Val[T], Val[T]]", ["(Num, Num)", "(Less, _)", "(_, Less)"], "`(Truth, Truth)`"),
+        ("Result[string, Val[int32]]", ["Ok(_)", "Err(Num)"], "Err(Less)"),
+        ("tuple[Val[T], Val[T]]", ["(Num, Num)", "(Less, _)", "(_, Less)"], "(Truth, Truth)"),
         # No arm names `Num` or `Less` at the right, and only `Num` says that `T` is `int32`.
-        ("tuple[Val[T], Val[T]]", ["(_, Truth)", "(Num, _)", "(Less, _)"], "`(Truth, Less)`"),
+        ("tuple[Val[T], Val[T]]", ["(_, Truth)", "(Num, _)", "(Less, _)"], "(Truth, Less)"),
         # `a` can still be another variant: only the second arm knows that `T` is `int32`.
         (
             "tuple[Val[T], Pair[T]]",
             ["(_, Pair { a: Num })", "(Num, Pair { a: _ })", "(Less, _)"],
-            "`(Truth, Pair { a: Less })`",
+            "(Truth, Pair { a: Less })",
         ),
     ],
 )
 def test_what_one_arm_knows_does_not_cover_the_others(subject: str, arms: list[str], missing: str) -> None:
-    assert _gadt_errors(subject, arms) == [("E0376", f"the arms do not cover {missing}")]
+    assert _gadt_errors(subject, arms) == [("E0320", f"missing case: {missing}")]
 
 
+HELD_NOTE = "A value of protocol Named can hold other types"
 HELD = """protocol Named:
     name: string
 
@@ -234,23 +274,24 @@ record Cat:
 
 # docs/examples/03-advanced/16l-errors-of-several-types.sl
 @pytest.mark.parametrize(
-    ("subject", "arms", "missing"),
+    ("subject", "arms", "code", "note"),
     [
-        ("Named", ["Dog { name }"], None),
-        ("Named", ["Dog { name }", "_: Cat"], None),
-        ("Result[int32, Named]", ["Ok(_)", "Err(Dog { name })"], "`Err(_)`"),
-        ("tuple[Named, int32]", ["(_: Cat, _)", "(Dog { name }, _)"], "`(_, _)`"),
-        ("tuple[Union[Dog, Cat], int32]", ["(Dog { name }, _)"], "`(_: Cat, _)`"),
-        ("tuple[Option[Dog], int32]", ["(Dog { name }, _)"], "`(None, _)`"),
+        ("Named", ["Dog { name }"], "E0376", HELD_NOTE),
+        ("Named", ["Dog { name }", "_: Cat"], "E0376", HELD_NOTE),
+        ("Result[int32, Named]", ["Ok(_)", "Err(Dog { name })"], "E0320", "missing case: Err(_)"),
+        ("tuple[Union[Dog, Cat], int32]", ["(Dog { name }, _)"], "E0320", "missing case: (_: Cat, _)"),
+        ("tuple[Option[Dog], int32]", ["(Dog { name }, _)"], "E0320", "missing case: (None, _)"),
     ],
 )
-def test_a_record_does_not_cover_the_other_values_of_a_place(subject: str, arms: list[str], missing: str) -> None:
+def test_a_record_does_not_cover_the_other_values_of_a_place(
+    subject: str, arms: list[str], code: str, note: str
+) -> None:
     def errors(written: list[str]) -> list:
         rows = "".join(f"        {arm} => {index}\n" for index, arm in enumerate(written))
         found = _analyze(f"{HELD}fn inspect(value: {subject}) -> int32:\n    return match value:\n{rows}")
         return [(error.code, error.note) for error in found]
 
-    assert errors(arms) == [("E0376", f"the arms do not cover {missing}" if missing else None)]
+    assert errors(arms) == [(code, note)]
     assert errors([*arms, "_"]) == []
 
 
