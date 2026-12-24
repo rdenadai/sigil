@@ -109,8 +109,8 @@ SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
 # The threads of std.worker, linked only into programs that import it.
-WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/worker.c")
-WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_worker_", re.MULTILINE)
+WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/channel.c", "workers/worker.c")
+WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:worker|sender|receiver)_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
 PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")

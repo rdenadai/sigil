@@ -44,11 +44,11 @@ static const sigil_shape string_set = {.kind = SHAPE_SET, .part_count = 1, .part
 static const sigil_shape_part map_parts[] = {{0, &string_shape}, {0, &string_list}};
 static const sigil_shape string_map = {.kind = SHAPE_MAP, .part_count = 2, .parts = map_parts};
 
-static const sigil_message_type message_strings = {&lists, &string_list};
-static const sigil_message_type message_integers = {&lists, &plain_list};
-static const sigil_message_type message_nested = {&lists, &nested_list};
-static const sigil_message_type message_set = {&set_ops, &string_set};
-static const sigil_message_type message_map = {&map_ops, &string_map};
+static const sigil_message_type message_strings = {&lists, &string_list, 0};
+static const sigil_message_type message_integers = {&lists, &plain_list, 0};
+static const sigil_message_type message_nested = {&lists, &nested_list, 0};
+static const sigil_message_type message_set = {&set_ops, &string_set, 0};
+static const sigil_message_type message_map = {&map_ops, &string_map, 0};
 
 static sigil_string *text(const char *bytes) {
     return sigil_string_new((const uint8_t *)bytes, strlen(bytes), strlen(bytes));

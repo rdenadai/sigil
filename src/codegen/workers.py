@@ -33,14 +33,16 @@ from src.analyzer.types import (
     HandleType,
     MapType,
     OptionType,
+    ReceiverType,
     RecordType,
     ResultType,
     SemanticType,
+    SenderType,
     TaskType,
     TupleType,
     UnionType,
 )
-from src.analyzer.workers import SPAWN
+from src.analyzer.workers import SEND, SPAWN
 from src.codegen.union_typeops import union_inline_index
 
 WORKER_START = "sigil.worker.start"
@@ -53,11 +55,12 @@ _INT32 = ir.IntType(32)
 _INT64 = ir.IntType(64)
 # The structs of src/runtime/workers/transfer.h and workers.h.
 _PART = ir.LiteralStructType((_INT64, _POINTER))
-_SHAPE = ir.LiteralStructType((_INT32, _INT32, _POINTER, _POINTER))
-_MESSAGE = ir.LiteralStructType((_POINTER, _POINTER))
+_SHAPE = ir.LiteralStructType((_INT32, _INT32, _POINTER, _POINTER, _POINTER))
+_MESSAGE = ir.LiteralStructType((_POINTER, _POINTER, ir.IntType(8)))
 _ENTRY = ir.LiteralStructType((_POINTER, _POINTER, _POINTER, _POINTER, _POINTER, ir.IntType(8)))
-_REPLY = ir.LiteralStructType((_POINTER, _INT64, _INT64))
+_REPLY = ir.LiteralStructType((_POINTER, _INT64, _INT64, _INT64))
 _PLAIN = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64})
+_CHANNEL_ENDS = (SenderType, ReceiverType)
 _THUNK = ir.FunctionType(ir.VoidType(), (_POINTER, _POINTER, _POINTER))
 _STRING, _COMPLEX, _LIST, _SET, _ARRAY, _MAP, _STRUCT, _OPTION, _RESULT, _UNION, _HANDLE = range(11)
 
@@ -97,40 +100,44 @@ class WorkerCodegenMixin:
         temporaries: list[tuple[ir.Value, SemanticType]],
         types: tuple[SemanticType, ...],
     ) -> ir.Value:
-        """Call a native of std.worker. A value that crosses goes with a reference of its own."""
+        """Call a native of std.worker, which writes a Result that it returns directly through a last pointer."""
         native = symbol.native_intrinsic
         assert native is not None and symbol.signature is not None
         bindings = dict(zip(symbol.type_parameters, types, strict=True))
-        returns = self._llvm_type(self._substitute_type(symbol.signature.returns, bindings))
-        if native != SPAWN:
-            if native == "sigil_worker_join":
-                arguments = [*arguments, self._worker_reply(types[0])]
-            function = self._task_runtime(native, returns, tuple(argument.type for argument in arguments))
-            result = self._builder.call(function, arguments)
+        returned = self._substitute_type(symbol.signature.returns, bindings)
+        crosses = native in {SPAWN, SEND}
+        if crosses:
+            # The runtime takes the value, and copies it when anything else still refers to it. So the call gets
+            # references of its own, and the temporaries go before it.
+            receiver, value = arguments
+            value = self._retain_task_value(value, types[0])
+            if native == SEND:
+                self._retain_managed(receiver, SenderType(types[0]))
             self._release_call_temporaries(temporaries)
-            return result
-        entry, argument = arguments
-        kind, returned = types
-        argument = self._retain_task_value(argument, kind)
-        self._release_call_temporaries(temporaries)
-        result_slot = self._entry_alloca(returns, "worker_result")
-        spawn = self._task_runtime(native, ir.VoidType(), (_POINTER,) * 4)
-        function = self._builder.bitcast(self._builder.extract_value(entry, 0), _POINTER)
-        self._builder.call(
-            spawn,
-            (
-                self._worker_entry(kind, returned),
-                function,
-                self._worker_value(argument, "worker_argument"),
-                self._builder.bitcast(result_slot, _POINTER),
-            ),
-        )
-        return self._builder.load(result_slot, name="worker")
-
-    def _worker_value(self: Any, value: ir.Value, name: str) -> ir.Value:
-        slot = self._entry_alloca(value.type, name)
-        self._builder.store(value, slot)
-        return self._builder.bitcast(slot, _POINTER)
+            slot = self._entry_alloca(value.type, "worker_value")
+            self._builder.store(value, slot)
+            value = self._builder.bitcast(slot, _POINTER)
+            if native == SPAWN:
+                function = self._builder.bitcast(self._builder.extract_value(receiver, 0), _POINTER)
+                arguments = [self._worker_entry(*types), function, value]
+            else:
+                arguments = [receiver, value, self._worker_reply(NONE)]
+        elif native == "sigil_worker_join":
+            arguments = [*arguments, self._worker_reply(types[0])]
+        elif native == "sigil_worker_recv":
+            arguments = [*arguments, self._worker_reply(OptionType(types[0]))]
+        elif native == "sigil_worker_channel":
+            arguments = [*arguments, self._message_type(types[0])]
+        result_type, slot = self._llvm_type(returned), None
+        if isinstance(returned, ResultType):
+            slot = self._entry_alloca(result_type, "worker_result")
+            arguments = [*arguments, self._builder.bitcast(slot, _POINTER)]
+            result_type = ir.VoidType()
+        function = self._task_runtime(native, result_type, tuple(argument.type for argument in arguments))
+        result = self._builder.call(function, arguments)
+        if not crosses:
+            self._release_call_temporaries(temporaries)
+        return result if slot is None else self._builder.load(slot, name="worker_result")
 
     def _worker_constant(self: Any, name: str, layout: ir.Type) -> tuple[ir.GlobalVariable, bool]:
         """Return the constant of a name, and whether it still needs a value."""
@@ -173,20 +180,23 @@ class WorkerCodegenMixin:
         return thunk
 
     def _worker_reply(self: Any, returned: SemanticType) -> ir.Constant:
-        """Describe the Result that a Task of std.worker completes with."""
+        """Describe the Result that a Task of std.worker completes with. That of `recv` holds an Option."""
         kind = ResultType(returned, WORKER_ERROR)
         constant, is_new = self._worker_constant(f".sigil.worker.reply.{returned}", _REPLY)
         if is_new:
             ops = self._type_ops_descriptor(kind, allow_complex=True).bitcast(_POINTER)
             layout = self._llvm_type(kind)
-            constant.initializer = ir.Constant(_REPLY, [ops, _offset(layout, 1), _offset(layout, 2)])
+            value = _offset(layout, 1)
+            item = value.add(_offset(self._llvm_type(returned), 1)) if isinstance(returned, OptionType) else value
+            constant.initializer = ir.Constant(_REPLY, [ops, value, item, _offset(layout, 2)])
         return constant.bitcast(_POINTER)
 
     def _message_type(self: Any, kind: SemanticType) -> ir.Constant:
         constant, is_new = self._worker_constant(f".sigil.worker.message.{kind}", _MESSAGE)
         if is_new:
             ops = self._type_ops_descriptor(kind, allow_complex=True).bitcast(_POINTER)
-            constant.initializer = ir.Constant(_MESSAGE, [ops, self._message_shape(kind)])
+            has_ends = ir.Constant(ir.IntType(8), int(self._has_channel_end(kind)))
+            constant.initializer = ir.Constant(_MESSAGE, [ops, self._message_shape(kind), has_ends])
         return constant.bitcast(_POINTER)
 
     def _message_shape(self: Any, kind: SemanticType) -> ir.Constant:
@@ -208,13 +218,19 @@ class WorkerCodegenMixin:
             array, _ = self._worker_constant(f"{constant.name}.parts", layout)
             array.initializer = ir.Constant(layout, [ir.Constant(_PART, part) for part in shapes])
             table = array.bitcast(_POINTER)
-        share = _NULL
+        share = adopt = _NULL
         if isinstance(kind, HandleType):
             share = self._task_runtime(f"{kind.runtime}_share", _POINTER, (_POINTER,)).bitcast(_POINTER)
+        if isinstance(kind, _CHANNEL_ENDS):
+            adopt = self._task_runtime("sigil_channel_end_adopt", ir.VoidType(), (_POINTER,)).bitcast(_POINTER)
         constant.initializer = ir.Constant(
-            _SHAPE, [ir.Constant(_INT32, number), ir.Constant(_INT32, len(shapes)), table, share]
+            _SHAPE, [ir.Constant(_INT32, number), ir.Constant(_INT32, len(shapes)), table, share, adopt]
         )
         return constant.bitcast(_POINTER)
+
+    def _has_channel_end(self: Any, kind: SemanticType) -> bool:
+        parts = self._shape_parts_of(kind)[1]
+        return isinstance(kind, _CHANNEL_ENDS) or any(self._has_channel_end(part) for _, part in parts)
 
     def _is_plain(self: Any, kind: SemanticType) -> bool:
         number, parts = self._shape_parts_of(kind)

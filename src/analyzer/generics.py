@@ -234,6 +234,8 @@ class GenericAnalyzerMixin:
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
         argument_nodes = self._call_argument_nodes(node, parameters, signature.parameter_names)
         if not explicit_nodes:
+            types = self._call_argument_types(node, parameters, signature.parameter_names)
+            parameters = self._sent_parameters(parameters, types)  # type: ignore[attr-defined]
             for parameter, argument in zip(parameters, argument_nodes, strict=True):
                 if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
                     if own:
@@ -525,6 +527,8 @@ class GenericAnalyzerMixin:
                 lambdas.append((len(result), value, generic))
                 result.append(value)
                 continue
+            if generic is not None and seen and isinstance(parameters[0], SenderType):
+                kind = self._sent_parameters((parameters[0], kind), [seen[0][1]])[1]  # type: ignore[attr-defined]
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
                 seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]

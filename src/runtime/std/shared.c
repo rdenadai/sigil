@@ -164,6 +164,14 @@ void sigil_shared_buffer_release(sigil_shared_buffer *buffer) {
     free(block);
 }
 
+/* A handle to the same memory for another worker. The count of handles is atomic, and the one of aliases is not. */
+sigil_shared_buffer *sigil_shared_buffer_share(sigil_shared_buffer *buffer) {
+    sigil_shared_buffer *shared = allocate(sizeof(*shared));
+    *shared = (sigil_shared_buffer){1, buffer->block};
+    atomic_fetch_add(&buffer->block->handles, 1);
+    return shared;
+}
+
 /* Creating, opening and unlinking */
 
 enum { LONGEST_NAME = 30 }; /* macOS allows 31 bytes with the slash */

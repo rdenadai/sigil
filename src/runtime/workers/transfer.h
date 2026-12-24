@@ -34,16 +34,21 @@ struct sigil_shape {
     const sigil_shape_part *parts;
     /* SHAPE_HANDLE: a new handle to the same native object, for another worker. */
     void *(*share)(void *handle);
+    /* SHAPE_HANDLE: called by the worker that gets the handle, or NULL. */
+    void (*adopt)(void *handle);
 };
 
 /* A type whose values cross. */
 typedef struct {
     const sigil_type_ops *ops;
     const sigil_shape *shape;
+    uint8_t has_channel_ends;
 } sigil_message_type;
 
 /* The slot holds a value that the caller owns. Afterwards nothing outside the slot refers to any part of it. */
 void sigil_transfer(const sigil_message_type *type, void *slot);
+/* The value has arrived at the worker that calls this. */
+void sigil_message_adopt(const sigil_message_type *type, void *slot);
 void sigil_message_release(const sigil_message_type *type, void *slot);
 
 #endif

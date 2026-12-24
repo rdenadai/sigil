@@ -58,64 +58,88 @@ static const sigil_shape_part *active_part(const sigil_shape *shape, const uint8
     }
 }
 
-/* Whether this slot has the only reference to everything in it. */
+/* Show each object of a value to `visit`, until one of the calls returns 0. */
+typedef uint8_t (*object_visitor)(const sigil_shape *shape, void *object);
 
-static uint8_t is_unique(const sigil_shape *shape, const uint8_t *slot);
+static uint8_t walk(const sigil_shape *shape, uint8_t *slot, object_visitor visit);
 
-static uint8_t items_are_unique(const sigil_shape *shape, const uint8_t *data, uint64_t count, uint64_t size) {
+static uint8_t walk_items(const sigil_shape *shape, uint8_t *data, uint64_t count, uint64_t size,
+                          object_visitor visit) {
     if (shape == NULL) return 1;
     for (uint64_t index = 0; index < count; ++index) {
-        if (!is_unique(shape, data + index * size)) return 0;
+        if (!walk(shape, data + index * size, visit)) return 0;
     }
     return 1;
 }
 
-static uint8_t is_unique(const sigil_shape *shape, const uint8_t *slot) {
-    if (shape == NULL) return 1;
-    const void *object = NULL;
-    if (shape->kind < SHAPE_STRUCT || shape->kind == SHAPE_HANDLE) {
-        memcpy(&object, slot, sizeof(object));
-        if (object == NULL) return 1;
-    }
+static uint8_t walk_object(const sigil_shape *shape, void *object, object_visitor visit) {
+    if (object == NULL) return 1;
+    if (!visit(shape, object)) return 0;
     switch ((sigil_shape_kind)shape->kind) {
-        case SHAPE_STRING: return ((const sigil_string *)object)->refcount == 1;
-        case SHAPE_COMPLEX: return 1;
         case SHAPE_LIST: {
             const sigil_list *list = object;
-            return list->refcount == 1 && items_are_unique(shape->parts[0].shape, list->data, list->length, list->ops.size);
+            return walk_items(shape->parts[0].shape, list->data, list->length, list->ops.size, visit);
         }
         case SHAPE_SET: {
-            const sigil_set *set = object;
-            const sigil_list *list = set->list;
-            return set->refcount == 1 && list->refcount == 1 &&
-                   items_are_unique(shape->parts[0].shape, list->data, list->length, list->ops.size);
+            const sigil_list *list = ((const sigil_set *)object)->list;
+            return walk_items(shape->parts[0].shape, list->data, list->length, list->ops.size, visit);
         }
         case SHAPE_ARRAY: {
             const sigil_array *array = object;
-            return array->refcount == 1 &&
-                   items_are_unique(shape->parts[0].shape, array->data, array->length, array->ops.size);
+            return walk_items(shape->parts[0].shape, array->data, array->length, array->ops.size, visit);
         }
         case SHAPE_MAP: {
             const sigil_map *map = object;
-            return map->refcount == 1 &&
-                   items_are_unique(shape->parts[0].shape, map->keys, map->length, map->key_ops.size) &&
-                   items_are_unique(shape->parts[1].shape, map->values, map->length, map->value_ops.size);
+            return walk_items(shape->parts[0].shape, map->keys, map->length, map->key_ops.size, visit) &&
+                   walk_items(shape->parts[1].shape, map->values, map->length, map->value_ops.size, visit);
         }
+        default: return 1;
+    }
+}
+
+static uint8_t walk(const sigil_shape *shape, uint8_t *slot, object_visitor visit) {
+    if (shape == NULL) return 1;
+    switch ((sigil_shape_kind)shape->kind) {
         case SHAPE_STRUCT:
             for (uint32_t index = 0; index < shape->part_count; ++index) {
-                if (!is_unique(shape->parts[index].shape, slot + shape->parts[index].offset)) return 0;
+                if (!walk(shape->parts[index].shape, slot + shape->parts[index].offset, visit)) return 0;
             }
             return 1;
         case SHAPE_OPTION:
         case SHAPE_RESULT:
         case SHAPE_UNION: {
             const sigil_shape_part *part = active_part(shape, slot);
-            return part == NULL || is_unique(part->shape, slot + part->offset);
+            return part == NULL || walk(part->shape, slot + part->offset, visit);
         }
-        /* A handle belongs to one worker, so another worker always gets a new one. */
-        case SHAPE_HANDLE: return 0;
+        default: {
+            void *object;
+            memcpy(&object, slot, sizeof(object));
+            return walk_object(shape, object, visit);
+        }
     }
-    return 0;
+}
+
+/* Whether nothing else refers to an object. */
+static uint8_t is_unique(const sigil_shape *shape, void *object) {
+    switch ((sigil_shape_kind)shape->kind) {
+        case SHAPE_STRING: return ((const sigil_string *)object)->refcount == 1;
+        case SHAPE_COMPLEX: return 1;
+        case SHAPE_LIST: return ((const sigil_list *)object)->refcount == 1;
+        case SHAPE_SET: return ((const sigil_set *)object)->refcount == 1 && ((const sigil_set *)object)->list->refcount == 1;
+        case SHAPE_ARRAY: return ((const sigil_array *)object)->refcount == 1;
+        case SHAPE_MAP: return ((const sigil_map *)object)->refcount == 1;
+        /* A handle belongs to one worker, so another worker always gets a new one. */
+        default: return 0;
+    }
+}
+
+static uint8_t adopt_handle(const sigil_shape *shape, void *object) {
+    if (shape->kind == SHAPE_HANDLE && shape->adopt != NULL) shape->adopt(object);
+    return 1;
+}
+
+void sigil_message_adopt(const sigil_message_type *type, void *slot) {
+    if (type->has_channel_ends) walk(type->shape, slot, adopt_handle);
 }
 
 /* Copies. The slot starts with the bytes of the original, and each pointer in it becomes a pointer to a copy. */
@@ -204,6 +228,8 @@ static void add_reference(const sigil_shape *shape, void *object) {
         case SHAPE_SET: ++((sigil_set *)object)->refcount; break;
         case SHAPE_ARRAY: ++((sigil_array *)object)->refcount; break;
         case SHAPE_MAP: ++((sigil_map *)object)->refcount; break;
+        /* Every handle starts with its count. */
+        case SHAPE_HANDLE: ++*(uint64_t *)object; break;
         default: abort();
     }
 }
@@ -225,7 +251,11 @@ static void *copy_object(memo *seen, const sigil_shape *shape, void *object) {
         case SHAPE_SET: return copy_set(seen, shape, object);
         case SHAPE_ARRAY: return copy_array(seen, shape, object);
         case SHAPE_MAP: return copy_map(seen, shape, object);
-        case SHAPE_HANDLE: return shape->share(object);
+        case SHAPE_HANDLE: {
+            void *copy = shape->share(object);
+            if (*(uint64_t *)object > 1) memo_add(seen, object, copy);
+            return copy;
+        }
         default: abort();
     }
 }
@@ -255,7 +285,7 @@ void sigil_message_release(const sigil_message_type *type, void *slot) {
 }
 
 void sigil_transfer(const sigil_message_type *type, void *slot) {
-    if (is_unique(type->shape, slot)) return;
+    if (walk(type->shape, slot, is_unique)) return;
     size_t size = (size_t)type->ops->size;
     void *original = allocate(size);
     memcpy(original, slot, size);

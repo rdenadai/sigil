@@ -1,9 +1,10 @@
 #define _GNU_SOURCE
+#include "channel.h"
 #include "port.h"
+#include "reply.h"
 #include "transfer.h"
 
 #include "../fiber/fiber.h"
-#include "../std/results.h"
 #include "../tasks/tasks.h"
 
 #include <pthread.h>
@@ -33,13 +34,6 @@ typedef struct {
     uint8_t is_async;
 } worker_entry;
 
-/* The Result that a Task gives: where its parts are, and how to release it. */
-typedef struct {
-    const sigil_type_ops *ops;
-    uint64_t value_offset;
-    uint64_t error_offset;
-} worker_reply;
-
 typedef enum { RUNNING, RETURNED, TRAPPED, CANCELLED } worker_outcome;
 
 typedef struct worker_state worker_state;
@@ -68,6 +62,8 @@ struct worker_state {
     /* All of the rest is under the lock until the worker ends. Then it belongs to the handle, or to the thread
      * when the program has dropped the handle. */
     uint8_t handle_dropped;
+    /* The handles in the result belong to the worker that joins. */
+    uint8_t result_adopted;
     uint8_t cancel_requested;
     worker_outcome outcome;
     void *result;
@@ -86,7 +82,7 @@ typedef struct sigil_worker {
 
 typedef struct {
     sigil_worker *worker;
-    const worker_reply *reply;
+    const sigil_worker_reply *reply;
     join_wait *wait;
 } join_request;
 
@@ -121,6 +117,10 @@ static worker_runtime *runtime_here(void) {
 static void cancel_root(sigil_wake *wake) {
     worker_state *state = (worker_state *)((char *)wake - offsetof(worker_state, cancel));
     sigil_task_cancel(state->root);
+}
+
+static void drop_cancel(sigil_wake *wake) {
+    (void)wake;
 }
 
 /* A worker without an event loop has no point where it can stop. */
@@ -168,7 +168,9 @@ static void leave(void) {
 }
 
 static void end_program(void) {
-    if (!atomic_load(&leaving)) wait_for_workers(&main_runtime);
+    if (atomic_load(&leaving)) return;
+    sigil_channels_leave();
+    wait_for_workers(&main_runtime);
 }
 
 static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_all, leave};
@@ -205,6 +207,7 @@ static worker_outcome run_async(worker_state *state) {
     drop_argument(state);
     pthread_mutex_lock(&state->lock);
     state->cancel.run = cancel_root;
+    state->cancel.drop = drop_cancel;
     state->root = root;
     state->port = port;
     if (state->cancel_requested) sigil_port_post(port, &state->cancel);
@@ -218,6 +221,7 @@ static worker_outcome run_async(worker_state *state) {
 
 static void worker_body(void *argument) {
     worker_state *state = argument;
+    sigil_message_adopt(state->entry->argument, state->argument);
     state->entry->start();
     worker_outcome outcome = RETURNED;
     if (state->entry->is_async) {
@@ -282,9 +286,11 @@ static void *worker_thread(void *argument) {
         if (message == NULL) sigil_abort_oom();
         fflush(stdout);
         fprintf(stderr, "worker trapped: %s\n", message);
+        sigil_channels_leave();
         sigil_port_abandon();
         sigil_uv_abandon();
     }
+    sigil_channels_leave();
     if (outcome != RETURNED) cancel_workers(&runtime);
     sigil_fiber_discard(body);
     sigil_fiber_thread_end();
@@ -376,41 +382,15 @@ int32_t sigil_worker_cpu_count(void) {
     return CPU_COUNT(&allowed);
 }
 
-/* A Task result: a Result behind the address of the function table that releases it. */
-
-typedef union {
-    const sigil_type_ops *ops;
-    max_align_t alignment;
-} reply_header;
-
-static void release_reply(void *result) {
-    reply_header *header = (reply_header *)result - 1;
-    header->ops->release(result);
-    free(header);
-}
-
-static uint8_t *new_reply(const worker_reply *reply, uint8_t ok) {
-    reply_header *header = allocate(sizeof(*header) + (size_t)reply->ops->size);
-    header->ops = reply->ops;
-    uint8_t *result = (uint8_t *)(header + 1);
-    *result = ok;
-    return result;
-}
-
-static void *failed_reply(const worker_reply *reply, const char *code, const char *message) {
-    uint8_t *result = new_reply(reply, 0);
-    std_error error = {text(code), text(message)};
-    memcpy(result + reply->error_offset, &error, sizeof(error));
-    return result;
-}
-
 /* Join. Only the runtime that started a worker has its handle, so only its thread touches the result from here on:
  * every Task that waits gets a reference to the same value. */
 
 static void *join_reply(const join_request *request) {
-    const worker_state *state = request->worker->state;
+    worker_state *state = request->worker->state;
     if (state->outcome == TRAPPED) return failed_reply(request->reply, "trapped", state->message);
     if (state->outcome == CANCELLED) return failed_reply(request->reply, "cancelled", "join: the worker was cancelled");
+    if (!state->result_adopted) sigil_message_adopt(state->entry->result, state->result);
+    state->result_adopted = 1;
     uint8_t *result = new_reply(request->reply, 1);
     sigil_value_copy(state->entry->result->ops, result + request->reply->value_offset, state->result);
     return result;
@@ -425,6 +405,10 @@ static void worker_ended(sigil_wake *wake) {
     free_wait(wait);
 }
 
+static void drop_join(sigil_wake *wake) {
+    free_wait((join_wait *)wake);
+}
+
 static void start_join(sigil_task *task, void *env) {
     join_request *request = env;
     worker_state *state = request->worker->state;
@@ -434,7 +418,7 @@ static void start_join(sigil_task *task, void *env) {
     if (running) {
         join_wait *wait = allocate(sizeof(*wait));
         sigil_port_retain(port);
-        *wait = (join_wait){{NULL, worker_ended}, NULL, state->waits, port, task, request};
+        *wait = (join_wait){{NULL, worker_ended, drop_join}, NULL, state->waits, port, task, request};
         if (state->waits != NULL) state->waits->previous = wait;
         state->waits = wait;
         request->wait = wait;
@@ -467,7 +451,7 @@ static void release_join(void *env) {
     free(request);
 }
 
-sigil_task *sigil_worker_join(sigil_worker *worker, const worker_reply *reply) {
+sigil_task *sigil_worker_join(sigil_worker *worker, const sigil_worker_reply *reply) {
     join_request *request = allocate(sizeof(*request));
     *request = (join_request){worker, reply, NULL};
     sigil_worker_retain(worker);

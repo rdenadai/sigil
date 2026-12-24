@@ -47,6 +47,7 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 SPAWN = "sigil_worker_spawn"
+SEND = "sigil_worker_send"
 # The natives that hand a value of their type arguments to another worker, or take one.
 CROSSINGS = frozenset({SPAWN, "sigil_worker_channel"})
 # The effects that the compiler adds by itself. A worker may block: only its own thread stops.
@@ -109,6 +110,17 @@ class WorkerAnalyzerMixin:
                 help="Handle the effect inside the function",
             )
         return symbol
+
+    def _sent_parameters(
+        self: Any, parameters: tuple[SemanticType, ...], arguments: list[SemanticType | None]
+    ) -> tuple[SemanticType, ...]:
+        """After a Sender, its channel decides the type of the messages, so a literal adapts to it."""
+        if not parameters or not isinstance(parameters[0], SenderType) or not isinstance(arguments[0], SenderType):
+            return parameters
+        bindings: dict[str, SemanticType] = {}
+        if isinstance(parameters[0].element, TypeParameterType):
+            bindings[parameters[0].element.name] = arguments[0].element
+        return parameters[0], *(self._substitute_type(part, bindings) for part in parameters[1:])
 
     def _raise_entry_error(self: Any, message: str, node: ASTNode) -> None:
         self._raise_error(message, node, TypeMismatchError, code="E0330", help=_ENTRY_HELP)
@@ -241,4 +253,4 @@ def _reason(semantic_type: SemanticType) -> tuple[str, str]:
     return "Only plain values cross between workers", "Send the values that it is made from"
 
 
-__all__ = ["CROSSINGS", "SPAWN", "WorkerAnalyzerMixin"]
+__all__ = ["CROSSINGS", "SEND", "SPAWN", "WorkerAnalyzerMixin"]

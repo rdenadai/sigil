@@ -64,8 +64,18 @@ static void close_port(void) {
 }
 
 void sigil_port_abandon(void) {
-    if (here != NULL) take_wakes(here, 0);
+    if (here == NULL) return;
+    sigil_wake *wake = take_wakes(here, 0);
     here = NULL;
+    while (wake != NULL) {
+        sigil_wake *next = wake->next;
+        wake->drop(wake);
+        wake = next;
+    }
+}
+
+const sigil_port *sigil_port_known(void) {
+    return here;
 }
 
 sigil_port *sigil_port_here(void) {
