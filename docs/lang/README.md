@@ -89,6 +89,7 @@ Control over when and how a program runs.
 - [`std.path`](std/path.md): paths as text
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
 - [`std.env`](std/env.md): program arguments and environment variables
+- [`std.time`](std/time.md): durations, clocks, and waiting
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
 - [`std.worker`](std/worker.md): threads, and channels between them
