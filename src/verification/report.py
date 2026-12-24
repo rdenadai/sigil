@@ -56,7 +56,7 @@ class Request:
     strict: bool = False
     # Whether the functions that need no proof are left out.
     only_strict: bool = False
-    # The solver that a strict function accepts, as in `z3 4.13`; None for any.
+    # The solver of the project, with the version that strict code accepts, as in `z3 4.13`; None for any z3.
     solver: str | None = None
     # The packages of the program, whose authors verify them.
     dependencies: frozenset[str] = frozenset()
@@ -113,16 +113,16 @@ class Questions:
     """Asks the solver, unless an earlier run saved the answer."""
 
     def __init__(self, request: Request) -> None:
-        self._solver, self.version = find_solver()
+        self.solver = find_solver(*(request.solver or "").split()[:1])
         self._resources = request.resources
-        self.cache = AnswerCache(request.answers, self.version, writes=request.saves_answers)
+        self.cache = AnswerCache(request.answers, str(self.solver), writes=request.saves_answers)
 
     def ask(self, lines: list[str], names: list[str], *, whole: bool = False) -> Answer:
         text = question(lines, names, whole=whole)
         key = self.cache.key(text)
         answer = self.cache.load(key, self._resources)
         if answer is None:
-            answer = ask(self._solver, text, self._resources)
+            answer = ask(self.solver, text, self._resources)
             self.cache.store(key, answer, self._resources)
         return answer
 
@@ -338,9 +338,9 @@ def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Requ
     ]
     try:
         questions = Questions(request)
-        if any(strict for *_, strict in subjects) and not _accepts(request.solver, questions.version):
+        if any(strict for *_, strict in subjects) and not _accepts(request.solver, questions.solver.version):
             raise SolverError(
-                f"sigil.toml asks for the solver {request.solver}, and this is z3 {questions.version}",
+                f"sigil.toml asks for the solver {request.solver}, and this is {questions.solver}",
                 "Install that version, or change `solver` under [verify]",
             )
         for module, subject, strict in subjects:

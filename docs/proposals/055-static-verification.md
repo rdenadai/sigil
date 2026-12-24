@@ -253,13 +253,17 @@ counterexamples of property tests.
 The solver is an external program speaking SMT-LIB2 over stdin and stdout:
 `z3` or `cvc5`, found on `PATH`, like `cc`, `opt`, and `llc` today. There is
 no Python binding and no new Python dependency, so AGENTS.md rule 3 holds.
-`z3` is the reference: tests and documented results use it. `cvc5` works
-through the same protocol. If no solver is found, `--verify` and strict mode
-fail with a message that names the missing tool; the default mode never needs
-one.
+`z3` is the reference: tests and documented results use it. `solver = "cvc5"`
+under `[verify]` chooses the other one, also for `sigil test --verify`. It gets the
+same text, and only the command differs: `cvc5 --lang=smt2 -`. Sigil never
+takes another solver than the chosen one: if it is not found, `--verify` and strict mode
+fail with a message that names it. The default mode never needs one.
 
-Each obligation runs under a resource limit that the solver counts (`rlimit` in
-z3), not under a clock, so a slow machine proves the same facts as a fast one. A
+The tests send that text to a program that takes the place of cvc5. No proof was tried
+with a real cvc5 so far, so how much it proves within the limits is not known.
+
+Each obligation runs under a resource limit that the solver counts (`rlimit`), not
+under a clock, so a slow machine proves the same facts as a fast one. A
 wall-clock limit exists only as a safety net, and reaching it is reported as
 such.
 
@@ -428,7 +432,7 @@ assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven contracts, `assert`, and refinements, cvc5, recursion with `decreases`, and phases 4 and 5,
+Missing: removal of proven contracts, `assert`, and refinements, recursion with `decreases`, and phases 4 and 5,
 except for the facts of enums, `Option`, and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 

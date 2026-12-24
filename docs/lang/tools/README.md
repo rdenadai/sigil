@@ -74,7 +74,7 @@ Checks syntax and types. It writes nothing, needs no LLVM, and exits 1 when it
 finds an error. With `--format=json` it prints one object for editors and exits 0,
 also when it finds errors; see [Errors for tools](errors.md#errors-for-tools).
 
-`--verify` also tries to prove contracts and refinement types with the solver z3, and
+`--verify` also tries to prove contracts and refinement types with the solver z3 or cvc5, and
 warns about what it cannot prove. See
 [Static verification](../04-expert/17-static-verification.md).
 

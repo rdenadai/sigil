@@ -136,7 +136,9 @@ solver = "z3 4.13"
 
 Both lines are optional. `mode` makes every function of your project strict, but not
 those of its dependencies. `solver` makes strict code refuse other versions of z3, because
-another version may fail to prove the same thing.
+another version may fail to prove the same thing. `solver = "cvc5"` uses the solver
+[cvc5](https://cvc5.github.io) instead, also with `sigil test --verify`. The compiler is
+tested with z3 only.
 
 A build saves the answers of z3 in its `build` folder, so code that did not change is not
 proven again. `sigil check --verify` uses them, and gives up sooner than a build on
