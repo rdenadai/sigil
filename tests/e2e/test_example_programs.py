@@ -217,6 +217,24 @@ EXPECTED_OUTPUTS = {
         "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
         "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\nInvalidArgument\n"
     ),
+    "02-intermediate/27b-json-documents.sl": (
+        "Hello, Ana!\n"
+        "Hello, nobody!\n"
+        "line 2, column 8: expected ':' but got a number\n"
+        "line 1, column 1: expected '{' but got '['\n"
+        '{"name":"Ana","age":42,"tags":["new","gift"],"note":null}\n'
+        "{\n"
+        '  "id": 7,\n'
+        '  "price": 2.0,\n'
+        '  "address": {\n'
+        '    "city": "São Paulo",\n'
+        '    "lines": []\n'
+        "  }\n"
+        "}\n"
+        "true\n"
+        "NaN has no JSON form\n"
+        "[80, 443]\n"
+    ),
     "02-intermediate/27-json-values.sl": (
         "id: the number 8\npaid: the flag true\nnote: nothing\ntags: 2 items\naddress: 2 fields\n"
         "{id: 8, paid: true, note: None, tags: [new, 1.5], address: {city: Rio, number: 10}}\n2\ntrue\n"

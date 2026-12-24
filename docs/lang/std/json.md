@@ -1,26 +1,67 @@
 # `std.json`: JSON
 
-**Status: partial.** The type `Json` works. The functions that read and write a text are not
-there yet.
+**Status: partial.** Reading and writing documents works. Reading one straight into a
+record is planned.
 
-A JSON document is made of ordinary maps and lists. `Json` is the type of a value in it:
+A JSON object is an ordinary `map`, and an array is a `list`. `parse` reads a text, and `dump`
+writes one:
 
 ```sigil
-from std.json import Json
+import std.json as json
 
-fn main() -> None:
-    let order: map[string, Json] = {
-        'id': 7,
-        'paid': true,
-        'note': None,
-        'tags': ['new', 1.5],
-        'address': {'city': 'Rio', 'number': 10},
-    }
-    order.set('id', 8)
-    print(order)
+fn main() -> Result[None, Error]:
+    let person = try json.parse('{"name": "Ana", "age": 41}')
+    person.set('age', 42)
+    person.set('tags', ['new', 'gift'])
+    print(try json.dump(person))
+    return Ok(None)
 ```
 
-Run [`27-json-values.sl`](../../examples/02-intermediate/27-json-values.sl) for a complete program.
+This prints `{"name":"Ana","age":42,"tags":["new","gift"]}`. For a file, use
+`json.parse(try fs.read_text(path))` with [`std.fs`](fs.md). Complete programs:
+[`27b-json-documents.sl`](../../examples/02-intermediate/27b-json-documents.sl) and
+[`27-json-values.sl`](../../examples/02-intermediate/27-json-values.sl).
+
+## Functions
+
+```text
+fn parse(text: string) -> Result[map[string, Json], JsonError]
+fn parse_value(text: string) -> Result[Json, JsonError]
+fn dump(value: Json, indent: int32 = 0) -> Result[string, JsonError]
+```
+
+- `parse` takes a document that is an object, as most are. `parse_value` takes one of any
+  form, such as an array.
+- `dump` writes everything on one line. With `indent`, each item gets its own line, with that
+  many spaces for each level. `parse_value` reads the text back to an equal value.
+- All three are [pure](../04-expert/12-pure-functions.md), so a function with a fixed document can
+  run in the compiler, with [`comptime`](../04-expert/18-comptime.md). The `Json` itself cannot be
+  the result of a `comptime`: return a number, a list, or a record made from it.
+
+## Using a field
+
+The type of a field is known when the program runs. A check gives it:
+
+```sigil
+import std.json as json
+from std.json import Json
+
+fn name_of(person: map[string, Json]) -> string:
+    return match person.get('name', None):
+        text: string => text
+        _ => 'nobody'
+
+fn main() -> Result[None, Error]:
+    let person = try json.parse('{"age": 41}')
+    let age = person.get('age', None)
+    if age is int64:
+        print(age + 1)
+    print(name_of(person))
+    return Ok(None)
+```
+
+This prints `42` and `nobody`. `null` is `None`, as is a field that is not there; use
+`'name' in person` to tell them apart.
 
 ## The type `Json`
 
@@ -31,7 +72,7 @@ Run [`27-json-values.sl`](../../examples/02-intermediate/27-json-values.sl) for 
 | object | `map[string, Json]` |
 | array | `list[Json]` |
 | string | `string` |
-| number | `int64` or `float64` |
+| number | `int64`, or `float64` when it has a fraction or an exponent |
 | `true`, `false` | `bool` |
 | `null` | `None` |
 
@@ -54,6 +95,26 @@ fn describe(value: Json) -> string:
 
 A value whose type fits a part of the union becomes a `Json` where one is expected: an
 `int32`, a `list[string]`, a `map[string, int64]`, an `Option[string]`.
+
+## What is an error
+
+`JsonError` is a record:
+
+| Field | Value |
+|---|---|
+| `message: string` | the place and the problem, as in `line 3, column 14: expected ',' or '}' but got a text` |
+| `line: int64`, `column: int64` | the place, from 1. The column counts characters. Both are 0 in an error of `dump` |
+
+`parse` accepts the JSON standard, RFC 8259, and nothing more: no comments, no comma after the
+last item, no single quotes. These are errors too, because the program would see something
+else than the document says:
+
+- an integer that an `int64` cannot hold, and a number over the largest `float64`;
+- the same key twice in one object;
+- half of a pair of `\u` escapes.
+
+`dump` has an error for NaN and infinity, which JSON cannot write. Both accept at most 128
+values inside each other.
 
 [Standard library](README.md)
 

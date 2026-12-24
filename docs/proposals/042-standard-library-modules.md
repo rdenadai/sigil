@@ -64,6 +64,7 @@ Empty modules are not added to reserve a name.
 | `std.matrix` | [SEP-059](059-numeric-matrices.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 | `std.time`, `std.random` | [SEP-060](060-time-and-random.md) |
+| `std.json` | [SEP-063](063-json.md) |
 
 ## Using a module
 
@@ -111,7 +112,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
+error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.json, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -146,6 +147,7 @@ src/std/
   env.sl         std.env    (SEP-057)
   time.sl        std.time   (SEP-060)
   random.sl      std.random (SEP-060)
+  json.sl        std.json (SEP-063)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
   collections.sl std.collections  (SEP-053)

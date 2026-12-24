@@ -12,7 +12,7 @@ with their signatures, their errors, and a small program.
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
 | [`std.env`](env.md) | read program arguments and environment variables | |
-| [`std.json`](json.md) | hold a JSON document in maps and lists | |
+| [`std.json`](json.md) | read and write JSON as maps and lists | |
 | [`std.time`](time.md) | measure time, read the clock, and wait | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
@@ -46,7 +46,7 @@ A call that can fail returns a [`Result`](../03-advanced/03-result.md). Its erro
 is a record with a `reason` for the program and a `message` for people. The `reason` is a value
 of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
 Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
-type in place of a reason. [Errors of files](../02-intermediate/08-files.md#errors) has an
+type in place of a reason, and a `JsonError` the line and the column of the text. [Errors of files](../02-intermediate/08-files.md#errors) has an
 example.
 
 | Error | Modules |
@@ -58,6 +58,7 @@ example.
 | `WorkerError` | `std.worker` |
 | `MatrixError` | `std.matrix` |
 | `RandomError` | `std.random` |
+| `JsonError` | `std.json` |
 | `RefinementError` | `std.refinement` |
 
 When `main` returns an `IoError`, the program prints `io error [NotFound]: message`,

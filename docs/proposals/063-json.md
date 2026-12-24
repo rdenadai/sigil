@@ -9,11 +9,12 @@ superseded-by:
 
 # JSON
 
-> **Status:** partial: the type `Json` works. Answers #200 in two stages. The first gives maps and needs one small
+> **Status:** partial: stage 1 works but for `get` with one argument; until then, write
+> `person.get('age', None)`. Stage 2 is left. Answers #200 in two stages. The first gives maps and needs one small
 > addition to the language: a union that contains itself. The second gives records and extends
 > `@derive` ([SEP-058](058-core-protocols.md)).
 
-**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`27-json-values.sl`](../examples/02-intermediate/27-json-values.sl).
+**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`27-json-values.sl`](../examples/02-intermediate/27-json-values.sl), [`27b-json-documents.sl`](../examples/02-intermediate/27b-json-documents.sl).
 
 ## Motivation
 
@@ -116,7 +117,7 @@ no single quotes, no `NaN`, no text after the document, and no byte order mark.
 - **Numbers.** Digits without a fraction or an exponent are an `int64`. All others are the
   nearest `float64`. An integer that does not fit in an `int64`, and a number
   over the largest `float64`, are errors: the program would see another value than the file
-  has. `-0` is the `int64` 0.
+  has. A number too small for a `float64` is 0.0. `-0` is the `int64` 0, and `-0.0` a `float64`.
 - **The same key twice** in one object is an error. The standard leaves it open, and readers
   that take the first and readers that take the last then see two different documents.
 - **Text.** `\u` escapes in a pair make one character. Half of a pair is an error, because a
@@ -138,6 +139,10 @@ export record JsonError:
 The line and the column start at 1, and the column counts characters. They are part of the
 message too: `line 3, column 14: expected ',' or '}' but got a text`. An error that comes from a
 value and not from a text, such as those of `dump`, has 0 in both.
+
+There is no `reason`, which [SEP-061](061-errors-of-the-standard-library.md) asks for only when a
+program would act differently for two failures. The line and the column are what an editor or a
+form needs. `main` can return the error as an `Error`.
 
 ### Writing
 
@@ -209,11 +214,15 @@ Stage 2 starts after stage 1 is in use, and can change without breaking it.
 
 ## Implementation notes
 
-- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, so
-  `comptime json.parse(...)` checks a fixed document when the program is built. C only if a
-  measurement asks for it: the goal is 20 MB/s with `--optimize`.
+- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, so a pure
+  function around `json.parse` checks a fixed document when the program is built. The `Json`
+  itself cannot be the result of `comptime`, as no union can
+  ([SEP-051](051-compile-time-execution.md)).
+- C only if a measurement asks for it. The goal of 20 MB/s with `--optimize` is met: `parse_value`
+  reads a document of 5.2 MB, made of the files of nativejson-benchmark, at 27 MB/s, and 17 MB/s
+  for the one of them that is almost only numbers with 17 digits.
 - Tests: the JSONTestSuite of Nicolas Seriot (the `y_` and `n_` files, and one decision for each
-  `i_` file), the limits of `int64`, every number text of the float tests, round trips from a
+  `i_` file; its two `y_` files with a repeated key are errors here), the limits of `int64`, every number text of the float tests, round trips from a
   property test, and memory checks on errors in the middle of a deep value.
 
 ## Alternatives considered
