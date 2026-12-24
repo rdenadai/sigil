@@ -31,6 +31,9 @@ The largest `int32`, `2147483647`, passes validation but leaves no room for
 another item. `with_spare` returns its own `Err` before adding: overflowing an
 integer would stop the program, and `try` only handles a returned `Result`.
 
+When the errors have several types, return `Result[T, Error]`: `try` converts a record or an
+object with a `message` to it. See [Errors and resources](02-protocols.md#errors-and-resources).
+
 ## Recover Locally or Inspect the Result
 
 Use `try:` and `catch` when this function can decide what to do about an error.

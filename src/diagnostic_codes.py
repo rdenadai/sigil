@@ -26,7 +26,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0320", "`match` does not cover every member of a union or `Option` subject", "043-union-type-patterns.md"),
     ("E0321", "Match arm can never match", "043-union-type-patterns.md"),
     ("E0322", "Type is not a member of the subject", "043-union-type-patterns.md"),
-    ("E0323", "Type test on a subject that is not a union or `Option`", "043-union-type-patterns.md"),
+    ("E0323", "Type test on a subject that is not a union, `Option`, or protocol value", "043-union-type-patterns.md"),
     ("E0324", "Ambiguous union member pattern", "043-union-type-patterns.md"),
     ("E0325", "Union with members that a test cannot tell apart", "043-union-type-patterns.md"),
     (

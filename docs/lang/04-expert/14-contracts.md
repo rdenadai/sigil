@@ -68,6 +68,9 @@ fn add(cart: Cart, price: int64) -> None:
     # error[E0391]: The `requires` clause of 'add' must be pure but changes its parameter 'cart'
 ```
 
+A clause has no assignment either (`E0392`), not even to a local variable, so the program
+does the same with and without its clauses. An `assert` may assign.
+
 If an operation fails inside a clause, such as a division by zero, the program stops and
 the message adds `inside contract:` with the clause.
 
@@ -173,8 +176,9 @@ contract violated: decreases b: the value did not get smaller
 Functions that call each other compare their values, so each of them needs a `decreases`
 (`E0432`). A function without a recursion cannot have one (`E0433`).
 
-Only a call that names the function counts. A call through a value, a method, or a pipe is
-not compared. A method, a local function, and a function with a decorator take no
+Only a call that names the function counts. A call through a value, a method, a pipe, or a
+function of another module is not compared. Neither is a call in a lambda, which can run
+after the function that made it returned: it starts a recursion of its own. A method, a local function, and a function with a decorator take no
 `decreases`.
 
 ## Where no contract goes

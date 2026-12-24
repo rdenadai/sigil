@@ -47,6 +47,36 @@ fn twice(n: int32) -> int32:
     decreases n
     return n < 1 ? 0 : down(100) + twice(n - 1)
 """,
+    # The name after a dot is not the function.
+    "a-method-with-the-name-of-the-function": """\
+class Tree:
+    pub fn total(self, n: int32) -> int32:
+        return n + 1
+fn get(names: map[int32, int32], key: int32) -> int32:
+    decreases key
+    return key < 1 ? names.get(key, 0) : get(names, key - 1)
+fn total(tree: Tree, n: int32) -> int32:
+    decreases n
+    return n < 1 ? tree.total(n) : total(tree, n - 1)
+fn helper(tree: Tree, n: int32) -> int32:
+    return tree.total(n) + total(tree, 1)
+""",
+    "a-member-of-what-the-function-returns": """\
+fn f(n: int32) -> list[int32]:
+    decreases n
+    return n < 1 ? [1] : f(n - 1).clone()
+""",
+    # Its helper calls only the method, so it is in no recursion.
+    "a-helper-that-calls-such-a-method": """\
+class Tree:
+    pub fn wrap(self, n: int32) -> int32:
+        return n
+fn wrap(tree: Tree, n: int32) -> int32:
+    decreases n
+    return n < 1 ? helper(tree, n) : wrap(tree, n - 1)
+fn helper(tree: Tree, n: int32) -> int32:
+    return tree.wrap(n)
+""",
     "the-word-stays-a-name": """\
 fn f() -> int32:
     let decreases = 1
@@ -59,6 +89,18 @@ fn f() -> int32:
 @pytest.mark.parametrize("source", ALLOWED.values(), ids=ALLOWED)
 def test_accepted_recursion_contracts(tmp_path: Path, source: str) -> None:
     analyze(tmp_path, source)
+
+
+def test_a_function_of_a_module_with_the_same_name_is_no_recursion(tmp_path: Path) -> None:
+    source = """\
+import mc
+fn dn(n: int32) -> int32:
+    decreases n
+    return n < 1 ? mc.dn(n) : dn(n - 1) + helper(n)
+fn helper(n: int32) -> int32:
+    return mc.dn(n)
+"""
+    analyze(tmp_path, source, mc="export fn dn(n: int32) -> int32:\n    return n\n")
 
 
 CALLS = "    return n < 1 ? 0 : f(n - 1)\n"
@@ -86,6 +128,11 @@ CALLS = "    return n < 1 ? 0 : f(n - 1)\n"
         # The name is a parameter here.
         (
             "fn f(f: Callable[int32, int32]) -> int32:\n    decreases 1\n    return f(1)\n",
+            ("E0433", "'f' has a `decreases` and does not call itself"),
+        ),
+        # So is a call that only a lambda makes: it can run after the function returned.
+        (
+            "fn f(n: int32) -> int32:\n    decreases n\n    let later = lambda x => f(x)\n    return n\n",
             ("E0433", "'f' has a `decreases` and does not call itself"),
         ),
         (

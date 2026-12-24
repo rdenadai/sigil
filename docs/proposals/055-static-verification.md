@@ -237,8 +237,11 @@ As in a loop, a program checks it also without `--verify`, and a failure ends wi
   their names. Each of them needs a `decreases` (`E0432`), and their values are compared
   with each other. In a function outside of a recursion the clause has no use, and is an
   error (`E0433`).
-- A call through a value, a method, a pipe, or a clause of the same contract is not in that group. It is
-  not compared at run time, and for a proof the function then may not end.
+- A call through a value, a method, a pipe, a lambda, or a clause of the same contract is not in that
+  group. It is not compared at run time, and for a proof the function then may not end. The name
+  after a `.` is never the function, so `names.get(key, 0)` in a function `get` is no recursion.
+- A lambda can run after the function that made it returned, so a call in it has no value to
+  compare with, and starts a recursion of its own.
 - A method, a local function, and a function with a decorator take no `decreases` (`E0400`):
   which code such a call runs, or what it can see, is not known at that place.
 
@@ -311,6 +314,9 @@ The rules are stricter than those of a warning:
   stop the program needs a proof too. Each function that it calls must have a complete
   proof of its own, and so must the functions that those call. Otherwise the clause stays,
   because without it a stop or an endless call would disappear.
+- **A clause that changes a value stays.** The analyzer accepts no such clause (`E0392`,
+  SEP-047), and the removal does not rely on that: it would keep the clause, and a `decreases`
+  with all its checks.
 - **An `assert` can call a function that prints, or change a variable.** Its condition then
   still runs, and only the test of the result goes.
 - **A function that is proven only partially keeps every clause**, because a proof about a

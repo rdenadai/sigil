@@ -18,6 +18,7 @@ CORE_MODULE = "std.core"
 STRINGABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Stringable"))
 EQUATABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Equatable"))
 HASHABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Hashable"))
+ERROR = ProtocolType(qualified_codegen_name(CORE_MODULE, "Error"))
 
 
 @lru_cache(maxsize=1)

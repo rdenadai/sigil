@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import Any
 
 from src.analyzer.contracts.names import is_again, is_kept, proven_name
+from src.analyzer.contracts.writes import targets
 from src.analyzer.symbols import FunctionSymbol
 from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, is_contract
@@ -20,7 +21,25 @@ from src.verification.program import Program, Source, Subject, contract_code, no
 
 # What the analysis says of each argument of a call.
 _ARGUMENTS = ("bound_arguments", "bound_argument_names", "bound_argument_defaults", "bound_argument_types")
-_RUNS = {ASTType.CALL_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}
+
+
+def _changes(condition: ASTNode) -> bool:
+    return any(targets(part) for part in nodes_of(condition))
+
+
+def _clauses(check: ASTNode) -> list[ASTNode]:
+    """The clauses that a check tests, as the source has them: for a call, those that the called function requires."""
+    if check.type == ASTType.CALL_EXPRESSION:
+        symbol: Any = check.metadata["resolved_symbol"]
+        clauses = symbol.declaration.metadata.get("requires", ())
+    else:
+        clauses = [check.metadata.get("contract") or check.metadata.get("measures")]
+    return [clause.metadata["condition"] for clause in clauses if clause is not None]
+
+
+def _place(condition: ASTNode) -> tuple[object, ...]:
+    token = condition.token
+    return (token.filename, token.line, token.column) if token is not None else (id(condition),)
 
 
 class Removal:
@@ -63,11 +82,16 @@ class Removal:
         while incomplete := [name for name, uses in self._complete.items() if not uses <= self._complete.keys()]:
             for name in incomplete:
                 del self._complete[name]
+        # A clause that changes a value stays, with every other check of it: a `decreases` has more than one.
+        kept = {_place(clause) for check in self._waiting for clause in _clauses(check.node) if _changes(clause)}
         for check in self._waiting:
             node = check.node
+            if any(_place(clause) in kept for clause in _clauses(node)):
+                continue
             if node.type == ASTType.ASSERT_STATEMENT and "contract" not in node.metadata:
                 # Its condition can change a variable, and a function in it can stop or print.
-                runs = any(part.type in _RUNS for part in nodes_of(node.children[0]))
+                condition = node.children[0]
+                runs = _changes(condition) or any(part.type == ASTType.CALL_EXPRESSION for part in nodes_of(condition))
                 node.metadata["proven_check"] = "result" if runs else "whole"
             elif not check.uses <= self._complete.keys():
                 continue
