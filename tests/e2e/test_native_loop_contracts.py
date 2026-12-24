@@ -313,4 +313,34 @@ fn main() -> None:
     line = source.splitlines().index(f"        decreases {measure}") + 1
     assert (code < 0, printed) == (True, [])
     assert errors[-2:] == [f"inside contract: decreases {measure}", f"  --> program.sl:{line}:9"]
-    assert errors[:-2] == [] or errors[0] == "contract violated: requires n < 50"
+    if measure == "n * 2":
+        assert errors[:-2] == ["Runtime error: integer overflow", f"  --> program.sl:{line}:21"]
+    else:
+        assert errors[0] == "contract violated: requires n < 50"
+
+
+@pytest.mark.parametrize("effect", [False, True])
+def test_a_stop_inside_an_invariant_says_what_failed_and_names_the_clause(tmp_path: Path, effect: bool) -> None:
+    source = f"""\
+fn walk() -> int32{" & {Ask}" if effect else ""}:
+    let i = 0
+    loop i < 9:
+        invariant 10 // (3 - i) > 0
+        i += {"perform Ask.ask()" if effect else "1"}
+        print(i)
+    return i
+
+fn main() -> None:
+    print({"handle walk():" if effect else "walk())"}
+{"        effect Ask.ask() => resume 1)" if effect else ""}
+"""
+    source = (ASK if effect else "") + source
+    code, printed, errors = run(tmp_path, source)
+    line = source.splitlines().index("        invariant 10 // (3 - i) > 0") + 1
+    assert (code < 0, printed) == (True, ["1", "2", "3"])
+    assert errors == [
+        "Runtime error: division by zero",
+        f"  --> program.sl:{line}:22",
+        "inside contract: invariant 10 // (3 - i) > 0",
+        f"  --> program.sl:{line}:9",
+    ]

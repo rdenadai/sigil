@@ -336,7 +336,8 @@ def _run_natively(tmp_path: Path, functions: Functions, *options: str) -> tuple[
     driver.write_text("\n".join(code))
     library = str(tmp_path / "liboperations.a")
     subprocess.run(["cc", "-w", "-o", str(binary), str(driver), library, "-lm", "-lpthread"], check=True)
-    done = subprocess.run([str(binary)], capture_output=True, check=True, timeout=120)
+    # Each stop writes its reason to stderr.
+    done = subprocess.run([str(binary)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=120)
     numbers = array("q", done.stdout)
     results, at = {}, 0
     for name, (kinds, _, _) in functions.items():
@@ -529,5 +530,43 @@ fn main() -> None:
     built = compile_program(path, tmp_path, "--verify=remove")
     assert built.returncode == 0, built.stderr
     done = subprocess.run([str(tmp_path / "names")], capture_output=True, text=True, check=False)
-    assert (done.returncode < 0, done.stdout) == (True, "")
-    assert done.stderr == "inside contract: a__f requires 100 // value > 1\n  --> names.sl:1:19\n"
+    assert (done.returncode < 0, done.stdout) == (True, "3\n")
+    assert done.stderr == (
+        "Runtime error: division by zero\n  --> names.sl:1:29\n"
+        "inside contract: a__f requires 100 // value > 1\n  --> names.sl:1:19\n"
+    )
+
+
+@needs_z3
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ("Pair { x: 100, y: 1 } + Pair { x: 100, y: 1 }", "Runtime error: integer overflow"),
+        ("-Pair { x: int8(-100) - 28, y: 1 }", "Runtime error: integer overflow"),
+        ("Pair { x: 1, y: 60 } + Pair { x: 1, y: 60 }", "contract violated: Percent requires value <= 100"),
+    ],
+)
+def test_the_operations_of_a_record_keep_their_checks(tmp_path: Path, change: str, said: str) -> None:
+    # Coverage program: docs/examples/03-advanced/16j-arithmetic-protocols.sl
+    source = f"""type Percent = int8 where value <= 100
+
+@derive(Addable, Negatable)
+record Pair:
+    x: int8
+    y: Percent
+
+pure fn low(n: int8) -> int8:
+    requires 0 <= n < 9
+    return -n + (n + n)
+
+fn main() -> None:
+    print(low(4))
+    print({change})
+"""
+    path = tmp_path / "pairs.sl"
+    path.write_text(source)
+    built = compile_program(path, tmp_path, "--verify=remove")
+    assert (built.returncode, "removed 3 check(s)" in built.stdout + built.stderr) == (0, True), built.stderr
+    done = subprocess.run([str(tmp_path / "pairs")], capture_output=True, text=True, check=False)
+    assert (done.returncode < 0, done.stdout) == (True, "4\n")
+    assert done.stderr.startswith(said + "\n"), done.stderr
