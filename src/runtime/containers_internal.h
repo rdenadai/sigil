@@ -20,6 +20,10 @@ typedef struct {
     uint64_t count;
     uint64_t first;
     uint64_t leaving; /* The position plus one of the entry that a removal takes out now, or zero. */
+    /* Where the last read by number ended, so that a loop goes on from there: `rank` entries are before `position`. */
+    uint64_t position;
+    uint64_t rank;
+    uint64_t walked; /* The positions that these reads passed since the holes closed. */
 } sigil_holes;
 
 /* The length of the list counts the holes. */
