@@ -118,7 +118,8 @@ elements for full immutability.
 
 ### In records and tuples
 
-A persistent collection can be a field of a record, an element of a tuple, and a
+A persistent collection can be a field of a record or of an enum variant
+([SEP-049](049-sum-types.md)), an element of a tuple, and a
 member of an `Option`, `Result`, or union in them. A record is the usual way to keep
 the state of a program:
 
@@ -135,7 +136,7 @@ fn sell(state: State, name: string) -> State:
 Tuples and records keep a frozen copy of what they hold
 ([SEP-009](009-collections.md#shared-elements)). For a persistent collection:
 
-- **Elements that cannot change** (numbers, strings, records, tuples, and persistent
+- **Elements that cannot change** (numbers, strings, records, enums, tuples, and persistent
   collections, `Option`, `Result`, and unions of them): the copy is the collection
   itself. Storing it takes constant time.
 - **Elements that can change** (lists, sets, maps, arrays, objects, and protocol
@@ -149,7 +150,8 @@ takes from the copy stay frozen.
 The elements follow the rules for a list in the same place: a record field cannot
 hold a `PersistentVector[Person]` (E0381), as it cannot hold a `list[Person]`, and a
 record or class that contains itself through a persistent collection is E0379. The
-error names that record or class.
+error names that record or class. An enum can contain itself, so a tree is an enum
+with a field such as `kids: PersistentVector[Tree]`.
 
 The compiler knows that the classes of `std.collections` are persistent, because no
 code of the module changes an object after it is built. There is no syntax for it,

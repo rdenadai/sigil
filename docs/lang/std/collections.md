@@ -159,7 +159,7 @@ fn main() -> None:
 
 This prints `5 4` and `false`.
 
-Records and tuples keep a frozen copy of what they hold. When the elements cannot
+Records, [enums](../03-advanced/08-enums.md), and tuples keep a frozen copy of what they hold. When the elements cannot
 change, as here, that copy is the collection itself and costs nothing. When they can,
 as in a `PersistentVector[list[int32]]`, the record keeps frozen copies of all the
 elements, as it does for a list of lists. A record field cannot have objects as

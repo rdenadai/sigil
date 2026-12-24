@@ -1,4 +1,4 @@
-"""Persistent collections in records and tuples: what is shared, what is copied, and how they compare.
+"""Persistent collections in records, enums and tuples: what is shared, what is copied, and how they compare.
 
 Coverage program: docs/examples/02-intermediate/23-persistent-collections.sl.
 """
@@ -329,6 +329,111 @@ fn main() -> Result[None, PipelineError]:
 """
     expected = "1 3 static\n1 3\na\nc\nc\nok 1\nno\n3\n3 4\ntrue\n5\ntrue\n1\ntrue\ntrue\n"
     run_with_asan(tmp_path, IMPORT + source, expected)
+
+
+def test_enums(tmp_path: Path) -> None:
+    source = """enum Doc:
+    Text { value: string }
+    Group { items: PersistentVector[Doc], names: PersistentMap[string, int32] }
+    Nothing
+
+enum Tree[T]:
+    Leaf { value: T }
+    Branch { kids: PersistentVector[Tree[T]] }
+
+record Page:
+    doc: Doc
+    docs: PersistentVector[Doc]
+
+fn count(doc: Doc) -> int64:
+    return match doc:
+        Text { value } => value.len()
+        Group { items, names } => total(items) + int64(names.get('n', 0))
+        Nothing => 0
+
+fn total(items: PersistentVector[Doc]) -> int64:
+    let sum: int64 = 0
+    for item in items.to_list():
+        sum := sum + count(item)
+    return sum
+
+fn main() -> None:
+    let g = Doc.Group { items: PersistentVector[Doc]([Doc.Text { value: 'ab' }, Doc.Nothing]), names: PersistentMap({'n': 3}) }
+    print(count(g))
+    let page = Page { doc: g, docs: PersistentVector[Doc]([g, Doc.Nothing]) }
+    print(total(page.docs))
+    print(page == Page { ...page, doc: Doc.Group { items: PersistentVector[Doc]([Doc.Text { value: 'ab' }, Doc.Nothing]), names: PersistentMap({'n': 3}) } })
+    print({page: 1}.get(page, 0))
+    print(page.doc)
+    let t: Tree[int32] = Tree.Branch { kids: PersistentVector[Tree[int32]]([Tree.Leaf { value: 1 }]) }
+    print(t == Tree.Branch { kids: PersistentVector[Tree[int32]]([Tree.Leaf { value: 1 }]) })
+"""
+    expected = "5\n5\ntrue\n1\nGroup { items: PersistentVector, names: PersistentMap }\ntrue\n"
+    run_with_asan(tmp_path, IMPORT + source, expected)
+
+
+def test_a_deep_enum_defaults_and_keys(tmp_path: Path) -> None:
+    source = """enum Doc:
+    Group { items: PersistentVector[Doc] }
+    Rows { rows: PersistentVector[list[int32]] = PersistentVector([[1]]) }
+    Empty
+
+fn main() -> None:
+    let doc = Doc.Empty
+    for i in range(200000):
+        doc := Doc.Group { items: PersistentVector[Doc]([doc]) }
+    match doc:
+        Group { items } => print(items.len())
+        Rows { rows } => print(rows.len())
+        Empty => print('empty')
+    let live2 = [1]
+    let r = Doc.Rows { rows: PersistentVector([live2]) }
+    live2.append(2)
+    print(r == Doc.Rows {})
+    let t = (r, PersistentMap({'a': r}))
+    let (x, m) = t
+    print(m.get('a', Doc.Empty) == x)
+    let keys: set[PersistentVector[bool]] = {PersistentVector([true])}
+    print(PersistentVector([true]) in keys)
+"""
+    run_with_asan(tmp_path, IMPORT + source, "1\ntrue\ntrue\ntrue\n")
+
+
+def test_enums_of_another_module_that_no_value_fills(tmp_path: Path) -> None:
+    (tmp_path / "shapes.sl").write_text("""module shapes
+from std.collections import PersistentVector
+export X, G, make, empty
+
+enum X:
+    A { v: Option[PersistentVector[char]] }
+    B
+
+enum G[T]:
+    P { v: Option[PersistentVector[T]] }
+    Q { v: PersistentVector[list[T]] }
+
+fn make() -> X:
+    return X.A { v: None }
+
+fn empty() -> G[float64]:
+    return G.P { v: None }
+""")
+    run_with_asan(
+        tmp_path,
+        """import shapes
+from shapes import X, G
+
+fn main() -> None:
+    let x = shapes.make()
+    print((x, 1) == (shapes.make(), 1))
+    let g = shapes.empty()
+    match g:
+        P { v } => print(v is None)
+        Q { v } => print(v.len())
+    print([g, g].len())
+""",
+        "true\ntrue\n2\n",
+    )
 
 
 def test_records_of_another_module(tmp_path: Path) -> None:
