@@ -507,7 +507,7 @@ OBJECT = PrimitiveType("object")
 CALLABLE = PrimitiveType("callable")
 CSTRING = CStringType("cstring")
 
-# In the order of `sigil_matrix_dtype` in src/runtime/matrix.h.
+# In the order of `sigil_matrix_dtype` in src/runtime/matrix/matrix.h.
 MATRIX_ELEMENTS = (BOOL, INT8, INT32, INT64, FLOAT32, FLOAT64)
 _NUMERIC_ORDER = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
 # The types with `<`, `min`, `max`, and `list.sort`, in the order of `sigil_comparisons` in src/runtime/lists.c.

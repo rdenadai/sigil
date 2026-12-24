@@ -4,7 +4,7 @@ from src.lexer import Token, TokenDelimiter, TokenIdentifier, TokenLiteral, Toke
 from src.parser.base import ParserBase
 from src.parser.schema import ASTNode, ASTType, ParserError
 
-# Kept in step with SIGIL_MATRIX_MAX_RANK in src/runtime/matrix.h.
+# Kept in step with SIGIL_MATRIX_MAX_RANK in src/runtime/matrix/matrix.h.
 MAX_MATRIX_RANK = 32
 
 
