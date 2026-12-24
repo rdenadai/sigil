@@ -248,7 +248,7 @@ class JunctionCallSupportCodegenMixin:
         self._default_values = {}  # One of them can have the name `self`.
         try:
             self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
-            self._expression_temporaries = []
+            self._expression_temporaries = []  # type: ignore[var-annotated]
             self._locals, self._local_semantic_types = {}, {}
             if receiver is not None:
                 name, receiver_type = receiver

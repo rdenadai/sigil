@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, VariableSymbol
@@ -11,24 +13,41 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
-    def _emit_distributed_call(self, node: ASTNode) -> ir.Value:
+    def _emit_distributed_member_call(self, access: ASTNode) -> ir.Value | None:
+        """Emit a call through a class or a module, as `Door.open(any(1, 2))`, that runs for each member."""
+        call = access
+        while call.type == ASTType.CLASS_MEMBER_ACCESS and call.children:
+            call = call.children[0]
+        if not call.metadata.get("junction_static_call") and not (
+            access.metadata.get("module_member_call") and call.metadata.get("junction_distributed_arguments")
+        ):
+            return None
+        return self._emit_distributed_call(call, access)
+
+    def _emit_distributed_call(self, node: ASTNode, access: ASTNode | None = None) -> ir.Value:
+        """Emit a call for each member; ``access`` names the class or the module of the function."""
         symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
         result_type = self._node_semantic_type(node)
         is_constructor = isinstance(symbol, ClassSymbol)
-        is_closure = bool(node.metadata.get("local_function")) or isinstance(symbol, VariableSymbol)
+        is_closure = access is None and (
+            bool(node.metadata.get("local_function")) or isinstance(symbol, VariableSymbol)
+        )
         if is_closure:
             node.metadata["local_function"] = True
-        signature = node.metadata.get("specialized_signature", getattr(symbol, "type", None))
+        signature: Any = node.metadata.get("specialized_signature", getattr(symbol, "type", None))
         if is_constructor:
             if not isinstance(result_type, JunctionType):
                 raise self._error("Distributed constructor has no junction result type")
             signature = FunctionType(
                 "new", tuple(node.metadata.get("bound_argument_types", ())), result_type.members[0]
             )
-        elif not isinstance(signature, FunctionType):
+        elif access is None and not isinstance(signature, FunctionType):
             raise self._error(f"Cannot distribute unresolved function '{node.value}'")
         function_name = node.metadata.get("codegen_name", getattr(symbol, "codegen_name", None) or str(node.value))
-        type_arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
+        type_arguments = tuple(
+            self._substitute_type(argument, self._type_substitutions)  # type: ignore[attr-defined]
+            for argument in node.metadata.get("resolved_type_arguments", ())
+        )
         if type_arguments:
             function_name = (
                 self._specialized_class_name(function_name, type_arguments)
@@ -37,8 +56,9 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             )
         if is_constructor:
             function_name = f"{function_name}.new"
-        function = None if is_closure else self.module.globals.get(function_name)
-        if not is_closure and not isinstance(function, ir.Function):
+        no_function = is_closure or access is not None
+        function = None if no_function else self.module.globals.get(function_name)
+        if not no_function and not isinstance(function, ir.Function):
             function_type = (
                 ir.FunctionType(
                     self._llvm_type(signature.returns),
@@ -50,7 +70,10 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             function = ir.Function(self.module, function_type, name=function_name)
 
         bound_arguments = node.metadata.get("bound_arguments", node.children)
-        parameter_types = node.metadata.get("bound_argument_types", signature.parameters)
+        parameter_types = [
+            self._substitute_type(kind, self._type_substitutions)  # type: ignore[attr-defined]
+            for kind in node.metadata.get("bound_argument_types") or signature.parameters
+        ]
         distributed_indices = set(node.metadata["junction_distributed_arguments"])
         mode = node.metadata.get("junction_result_mode", "any")
         prepared = [None] * len(bound_arguments)
@@ -216,7 +239,11 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             )
             if nested_argument and isinstance(output_type, JunctionType):
                 callback = self._emit_nested_distributed_call_callback(
-                    node, parameter_member_types, output_type, parameter_types, runtime_order
+                    node, parameter_member_types, output_type, parameter_types, runtime_order, access
+                )
+            elif access is not None:
+                callback = self._emit_member_call_callback(
+                    access, runtime_member_types, parameter_types, output_type, runtime_order
                 )
             else:
                 callback = self._emit_junction_call_callback(
@@ -283,6 +310,45 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         self._release_junction_call_temporaries(temporaries)
         return result
 
+    def _emit_member_call_callback(
+        self,
+        access: ASTNode,
+        member_types: list[SemanticType],
+        parameter_types: list[SemanticType],
+        result_type: SemanticType,
+        runtime_order: list[int],
+    ) -> ir.Function:
+        index = getattr(self, "_junction_call_callback_index", 0)
+        self._junction_call_callback_index = index + 1
+        arguments = [
+            ASTNode(type=ASTType.IDENTIFIER, value=f"__member_call_argument_{index}_{i}")
+            for i in range(len(parameter_types))
+        ]
+        return self._emit_source_call_callback(
+            f".sigil.junction.call.{index}",
+            self._access_with(access, arguments),
+            arguments,
+            member_types,
+            parameter_types,
+            result_type,
+            runtime_order,
+        )
+
+    @classmethod
+    def _access_with(cls, node: ASTNode, arguments: list[ASTNode]) -> ASTNode:
+        """Copy the access and its call, with one value for each parameter."""
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            children = [cls._access_with(node.children[0], arguments)]
+            return ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
+        metadata = {
+            **node.metadata,
+            "bound_arguments": arguments,
+            "bound_argument_source_indices": range(len(arguments)),
+            "bound_argument_defaults": [False] * len(arguments),
+            "junction_static_call": False,
+        }
+        return ASTNode(node.type, node.value, arguments, node.token, metadata)
+
     def _emit_nested_distributed_call_callback(
         self,
         node: ASTNode,
@@ -290,6 +356,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         result_type: JunctionType,
         parameter_types: list[SemanticType],
         runtime_order: list[int],
+        access: ASTNode | None = None,
     ) -> ir.Function:
         pointer = ir.IntType(8).as_pointer()
         index = getattr(self, "_junction_call_callback_index", 0)
@@ -358,7 +425,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                 slot = self._builder.alloca(closure_type, name="nested_call_closure")
                 self._builder.store(closure, slot)
                 self._locals[str(node.value)] = slot
-            value = self._emit_distributed_call(synthetic)
+            value = self._emit_distributed_call(synthetic, access)
             self._builder.store(
                 value, self._builder.bitcast(callback.args[1], self._llvm_type(result_type).as_pointer())
             )

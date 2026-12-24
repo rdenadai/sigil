@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
 from src.analyzer.expressions.builtin_members import builtin_methods, changes_receiver, has_builtin_methods
 from src.analyzer.iterables import as_list
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import VariableSymbol
+from src.analyzer.symbols import ClassSymbol, ModuleSymbol, RecordSymbol, RefinementSymbol, VariableSymbol
 from src.analyzer.types import (
     ClassType,
     EntryType,
@@ -83,6 +84,21 @@ class JunctionMemberAnalyzerMixin:
             nested_member = nested_member.children[0]
         return nested_member
 
+    @staticmethod
+    def _calls_through_module(receiver: object, member: ASTNode | None) -> bool:
+        """Whether only modules and a type stand before the call, as in `doors.Door.open(1)`."""
+        if not isinstance(receiver, ModuleSymbol):
+            return False
+        symbol: object = receiver
+        while member is not None and member.type == ASTType.CLASS_MEMBER_ACCESS and isinstance(symbol, ModuleSymbol):
+            symbol = symbol.members.get(str(member.value))
+            member = member.children[0] if member.children else None
+        return (
+            member is not None
+            and member.type == ASTType.CALL_EXPRESSION
+            and isinstance(symbol, (ModuleSymbol, ClassSymbol, RecordSymbol, RefinementSymbol))
+        )
+
     def _calls_field_of_junction(self: Any, node: ASTNode) -> bool:
         """Whether a chain ends in a call on a field of a junction that is itself a field, as `a.each.b.run()` does."""
         types = self._field_chain_types(node)
@@ -123,6 +139,7 @@ class JunctionMemberAnalyzerMixin:
             and member is not nested_member
             and nested_member is not None
             and nested_member.type == ASTType.CALL_EXPRESSION
+            and not self._calls_through_module(receiver, member)
             and (self._is_junction_expression(nested_member) or self._calls_field_of_junction(node))
         ):
             return self._hoist_junction_receiver(node, nested_member)
@@ -149,7 +166,7 @@ class JunctionMemberAnalyzerMixin:
                 and not changes_receiver(receiver_type, member.value)
             )
         )
-        if not scalar_instance_method:
+        if not scalar_instance_method or self._names_type_parameter(node, receiver):
             return super()._visit_ClassMemberAccess(node)  # type: ignore[misc]
         assert member is not None
         previous_binding = getattr(self, "_junction_call_binding", False)
@@ -161,6 +178,39 @@ class JunctionMemberAnalyzerMixin:
         if "bound_argument_source_indices" not in member.metadata:
             return visited
         return self._distribute_scalar_receiver_call(node, member, visited, receiver_type)
+
+    def _visit_static_requirement(self: Any, node: ASTNode) -> ASTNode:
+        visit = super()._visit_static_requirement  # type: ignore[misc]
+        return self._visit_static_call(node, node.children[0], lambda: visit(node))
+
+    def _visit_static_value(self: Any, node: ASTNode, member: ASTNode, kind: SemanticType) -> ASTNode:
+        visit = super()._visit_static_value  # type: ignore[misc]
+        return self._visit_static_call(node, member, lambda: visit(node, member, kind))
+
+    def _visit_protocol_record_or_class_member(
+        self: Any, node: ASTNode, receiver: object, receiver_type: SemanticType
+    ) -> ASTNode:
+        visit = super()._visit_protocol_record_or_class_member  # type: ignore[misc]
+        member = node.children[0] if node.children else None
+        if isinstance(receiver, ClassSymbol) and member is not None and member.type == ASTType.CALL_EXPRESSION:
+            method = self._find_method(receiver, str(member.value))
+            if method is not None and method.is_static:
+                return self._visit_static_call(node, member, lambda: visit(node, receiver, receiver_type))
+        return visit(node, receiver, receiver_type)
+
+    def _visit_static_call(self: Any, node: ASTNode, member: ASTNode, visit: Callable[[], ASTNode]) -> ASTNode:
+        """Analyze a call of a static method, which runs for each member of a junction as a function does."""
+        previous_binding = getattr(self, "_junction_call_binding", False)
+        self._junction_call_binding = True
+        try:
+            visited = visit()
+        finally:
+            self._junction_call_binding = previous_binding
+        self._distribute_call_arguments(member, member)
+        if member.metadata.get("junction_distributed_arguments"):
+            member.metadata["junction_static_call"] = True
+            self._record_type(node, self._node_type(member))
+        return visited
 
     def _distribute_scalar_receiver_call(
         self: Any, node: ASTNode, member: ASTNode, visited: ASTNode, receiver_type: SemanticType

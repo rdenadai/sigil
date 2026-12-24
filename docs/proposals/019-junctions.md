@@ -79,10 +79,12 @@ member writes, indexing, iteration, and calls distribute over junction
 members. The operation must be valid for every possible member type; otherwise
 analysis fails. Member reads and calls require the member types to support the
 same operation with compatible signatures.
+A call of a static method distributes over its arguments as a call of a function,
+through a class, `Self`, a type parameter, or a module.
 Each member converts to the type of its parameter by the rules of an ordinary
 argument: to a union, an `Option`, a base class, a protocol, a wider number, or
-the base of a refined type. This holds for functions, methods, closures,
-`super`, and the methods of collections.
+the base of a refined type. This holds for functions, methods, static
+methods, closures, `super`, and the methods of collections.
 
 When one operand is a junction, the scalar operand is combined with each
 member. When both operands are junctions, the operation uses a Cartesian
