@@ -286,9 +286,9 @@ def test_the_counterexample_of_a_value_with_cases(tmp_path: Path, source: str, e
     ("body", "reason"),
     [
         ("    return s == Shape.Point ? 0 : s == s ? 1 : 2\n", "a comparison of values that hold a string"),
-        ("    return match s:\n        Named { name } => int32(name.len())\n        _ => 0\n", "a member"),
+        ("    return match s:\n        Named { name } => int32(name.len())\n        _ => 0\n", "the call of 'len'"),
         ("    return match s:\n        Named { name: 'a' } => 1\n        _ => 0\n", "this pattern"),
-        ("    let t = Shape.Rect { height: 1, width: 2 }\n    return 0\n", "a variant with a default or"),
+        ("    let t = Shape.Named { name: 'a' }\n    return 0\n", "a value of type string"),
     ],
 )
 def test_what_a_hidden_field_does(tmp_path: Path, body: str, reason: str) -> None:
@@ -301,7 +301,7 @@ def test_code_without_a_translation_in_another_function_is_shown_at_the_call(tmp
     source = PORT + "pure fn port(n: int32) -> bool:\n    let p = Port.from(n)\n    return p == p\n"
     (found,) = _verify(tmp_path, source).findings
     assert (found.code, found.line, found.column) == ("E0427", 4, 13)
-    assert found.message == "'port' is not verified: it uses a value of type RefinementError, in 'Port'"
+    assert found.message == "'port' is not verified: it uses a value of type string, in 'Port'"
 
 
 def test_only_the_variants_that_a_type_can_have(tmp_path: Path) -> None:

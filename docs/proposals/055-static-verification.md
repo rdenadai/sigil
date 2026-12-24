@@ -168,6 +168,31 @@ The solver must reason about the same values the program computes:
 - **Classes** and the heap are outside v1, except reading fields of values
   whose type is a record or a sum type.
 
+### Records, sequences and strings
+
+This is what phase 4 covers. Nothing here needs a quantifier or the theory of arrays: every
+question to the solver stays one about numbers and truth values.
+
+- **Records and tuples** are one value for each field. They never change, so a copy is the
+  value itself, and `==` compares the fields. The `invariant` of a record is an obligation where
+  the program builds one, and a fact about every other record of that type.
+- **Lists and arrays** are a length and the elements that the function reads. Two reads
+  at the same index of the same list give the same element. An index out of range is an
+  obligation, because it stops the program. An element of an unknown list has the facts of its
+  type, as a refinement or an `invariant`.
+- **A list is a shared object.** `let other = items` gives the same list a second name, and a change
+  through one of them is seen through both. A function may change only a list that it made
+  itself and that nothing else can hold yet. Any other change is `E0427`.
+- **Calls and lists.** A pure function cannot change a list (`E0391`). After the call of any other
+  function that only its contract describes, nothing is known of a list that the call could
+  reach. A function without a contract is followed, so its changes are exact.
+- **Strings** have a length, and `==` and `!=`. The text of a template is unknown.
+
+What stays out, and is `E0427` where a function uses it: floats, maps, sets, matrices, the
+persistent collections, lists inside lists, the methods of a list that move its
+elements (`insert`, `remove`, `pop`, `sort`, `reverse`), slices and searches of a string, the order
+of strings, derived operators such as `+` of a record, classes and methods.
+
 ### Termination
 
 Purity does not imply termination (SEP-046). A non-terminating pure function

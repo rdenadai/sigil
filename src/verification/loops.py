@@ -40,11 +40,14 @@ class _Range:
 
 def _changed(loop: ASTNode) -> set[str]:
     """The names that the test or the body of a loop gives a new value."""
-    return {
-        str(node.children[0].value)
-        for node in nodes_of(loop)
-        if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER
-    }
+    targets = []
+    for node in nodes_of(loop):
+        if node.type == ASTType.ASSIGNMENT_EXPRESSION:
+            targets.append(node.children[0])
+        elif node.type == ASTType.DESTRUCTURING_ASSIGNMENT:
+            targets.extend(nodes_of(node.children[1]))
+    names = {ASTType.IDENTIFIER, ASTType.IDENTIFIER_PATTERN, ASTType.BINDING_PATTERN, ASTType.REST_PATTERN}
+    return {str(target.value) for target in targets if target.type in names}
 
 
 class LoopsMixin:

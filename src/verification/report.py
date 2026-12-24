@@ -8,16 +8,16 @@ from pathlib import Path
 from typing import Any
 
 from src.analyzer.symbols import source_names
-from src.analyzer.types import BOOL, BYTE, NONE, EnumType, SemanticType
+from src.analyzer.types import BOOL, BYTE, NONE, EnumType, SemanticType, TupleType
 from src.module_graph import ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
 from src.verification.cache import AnswerCache
 from src.verification.conditions import Conditions, Obligation, conditions
-from src.verification.program import NotModelled, Program, Subject
+from src.verification.program import NotModelled, Program, Subject, is_product
 from src.verification.removal import Removal
 from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
-from src.verification.sums import cases, leaves
+from src.verification.sums import leaves
 from src.verification.solver import BUILD_RESOURCES, Answer, SolverError, ask, find_solver, question
 
 
@@ -226,16 +226,17 @@ class Verifier:
         reason = "it reached its time limit" if answer.timed_out else "it reached its resource limit"
         return Finding("E0426", f"the solver could not {what}", obligation.node, note=reason)
 
-    @staticmethod
-    def _shown_case(value: Sum, text: Callable[[Term], str]) -> str:
+    def _shown_case(self, value: Sum, text: Callable[[Term], str]) -> str:
         """The value as Sigil writes it. The solver knows its tag as a number."""
         tag = text(value.tag)
         if not tag.isdecimal():
             return "?"
-        name, fields = cases(value.kind)[int(tag)]
+        name, fields = self._found.cases(value.kind)[int(tag)]
         parts = list(map(text, value.fields[int(tag)] or ()))
-        if isinstance(value.kind, EnumType):
-            name = f"{source_names(str(value.kind))}.{name}"
+        if isinstance(value.kind, TupleType):
+            return f"({', '.join(parts)}{',' if len(parts) == 1 else ''})"
+        if isinstance(value.kind, EnumType) or is_product(value.kind):
+            name = source_names(str(value.kind)) + (f".{name}" if name else "")
             named = ", ".join(f"{field}: {part}" for field, part in zip(fields, parts, strict=True))
             return f"{name} {{ {named} }}" if named else name
         return f"{name}({parts[0]})" if name and parts else name or parts[0]

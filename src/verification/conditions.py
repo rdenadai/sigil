@@ -20,7 +20,8 @@ from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
 from src.verification.loops import Loop, LoopsMixin
-from src.verification.program import NotModelled, Program, Source, Subject, contract_code
+from src.verification.products import ProductsMixin
+from src.verification.program import Cases, NotModelled, Program, Source, Subject, contract_code
 from src.verification.script import (
     COMPARISONS,
     OPERATORS,
@@ -43,8 +44,6 @@ MOST_STEPS = 20_000
 _NAMES: dict[object, str] = {
     ASTType.FUNCTION_DECLARATION: "a function inside another one",
     ASTType.LAMBDA_EXPRESSION: "a lambda",
-    ASTType.DESTRUCTURING_DECLARATION: "destructuring",
-    ASTType.DESTRUCTURING_ASSIGNMENT: "destructuring",
     ASTType.TRY_STATEMENT: "`try`",
     ASTType.TRY_EXPRESSION: "`try`",
     ASTType.RECORD_LITERAL: "a record",
@@ -108,6 +107,8 @@ class Conditions:
     checks: dict[int, Removable]
     # The functions of which only the contract was read.
     uses: set[Source]
+    # The cases of a type, for whoever shows a value of it.
+    cases: Callable[[SemanticType], Cases]
 
 
 @dataclass(slots=True)
@@ -121,7 +122,7 @@ class _Frame:
     loops: list[Loop] = field(default_factory=list)
 
 
-class _Follower(CallsMixin, LoopsMixin, SumsMixin):
+class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
     def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
         self.program = program
         # The obligations without a proof that must not count as facts.
@@ -353,6 +354,8 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         elif node.type == ASTType.ASSERT_STATEMENT and "contract" not in node.metadata and len(node.children) == 1:
             with self._watch(node, can_go=self._site is None and self._is_code_of_function()):
                 self._oblige(self._boolean(node.children[0]), f"`{node.metadata['source_text']}`", node)
+        elif node.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+            self._destructure(node)
         elif node.type == ASTType.CONDITIONAL_STATEMENT:
             self._conditional(node.children)
         elif node.type in {ASTType.LOOP_STATEMENT, ASTType.FOR_STATEMENT}:
@@ -477,8 +480,10 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 return self._match(node, has_value=True)
             case ASTType.MATCH_STATEMENT:
                 return self._match(node, has_value=False)
-            case ASTType.RECORD_LITERAL if "." in str(node.value):
-                return self._variant(node)
+            case ASTType.RECORD_LITERAL:
+                return self._record(node)
+            case ASTType.TUPLE_LITERAL:
+                return self._tuple(node)
             case ASTType.COALESCE_EXPRESSION:
                 return self._coalesce(node)
             case ASTType.TYPE_TEST:
@@ -488,6 +493,8 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 return self._call(node.children[0])
             case ASTType.CLASS_MEMBER_ACCESS if node.metadata.get("module_member"):
                 return self._global(node)
+            case ASTType.CLASS_MEMBER_ACCESS if node.children:
+                return self._member(node)
         raise NotModelled(self._name(node), node)
 
     def _identifier(self, node: ASTNode) -> Term:
@@ -646,6 +653,7 @@ def conditions(program: Program, module: str, subject: Subject, refused: frozens
         follower.traps,
         follower.checks,
         follower.uses,
+        program.cases,
     )
 
 

@@ -12,9 +12,10 @@ from typing import Any
 
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, EnumType, OptionType, ResultType, SemanticType
+from src.analyzer.symbols import source_names
 from src.lexer import TokenOperator
 from src.parser.schema import ASTNode, ASTType
-from src.verification.program import NotModelled
+from src.verification.program import NotModelled, is_product
 from src.verification.script import WIDTHS, Fields, Hidden, Script, Sum, Term, Value, boolean, constant, limits
 
 ABSENT, PRESENT = range(2)
@@ -24,17 +25,7 @@ _MOST_CASES = limits(BYTE)[1]
 
 
 def is_sum(kind: SemanticType) -> bool:
-    return isinstance(kind, (OptionType, ResultType, EnumType))
-
-
-def cases(kind: SemanticType) -> list[tuple[str, dict[str, SemanticType]]]:
-    """The cases of a type, each with the types of its fields."""
-    if isinstance(kind, OptionType):
-        return [("None", {}), ("", {"": kind.inner})]
-    if isinstance(kind, ResultType):
-        return [("Ok", {"": kind.success}), ("Err", {"": kind.error})]
-    assert isinstance(kind, EnumType)
-    return [(name, kind.fields(name)) for name in kind.variants()]
+    return isinstance(kind, (OptionType, ResultType, EnumType)) or is_product(kind)
 
 
 def leaves(value: Term) -> list[Value]:
@@ -54,14 +45,17 @@ class SumsMixin:
         wide = kind.wide or kind
         if wide == NONE:
             return Hidden(NONE, "none")
-        if is_sum(wide) and depth < _MOST_DEPTH:
-            known = cases(wide)
+        if is_product(wide):
+            value: Term = Sum(wide, constant(0, BYTE), (self._fields(wide, constant(0, BYTE), 0, depth),))
+            self._assume_invariant(wide, value)
+        elif is_sum(wide) and depth < _MOST_DEPTH:
+            known = self.program.cases(wide)
             if len(known) > _MOST_CASES:
                 raise NotModelled("an enum with that many variants")
             tag = self.script.declare(BYTE)
             self._assume(self.script.compare("<", tag, constant(len(known), BYTE)).term)
             fields = tuple(self._fields(wide, tag, index, depth + 1) for index in range(len(known)))
-            value: Term = Sum(wide, tag, fields)
+            value = Sum(wide, tag, fields)
         elif wide == BOOL or wide in WIDTHS:
             value = self.script.declare(wide)
         else:
@@ -73,24 +67,37 @@ class SumsMixin:
         """Unknown fields of one case. What their types say of them holds only in that case."""
         path = self.path
         self.path = self.script.both(path, self._is_case(tag, index))
-        fields = tuple(self._declared(part, depth) for part in cases(kind)[index][1].values())
+        fields = tuple(self._declared(part, depth) for part in self.program.cases(kind)[index][1].values())
         self.path = path
         return fields
+
+    def _assume_invariant(self: Any, kind: SemanticType, value: Term) -> None:
+        """What the `invariant` of a record says of every value of it."""
+        symbol = self.program.record(kind)
+        declaration = symbol.declaration if symbol is not None else None
+        check = declaration.metadata.get("contract_check_symbol") if isinstance(declaration, ASTNode) else None
+        if check is None:
+            return
+        if not self.program.follows(check) or check.type_parameters:
+            raise NotModelled(f"the invariant of {source_names(str(kind))}")
+        frame, trusting = getattr(self, "frame", None), self._trusting
+        self._trusting = True
+        self._enter(check.declaration, check, [value])
+        for child in check.declaration.children:
+            if "contract" in child.metadata:
+                self._assume(self._boolean(child.children[0]))
+        self._trusting = trusting
+        if frame is not None:
+            self.frame = frame
 
     def _is_case(self, tag: Value, index: int) -> str:
         if tag.term.startswith("(_ bv"):
             return boolean(tag == constant(index, BYTE)).term
         return self.script.compare("==", tag, constant(index, BYTE)).term
 
-    @staticmethod
-    def _built(kind: SemanticType, index: int, fields: Fields) -> Sum:
-        others = len(cases(kind))
+    def _built(self: Any, kind: SemanticType, index: int, fields: Fields) -> Sum:
+        others = len(self.program.cases(kind))
         return Sum(kind, constant(index, BYTE), tuple(fields if case == index else None for case in range(others)))
-
-    def _payload(self: Any, node: ASTNode, kind: SemanticType) -> Term:
-        if kind == NONE and node.type == ASTType.NONE_LITERAL:
-            return Hidden(NONE, "none")
-        return self._convert(node, self._modelled(kind, node))
 
     def _outcome(self: Any, node: ASTNode) -> Sum:
         """`Ok(...)` or `Err(...)`."""
@@ -98,21 +105,8 @@ class SumsMixin:
         if not isinstance(kind, ResultType) or len(node.children) != 1:
             raise NotModelled(f"the call of '{node.value}'", node)
         index = 0 if node.value == "Ok" else 1
-        payload = self._payload(node.children[0], kind.success if index == 0 else kind.error)
+        payload = self._part(node.children[0], kind.success if index == 0 else kind.error)
         return self._built(kind, index, (payload,))
-
-    def _variant(self: Any, node: ASTNode) -> Sum:
-        """A variant of an enum with its fields, as in `Shape.Rect { width: 1 }`."""
-        kind = self._kind(node)
-        if not isinstance(kind, EnumType):
-            raise NotModelled(self._name(node), node)
-        name = str(node.value).rpartition(".")[2]
-        index, fields = next((index, fields) for index, (case, fields) in enumerate(cases(kind)) if case == name)
-        # The program gives the values in this order, so another one could change what an assignment in them does.
-        if [str(child.value) for child in node.children] != list(fields):
-            raise NotModelled("a variant with a default or with its fields in another order", node)
-        parts = zip(node.children, fields.values(), strict=True)
-        return self._built(kind, index, tuple(self._payload(child.children[0], part) for child, part in parts))
 
     def _optional(self: Any, value: Term, kind: OptionType, node: ASTNode) -> Sum:
         """A value in a place that may be empty."""
@@ -125,10 +119,10 @@ class SumsMixin:
         fields = value.fields[PRESENT] or self._fields(value.kind, value.tag, PRESENT)
         return self._is_case(value.tag, PRESENT), fields[0]
 
-    def _narrowed(self: Any, value: Term, node: ASTNode) -> Term:
+    def _narrowed(self: Any, value: Term, node: ASTNode, kind: SemanticType | None = None) -> Term:
         """The value of an `Option` where the program already knows that there is one."""
         has_value, inner = self._present(value, node)
-        if inner.kind != self._kind(node):
+        if inner.kind != (kind or self._kind(node)):
             raise NotModelled(self._name(node), node)
         self._oblige(has_value, "this value is not None", node)
         return inner
@@ -168,7 +162,7 @@ class SumsMixin:
             if left.kind == NONE:
                 return "true"
             raise NotModelled(f"a comparison of values that hold a {left.kind}", node)
-        result = self.script.compare("==", left.tag, right.tag).term
+        result = "true" if left.tag == right.tag else self.script.compare("==", left.tag, right.tag).term
         for index, (one, other) in enumerate(zip(left.fields, right.fields, strict=True)):
             here = self._is_case(left.tag, index)
             for first, second in zip(one or (), other or ()):
@@ -219,9 +213,11 @@ class SumsMixin:
         if "option_absent" in pattern.metadata:
             has_value, _ = self._present(value, pattern)
             return self.script.negated(has_value), {}
-        if "enum_variant" in pattern.metadata:
+        if "enum_variant" in pattern.metadata or pattern.type == ASTType.STRUCT_PATTERN:
             return self._variant_pattern(pattern, value)
         match pattern.type:
+            case ASTType.TUPLE_PATTERN:
+                return self._tuple_pattern(pattern, value)
             case ASTType.WILDCARD_PATTERN:
                 return "true", {}
             case ASTType.IDENTIFIER_PATTERN:
@@ -257,18 +253,22 @@ class SumsMixin:
         return self.script.either(condition, other), merged
 
     def _variant_pattern(self: Any, pattern: ASTNode, value: Term) -> tuple[str, dict[str, Term]]:
-        if not isinstance(value, Sum) or not isinstance(value.kind, EnumType):
+        if (
+            not isinstance(value, Sum)
+            or not isinstance(value.kind, EnumType)
+            and self.program.record(value.kind) is None
+        ):
             raise NotModelled("this pattern", pattern)
-        name = pattern.metadata["enum_variant"]
+        name = pattern.metadata.get("enum_variant", "")
         index, fields = next(
-            (index, list(parts)) for index, (case, parts) in enumerate(cases(value.kind)) if case == name
+            (index, list(parts)) for index, (case, parts) in enumerate(self.program.cases(value.kind)) if case == name
         )
         inner = {}
         for child in pattern.children:
             if child.type != ASTType.REST_PATTERN:
                 inner[fields.index(str(child.value))] = child.children[0]
             elif child.value != "_":
-                raise NotModelled("the rest of a variant", child)
+                raise NotModelled("the rest of a record", child)
         return self._case_pattern(value, index, inner)
 
     def _case_pattern(self: Any, value: Sum, index: int, inner: dict[int, ASTNode]) -> tuple[str, dict[str, Term]]:
@@ -283,4 +283,4 @@ class SumsMixin:
         return condition, names
 
 
-__all__ = ["SumsMixin", "cases", "is_sum", "leaves"]
+__all__ = ["SumsMixin", "is_sum", "leaves"]

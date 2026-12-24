@@ -26,6 +26,7 @@ from src.verification.conditions import _Follower
 from src.verification.program import Program
 from src.verification.script import WIDTHS, constant, limits, sort
 from tests.e2e.native_harness import E2E_SKIP, compile_program
+from tests.e2e.verification import composed_values
 from tests.verification.programs import analyze
 from tests.verification.smt import compile_terms, compile_whole_terms
 from tests.verification.solver import needs_z3
@@ -173,6 +174,7 @@ FUNCTIONS: dict[str, tuple[list[str], str, str]] = {
         "let c = a\n    match shape_of(a, b):\n        Rect { width } => c := c + width\n        Point => c := b\n"
         "        _ => c := 5\n    return c",
     ),
+    **composed_values.FUNCTIONS,
 }
 
 # What `requires` allows, and how many checks the solver can then take out. The others keep all that they need.
@@ -278,6 +280,7 @@ pure fn shape_of(a: int8, b: int8) -> Shape:
 
 """
 SOURCE += "pure fn difference(a: int8, b: int8) -> int8:\n    if a < b:\n        return b - a\n    return a - b\n\n"
+SOURCE += composed_values.SOURCE
 
 DRIVER = """#include <setjmp.h>
 #include <signal.h>
@@ -377,8 +380,8 @@ def _shown(rows: list[tuple[tuple[int, ...], object, object]]) -> str:
 class _Model:
     """What verification knows of one function: whether each check holds, and the result."""
 
-    def __init__(self, program: Program, name: str) -> None:
-        self.kinds, self.result, _ = FUNCTIONS[name]
+    def __init__(self, program: Program, name: str, functions: Functions = FUNCTIONS) -> None:
+        self.kinds, self.result, _ = functions[name]
         module, subject = next(item for item in program.subjects() if item[1].name == name)
         follower = _Follower(program)
         follower.follow(module, subject)

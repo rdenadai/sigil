@@ -8,9 +8,19 @@ from typing import Any
 
 from src.analyzer.contracts.loops import has_measure
 from src.analyzer.contracts.names import checked_name, ends_with_caller, is_kept, is_made
-from src.analyzer.symbols import FunctionSymbol
+from src.analyzer.symbols import FunctionSymbol, RecordSymbol, substitute_type
 from src.analyzer.expressions.text import text_parts
-from src.analyzer.types import NONE, EnumType, SemanticType, is_printable
+from src.analyzer.types import (
+    NONE,
+    EnumType,
+    GenericType,
+    OptionType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TupleType,
+    is_printable,
+)
 from src.module_graph import STD_MODULE_ROOT, ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
@@ -63,22 +73,14 @@ _ENDS = {
     ASTType.RANGE_PATTERN,
     ASTType.STRUCT_PATTERN,
     ASTType.REST_PATTERN,
+    ASTType.TUPLE_LITERAL,
+    ASTType.TUPLE_PATTERN,
+    ASTType.SPREAD_EXPRESSION,
+    ASTType.DESTRUCTURING_DECLARATION,
+    ASTType.DESTRUCTURING_ASSIGNMENT,
 }
 
-
-def _runs_no_method(kind: SemanticType | None, seen: frozenset[SemanticType] = frozenset()) -> bool:
-    """Whether a comparison or the text of such a value runs no code of the program, as `equals` of a class does."""
-    if kind is None:
-        return False
-    kind = kind.wide or kind
-    if kind == NONE or kind in seen or is_printable(kind):
-        return True
-    seen |= {kind}
-    if isinstance(kind, EnumType):
-        parts = [part for name in kind.variants() for part in kind.fields(name).values()]
-        return all(_runs_no_method(part, seen) for part in parts)
-    inner = text_parts(kind)
-    return inner is not None and all(_runs_no_method(part, seen) for part in inner)
+Cases = list[tuple[str, dict[str, SemanticType]]]
 
 
 # A function by its module and its name.
@@ -104,6 +106,17 @@ class Subject:
     reason: str = ""
 
 
+# The expression before the dot, when it is not a name.
+RECEIVER = "junction_receiver_expression"
+
+
+def is_product(kind: SemanticType) -> bool:
+    """Whether a value has fields and only one case: a record, or a tuple with a fixed length."""
+    if isinstance(kind, TupleType):
+        return not kind.variadic
+    return isinstance(kind.base if isinstance(kind, GenericType) else kind, RecordType)
+
+
 def nodes_of(root: ASTNode) -> Iterator[ASTNode]:
     """Every node of a body, with the conditions that a branch keeps in its value."""
     pending = [root]
@@ -113,6 +126,8 @@ def nodes_of(root: ASTNode) -> Iterator[ASTNode]:
         pending.extend(node.children)
         if isinstance(node.value, ASTNode):
             pending.append(node.value)
+        if RECEIVER in node.metadata:
+            pending.append(node.metadata[RECEIVER])
 
 
 def contract_code(declaration: ASTNode) -> list[ASTNode]:
@@ -146,6 +161,12 @@ class Program:
                     self._owners[id(node)] = name
                 elif node.type == ASTType.TEST_DECLARATION:
                     self._owners[id(node.children[0])] = name
+                elif node.type == ASTType.RECORD_DECLARATION:
+                    self._owners[id(node)] = name
+        self._records: dict[str, RecordSymbol] = (
+            next(iter(analyses.values()))["module_record_symbols"] if analyses else {}
+        )
+        self._cases: dict[SemanticType, Cases] = {}
         self._endless: dict[int, bool] = {}
         self._recursive: dict[int, bool] = {}
 
@@ -159,6 +180,46 @@ class Program:
     def source_of(self, declaration: ASTNode) -> Source:
         """The function of the source that a function belongs to: a made one does the work of another."""
         return self._owners[id(declaration)], checked_name(declaration.value.name)
+
+    def record(self, kind: SemanticType) -> RecordSymbol | None:
+        """The symbol of a record type."""
+        base = kind.base if isinstance(kind, GenericType) else kind
+        return self._records.get(base.name) if isinstance(base, RecordType) else None
+
+    def cases(self, kind: SemanticType) -> Cases:
+        """The cases of a type, each with the types of its fields. A record or a tuple has one."""
+        if kind not in self._cases:
+            self._cases[kind] = self._find_cases(kind)
+        return self._cases[kind]
+
+    def runs_no_method(self, kind: SemanticType | None, seen: frozenset[SemanticType] = frozenset()) -> bool:
+        """Whether a comparison or the text of such a value runs no code of the program, as `equals` of a class does."""
+        if kind is None:
+            return False
+        kind = kind.wide or kind
+        if kind == NONE or kind in seen or is_printable(kind):
+            return True
+        seen |= {kind}
+        if isinstance(kind, EnumType) or self.record(kind) is not None:
+            return all(self.runs_no_method(part, seen) for _, fields in self.cases(kind) for part in fields.values())
+        inner = text_parts(kind)
+        return inner is not None and all(self.runs_no_method(part, seen) for part in inner)
+
+    def _find_cases(self, kind: SemanticType) -> Cases:
+        if isinstance(kind, OptionType):
+            return [("None", {}), ("", {"": kind.inner})]
+        if isinstance(kind, ResultType):
+            return [("Ok", {"": kind.success}), ("Err", {"": kind.error})]
+        if isinstance(kind, TupleType):
+            return [("", {str(index): part for index, part in enumerate(kind.elements)})]
+        if isinstance(kind, EnumType):
+            return [(name, kind.fields(name)) for name in kind.variants()]
+        record = self.record(kind)
+        if record is None:
+            raise NotModelled(f"a value of type {kind}")
+        arguments = kind.arguments if isinstance(kind, GenericType) else ()
+        bindings = dict(zip(record.type_parameters, arguments, strict=True))
+        return [("", {name: substitute_type(field.type, bindings) for name, field in record.fields.items()})]
 
     def main_types(self, module: str) -> dict[int, SemanticType]:
         return self._analyses[module]["node_types"]
@@ -244,8 +305,12 @@ class Program:
             if node.type == ASTType.CALL_EXPRESSION and self.follows(symbol):
                 yield symbol.declaration
 
-    @staticmethod
-    def _runs_method(node: ASTNode, types: dict[int, SemanticType]) -> bool:
+    def _ends_as_member(self, node: ASTNode) -> bool:
+        """Whether a call is `clone` of a value that holds no object of a class."""
+        kind = node.metadata.get("provided_method")
+        return node.value == "clone" and isinstance(kind, SemanticType) and self.runs_no_method(kind)
+
+    def _runs_method(self, node: ASTNode, types: dict[int, SemanticType]) -> bool:
         """Whether a comparison or a builtin function calls a method of a class, which no node shows."""
         if node.type == ASTType.CALL_EXPRESSION:
             if not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False):
@@ -253,7 +318,8 @@ class Program:
         elif node.type not in {ASTType.LOGICAL_EXPRESSION, ASTType.CHAINED_COMPARISON_EXPRESSION}:
             return False
         return any(
-            child.type != ASTType.NONE_LITERAL and not _runs_no_method(types.get(id(child))) for child in node.children
+            child.type != ASTType.NONE_LITERAL and not self.runs_no_method(types.get(id(child)))
+            for child in node.children
         )
 
     def _reaches_loop(self, declaration: ASTNode, open_calls: list[ASTNode]) -> bool:
@@ -274,6 +340,7 @@ class Program:
             or node.type == ASTType.CALL_EXPRESSION
             and not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False)
             and not self.follows(node.metadata.get("resolved_symbol"))
+            and not self._ends_as_member(node)
             or self._runs_method(node, types)
             for node in nodes_of(declaration)
         ) or any(self._reaches_loop(callee, [*open_calls, declaration]) for callee in self._callees(declaration))
@@ -301,4 +368,14 @@ def _has_obligation(node: ASTNode) -> bool:
     )
 
 
-__all__ = ["NotModelled", "Program", "Source", "Subject", "contract_code"]
+__all__ = [
+    "RECEIVER",
+    "Cases",
+    "NotModelled",
+    "Program",
+    "Source",
+    "Subject",
+    "contract_code",
+    "is_product",
+    "nodes_of",
+]

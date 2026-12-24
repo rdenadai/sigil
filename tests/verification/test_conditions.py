@@ -97,8 +97,6 @@ def test_arithmetic_that_always_fits_makes_no_obligation() -> None:
         ("    let s = 0\n    loop s < x:\n        s++\n    return s", "the operator `++` here"),
         ("    return x ** 2", "the operator `**`"),
         ("    let s = `{x}`\n    return x", "a value of type string"),
-        ("    return match (x, 1):\n        (1, y) => y\n        _ => 0", "code that has no exact translation"),
-        ("    let (a, b) = (x, x)\n    return a", "destructuring"),
         ("    return other(value=x)", "a call with a named or a spread argument"),
         ("    return x |> other", "a pipe"),
         ("    let s = x\n    s++\n    return s", "the operator `++` here"),
