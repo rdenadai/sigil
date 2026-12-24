@@ -49,7 +49,9 @@ Hello, Ana!
 backticks is what Python calls an f-string.
 
 `sigil run` compiles the file to a native program in `build/` and starts it. To
-get only the program, use `sigil build hello.sl` and run `./build/hello`.
+get only the program, use `sigil build hello.sl` and run `./build/hello`. The first
+build takes some seconds more: it compiles the C runtime, which later builds of all your
+programs find in `~/.cache/sigil`.
 
 ## Let the compiler find mistakes
 

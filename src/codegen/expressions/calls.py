@@ -733,6 +733,8 @@ class CallsCodegenMixin:
             method_address = self._builder.ptrtoint(method_pointer, ir.IntType(64), name="method_address")
             vtable_type = function.function_type
             callee = self._builder.inttoptr(method_address, vtable_type.as_pointer(), name="virtual_method")
+            if not effect_slot and not method_suffix:
+                callee = self._method_in_place(layout_name, member, callee, receiver)  # type: ignore[attr-defined]
             result = self._builder.call(callee, arguments, name="virtual_call")
         else:
             if static_method is not None and static_method.is_abstract and function.is_declaration:

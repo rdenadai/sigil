@@ -68,6 +68,7 @@ export record IoError:
 | `SharedError` | `SharedReason` | `InvalidArgument`, `NotFound`, `AlreadyExists`, `PermissionDenied`, `Other` |
 | `WorkerError` | `WorkerReason` | `Trapped`, `Cancelled`, `Closed`, `InvalidArgument`, `Other` |
 | `MatrixError` | `MatrixReason` | `Ragged`, `Conversion`, `Overflow`, `Rank`, `Length`, `Shape`, `Size`, `Memory` |
+| `RandomError` | `RandomReason` | `InvalidArgument`, `Unavailable` |
 
 - **Each module has its own enum.** With one enum for all, a `match` would have to name
   reasons that cannot happen: `fs.read_text` has no `DnsFailed`.

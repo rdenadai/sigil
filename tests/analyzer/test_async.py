@@ -369,7 +369,8 @@ def test_async_main_rejects_other_return_types() -> None:
     assert (
         "async main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
         "Result[None, NetError], Result[None, ProcessError], "
-        "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], or Result[None, Error]"
+        "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
+        "Result[None, RandomError], or Result[None, Error]"
         in messages("async fn main() -> string:\n    return 'x'\n")
     )
 
@@ -381,7 +382,8 @@ def test_async_main_error_types_match_std_module_identity() -> None:
     shared_error = RecordType(qualified_codegen_name("std.shared", "SharedError"))
     worker_error = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
     matrix_error = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
-    records = (io_error, net_error, process_error, shared_error, worker_error, matrix_error)
+    random_error = RecordType(qualified_codegen_name("std.random", "RandomError"))
+    records = (io_error, net_error, process_error, shared_error, worker_error, matrix_error, random_error)
     assert ASYNC_MAIN_ERRORS == (*records, ERROR)
     local = "record IoError:\n    code: string\n    message: string\n\nasync fn main() -> Result[None, IoError]:\n"
     assert "async main must return" in " ".join(messages(local + "    return Ok(None)\n"))

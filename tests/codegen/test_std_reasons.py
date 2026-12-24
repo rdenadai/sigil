@@ -20,7 +20,7 @@ def _in_sigil(module: str) -> tuple[str, list[str]]:
     return name, [line.strip() for line in body.splitlines()]
 
 
-@pytest.mark.parametrize("module", ["io", "net", "process", "shared", "worker", "matrix"])
+@pytest.mark.parametrize("module", ["io", "net", "process", "shared", "worker", "matrix", "random"])
 def test_the_numbers_in_c_are_those_of_the_variants(module: str) -> None:
     enum, variants = _in_sigil(module)
     prefix = f"{module.upper()}_"
@@ -31,7 +31,7 @@ def test_the_numbers_in_c_are_those_of_the_variants(module: str) -> None:
     ]
     # Only Other has a field, which `sigil_enum_with_number` writes.
     with_fields = [variant for variant in variants if " " in variant]
-    assert with_fields == ([] if enum == "MatrixReason" else ["Other { errno: int32 }"])
+    assert with_fields == ([] if enum in ("MatrixReason", "RandomReason") else ["Other { errno: int32 }"])
 
 
 def test_every_reason_without_a_field_has_its_constant() -> None:
@@ -39,4 +39,4 @@ def test_every_reason_without_a_field_has_its_constant() -> None:
     assert cells is not None
     tags = [int(tag) for tag in re.findall(r"\.tag = (\d+)", cells[1])]
     assert tags == list(range(len(tags)))
-    assert len(tags) >= max(len(_in_sigil(module)[1]) for module in ("io", "net", "process", "matrix"))
+    assert len(tags) >= max(len(_in_sigil(module)[1]) for module in ("io", "net", "process", "matrix", "random"))

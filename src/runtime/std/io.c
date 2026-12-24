@@ -48,6 +48,22 @@ sigil_task *sigil_io_sleep(int64_t milliseconds) {
     return sigil_task_sleep((uint64_t)milliseconds, &slept);
 }
 
+/* std.time.Duration: the header of an object, then its only field. */
+typedef struct {
+    uint64_t refcount;
+    const void *vtable;
+    uint64_t reserved;
+    int64_t nanoseconds;
+} duration;
+
+/* The timer counts milliseconds, so the rest rounds up: a sleep never ends early. */
+sigil_task *sigil_io_sleep_for(const duration *length) {
+    enum { MILLISECOND = 1000000 };
+    static uint8_t none;
+    int64_t left = length->nanoseconds > 0 ? length->nanoseconds : 0;
+    return sigil_task_sleep((uint64_t)(left / MILLISECOND + (left % MILLISECOND != 0)), &none);
+}
+
 /* read_line
  *
  * A dedicated thread runs the blocking reads on fd 0, so the descriptor never

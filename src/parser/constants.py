@@ -53,8 +53,15 @@ COLLECTION_ANNOTATIONS = {
 TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
 # These compare equal to the token types of `string`, `char`, `byte` and `complex`, so look at the class too.
 LITERALS_EQUAL_TO_TYPES = {TokenLiteral.STRING, TokenLiteral.CHAR, TokenLiteral.BYTE, TokenLiteral.COMPLEX}
-# `set` is a type, and also the method that changes one element of a list, an array, or a map.
-METHOD_NAMES: set[str] = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.SET}
+# These are types, and also methods: `set` changes one element of a list, an array, or a map, and `rng.float()` and
+# `rng.bool()` draw a value of their type.
+METHOD_NAMES: set[str] = {
+    TokenIdentifier.IDENTIFIER,
+    TokenIdentifier.PLACEHOLDER,
+    TokenAnnotationTypes.SET,
+    TokenAnnotationTypes.FLOAT32,
+    TokenAnnotationTypes.BOOL,
+}
 # After a dot no type, junction or declaration can start, so these words are names there: `mask.all()`, `m.var()`, or
 # `Port.from(x)` of a refinement type.
 MEMBER_NAMES: set[str] = (

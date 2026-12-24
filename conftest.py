@@ -21,6 +21,8 @@ def pytest_configure(config: pytest.Config) -> None:
     """Create the folder in the process that starts the workers; they inherit its environment."""
     if not hasattr(config, "workerinput"):
         folder = os.environ[SESSION_RUNTIME_ENV] = tempfile.mkdtemp(prefix="sigil-runtime-")
+        # The compiler keeps its C runtime here, so no test reads or writes the cache of the user.
+        os.environ["XDG_CACHE_HOME"] = str(Path(folder, "cache"))
         config.add_cleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
 
 
@@ -122,7 +124,7 @@ def comptime_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     base = tmp_path_factory.getbasetemp()
     folder = (base.parent if "PYTEST_XDIST_WORKER" in os.environ else base) / "comptime"
     folder.mkdir(exist_ok=True)
-    assert Runner(folder, check=False).runtime() is not None
+    assert Runner(folder, check=False).runtime(matrices=True) is not None
     return folder
 
 

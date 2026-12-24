@@ -11,7 +11,7 @@
  * and a record is its fields in order. */
 
 /* The reasons of the errors, in the order of the variants in src/std/ (tests/codegen/test_std_reasons.py compares
- * them). The last one of each enum is Other { errno }. */
+ * them). An OTHER is Other { errno }. */
 enum {
     IO_NOT_FOUND,
     IO_PERMISSION_DENIED,
@@ -52,6 +52,7 @@ enum {
     SHARED_OTHER
 };
 enum { WORKER_TRAPPED, WORKER_CANCELLED, WORKER_CLOSED, WORKER_INVALID_ARGUMENT, WORKER_OTHER };
+enum { RANDOM_INVALID_ARGUMENT, RANDOM_UNAVAILABLE };
 
 /* Why something failed: the number of a reason, and for an Other its errno, or 0 when the system gave none. */
 typedef struct {
@@ -69,7 +70,7 @@ static inline cause because_other(int32_t reason, int32_t number) {
     return (cause){reason, number};
 }
 
-/* IoError, NetError, ProcessError, SharedError and WorkerError */
+/* IoError, NetError, ProcessError, SharedError, WorkerError and RandomError */
 typedef struct {
     void *reason;
     sigil_string *message;

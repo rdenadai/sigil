@@ -28,6 +28,13 @@ def helps(tmp_path: Path, source: str) -> list[tuple[str, str]]:
         ("matrix", "MatrixError", "print(error.code == 'ragged')", "Compare 'reason' with MatrixReason.Ragged"),
         ("worker", "WorkerError", "print(error.code == 'worker_failure')", "with `Other { errno }` of WorkerReason"),
         ("shared", "SharedError", "print(error.code == 'no_such')", "such as SharedReason.InvalidArgument"),
+        (
+            "random",
+            "RandomError",
+            "print(error.code == 'unavailable')",
+            "Compare 'reason' with RandomReason.Unavailable",
+        ),
+        ("random", "RandomError", "print(error.code == 'random_failure')", "such as RandomReason.InvalidArgument"),
         ("process", "ProcessError", "print(error.code)", "Use 'reason', a value of the enum ProcessReason"),
         ("io", "IoError", "print(IoError { code: 'x', message: 'm' })", "Use 'reason', a value of the enum IoReason"),
         (

@@ -1,7 +1,6 @@
 # `std.collections`: Persistent Collections
 
-**Status: partial.** The types below work. Many updates in one step,
-without a version for each of them, may come later.
+**Status: implemented.**
 
 `PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
 as `set` or `append` returns a new version, and the old one stays as it was:
@@ -132,6 +131,31 @@ One of them can be a map key or a set element when its own elements can, so a
 
 `print` shows only the name of the type, also inside a record. Print `to_list()`,
 `to_map()`, or `to_set()`.
+
+## Many updates
+
+A loop can build a collection with one update after another:
+
+```sigil
+from std.collections import PersistentVector
+
+fn squares(count: int64) -> PersistentVector[int64]:
+    let found = PersistentVector[int64]([])
+    for i in range(count):
+        found := found.append(i * i)
+    return found
+
+fn main() -> None:
+    print(squares(4).to_list())
+```
+
+This prints `[0, 1, 4, 9]`. The assignment drops the old version, so `append` reuses its
+memory when nothing else holds it. The same is true for the other updates in the form
+`x := x.set(...)`, also for a field: `self.items := self.items.append(...)`. If
+another variable, record, or list holds the old version, it stays as it was and the update
+copies the parts that change. The result is the same; only the time differs.
+
+When you have all the elements in a list, `PersistentVector[int64](items)` is faster.
 
 ## Elements
 

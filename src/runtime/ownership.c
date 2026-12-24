@@ -136,6 +136,11 @@ void sigil_class_retain(void *object) {
     }
 }
 
+/* A frozen object has the top bit of its count set, so it is never held once. */
+uint8_t sigil_object_held_once(const void *object) {
+    return *(const uint64_t *)object == 1;
+}
+
 /* Objects that lost their last owner while another one was being destroyed. Each
  * waits here, linked through its count, so that a long chain does not recurse. */
 static _Thread_local void *pending_objects;

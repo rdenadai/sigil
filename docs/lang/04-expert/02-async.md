@@ -85,6 +85,7 @@ async fn main() -> Result[None, IoError]:
 ```
 
 Both countdowns wait at once, so the program takes 300 ms, not 500.
+[`time.sleep`](../std/time.md#waiting) waits for a `Duration`, such as `time.seconds(2)`.
 
 | Call | Result when awaited |
 |---|---|
