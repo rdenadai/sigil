@@ -18,6 +18,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    PrimitiveType,
     ProtocolType,
     ResultType,
     SemanticType,
@@ -122,8 +123,33 @@ class PurityRequestMixin:
         open_target = without_promise(target)
         if open_target == target or not super()._is_assignable(open_target, value, node):  # type: ignore[misc]
             return False
-        self._pure_values.append(PureValue(self._stored_value(node), self._outer_function()))
+        for value_node in self._written_functions(self._stored_value(node)):
+            self._pure_values.append(PureValue(value_node, self._outer_function()))
         return True
+
+    def _written_functions(self: Any, node: ASTNode) -> list[ASTNode]:
+        """The functions in a collection literal, one by one, or the value itself when it holds them in another way.
+
+        A literal that is stored in an object shares its elements with what others can store there, and these are
+        checked where they are stored.
+        """
+        if node.type not in COLLECTION_LITERALS:
+            return [node]
+        found: list[ASTNode] = []
+        for child in node.children:
+            for part in child.children if child.type == ASTType.MAP_ENTRY else (child,):
+                kind = self._node_type(part)
+                if part.type == ASTType.SPREAD_EXPRESSION:
+                    kind = getattr(self._node_type(part.children[0]), "element", None)
+                if part.type in COLLECTION_LITERALS:
+                    found += self._written_functions(part)
+                elif isinstance(kind, FunctionType):
+                    if not kind.pure and part.type == ASTType.SPREAD_EXPRESSION:
+                        return [node]
+                    found += [] if kind.pure else [part]
+                elif not isinstance(kind, PrimitiveType):
+                    return [node]
+        return found or [node]
 
     def _validate_type_parameter_bounds(
         self: Any, symbol: Any, bindings: dict[str, SemanticType], node: ASTNode

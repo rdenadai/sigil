@@ -67,7 +67,7 @@ def test_a_function_without_effects_is_accepted(purity_errors, statement: str) -
         ("let f: Callable[int32, int32] & {} = noisy", "'noisy' is not pure: it prints"),
         ("let f: Option[Callable[int32, int32] & {}] = noisy", "'noisy' is not pure: it prints"),
         ("let f = true ? square : noisy\n    print(ap(f))", "'f' is not pure: it prints"),
-        ("let t: list[Callable[int32, int32] & {}] = [square, noisy]", "This function is not pure: it prints"),
+        ("let t: list[Callable[int32, int32] & {}] = [square, noisy]", "'noisy' is not pure: it prints"),
         (
             "let seen = [1]\n    fn step(x: int32) -> int32:\n        seen.append(x)\n        return x\n    print(ap(step))",
             "'step' is not pure: it changes a value of the function around it",
@@ -294,3 +294,28 @@ def test_a_long_chain_of_local_functions_is_settled_a_few_times_each(analyze_pro
     first = f"    fn f0({kind}:\n        xs.append(1)\n        return xs\n"
     analyze_program(f"pure fn start() -> int64:\n{first}{chain}    return f99([1]).len()\n")
     assert settles < 400
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("[inc, inc]", None),
+        ("[lambda x: int32 -> int32 => x]", None),
+        ("[...box.table, inc]", None),
+        ("[inc, noisy]", "'noisy' is not pure: it prints"),
+        ("[inc, given]", "'given' is not pure: its type does not end with `& {}`"),
+        ("[...others]", "This function is not pure: its type does not end with `& {}`"),
+    ],
+)
+def test_a_literal_in_a_field_is_checked_by_its_elements(value: str, message: str | None, tmp_path: Path) -> None:
+    source = f"""fn inc(x: int32) -> int32:
+    return x + 1
+fn noisy(x: int32) -> int32:
+    print(x)
+    return x
+class Box:
+    pub table: list[Callable[int32, int32] & {{}}] = [inc]
+fn fill(box: Box, given: Callable[int32, int32], others: list[Callable[int32, int32]]) -> None:
+    box.table := {value}
+"""
+    assert [text for _, _, text in programs.errors(tmp_path, source)] == ([message] if message else [])
