@@ -25,6 +25,7 @@ from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.pipes import keep_call, outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
+from src.analyzer.expressions.iteration import IterationAnalyzerMixin
 from src.analyzer.expressions.ordering import ORDER_OPERATORS, OrderAnalyzerMixin
 from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
@@ -97,6 +98,7 @@ class ExpressionAnalyzerMixin(
     StringTemplateAnalyzerMixin,
     EqualityAnalyzerMixin,
     OrderAnalyzerMixin,
+    IterationAnalyzerMixin,
     TextAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
@@ -416,6 +418,8 @@ class ExpressionAnalyzerMixin(
                 self._widen_literals(node.children[0], targets[0][1])
             if not targets and is_open(right):
                 return BOOL  # The empty literal gets the error.
+            if not targets and self._visit_container_test(node, left, right):
+                return BOOL
             if not targets:
                 bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else left
                 needle = protocol_membership_element(left, right, self._protocol_closure(bound))  # type: ignore[arg-type]

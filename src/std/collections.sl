@@ -178,9 +178,19 @@ export class PersistentVector[T]:
                 items.append(item)
         return items
 
+    pub fn contains(self, value: T) -> bool:
+        for start in range(0, self.size, 32):
+            if value in self.chunk(start):
+                return true
+        return false
+
     pub fn iter(self) -> Iterator[T]:
         for start in range(0, self.size, 32):
             yield from self.chunk(start)
+
+    pub fn reversed(self) -> Iterator[T]:
+        for start in reversed(range(0, self.size, 32)):
+            yield from reversed(self.chunk(start))
 
 # A node of a map holds the entries and the children of up to 32 slots; five bits of the hash choose the slot.
 # Bit n of `entry_bits` or `child_bits` says that slot n has an entry or a child, and the lists follow the order of

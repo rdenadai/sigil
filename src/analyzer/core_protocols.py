@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from src.analyzer.symbols import ProtocolSymbol, qualified_codegen_name
-from src.analyzer.types import ProtocolType
+from src.analyzer.types import GenericType, ProtocolType, SemanticType, TypeParameterType
 from src.lexer import Lexer
 from src.parser import Parser
 from src.parser.schema import ASTNode, ASTType
@@ -41,6 +41,12 @@ def named_by_module(body: list[ASTNode]) -> set[str]:
     return names
 
 
+def _applied(parent: ProtocolSymbol) -> SemanticType:
+    """A parent as its child extends it. The generic core protocols have one parameter, always named `T`."""
+    arguments = tuple(TypeParameterType(name) for name in parent.type_parameters)
+    return GenericType(parent.type, arguments) if arguments else parent.type
+
+
 class CoreProtocolMixin:
     """Declare the core protocols in the scope of the analyzed module."""
 
@@ -51,12 +57,14 @@ class CoreProtocolMixin:
         for node in _core_declarations():
             name = node.value.name
             qualified = qualified_codegen_name(CORE_MODULE, name)
-            symbol = ProtocolSymbol(name, ProtocolType(qualified), declaration=node, parents=())
+            parameters = node.value.type_parameters
+            kind = ProtocolType(qualified, type_parameters=parameters)
+            symbol = ProtocolSymbol(name, kind, type_parameters=parameters, declaration=node, parents=())
             symbol.codegen_name = qualified
             self._declare_protocol(node, symbol)
             # A parent is the core protocol, also in a module that hides its name.
             parents = [declared[parent.value] for parent in node.value.parents]
-            symbol.parents = tuple(parent.type for parent in parents)
+            symbol.parents = tuple(_applied(parent) for parent in parents)
             for parent in reversed(parents):
                 symbol.methods = {**parent.methods, **symbol.methods}
             declared[name] = symbol

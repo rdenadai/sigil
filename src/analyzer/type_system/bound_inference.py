@@ -54,7 +54,7 @@ class BoundInferenceMixin:
         for name, bound in zip(
             getattr(symbol, "type_parameters", ()), getattr(symbol, "type_parameter_bounds", ()), strict=False
         ):
-            text = bound_text(bound) if isinstance(bound, ASTNode) else ""
+            text = (bound_text(bound) if isinstance(bound, ASTNode) else "") or ""
             if name in bindings and missing in re.findall(r"\w+", text):
                 return (
                     f"'{missing}' comes from the bound `{text}` of '{name}', and {bindings[name]} does not satisfy it"
@@ -69,7 +69,8 @@ class BoundInferenceMixin:
         A type that does not conform binds nothing or something wrong. The check of the bound reports it afterwards.
         """
         names = _parameters(protocol_type) - bindings.keys()
-        protocol = self._protocol_symbol(protocol_base(protocol_type).name) if names else None
+        base = protocol_base(protocol_type)
+        protocol = self._protocol_symbol(base.name) if names and base else None
         if not isinstance(protocol, ProtocolSymbol) or not isinstance(protocol_type, GenericType):
             return
         found: dict[str, SemanticType] = {}
@@ -83,7 +84,9 @@ class BoundInferenceMixin:
             pairs = [
                 pair
                 for name, method in protocol.methods.items()
-                if not method.type_parameters and (given := self._requirement_signature(actual, name)) is not None
+                if not method.type_parameters
+                and (given := self._requirement_signature(actual, name)) is not None
+                and isinstance(method.type, FunctionType)
                 # `self` has the type of the class that declares the method.
                 for pair in (
                     *zip(method.type.parameters[1:], given.parameters[1:], strict=False),
@@ -102,7 +105,7 @@ class BoundInferenceMixin:
         """Return the signature of the method that a type has for a requirement of a protocol."""
         symbol = self._type_symbol(kind.base if isinstance(kind, GenericType) else kind)
         if not isinstance(symbol, ClassSymbol):
-            return None
+            return self._iteration_signature(kind, name)
         method = self._find_method(symbol, name)
         if not isinstance(method, FunctionSymbol) or method.type_parameters or method.is_static:
             return None

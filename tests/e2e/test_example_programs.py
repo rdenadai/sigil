@@ -129,6 +129,10 @@ EXPECTED_OUTPUTS = {
         "[0.9, 1.2, 1.10]\ntrue\ntrue\n1.5\n[cook, shop, sweep, rest]\ntrue\n"
         "[(1.0, final), (2.0, alpha), (2.0, beta)]\n3\npear\n1.10\n"
     ),
+    "03-advanced/16h-iterable.sl": (
+        "0 Aurora\n1 Brisa\n2 Chuva\n[Aurora, Chuva]\n[Intro, Aurora, Brisa, Chuva, Fim]\n[Chuva, Brisa, Aurora]\n"
+        "true\ntrue\n3 songs, with Chuva\n1 songs, without Chuva\nAurora\n7\n['c', 'b', 'a']\n[9, 6, 3, 0]\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"

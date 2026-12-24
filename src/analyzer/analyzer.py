@@ -234,6 +234,12 @@ class SemanticAnalyzer(
             FunctionSymbol("hash", FunctionType("hash", parameters=(CALLABLE,), returns=INT64), is_builtin=True),
         )
         self.current_scope.define(
+            "reversed",
+            FunctionSymbol(
+                "reversed", FunctionType("reversed", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True
+            ),
+        )
+        self.current_scope.define(
             "min",
             FunctionSymbol(
                 "min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True

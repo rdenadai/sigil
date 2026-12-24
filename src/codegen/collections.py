@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, CollectionType, GenericType, MapType, OptionType, TupleType, UnionType
+from src.analyzer.iterables import iterated_element
+from src.analyzer.types import (
+    BOOL,
+    CollectionType,
+    GenericType,
+    MapType,
+    OptionType,
+    SemanticType,
+    TupleType,
+    UnionType,
+)
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_string_value
 
@@ -142,6 +154,11 @@ class CollectionCodegenMixin:
             source_type = self._substitute_type(self._analysis["node_types"].get(id(source)), self._type_substitutions)
             convert = not spread and self._value_conversion_allocates(source_type, element)  # type: ignore[attr-defined]
             value = self._emit_expression(source, None if spread else source_type if convert else element)
+            if spread and not (isinstance(source_type, CollectionType) and source_type.name.startswith("list[")):
+                value, source_type = self._emit_listed_spread(source, value, source_type)
+                self._append_spread(result, value, source_type.element, element)
+                self._release_managed(value, source_type)
+                continue
             if spread and isinstance(source_type, CollectionType) and source_type.element != element:
                 self._emit_converted_list_spread(result, value, source_type.element, element)
                 if source.type not in {
@@ -182,6 +199,32 @@ class CollectionCodegenMixin:
                     self._release_managed(value, kind)
         self._forget_expression_temporary(result)  # type: ignore[attr-defined]
         return result
+
+    def _append_spread(self: Any, target: ir.Value, source: ir.Value, kind: object, element: object) -> None:
+        """Append the elements of a list to another, converted when the types differ."""
+        if kind != element:
+            self._emit_converted_list_spread(target, source, kind, element)
+            return
+        pointer = ir.IntType(8).as_pointer()
+        extend = self.module.globals.get("sigil_list_extend") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8), (pointer, pointer)), name="sigil_list_extend"
+        )
+        self._trap_on_runtime_failure(self._builder.call(extend, (target, source)), "spread_list")
+
+    def _emit_listed_spread(self: Any, source: ASTNode, value: ir.Value, kind: SemanticType) -> tuple[ir.Value, Any]:
+        """Copy the elements of a set, array, tuple, string or range into a new list, which the caller releases."""
+        pointer = ir.IntType(8).as_pointer()
+        iterator = self._new_iterator(kind, value)
+        element = iterated_element(kind)
+        assert element is not None
+        collect = self.module.globals.get("sigil_iterator_to_list") or ir.Function(
+            self.module, ir.FunctionType(pointer, (pointer, pointer)), name="sigil_iterator_to_list"
+        )
+        operations = self._void_pointer(self._type_ops_descriptor(element))
+        result = self._builder.call(collect, (iterator, operations), name="spread_items")
+        if not self._operand_is_borrowed(source):
+            self._release_expression_temporary(value, kind)
+        return result, CollectionType("list", element)
 
     def _emit_converted_list_spread(self, target, source, source_type, target_type):
         pointer = ir.IntType(8).as_pointer()

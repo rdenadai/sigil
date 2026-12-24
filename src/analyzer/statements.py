@@ -1145,12 +1145,24 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             for index, symbol in enumerate(symbols):
                 self._set_compile_time_integer(symbol, before[index] if never_runs else None)
 
+    def _require_pipeline_result(self, node: ASTNode, what: str) -> None:
+        """Check that the function can return the error of an iterator."""
+        return_type = self._function_return_types[-1] if self._function_return_types else NONE
+        if not (
+            isinstance(return_type, ResultType)
+            and isinstance(return_type.error, ClassType)
+            and return_type.error.name == "PipelineError"
+        ):
+            self._raise_error(f"{what} a Result[..., PipelineError] return type", node, TypeMismatchError, code="E0369")
+
     def _visit_ForStatement(self, node: ASTNode) -> None:
         iterators = node.value if isinstance(node.value, list) else []
         iterable_index = len(iterators)
         self._track_loop_receiver_aliases(node.children[iterable_index + 1 :])
         iterable = node.children[iterable_index]
         iterable_node = self._safe_visit(iterable)
+        iterable_node = self._iterated(iterable_node, "Value is not iterable", "E0300")  # type: ignore[attr-defined]
+        node.children[iterable_index] = iterable = iterable_node
         iterable_type = self._node_type(iterable_node)
         bindings: tuple[SemanticType, ...]
         if isinstance(iterable_type, IteratorType):
@@ -1158,18 +1170,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error(
                     "Iterator loops are not allowed inside finally", node, TypeMismatchError, code="E0371"
                 )
-            return_type = self._function_return_types[-1] if self._function_return_types else NONE
-            if not (
-                isinstance(return_type, ResultType)
-                and isinstance(return_type.error, ClassType)
-                and return_type.error.name == "PipelineError"
-            ):
-                self._raise_error(
-                    "Iterator loops require a Result[..., PipelineError] return type",
-                    node,
-                    TypeMismatchError,
-                    code="E0369",
-                )
+            self._require_pipeline_result(node, "Iterator loops require")
         if isinstance(iterable_type, RangeType):
             bindings = (iterable_type.element,)
         elif isinstance(iterable_type, IteratorType):

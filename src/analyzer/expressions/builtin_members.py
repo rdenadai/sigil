@@ -198,9 +198,13 @@ class BuiltinMemberAnalyzerMixin:
         if method == "list.sort":
             self._require_order(element, node, message)
             return
-        record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
-        if not (isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)):
+        if not self._can_contain(element):
             self._raise_error(message, node, TypeMismatchError, code="E0300")
+
+    @staticmethod
+    def _can_contain(element: SemanticType) -> bool:
+        record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
+        return isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)
 
     def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
         """Visit the arguments of a collection member with the types it stores."""
