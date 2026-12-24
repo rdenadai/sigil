@@ -7,13 +7,17 @@ from collections import Counter
 from dataclasses import dataclass, field, fields
 from typing import Any
 
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
+    AssociatedType,
     ClassType,
     EnumType,
     FunctionType,
     GenericType,
+    JunctionType,
     SemanticType,
     TypeParameterType,
+    UnionType,
     UnknownType,
     substitute_type,
 )
@@ -183,6 +187,8 @@ class RecordSymbol(Symbol):
     declaration: Any = None
     # The enum whose variant this record holds.
     enum: EnumSymbol | None = field(default=None, compare=False, repr=False)
+    # The type arguments that a variant with a result type fixes: `-> Expr[int64]` gives `T` the type int64.
+    fixed_arguments: dict[str, SemanticType] = field(default_factory=dict)
 
     @property
     def noun(self) -> str:
@@ -207,6 +213,14 @@ class EnumSymbol(Symbol):
 
     def applied(self, arguments: tuple[SemanticType, ...]) -> EnumType:
         return EnumType(self.codegen_name or self.name, self, arguments)
+
+    def equalities(self, variant: str, arguments: tuple[SemanticType, ...]) -> dict[str, SemanticType] | None:
+        """Return what each type parameter in `arguments` is when a value is this variant, or None if it cannot be."""
+        fixed = self.variants[variant].fixed_arguments
+        pairs = [
+            (kind, fixed[name]) for name, kind in zip(self.type_parameters, arguments, strict=True) if name in fixed
+        ]
+        return solve_types(tuple(kind for kind, _ in pairs), tuple(kind for _, kind in pairs))
 
 
 @dataclass(slots=True)
@@ -245,6 +259,30 @@ def _bind(form: Any, actual: Any, found: dict[str, SemanticType]) -> None:
     elif type(form) is type(actual) and isinstance(form, SemanticType):
         for part in fields(form):
             _bind(getattr(form, part.name), getattr(actual, part.name), found)
+
+
+def _is_undecided(kind: SemanticType) -> bool:
+    """Tell whether two choices of its type parameters could make a type equal to the same other type."""
+    for part in component_types(kind):
+        if isinstance(part, (AssociatedType, UnknownType)):
+            return True
+        if isinstance(part, (FunctionType, JunctionType, UnionType)) and any(
+            isinstance(inner, TypeParameterType) for inner in component_types(part)
+        ):
+            return True
+    return False
+
+
+def solve_types(forms: tuple[SemanticType, ...], kinds: tuple[SemanticType, ...]) -> dict[str, SemanticType] | None:
+    """Find the type parameters that make each form the type at its place; None when no types can.
+
+    A `Union[T, bool]` is a `Union[int64, bool]` for more than one `T`, so such a form gives nothing.
+    """
+    if any(map(_is_undecided, forms)):
+        return {}
+    found: dict[str, SemanticType] = {}
+    _bind(forms, kinds, found)
+    return found if tuple(substitute_type(form, found) for form in forms) == kinds else None
 
 
 def protocol_implementation(

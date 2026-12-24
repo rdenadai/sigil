@@ -7,7 +7,7 @@ from src.analyzer.open_literals import without_call_parameters
 from src.analyzer.open_types import OpenType, is_open
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import EnumSymbol, RecordSymbol, qualified_codegen_name
-from src.analyzer.types import UNKNOWN, EnumType, OptionType, SemanticType, UnionType, UnknownType
+from src.analyzer.types import UNKNOWN, EnumType, OptionType, SemanticType, TypeParameterType, UnionType, UnknownType
 from src.analyzer.type_parts import component_types, too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 
@@ -77,6 +77,7 @@ class EnumAnalyzerMixin(AnalyzerBase):
             self._raise_error("Enum declarations require module scope", node, code="E0371")
         self._record_type(node, symbol.type)
         for variant in symbol.variants.values():
+            self._reject_hidden_parameters(variant)  # type: ignore[attr-defined]
             for field in variant.fields.values():
                 if self._grows_without_end(field.type):
                     field.type = UnknownType("endless type")  # the later stages would follow it for ever
@@ -165,8 +166,12 @@ class EnumAnalyzerMixin(AnalyzerBase):
     def _reject_fields(self, variant: RecordSymbol, path: str, node: ASTNode) -> None:
         self._raise_error(f"Variant '{variant.name}' has no fields", node, code="E0308", help=f"Write `{path}` alone")
 
-    def _expected_variant_arguments(self, expected: SemanticType | None, enum: EnumSymbol) -> dict[str, SemanticType]:
+    def _expected_variant_arguments(
+        self, expected: SemanticType | None, variant: RecordSymbol, node: ASTNode
+    ) -> dict[str, SemanticType]:
         """Return the type arguments that the context already gives to a variant."""
+        enum = variant.enum
+        assert enum is not None
         if isinstance(expected, OptionType):
             expected = expected.inner
         members = expected.members if isinstance(expected, UnionType) else (expected,)
@@ -175,10 +180,15 @@ class EnumAnalyzerMixin(AnalyzerBase):
             return {}
         kind = without_call_parameters(fitting[0])
         assert isinstance(kind, EnumType)
+        arguments = dict(zip(enum.type_parameters, kind.arguments, strict=True))
+        if any(argument != arguments[name] for name, argument in variant.fixed_arguments.items()) and not any(
+            isinstance(part, (TypeParameterType, UnknownType)) for part in component_types(kind)
+        ):
+            self._reject_other_result(variant, node, kind)  # type: ignore[attr-defined]
         return {
             name: argument
-            for name, argument in zip(enum.type_parameters, kind.arguments, strict=True)
-            if not is_open(argument)
+            for name, argument in arguments.items()
+            if name not in variant.fixed_arguments and not is_open(argument)
         }
 
     def _open_variant_parameters(self, variant: RecordSymbol, bindings: dict[str, SemanticType], node: ASTNode) -> None:

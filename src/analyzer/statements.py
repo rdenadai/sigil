@@ -131,6 +131,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             else None
         )
         self._declare_wide_literal(value_node, declared_hint)
+        if value_node.type == ASTType.MATCH_EXPRESSION and declared_hint != NONE:
+            value_node.metadata["declared_type"] = declared_hint
         try:
             value = self._safe_visit(value_node)
         finally:

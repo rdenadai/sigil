@@ -58,31 +58,31 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     code="E0321",
                     help=self._spelling_help([earlier.children[0] for earlier in node.children[:index]]),  # type: ignore[attr-defined]
                 )
-            bindings = self._analyze_pattern(pattern, subject_type)
+            bindings, equalities = self._analyze_arm_pattern(pattern, subject_type)  # type: ignore[attr-defined]
             self._reject_names_of_none(self._destructuring_sources(pattern, subject))  # type: ignore[attr-defined]
             if coverage is not None:
                 self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
-            for name, binding_type in bindings.items():
-                self.current_scope.define(
-                    name,
-                    VariableSymbol(name, binding_type, is_mutable=False, is_initialized=True),
-                )
-            offset = 1
-            if len(arm.children) == 3:
-                guard = self._visit_expecting(arm.children[1], None)
-                if not isinstance(self._node_type(guard), UnknownType) and self._node_type(guard) != BOOL:
-                    self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError, code="E0300")
-                guarded = [symbol.compile_time_integer for symbol in written]
-                if self._is_irrefutable_pattern(pattern):
-                    fallthrough = guarded
-                else:
-                    fallthrough = [
-                        original if original == changed else None
-                        for original, changed in zip(fallthrough, guarded, strict=True)
-                    ]
-                offset = 2
-            result = self._safe_visit(arm.children[offset])
-            result_types.append(self._node_type(result))
+            arm.metadata["equalities"] = equalities
+            with self._under_equalities(equalities):  # type: ignore[attr-defined]
+                for name, binding_type in bindings.items():
+                    self.current_scope.define(
+                        name,
+                        VariableSymbol(name, binding_type, is_mutable=False, is_initialized=True),
+                    )
+                if len(arm.children) == 3:
+                    guard = self._visit_expecting(arm.children[1], None)
+                    if not isinstance(self._node_type(guard), UnknownType) and self._node_type(guard) != BOOL:
+                        self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError, code="E0300")
+                    guarded = [symbol.compile_time_integer for symbol in written]
+                    if self._is_irrefutable_pattern(pattern):
+                        fallthrough = guarded
+                    else:
+                        fallthrough = [
+                            original if original == changed else None
+                            for original, changed in zip(fallthrough, guarded, strict=True)
+                        ]
+                result = self._visit_arm_value(node, arm)  # type: ignore[attr-defined]
+                result_types.append(self._node_type(result))
             outcomes.append([symbol.compile_time_integer for symbol in written])
             self._leave_scope(previous_scope)
             previous_irrefutable = len(arm.children) == 2 and self._is_irrefutable_pattern(pattern)
@@ -104,8 +104,11 @@ class PatternAnalyzerMixin(AnalyzerBase):
             }
             if not isinstance(subject_type, ResultType) or result_arms != {"Ok", "Err"}:
                 self._check_final_catch_all(node, previous_irrefutable)
-        if expression and result_types:
+        if expression and any(arm.metadata.get("equalities") for arm in node.children):
+            self._type_unjoined_arms(node, result_types)  # type: ignore[attr-defined]
+        elif expression and result_types:
             arms = [arm.children[-1] for arm in node.children]
+            self._reject_class_equality(node, result_types)  # type: ignore[attr-defined]
             result_type = self._join_arms(arms, result_types)  # type: ignore[attr-defined]
             if self._expected_expression_type is None:
                 self._reject_none_union_member(result_type, node)
@@ -160,8 +163,20 @@ class PatternAnalyzerMixin(AnalyzerBase):
             return bindings
         if pattern.type == ASTType.OR_PATTERN:
             alternatives: list[dict[str, SemanticType]] = []
+            before = self._pattern_equalities
+            equalities: list[dict[str, SemanticType]] = []
             for alternative in pattern.children:
+                if before is not None:
+                    self._pattern_equalities = before.copy()
                 alternatives.append(self._analyze_pattern(alternative, subject_type))
+                equalities.append(self._pattern_equalities or {})
+            if before is not None:
+                # Only what every alternative says holds after them.
+                self._pattern_equalities = {
+                    name: kind
+                    for name, kind in equalities[0].items()
+                    if all(other.get(name) == kind for other in equalities)
+                }
             first = alternatives[0]
             if any(candidate != first for candidate in alternatives[1:]):
                 self._raise_error(

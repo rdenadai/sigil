@@ -67,7 +67,12 @@ from src.parser.schema import ASTNode, ASTType
 from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.contracts import ContractLoweringMixin
 from src.analyzer.refinements.analysis import RefinementAnalyzerMixin
-from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
+from src.analyzer.enums import (
+    EnumAnalyzerMixin,
+    EnumPatternAnalyzerMixin,
+    EqualityAnalyzerMixin,
+    hoist_variants,
+)
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
@@ -109,6 +114,7 @@ class SemanticAnalyzer(
     WorkerAnalyzerMixin,
     TaskAnalyzerMixin,
     EnumPatternAnalyzerMixin,
+    EqualityAnalyzerMixin,
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,
     OpenLiteralAnalyzerMixin,
@@ -597,6 +603,7 @@ class SemanticAnalyzer(
         self._predeclare_enums()
         self._declare_refinements()
         self._predeclare_classes()
+        self._resolve_result_types()
         self._lower_contracts()
         self._lower_row_tails()
         self._predeclare_effects()

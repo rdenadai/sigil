@@ -146,4 +146,5 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "047-design-by-contract.md",
     ),
     ("E0415", "Source nests too deeply", "034-structured-diagnostics.md#nesting-limit"),
+    ("E0435", "Variant with a result type that is not allowed", "050-gadts.md"),
 )

@@ -384,12 +384,14 @@ class RecordAnalyzerMixin:
             if explicit_nodes
             else {}
         )
+        if enum:
+            self._fix_variant_arguments(record, bindings, node)  # type: ignore[attr-defined]
         # Explicit type arguments win: field values only infer the remaining parameters.
         fixed = dict(bindings)
         expected = self._expected_expression_type
         hints: dict[str, SemanticType] = {}
         if not explicit_nodes and enum:
-            hints = self._expected_variant_arguments(expected, enum)  # type: ignore[attr-defined]
+            hints = self._expected_variant_arguments(expected, record, node)  # type: ignore[attr-defined]
         elif not explicit_nodes and isinstance(expected, GenericType) and expected.base == record.type:
             hints = dict(zip(record.type_parameters, expected.arguments, strict=True))
         hints = {name: argument for name, argument in hints.items() if not is_open(argument)}

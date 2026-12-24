@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.type_parts import live_arms
 from src.analyzer.types import (
     BOOL,
     COMPLEX,
@@ -106,7 +107,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         merge_block = self._builder.function.append_basic_block("match_merge")
         incoming: list[tuple[ir.Value, ir.Block]] = []
 
-        for index, arm in enumerate(node.children):
+        for index, arm in enumerate(live_arms(node, self._type_substitutions)):  # type: ignore[attr-defined]
             arm_temporaries = list(getattr(self, "_expression_temporaries", []))
             pattern = arm.children[0]
             result_node = arm.children[-1]
@@ -174,7 +175,10 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         result_type = self._llvm_type(result_semantic_type)  # type: ignore[attr-defined]
         if isinstance(result_type, ir.VoidType):
             result_type = ir.IntType(8)
-        phi = self._builder.phi(result_type, name="match_result")
+        # When no arm fits this specialization, no value reaches the match.
+        phi = (
+            self._builder.phi(result_type, name="match_result") if incoming else ir.Constant(result_type, ir.Undefined)
+        )
         for value, block in incoming:
             phi.add_incoming(value, block)
         if (
@@ -199,7 +203,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         self._builder.store(subject, subject_slot)
         merge_block = self._builder.function.append_basic_block("match_merge")
 
-        for index, arm in enumerate(node.children):
+        for index, arm in enumerate(live_arms(node, self._type_substitutions)):  # type: ignore[attr-defined]
             arm_temporaries = list(getattr(self, "_expression_temporaries", []))
             pattern = arm.children[0]
             next_block = self._builder.function.append_basic_block(f"match_next_{index}")

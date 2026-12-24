@@ -14,12 +14,18 @@ from src.parser.schema import ASTNode, ASTType
 
 
 def coverage_units(members: tuple[SemanticType, ...]) -> tuple[SemanticType, ...]:
-    """Replace each enum with its variants, which arms cover one by one."""
+    """Replace each enum with the variants that it can hold, which arms cover one by one."""
     return tuple(
         unit
         for member in members
         for unit in (
-            [member.variant(name) for name in member.symbol.variants] if isinstance(member, EnumType) else [member]
+            [
+                member.variant(name)
+                for name in member.symbol.variants
+                if member.symbol.equalities(name, member.arguments) is not None
+            ]
+            if isinstance(member, EnumType)
+            else [member]
         )
     )
 
@@ -41,6 +47,8 @@ class EnumPatternAnalyzerMixin(AnalyzerBase):
     """Resolves the names of variants before other patterns see them as bindings, records, or classes."""
 
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
+        if self._pattern_equalities:
+            subject_type = self._substitute_type(subject_type, self._pattern_equalities)  # type: ignore[attr-defined]
         if pattern.type not in {ASTType.IDENTIFIER_PATTERN, ASTType.STRUCT_PATTERN}:
             return super()._analyze_pattern(pattern, subject_type)  # type: ignore[misc]
         members = subject_members(subject_type) or (subject_type,)
@@ -65,6 +73,7 @@ class EnumPatternAnalyzerMixin(AnalyzerBase):
         if subject_type != enum:
             pattern.metadata["union_select"] = enum
         self._record_type(pattern, enum)
+        self._add_equalities(enum, name, pattern)  # type: ignore[attr-defined]
         return self._analyze_record_pattern(pattern, enum.variant(name), variant)  # type: ignore[attr-defined]
 
     def _spelling_help(self, patterns: list[ASTNode]) -> str | None:

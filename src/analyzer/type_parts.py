@@ -2,7 +2,8 @@
 
 from collections.abc import Iterator
 
-from src.analyzer.types import SemanticType
+from src.analyzer.types import TO_BASE, SemanticType, substitute_type
+from src.parser.schema import ASTNode, ASTType
 
 _PARTS = (
     "instance",
@@ -42,6 +43,25 @@ def component_types(semantic_type: object) -> Iterator[object]:
         current = pending.pop()
         yield current
         pending.extend(direct_parts(current))
+
+
+def arm_is_live(arm: ASTNode, bindings: dict[str, SemanticType]) -> bool:
+    """Tell whether a specialization with these type arguments can run a match arm.
+
+    An arm of a generic enum can need a type parameter to be one type; see src/analyzer/enums/equalities.py. A
+    refinement counts as its base, since the compiled program has one specialization for both.
+    """
+    return all(
+        substitute_type(bindings.get(name, kind), TO_BASE) == substitute_type(kind, TO_BASE)
+        for name, kind in arm.metadata.get("equalities", {}).items()
+    )
+
+
+def live_arms(node: ASTNode, bindings: dict[str, SemanticType]) -> list[ASTNode]:
+    """Return the children of a node, for a match without the arms that a specialization never runs."""
+    if node.type not in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT}:
+        return node.children
+    return [arm for arm in node.children if arm_is_live(arm, bindings)]
 
 
 def holds_refinement(kind: SemanticType) -> bool:
