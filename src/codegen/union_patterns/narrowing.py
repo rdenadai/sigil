@@ -19,6 +19,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import OptionType, SemanticType, UnionType
 from src.analyzer.unions import NarrowedSymbol
+from src.codegen.expressions.lifetimes import KEEPS_VALUES, REPLACED_READ, release_kept_values
 from src.codegen.union_patterns.matching import UnionMatchCodegenMixin
 from src.parser.schema import ASTNode, ASTType
 
@@ -69,6 +70,14 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
                 self._locals[name], self._local_semantic_types[name] = origins[id(slot)]
 
     def _emit_expression(self: Any, node: ASTNode, expected_type: object | None = None) -> ir.Value:
+        if KEEPS_VALUES in node.metadata:
+            start = len(self._expression_temporaries)
+            value = self._emit_narrowed_expression(node, expected_type)
+            release_kept_values(self, start)
+            return value
+        return self._emit_narrowed_expression(node, expected_type)
+
+    def _emit_narrowed_expression(self: Any, node: ASTNode, expected_type: object | None) -> ir.Value:
         entries = node.metadata.get("narrow_expr")
         if entries is None:
             if node.type == ASTType.TYPE_TEST:
@@ -115,6 +124,8 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
 
     def _declared_read(self: Any, node: ASTNode, symbol: NarrowedSymbol, declared: SemanticType) -> ASTNode:
         read = ASTNode(ASTType.IDENTIFIER, node.value, token=node.token, metadata={"resolved_symbol": symbol.original})
+        if node.type == ASTType.IDENTIFIER and REPLACED_READ in node.metadata:
+            read.metadata[REPLACED_READ] = True
         self._synthetic_node_types[self._keep_synthetic_node(read)] = declared
         return read
 

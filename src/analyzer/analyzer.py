@@ -246,7 +246,7 @@ class SemanticAnalyzer(
                 if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
                     self._raise_error(f"Function '{name}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
-            self._push_type_parameters(type_parameters)
+            self._push_type_parameters(type_parameters, node.value.type_parameter_bounds)
             self._c_callback_parameter = node.type == ASTType.EXTERN_DECLARATION
             try:
                 params = tuple(
@@ -306,6 +306,17 @@ class SemanticAnalyzer(
                 for name, source in SemanticAnalyzer._destructuring_sources(child, item).items()
             }
         return {}
+
+    def _reject_names_of_none(self, sources):
+        """Reject a name that a pattern gives to a literal None, whose Option type nothing tells."""
+        for name, source in sources.items():
+            if source.type == ASTType.NONE_LITERAL and self._node_type(source) == NONE:
+                self._raise_error(
+                    f"Cannot infer the type of '{name}' from None",
+                    source,
+                    code="E0300",
+                    help=f"Declare it on its own, as in `let {name}: Option[int32] = None`, or write `_` for this part",
+                )
 
     def _destructuring_expected_type(self, target, value=None):
         if target.type == ASTType.IDENTIFIER_PATTERN:
@@ -443,10 +454,7 @@ class SemanticAnalyzer(
             node = nodes.get(name)
             if node is None:
                 continue
-            self._push_type_parameters(symbol.type_parameters)
-            self._forwarded_type_parameter_bounds = dict(
-                zip(symbol.type_parameters, symbol.type_parameter_bounds, strict=True)
-            )
+            self._push_type_parameters(symbol.type_parameters, symbol.type_parameter_bounds)
             try:
                 base_types: list[SemanticType] = []
                 substitutions: list[dict[str, SemanticType]] = []
@@ -488,7 +496,6 @@ class SemanticAnalyzer(
                     if isinstance(resolved_base_symbol, ClassSymbol):
                         symbol.base_symbols[base_name] = resolved_base_symbol
             finally:
-                self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:

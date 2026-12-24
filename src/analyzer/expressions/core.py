@@ -520,6 +520,7 @@ class ExpressionAnalyzerMixin(
                     what = "member" if isinstance(namespace, ClassSymbol) else "module member"
                     self._raise_error(f"Cannot assign to constant {what} '{member_name}'", left, code="E0366")
                 symbol.reassigned = True
+                self._note_replaced(symbol)
                 if assignment_operator == "=" and symbol.is_initialized:
                     self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")
                 if assignment_operator == ":=" and not symbol.is_initialized:
@@ -536,6 +537,8 @@ class ExpressionAnalyzerMixin(
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
                 return node
+            if assignment_operator != "=" and left.children:
+                self._replaced_names.add(str(left.children[0].value))
             receiver = self._field_receiver(left)
             receiver_type = receiver.type if receiver is not None else None
             attribute = None
@@ -673,6 +676,7 @@ class ExpressionAnalyzerMixin(
         if not symbol.is_mutable:
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left, code="E0366")
         symbol.reassigned = True
+        self._note_replaced(symbol)
         self._reject_captured_assignment(str(left.value), left)
         if getattr(symbol, "codegen_name", None) is not None:
             left.metadata["codegen_name"] = symbol.codegen_name

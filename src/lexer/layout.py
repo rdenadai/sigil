@@ -103,8 +103,9 @@ class Layout:
                 self._emit(TokenIndentation.DEDENT, "", line, 1, 1)
                 if closed in self._value_blocks:
                     self._value_blocks.remove(closed)
-                    if indentation >= levels[-1] and not (nested and len(levels) == 1):
+                    if first != ":" and indentation >= levels[-1] and not (nested and len(levels) == 1):
                         # Without this end, a line that starts with `[` or `-` would go on with the value.
+                        # A line that starts with `:` ends the header that contains the value.
                         self._emit(TokenIndentation.NEWLINE, "\n", line, 1, 1)
             if nested and len(levels) == 1:
                 self._open.pop()

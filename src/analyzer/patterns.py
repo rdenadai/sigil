@@ -59,6 +59,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     help=self._spelling_help([earlier.children[0] for earlier in node.children[:index]]),  # type: ignore[attr-defined]
                 )
             bindings = self._analyze_pattern(pattern, subject_type)
+            self._reject_names_of_none(self._destructuring_sources(pattern, subject))  # type: ignore[attr-defined]
             if coverage is not None:
                 self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
             for name, binding_type in bindings.items():

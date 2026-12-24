@@ -56,6 +56,7 @@ from src.analyzer.type_system import (
 from src.analyzer.float_range import fits_float
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.type_parts import too_deep_to_specialize
+from src.analyzer.type_system.resolution import TypeParameterScope
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -146,11 +147,13 @@ class AnalyzerBase(
         self._loop_depth = 0
         self._class_stack: list[Any] = []
         self._local_generic_functions: dict[int, ASTNode] = {}  # By id(), with their decorators.
+        # Each field that the module assigns, and the global name of each module variable that a function assigns.
+        self._replaced_names: set[str] = set()
         self._has_local_defaults = False  # Whether a function declared in a body has a default.
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
         self._predeclared_imports: set[int] = set()
-        self._type_parameters: list[dict[str, TypeParameterType]] = []
+        self._type_parameters: list[TypeParameterScope] = []
         self._expected_expression_type: SemanticType | None = None
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
@@ -184,7 +187,7 @@ class AnalyzerBase(
         self._declared_methods: set[int] = set()
         self._declared_protocols: set[int] = set()
         # Bounds that the declarations name, and the type parameters in scope there.
-        self._deferred_bound_checks: list[tuple[Callable[[], None], list[dict[str, TypeParameterType]]]] = []
+        self._deferred_bound_checks: list[tuple[Callable[[], None], list[TypeParameterScope]]] = []
         self._protocols_declared = False
         self._members_declared = False
         # The effects of the signatures before the first body, and those that an earlier analysis found in the bodies.
@@ -628,6 +631,11 @@ class AnalyzerBase(
         if self.current_scope.captures(name):
             self._raise_error(f"Cannot assign to captured variable '{name}'", node, code="E0366")
 
+    def _note_replaced(self, symbol: VariableSymbol) -> None:
+        """Record a module variable that a function assigns, which any call can then replace."""
+        if self._function_return_types and symbol.codegen_name is not None:
+            self._replaced_names.add(symbol.codegen_name)
+
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope
 
@@ -661,6 +669,7 @@ class AnalyzerBase(
         )
         result.local_generic_functions = self._local_generic_functions
         result.has_local_defaults = self._has_local_defaults
+        result["replaced_names"] = self._replaced_names
         result["uses_generators"] = self._uses_generators
         result["shown_protocols"] = self._shown_protocols
         result["shows_type_parameters"] = self._shows_type_parameters

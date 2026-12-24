@@ -412,7 +412,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             node.value.type_parameters = type_parameters
             node.metadata["enclosing_type_parameters"] = enclosing
             self._local_generic_functions[id(node)] = node
-        self._push_type_parameters(type_parameters)
+        self._push_type_parameters(type_parameters, node.value.type_parameter_bounds)
         try:
             parameters = tuple(
                 self._type_from_ast(param.declared_type)
