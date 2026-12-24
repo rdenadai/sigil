@@ -1,0 +1,37 @@
+none
+spare
+8
+large
+2
+small
+5
+8
+10
+[6, 9]
+4
+7
+507
+[501]
+4
+501
+a-<a>
+[extra<extra>, spare]
+a<extra>
+a-<a>
+stop-<stop>
+[extra<extra>]
+stop<extra>
+stop-<stop>
+[x, y, <last>]
+[[z], [w]]
+[z]
+[x, y, <last>]
+true
+[false, true]
+false
+true
+a-<a>
+[e, f]
+e
+a-<a>
+27

@@ -290,11 +290,20 @@ class NameRules:
             for alternative in node.children[1:]:
                 self.walk_pattern_reads(alternative)
             return
-        if kind not in DECLARED_NAME_TYPES and kind not in LITERAL_TYPES:
-            self.walk(node.value)
+        self.pattern_value(node)
         self.walk(node.metadata)
         for child in node.children:
             self.pattern(child, rule)
+
+    def pattern_value(self, node: ASTNode) -> None:
+        if node.type == ASTType.STRUCT_PATTERN and isinstance(node.value, str):
+            self.type_reference(node.value)
+        elif node.type not in DECLARED_NAME_TYPES and node.type not in LITERAL_TYPES:
+            self.walk(node.value)
+
+    def type_reference(self, name: str) -> None:
+        """Read the name of a struct pattern: a record, a class or a variant, and never a variable."""
+        self.reference(name)
 
     def walk_pattern_reads(self, node: Any) -> None:
         if isinstance(node, ASTNode) and node.type not in {
@@ -302,8 +311,7 @@ class NameRules:
             ASTType.BINDING_PATTERN,
             ASTType.REST_PATTERN,
         }:
-            if node.type not in DECLARED_NAME_TYPES and node.type not in LITERAL_TYPES:
-                self.walk(node.value)
+            self.pattern_value(node)
             self.walk(node.metadata)
         if isinstance(node, ASTNode):
             for child in node.children:

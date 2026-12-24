@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,7 +19,11 @@ static inline int sigil_next_capacity(uint64_t capacity, uint64_t *next) {
     return 1;
 }
 
-static inline void sigil_abort_oom(void) {
+/* End the process, also from a worker: no memory is left to report the end of one. */
+static inline _Noreturn void sigil_abort_oom(void) {
+    fflush(stdout);
+    fputs("Runtime error: out of memory\n", stderr);
+    fflush(stderr);
     abort();
 }
 
@@ -45,9 +50,14 @@ static inline int sigil_in_worker(void) {
 
 /* A failure of the program. Both run on the thread that failed: `sigil_report` prints a line that explains it,
  * and `sigil_stop` ends the process with an exit status, or like abort. In a worker they end only the worker. */
-enum { SIGIL_ABORT = -1 };
+enum { SIGIL_ABORT = -1, SIGIL_TRAP = -2 };
 void sigil_report(const char *format, ...);
 _Noreturn void sigil_stop(int status);
+/* A position in the source: the name of the file, and the line and the column in the halves of a number. */
+typedef uint64_t sigil_place;
+void sigil_report_at(const char *file, sigil_place place, const char *format, ...);
+/* A change of a frozen or a held value on this thread has printed its reason. */
+extern _Thread_local uint8_t sigil_change_refused;
 /* End the report of a failed assertion of this thread, if it has one. */
 void sigil_assert_return_stdout(void);
 
@@ -259,7 +269,7 @@ uint8_t sigil_junction_mode(const sigil_junction *junction);
 const sigil_type_ops *sigil_junction_member_ops(const sigil_junction *junction, uint64_t index);
 const char *sigil_junction_member_type(const sigil_junction *junction, uint64_t index);
 const void *sigil_junction_member_value(const sigil_junction *junction, uint64_t index);
-sigil_junction *sigil_junction_single(const sigil_junction *junction, int64_t index);
+sigil_junction *sigil_junction_single(const sigil_junction *junction, int64_t index, const char *file, sigil_place place);
 sigil_junction *sigil_junction_filter(const sigil_junction *source, const sigil_junction *mask, uint8_t keep_true);
 sigil_junction *sigil_junction_map_binary(const sigil_junction *left, const sigil_junction *right, uint8_t mode,
                                           const sigil_junction_binary_case *cases, uint64_t case_count);

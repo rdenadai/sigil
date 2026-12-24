@@ -20,6 +20,7 @@ from src.analyzer.types import (
     NONE,
     ClassType,
     CollectionType,
+    FunctionType,
     GenericType,
     RecordType,
     MapType,
@@ -35,6 +36,7 @@ from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
 from src.codegen.expressions.comparisons import compare_order
+from src.codegen.literal_rows import ROW_LEAVES
 from src.codegen.typeops.ordering import orders_by_call
 from src.codegen.expressions.lifetimes import REPLACED_READ, keep_value
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
@@ -210,6 +212,8 @@ class CoreCodegenMixin:
             return emit_option(self, node, semantic_type, actual_type, llvm_type)
         if isinstance(semantic_type, UnionType) and actual_type != semantic_type:
             return emit_union(self, node, semantic_type, llvm_type)
+        if ROW_LEAVES in node.metadata:
+            return self._emit_row_leaf(node, llvm_type)  # type: ignore[attr-defined]
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
             number = self._integer_literal_value(node)
             return ir.Constant(llvm_type, float(number) if semantic_type in {FLOAT32, FLOAT64} else number)
@@ -409,10 +413,12 @@ class CoreCodegenMixin:
                 or isinstance(record_type, (ResultType, UnionType))
                 or record_type == STRING
                 or isinstance(record_type, ClassType)
+                # A C callback is one pointer.
+                or (isinstance(record_type, FunctionType) and isinstance(left.type, ir.LiteralStructType))
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
             ):
                 result = self._emit_typeops_equality(left, right, record_type)
-                if record_type == STRING or isinstance(record_type, UnionType):
+                if record_type == STRING or isinstance(record_type, (FunctionType, UnionType)):
                     for child, value in zip(node.children, (left, right), strict=True):
                         if child.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(child):
                             self._release_expression_temporary(value, record_type)
@@ -511,21 +517,10 @@ class CoreCodegenMixin:
         operand = self._emit_expression(operand_node)
         if node.value == TokenKeyword.NOT:
             return self._builder.xor(operand, ir.Constant(ir.IntType(1), 1), name="not_value")
-        if operand_type == COMPLEX:
-            zero = ir.Constant(
-                self._complex_type, [ir.Constant(ir.DoubleType(), 0.0), ir.Constant(ir.DoubleType(), 0.0)]
-            )
-            zero_slot = self._entry_alloca(self._complex_type, "complex_zero")
-            self._builder.store(zero, zero_slot)
-            return self._emit_complex_binary("-", zero_slot, operand)
         if node.value == TokenOperator.TILDE:
             return self._builder.xor(operand, ir.Constant(operand.type, -1), name="complement")
-        if isinstance(operand.type, ir.IntType):
-            result = self._checked_integer_operation(
-                "-", ir.Constant(operand.type, 0), operand, proven=node.metadata.get("proven_traps", ())
-            )
-        else:
-            result = self._builder.fneg(operand, name="negated")
+        proven = node.metadata.get("proven_traps", ())
+        result = self._emit_negation(operand, operand_type, proven=proven)  # type: ignore[attr-defined]
         target = self._llvm_type(semantic_type)
         if isinstance(target, (ir.FloatType, ir.DoubleType)):
             return self._promote_float_operand(result, node, target)

@@ -294,3 +294,37 @@ fn main() -> None:
 """,
         "true\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\n2\ntrue\nfalse\n",
     )
+
+
+def test_functions_compare_their_code_and_captured_values(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn same[T](a: T, b: T) -> bool:
+    return a == b
+fn f(x: int32) -> int32:
+    return x
+class Box[T]:
+    pub v: T
+    pub fn new(v: T):
+        self.v = v
+    pub fn same(self, other: Box[T]) -> bool:
+        return self.v == other.v
+    pub fn differs(self, other: Box[T]) -> bool:
+        return self.v != other.v
+fn main() -> None:
+    let k = 3
+    let name = `k{k}`
+    let h = lambda x: int32 => x + k
+    let g = h
+    print(h == g)
+    print(h != g)
+    print(same(f, f))
+    print(same(h, h))
+    let b = Box(lambda x: int32 => `{name}{x}`)
+    let c = Box(lambda x: int32 => `{name}{x}`)
+    print(b.same(b))
+    print(b.differs(b))
+    print((lambda x: int32 => `{name}{x}`) == (lambda x: int32 => `{name}`))
+""",
+        "true\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\n",
+    )

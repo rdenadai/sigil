@@ -1,0 +1,14 @@
+empty or set
+empty or set
+empty or set
+big 7
+big 8
+rest
+other
+rest
+3
+3
+3
+2
+L { items: [3] }
+P { pair: (1, 2) } rest

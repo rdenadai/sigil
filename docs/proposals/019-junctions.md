@@ -101,7 +101,9 @@ whole junction, and so does one annotated with `Option[any[...]]` or
 `Option[all[...]]`. Calls distribute only for parameters expecting ordinary
 value types, `Option[string]` among them. A junction whose members need a wider
 type or a protocol is converted wherever it is stored: in a variable, a field,
-a collection, a tuple, an `Option` or a `Result`. If multiple ordinary parameters receive junctions, their values form a
+a collection, a tuple, an `Option` or a `Result`. `if value is any[int32]:` and a
+match arm such as `found: any[int32] => ...` read the junction out of an
+`Option[any[int32]]`. If multiple ordinary parameters receive junctions, their values form a
 Cartesian product. The function is checked for every concrete member-type
 combination.
 
@@ -146,7 +148,8 @@ preserve its mode, and evaluate the scalar right-hand expression once. Compound
 writes return updated field values with the same nested shape.
 
 `junction[index]` requires an integer index and returns a one-member junction
-view preserving the source mode. Out-of-range indices fail at runtime.
+view preserving the source mode. An out-of-range index stops the program with
+the index, the length and the position.
 Iteration visits members in stored order and binds each loop variable to a
 one-member junction view. These views do not alter the original junction.
 Map iterator `Entry[K, V]` members expose distributed `.key` and `.value`

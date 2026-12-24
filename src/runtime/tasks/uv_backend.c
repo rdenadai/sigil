@@ -123,7 +123,7 @@ static void timer_fired(uv_timer_t *handle) {
 static void sleep_start(sigil_task *task, void *env) {
     sleep_request *request = env;
     sleep_timer *timer = malloc(sizeof(*timer));
-    if (timer == NULL) abort();
+    if (timer == NULL) sigil_abort_oom();
     timer->task = task;
     timer->result = request->result;
     if (uv_timer_init(sigil_uv_loop(), &timer->handle) != 0) abort();
@@ -143,7 +143,7 @@ static void sleep_cancel(void *env) {
 
 sigil_task *sigil_task_sleep(uint64_t milliseconds, void *result) {
     sleep_request *request = malloc(sizeof(*request));
-    if (request == NULL) abort();
+    if (request == NULL) sigil_abort_oom();
     *request = (sleep_request){milliseconds, result, NULL};
     return sigil_task_new_native(sleep_start, sleep_cancel, request, free, NULL);
 }

@@ -106,6 +106,8 @@ the predicate) traps as the program would. The message then ends with the
 clause that was being checked:
 
 ```text
+Runtime error: division by zero
+  --> main.sl:2:20
 inside contract: requires total // people > 0
   --> main.sl:2:5
 ```

@@ -166,7 +166,7 @@ class ContractLoweringMixin:
         generic = isinstance(source, ASTFunctionDeclaration)
         function = ASTFunctionDeclaration(
             name,
-            parameters,
+            list(parameters),  # `_method` adds `self` to it, and the clauses of a function share theirs.
             TokenAnnotationTypes.BOOL,
             type_parameters=source.type_parameters if generic else node.metadata["type_parameters"],
             type_parameter_bounds=source.type_parameter_bounds if generic else node.metadata["type_parameter_bounds"],

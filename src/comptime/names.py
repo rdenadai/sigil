@@ -94,8 +94,12 @@ def declared_names(node: ASTNode) -> tuple[str, ...]:
 class _Reader(NameRules):
     """Walk one module statement; a name that no scope inside of it binds is a name of the module."""
 
-    def __init__(self, module: str, item: Item, wanted: frozenset[int]) -> None:
+    def __init__(
+        self, module: str, item: Item, wanted: frozenset[int], variables: frozenset[str] = frozenset()
+    ) -> None:
         super().__init__([])
+        # The names of the module that are variables.
+        self.variables = variables
         self.module = module
         self.item = item
         self.wanted = wanted
@@ -172,6 +176,11 @@ class _Reader(NameRules):
             for site, _ in self.open:
                 site.unknown = site.unknown or first
 
+    def type_reference(self, name: str) -> None:
+        # `const B = comptime f()` does not need itself when `f` matches a variant `B { x }`.
+        if name not in self.variables:
+            self.reference(name)
+
     def local(self, site: Site, name: str, depth: int) -> None:
         """Read a name of a function around a site: a `const` comes along, another name has no value yet."""
         declaration = self.scopes[depth][name][-1].node
@@ -182,7 +191,7 @@ class _Reader(NameRules):
             return
         site.constants.append(declaration)
         # Read its initializer as a part of the operand, in the scopes that it saw.
-        inner = _Reader(self.module, Item(declaration, ()), frozenset())
+        inner = _Reader(self.module, Item(declaration, ()), frozenset(), self.variables)
         inner.scopes = [*self.scopes[:depth], {key: found for key, found in self.scopes[depth].items() if key != name}]
         inner.open = [(site, depth + 1)]
         inner.walk_fields(declaration.value)
@@ -210,6 +219,12 @@ def read_expression(module: str, expression: ASTNode) -> Site:
 def read_module(unit: ModuleUnit, wanted: frozenset[int] = frozenset()) -> ModuleNames:
     """Read a module; `wanted` are the ids of calls to evaluate besides its `comptime` expressions."""
     names = ModuleNames(unit)
+    variables = frozenset(
+        name
+        for node in unit.ast.get("body", [])
+        if declaration_of(node).type in {*_VARIABLES, ASTType.DESTRUCTURING_DECLARATION}
+        for name in declared_names(node)
+    )
     for node in unit.ast.get("body", []):
         if node.type == ASTType.IMPORT_STATEMENT:
             if node.children:
@@ -221,7 +236,7 @@ def read_module(unit: ModuleUnit, wanted: frozenset[int] = frozenset()) -> Modul
                 names.imports.setdefault(alias, []).append((str(node.value), None))
             continue
         item = Item(node, declared_names(node))
-        _Reader(unit.name, item, wanted).read(node)
+        _Reader(unit.name, item, wanted, variables).read(node)
         if declaration_of(node).type == ASTType.REFINEMENT_DECLARATION:
             item.names.add(REFINEMENT_ERROR)  # The error of `Port.from(x)`, which no source names.
         names.items.update(dict.fromkeys(item.declared, item))

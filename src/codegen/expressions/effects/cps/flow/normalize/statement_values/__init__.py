@@ -1,5 +1,7 @@
 """Stage effectful values within individual statements."""
 
+from dataclasses import replace
+
 from src.analyzer.types import NONE
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -67,6 +69,8 @@ class StatementValueCPSCodegenMixin(
             and self._node_semantic_type(statement.children[0]) == NONE
         ):
             called = statement.children[0]
+            if called.type == ASTType.MATCH_EXPRESSION:
+                called = replace(called, type=ASTType.MATCH_STATEMENT)
             staged = self._cps_normalize_block([called], f"{position}.none")[0]
             return [*staged, ASTNode(ASTType.RETURN_STATEMENT, token=statement.token)]
         destructures = statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}

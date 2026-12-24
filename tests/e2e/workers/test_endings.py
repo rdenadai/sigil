@@ -24,6 +24,10 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 TRAPS = {
     "index": ("return [1].get(value)", "Runtime error: list.get: index 5 out of range for length 1"),
     "division": ("return value % (value - 5)", "invalid operation"),
+    "junction": (
+        "print(any(1, 2)[value])\n    return 1",
+        "Runtime error: junction index 5 out of range for length 2",
+    ),
     "assertion": ("assert(value == 6)\n    return 1", "assertion failed: assert(value == 6)\n  --> program.sl:10:5"),
     "parse": ("return int32(`x{value}`)", "cannot parse 'x5' as int32"),
     "frozen": (

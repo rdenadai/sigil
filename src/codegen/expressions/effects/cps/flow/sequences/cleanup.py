@@ -2,6 +2,7 @@
 
 from llvmlite import ir
 
+from src.analyzer.type_parts import live_arms
 from src.analyzer.types import (
     BOOL,
     STRING,
@@ -134,7 +135,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 self, subject, available_types
             ):
                 return False
-            for arm in statement.children:
+            for arm in live_arms(statement, self._type_substitutions):
                 pattern = arm.children[0]
                 arm_types = available_types.copy()
                 for name in self._pattern_binding_names(pattern):

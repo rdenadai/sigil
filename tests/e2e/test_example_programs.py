@@ -115,6 +115,10 @@ EXPECTED_OUTPUTS = {
         "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
         "3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
     ),
+    "03-advanced/15h-gadts.sl": (
+        "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\n"
+        "Same { left: Country, right: Country }\n"
+    ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/16d-protocol-parents.sl": "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",
     "03-advanced/16e-text-of-values.sl": (
@@ -150,6 +154,22 @@ EXPECTED_OUTPUTS = {
         "Box { value: [1, 2] }\n"
         "[Release { year: 2026, name: c }, Release { year: 2027, name: b }]\n"
         "[Low, Normal { weight: 1 }, Normal { weight: 2 }, High]\n"
+    ),
+    "03-advanced/16j-arithmetic-protocols.sl": (
+        "950 cents\n"
+        "-250 cents\n"
+        "250 cents, 251 cents\n"
+        "251 cents\n"
+        "Vector { x: 3, y: -4 }\n"
+        "Vector { x: -1, y: 2 }\n"
+        "Progress { done: 65 }\n"
+        "260 cents\n"
+        "Vector { x: 4.5, y: -6 }\n"
+        "6\n"
+        "[2, 4]\n"
+        "5\n"
+        "10\n"
+        "255\n"
     ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"

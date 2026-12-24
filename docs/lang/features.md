@@ -48,6 +48,7 @@ Designs without a guide page are in the
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
 | [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
 | [Enums](03-advanced/08-enums.md) | [049](../proposals/049-sum-types.md) | [`15g-enums.sl`](../examples/03-advanced/15g-enums.sl) | implemented |
+| [Variants with a result type](03-advanced/08-enums.md#variants-that-fix-the-type) | [050](../proposals/050-gadts.md) | [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl) | implemented |
 | [Classes and inheritance](02-intermediate/04-classes.md) | [012](../proposals/012-classes.md) | [`11-classes.sl`](../examples/02-intermediate/11-classes.sl) | implemented |
 | [Unions, `is`, type patterns](02-intermediate/07-match.md#match-a-union-member) | [043](../proposals/043-union-type-patterns.md) | [`15f-union-patterns.sl`](../examples/03-advanced/15f-union-patterns.sl) | implemented |
 | [Pattern matching](02-intermediate/07-match.md) | [015](../proposals/015-match.md) | [`14-match.sl`](../examples/02-intermediate/14-match.sl) | implemented |
@@ -64,6 +65,7 @@ Designs without a guide page are in the
 | [`compare` and `Comparable`](03-advanced/02-protocols.md#order) | [058](../proposals/058-core-protocols.md) | [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl) | partial |
 | [`clone` and `Cloneable`](03-advanced/02-protocols.md#copies) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
 | [`@derive` of the core protocols](03-advanced/02-protocols.md#derived-methods) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
+| [`+`, `-`, `*`, and `/` on objects and records, `Addable` and the other arithmetic protocols](03-advanced/02-protocols.md#arithmetic) | [058](../proposals/058-core-protocols.md) | [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl) | partial |
 | [Generics](03-advanced/06-generics.md) | [021](../proposals/021-generics.md) | [`20-generics.sl`](../examples/03-advanced/20-generics.sl) | implemented |
 | [Row types, `{ name: string, ... }`](03-advanced/07-row-types.md) | [030](../proposals/030-row-polymorphism.md) | [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl) | implemented |
 | [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |

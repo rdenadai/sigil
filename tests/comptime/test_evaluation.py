@@ -119,6 +119,24 @@ def test_a_constant_that_needs_an_effect_does_not_run(tmp_path: Path, runner: Ru
     assert "'ANSWER', which this expression reads, calls 'ask', which prints" in message
 
 
+def test_a_variant_in_a_pattern_is_not_a_constant_of_the_same_name(tmp_path: Path, runner: Runner) -> None:
+    source = """
+enum Kind:
+    A
+    B { x: int64 }
+    C { x: int64 }
+fn value(n: int64) -> int64:
+    let kind = n == 1 ? Kind.A : Kind.B { x: n }
+    return match kind:
+        A => 5
+        B { x } or C { x } => x
+const B = comptime value(2)
+const C = comptime value(1)
+"""
+    found = constants(tmp_path, runner, source + MAIN)
+    assert (found["B"], found["C"]) == ("2", "5")
+
+
 def test_a_constant_that_the_program_changes_is_not_known(tmp_path: Path, runner: Runner) -> None:
     source = """
 class Counter:
@@ -193,23 +211,39 @@ fn positive(x: int32) -> int32:
     return x
 fn pick(x: int32) -> int32:
     return [1, 2].get(x)
+fn member(x: int32) -> bool:
+    return any(1, 2)[x] == 1
+fn counted(step: int32) -> int32:
+    let total = 0
+    for i in range(0, 3, step):
+        total += i
+    return total
 const A = comptime outer(2)
 const B = comptime divide(0)
 const C = comptime positive(-1)
 const D = comptime pick(7)
 const E = comptime divide(1)
+const F = comptime member(4)
+const G = comptime counted(0)
 """
     found = errors(tmp_path, runner, source + MAIN)
     assert [(error.code, error.line, error.message, error.note) for error in found] == [
-        ("E0408", 14, "the evaluation failed: integer overflow", "in 'inner', called by 'outer'"),
-        ("E0408", 15, "the evaluation failed: division by zero", "in 'divide'"),
-        ("E0408", 16, "the evaluation failed: assertion failed: assert x > 0", "at main.sl:10:5, in 'positive'"),
+        ("E0408", 21, "the evaluation failed: integer overflow", "in 'inner', called by 'outer'"),
+        ("E0408", 22, "the evaluation failed: division by zero", "in 'divide'"),
+        ("E0408", 23, "the evaluation failed: assertion failed: assert x > 0", "at main.sl:10:5, in 'positive'"),
         (
             "E0408",
-            17,
+            24,
             "the evaluation failed: Runtime error: list.get: index 7 out of range for length 2",
             "in 'pick'",
         ),
+        (
+            "E0408",
+            26,
+            "the evaluation failed: Runtime error: junction index 4 out of range for length 2",
+            "at main.sl:15:21, in 'member'",
+        ),
+        ("E0408", 27, "the evaluation failed: zero step", "in 'counted'"),
     ]
 
 

@@ -127,7 +127,10 @@ fn main() -> None:
 """
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.returncode != 0
-    assert result.stderr == "inside contract: requires total // people > 0\n  --> program.sl:2:5\n"
+    assert result.stderr == (
+        "Runtime error: division by zero\n  --> program.sl:2:20\n"
+        "inside contract: requires total // people > 0\n  --> program.sl:2:5\n"
+    )
 
 
 def test_a_clause_that_breaks_another_contract_reports_both(tmp_path: Path) -> None:

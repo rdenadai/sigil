@@ -358,6 +358,17 @@ def test_a_refinement_type_uses_names(tmp_path: Path) -> None:
     ]
 
 
+def test_a_result_type_uses_names(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    source = "from shapes import Point, Line\nenum Value[T]:\n    At -> Value[Point]\n"
+    (tmp_path / "shapes.sl").write_text(
+        "export record Point:\n    x: int32\nexport record Line:\n    x: int32\n"
+    )
+    assert [str(finding) for finding in lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig())] == [
+        "unused import `Line`"
+    ]
+
+
 def test_a_bare_variant_is_not_an_unused_name(tmp_path: Path) -> None:
     # docs/examples/03-advanced/15g-enums.sl
     source = (

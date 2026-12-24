@@ -34,7 +34,7 @@ def cases(kind: SemanticType) -> list[tuple[str, dict[str, SemanticType]]]:
     if isinstance(kind, ResultType):
         return [("Ok", {"": kind.success}), ("Err", {"": kind.error})]
     assert isinstance(kind, EnumType)
-    return [(name, kind.fields(name)) for name in kind.symbol.variants]
+    return [(name, kind.fields(name)) for name in kind.variants()]
 
 
 def leaves(value: Term) -> list[Value]:

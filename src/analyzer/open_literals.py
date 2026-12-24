@@ -85,7 +85,8 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         closed = close_type(kind, target)
         record = node.metadata.get("open_record")
         if record is not None and isinstance(closed, (EnumType, GenericType)):
-            bindings = dict(zip(record.type_parameters, closed.arguments, strict=True))
+            arguments = record.arguments_in(closed.arguments) if record.enum else closed.arguments
+            bindings = dict(zip(record.type_parameters, arguments, strict=True))
             self._type_record_literal(node, record, bindings)  # type: ignore[attr-defined]
             return
         for child, slot in self._open_slots(node, closed):

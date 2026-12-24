@@ -156,11 +156,7 @@ class ClauseFrameCPSCodegenMixin:
                 )
                 self._builder.ret(self._builder.insert_value(converted, ir.Constant(ir.IntType(8), 2), 0))
             else:
-                trap = self.module.globals.get("llvm.trap") or ir.Function(
-                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-                )
-                self._builder.call(trap, ())
-                self._builder.unreachable()
+                self._emit_trap()
             self._builder.position_at_end(suspended)
             child = self._builder.extract_value(binder.args[0], 2)
             prefix = self._builder.bitcast(child, prefix_type.as_pointer())
@@ -262,11 +258,7 @@ class ClauseFrameCPSCodegenMixin:
                     )
                 )
                 self._builder.position_at_end(skipped)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
-            self._builder.unreachable()
+            self._emit_trap()
         finally:
             self._builder = saved_builder
         return self._builder.call(selector, (step, environment))

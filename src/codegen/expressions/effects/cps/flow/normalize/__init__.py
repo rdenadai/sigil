@@ -35,7 +35,6 @@ class NormalizeCPSCodegenMixin(
         position = self._cps_surface_number()
 
         def stage(name, expression):
-            name = f".sigil.effect.target.{name}.{position}"
             kind = self._node_semantic_type(expression)
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
@@ -51,15 +50,21 @@ class NormalizeCPSCodegenMixin(
             holder = self._cps_variable_read(variable, target.value, target.token)
         if holder is not None:
             kind = self._node_semantic_type(target)
-            held = {**target.metadata, "junction_receiver_expression": stage("holder", holder)}
-            target = ASTNode(target.type, target.value, target.children, target.token, held)
+            if variable is None:
+                # The value of `a.b += c` on an object reads the holder by the name that the target gives it.
+                held = {**target.metadata, "junction_receiver_expression": stage(str(target.value), holder)}
+                target = ASTNode(target.type, f"{target.value}.target", target.children, target.token, held)
+            else:
+                read = stage(f".sigil.effect.target.holder.{position}", holder)
+                held = {**target.metadata, "junction_receiver_expression": read}
+                target = ASTNode(target.type, target.value, target.children, target.token, held)
             self._synthetic_node_types[self._keep_synthetic_node(target)] = kind
             self._analysis["node_types"][self._keep_synthetic_node(target)] = kind
         operator = statement.token.value if statement.token is not None else "="
         if operator not in {"=", ":="} and self._node_semantic_type(target) in _COMPOUND_SCALARS:
-            metadata["compound_operand"] = stage("operand", target)
+            metadata["compound_operand"] = stage(f".sigil.effect.target.operand.{position}", target)
         elif metadata.get("junction_member_write_operator", ":=") != ":=":
-            metadata["compound_operand"] = stage("operand", target)
+            metadata["compound_operand"] = stage(f".sigil.effect.target.operand.{position}", target)
         if not staged:
             return [statement]
         rewritten = ASTNode(statement.type, statement.value, [target, value], statement.token, metadata)

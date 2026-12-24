@@ -551,11 +551,13 @@ record Pair[T]:
     a: T
     b: T
 fn show[T: Stringable](v: T) -> string:
-    let n = W[T].N { v: v }
     let e: W[T] = W[T].Empty
-    let p = Pair { a: v, b: v }
     let o: Option[T] = v
-    return `{[v].to_string()} {(v, 1).to_string()} {n.to_string()} {e.to_string()} {W[T].Empty.to_string()} {p.to_string()} {o.to_string()}`
+    return `{[v].to_string()} {(v, 1).to_string()} {e.to_string()} {W[T].Empty.to_string()} {o.to_string()}`
+fn pair[T: Stringable](v: T) -> string:
+    let p = Pair { a: v, b: v }
+    let n = W[T].N { v: v }
+    return `{p.to_string()} {n.to_string()}`
 fn any_of[T](v: T) -> string:
     return [v].to_string()
 fn outer[T: Stringable](v: T) -> string:
@@ -574,11 +576,13 @@ fn main() -> None:
     print(Holder([Money()]).text())
     let gone: Option[int32] = None
     print(show(gone))
+    print(pair(gone))
+    print(pair(1))
 """
     expected = (
-        "[1] (1, 1) N { v: 1 } Empty Empty Pair { a: 1, b: 1 } 1\n"
-        "[5 cents] (5 cents, 1) N { v: 5 cents } Empty Empty Pair { a: 5 cents, b: 5 cents } 5 cents\n"
+        "[1] (1, 1) Empty Empty 1\n"
+        "[5 cents] (5 cents, 1) Empty Empty 5 cents\n"
         "[(5 cents, 5 cents)]\n[(a, a)]\n[5 cents]\n"
-        "[None] (None, 1) N { v: None } Empty Empty Pair { a: None, b: None } None\n"
+        "[None] (None, 1) Empty Empty None\nPair { a: None, b: None } N { v: None }\nPair { a: 1, b: 1 } N { v: 1 }\n"
     )
     run_with_asan(tmp_path, source, expected)

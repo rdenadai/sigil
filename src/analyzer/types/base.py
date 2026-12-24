@@ -61,6 +61,40 @@ class TypeParameterType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class PartType(TypeParameterType):
+    """A part of a type that a generic body does not know: `T.element` where a match arm knows that `T` is a list.
+
+    It is a type parameter that no source declares. The type argument of `whole` gives its type.
+    """
+
+    whole: SemanticType
+    # The attribute of the type that holds the part, or a place in its arguments or elements.
+    step: str | int
+
+    def __init__(self, whole: SemanticType, step: str | int) -> None:
+        object.__setattr__(self, "name", f"{whole}.{step}")
+        object.__setattr__(self, "whole", whole)
+        object.__setattr__(self, "step", step)
+
+    def of(self, whole: SemanticType) -> SemanticType:
+        """Return this part of another type. One that has no such part gives a part that does not exist."""
+        if isinstance(whole, UnknownType):
+            return whole
+        missing = PartType(whole, self.step)
+        if isinstance(self.step, str):
+            return getattr(whole, self.step, missing)
+        kinds = getattr(whole, "arguments", ()) or getattr(whole, "elements", ())
+        return kinds[self.step] if self.step < len(kinds) else missing
+
+    @property
+    def exists(self) -> bool:
+        """Report whether the whole can still have this part. Code that names one that cannot exist never runs."""
+        if isinstance(self.whole, PartType):
+            return self.whole.exists
+        return isinstance(self.whole, (TypeParameterType, AssociatedType))
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class AssociatedType(SemanticType):
     """An associated type requirement declared by a protocol."""
 
