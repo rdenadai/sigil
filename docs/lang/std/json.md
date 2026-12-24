@@ -38,30 +38,33 @@ fn dump(value: Json, indent: int32 = 0) -> Result[string, JsonError]
   run in the compiler, with [`comptime`](../04-expert/18-comptime.md). The `Json` itself cannot be
   the result of a `comptime`: return a number, a list, or a record made from it.
 
-## Using a field
+## Reading and changing a field
 
-The type of a field is known when the program runs. A check gives it:
+`get` and `set` are those of every map. `get(key)` gives `None` for a field that is missing. The
+type of a field is known only when the program runs, so a check comes before its use:
 
 ```sigil
 import std.json as json
 from std.json import Json
 
 fn name_of(person: map[string, Json]) -> string:
-    return match person.get('name', None):
+    return match person.get('name'):
         text: string => text
         _ => 'nobody'
 
 fn main() -> Result[None, Error]:
     let person = try json.parse('{"age": 41}')
-    let age = person.get('age', None)
+    let age = person.get('age')
     if age is int64:
-        print(age + 1)
+        person.set('age', age + 1)
+    print(person)
     print(name_of(person))
+    print(person.get('email', 'no email'))
     return Ok(None)
 ```
 
-This prints `42` and `nobody`. `null` is `None`, as is a field that is not there; use
-`'name' in person` to tell them apart.
+This prints `{age: 42}`, `nobody`, and `no email`. `null` is `None` too; use
+`'name' in person` to tell it from a missing field.
 
 ## The type `Json`
 
@@ -95,6 +98,14 @@ fn describe(value: Json) -> string:
 
 A value whose type fits a part of the union becomes a `Json` where one is expected: an
 `int32`, a `list[string]`, a `map[string, int64]`, an `Option[string]`.
+
+Two `Json` can be compared with `==`. To compare one with a plain value, take the value out
+first, as `describe` does. A `Json` has no order and cannot be a map key.
+
+A map or a list can hold itself, as after `order.set('self', order)`. Printing, copying, or
+comparing such a value ends the program with `Runtime error: stack overflow`. So does a value of
+many thousands of levels; 10,000 fit.
+`dump` gives an error for both instead.
 
 ## What is an error
 

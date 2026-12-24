@@ -40,7 +40,7 @@ fn main() -> None:
     }
     order.set('id', 8)
     for name in order.keys():
-        print(`{name}: {describe(order.get(name, None))}`)
+        print(`{name}: {describe(order.get(name))}`)
     print(order)
     print(depth(order))
 

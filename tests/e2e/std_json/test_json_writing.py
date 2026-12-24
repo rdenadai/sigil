@@ -132,7 +132,7 @@ async fn main() -> Result[None, Error]:
 def test_a_document_is_checked_when_the_program_is_built(tmp_path: Path) -> None:
     source = f"""{HEADER}pure fn port(text: string) -> int64:
     return match json.parse(text):
-        Ok(fields) => whole(fields.get('port', None))
+        Ok(fields) => whole(fields.get('port'))
         Err(error) => refuse(error.message)
 
 pure fn whole(value: Json) -> int64:

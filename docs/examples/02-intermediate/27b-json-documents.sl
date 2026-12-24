@@ -5,7 +5,7 @@ from std.json import Json, JsonError
 
 # A field has the type that the document gives it, so a check comes before its use.
 fn name_of(person: map[string, Json]) -> string:
-    return match person.get('name', None):
+    return match person.get('name'):
         text: string => text
         _ => 'nobody'
 
@@ -38,7 +38,7 @@ fn main() -> Result[None, Error]:
     show('[1, 2]')
 
     let person = try json.parse('{"name": "Ana", "age": 41}')
-    let age = person.get('age', None)
+    let age = person.get('age')
     if age is int64:
         person.set('age', age + 1)
     person.set('tags', ['new', 'gift'])
