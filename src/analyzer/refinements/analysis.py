@@ -257,7 +257,7 @@ class RefinementAnalyzerMixin:
                 self._record_type(node, expected)
             return
         if isinstance(target, UnionType):
-            target = self._refined_member(target, actual)
+            target = self._refined_member(target, actual) or self._literal_member(node, target)
         if target is None or not holds_refinement(target):
             return
         if node.type == ASTType.COALESCE_EXPRESSION:
