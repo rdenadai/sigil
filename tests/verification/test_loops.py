@@ -280,6 +280,39 @@ pure fn user(n: int32) -> int32:
     )
 
 
+@pytest.mark.parametrize(
+    ("value", "summary"),
+    [
+        ("first == second ? 1 : 2", "1 function(s) (1 only if the loops end), 0 not proven, 1 not verified"),
+        ("n in first ? 1 : 2", "1 function(s) (1 only if the loops end), 0 not proven, 1 not verified"),
+        ("n == 1 ? 1 : 2", "2 function(s), 0 not proven, 0 not verified"),
+    ],
+)
+def test_a_comparison_of_objects_may_not_end(tmp_path: Path, value: str, summary: str) -> None:
+    # Coverage program: docs/examples/03-advanced/16f-equality-and-hashing.sl
+    source = f"""class Endless:
+    pub fn equals(self, other: Endless) -> bool:
+        loop:
+            print('.')
+        return true
+
+    pub fn contains(self, item: int32) -> bool:
+        return self == self
+
+let first = Endless()
+let second = Endless()
+
+fn same(n: int32) -> int32:
+    ensures result > 0
+    return {value}
+
+fn user(n: int32) -> int32:
+    ensures result > 0
+    return same(n)
+"""
+    assert _verify(tmp_path, source).summary == f"verified {summary}"
+
+
 SPIN = """pure fn spin(n: int32) -> int32:
     ensures result == 7
     let i = n

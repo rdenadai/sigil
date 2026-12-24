@@ -9,7 +9,8 @@ from typing import Any
 from src.analyzer.contracts.loops import has_measure
 from src.analyzer.contracts.names import is_made
 from src.analyzer.symbols import FunctionSymbol
-from src.analyzer.types import SemanticType
+from src.analyzer.expressions.text import text_parts
+from src.analyzer.types import NONE, EnumType, SemanticType, is_printable
 from src.module_graph import STD_MODULE_ROOT, ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
@@ -63,6 +64,21 @@ _ENDS = {
     ASTType.STRUCT_PATTERN,
     ASTType.REST_PATTERN,
 }
+
+
+def _runs_no_method(kind: SemanticType | None, seen: frozenset[SemanticType] = frozenset()) -> bool:
+    """Whether a comparison or the text of such a value runs no code of the program, as `equals` of a class does."""
+    if kind is None:
+        return False
+    kind = kind.wide or kind
+    if kind == NONE or kind in seen or is_printable(kind):
+        return True
+    seen |= {kind}
+    if isinstance(kind, EnumType):
+        parts = [part for name in kind.variants() for part in kind.fields(name).values()]
+        return all(_runs_no_method(part, seen) for part in parts)
+    inner = text_parts(kind)
+    return inner is not None and all(_runs_no_method(part, seen) for part in inner)
 
 
 class NotModelled(Exception):
@@ -197,12 +213,25 @@ class Program:
             if node.type == ASTType.CALL_EXPRESSION and self.follows(symbol):
                 yield symbol.declaration
 
+    @staticmethod
+    def _runs_method(node: ASTNode, types: dict[int, SemanticType]) -> bool:
+        """Whether a comparison or a builtin function calls a method of a class, which no node shows."""
+        if node.type == ASTType.CALL_EXPRESSION:
+            if not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False):
+                return False
+        elif node.type not in {ASTType.LOGICAL_EXPRESSION, ASTType.CHAINED_COMPARISON_EXPRESSION}:
+            return False
+        return any(
+            child.type != ASTType.NONE_LITERAL and not _runs_no_method(types.get(id(child))) for child in node.children
+        )
+
     def _reaches_loop(self, declaration: ASTNode, open_calls: list[ASTNode]) -> bool:
         known = self._endless.get(id(declaration))
         if known is not None:
             return known
         if any(declaration is item for item in open_calls):
             return True
+        types = self.types(declaration)
         result = any(
             node.type not in _ENDS
             or node.type == ASTType.LOOP_STATEMENT
@@ -210,6 +239,7 @@ class Program:
             or node.type == ASTType.CALL_EXPRESSION
             and not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False)
             and not self.follows(node.metadata.get("resolved_symbol"))
+            or self._runs_method(node, types)
             for node in nodes_of(declaration)
         ) or any(self._reaches_loop(callee, [*open_calls, declaration]) for callee in self._callees(declaration))
         if result or not open_calls:
