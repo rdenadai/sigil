@@ -12,6 +12,7 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <uv.h>
 
 /* std.worker (SEP-045): each worker is a thread with a runtime of its own.
  *
@@ -329,13 +330,16 @@ static int start_thread(worker_state *state) {
     return error;
 }
 
-/* Start the thread of a worker. Return NULL, or why the system refuses. */
-static const char *start_worker(worker_state *state) {
+/* Start the thread of a worker. Return NULL, or why the system refuses, with its errno. */
+static const char *start_worker(worker_state *state, int *number) {
     /* The caller needs a loop for the join. It opens first, while the system has descriptors. */
-    const char *problem = sigil_task_root_runs() ? sigil_uv_open() : NULL;
-    if (problem != NULL) return problem;
+    int status = sigil_task_root_runs() ? sigil_uv_open() : 0;
+    if (status != 0) {
+        *number = -status;
+        return uv_strerror(status);
+    }
     state->body = sigil_fiber_new_sized(worker_body, state, WORKER_STACK_SIZE);
-    if (state->body == NULL) return strerror(errno);
+    if (state->body == NULL) return strerror(*number = errno);
     worker_runtime *parent = state->parent;
     pthread_mutex_lock(&parent->lock);
     int error = start_thread(state);
@@ -349,13 +353,13 @@ static const char *start_worker(worker_state *state) {
     pthread_mutex_unlock(&parent->lock);
     if (error == 0) return NULL;
     sigil_fiber_free(state->body);
-    return strerror(error);
+    return strerror(*number = error);
 }
 
-static std_error spawn_error(const char *code, const char *problem) {
+static std_error spawn_error(cause why, const char *problem) {
     char message[256];
     snprintf(message, sizeof(message), "spawn: %s", problem);
-    return (std_error){text(code), text(message)};
+    return new_error(why, text(message));
 }
 
 /* The worker takes the argument, and the caller gives its reference. */
@@ -376,11 +380,12 @@ void sigil_worker_spawn(const worker_entry *entry, void *function, void *argumen
     state->parent = runtime_here();
     *result = (spawn_result){0};
     const char *problem = NULL;
+    int number = 0;
     if (initializing) {
         problem = "a worker cannot start another one while it initializes its modules";
-        result->error = spawn_error("invalid_argument", problem);
-    } else if ((problem = start_worker(state)) != NULL) {
-        result->error = spawn_error("worker_failure", problem);
+        result->error = spawn_error(because(WORKER_INVALID_ARGUMENT), problem);
+    } else if ((problem = start_worker(state, &number)) != NULL) {
+        result->error = spawn_error(because_other(WORKER_OTHER, number), problem);
     }
     if (problem != NULL) {
         drop_argument(state);
@@ -424,8 +429,10 @@ int32_t sigil_worker_cpu_count(void) {
 
 static void *join_reply(const join_request *request) {
     worker_state *state = request->worker->state;
-    if (state->outcome == TRAPPED) return failed_reply(request->reply, "trapped", state->message);
-    if (state->outcome == CANCELLED) return failed_reply(request->reply, "cancelled", "join: the worker was cancelled");
+    if (state->outcome == TRAPPED) return failed_reply(request->reply, because(WORKER_TRAPPED), state->message);
+    if (state->outcome == CANCELLED) {
+        return failed_reply(request->reply, because(WORKER_CANCELLED), "join: the worker was cancelled");
+    }
     if (!state->result_adopted) sigil_message_adopt(state->entry->result, state->result);
     state->result_adopted = 1;
     uint8_t *result = new_reply(request->reply, 1);

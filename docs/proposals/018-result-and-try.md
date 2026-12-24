@@ -87,10 +87,10 @@ without requiring `match`.
 `Result[None, MatrixError]`, and `async fn main`
 also `Result[None, NetError]` or `Result[None, ProcessError]`, after explicitly
 importing the error type from its `std` module.
-`Ok(None)` exits successfully; `Err` prints that record's stable `code` and `message` and exits nonzero. An async main using
+`Ok(None)` exits successfully; `Err` prints the name of its `reason` and the `message`, and exits nonzero. An async main using
 both error domains must handle or translate one before using `try` to
 propagate the other; no implicit conversion or record Union is promised.
-SEP-040 owns the new error records and codes. This addition does not change
+[SEP-061](061-errors-of-the-standard-library.md) owns these records and their reasons. This addition does not change
 the currently implemented `PipelineError` boundary or `Result` layout.
 
 The expression form is `try expression`:

@@ -12,6 +12,43 @@ void *sigil_enum_new(const void *const *table, uint64_t tag, const void *fields)
     return value;
 }
 
+
+void sigil_enum_destroy(void *object);
+
+/* Variants that the runtime makes, for the reasons of the errors of std. */
+
+void *sigil_enum_unit(uint64_t tag) {
+    static const struct {
+        uint64_t count;
+        const void *const *table;
+        uint64_t tag;
+    } cells[] = {{.tag = 0}, {.tag = 1}, {.tag = 2}, {.tag = 3}, {.tag = 4}, {.tag = 5},
+                 {.tag = 6}, {.tag = 7}, {.tag = 8}, {.tag = 9}, {.tag = 10}, {.tag = 11}};
+    if (tag >= sizeof(cells) / sizeof(cells[0])) abort();
+    return (void *)&cells[tag];
+}
+
+static uint8_t numbers_equal(const void *left, const void *right) {
+    return *(const int32_t *)left == *(const int32_t *)right;
+}
+
+/* The hash that the compiler gives to a record with one int32, so that a program can compare its own value. */
+static uint64_t number_hash(const void *value) {
+    return UINT64_C(1469598103934665603) * UINT64_C(1099511628211) ^ *(const uint32_t *)value;
+}
+
+void *sigil_enum_with_number(uint64_t tag, int32_t number) {
+    static const sigil_type_ops ops = {
+        .size = sizeof(int32_t),
+        .alignment = _Alignof(int32_t),
+        .equals = numbers_equal,
+        .hash = number_hash,
+        .content_equals = numbers_equal,
+    };
+    static const void *const table[] = {(const void *)sigil_enum_destroy, &ops};
+    return sigil_enum_new(table, tag, &number);
+}
+
 void sigil_enum_destroy(void *object) {
     sigil_enum *value = object;
     const sigil_type_ops *ops = sigil_enum_fields(value);

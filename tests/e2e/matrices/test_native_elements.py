@@ -88,20 +88,20 @@ print(matrix.less(m![1, 5], 3).convert[int8]())
         "".join(
             f"{line}\n"
             for line in (
-                "Err(MatrixError { code: conversion, message: matrix.convert: the value 9007199254740993 at [0] has no "
+                "Err(MatrixError { reason: Conversion, message: matrix.convert: the value 9007199254740993 at [0] has no "
                 "exact float64 })",
                 "Ok([9007199254740993, -128, 127, 2147483647])",
                 "Ok([-128, 127])",
-                "Err(MatrixError { code: conversion, message: matrix.convert: the value 128 at [0, 1] has no exact int8 "
+                "Err(MatrixError { reason: Conversion, message: matrix.convert: the value 128 at [0, 1] has no exact int8 "
                 "})",
-                "Err(MatrixError { code: conversion, message: matrix.convert: the value 0.5 at [0] has no exact int32 })",
-                "Err(MatrixError { code: conversion, message: matrix.convert: the value 9.223372036854776e+18 at [0] "
+                "Err(MatrixError { reason: Conversion, message: matrix.convert: the value 0.5 at [0] has no exact int32 })",
+                "Err(MatrixError { reason: Conversion, message: matrix.convert: the value 9.223372036854776e+18 at [0] "
                 "has no exact int64 })",
                 "Ok([-9223372036854775808])",
-                "Err(MatrixError { code: conversion, message: matrix.convert: the value 1e+40 at [0] is out of range "
+                "Err(MatrixError { reason: Conversion, message: matrix.convert: the value 1e+40 at [0] is out of range "
                 "for float32 })",
                 "Ok([inf])",
-                "Err(MatrixError { code: conversion, message: matrix.convert: the value nan at [0] has no exact int32 "
+                "Err(MatrixError { reason: Conversion, message: matrix.convert: the value nan at [0] has no exact int32 "
                 "})",
                 "Ok([0.1])",
                 "Ok([1, 0])",

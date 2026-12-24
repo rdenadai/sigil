@@ -112,6 +112,7 @@ Designs without a guide page are in the
 | [Standard library modules](std/README.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
 | [Math functions](std/math.md) | [042](../proposals/042-standard-library-modules.md) | [`12b-standard-math.sl`](../examples/02-intermediate/12b-standard-math.sl) | implemented |
 | [Files and directories](02-intermediate/08-files.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22-files.sl`](../examples/02-intermediate/22-files.sl) | implemented |
+| [Reasons of the errors of `std`](02-intermediate/08-files.md#errors) | [061](../proposals/061-errors-of-the-standard-library.md) | [`22-files.sl`](../examples/02-intermediate/22-files.sl) | implemented |
 | [Open files, buffers, standard streams](02-intermediate/08-files.md#open-files) | [056](../proposals/056-files-and-io-buffers.md) | [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl) | implemented |
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |

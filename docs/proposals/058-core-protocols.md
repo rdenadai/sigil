@@ -254,7 +254,7 @@ because an `Error` can hold any type:
 ```sigil
 fn describe(error: Error) -> string:
     if error is IoError:
-        return `io: {error.code}`
+        return `io: {error.reason}`
     return match error:
         LoadError { reason: Reason.Denied { user } } => `{user} may not`
         found: LoadError => found.message

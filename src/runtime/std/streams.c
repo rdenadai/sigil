@@ -70,7 +70,7 @@ typedef struct closer {
 struct sigil_stream {
     uint64_t aliases; /* Sigil values that name the stream */
     uint64_t holds;   /* I/O Tasks, plus the native handle until its close callback */
-    uint8_t pipe;     /* a pipe to a child process, whose errors are ProcessError codes */
+    uint8_t pipe;     /* a pipe to a child process, whose errors are a ProcessError */
     uint8_t access;   /* STREAM_READS and STREAM_WRITES */
     uint8_t state;
     uint8_t reading;
@@ -93,36 +93,41 @@ struct sigil_stream {
 
 /* errors */
 
-const char *sigil_net_error_code(int status) {
+cause sigil_net_cause(int status) {
     switch (status) {
-        case UV_ECONNREFUSED: return "connection_refused";
+        case UV_ECONNREFUSED: return because(NET_CONNECTION_REFUSED);
         case UV_ECONNRESET:
         case UV_ECONNABORTED:
-        case UV_EPIPE: return "connection_reset";
+        case UV_EPIPE: return because(NET_CONNECTION_RESET);
         case UV_ENETUNREACH:
-        case UV_EHOSTUNREACH: return "network_unreachable";
-        case UV_ETIMEDOUT: return "timed_out";
-        default: return "net_failure";
+        case UV_EHOSTUNREACH: return because(NET_NETWORK_UNREACHABLE);
+        case UV_ETIMEDOUT: return because(NET_TIMED_OUT);
+        default: return because_other(NET_OTHER, system_number(status));
     }
 }
 
-static const char *status_code(const sigil_stream *stream, int status) {
-    if (!stream->pipe) return sigil_net_error_code(status);
-    return status == UV_EPIPE || status == UV_ECONNRESET ? "closed" : "process_failure";
+static cause status_cause(const sigil_stream *stream, int status) {
+    if (!stream->pipe) return sigil_net_cause(status);
+    if (status == UV_EPIPE || status == UV_ECONNRESET) return because(PROCESS_CLOSED);
+    return because_other(PROCESS_OTHER, system_number(status));
 }
 
 static failure failed_status(const sigil_stream *stream, const char *operation, int status) {
-    return failed(status_code(stream, status), operation, uv_strerror(status));
+    return failed(status_cause(stream, status), operation, uv_strerror(status));
 }
 
-static failure stream_closed(const char *operation) {
-    return failed("closed", operation, "the stream is closed");
+static cause either(const sigil_stream *stream, int32_t net_reason, int32_t process_reason) {
+    return because(stream->pipe ? process_reason : net_reason);
+}
+
+static failure stream_closed(const sigil_stream *stream, const char *operation) {
+    return failed(either(stream, NET_CLOSED, PROCESS_CLOSED), operation, "the stream is closed");
 }
 
 /* A none_result: Ok(None), or the failure. */
 static void complete_none(sigil_task *task, const failure *error) {
     none_result *result = allocate(sizeof(*result));
-    result->ok = error->code == NULL;
+    result->ok = !error->happened;
     if (!result->ok) result->error = failure_error(error);
     sigil_task_complete(task, result);
 }
@@ -187,7 +192,7 @@ static void pop_write(sigil_stream *stream) {
 
 static void handle_closed(uv_handle_t *handle) {
     sigil_stream *stream = handle->data;
-    failure closed = stream_closed("read");
+    failure closed = stream_closed(stream, "read");
     stream->state = CLOSED;
     end_reads(stream, &closed);
     while (stream->first_write != NULL) {
@@ -211,7 +216,7 @@ static void close_handle(sigil_stream *stream) {
 
 /* Close without draining: unfinished writes are cancelled, and no close reports a drain. */
 void sigil_stream_abandon(sigil_stream *stream) {
-    stream->outcome = stream_closed("close");
+    stream->outcome = stream_closed(stream, "close");
     if (stream->state != CLOSING) close_handle(stream);
 }
 
@@ -335,13 +340,14 @@ static void start_read(sigil_task *task, void *env) {
     sigil_stream *stream = waiting->stream;
     waiting->task = task;
     if (waiting->count < 0) {
-        failure error = failed("invalid_argument", "read", "the count must not be negative");
+        failure error = failed(either(stream, NET_INVALID_ARGUMENT, PROCESS_INVALID_ARGUMENT), "read",
+                               "the count must not be negative");
         complete_read(waiting, NULL, 0, &error);
     } else if (!(stream->access & STREAM_READS)) {
-        failure error = failed("invalid_argument", "read", "the pipe only takes writes");
+        failure error = failed(because(PROCESS_INVALID_ARGUMENT), "read", "the pipe only takes writes");
         complete_read(waiting, NULL, 0, &error);
     } else if (stream->state != OPEN) {
-        failure error = stream_closed("read");
+        failure error = stream_closed(stream, "read");
         complete_read(waiting, NULL, 0, &error);
     } else if (stream->read_failure != 0) {
         failure error = failed_status(stream, "read", stream->read_failure);
@@ -412,7 +418,7 @@ static void chunk_written(uv_write_t *request, int status);
 /* Settle the first write, and keep the first failure for a close that waits for the drain. */
 static void finish_write(sigil_stream *stream, const failure *error) {
     sigil_task *task = stream->first_write->task;
-    if (stream->state == DRAINING && stream->outcome.code == NULL) stream->outcome = *error;
+    if (stream->state == DRAINING && !stream->outcome.happened) stream->outcome = *error;
     pop_write(stream);
     complete_none(task, error);
 }
@@ -423,9 +429,9 @@ static void send_next(sigil_stream *stream) {
     while (!stream->writing && stream->first_write != NULL) {
         outgoing *write = stream->first_write;
         if (write->task == NULL) {
-            if (write->cancelled_in_drain && stream->outcome.code == NULL) {
-                const char *code = stream->pipe ? "process_failure" : "net_failure";
-                stream->outcome = failed(code, "close", "a write was cancelled before it drained");
+            if (write->cancelled_in_drain && !stream->outcome.happened) {
+                cause why = because_other(stream->pipe ? PROCESS_OTHER : NET_OTHER, 0);
+                stream->outcome = failed(why, "close", "a write was cancelled before it drained");
             }
             pop_write(stream);
             continue;
@@ -472,12 +478,12 @@ static void start_write(sigil_task *task, void *env) {
     writer *request = env;
     sigil_stream *stream = request->stream;
     if (!(stream->access & STREAM_WRITES)) {
-        failure error = failed("invalid_argument", "write", "the pipe only gives reads");
+        failure error = failed(because(PROCESS_INVALID_ARGUMENT), "write", "the pipe only gives reads");
         complete_none(task, &error);
         return;
     }
     if (stream->state != OPEN) {
-        failure error = stream_closed("write");
+        failure error = stream_closed(stream, "write");
         complete_none(task, &error);
         return;
     }
@@ -490,7 +496,8 @@ static void start_write(sigil_task *task, void *env) {
         blocked |= oversized && write->oversized;
     }
     if (blocked || occupied >= CHUNK_LIMIT) {
-        failure error = failed("backpressure", "write", "earlier writes are still waiting");
+        failure error = failed(either(stream, NET_BACKPRESSURE, PROCESS_BACKPRESSURE), "write",
+                               "earlier writes are still waiting");
         complete_none(task, &error);
         return;
     }
@@ -564,7 +571,7 @@ static void start_close(sigil_task *task, void *env) {
     while (*end != NULL) end = &(*end)->next;
     *end = waiting;
     if (stream->state != OPEN) return;
-    failure closed = stream_closed("read");
+    failure closed = stream_closed(stream, "read");
     end_reads(stream, &closed);
     update_reading(stream);
     stream->state = DRAINING;

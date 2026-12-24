@@ -95,13 +95,13 @@ static pthread_mutex_t running_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* errors */
 
-static const char *spawn_code(int status) {
+static cause spawn_cause(int status) {
     switch (status) {
         case UV_ENOENT:
-        case UV_ENOTDIR: return "not_found";
+        case UV_ENOTDIR: return because(PROCESS_NOT_FOUND);
         case UV_EACCES:
-        case UV_EPERM: return "permission_denied";
-        default: return "process_failure";
+        case UV_EPERM: return because(PROCESS_PERMISSION_DENIED);
+        default: return because_other(PROCESS_OTHER, system_number(status));
     }
 }
 
@@ -140,7 +140,7 @@ static void free_texts(char **texts) {
 }
 
 static void reject(launch *request, const char *reason) {
-    if (request->invalid.code == NULL) request->invalid = failed("invalid_argument", "start", reason);
+    if (!request->invalid.happened) request->invalid = failed(because(PROCESS_INVALID_ARGUMENT), "start", reason);
 }
 
 static uint8_t is_named(const char *entry, const sigil_list *names) {
@@ -340,7 +340,7 @@ static sigil_process_child *new_child(const launch *request, uv_stdio_container_
 
 static void start_launch(sigil_task *task, void *env) {
     launch *request = env;
-    if (request->invalid.code != NULL) {
+    if (request->invalid.happened) {
         complete_child(task, NULL, &request->invalid);
         return;
     }
@@ -350,7 +350,7 @@ static void start_launch(sigil_task *task, void *env) {
     char operation[300];
     snprintf(operation, sizeof(operation), "start '%s'", program);
     if (status != 0) {
-        failure error = failed(spawn_code(status), operation, "the program is not in PATH, or not executable");
+        failure error = failed(spawn_cause(status), operation, "the program is not in PATH, or not executable");
         complete_child(task, NULL, &error);
         return;
     }
@@ -375,7 +375,7 @@ static void start_launch(sigil_task *task, void *env) {
         /* libuv set the handle up, so it closes like any other; the pipes close with the last alias. */
         release_pipes(child);
         uv_close((uv_handle_t *)&child->handle, handle_closed);
-        failure error = failed(spawn_code(status), operation, uv_strerror(status));
+        failure error = failed(spawn_cause(status), operation, uv_strerror(status));
         complete_child(task, NULL, &error);
         return;
     }
@@ -486,13 +486,15 @@ void sigil_process_kill(sigil_process_child *child, int32_t signal, none_result 
     *result = (none_result){.ok = 1};
     failure error = {0};
     if (signal < 1 || signal > 64) {
-        error = failed("invalid_argument", "kill", "the signal must be between 1 and 64");
+        error = failed(because(PROCESS_INVALID_ARGUMENT), "kill", "the signal must be between 1 and 64");
     } else if (child->running) {
         /* A reaped pid may belong to another process by now, so only a running child gets the signal. */
         int status = uv_process_kill(&child->handle, signal);
-        if (status != 0 && status != UV_ESRCH) error = failed("process_failure", "kill", uv_strerror(status));
+        if (status != 0 && status != UV_ESRCH) {
+            error = failed(because_other(PROCESS_OTHER, system_number(status)), "kill", uv_strerror(status));
+        }
     }
-    if (error.code != NULL) {
+    if (error.happened) {
         result->ok = 0;
         result->error = failure_error(&error);
     }
@@ -506,7 +508,7 @@ void sigil_process_pipe(sigil_process_child *child, int32_t index, pipe_result *
     *result = (pipe_result){0};
     sigil_stream *pipe = index >= 0 && index < 3 ? child->pipes[index] : NULL;
     if (pipe == NULL) {
-        failure error = failed("invalid_argument", "pipe", "the stream is not a pipe");
+        failure error = failed(because(PROCESS_INVALID_ARGUMENT), "pipe", "the stream is not a pipe");
         result->error = failure_error(&error);
         return;
     }

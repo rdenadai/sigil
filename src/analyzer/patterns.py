@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.analyzer.renamed_names import old_code_help
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.comptime import merged_integer
 from src.analyzer.symbols import ClassSymbol, RecordSymbol, VariableSymbol
@@ -325,7 +326,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     field,
                     code="E0308",
                     note=f"{record.noun} '{record.name}' does not declare a field named '{name}'",
-                    help=f"Use one of the {record.noun.lower()}'s declared fields",
+                    help=old_code_help(record, field) or f"Use one of the {record.noun.lower()}'s declared fields",
                 )
             field_type = self._substitute_type(attribute.type, substitutions)  # type: ignore[attr-defined]
             self._merge_pattern_bindings(record_bindings, self._analyze_pattern(field.children[0], field_type), field)

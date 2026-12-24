@@ -92,7 +92,7 @@ def test_a_large_async_read_leaves_the_other_tasks_running(tmp_path: Path) -> No
         "import std.io as io\nfrom std.io import IoError\n\n"
         "async fn ticks() -> Result[None, IoError]:\n    loop:\n        print('tick')\n        try await io.sleep(10)\n    return Ok(None)\n\n"
         "async fn main() -> Result[None, IoError]:\n    let ticker = spawn(ticks())\n    try await io.sleep(30)\n"
-        "    let data = try await io.read_file('file')\n    print(len(data))\n    cancel(ticker)\n    return Ok(None)\n"
+        "    let data = try await io.read_bytes('file')\n    print(len(data))\n    cancel(ticker)\n    return Ok(None)\n"
     )
     assert compile_program(program, tmp_path / "build").returncode == 0
     (tmp_path / "file").write_bytes(b"x" * 2**28)

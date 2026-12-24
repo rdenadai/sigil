@@ -33,7 +33,7 @@ static none_result slept = {.ok = 1};
 static void reject_sleep(sigil_task *task, void *env) {
     (void)env;
     none_result *result = allocate(sizeof(*result));
-    result->error = (std_error){text("invalid_argument"), text("sleep: milliseconds must not be negative")};
+    result->error = new_error(because(IO_INVALID_ARGUMENT), text("sleep: milliseconds must not be negative"));
     sigil_task_complete(task, result);
 }
 
@@ -226,7 +226,7 @@ static void serve_readers(void) {
             /* One reader observes the failure; the next one reads again. */
             char message[256];
             snprintf(message, sizeof(message), "read_line: %s", strerror(error));
-            found.error = (std_error){text("io_failure"), text(message)};
+            found.error = new_error(because_other(IO_OTHER, error), text(message));
             error = 0;
         } else if (!next_line(&found)) {
             break;
@@ -245,7 +245,7 @@ static void start_read_line(sigil_task *task, void *env) {
     line_reader *reader = env;
     if (sigil_in_worker()) {
         line_result *result = allocate(sizeof(*result));
-        result->error = (std_error){text("invalid_argument"), text("read_line: only the main thread can read stdin")};
+        result->error = new_error(because(IO_INVALID_ARGUMENT), text("read_line: only the main thread can read stdin"));
         sigil_task_complete(task, result);
         return;
     }
@@ -273,25 +273,32 @@ sigil_task *sigil_io_read_line(void) {
                                  release_line_result);
 }
 
-/* read_file and write_file
+/* read_bytes, read_text, write_bytes and write_text
  *
  * A libuv worker opens the file and moves the bytes. It sees only copies, never a
  * Sigil value. Opening must not wait, since a worker that waits for the other end
  * of a pipe would hold the program forever, so it opens without blocking and then
  * accepts nothing but a regular file. */
 
-/* Result[list[byte], IoError] */
+/* Result[list[byte], IoError] and Result[string, IoError] */
 typedef struct {
     uint8_t ok;
-    sigil_list *bytes;
+    void *content;
     std_error error;
-} bytes_result;
+} content_result;
+
+typedef enum { READ_BYTES, READ_TEXT, WRITE_BYTES, WRITE_TEXT } transfer_kind;
+
+static const char *const transfer_names[] = {"read_bytes", "read_text", "write_bytes", "write_text"};
 
 typedef struct {
     sigil_task *task; /* NULL once cancelled */
+    transfer_kind kind;
+    uint8_t atomic; /* a write goes to a new file that then takes the name */
     sigil_string *path;
-    sigil_list *data;               /* NULL for read_file */
-    const sigil_type_ops *byte_ops; /* NULL for write_file */
+    sigil_list *data;               /* what write_bytes writes */
+    sigil_string *text;             /* what write_text writes */
+    const sigil_type_ops *byte_ops; /* of the list that read_bytes makes */
     uint8_t busy;                   /* the worker or its callback will still use the fields below */
     uv_work_t work;
     char *name;
@@ -310,6 +317,7 @@ static void release_transfer(void *env) {
     transfer *file = env;
     sigil_string_release(file->path);
     sigil_list_release(file->data);
+    sigil_string_release(file->text);
     if (!file->busy) free_transfer(file);
 }
 
@@ -332,9 +340,17 @@ static int open_regular(const char *name, int flags, const atomic_bool *stop, in
     return status < 0 || fcntl(*descriptor, F_SETFL, status & ~O_NONBLOCK) != 0 ? errno : 0;
 }
 
+static uint8_t reads_file(const transfer *file) {
+    return file->kind == READ_BYTES || file->kind == READ_TEXT;
+}
+
 static void run_transfer(uv_work_t *work) {
     transfer *file = work->data;
-    uint8_t reads = file->byte_ops != NULL;
+    if (file->atomic) {
+        file->error = sigil_file_replace(file->name, &file->stop, file->contents.bytes, file->contents.length);
+        return;
+    }
+    uint8_t reads = reads_file(file);
     int descriptor;
     /* Empty the file only once it is known to be one. */
     int error = open_regular(file->name, reads ? O_RDONLY : O_WRONLY | O_CREAT, &file->stop, &descriptor);
@@ -350,21 +366,27 @@ static void run_transfer(uv_work_t *work) {
 }
 
 static void complete_transfer(transfer *file) {
-    if (file->byte_ops != NULL) {
-        bytes_result *result = allocate(sizeof(*result));
-        result->ok = file->error == 0;
-        if (result->ok) {
-            result->bytes = sigil_file_bytes_list(file->byte_ops, &file->contents);
-        } else {
-            result->error = sigil_file_system_error(file->error, "read_file", file->path);
-        }
-        sigil_task_complete(file->task, result);
-    } else {
+    const char *operation = transfer_names[file->kind];
+    if (!reads_file(file)) {
         none_result *result = allocate(sizeof(*result));
         result->ok = file->error == 0;
-        if (!result->ok) result->error = sigil_file_system_error(file->error, "write_file", file->path);
+        if (!result->ok) result->error = sigil_file_system_error(file->error, operation, file->path);
         sigil_task_complete(file->task, result);
+        return;
     }
+    content_result *result = allocate(sizeof(*result));
+    result->ok = file->error == 0;
+    if (!result->ok) {
+        result->error = sigil_file_system_error(file->error, operation, file->path);
+    } else if (file->kind == READ_BYTES) {
+        result->content = sigil_file_bytes_list(file->byte_ops, &file->contents);
+    } else {
+        uint64_t bad_offset;
+        result->content = sigil_string_from_utf8(file->contents.bytes, file->contents.length, &bad_offset);
+        result->ok = result->content != NULL;
+        if (!result->ok) result->error = sigil_file_text_error(operation, file->path, bad_offset);
+    }
+    sigil_task_complete(file->task, result);
 }
 
 static void transferred(uv_work_t *work, int status) {
@@ -376,6 +398,14 @@ static void transferred(uv_work_t *work, int status) {
     } else {
         complete_transfer(file);
     }
+}
+
+static void copy_contents(transfer *file, const uint8_t *bytes, uint64_t length) {
+    if (length == 0) return;
+    file->contents.length = (size_t)length;
+    file->contents.bytes = malloc(file->contents.length);
+    if (file->contents.bytes == NULL) sigil_abort_oom();
+    memcpy(file->contents.bytes, bytes, file->contents.length);
 }
 
 static void start_transfer(sigil_task *task, void *env) {
@@ -390,11 +420,10 @@ static void start_transfer(sigil_task *task, void *env) {
     }
     file->name = allocate(length + 1);
     memcpy(file->name, path, length);
-    if (file->data != NULL && file->data->length > 0) {
-        file->contents.length = (size_t)file->data->length;
-        file->contents.bytes = malloc(file->contents.length);
-        if (file->contents.bytes == NULL) sigil_abort_oom();
-        memcpy(file->contents.bytes, file->data->data, file->contents.length);
+    if (file->data != NULL) {
+        copy_contents(file, file->data->data, file->data->length);
+    } else if (file->text != NULL) {
+        copy_contents(file, sigil_string_bytes(file->text), sigil_string_byte_length(file->text));
     }
     file->work.data = file;
     file->busy = 1;
@@ -410,32 +439,57 @@ static void stop_transfer(void *env) {
 }
 
 static void release_bytes_result(void *value) {
-    bytes_result *result = value;
-    sigil_list_release(result->bytes);
+    content_result *result = value;
+    sigil_list_release(result->content);
     release_error(&result->error);
     free(result);
 }
 
-static transfer *new_transfer(const sigil_string *path) {
+static void release_text_result(void *value) {
+    content_result *result = value;
+    sigil_string_release(result->content);
+    release_error(&result->error);
+    free(result);
+}
+
+static transfer *new_transfer(transfer_kind kind, const sigil_string *path) {
     transfer *file = allocate(sizeof(*file));
+    file->kind = kind;
     file->path = (sigil_string *)path;
     sigil_string_retain(file->path);
     return file;
 }
 
-sigil_task *sigil_io_read_file(const sigil_string *path, const sigil_type_ops *byte_ops) {
-    transfer *file = new_transfer(path);
+static sigil_task *new_write(transfer *file, uint8_t atomic) {
+    file->atomic = atomic & 1; /* a bool of Sigil has one bit */
+    sigil_task *task =
+        sigil_task_new_native(start_transfer, stop_transfer, file, release_transfer, release_none_result);
+    /* Later changes to the list must not reach the copy. */
+    sigil_task_set_eager(task);
+    return task;
+}
+
+sigil_task *sigil_io_read_bytes(const sigil_string *path, const sigil_type_ops *byte_ops) {
+    transfer *file = new_transfer(READ_BYTES, path);
     file->byte_ops = byte_ops;
     return sigil_task_new_native(start_transfer, stop_transfer, file, release_transfer, release_bytes_result);
 }
 
-sigil_task *sigil_io_write_file(const sigil_string *path, sigil_list *data) {
-    transfer *file = new_transfer(path);
+sigil_task *sigil_io_read_text(const sigil_string *path) {
+    return sigil_task_new_native(start_transfer, stop_transfer, new_transfer(READ_TEXT, path), release_transfer,
+                                 release_text_result);
+}
+
+sigil_task *sigil_io_write_bytes(const sigil_string *path, sigil_list *data, uint8_t atomic) {
+    transfer *file = new_transfer(WRITE_BYTES, path);
     file->data = data;
     sigil_list_retain(data);
-    sigil_task *task =
-        sigil_task_new_native(start_transfer, stop_transfer, file, release_transfer, release_none_result);
-    /* Later changes to `data` must not reach the copy. */
-    sigil_task_set_eager(task);
-    return task;
+    return new_write(file, atomic);
+}
+
+sigil_task *sigil_io_write_text(const sigil_string *path, sigil_string *value, uint8_t atomic) {
+    transfer *file = new_transfer(WRITE_TEXT, path);
+    file->text = value;
+    sigil_string_retain(value);
+    return new_write(file, atomic);
 }

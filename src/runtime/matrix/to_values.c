@@ -47,7 +47,7 @@ void sigil_matrix_collect(const char *operation, const sigil_matrix *matrix, int
     if (depth != 0 && depth != matrix->rank) {
         sigil_matrix_write(&note, "needs %" PRId64 " dimension%s, but the shape is ", depth, depth == 1 ? "" : "s");
         sigil_matrix_write_shape(&note, matrix->rank, matrix->shape);
-        sigil_matrix_fail(result, operation, "rank", &note);
+        sigil_matrix_fail(result, operation, MATRIX_RANK, &note);
         return;
     }
     for (int64_t axis = 0; axis < depth; ++axis) {
@@ -55,7 +55,7 @@ void sigil_matrix_collect(const char *operation, const sigil_matrix *matrix, int
         sigil_matrix_write(&note, "the array of dimension %" PRId64 " has length %" PRId64 ", but the shape is ", axis,
                            levels[axis].length);
         sigil_matrix_write_shape(&note, matrix->rank, matrix->shape);
-        sigil_matrix_fail(result, operation, "length", &note);
+        sigil_matrix_fail(result, operation, MATRIX_LENGTH, &note);
         return;
     }
     result->value = build(levels, matrix->shape, depth == 0 ? 1 : depth, matrix->data, matrix->size,
@@ -64,6 +64,6 @@ void sigil_matrix_collect(const char *operation, const sigil_matrix *matrix, int
     if (!result->ok) {
         sigil_matrix_write(&note, "not enough memory for the shape ");
         sigil_matrix_write_shape(&note, matrix->rank, matrix->shape);
-        sigil_matrix_fail(result, operation, "memory", &note);
+        sigil_matrix_fail(result, operation, MATRIX_MEMORY, &note);
     }
 }

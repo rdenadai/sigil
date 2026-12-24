@@ -249,7 +249,7 @@ class TaskAnalyzerMixin:
                 node,
                 help="Await io.read_line() from std.io instead of calling input()"
                 if node.value == "input"
-                else "The call reads input or uses files. Await io.read_line(), io.read_file() or io.write_file() instead",
+                else "The call reads input or uses files. Await io.read_line(), io.read_text() or io.write_text() instead",
                 code="E0374",
             )
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from src.analyzer.renamed_names import renamed_member_help
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.contracts.loops import EARLY_CHECKS
@@ -1280,7 +1281,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 symbol = module.members.get(name)
                 numeric_literal = module.numeric_literals.get(name)
                 if symbol is None and numeric_literal is None:
-                    self._raise_error(f"Unknown symbol '{name}' in module '{module_name}'", imported, code="E0362")
+                    self._raise_error(
+                        f"Unknown symbol '{name}' in module '{module_name}'",
+                        imported,
+                        code="E0362",
+                        help=renamed_member_help(module_name, name),
+                    )
                 if symbol is not None:
                     assert isinstance(symbol, Symbol)
                     if self.current_scope.contains_local(alias):

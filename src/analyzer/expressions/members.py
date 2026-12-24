@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.renamed_names import old_code_help, renamed_member_help
 from src.analyzer.expressions.builtin_members import BuiltinMemberAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
@@ -204,7 +205,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         member_name = str(member.value)
         symbol = module.members.get(member_name)
         if symbol is None:
-            self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member, code="E0362")
+            self._raise_error(
+                f"Unknown member '{member_name}' on module '{module.name}'",
+                member,
+                code="E0362",
+                help=renamed_member_help(module.name, member_name),
+            )
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
         if isinstance(symbol, RefinementSymbol) and member.type == ASTType.CALL_EXPRESSION:
             return self._visit_refinement_call(node, member, symbol)  # type: ignore[attr-defined]
@@ -504,7 +510,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     member,
                     code="E0308",
                     note=f"Record '{record.name}' does not declare a field named '{member.value}'",
-                    help="Use one of the record's declared fields",
+                    help=old_code_help(record, member) or "Use one of the record's declared fields",
                 )
             bindings = (
                 dict(zip(record.type_parameters, receiver_type.arguments, strict=True))

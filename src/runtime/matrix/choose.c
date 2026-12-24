@@ -16,7 +16,7 @@ static sigil_matrix *for_each_row(const char *name, uint8_t dtype, const sigil_m
     for (int side = 0; side < count; ++side) {
         if (known == NULL) sigil_abort_oom();
         const sigil_matrix *next = operands[side];
-        if (sigil_matrix_broadcast(known, known->rank, next, next->rank, &rank, shape, &note)) {
+        if (sigil_matrix_broadcast(known, known->rank, next, next->rank, &rank, shape, &note) != MATRIX_FINE) {
             sigil_matrix_stop(name, &note);
         }
         sigil_matrix_release(known);

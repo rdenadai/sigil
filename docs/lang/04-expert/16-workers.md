@@ -50,7 +50,7 @@ Tasks can join the same worker, and each gets the same result.
 
 Each worker initializes the variables of your modules again. An initializer that
 calls `worker.spawn` works in the main thread, and gets the error
-`invalid_argument` in a worker. Start workers in functions.
+`InvalidArgument` in a worker. Start workers in functions.
 
 A worker costs a thread and its own memory. Start a few, about
 `worker.cpu_count()`, and give each a large part of the work.
@@ -118,7 +118,7 @@ fast worker cannot fill the memory.
 
 `recv` gives `None` when the channel is closed and empty. A channel closes with
 `worker.close(out)`, or when no worker has its `Sender` any more. If the
-`Receiver` is gone, `send` returns an error with the code `closed`.
+`Receiver` is gone, `send` returns an error with the reason `Closed`.
 
 Any number of workers can have the `Sender`. The messages of each arrive in order,
 and those of different workers mix. Only one worker has the `Receiver`: sending
@@ -143,16 +143,16 @@ A mistake that would end the program ends only the worker. It prints
 ```sigil
 match await worker.join(started):
     Ok(result) => print(result)
-    Err(error) => print(`{error.code}: {error.message}`)
+    Err(error) => print(`{error.reason}: {error.message}`)
 ```
 
-| `error.code` | Meaning |
+| `error.reason` | Meaning |
 |---|---|
-| `trapped` | the worker ended with a mistake, such as an index outside a list |
-| `cancelled` | the worker was cancelled |
-| `closed` | the other side of the channel is gone |
-| `invalid_argument` | the capacity of the channel is not from 1 to 1048576, or a module variable of a worker calls `spawn` |
-| `worker_failure` | the system has no thread, memory or file descriptors for a worker |
+| `Trapped` | the worker ended with a mistake, such as an index outside a list |
+| `Cancelled` | the worker was cancelled |
+| `Closed` | the other side of the channel is gone |
+| `InvalidArgument` | the capacity of the channel is not from 1 to 1048576, or a module variable of a worker calls `spawn` |
+| `Other { errno }` | the system has no thread, memory or file descriptors for a worker |
 
 A stack overflow, no memory left, and `process.exit` still end the whole program. The first
 prints `Runtime error: stack overflow in a Task, a generator or a worker`.

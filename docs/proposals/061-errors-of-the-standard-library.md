@@ -1,15 +1,17 @@
 ---
 sep: 061
-status: accepted
+status: implemented
 proposed: 2026-12-24
 approved: 2026-12-24
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Errors of the Standard Library
 
-> **Status:** accepted, in implementation.
+> **Status:** implemented.
+
+**Guide:** [Errors of files](../lang/02-intermediate/08-files.md#errors), [Standard library](../lang/std/README.md#errors). **Example:** [`22-files.sl`](../examples/02-intermediate/22-files.sl), [`16l-errors-of-several-types.sl`](../examples/03-advanced/16l-errors-of-several-types.sl), [`21c-async-files.sl`](../examples/04-expert/21c-async-files.sl).
 
 Every error of `std` is a record with a `reason`, which is an enum, and a `message`. The
 compiler checks the reasons that a program names, and a `match` can cover them all.
@@ -115,9 +117,9 @@ those of `std.io` are awaited.
 | `std.fs` | `std.io` |
 |---|---|
 | `read_bytes(path)` | `read_bytes(path)` |
-| `write_bytes(path, data)` | `write_bytes(path, data)` |
+| `write_bytes(path, data, atomic=false)` | `write_bytes(path, data, atomic=false)` |
 | `read_text(path)` | `read_text(path)` |
-| `write_text(path, text)` | `write_text(path, text)` |
+| `write_text(path, text, atomic=false)` | `write_text(path, text, atomic=false)` |
 
 `read_text` gives `InvalidData` for bytes that are not UTF-8.
 
@@ -139,6 +141,16 @@ for ever. The compiler shows each place, and its help names the new form.
 | `error.code == 'io_failure'`, and `net_failure`, `process_failure`, `shared_failure`, `worker_failure` | `Other { errno }` |
 | `io.read_file(path)` | `io.read_bytes(path)` |
 | `io.write_file(path, data)` | `io.write_bytes(path, data)` |
+
+A pipeline over `file.lines()` still fails with a `PipelineError`, whose `code` is a string
+(see [Not included](#not-included)).
+
+## Implementation
+
+- The C runtime has an enum per module in the order of the variants, and one function that
+  makes the value (`new_error` in `src/runtime/std/results.h`). A test compares the names in
+  `src/std/*.sl` with those in C.
+- A reason without fields is a constant. Only `Other` allocates.
 
 ## Alternatives considered
 
