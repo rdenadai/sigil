@@ -34,6 +34,8 @@ typedef struct {
     void (*cancel)(void);
     /* The process ends now, without waiting for the workers. */
     void (*leave)(void);
+    /* A cancellation of the worker that runs on this thread waits in its event loop. */
+    uint8_t (*cancel_waits)(void);
 } sigil_worker_hooks;
 extern const sigil_worker_hooks *sigil_workers;
 

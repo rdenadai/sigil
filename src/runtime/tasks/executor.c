@@ -430,7 +430,10 @@ uint8_t sigil_task_run_root(sigil_task *main, void **result) {
         if (executor.native_pending > 0) {
             if (executor.poll == NULL) die("native task without a wait backend");
             executor.poll(executor.ready_head == NULL);
-        } else if (executor.ready_head == NULL) {
+        } else if (executor.ready_head != NULL) {
+            /* Channels that never make a Task wait would keep a worker away from its loop. */
+            if (sigil_workers != NULL && sigil_workers->cancel_waits()) executor.poll(0);
+        } else {
             sigil_report("deadlock: all tasks are waiting");
             sigil_stop(SIGIL_ABORT);
         }

@@ -303,6 +303,31 @@ fn endless(value: int32) -> int32:
     loop true:
         value += 0
     return value
+def test_cancel_reaches_a_worker_whose_waits_all_finish_at_once(tmp_path: Path) -> None:
+    source = """import std.io as io
+
+async fn busy(name: string) -> Result[None, WorkerError]:
+    let (tx, rx) = try worker.channel[int32](2)
+    try:
+        loop true:
+            try await worker.send(tx, 1)
+            let _ = try await worker.recv(rx)
+    finally:
+        print(name)
+    return Ok(None)
+
+async fn main() -> Result[None, WorkerError]:
+    let started = try worker.spawn(busy, 'stopped')
+    await io.sleep(20)
+    worker.cancel(started)
+    match await worker.join(started):
+        Ok(_) => print('not cancelled')
+        Err(error) => print(error.code)
+    return Ok(None)
+"""
+    run_everywhere(tmp_path, source, "stopped\ncancelled\n")
+
+
 
 fn leave(value: int32) -> int32:
     process.exit(value)

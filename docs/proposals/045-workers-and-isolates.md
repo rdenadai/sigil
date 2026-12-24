@@ -303,7 +303,8 @@ worker (SEP-023).
 | thread could not start | `spawn` itself returns `Err` with code `worker_failure` |
 
 `worker.cancel(w)` asks the worker to stop. An async entry receives a SEP-023
-cancellation of its main Task, delivered at its next suspension point; its
+cancellation of its main Task, delivered at its next suspension point, also
+when no await of the worker ever has to wait; its
 cleanup and child Tasks unwind normally. An entry that is cancelled before it
 starts still runs to its first suspension point. A synchronous entry has no
 suspension point and runs to completion; `cancel` cannot stop a CPU loop.

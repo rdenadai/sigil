@@ -64,7 +64,8 @@ struct worker_state {
     uint8_t handle_dropped;
     /* The handles in the result belong to the worker that joins. */
     uint8_t result_adopted;
-    uint8_t cancel_requested;
+    /* The worker reads it without the lock, too. */
+    atomic_uchar cancel_requested;
     worker_outcome outcome;
     void *result;
     char *message;
@@ -173,7 +174,11 @@ static void end_program(void) {
     wait_for_workers(&main_runtime);
 }
 
-static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_all, leave};
+static uint8_t cancel_waits(void) {
+    return own_runtime != NULL && atomic_load_explicit(&own_runtime->self->cancel_requested, memory_order_relaxed);
+}
+
+static const sigil_worker_hooks hooks = {in_worker, report, trap, cancel_all, leave, cancel_waits};
 
 /* A failure that generated code finds. A program without workers has the trap instruction here. */
 _Noreturn void sigil_worker_trap(void) {
