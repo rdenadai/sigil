@@ -240,14 +240,14 @@ class EffectsCodegenMixin(
         arguments = []
         for argument, parameter_type in zip(performed.children, parameter_types, strict=True):
             start = len(self._expression_temporaries)  # type: ignore[attr-defined]
-            value = self._emit_expression(argument, parameter_type)
+            emitted = value = self._emit_expression(argument, parameter_type)
             argument_type = self._node_semantic_type(argument)  # type: ignore[attr-defined]
             if value.type != self._llvm_type(parameter_type):
                 value = self._coerce_option_payload(value, parameter_type, source_type=argument_type)
             borrowed = self._effect_value_is_borrowed_as(argument, parameter_type)
             if REPLACED_READ in argument.metadata:
                 borrowed = not take_kept_value(self, start) and borrowed
-            arguments.append((value, parameter_type, borrowed))
+            arguments.append((value, parameter_type, borrowed, emitted))
         return arguments
 
     def _cps_resume_value(self, argument: ASTNode, operation_type):
@@ -257,12 +257,14 @@ class EffectsCodegenMixin(
             return ir.Constant(ir.IntType(8), 0)
         value = self._emit_expression(argument, operation_type)
         if value.type != self._llvm_type(operation_type):
+            # Its reference moves into the converted value.
+            self._forget_expression_temporary(value)  # type: ignore[attr-defined]
             value = self._coerce_option_payload(value, operation_type, source_type=self._node_semantic_type(argument))  # type: ignore[attr-defined]
         if self._type_ops_contains_complex(operation_type):
             source = value
             value = self._acquire_value(source, operation_type)
             if argument.metadata.get("owned_typeops_result"):
-                self._release_expression_temporary(source, operation_type)
+                self._release_expression_temporary(source, operation_type)  # type: ignore[attr-defined]
             elif self._is_raw_typeops_literal(argument):
                 self._release_raw_typeops_argument(argument, source, operation_type)
                 getattr(self, "_pending_tuple_owners", {}).pop(id(argument), None)
@@ -281,6 +283,8 @@ class EffectsCodegenMixin(
         self._local_semantic_types = dict(previous_types)
         owned: list[tuple] = []
         tracked = self._cleanup_snapshot()  # type: ignore[attr-defined]
+        enclosing_temporaries = getattr(self, "_expression_temporaries", [])
+        self._expression_temporaries: list[tuple] = []
         try:
             for statement in statements:
                 if statement.type == ASTType.FUNCTION_DECLARATION:
@@ -294,6 +298,7 @@ class EffectsCodegenMixin(
                     value = self._emit_expression(initial, semantic_type)
                     if managed and self._effect_value_is_borrowed(initial):
                         self._retain_managed(value, semantic_type)
+                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     slot = self._entry_alloca(value.type, f"{statement.value.name}.effect.finally")
                     self._builder.store(value, slot)
                     self._locals[statement.value.name] = slot
@@ -336,11 +341,14 @@ class EffectsCodegenMixin(
                     self._emit_assignment_statement(statement)  # type: ignore[attr-defined]
                 else:
                     raise self._error("Continuation lowering does not support this finally statement")
+                # As in a plain block: release what the statement owned besides its value.
+                self._drain_expression_temporaries()  # type: ignore[attr-defined]
             self._release_tracked_since(tracked)  # type: ignore[attr-defined]
             for slot, semantic_type in reversed(owned):
                 self._release_managed(self._builder.load(slot), semantic_type)
         finally:
             self._discard_tracked_since(tracked)  # type: ignore[attr-defined]
+            self._expression_temporaries = enclosing_temporaries
             self._locals = previous_locals
             self._local_semantic_types = previous_types
             self._closure_locals = previous_closures
