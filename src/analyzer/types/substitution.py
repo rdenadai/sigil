@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, overload
 
-from src.analyzer.types.base import AssociatedType, SemanticType, TypeParameterType
+from src.analyzer.types.base import AssociatedType, PartType, SemanticType, TypeParameterType
 from src.analyzer.types.composite import (
     ArrayType,
     ClassValueType,
@@ -42,14 +42,32 @@ class EnumType(HandleType):
 
     def variant(self, name: str) -> SemanticType:
         """The hidden record type that holds the fields of a variant."""
-        record = self.symbol.variants[name].type
-        return GenericType(record, self.arguments) if self.arguments else record
+        record = self.symbol.variants[name]
+        return GenericType(record.type, record.arguments_in(self.arguments)) if self.arguments else record.type
+
+    def variants(self) -> list[str]:
+        """The names of the variants that a value of this type can be."""
+        records = self.symbol.variants
+        if not self.arguments:  # The name of a generic enum alone stands for all of its types.
+            return list(records)
+        return [name for name, record in records.items() if record.solve(self.arguments) is not None]
 
     def fields(self, name: str) -> dict[str, SemanticType]:
-        """The fields of a variant, with the type arguments of this type."""
-        bindings = dict(zip(self.symbol.type_parameters, self.arguments, strict=True))
-        declared = self.symbol.variants[name].fields
-        return {field_name: substitute_type(field.type, bindings) for field_name, field in declared.items()}
+        """The types of the fields of a variant, for a search through a type.
+
+        A part of an unknown type has the name of the type parameter of the variant. So a search through a type that
+        contains itself comes back to a type that it has seen.
+        """
+        record = self.symbol.variants[name]
+        bindings = dict(zip(record.type_parameters, record.arguments_in(self.arguments), strict=True))
+        solution = record.solve(self.arguments)
+        parts: dict[str, SemanticType] = {}
+        if solution is not None:
+            parts = {part: TypeParameterType(own) for part, own in solution.parts.items()}
+        return {
+            field_name: substitute_type(substitute_type(field.type, bindings), parts)
+            for field_name, field in record.fields.items()
+        }
 
 
 # The substitutions that put the base type in the place of each refinement type.
@@ -67,6 +85,9 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
 def substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
     if substitutions is TO_BASE and semantic_type.wide is not None:
         semantic_type = semantic_type.wide
+    if isinstance(semantic_type, PartType) and semantic_type.name not in substitutions:
+        whole = substitute_type(semantic_type.whole, substitutions)
+        return semantic_type if whole == semantic_type.whole else semantic_type.of(whole)
     if isinstance(semantic_type, (TypeParameterType, AssociatedType)):
         return substitutions.get(semantic_type.name, semantic_type)
     if isinstance(semantic_type, ClassValueType):

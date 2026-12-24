@@ -386,7 +386,7 @@ class RecordAnalyzerMixin:
             else {}
         )
         if enum:
-            self._fix_variant_arguments(record, bindings, node)  # type: ignore[attr-defined]
+            self._solve_written_arguments(record, bindings, node)  # type: ignore[attr-defined]
         # Explicit type arguments win: field values only infer the remaining parameters.
         fixed = dict(bindings)
         expected = self._expected_expression_type

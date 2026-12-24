@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.type_parts import live_arms
+from src.analyzer.type_parts import arm_is_live, live_arms
 from src.analyzer.types import (
     BOOL,
     COMPLEX,
@@ -334,10 +334,14 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                 return self._owned_match_binding(field.children[0], name, self._builder.load(pointer), field_type)
         raise self._error(f"Cannot determine match binding value for '{name}'")
 
+    def _live_alternatives(self, pattern: ASTNode) -> list[ASTNode]:
+        """Return the alternatives of an OR pattern that this specialization can match; the others have no layout."""
+        return [item for item in pattern.children if arm_is_live(item, self._type_substitutions)]  # type: ignore[attr-defined]
+
     def _owned_or_binding(self, pattern, name, value, semantic_type):
         merge = self._builder.function.append_basic_block("match_or_binding_merge")
         incoming = []
-        for alternative in pattern.children:
+        for alternative in self._live_alternatives(pattern):
             matched = self._emit_match_pattern(alternative, value, semantic_type)
             selected = self._builder.function.append_basic_block("match_or_binding_selected")
             next_block = self._builder.function.append_basic_block("match_or_binding_next")
@@ -404,7 +408,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
             return self._emit_match_pattern(pattern.children[0], value, semantic_type)
         if pattern.type == ASTType.OR_PATTERN:
             result = ir.Constant(ir.IntType(1), 0)
-            for alternative in pattern.children:
+            for alternative in self._live_alternatives(pattern):
                 result = self._builder.or_(result, self._emit_match_pattern(alternative, value, semantic_type))
             return result
         if pattern.type == ASTType.LIST_PATTERN:
@@ -511,7 +515,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                 types = {name: self._match_binding_type(pattern, name, semantic_type) for name in names}
                 merge = self._builder.function.append_basic_block("match_or_bindings_merge")
                 incoming = []
-                for alternative in pattern.children:
+                for alternative in self._live_alternatives(pattern):
                     matched = self._emit_match_pattern(alternative, value, semantic_type)
                     selected = self._builder.function.append_basic_block("match_or_bindings_selected")
                     next_block = self._builder.function.append_basic_block("match_or_bindings_next")
@@ -538,7 +542,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                 return
             for name in self._pattern_binding_names(pattern):
                 selected = None
-                for alternative in reversed(pattern.children):
+                for alternative in reversed(self._live_alternatives(pattern)):
                     alternative_condition = self._emit_match_pattern(alternative, value, semantic_type)
                     alternative_value = self._match_binding_value(alternative, name, value, semantic_type)
                     selected = (
@@ -693,7 +697,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                 return semantic_type
             return self._match_binding_type(pattern.children[0], name, semantic_type)
         if pattern.type == ASTType.OR_PATTERN:
-            return self._match_binding_type(pattern.children[0], name, semantic_type)
+            return self._match_binding_type(self._live_alternatives(pattern)[0], name, semantic_type)
         if pattern.type == ASTType.RESULT_PATTERN and isinstance(semantic_type, ResultType):
             kind = semantic_type.success if pattern.value == "Ok" else semantic_type.error
             return self._match_binding_type(pattern.children[0], name, kind)

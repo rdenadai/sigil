@@ -59,12 +59,11 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     code="E0321",
                     help=self._spelling_help([earlier.children[0] for earlier in node.children[:index]]),  # type: ignore[attr-defined]
                 )
-            bindings, equalities = self._analyze_arm_pattern(pattern, subject_type)  # type: ignore[attr-defined]
+            bindings = self._analyze_arm_pattern(arm, subject_type)  # type: ignore[attr-defined]
             self._reject_names_of_none(self._destructuring_sources(pattern, subject))  # type: ignore[attr-defined]
             if coverage is not None:
                 self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
-            arm.metadata["equalities"] = equalities
-            with self._under_equalities(equalities):  # type: ignore[attr-defined]
+            with self._under_equalities(arm):  # type: ignore[attr-defined]
                 for name, binding_type in bindings.items():
                     self.current_scope.define(
                         name,
@@ -119,6 +118,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
         else:
             self._record_type(node, subject_type)
             node.metadata["direct_elements"] = subject.metadata.get("direct_elements", 0)
+        if expression:
+            self._reject_escaping_part(node, "the match", self._node_type(node))  # type: ignore[attr-defined]
         return node
 
     def _check_final_catch_all(self, node: ASTNode, previous_irrefutable: bool) -> None:
@@ -162,20 +163,10 @@ class PatternAnalyzerMixin(AnalyzerBase):
             return bindings
         if pattern.type == ASTType.OR_PATTERN:
             alternatives: list[dict[str, SemanticType]] = []
-            before = self._pattern_equalities
-            equalities: list[dict[str, SemanticType]] = []
-            for alternative in pattern.children:
-                if before is not None:
-                    self._pattern_equalities = before.copy()
-                alternatives.append(self._analyze_pattern(alternative, subject_type))
-                equalities.append(self._pattern_equalities or {})
-            if before is not None:
-                # Only what every alternative says holds after them.
-                self._pattern_equalities = {
-                    name: kind
-                    for name, kind in equalities[0].items()
-                    if all(other.get(name) == kind for other in equalities)
-                }
+            with self._equalities_of_alternatives() as separate:  # type: ignore[attr-defined]
+                for alternative in pattern.children:
+                    with separate(alternative):
+                        alternatives.append(self._analyze_pattern(alternative, subject_type))
             first = alternatives[0]
             if any(candidate != first for candidate in alternatives[1:]):
                 self._raise_error(

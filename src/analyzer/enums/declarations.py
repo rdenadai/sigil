@@ -101,7 +101,7 @@ class EnumAnalyzerMixin(AnalyzerBase):
                 return True
             seen.add(part)
             if isinstance(part, EnumType):
-                pending.extend(kind for name in part.symbol.variants for kind in part.fields(name).values())
+                pending.extend(kind for name in part.variants() for kind in part.fields(name).values())
             pending.extend(self._record_field_types(part))  # type: ignore[attr-defined]
             pending.extend(item for item in component_types(part) if item != part)  # type: ignore[misc]
         return False
@@ -180,19 +180,20 @@ class EnumAnalyzerMixin(AnalyzerBase):
             return {}
         kind = without_call_parameters(fitting[0])
         assert isinstance(kind, EnumType)
-        arguments = dict(zip(enum.type_parameters, kind.arguments, strict=True))
-        if any(argument != arguments[name] for name, argument in variant.fixed_arguments.items()) and not any(
-            isinstance(part, (TypeParameterType, UnknownType)) for part in component_types(kind)
-        ):
-            self._reject_other_result(variant, node, kind)  # type: ignore[attr-defined]
+        solution = variant.solve(kind.arguments)
+        if solution is None:
+            if not any(isinstance(part, (TypeParameterType, UnknownType)) for part in component_types(kind)):
+                self._reject_other_result(variant, node, kind)  # type: ignore[attr-defined]
+            return {}
         return {
             name: argument
-            for name, argument in arguments.items()
-            if name not in variant.fixed_arguments and not is_open(argument)
+            for name, argument in solution.parameters.items()
+            if not is_open(argument) and not any(part.name in solution.parts for part in component_types(argument))  # type: ignore[attr-defined]
         }
 
     def _open_variant_parameters(self, variant: RecordSymbol, bindings: dict[str, SemanticType], node: ASTNode) -> None:
         """Leave the type parameters that nothing gives open, as those of `[]`."""
+        self._fill_unused_arguments(variant, bindings)  # type: ignore[attr-defined]
         for name in variant.type_parameters:
             kind = bindings.get(name, UNKNOWN)
             if isinstance(kind, UnknownType) and not is_open(kind):

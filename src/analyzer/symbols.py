@@ -4,20 +4,18 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-from src.analyzer.type_parts import component_types
+from src.analyzer.type_equations import Solution, solve
 from src.analyzer.types import (
-    AssociatedType,
     ClassType,
     EnumType,
     FunctionType,
     GenericType,
-    JunctionType,
     SemanticType,
     TypeParameterType,
-    UnionType,
     UnknownType,
     substitute_type,
 )
@@ -187,8 +185,8 @@ class RecordSymbol(Symbol):
     declaration: Any = None
     # The enum whose variant this record holds.
     enum: EnumSymbol | None = field(default=None, compare=False, repr=False)
-    # The type arguments that a variant with a result type fixes: `-> Expr[int64]` gives `T` the type int64.
-    fixed_arguments: dict[str, SemanticType] = field(default_factory=dict)
+    # The type arguments in the result type of a variant, if it builds more than the enum with its own parameters.
+    result_arguments: tuple[SemanticType, ...] | None = None
 
     @property
     def noun(self) -> str:
@@ -198,8 +196,30 @@ class RecordSymbol(Symbol):
         """The type of a literal: an enum for a variant, which is no type itself."""
         arguments = tuple(bindings[name] for name in self.type_parameters)
         if self.enum:
-            return self.enum.applied(arguments)
+            return self.enum.applied(tuple(substitute_type(kind, bindings) for kind in self.results()))
         return GenericType(self.type, arguments) if arguments else self.type
+
+    def results(self) -> tuple[SemanticType, ...]:
+        """Return the type arguments of the enum in a value of this variant."""
+        if self.result_arguments is not None:
+            return self.result_arguments
+        return tuple(TypeParameterType(name) for name in self.type_parameters)
+
+    def solve(self, arguments: tuple[SemanticType, ...], shared: Collection[str] = ()) -> Solution | None:
+        """Return what a value of the enum with these type arguments is when it has this variant; None: it has not."""
+        if self.result_arguments is None:
+            return Solution(dict(zip(self.type_parameters, arguments, strict=True)))
+        return solve(self.type_parameters, self.result_arguments, arguments, shared)
+
+    def arguments_in(self, arguments: tuple[SemanticType, ...]) -> tuple[SemanticType, ...]:
+        """Return the type of each type parameter of the variant in an enum with these type arguments.
+
+        A parameter that the variant does not use, and each one of a variant that the enum cannot have, get the type
+        at their place: every stage can then lay the variant out.
+        """
+        solution = self.solve(arguments)
+        known = solution.parameters if solution else {}
+        return tuple(known.get(name, kind) for name, kind in zip(self.type_parameters, arguments, strict=True))
 
 
 @dataclass(slots=True)
@@ -213,14 +233,6 @@ class EnumSymbol(Symbol):
 
     def applied(self, arguments: tuple[SemanticType, ...]) -> EnumType:
         return EnumType(self.codegen_name or self.name, self, arguments)
-
-    def equalities(self, variant: str, arguments: tuple[SemanticType, ...]) -> dict[str, SemanticType] | None:
-        """Return what each type parameter in `arguments` is when a value is this variant, or None if it cannot be."""
-        fixed = self.variants[variant].fixed_arguments
-        pairs = [
-            (kind, fixed[name]) for name, kind in zip(self.type_parameters, arguments, strict=True) if name in fixed
-        ]
-        return solve_types(tuple(kind for kind, _ in pairs), tuple(kind for _, kind in pairs))
 
 
 @dataclass(slots=True)
@@ -259,30 +271,6 @@ def _bind(form: Any, actual: Any, found: dict[str, SemanticType]) -> None:
     elif type(form) is type(actual) and isinstance(form, SemanticType):
         for part in fields(form):
             _bind(getattr(form, part.name), getattr(actual, part.name), found)
-
-
-def _is_undecided(kind: SemanticType) -> bool:
-    """Tell whether two choices of its type parameters could make a type equal to the same other type."""
-    for part in component_types(kind):
-        if isinstance(part, (AssociatedType, UnknownType)):
-            return True
-        if isinstance(part, (FunctionType, JunctionType, UnionType)) and any(
-            isinstance(inner, TypeParameterType) for inner in component_types(part)
-        ):
-            return True
-    return False
-
-
-def solve_types(forms: tuple[SemanticType, ...], kinds: tuple[SemanticType, ...]) -> dict[str, SemanticType] | None:
-    """Find the type parameters that make each form the type at its place; None when no types can.
-
-    A `Union[T, bool]` is a `Union[int64, bool]` for more than one `T`, so such a form gives nothing.
-    """
-    if any(map(_is_undecided, forms)):
-        return {}
-    found: dict[str, SemanticType] = {}
-    _bind(forms, kinds, found)
-    return found if tuple(substitute_type(form, found) for form in forms) == kinds else None
 
 
 def protocol_implementation(

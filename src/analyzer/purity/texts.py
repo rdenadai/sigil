@@ -96,7 +96,7 @@ class TextScannerMixin:
                 self.add((UNKNOWN,), node, f"{shows} a value of type '{part}', which cannot be checked")
                 continue
             if isinstance(part, OPEN_TYPES):
-                condition = part.name, operation
+                condition = self.fact_name(part), operation
                 text = self.calls(f"{part}.{operation}")
                 self.add((BOUND_CALL, *condition), node, text)
                 self.leak(cells, node, f"{text}, which can change it", condition)

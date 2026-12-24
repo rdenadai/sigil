@@ -434,9 +434,8 @@ class BodyScanner(
         for fact, cause in facts.found.items():
             if fact[0] in {BOUND_CALL, PROMISE}:
                 kind = PROMISE if node is not None and getattr(unit, "is_pure", False) else BOUND_CALL
-                self.bound_call(
-                    (kind, *fact[1:]), self.type_argument(fact[1], bindings), node or cause.node, cause.text, unit
-                )
+                for argument in self.type_arguments(fact[1], bindings):
+                    self.bound_call((kind, *fact[1:]), argument, node or cause.node, cause.text, unit)
 
     def type_of(self, node: ASTNode) -> SemanticType | None:
         return self.home.node_types.get(id(node))

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from src.analyzer.types import NONE, TO_BASE, OptionType, SemanticType, UnionType, substitute_type
+from src.analyzer.types import NONE, TO_BASE, OptionType, SemanticType, TypeParameterType, UnionType, substitute_type
 from src.parser.schema import ASTNode, ASTType
 
 _PARTS = (
@@ -46,15 +46,26 @@ def component_types(semantic_type: object) -> Iterator[object]:
 
 
 def arm_is_live(arm: ASTNode, bindings: dict[str, SemanticType]) -> bool:
-    """Tell whether a specialization with these type arguments can run a match arm.
+    """Tell whether a specialization with these type arguments can run a match arm, or an alternative of its pattern.
 
-    An arm of a generic enum can need a type parameter to be one type; see src/analyzer/enums/equalities.py. A
+    A variant with a result type needs pairs of types to be the same; see src/analyzer/enums/equalities.py. A
     refinement counts as its base, since the compiled program has one specialization for both.
     """
-    return all(
-        substitute_type(bindings.get(name, kind), TO_BASE) == substitute_type(kind, TO_BASE)
-        for name, kind in arm.metadata.get("equalities", {}).items()
-    )
+    return _hold(arm.metadata.get("needs", ()), bindings)
+
+
+def _hold(needs: tuple, bindings: dict[str, SemanticType]) -> bool:
+    for need in needs:
+        if isinstance(need, list):  # The needs of each alternative.
+            if not any(_hold(alternative, bindings) for alternative in need):
+                return False
+            continue
+        actual, required = (substitute_type(kind, bindings) for kind in need)
+        if any(isinstance(part, TypeParameterType) for part in component_types(actual)):
+            continue  # Only a specialization decides it.
+        if substitute_type(actual, TO_BASE) != substitute_type(required, TO_BASE):
+            return False
+    return True
 
 
 def live_arms(node: ASTNode, bindings: dict[str, SemanticType]) -> list[ASTNode]:

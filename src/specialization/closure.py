@@ -113,7 +113,7 @@ class SpecializationClosure:
             if isinstance(part, GenericType):
                 self._request_generic(module, part, origin)
             elif isinstance(part, EnumType) and part.arguments:
-                for variant in part.symbol.variants:
+                for variant in part.variants():
                     self._request_generic(module, part.variant(variant), origin)  # type: ignore[arg-type]
 
     def _request_generic(self, module: str, kind: GenericType, origin: ASTNode | None) -> None:
@@ -436,7 +436,7 @@ class SpecializationClosure:
         for item in _walk_ast_nodes({"body": nodes}):
             if (kind := node_types.get(id(item))) is not None:
                 signatures.append((kind, item))
-            if item.metadata.get("equalities"):
+            if item.metadata.get("needs"):
                 for inner in _walk_ast_nodes({"body": [item]}):
                     arms[id(inner)] = (*arms.get(id(inner), ()), item)
             if requests_specialization(item):

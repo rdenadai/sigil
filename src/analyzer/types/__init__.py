@@ -18,6 +18,7 @@ from src.analyzer.types.base import (
     STRING,
     UNKNOWN,
     AssociatedType,
+    PartType,
     CStringType,
     PrimitiveType,
     SemanticType,
@@ -80,6 +81,7 @@ from src.analyzer.types.substitution import TO_BASE, EnumType, substitute_type
 __all__ = [
     "ArrayType",
     "AssociatedType",
+    "PartType",
     "BOOL",
     "BYTE",
     "CALLABLE",
