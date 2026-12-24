@@ -42,7 +42,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "pthread_mutex_destroy", "pthread_mutex_init", "pthread_mutex_lock", "pthread_mutex_unlock",
         "putc_unlocked", "sched_getaffinity", "vfprintf", "vsnprintf", "waitpid",
         "acos", "asin", "atan", "atan2", "ceil", "cos", "exp", "expm1", "floor", "log",
-        "log10", "log1p", "log2", "pow", "rint", "sin", "sqrt", "tan", "trunc",
+        "log10", "log1p", "log2", "pow", "rint", "sin", "sqrt", "tan", "trunc", "fmax",
     }
 )  # fmt: skip
 # What libuv calls for its loop, sockets, DNS lookups and child processes. An export in the program replaces it there too.

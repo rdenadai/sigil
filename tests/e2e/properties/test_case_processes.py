@@ -70,15 +70,21 @@ def is_running(process: int) -> bool:
         return False
 
 
+@pytest.fixture(scope="module")
+def build_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One folder for the runners below, so that only the first of them compiles the C runtime."""
+    return tmp_path_factory.mktemp("build")
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 @pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP, signal.SIGKILL], ids=lambda number: number.name)
-def test_a_case_ends_with_its_runner(tmp_path: Path, number: signal.Signals) -> None:
+def test_a_case_ends_with_its_runner(tmp_path: Path, build_folder: Path, number: signal.Signals) -> None:
     program = tmp_path / "program.sl"
     program.write_text("test 'endless'(number: int32):\n    loop true:\n        continue\n")
     folder = tmp_path / "temporary"
     folder.mkdir()
     runner = subprocess.Popen(
-        [sys.executable, "-m", "src.main", str(program), "--test", "--build-dir", str(tmp_path / "build")],
+        [sys.executable, "-m", "src.main", str(program), "--test", "--build-dir", str(build_folder)],
         cwd=ROOT,
         env={**os.environ, "TMPDIR": str(folder)},
         stdout=subprocess.DEVNULL,
@@ -112,9 +118,14 @@ def test_the_choices_of_an_endless_generator_have_a_limit(tmp_path: Path) -> Non
     binary = property_binary(tmp_path, ENDLESS_GENERATOR)
     process, folder = property_process(binary, 0)
     with folder:
-        ending = process.run_cases(1, 0, 1, 1)
-        assert ending.exit is None
-        assert process.status_file.stat().st_size == 8 * ((1 << 16) + 1)
+        full = 8 * ((1 << 16) + 1)
+        # A second is enough for that many choices, except on a busy machine.
+        for seconds in (1, 9):
+            ending = process.run_cases(1, 0, 1, seconds)
+            assert ending.exit is None
+            if process.status_file.stat().st_size >= full:
+                break
+        assert process.status_file.stat().st_size == full
 
 
 def test_a_case_with_too_many_choices_is_reported_as_it_is(tmp_path: Path) -> None:

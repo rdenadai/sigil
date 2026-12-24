@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
+from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -123,7 +124,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
-            or value_node.type == ASTType.TRY_EXPRESSION
+            or value_node.type in {ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}
             or isinstance(declared_hint, EnumType)
             or isinstance(declared_hint, UnionType)
             and self._selects_generic_class(declared_hint)
@@ -336,6 +337,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _constant_integer(self, node: ASTNode) -> int | None:
         if node.type == ASTType.UNARY_EXPRESSION and "postfix_integer" in node.metadata:
             return node.metadata["postfix_integer"]
+        if node.type == ASTType.COMPTIME_EXPRESSION:
+            return self._comptime_integer(node)  # type: ignore[attr-defined]
         if node.type == ASTType.SPREAD_EXPRESSION and "destructuring_integer" in node.metadata:
             return node.metadata["destructuring_integer"]
         if node.type == ASTType.INTEGER_LITERAL:
@@ -370,6 +373,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             left, right = operands
         if left is None or right is None:
             return None
+        if UNKNOWN_INTEGER in (left, right):
+            return UNKNOWN_INTEGER
         if isinstance(node.value, list) and len(node.value) == 3:
             operator = str(node.value[1])
         else:

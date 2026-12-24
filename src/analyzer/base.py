@@ -58,6 +58,7 @@ from src.analyzer.type_system import (
 from src.analyzer.float_range import fits_float
 from src.analyzer.matrix.elements import matrix_element_context, matrix_element_problem
 from src.analyzer.matrix.methods import converts_to_expected
+from src.analyzer.refinements.types import UncheckedLiteral
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.type_system.resolution import TypeParameterScope
@@ -237,6 +238,7 @@ class AnalyzerBase(
         self._large_literals: list[ASTNode] = []
         # Names whose declaration failed, by symbol id.
         self._failed_symbols: dict[int, VariableSymbol] = {}
+        self.unchecked_literals: list[UncheckedLiteral] = []
         # Pipe stages, by node id, that the stage after them already analyzed as its piped value.
         self._analyzed_pipes: set[int] = set()
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []

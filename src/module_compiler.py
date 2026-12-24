@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Set
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.classes.unset_fields import unset_field_errors
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
+from src.analyzer.contracts.folding import is_decided
 from src.analyzer.core_methods import core_methods
 from src.analyzer.purity.check import purity_errors
 from src.analyzer.purity.program import ModulePurity, PurityAnalysis
@@ -42,8 +43,35 @@ from src.parser import ASTType
 from src.specialization.base_fields import displaced_fields
 from src.specialization.graph import propagate_module_specializations, share_inherited_types
 
+if TYPE_CHECKING:
+    from src.comptime.runner import Runner
 
-def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
+
+def analyze_module_graph(
+    graph: ModuleGraph, comptime: Runner | None = None, *, check: bool = False, optimize: bool = False
+) -> dict[str, Any]:
+    """Analyze every module of a program.
+
+    `comptime` runs the `comptime` expressions. Without it, or when a `check` cannot run one, they have no value: the
+    program is still analyzed, but it cannot be compiled. `optimize` also evaluates the calls that could be `comptime`,
+    and lists them in "evaluated_calls" of the root module.
+    """
+    evaluator = None
+    if any(unit.ast.get("uses_comptime") for unit in graph.modules.values()):
+        from src.comptime.evaluate import Evaluator, reject_changed, report_doubts
+
+        evaluator = Evaluator(graph, comptime, check=check)
+        evaluator.evaluate()
+    conditions = None
+    if comptime is not None and _has_open_condition(graph) and (not check or comptime.runtime() is not None):
+        from src.comptime.conditions import Conditions
+
+        conditions = Conditions(graph, comptime, check=check)
+    known_calls = None
+    if optimize and comptime is not None:
+        from src.comptime.calls import KnownCalls
+
+        known_calls = KnownCalls(graph)
     modules: dict[str, ModuleSymbol] = {}
     analyses: dict[str, Any] = {}
     analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]] = []
@@ -75,9 +103,15 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             },
             numeric_literals=analyzer.exported_numeric_literals,
         )
+    if evaluator is not None:
+        report_doubts(evaluator)
+    if conditions is not None:
+        conditions.check(analyzers)
     _validate_module_callable_defaults(analyzers)
     purity = PurityAnalysis([analyzer for _, analyzer, _ in analyzers])
     _validate_purity(purity, analyzers)
+    if evaluator is not None:
+        reject_changed(evaluator, purity, analyses)
     for name, analyzer, _ in analyzers:
         analyses[name]["purity"] = ModulePurity(purity, analyzer)
     _validate_c_symbols(analyzers)
@@ -136,6 +170,12 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for name, symbol in class_symbols.items()
             if name in referenced_class_names and name not in local_class_names
         }
+    if evaluator is not None or any(unit.ast.get("comptime_values") for unit in graph.modules.values()):
+        from src.comptime.values import use_literals
+
+        use_literals(analyses)
+    if known_calls is not None and comptime is not None:
+        analyses[graph.root_name]["evaluated_calls"] = known_calls.evaluate(analyses, comptime)
     shown = {name: set(analysis["module_class_symbols"]) for name, analysis in analyses.items()}
     propagate_module_specializations(graph, analyses)
     for name, analysis in analyses.items():
@@ -209,6 +249,16 @@ def _class_type_names(semantic_type: SemanticType) -> set[str]:
     else:
         members = ()
     return set().union(*(_class_type_names(member) for member in members))
+
+
+def _has_open_condition(graph: ModuleGraph) -> bool:
+    """Whether the program declares a refinement type whose condition the analyzer cannot decide for each literal."""
+    nodes = [node for unit in graph.modules.values() for node in unit.ast.get("body", [])]
+    declarations = (node.children[0] if node.type == ASTType.EXPORT_DECLARATION else node for node in nodes)
+    return any(
+        node.type == ASTType.REFINEMENT_DECLARATION and not is_decided(node.metadata["where"].children[0])
+        for node in declarations
+    )
 
 
 def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:
@@ -296,11 +346,17 @@ def c_exports(graph: ModuleGraph, analyses: dict[str, Any]) -> list[FunctionSymb
 
 
 def compile_module_graph(
-    graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False, library: bool = False
+    graph: ModuleGraph,
+    analyses: dict[str, Any],
+    *,
+    test_mode: bool = False,
+    library: bool = False,
+    generator: type | None = None,
 ) -> str:
     """Return the linked LLVM IR; in test mode the root module's main runs one of its tests.
 
-    A library keeps only its C exports external, so two Sigil libraries link into one C program.
+    A library keeps only its C exports external, so two Sigil libraries link into one C program. `generator` replaces
+    the code generator of each module.
     """
     from llvmlite import binding  # type: ignore[import-untyped]
 
@@ -329,7 +385,7 @@ def compile_module_graph(
         analyses[name]["replaced_names"] = replaced_names
         analyses[name]["releases_run_code"] = releases_run_code
         share_inherited_types(analyses[name], analyses)
-        generator = CodeGenerator(
+        module_generator = (generator or CodeGenerator)(
             analyses[name],
             module_name=name,
             module_initializers=graph.initialization_order if name == graph.root_name else (),
@@ -338,8 +394,8 @@ def compile_module_graph(
             c_imports=c_imports,
             worker_program=worker_program,
         )
-        llvm_modules.append(binding.parse_assembly(generator.generate()))
-        variables += generator.variable_names
+        llvm_modules.append(binding.parse_assembly(module_generator.generate()))
+        variables += module_generator.variable_names
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)

@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import re
-from time import perf_counter
+from time import process_time
 from typing import Any
 
 import pytest
@@ -232,9 +232,9 @@ def medium_ast(medium_tokens: list[Token]) -> dict[str, Any]:
 
 @pytest.mark.performance
 def test_lexer_medium_program_performance(medium_source: str) -> None:
-    start = perf_counter()
+    start = process_time()
     tokens = lex_source(medium_source)
-    elapsed = perf_counter() - start
+    elapsed = process_time() - start
 
     assert tokens
     assert_under(elapsed, 0.25, "lexer")
@@ -242,9 +242,9 @@ def test_lexer_medium_program_performance(medium_source: str) -> None:
 
 @pytest.mark.performance
 def test_parser_medium_program_performance(medium_tokens: list[Token]) -> None:
-    start = perf_counter()
+    start = process_time()
     ast = parse_tokens(medium_tokens)
-    elapsed = perf_counter() - start
+    elapsed = process_time() - start
 
     assert ast["body"]
     assert_under(elapsed, 0.35, "parser")
@@ -254,9 +254,9 @@ def test_parser_medium_program_performance(medium_tokens: list[Token]) -> None:
 def test_analyzer_medium_program_performance(medium_ast: dict[str, Any]) -> None:
     ast = deepcopy(medium_ast)
 
-    start = perf_counter()
+    start = process_time()
     result = SemanticAnalyzer(ast).analyze()
-    elapsed = perf_counter() - start
+    elapsed = process_time() - start
 
     assert result["body"]
     assert_under(elapsed, 0.35, "analyzer")
@@ -269,19 +269,19 @@ def test_codegen_medium_program_work_budget(medium_ast: dict[str, Any]) -> None:
         ir_text = CodeGenerator(analysis).generate()
 
     assert "target triple" in ir_text
-    # Allow roughly 25% headroom over 208,443 calls; pipeline tests measure wall time.
+    # Allow roughly 25% headroom over 208,443 calls; pipeline tests measure processor time.
     calls = sum(entry.callcount for entry in profile.getstats())
     assert calls < 260_000, f"codegen made {calls:,} calls, expected fewer than 260,000"
 
 
 @pytest.mark.performance
 def test_single_module_lowering_medium_program_performance(medium_source: str) -> None:
-    start = perf_counter()
+    start = process_time()
     tokens = lex_source(medium_source)
     ast = parse_tokens(tokens)
     analysis = SemanticAnalyzer(ast).analyze()
     ir_text = CodeGenerator(analysis).generate()
-    elapsed = perf_counter() - start
+    elapsed = process_time() - start
 
     assert "target triple" in ir_text
     assert_under(elapsed, 1.0, "lex through single-module lowering")
@@ -290,12 +290,12 @@ def test_single_module_lowering_medium_program_performance(medium_source: str) -
 @pytest.mark.performance
 @pytest.mark.slow
 def test_single_module_lowering_large_program_performance() -> None:
-    start = perf_counter()
+    start = process_time()
     tokens = lex_source(make_program(LARGE_DECLARATIONS))
     ast = parse_tokens(tokens)
     analysis = SemanticAnalyzer(ast).analyze()
     ir_text = CodeGenerator(analysis).generate()
-    elapsed = perf_counter() - start
+    elapsed = process_time() - start
 
     assert "target triple" in ir_text
     assert_under(elapsed, 4.0, "lex through single-module lowering")

@@ -7,7 +7,7 @@ with their signatures, their errors, and a small program.
 |---|---|---|
 | [`std.math`](math.md) | compute roots, powers, logarithms, and angles | |
 | [`std.collections`](collections.md) | change a vector, map, or set and keep every old version | |
-| [`std.matrix`](matrix.md) | create, compare, and convert matrices | [Matrices](../02-intermediate/11-matrices.md) |
+| [`std.matrix`](matrix.md) | create, join, compare, and convert matrices | [Matrices](../02-intermediate/11-matrices.md) |
 | [`std.fs`](fs.md) | read, write, list, copy, and remove files | [Files](../02-intermediate/08-files.md) |
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |

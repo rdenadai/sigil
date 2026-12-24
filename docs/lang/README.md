@@ -74,6 +74,8 @@ Control over when and how a program runs.
 - [Contracts](04-expert/14-contracts.md)
 - [Refinement types](04-expert/15-refinement-types.md)
 - [Workers](04-expert/16-workers.md)
+- [Static verification](04-expert/17-static-verification.md)
+- [Compile-time values](04-expert/18-comptime.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up
@@ -81,7 +83,7 @@ Control over when and how a program runs.
 ### [Standard library](std/README.md)
 
 - [`std.math`](std/math.md): roots, powers, logarithms, and angles
-- [`std.matrix`](std/matrix.md): create, compare, and convert matrices
+- [`std.matrix`](std/matrix.md): create, join, compare, and convert matrices
 - [`std.collections`](std/collections.md): vectors, maps, and sets that keep their old versions
 - [`std.fs`](std/fs.md): files and directories
 - [`std.path`](std/path.md): paths as text
