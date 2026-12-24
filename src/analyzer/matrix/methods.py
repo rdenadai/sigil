@@ -13,7 +13,10 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.standard import MATRIX_ERROR
 from src.analyzer.types import (
     BOOL,
+    FLOAT32,
+    FLOAT64,
     INT64,
+    MATRIX_ELEMENTS,
     NONE,
     STRING,
     UNKNOWN,
@@ -24,7 +27,6 @@ from src.analyzer.types import (
     OptionType,
     ResultType,
     SemanticType,
-    TypeParameterType,
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -34,10 +36,30 @@ MATRIX_LENGTH_HELP = "Use `m.size()` for the number of elements, or `m.shape()` 
 INDICES = CollectionType("list", INT64)
 # In the order of `reduction` in src/runtime/matrix/reduce.c.
 MATRIX_REDUCTIONS = ("sum", "prod", "min", "max", "mean", "argmin", "argmax", "all", "any")
-_MASK_METHODS = {"all", "any"}
-# These need elements that are numbers.
-_NUMERIC = {"negate", "abs", "matmul", *MATRIX_REDUCTIONS} - _MASK_METHODS
+# In the order of FUNCTIONS in src/runtime/matrix/map.c.
+MATRIX_FUNCTIONS = tuple(
+    "sqrt exp expm1 log log1p log2 log10 sin cos tan asin acos atan floor ceil trunc round".split()
+)
+MATRIX_SPREADS = ("var", "std")
+_ORDERED = ("cumsum", "cumprod", "sort")  # these keep the shape, along one axis
+_MASKS = {"all", "any", "both", "either", "negated"}
+_FLOATS = {"pow", *MATRIX_FUNCTIONS}
+_NUMBERS = {"negate", "abs", "matmul", "clip", "argsort", *_ORDERED, *MATRIX_SPREADS, *MATRIX_REDUCTIONS} - _MASKS
+# What the elements of a matrix can be, for the methods and functions that do not take every type.
+_ACCEPTED = {
+    "numbers": tuple(element for element in MATRIX_ELEMENTS if element != BOOL),
+    "floats": (FLOAT32, FLOAT64),
+    "a mask": (BOOL,),
+}
+_NEEDS = {"numbers": _NUMBERS, "floats": _FLOATS, "a mask": _MASKS}
+_HELP = {
+    "numbers": "Use a matrix with a written numeric element type",
+    "floats": "Convert the matrix first, as in `try m.convert[float64]()`",
+    "a mask": "Compare the elements first, as in `matrix.greater(m, 0)`",
+}
 TARGETED = {"to_array", "to_nested"}
+# The arguments that become an element, or meet every element.
+_ELEMENT_PARAMETERS = {"set": {"value": 1}, "clip": {"lower": 0, "upper": 1}, "pow": {"exponent": 0}}
 
 
 def matrix_reduction_element(name: str, element: SemanticType) -> SemanticType:
@@ -62,6 +84,18 @@ def matrix_methods(receiver: MatrixType) -> dict[str, FunctionType]:
         "abs": ({}, receiver),
         "transpose": ({}, receiver),
         "matmul": ({"other": receiver}, receiver),
+        "clip": ({"lower": element, "upper": element}, receiver),
+        "pow": ({"exponent": element}, receiver),
+        "both": ({"other": receiver}, receiver),
+        "either": ({"other": receiver}, receiver),
+        "negated": ({}, receiver),
+        "reshape": ({"shape": INDICES}, receiver),
+        "permute_axes": ({"axes": INDICES}, receiver),
+        "argsort": ({"axis": INT64}, MatrixType(INT64)),
+        **dict.fromkeys(MATRIX_FUNCTIONS, ({}, receiver)),
+        **dict.fromkeys(_ORDERED, ({"axis": INT64}, receiver)),
+        **dict.fromkeys(MATRIX_SPREADS, ({}, matrix_quotient_element(element))),
+        "convert": ({}, ResultType(UNKNOWN, MATRIX_ERROR)),
         **{name: ({}, matrix_reduction_element(name, element)) for name in MATRIX_REDUCTIONS},
         "to_list": ({}, ResultType(flat, MATRIX_ERROR)),
         "to_flat_list": ({}, ResultType(flat, MATRIX_ERROR)),
@@ -101,32 +135,67 @@ class MatrixTargetAnalyzerMixin:
     def _matrix_signature(self: Any, member: ASTNode, receiver: MatrixType, signature: FunctionType) -> FunctionType:
         """Complete the signature of a method that depends on its arguments or its place."""
         name = str(member.value)
-        self._check_matrix_method(member, receiver)
+        needs = next((need for need, names in _NEEDS.items() if name in names), None)
+        self._check_matrix_elements(member, name, needs, receiver.element)
         if name in TARGETED:
             return self._matrix_target_signature(member, receiver)
+        if name == "convert":
+            return self._matrix_convert_signature(member, receiver)
+        if name in MATRIX_SPREADS and member.children:
+            positional = sum(child.type != ASTType.NAMED_ARGUMENT for child in member.children)
+            named = {child.value for child in member.children if child.type == ASTType.NAMED_ARGUMENT}
+            given = tuple(part for index, part in enumerate(("axis", "ddof")) if index < positional or part in named)
+            member.metadata["matrix_spread"] = given
+            returns = MatrixType(signature.returns) if "axis" in given else signature.returns
+            return FunctionType(signature.name, (INT64,) * len(given), returns, parameter_names=given)
         if name in MATRIX_REDUCTIONS and member.children:
             # An axis keeps its place with the length 1, so the result is a matrix.
             return FunctionType(signature.name, (INT64,), MatrixType(signature.returns), parameter_names=("axis",))
         return signature
 
-    def _check_matrix_method(self: Any, member: ASTNode, receiver: MatrixType) -> None:
-        """Reject arithmetic on a mask, and on an element type that can still turn out to be bool."""
-        if member.value in _MASK_METHODS and receiver.element != BOOL:
+    def _check_matrix_arguments(self: Any, node: ASTNode, member: ASTNode, receiver: MatrixType) -> None:
+        """Hold the numbers of a call to the rule of a literal, and check a product of two shapes that are written."""
+        for name, position in _ELEMENT_PARAMETERS.get(str(member.value), {}).items():
+            self._check_matrix_value(member, position, name, receiver.element)
+        written = node.metadata.get("junction_receiver_expression")
+        if member.value == "matmul" and written is not None and len(member.children) == 1:
+            other = member.children[0]
+            other = other.children[0] if other.type == ASTType.NAMED_ARGUMENT else other
+            self._check_known_shapes(member, [written, other], product=True)
+
+    def _check_matrix_elements(self: Any, node: ASTNode, name: str, needs: str | None, element: SemanticType) -> None:
+        """Reject elements that an operation cannot use, and a type parameter, which can still be one of them."""
+        if needs is not None and element not in _ACCEPTED[needs]:
             self._raise_error(
-                f"matrix.{member.value} needs a mask, not {receiver}",
-                member,
+                f"matrix.{name} needs {needs}, not {MatrixType(element)}",
+                node,
                 TypeMismatchError,
                 code="E0300",
-                help="Only a Matrix[bool] has true and false elements",
+                help=_HELP[needs],
             )
-        if member.value in _NUMERIC and (receiver.element == BOOL or isinstance(receiver.element, TypeParameterType)):
+
+    def _matrix_convert_signature(self: Any, member: ASTNode, receiver: MatrixType) -> FunctionType:
+        written = member.metadata.get("type_arguments", ())
+        if len(written) != 1:
             self._raise_error(
-                f"matrix.{member.value} needs numbers, not {receiver}",
+                "matrix.convert needs the new element type",
+                member,
+                code="E0372",
+                help="Write it in brackets, as in `try m.convert[float64]()`",
+            )
+        element = self._type_from_ast(written[0])
+        if element not in MATRIX_ELEMENTS or element == BOOL != receiver.element:
+            self._raise_error(
+                f"matrix.convert cannot turn {receiver.element} into {element}",
                 member,
                 TypeMismatchError,
-                code="E0300",
-                help="Use a matrix with a written numeric element type",
+                code="E0307",
+                help="Use `matrix.not_equal(m, 0)` for a mask of numbers"
+                if element == BOOL
+                else f"The element types of a matrix are {', '.join(map(str, MATRIX_ELEMENTS))}",
             )
+        returns = ResultType(MatrixType(element), MATRIX_ERROR)
+        return FunctionType("matrix.convert", (), returns, parameter_names=())
 
     def _matrix_target_signature(self: Any, member: ASTNode, receiver: MatrixType) -> FunctionType:
         """Give `to_array` or `to_nested` the type that its place expects."""

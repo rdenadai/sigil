@@ -202,6 +202,22 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
             _MATRIX_RESULT,
             "sigil_matrix_product",
         ),
+        "pair": (
+            {"operation": STRING, "kind": INT32, "left": MatrixType(_T), "right": MatrixType(_T)},
+            MatrixType(_T),
+            "sigil_matrix_pair",
+        ),
+        "compare": (
+            {"operation": STRING, "kind": INT32, "left": MatrixType(_T), "right": MatrixType(_T)},
+            MatrixType(BOOL),
+            "sigil_matrix_pair",
+        ),
+        "choose": (
+            {"mask": MatrixType(BOOL), "when_true": MatrixType(_T), "when_false": MatrixType(_T)},
+            MatrixType(_T),
+            "sigil_matrix_where",
+        ),
+        "test": ({"operation": STRING, "finite": BOOL, "m": MatrixType(_T)}, MatrixType(BOOL), "sigil_matrix_test"),
     },
     "std.collections": {
         # Stops the program like an invalid list index does.

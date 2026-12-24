@@ -132,6 +132,11 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
     return None
 
 
+def changes_receiver(receiver: SemanticType, method: object) -> bool:
+    """Tell whether a method of a builtin type changes its value. `sort` of a matrix returns a copy."""
+    return method in MUTATING_METHODS and not (method == "sort" and isinstance(receiver, MatrixType))
+
+
 class BuiltinMemberAnalyzerMixin:
     """Resolve the methods of arrays, lists, sets, maps, and strings."""
 
@@ -159,8 +164,8 @@ class BuiltinMemberAnalyzerMixin:
         if isinstance(receiver_type, MatrixType):
             signature = self._matrix_signature(member, receiver_type, signature)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
-        if isinstance(receiver_type, MatrixType) and signature.name == "matrix.set":
-            self._check_matrix_value(member, 1, "value", receiver_type.element)
+        if isinstance(receiver_type, MatrixType):
+            self._check_matrix_arguments(node, member, receiver_type)
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
             "array.contains",
             "list.contains",
@@ -171,7 +176,7 @@ class BuiltinMemberAnalyzerMixin:
             else:
                 self._check_member_element(signature.name, receiver_type.element, member)
         source = node.metadata.get("receiver_symbol", receiver)
-        if member.value in MUTATING_METHODS and isinstance(source, VariableSymbol) and source.is_const:
+        if changes_receiver(receiver_type, member.value) and isinstance(source, VariableSymbol) and source.is_const:
             kind = str(receiver_type).partition("[")[0]
             self._raise_error(f"Cannot mutate constant {kind} '{source.name}'", node, code="E0366")
         if signature.parameters or any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children):

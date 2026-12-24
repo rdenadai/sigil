@@ -41,6 +41,14 @@ fn number() -> int32:
         ("pure fn f(x: Matrix[int32]) -> int32:\n    return x.matmul(x.transpose()).sum() + x.max(0).min()\n", []),
         ("pure fn f(x: Matrix[int32]) -> None:\n    let y = x.transpose()\n    y.set([0], 5)\n", []),
         ("pure fn f(x: Matrix[int32]) -> Result[Matrix[int32], MatrixError]:\n    return matrix.matmul(x, x)\n", []),
+        ("pure fn f(x: Matrix[int32]) -> Matrix[int32]:\n    let y = x.sort(0)\n    y.set([0], 5)\n    return y\n", []),
+        (
+            "pure fn f(x: Matrix[int32]) -> Matrix[int32]:\n"
+            "    let y = matrix.where(matrix.less(x, 5), x, 0)\n    y.set([0], 5)\n    return y.clip(0, 3)\n",
+            [],
+        ),
+        ("pure fn f(x: Option[Matrix[int32]]) -> None:\n    x += 1\n    x?.set([0], 5)\n", []),
+        ("pure fn f(x: Option[Matrix[int32]]) -> None:\n    x?.set([0], 5)\n", ["E0391"]),
         ("pure fn f() -> None:\n    shared += 1\n", ["E0390"]),
         ("pure fn f(x: Matrix[int32]) -> None:\n    if x == x:\n        x += 1\n    x.set([0], 5)\n", ["E0391"]),
         ("pure fn f(x: Matrix[int32]) -> None:\n    x.set([0], 5)\n", ["E0391"]),
