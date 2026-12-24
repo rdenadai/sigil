@@ -21,6 +21,7 @@ from src.main import (
     EVENT_LOOP_SOURCES,
     FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES,
+    OPTIMIZED_RUNTIME,
     RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
@@ -169,7 +170,7 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
 def _compiler() -> subprocess.Popen[str]:
     """Start the compiler that this test process uses. It stops when its input closes."""
     return subprocess.Popen(
-        [sys.executable, "-m", "tests.e2e.prebuilt_compiler", str(_runtime_objects())],
+        [sys.executable, "-m", "tests.e2e.prebuilt_compiler"],
         cwd=ROOT,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -188,7 +189,9 @@ def compile_program(
             stream.write_text(text)
         compiler = _compiler()
         assert compiler.stdin is not None and compiler.stdout is not None
-        print(json.dumps([arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
+        # `--optimize` also optimizes the runtime, so these programs test it.
+        objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
+        print(json.dumps([str(objects), arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
         result = subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.

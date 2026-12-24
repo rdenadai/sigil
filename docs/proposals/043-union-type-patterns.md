@@ -54,7 +54,7 @@ record Resize:
     width: int32
     height: int32
 
-fn handle(event: Union[Click, Key, Resize]) -> string:
+fn describe(event: Union[Click, Key, Resize]) -> string:
     return match event:
         Click { x, y } => `click at {x},{y}`
         Key { code, shift: true } => `shift+{code}`

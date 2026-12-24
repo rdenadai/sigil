@@ -15,6 +15,7 @@ OPENING_BRACKETS = frozenset({TokenDelimiter.LPAREN, TokenDelimiter.LBRACKET, To
 CLOSING_BRACKETS = frozenset({TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE})
 # The only tokens that change the layout state. `:` and `?` find the end of a block header.
 LAYOUT_OPERATORS = OPENING_BRACKETS | CLOSING_BRACKETS | {TokenDelimiter.COLON, TokenOperator.QUESTION}
+_LINE_STARTS = frozenset({TokenIndentation.NEWLINE, TokenIndentation.INDENT, TokenIndentation.DEDENT})
 BLOCK_EXPRESSIONS = frozenset({TokenKeyword.MATCH, TokenKeyword.HANDLE})
 # A line that starts with one of these is never the rest of an expression, so a bracket open there was never closed.
 STATEMENT_KEYWORDS = frozenset(
@@ -66,6 +67,10 @@ class Layout:
         # The innermost construct is last: a list holds the indentation levels of a block, from its header's level.
         self._open: list[list[int] | _Bracket] = [[0]]
         self._header: tuple[int, int] | None = None  # Token count after a header's colon, and the header's level.
+        # Whether the last line gives the value of a `match` or `handle`, and the blocks of such lines: the number of
+        # open constructs and the indentation of each.
+        self._has_value = False
+        self._value_blocks: set[tuple[int, int]] = set()
 
     @property
     def in_brackets(self) -> bool:
@@ -86,12 +91,20 @@ class Layout:
             nested = len(self._open) > 1
             if nested and first in {")", "]", "}"}:
                 return True  # The bracket closes the block, wherever it stands.
+            has_value, self._has_value = self._has_value, False
             if indentation > levels[-1]:
                 levels.append(indentation)
                 self._emit(TokenIndentation.INDENT, " " * indentation, line, 1, indentation + 1)
+                if has_value:
+                    self._value_blocks.add((len(self._open), indentation))
             while indentation < levels[-1] and len(levels) > 1:
-                levels.pop()
+                closed = len(self._open), levels.pop()
                 self._emit(TokenIndentation.DEDENT, "", line, 1, 1)
+                if closed in self._value_blocks:
+                    self._value_blocks.remove(closed)
+                    if indentation >= levels[-1] and not (nested and len(levels) == 1):
+                        # Without this end, a line that starts with `[` or `-` would go on with the value.
+                        self._emit(TokenIndentation.NEWLINE, "\n", line, 1, 1)
             if nested and len(levels) == 1:
                 self._open.pop()
                 continue
@@ -150,6 +163,8 @@ class Layout:
         current = self._open[-1]
         if isinstance(current, _Bracket):
             current.headers.append([indentation, 0])
+        else:
+            self._has_value = len(self._tokens) > 1 and self._tokens[-2].type not in _LINE_STARTS
 
     def isolate(self) -> list[list[int] | _Bracket]:
         """Start the tokens of a string template, whose brackets do not pair with those around it."""

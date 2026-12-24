@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
-from src.analyzer.types import FunctionType, SemanticType, UnknownType
+from src.analyzer.types import FunctionType, SemanticType, TypeParameterType, UnknownType, substitute_type
 
 
 @dataclass(slots=True)
@@ -185,11 +185,31 @@ class ProtocolSymbol(Symbol):
         return any(method.is_static for method in self.methods.values()) or " & " in self.name
 
 
+def _bind(form: Any, actual: Any, found: dict[str, SemanticType]) -> None:
+    """Collect what each type parameter of a form stands for in the type at the same place."""
+    if isinstance(form, TypeParameterType):
+        found.setdefault(form.name, actual)
+    elif type(form) is type(actual) and isinstance(form, tuple):
+        for pair in zip(form, actual, strict=False):
+            _bind(*pair, found)
+    elif type(form) is type(actual) and isinstance(form, SemanticType):
+        for part in fields(form):
+            _bind(getattr(form, part.name), getattr(actual, part.name), found)
+
+
 def protocol_implementation(
     symbol: ClassSymbol | RecordSymbol, protocol: str, arguments: tuple[SemanticType, ...]
 ) -> SemanticType | None:
     """Return the form in which one specialization of a class or record has a protocol, or None if it does not."""
-    known = symbol.protocol_specializations.get(protocol, {}).get(arguments)
+    specializations = symbol.protocol_specializations.get(protocol, {})
+    known = specializations.get(arguments)
+    if known is None:
+        # A generic body checks a form such as `Pair[int32, U]`, which stands for each `U`.
+        for form, implementation in specializations.items():
+            found: dict[str, SemanticType] = {}
+            _bind(form, arguments, found)
+            if found and tuple(substitute_type(kind, found) for kind in form) == arguments:
+                return substitute_type(implementation, found)
     if known is None and (not arguments or protocol not in symbol.partial_protocols):
         known = symbol.protocol_implementations.get(protocol)
     return known

@@ -178,7 +178,9 @@ def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
     return False
 
 
-def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False) -> dict[str, bool]:
+def runtime_link_options(
+    analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False, optimize: bool = False
+) -> dict[str, bool]:
     """The runtime arguments of `link_program` for an analyzed graph and its linked LLVM IR."""
     # A native that waits creates Tasks even when no Sigil code uses async syntax.
     workers = WORKER_SYMBOLS.search(llvm_ir) is not None
@@ -193,7 +195,12 @@ def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_m
         "workers": workers,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
+        "optimize": optimize,
     }
+
+
+# The runtime reads one block of memory as several types, and an overflow of its counters must not be undefined.
+OPTIMIZED_RUNTIME = ("-O2", "-fno-strict-aliasing", "-fwrapv")
 
 
 def generator_runtime_inputs() -> list[str]:
@@ -255,13 +262,14 @@ def link_program(
     workers: bool = False,
     properties: bool = False,
     generators: bool = False,
+    optimize: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
     libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env;
     `shared_memory` adds those of std.shared; `properties` adds those of property tests; `generators` adds the
-    generator runtime. Other programs link as before.
+    generator runtime; `optimize` compiles the runtime with optimizations. Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
 
@@ -276,6 +284,7 @@ def link_program(
         workers=workers,
         properties=properties,
         generators=generators,
+        optimize=optimize,
     )
     link = link.extended(libraries)
     try:
@@ -298,6 +307,7 @@ def _runtime_sources(
     workers: bool,
     properties: bool,
     generators: bool,
+    optimize: bool,
 ) -> tuple[list[str], list[str], LinkOptions]:
     """The C runtime inputs, their compile flags, and the libraries they need."""
     inputs = runtime_inputs()
@@ -325,6 +335,8 @@ def _runtime_sources(
         inputs += property_runtime_inputs()
     if generators:
         inputs += generator_runtime_inputs()
+    if optimize and not is_msvc(compiler):
+        cflags = [*cflags, *OPTIMIZED_RUNTIME]
     # Async Tasks and generators share the fiber runtime: link each source once.
     return list(dict.fromkeys(inputs)), cflags, libraries
 
@@ -342,6 +354,7 @@ def archive_library(
     workers: bool = False,
     properties: bool = False,
     generators: bool = False,
+    optimize: bool = False,
 ) -> bool:
     """Pack the program object and the C runtime into a static library that a C program links.
 
@@ -361,6 +374,7 @@ def archive_library(
         workers=workers,
         properties=properties,
         generators=generators,
+        optimize=optimize,
     )
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
@@ -392,6 +406,7 @@ def shared_library(
     workers: bool = False,
     properties: bool = False,
     generators: bool = False,
+    optimize: bool = False,
 ) -> bool:
     """Link the program object and a private, position-independent copy of the runtime into a shared library.
 
@@ -413,6 +428,7 @@ def shared_library(
         workers=workers,
         properties=properties,
         generators=generators,
+        optimize=optimize,
     )
     link = link.extended(libraries)
     try:
@@ -833,7 +849,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     # A library is linked into programs that may be position independent, or loaded at any address.
     relocation = ["-relocation-model=pic"] if library else []
     run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir)
+    runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir, optimize=args.optimize)
     build_cache.save(key, ll_path, opt_ll_path, obj_path, runtime_options)
     if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
         return 1
