@@ -1,5 +1,6 @@
 """Lowering of the checks that a contract adds, which `src/analyzer/contracts` writes as assert statements."""
 
+from collections.abc import Callable
 from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
@@ -78,6 +79,22 @@ class ContractCodegenMixin:
         self._builder.store(value, slot)
         self._emit_loop_checks(loop, value=fits)
 
+    def _emit_in_clause(self: Any, clause: ASTNode, can_stop: bool, emit: Callable[[], ir.Value]) -> ir.Value:
+        """Emit code of a clause, and let the report of a stop in it name the clause."""
+        if not can_stop:
+            return emit()
+        enter = self._contract_runtime("sigil_contract_enter", TEXT, TEXT)
+        text = f"{clause.metadata['source_text']}\n  --> {place_of(clause)}"
+        outer = self._builder.call(enter, (self._emit_string(text),))
+        value = emit()
+        self._builder.call(self._contract_runtime("sigil_contract_leave", ir.VoidType(), TEXT), (outer,))
+        return value
+
+    def _emit_measure(self: Any, node: ASTNode) -> ir.Value:
+        """Emit the value of a `decreases` that the loop keeps."""
+        clause = node.metadata["measures"]
+        return self._emit_in_clause(clause, self._loop_check_can_stop(node), lambda: self._emit_cast_expression(node))
+
     def _emit_contract_check(self: Any, node: ASTNode) -> None:
         clause = node.metadata["contract"]
         function = self._builder.function
@@ -87,13 +104,8 @@ class ContractCodegenMixin:
             take = self._contract_runtime("sigil_contract_take_call", TEXT)
             calls[function] = self._builder.call(take, (), name="contract_call")
         text = clause.metadata["source_text"]
-        outer = None
-        if clause.metadata["can_stop"] if "can_stop" in clause.metadata else self._loop_check_can_stop(node):
-            enter = self._contract_runtime("sigil_contract_enter", TEXT, TEXT)
-            outer = self._builder.call(enter, (self._emit_string(f"{text}\n  --> {place_of(clause)}"),))
-        holds = self._emit_expression(node.children[0], BOOL)
-        if outer is not None:
-            self._builder.call(self._contract_runtime("sigil_contract_leave", ir.VoidType(), TEXT), (outer,))
+        can_stop = clause.metadata["can_stop"] if "can_stop" in clause.metadata else self._loop_check_can_stop(node)
+        holds = self._emit_in_clause(clause, can_stop, lambda: self._emit_expression(node.children[0], BOOL))
         failed = function.append_basic_block("contract_failed")
         kept = function.append_basic_block("contract_kept")
         self._builder.cbranch(holds, kept, failed)

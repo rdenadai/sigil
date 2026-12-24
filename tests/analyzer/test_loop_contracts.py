@@ -22,6 +22,19 @@ fn f(n: int32) -> None:
             print(`{i}{x}`)
         i += 1
 """,
+    "a-member-a-parameter-and-a-pattern-are-other-names": """\
+pure fn takes(test: Callable[int32, bool]) -> bool:
+    return true
+record P:
+    x: int32
+fn f(ps: list[int32], p: P, o: Option[int32]) -> None:
+    for x in ps:
+        invariant p.x == 1 and takes(lambda x: int32 -> bool => x > 0)
+        invariant match o:
+            x: int32 => x > 1
+            None => true
+        print(x)
+""",
     "every-measure-type-and-refinements": """\
 type Small = int32 where value >= 0
 fn f(a: byte, b: int8, c: int64, d: Small) -> None:
@@ -82,6 +95,7 @@ NAMED = (
         ("loop i < n", "invariant later > 0", ("E0361", "Undefined variable 'later'")),
         ("for x in values", "invariant x > 0", ("E0400", NAMED)),
         ("for k, x in values", "invariant k > 0", ("E0400", NAMED)),
+        ("for x in values", "invariant `{x}`.len() < 3", ("E0400", NAMED)),
         (
             "loop i < n",
             "invariant noisy(i)",
@@ -119,6 +133,19 @@ fn f(n: int32, values: list[int32]) -> None:
     [(code, line, message)] = found(tmp_path, source)
     assert (code, message) == error
     assert line == 9
+
+
+def test_the_first_name_of_a_chain_is_a_variable(tmp_path: Path) -> None:
+    source = """\
+record P:
+    x: int32
+fn f(ps: list[P]) -> None:
+    let x = P { x: 1 }
+    for x in ps:
+        invariant x.x == 1
+        print(1)
+"""
+    assert found(tmp_path, source) == [("E0400", 6, NAMED)]
 
 
 def test_a_loop_clause_does_not_wait_or_leave(tmp_path: Path) -> None:

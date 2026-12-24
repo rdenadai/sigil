@@ -269,3 +269,48 @@ fn main() -> None:
         effect Ask.ask() => resume 1)
 """
     run_with_asan(tmp_path, source, "start a bc..........\n", optimize=optimize)
+
+
+@pytest.mark.parametrize("effect", [False, True])
+def test_a_template_with_the_variable_is_left_out_after_the_last_value(tmp_path: Path, effect: bool) -> None:
+    add = "perform Ask.ask()" if effect else "1"
+    source = f"""\
+fn walk() -> int32{" & {Ask}" if effect else ""}:
+    let t = 0
+    for i in 2147483646..=2147483647:
+        invariant t < 2 or `{{i}}`.len() == 0
+        t += {add}
+    return t
+
+fn main() -> None:
+    print({"handle walk():" if effect else "walk())"}
+{"        effect Ask.ask() => resume 1)" if effect else ""}
+"""
+    assert run(tmp_path, (ASK if effect else "") + source) == (0, ["2"], [])
+
+
+@pytest.mark.parametrize("effect", [False, True])
+@pytest.mark.parametrize("optimize", [False, True])
+@pytest.mark.parametrize("measure", ["n * 2", "small(n)"])
+def test_a_stop_inside_a_measure_names_the_clause(tmp_path: Path, effect: bool, optimize: bool, measure: str) -> None:
+    step = "int8(perform Ask.ask())" if effect else "1"
+    source = f"""\
+pure fn small(n: int8) -> int8:
+    requires n < 50
+    return n
+fn walk() -> None{" & {Ask}" if effect else ""}:
+    let n: int8 = 100
+    loop n > 0:
+        decreases {measure}
+        n -= {step}
+
+fn main() -> None:
+    {"handle walk():" if effect else "walk()"}
+{"        effect Ask.ask() => resume 1" if effect else ""}
+"""
+    source = (ASK if effect else "") + source
+    code, printed, errors = run(tmp_path, source, optimize=optimize)
+    line = source.splitlines().index(f"        decreases {measure}") + 1
+    assert (code < 0, printed) == (True, [])
+    assert errors[-2:] == [f"inside contract: decreases {measure}", f"  --> program.sl:{line}:9"]
+    assert errors[:-2] == [] or errors[0] == "contract violated: requires n < 50"

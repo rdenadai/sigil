@@ -305,7 +305,8 @@ class CoreCodegenMixin:
         if node.type == ASTType.BINARY_EXPRESSION:
             return emit_binary(self, node, llvm_type)
         if node.type == ASTType.CAST_EXPRESSION:
-            return self._emit_cast_expression(node)
+            emit = self._emit_measure if "measures" in node.metadata else self._emit_cast_expression  # type: ignore[attr-defined]
+            return emit(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
 
     def _emit_chained_comparison_expression(self, node: ASTNode) -> ir.Value:

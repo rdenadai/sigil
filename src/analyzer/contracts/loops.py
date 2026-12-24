@@ -17,6 +17,7 @@ from dataclasses import replace
 from typing import Any
 
 from src.analyzer.contracts.names import clause_name
+from src.analyzer.shadowing import uses_variable
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.types import BYTE, INT8, INT32, INT64, RangeType, SemanticType, UnknownType
 from src.lexer import TokenAnnotationTypes, TokenKeyword, TokenLiteral, TokenOperator
@@ -61,7 +62,8 @@ def _nodes(node: ASTNode) -> list[ASTNode]:
     found = [node]
     for item in found:
         if item.type != ASTType.LAMBDA_EXPRESSION:
-            found.extend(child for child in (item.value, *item.children) if isinstance(child, ASTNode))
+            parts = [item.value, *item.children, *item.metadata.values()]
+            found.extend(child for child in parts if isinstance(child, ASTNode))
     return found
 
 
@@ -120,6 +122,8 @@ class LoopContractMixin:
             )
             checks.append(self._loop_check(clause, smaller, "the value did not get smaller"))
             again = deepcopy(value)
+            # An operation that stops in it is reported as one of the clause.
+            again.metadata["measures"] = checks[-1].metadata["contract"]
             checks[-1].metadata["measure"] = value, again
             assigned = replace(token, type=TokenOperator.WALRUS, value=":=")
             first.append(ASTNode(ASTType.ASSIGNMENT_EXPRESSION, None, [deepcopy(measure), again], assigned))
@@ -156,8 +160,8 @@ class LoopContractMixin:
         """Only a loop over a range has a value for its variable before the first iteration and after the last one."""
         variables = {variable.value for variable in loop.value}
         for check in checks_of(loop):
-            names = {part.value for part in _nodes(check.children[0]) if part.type == ASTType.IDENTIFIER}
-            check.metadata["names_variable"] = not names.isdisjoint(variables)
+            condition = check.children[0]
+            check.metadata["names_variable"] = any(uses_variable(condition, name) for name in variables)
             if check.metadata["names_variable"] and not isinstance(source, RangeType | UnknownType):
                 self._contract_error(
                     f"The `{check.metadata['contract'].value}` of this loop cannot name its variable, which has no "
