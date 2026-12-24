@@ -102,10 +102,11 @@ the comparison is true only when the active members match and their values are
 equal. Membership tests widen a needle into a union element type the same way.
 
 `<`, `<=`, `>`, and `>=` take two operands of the same type: a number other than
-`complex`, a `char`, or a `string`. Characters and strings follow the order of
-[SEP-005](005-strings.md). No other type has an order: not `bool`, tuples,
-records, or collections, nor a type parameter, since no bound asks for one. On a
-junction the comparison applies to each member. Strings have no `+`; a template
+`complex`, a `char`, a `string`, a tuple of them, or an object whose class has
+`compare`. Characters and strings follow the order of [SEP-005](005-strings.md),
+and tuples and objects that of [SEP-058](058-core-protocols.md#order). No other type
+has an order: not `bool`, records, or collections, nor a type parameter without a
+bound such as `Comparable`. On a junction the comparison applies to each member. Strings have no `+`; a template
 or `join` puts them together.
 
 `is` compares reference identity for class instances, collections, iterators

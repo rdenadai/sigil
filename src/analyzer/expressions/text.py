@@ -39,7 +39,7 @@ from src.lexer import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
 
 # The methods that a type can have from the compiler.
-PROVIDED_METHODS = frozenset({"to_string", "len", "equals", "hash"})
+PROVIDED_METHODS = frozenset({"to_string", "len", "equals", "hash", "compare"})
 
 TEXT_HELP = "Declare it as `fn to_string(self) -> string`"
 
@@ -239,13 +239,13 @@ class TextAnalyzerMixin:
             self._validate_print_argument_type(kind, call_node)
 
     def _visit_provided_method(self: Any, node: ASTNode, receiver: object, kind: Any) -> ASTNode | None:
-        """Analyze `x.to_string()`, `x.len()`, `x.equals(y)` or `x.hash()` on a type that has it from the compiler."""
+        """Analyze `x.to_string()`, `x.len()`, `x.equals(y)`, `x.compare(y)` or `x.hash()` of the compiler."""
         member = node.children[0] if node.children else None
         if member is None or member.type != ASTType.CALL_EXPRESSION or member.value not in PROVIDED_METHODS:
             return None
         if isinstance(receiver, ClassSymbol) and node.value != "self":
             return None
-        if member.value in {"equals", "hash"}:
+        if member.value in {"equals", "hash", "compare"}:
             return self._visit_equality_method(node, member, kind)
         if member.value == "len":
             if not isinstance(kind, TupleType):
@@ -283,6 +283,8 @@ class TextAnalyzerMixin:
             return False
         if name == "equals":
             return self._provides_equality(kind, name, signature)
+        if name == "compare":
+            return self._provides_order(kind, signature)
         if signature.parameter_names != ("self",):
             return False
         if name == "len":

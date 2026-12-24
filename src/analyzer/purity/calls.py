@@ -366,10 +366,11 @@ class CallScannerMixin:
     def call(self: Any, node: ASTNode, name: str, children: Sequence[ASTNode]) -> Cell | None:
         if "assert_comparison" in node.metadata or "assert_pattern" in node.metadata:
             # The message of a failure shows the values.
-            for child in children:
-                self.text(self.expression(child), self.type_of(child), child)
+            values = [self.expression(child) for child in children]
+            for value, child in zip(values, children, strict=True):
+                self.text(value, self.type_of(child), child)
             if "assert_comparison" in node.metadata:
-                self.compare_operands(*children, node)
+                self.compare_operands("==", children, values, node)
             return None
         if "junction_callable_receiver_expression" in node.metadata:
             return self.call_indexed(node, children)
@@ -622,6 +623,8 @@ class CallScannerMixin:
             same: Cell | None = None
             for value in values:
                 same = join(same, value)
+            if name in {"min", "max"} and children:
+                self.order(same, same, self.type_of(children[0]), node)
             return same if same is not None else Cell()
         if name in _NO_EFFECT:
             return Cell()
