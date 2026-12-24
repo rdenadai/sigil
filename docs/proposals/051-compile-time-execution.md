@@ -96,7 +96,9 @@ v1 restricts results to values the compiler can embed as constants:
 - `array[T, N]` of the above, and nested arrays.
 
 The function may use lists, maps, classes, and any other value internally;
-only the result is restricted. Records, tuples, and lists as results are an
+only the result is restricted. A result of a refinement type has its base type, since
+the program has no other representation: `const P: Port = comptime next(80)` checks the
+value again, in the compiler. Records, tuples, and lists as results are an
 open question. A value can have at most 1 MiB. The elements of an array of
 scalars are data of the program.
 

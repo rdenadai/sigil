@@ -62,7 +62,10 @@ A table of numbers is data of the program, so no code fills it at the start.
 
 The type of the value comes from the expression alone, and not from the place that
 takes it. `comptime 0.1` is a `float32`, also in a `float64` variable, so write
-`comptime float64(0.1)` for the full precision.
+`comptime float64(0.1)` for the full precision. A [refinement type](15-refinement-types.md)
+gives its base type: when `next_port` returns a `Port`, write
+`let port: Port = comptime next_port(80)`. The compiler checks the value again, and the
+program does not.
 
 ## When it fails
 

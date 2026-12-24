@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.analyzer.contracts.names import REFINEMENT_ERROR
 from src.linter.rules import Rule
 from src.linter.scopes import Binding, NameRules
 from src.module_graph import ModuleUnit
@@ -17,6 +18,7 @@ _VARIABLES = {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
 _NAMED_BY_VALUE = {
     ASTType.CLASS_DECLARATION,
     ASTType.RECORD_DECLARATION,
+    ASTType.REFINEMENT_DECLARATION,
     ASTType.ENUM_DECLARATION,
     ASTType.EFFECT_DECLARATION,
     ASTType.LITERAL_DECLARATION,
@@ -220,6 +222,8 @@ def read_module(unit: ModuleUnit, wanted: frozenset[int] = frozenset()) -> Modul
             continue
         item = Item(node, declared_names(node))
         _Reader(unit.name, item, wanted).read(node)
+        if declaration_of(node).type == ASTType.REFINEMENT_DECLARATION:
+            item.names.add(REFINEMENT_ERROR)  # The error of `Port.from(x)`, which no source names.
         names.items.update(dict.fromkeys(item.declared, item))
         names.sites += item.sites
     return names

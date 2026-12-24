@@ -210,6 +210,11 @@ class NameRules:
             self.walk({key: value for key, value in node.metadata.items() if key != "contract"})
             self.block(node.children)
             self.contract(node, [child.value.name for child in node.children if child.type == ASTType.RECORD_FIELD])
+        elif kind == ASTType.REFINEMENT_DECLARATION:
+            self.walk(node.metadata["base"])
+            self.scopes.append({"value": [Binding("value", None, None)]})
+            self.walk(node.metadata["where"])
+            self.scopes.pop()
         else:
             if kind not in DECLARED_NAME_TYPES and kind not in LITERAL_TYPES:
                 self.walk(node.value)
