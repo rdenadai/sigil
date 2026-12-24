@@ -95,7 +95,7 @@ def _removed(tmp_path: Path, source: str) -> dict[int, set[str]]:
         ("pure fn f(a: int32) -> int32:\n    requires a > 0 and a < 0\n    return a + 1\n", {}),
         # A condition is code too, and one that is not verified keeps its checks.
         ("pure fn f(a: int32) -> int32:\n    requires a // 2 > 0\n    return 1\n", {2: {"zero", "quotient"}}),
-        ("pure fn f(a: int32, s: string) -> int32:\n    requires a > 0\n    return 9 // a + int32(s.len())\n", {}),
+        ("pure fn f(a: int32, x: float64) -> int32:\n    requires a > 0\n    return 9 // a + int32(x)\n", {}),
     ],
 )
 def test_the_checks_that_are_not_needed(tmp_path: Path, source: str, removed: dict[int, set[str]]) -> None:

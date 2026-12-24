@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RefinementSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -22,10 +22,14 @@ from src.analyzer.types import (
     JunctionType,
     SemanticType,
     STRING,
+    TaskType,
     TupleType,
     takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
+
+
+TASKS_IN_A_LIST = "Keep the values in a list, and loop over it with one Task for each value"
 
 
 class JunctionCallAnalyzerMixin:
@@ -77,6 +81,8 @@ class JunctionCallAnalyzerMixin:
 
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin and node.value == "print":
             self._check_spread_junction_print(node)
+        if isinstance(symbol, RefinementSymbol):
+            return visited  # It became a call of the function that checks, which distributes already.
         return self._distribute_call_arguments(node, visited)
 
     def _visit_indexed_callable_receiver(self: Any, node: ASTNode, receiver_expression: ASTNode) -> ASTNode | None:
@@ -105,7 +111,8 @@ class JunctionCallAnalyzerMixin:
         callables = self._junction_callable_members(symbol.type)
         if callables:
             self._check_callable_junction_members(node, callables)
-            self._check_member_effects(node, frozenset().union(*(member.effects for member in callables)))
+            for member in callables:
+                self._check_member_call(node, member.effects, member.returns)
             signature = callables[0]
             previous_binding = getattr(self, "_junction_call_binding", False)
             self._junction_call_binding = True
@@ -234,8 +241,16 @@ class JunctionCallAnalyzerMixin:
                     code="E0382",
                 )
 
-    def _check_member_effects(self: Any, node: ASTNode, effects: Iterable[str]) -> None:
+    def _check_member_call(self: Any, node: ASTNode, effects: Iterable[str], returns: SemanticType) -> None:
         """Reject a call that the runtime makes for each member of a junction and that can suspend."""
+        if isinstance(returns, TaskType):
+            self._raise_error(
+                "The call would start one Task for each member of the junction, and nothing can await them",
+                node,
+                TypeMismatchError,
+                code="E0382",
+                help=TASKS_IN_A_LIST,
+            )
         performed = sorted(effect for effect in effects if effect != "Blocking")
         if performed:
             self._raise_error(
@@ -274,7 +289,7 @@ class JunctionCallAnalyzerMixin:
             if isinstance(argument_type, JunctionType) and not takes_junction(parameter_type):
                 distributed.append((parameter_index, argument_type))
         if distributed:
-            self._check_member_effects(node, node.metadata.get("callee_effects", ()))
+            self._check_member_call(node, node.metadata.get("callee_effects", ()), self._node_type(visited))
             defaults = node.metadata.get("bound_argument_defaults", ())
             for index, is_default in enumerate(defaults):
                 if is_default and self._junction_default_references(bound_arguments[index], names):
@@ -284,7 +299,7 @@ class JunctionCallAnalyzerMixin:
                         TypeMismatchError,
                         code="E0382",
                     )
-            result_type = self._node_type(visited)
+            result_type = self._value_type(visited)
             combinations = [()]
             for _, junction_type in distributed:
                 combinations = [(*combo, member) for combo in combinations for member in junction_type.members]  # type: ignore[misc]

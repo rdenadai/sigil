@@ -413,6 +413,10 @@ class CallScannerMixin:
         return self.call(node, str(node.value), node.children)
 
     def call(self: Any, node: ASTNode, name: str, children: Sequence[ASTNode]) -> Cell | None:
+        if "lemma_call" in node.metadata:
+            # Codegen leaves the call out, so its arguments are a pure function of the names around it.
+            self.function_frame(node.metadata["lemma_call"], children, None, node)
+            return None
         if "assert_comparison" in node.metadata or "assert_pattern" in node.metadata:
             # The message of a failure shows the values.
             values = [self.expression(child) for child in children]

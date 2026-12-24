@@ -188,6 +188,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0432` | Function without a `decreases` in a recursion with one ([SEP-055](055-static-verification.md#termination)) |
 | `E0433` | `decreases` of a function that does not call itself ([SEP-055](055-static-verification.md#termination)) |
 | `E0435` | Variant with a result type that is not allowed, or in a place that cannot use it ([SEP-050](050-gadts.md)) |
+| `E0436` | Lemma, or use of one, that is not allowed ([SEP-055](055-static-verification.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,

@@ -82,6 +82,7 @@ statement_end = newline | ? the previous token is dedent, or the next one is ded
 
 declaration = variable_declaration
             | function_declaration
+            | lemma_declaration
             | class_declaration
             | record_declaration
             | enum_declaration
@@ -129,6 +130,10 @@ compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
 function_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,
                           function_name, [ type_parameters ], lparen, [ parameter_list ], rparen,
                          [ arrow, function_return_type ], [ effect_clause ], colon, function_block;
+(* `lemma` is a contextual keyword directly before `fn`, only at module top level (SEP-055). A lemma is pure, its
+   contract has an `ensures`, and no program runs it. *)
+lemma_declaration = "lemma", function_keyword, identifier, lparen, [ parameter_list ], rparen,
+                    [ arrow, "None" ], colon, function_block;
 function_keyword = "fn" | "function";
 function_name = identifier | "main";
 parameter_list = parameter, { comma, parameter };
@@ -222,7 +227,7 @@ export_declaration = "export", ( exportable_declaration
                                 | identifier, { comma, identifier } );
 (* `variable_declaration` covers `let` and `const`, with a name or a
    destructuring pattern: `export let (a, b) = pair`. *)
-exportable_declaration = variable_declaration | function_declaration
+exportable_declaration = variable_declaration | function_declaration | lemma_declaration
                        | class_declaration | record_declaration | enum_declaration
                        | protocol_declaration | literal_declaration
                        | type_declaration
@@ -242,7 +247,7 @@ derived_declaration = "@", "derive", lparen, identifier, { comma, identifier }, 
 (* `@verify(strict)` before a top-level function is a compiler attribute: a
    build needs a proof of its checks (SEP-055). *)
 strict_function = "@", "verify", lparen, "strict", rparen, newline,
-                  [ "export" ], ( function_declaration | finishing_function );
+                  [ "export" ], ( function_declaration | lemma_declaration | finishing_function );
 (* A record takes no decorator. `@repr(C)` before a top-level record is a
    compiler attribute that gives it C struct layout (SEP-038). *)
 c_record_declaration = "@", "repr", lparen, "C", rparen, newline,

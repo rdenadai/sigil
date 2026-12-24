@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from src.analyzer.symbols import source_names
-from src.analyzer.types import BOOL, BYTE, NONE, EnumType, SemanticType
+from src.analyzer.types import BOOL
 from src.module_graph import ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
 from src.verification.cache import AnswerCache
 from src.verification.conditions import Conditions, Obligation, conditions
-from src.verification.program import NotModelled, Program, Subject
+from src.verification.program import NotModelled, Program, Source, Subject
+from src.verification.proofs import MAY_NOT_END, Checked, Proofs
 from src.verification.removal import Removal
-from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
-from src.verification.sums import cases, leaves
+from src.verification.script import Value
+from src.verification.shown import Shown, leaves, number_of
 from src.verification.solver import BUILD_RESOURCES, Answer, SolverError, ask, find_solver, question
 
 
@@ -98,18 +98,6 @@ class Report:
         )
 
 
-def _number(value: int, kind: SemanticType) -> int:
-    """The number that these bits mean."""
-    width = WIDTHS.get(kind, 0)
-    return value - 2**width if kind not in {BOOL, BYTE} and value >= 2 ** (width - 1) else value
-
-
-def _shown(value: int, kind: SemanticType) -> str:
-    if kind == BOOL:
-        return "true" if value else "false"
-    return str(_number(value, kind))
-
-
 class Questions:
     """Asks the solver, unless an earlier run saved the answer."""
 
@@ -144,12 +132,17 @@ class Verifier:
         def is_known(line: int | None) -> bool:
             return line is None or line >= facts
 
-        if not is_known(script.first_product):
-            # A product is hard for the solver on bits, and easy with integers of mathematics.
-            answer = ask(whole=True)
-            if answer.state == "unsat" or answer.state == "sat" and is_known(script.first_unknown):
-                return answer
-        return ask(whole=False)
+        # A product is hard for the solver on bits, and easy with integers of mathematics. One with a constant is not
+        # always, so there the integers have their turn when the bits were too hard.
+        bits = None
+        if is_known(script.first_hard_product):
+            bits = ask(whole=False)
+            if bits.state != "unknown" or bits.timed_out or is_known(script.first_product):
+                return bits
+        answer = ask(whole=True)
+        if answer.state == "unsat" or answer.state == "sat" and is_known(script.first_unknown):
+            return answer
+        return bits or ask(whole=False)
 
     def check(self, obligation: Obligation) -> Finding | None:
         if obligation.is_consistency:
@@ -174,7 +167,9 @@ class Verifier:
         parts += [value for _, value in obligation.states]
         parts += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
         shown = [leaf for value in parts for leaf in leaves(value)]
-        names = list(dict.fromkeys(value.term for value in shown if value.term[0] in "vt" and value.term != "true"))
+        # An element that was read later has a name that this question does not know.
+        terms = [value.term for value in shown if value.term[0] in "vt" and value.term != "true"]
+        names = list(dict.fromkeys(term for term in terms if int(term[1:]) <= obligation.names))
         answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=names)
         if answer.state == "unsat":
             return None
@@ -212,7 +207,7 @@ class Verifier:
             kinds = {value.term: value.kind for value in arguments}
             answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=list(kinds))
             if answer.state == "sat" and answer.values.keys() >= kinds.keys():
-                numbers = [_number(answer.values[name], kind) for name, kind in kinds.items()]
+                numbers = [number_of(answer.values[name], kind) for name, kind in kinds.items()]
                 if numbers not in found:
                     found.append(numbers)
         return found
@@ -226,32 +221,8 @@ class Verifier:
         reason = "it reached its time limit" if answer.timed_out else "it reached its resource limit"
         return Finding("E0426", f"the solver could not {what}", obligation.node, note=reason)
 
-    @staticmethod
-    def _shown_case(value: Sum, text: Callable[[Term], str]) -> str:
-        """The value as Sigil writes it. The solver knows its tag as a number."""
-        tag = text(value.tag)
-        if not tag.isdecimal():
-            return "?"
-        name, fields = cases(value.kind)[int(tag)]
-        parts = list(map(text, value.fields[int(tag)] or ()))
-        if isinstance(value.kind, EnumType):
-            name = f"{source_names(str(value.kind))}.{name}"
-            named = ", ".join(f"{field}: {part}" for field, part in zip(fields, parts, strict=True))
-            return f"{name} {{ {named} }}" if named else name
-        return f"{name}({parts[0]})" if name and parts else name or parts[0]
-
     def _counterexample(self, calls: list[Any], obligation: Obligation, answer: Answer) -> tuple[str, bool]:
-        def text(value: Term) -> str:
-            if isinstance(value, Hidden):
-                return "None" if value.kind == NONE else "..."
-            if isinstance(value, Sum):
-                return self._shown_case(value, text)
-            if value.term.startswith("(_ bv"):
-                return _shown(int(value.term[5:].split()[0]), value.kind)
-            if value.term in {"true", "false"}:
-                return value.term
-            return _shown(answer.values[value.term], value.kind) if value.term in answer.values else "?"
-
+        text = Shown(answer.values, self._found.cases, self._found.script.texts).text
         parts = [f"{name} = {text(value)}" for name, value in self._found.parameters]
         made = [
             f"{call.name}({', '.join(map(text, call.arguments))}) = {text(call.result)}"
@@ -264,36 +235,31 @@ class Verifier:
         return shown, bool(made)
 
 
-def _verify_function(
-    questions: Questions, program: Program, module: str, subject: Subject, report: Report, removal: Removal | None
-) -> list[Finding]:
+def _check(questions: Questions, program: Program, module: str, subject: Subject, proven: frozenset[Source]) -> Checked:
     try:
-        found = conditions(program, module, subject)
+        found = conditions(program, module, subject, proven=proven)
     except NotModelled as gap:
-        report.skipped += 1
         node = gap.node if gap.node is not None and gap.node.token is not None else subject.node
         if not subject.name:
-            return [Finding("E0427", "this code is not verified: only functions are", node)]
+            text = "this code is not verified: only functions are"
+            return Checked(subject, None, [Finding("E0427", text, node)], rests=gap.rests)
         reason = gap.reason if gap.reason.startswith("it ") else f"it uses {gap.reason}"
-        return [Finding("E0427", f"'{subject.name}' is not verified: {reason}", node)]
+        text = f"'{subject.name}' is not verified: {reason}"
+        return Checked(subject, None, [Finding("E0427", text, node)], rests=gap.rests)
     verifier = Verifier(questions, found)
-    findings: list[Finding] = []
-    refused = set()
+    checked = Checked(subject, found, [], rests=frozenset(found.rests))
+    # The lemmas and functions whose missing proof can be the reason.
+    unproven = " and ".join(repr(name) for _, name in sorted(found.rests - proven))
     for obligation in found.obligations:
         finding = verifier.check(obligation)
         if finding is not None:
-            findings.append(finding)
-            refused.add(obligation.key)
+            if unproven and finding.code == "E0425":
+                finding.help = f"There is no complete proof of {unproven}, so a call of a lemma gives no fact here"
+            checked.findings.append(finding)
+            checked.refused.add(obligation.key)
             if finding.code == "E0428":
                 break  # Whatever comes after a contradiction would count as proven.
-    if findings:
-        report.unproven += 1
-    else:
-        report.proven += 1
-        report.partial += found.partial
-    if removal is not None:
-        removal.add(module, subject, found, refused)
-    return findings
+    return checked
 
 
 def solver_finding(error: SolverError) -> Finding:
@@ -321,13 +287,40 @@ def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Requ
                 f"sigil.toml asks for the solver {request.solver}, and this is {questions.solver}",
                 "Install that version, or change `solver` under [verify]",
             )
-        removal = Removal(program, lambda found, item: Verifier(questions, found).check(item) is None)
+        proofs = Proofs(program, partial(_check, questions, program))
+        chosen = [(module, subject) for module, subject, strict in subjects if strict or not request.only_strict]
+        proofs.settle(chosen, [(module, subject) for module, subject, _ in subjects])
+        removal = Removal(program, lambda found, item: Verifier(questions, found).check(item) is None, proofs.proven)
         for module, subject, strict in subjects:
-            if request.only_strict and not strict:
-                continue
-            for finding in _verify_function(
-                questions, program, module, subject, report, removal if request.removes else None
+            checked = proofs.checked.get(id(subject.node))
+            # A lemma without a proof is the reason that strict code has none.
+            if (
+                checked is None
+                or not strict
+                and request.only_strict
+                and not getattr(subject.node.value, "is_lemma", False)
             ):
+                continue
+            if (doubt := proofs.doubt(checked)) is not None:
+                text = f"the calls of the lemma '{subject.name}' give no fact: {doubt}"
+                checked.findings.append(
+                    Finding(
+                        "E0425",
+                        text,
+                        subject.node,
+                        help="A proof by induction needs a `decreases`" if doubt == MAY_NOT_END else None,
+                    )
+                )
+            if checked.found is None:
+                report.skipped += 1
+            elif checked.findings:
+                report.unproven += 1
+            else:
+                report.proven += 1
+                report.partial += checked.found.partial
+            if request.removes and checked.found is not None:
+                removal.add(module, subject, checked.found, checked.refused)
+            for finding in checked.findings:
                 finding.filename = graph.modules[module].filename
                 if strict:
                     finding.severity = "error"

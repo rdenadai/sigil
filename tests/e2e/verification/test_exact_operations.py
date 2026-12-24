@@ -11,6 +11,7 @@ Coverage program: docs/examples/04-expert/32-static-verification.sl
 
 from __future__ import annotations
 
+import re
 import subprocess
 from array import array
 from collections.abc import Callable
@@ -26,6 +27,7 @@ from src.verification.conditions import _Follower
 from src.verification.program import Program
 from src.verification.script import WIDTHS, constant, limits, sort
 from tests.e2e.native_harness import E2E_SKIP, compile_program
+from tests.e2e.verification import composed_values
 from tests.verification.programs import analyze
 from tests.verification.smt import compile_terms, compile_whole_terms
 from tests.verification.solver import needs_z3
@@ -173,6 +175,7 @@ FUNCTIONS: dict[str, tuple[list[str], str, str]] = {
         "let c = a\n    match shape_of(a, b):\n        Rect { width } => c := c + width\n        Point => c := b\n"
         "        _ => c := 5\n    return c",
     ),
+    **composed_values.FUNCTIONS,
 }
 
 # What `requires` allows, and how many checks the solver can then take out. The others keep all that they need.
@@ -278,6 +281,7 @@ pure fn shape_of(a: int8, b: int8) -> Shape:
 
 """
 SOURCE += "pure fn difference(a: int8, b: int8) -> int8:\n    if a < b:\n        return b - a\n    return a - b\n\n"
+SOURCE += composed_values.SOURCE
 
 DRIVER = """#include <setjmp.h>
 #include <signal.h>
@@ -287,6 +291,8 @@ DRIVER = """#include <setjmp.h>
 
 static sigjmp_buf back;
 static void stopped(int signal) { siglongjmp(back, signal); }
+/* An index out of range ends the program with a status. The linker sends that call here. */
+void __wrap_exit(int status) { siglongjmp(back, status); }
 
 static void put(int64_t trapped, int64_t value) {
     int64_t both[2] = {trapped, value};
@@ -298,25 +304,25 @@ static void put(int64_t trapped, int64_t value) {
 Functions = dict[str, tuple[list[str], str, str]]
 
 
-def _program(functions: Functions, others: str = SOURCE) -> str:
+def _program(functions: Functions, others: str = SOURCE, word: str = "pure fn") -> str:
     parts = [others]
     for name, (kinds, result, body) in functions.items():
         parameters = ", ".join(f"{letter}: {kind}" for letter, kind in zip("ab", kinds, strict=False))
         arguments = ", ".join("ab"[: len(kinds)])
-        parts.append(f"pure fn {name}({parameters}) -> {result}:\n    {body}\n")
+        parts.append(f"{word} {name}({parameters}) -> {result}:\n    {body}\n")
         parts.append(f"export extern 'C' fn c_{name}({parameters}) -> {result}:\n    return {name}({arguments})\n")
     return "\n".join(parts)
 
 
 def _run_natively(
-    tmp_path: Path, functions: Functions, *options: str, others: str = SOURCE
+    tmp_path: Path, functions: Functions, *options: str, others: str = SOURCE, word: str = "pure fn"
 ) -> tuple[dict[str, list[int | None]], str]:
     """Return the results of each function for all its arguments, None where it stopped, and what the compiler said.
 
     `stops.txt` has the reasons of the stops.
     """
     source = tmp_path / "operations.sl"
-    source.write_text(_program(functions, others))
+    source.write_text(_program(functions, others, word))
     built = compile_program(source, tmp_path, "--emit=staticlib", *options)
     assert built.returncode == 0, built.stderr
     code = [DRIVER]
@@ -340,7 +346,9 @@ def _run_natively(
     driver, binary = tmp_path / "driver.c", tmp_path / "driver"
     driver.write_text("\n".join(code))
     library = str(tmp_path / "liboperations.a")
-    subprocess.run(["cc", "-w", "-o", str(binary), str(driver), library, "-lm", "-lpthread"], check=True)
+    subprocess.run(
+        ["cc", "-w", "-o", str(binary), str(driver), library, "-lm", "-lpthread", "-Wl,--wrap=exit"], check=True
+    )
     with (tmp_path / "stops.txt").open("wb") as stops:
         done = subprocess.run([str(binary)], stdout=subprocess.PIPE, stderr=stops, check=True, timeout=120)
     numbers = array("q", done.stdout)
@@ -374,27 +382,41 @@ def _shown(rows: list[tuple[tuple[int, ...], object, object]]) -> str:
     return "; ".join(f"{row} is {model}, not {native}" for row, model, native in rows[:5])
 
 
+def _definitions(lines: list[str], parameters: list[str]) -> list[str]:
+    """The definitions of a script. A name without a value is of something that no function here reads, so it gets 0."""
+    found = []
+    for line in lines:
+        if line.startswith("(define-fun"):
+            found.append(line)
+        elif (declared := re.match(r"\(declare-fun (\w+) \(\) (Bool|Int|\(_ BitVec (\d+)\))\)", line)) is not None:
+            name, kind, width = declared.groups()
+            zero = "false" if kind == "Bool" else f"(_ bv0 {width})" if width else "0"
+            if name not in parameters:
+                found.append(f"(define-fun {name} () {kind} {zero})")
+    return found
+
+
 class _Model:
     """What verification knows of one function: whether each check holds, and the result."""
 
-    def __init__(self, program: Program, name: str) -> None:
-        self.kinds, self.result, _ = FUNCTIONS[name]
+    def __init__(self, program: Program, name: str, functions: Functions = FUNCTIONS) -> None:
+        self.kinds, self.result, _ = functions[name]
         module, subject = next(item for item in program.subjects() if item[1].name == name)
         follower = _Follower(program)
         follower.follow(module, subject)
-        *others, (_, last) = follower.frame.results
+        *others, (_, last, _) = follower.frame.results
         assert last is not None
         value = last.term
-        for path, other in reversed(others):
+        for path, other, _ in reversed(others):
             assert other is not None
             value = f"(ite {path} {other.term} {value})"
         self.value = value
         self.fine = f"(and true {' '.join(f'(=> {item.path} {item.goal})' for item in follower.obligations)})"
         # Without the facts: they say that no check failed, which is what this has to find out.
-        self.lines = [line for line in follower.script.lines if line.startswith("(define-fun")]
-        self.whole_lines = [line for line in follower.script.whole_lines if line.startswith("(define-fun")]
-        self.is_whole = follower.script.first_unknown is None
         self.parameters = [value.term for _, value in follower.parameters]
+        self.lines = _definitions(follower.script.lines, self.parameters)
+        self.whole_lines = _definitions(follower.script.whole_lines, self.parameters)
+        self.is_whole = follower.script.first_unknown is None
 
     def differences(self, native: list[int | None]) -> str:
         """Compare the model with the compiled program for all arguments."""

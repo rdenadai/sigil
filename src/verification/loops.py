@@ -11,11 +11,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.analyzer.contracts.loops import body_of, checks_of, has_measure
-from src.analyzer.types import BOOL, RangeType
+from src.analyzer.types import BOOL, INT64, RangeType
 from src.lexer import TokenOperator
 from src.parser.schema import ASTNode, ASTType
-from src.verification.program import NotModelled, nodes_of
-from src.verification.script import WIDTHS, Script, Term, Value, constant, limits, number
+from src.verification.program import NotModelled, is_list, nodes_of
+from src.verification.script import WIDTHS, Ref, Script, Seq, Term, Value, constant, limits, number
 
 State = tuple[str, dict[int, Term]]
 
@@ -38,13 +38,36 @@ class _Range:
     inclusive: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _Walk:
+    """The elements of a list, in their order. When its length is not fixed, the loop can go on for ever."""
+
+    source: Term
+    is_fixed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Lists:
+    """The lists of before a loop as an iteration finds them, and what the loop can change of them."""
+
+    before: dict[int, Seq]
+    grown: set[int]
+    written: set[int]
+    own: set[int]
+    settled: int
+    touched: int
+
+
 def _changed(loop: ASTNode) -> set[str]:
     """The names that the test or the body of a loop gives a new value."""
-    return {
-        str(node.children[0].value)
-        for node in nodes_of(loop)
-        if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER
-    }
+    targets = []
+    for node in nodes_of(loop):
+        if node.type == ASTType.ASSIGNMENT_EXPRESSION:
+            targets.append(node.children[0])
+        elif node.type == ASTType.DESTRUCTURING_ASSIGNMENT:
+            targets.extend(nodes_of(node.children[1]))
+    names = {ASTType.IDENTIFIER, ASTType.IDENTIFIER_PATTERN, ASTType.BINDING_PATTERN, ASTType.REST_PATTERN}
+    return {str(target.value) for target in targets if target.type in names}
 
 
 class LoopsMixin:
@@ -53,15 +76,24 @@ class LoopsMixin:
     cells: dict[int, Term]
 
     def _loop(self: Any, node: ASTNode) -> None:
-        values = self._range(node) if node.type == ASTType.FOR_STATEMENT else None
-        if values is None and not has_measure(node):
-            self.partial = True
+        if self._unrun:
+            raise NotModelled("a loop of a function without a contract in the call of a lemma", node)
+        source = self._source(node) if node.type == ASTType.FOR_STATEMENT else None
+        values = source if isinstance(source, _Range) else None
         self._loop_checks(node, values and values.first, starts=True)
         for name in sorted(_changed(node)):
             if (cell := self._find(name)) is not None:
+                if self._can_hold_list(self.cells[cell].kind):
+                    raise NotModelled("a loop that gives a variable another list", node)
                 self.cells[cell] = self._declared(self.kinds.get(cell, self.cells[cell].kind))
                 if self._site is None and not name.startswith("."):
                     self.states[name] = self.cells[cell]
+        lists = self._change_lists(node)
+        walk = None
+        if source is not None and values is None:
+            walk = _Walk(source, not isinstance(source, Ref) or source.cell not in lists.grown)
+        if values is None and not has_measure(node) and not (walk and walk.is_fixed):
+            self.partial = True
         cursor = values and self._cursor(values, node)
         trusting, self._trusting = self._trusting, True  # The same check ran right before.
         for check in checks_of(node):
@@ -78,6 +110,13 @@ class LoopsMixin:
                 lambda: self._iteration(node, cursor),
                 lambda: self._leave(loop.leaves),
             )
+        elif walk is not None:
+            place = self._place(walk)
+            self._branch(
+                self.script.compare("<", place, self._length(self._contents(walk.source))).term,
+                lambda: self._iteration(node, *self._found_at(node, walk, place)),
+                lambda: self._leave(loop.leaves),
+            )
         elif node.value is None:
             self._statements(body_of(node))
         else:
@@ -89,6 +128,7 @@ class LoopsMixin:
         if self.path != "false":
             self._leave(loop.again)
         self.frame.loops.pop()
+        self._check_lists(lists, loop, node)
         if self._merge(loop.again):
             following = None
             if values is not None:
@@ -103,18 +143,14 @@ class LoopsMixin:
         states.append((self.path, dict(self.cells)))
         self.path = "false"
 
-    def _merge(self, states: list[State]) -> bool:
+    def _merge(self: Any, states: list[State]) -> bool:
         """Go on from states of which only one can be the real one."""
         if not states:
             self.path = "false"
             return False
         (self.path, self.cells), *others = states
         for path, cells in others:
-            self.cells = {
-                cell: self.script.choose(path, cells[cell], value)
-                for cell, value in self.cells.items()
-                if cell in cells
-            }
+            self.cells = self._join_cells(path, cells, self.cells)
             self.path = self.script.either(path, self.path)
         return True
 
@@ -148,7 +184,9 @@ class LoopsMixin:
         self.frame.scopes.append({})
         if variable is not None:
             self._declare(str(node.value[0].value), variable)
-        use(self._boolean(check.children[0]), check)
+        with self._specification():
+            holds = self._boolean(check.children[0])
+        use(holds, check)
         self.frame.scopes.pop()
 
     def _measure_check(self: Any, node: ASTNode) -> None:
@@ -171,11 +209,14 @@ class LoopsMixin:
 
     # Ranges.
 
-    def _range(self: Any, node: ASTNode) -> _Range:
+    def _source(self: Any, node: ASTNode) -> _Range | Term:
+        """What a `for` goes over."""
         source = node.children[len(node.value)]
         kind = self.frame.types.get(id(source))
+        if kind is not None and is_list(kind):
+            return self._any(source)  # type: ignore[no-any-return]
         if source.type != ASTType.RANGE_EXPRESSION or not isinstance(kind, RangeType) or kind.element not in WIDTHS:
-            raise NotModelled("a loop over something other than a range like `0..n`", node)
+            raise NotModelled("a loop over something other than a list or a range like `0..n`", node)
         first, last = (self._plain(self._convert(bound, kind.element), bound) for bound in source.children)
         down = self.script.compare(">", first, last).term
         return _Range(first, last, down, source.value == TokenOperator.RANGE_INCLUSIVE)
@@ -211,9 +252,10 @@ class LoopsMixin:
         up, down = (self.script.compare(f"{side}{same}", cursor, values.last).term for side in "<>")
         return self.script.define(BOOL, self._either_way(values, up, down)).term
 
-    def _iteration(self: Any, node: ASTNode, cursor: Value) -> None:
+    def _iteration(self: Any, node: ASTNode, *values: Term) -> None:
         self.frame.scopes.append({})
-        self._declare(str(node.value[0].value), cursor)
+        for name, value in zip(node.value, values, strict=True):
+            self._declare(str(name.value), value)
         self._statements(body_of(node))
         self.frame.scopes.pop()
 
@@ -237,6 +279,82 @@ class LoopsMixin:
 
             self._branch(stops, end, lambda: None)
         return following
+
+    # Lists.
+
+    def _change_lists(self: Any, node: ASTNode) -> _Lists:
+        """Forget the elements of each list that an iteration can change."""
+        grown: set[int] = set()
+        changed: set[int] = set()
+        for item in nodes_of(node):
+            inner = item.children[0] if item.type == ASTType.CLASS_MEMBER_ACCESS and item.children else item
+            if inner is not item and str(inner.metadata.get("builtin_member")).startswith(("list.", "array.")):
+                if inner.value not in {"get", "contains"}:
+                    (changed if inner.value == "set" else grown).update(self._lists_of(str(item.value)))
+            elif inner.type == ASTType.CALL_EXPRESSION and self.program.follows(inner.metadata.get("resolved_symbol")):
+                if not inner.metadata["resolved_symbol"].declaration.value.is_pure:
+                    grown |= self.objects - self.own
+                    for argument in inner.children:
+                        if argument.type == ASTType.IDENTIFIER:
+                            grown.update(self._lists_of(str(argument.value)))
+        for cell in (grown | changed) & self.cells.keys():
+            old = self.cells[cell]
+            self.cells[cell] = self._unknown(old.kind, None if cell in grown else old.length)
+        if self._site is None:
+            names = {name: cell for scope in self.frame.scopes for name, cell in scope.items()}
+            for name, cell in names.items():
+                value = self.cells[cell]
+                if isinstance(value, Ref) and value.cell in grown | changed:
+                    self.states[name] = self.cells[value.cell]
+        before = {cell: self.cells[cell] for cell in self.objects & self.cells.keys()}
+        return _Lists(before, grown, changed, set(self.own), self.settled, self.touched)
+
+    @staticmethod
+    def _length(value: Term) -> Value:
+        assert isinstance(value, Seq)
+        return value.length
+
+    def _lists_of(self: Any, name: str) -> set[int]:
+        cell = self._find(name)
+        value = self.cells[cell] if cell is not None else None
+        return {value.cell} if isinstance(value, Ref) else set()
+
+    def _check_lists(self: Any, lists: _Lists, loop: Loop, node: ASTNode) -> None:
+        """An iteration has to leave the lists as the next one finds them, also where no name shows the change."""
+        for cell, before in lists.before.items():
+            for _, cells in loop.again:
+                after = cells[cell]
+                if (
+                    cell in lists.grown
+                    or after == before
+                    or cell in lists.written
+                    and self._length(after) == self._length(before)
+                ):
+                    continue
+                raise NotModelled("a loop that changes a list in a function that it calls", node)
+        if not lists.own & lists.before.keys() <= self.own:
+            raise NotModelled("a loop that gives a list to other code", node)
+        if self.settled != lists.settled and self.touched != lists.touched:
+            raise NotModelled("a loop that calls a function and chooses between two lists", node)
+
+    def _place(self: Any, walk: _Walk) -> Value:
+        """The index of the next element before some test."""
+        place = self.script.declare(INT64)
+        zero = constant(0, INT64)
+        self._assume(self.script.compare(">=", place, zero).term)
+        if walk.is_fixed:
+            last = self._length(self._contents(walk.source))
+            starts = self.script.compare("==", place, zero).term
+            self._assume(self.script.either(starts, self.script.compare("<=", place, last).term))
+        return place
+
+    def _found_at(self: Any, node: ASTNode, walk: _Walk, place: Value) -> list[Term]:
+        """What an iteration gives to its names."""
+        found = [place, self._read(self._contents(walk.source), place)][-len(node.value) :]
+        for name, value in zip(node.value, found, strict=True):
+            if self._site is None and name.value != "_":
+                self.states[str(name.value)] = value
+        return found
 
 
 __all__ = ["Loop", "LoopsMixin"]

@@ -9,6 +9,7 @@ from src.analyzer import SemanticAnalyzer
 from src.analyzer.classes.unset_fields import unset_field_errors
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
 from src.analyzer.contracts.folding import is_decided
+from src.analyzer.contracts.lemmas import erase_lemmas
 from src.analyzer.core_methods import core_methods
 from src.analyzer.purity.check import purity_errors
 from src.analyzer.purity.program import ModulePurity, PurityAnalysis
@@ -364,6 +365,7 @@ def compile_module_graph(
     from src.codegen.ffi import FFI_INIT
     from src.codegen.workers import isolate_workers
 
+    erase_lemmas(analyses)
     llvm_modules = []
     exports = bool(c_exports(graph, analyses))
     c_imports = {

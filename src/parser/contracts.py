@@ -3,7 +3,15 @@
 from collections.abc import Set
 from typing import Any
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenIndentation, TokenKeyword, TokenLiteral, TokenOperator
+from src.lexer import (
+    TokenAnnotationTypes,
+    TokenDelimiter,
+    TokenIdentifier,
+    TokenIndentation,
+    TokenKeyword,
+    TokenLiteral,
+    TokenOperator,
+)
 from src.parser.base import ParserBase
 from src.parser.schema import ASTNode, ASTType, ParserError
 
@@ -57,6 +65,30 @@ class ContractParserMixin(ParserBase):
                 column=token.column if token else None,
                 code="E0400",
             )
+
+    def _lemma_declaration(self) -> ASTNode:
+        """Parse `lemma fn name(...) -> None:`, a pure function that is only a proof of its `ensures`."""
+        start = self._match({TokenIdentifier.IDENTIFIER})
+
+        def error(message: str, help: str | None = None) -> ParserError:
+            return ParserError(message, line=start.line, column=start.column, code="E0436", help=help)
+
+        if self._indentation_depth() != 0:  # type: ignore[attr-defined]
+            raise error("A lemma goes at the top of a file", "Move it out of the function")
+        lemma: ASTNode = self._function_statement()  # type: ignore[attr-defined]
+        if lemma.type != ASTType.FUNCTION_DECLARATION:
+            raise error("`main` cannot be a lemma, because no program runs a lemma")
+        function = lemma.value
+        if function.type_parameters:
+            raise error("A lemma takes no type parameters", "Write a lemma for each type that needs one")
+        if function.return_type_node is not None or function.return_type != TokenAnnotationTypes.NONE:
+            raise error(
+                "A lemma returns nothing", "Say what it proves in its `ensures`, and end the line with `-> None:`"
+            )
+        if not any(clause.value == "ensures" for clause in lemma.metadata.get("contract", ())):
+            raise error(f"The lemma '{function.name}' has no `ensures`, so it proves nothing")
+        function.is_pure = function.is_lemma = True
+        return lemma
 
     def _refinement_declaration(self) -> ASTNode:
         """Parse `type Port = int32 where 1 <= value <= 65535`; `where` is a keyword only here."""

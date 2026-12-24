@@ -13,12 +13,13 @@ from pathlib import Path
 from random import Random
 
 from tests.e2e.native_harness import E2E_SKIP
-from tests.e2e.verification.test_exact_operations import SOURCE, Functions, _run_natively
+from tests.e2e.verification.test_exact_operations import Functions, _run_natively
 from tests.verification.solver import needs_z3
 
 pytestmark = [needs_z3, E2E_SKIP]
 
 COUNT = 8
+SOURCE = "type Small = int8 where -50 <= value <= 50\n\n"
 REQUIRES = ["{0} >= 0", "{0} >= 0 and {1} > 0", "0 <= {0} <= 20", "{1} != 0", "{0} >= {1}"]
 ENSURES = ["result <= x", "result >= 0", "result != 77", "0 <= result <= 20", "x > 5 or result < 9", "result >= y"]
 VALUES = ["x", "y", "x // 2", "x % 7", "min(x, int8(10))", "max(x, y)", "x - y", "y == 0 ? x : x % y"]
@@ -60,20 +61,26 @@ def _function(helper: str, required: str, choose: Random) -> str:
 
 
 def test_random_contracts_without_their_proven_clauses(tmp_path: Path) -> None:
-    others, functions = SOURCE, Functions()
-    for seed in range(COUNT):
-        choose = Random(seed)
-        helper, required = _helper(f"help_{seed}", choose)
-        others += helper
-        functions[f"random_{seed}"] = ["int8", "int8"], "int8", _function(f"help_{seed}", required, choose)
-    expected, _ = _run_natively(tmp_path, functions, others=others)
-    stops = (tmp_path / "stops.txt").read_text()
-    assert sum(any(value is not None for value in values) for values in expected.values()) > COUNT // 2
+    stops, with_result, removed = "", 0, 0
+    for first in range(0, COUNT, 2):  # The proofs of all of them in one program take as long as a compilation may.
+        others, functions = SOURCE, Functions()
+        for seed in (first, first + 1):
+            choose = Random(seed)
+            helper, required = _helper(f"help_{seed}", choose)
+            others += helper
+            functions[f"random_{seed}"] = ["int8", "int8"], "int8", _function(f"help_{seed}", required, choose)
+        expected, _ = _run_natively(tmp_path, functions, others=others)
+        stopped = (tmp_path / "stops.txt").read_text()
+        found, said = _run_natively(tmp_path, functions, "--verify=remove", "--optimize", others=others)
+        assert [name for name in functions if found[name] != expected[name]] == []
+        assert (tmp_path / "stops.txt").read_text() == stopped
+        summary = re.search(r"removed (\d+) check\(s\)", said)
+        assert summary is not None, said
+        removed += int(summary[1])
+        stops += stopped
+        with_result += sum(any(value is not None for value in values) for values in expected.values())
+    assert with_result > COUNT // 2
     # Each kind of clause stops some of them.
     for word in ("requires", "ensures", "decreases", "invariant", "Small requires"):
         assert f"violated: {word}" in stops, word
-    found, said = _run_natively(tmp_path, functions, "--verify=remove", "--optimize", others=others)
-    assert [name for name in functions if found[name] != expected[name]] == []
-    assert (tmp_path / "stops.txt").read_text() == stops
-    removed = re.search(r"removed (\d+) check\(s\)", said)
-    assert removed is not None and int(removed[1]) > 6 * COUNT, said
+    assert removed > 6 * COUNT

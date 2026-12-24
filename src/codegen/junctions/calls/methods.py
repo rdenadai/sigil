@@ -474,14 +474,8 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         """Emit the call as if the source had it with one value for each argument."""
         analyzed_call = analyzed_access.children[0]
         late = self._resolves_method_late(analyzed_access)
-        pointer = ir.IntType(8).as_pointer()
         index = getattr(self, "_junction_collection_callback_index", 0)
         self._junction_collection_callback_index = index + 1
-        callback = ir.Function(
-            self.module,
-            ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=self._module_symbol_name(f".sigil.junction.collection.{index}"),
-        )
         on_super = analyzed_access.value == "super"
         receiver_name = "self" if on_super else f"__junction_collection_{index}"
         arguments = [
@@ -499,58 +493,16 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         access = ASTNode(
             type=ASTType.CLASS_MEMBER_ACCESS, value="super" if on_super else receiver_name, children=[call]
         )
-        previous_builder = self._builder
-        previous_locals = self._locals
-        previous_types = self._local_semantic_types
-        previous_temporaries = getattr(self, "_expression_temporaries", [])
-        previous_defaults = self._default_values  # type: ignore[has-type]
-        self._default_values = {}  # One of them can have the name `self`.
-        try:
-            self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
-            self._expression_temporaries = []  # type: ignore[var-annotated]
-            receiver_address = self._builder.load(callback.args[0])
-            self._locals = {
-                receiver_name: self._builder.bitcast(receiver_address, self._llvm_type(receiver_type).as_pointer())
-            }
-            self._local_semantic_types = {receiver_name: receiver_type}
-            self._analysis["node_types"][self._keep_synthetic_node(access)] = result_type  # type: ignore[attr-defined]
-            self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type  # type: ignore[attr-defined]
-            for position, argument in enumerate(arguments):
-                runtime_index = runtime_order.index(position + 1)
-                semantic_type = runtime_types[runtime_index]
-                address = self._builder.load(
-                    self._builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
-                )
-                slot = self._builder.bitcast(address, self._llvm_type(semantic_type).as_pointer())
-                if late and semantic_type != parameter_types[position]:
-                    value = self._coerce_junction_argument(
-                        self._builder, self._builder.load(slot), semantic_type, parameter_types[position]
-                    )
-                    semantic_type = parameter_types[position]
-                    slot = self._builder.alloca(value.type, name="junction_method_argument_value")
-                    self._builder.store(value, slot)
-                self._locals[str(argument.value)] = slot
-                self._local_semantic_types[str(argument.value)] = semantic_type
-                self._analysis["node_types"][self._keep_synthetic_node(argument)] = semantic_type  # type: ignore[attr-defined]
-            value = self._emit_member_access(access)
-            output_type = ir.IntType(8) if result_type == NONE else self._llvm_type(result_type)
-            if result_type == NONE:
-                value = ir.Constant(output_type, 0)
-            self._builder.store(value, self._builder.bitcast(callback.args[1], output_type.as_pointer()))
-            self._forget_expression_temporary(value)  # type: ignore[attr-defined]
-            self._drain_expression_temporaries()  # type: ignore[attr-defined]
-            self._builder.ret_void()
-        finally:
-            for argument in arguments:
-                self._analysis["node_types"].pop(id(argument), None)
-            self._analysis["node_types"].pop(id(call), None)
-            self._analysis["node_types"].pop(id(access), None)
-            self._builder = previous_builder
-            self._locals = previous_locals
-            self._local_semantic_types = previous_types
-            self._expression_temporaries = previous_temporaries
-            self._default_values = previous_defaults
-        return callback
+        return self._emit_source_call_callback(
+            f".sigil.junction.collection.{index}",
+            access,
+            arguments,
+            runtime_types,
+            parameter_types,
+            result_type,
+            runtime_order,
+            receiver=(receiver_name, receiver_type),
+        )
 
     @staticmethod
     def _junction_method_argument_order(member_call, analyzed_call, runtime_order):
@@ -650,7 +602,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                 pointer_address = self._builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
                 value_address = self._builder.load(pointer_address)
                 self._locals[str(argument.value)] = self._builder.bitcast(
-                    value_address, self._llvm_type(semantic_type).as_pointer()
+                    value_address, self._junction_member_slot_type(semantic_type)
                 )
                 self._local_semantic_types[str(argument.value)] = semantic_type
                 self._analysis["node_types"][self._keep_synthetic_node(argument)] = semantic_type  # type: ignore[attr-defined]
@@ -690,14 +642,15 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments: list[Any] = [None] * len(expected_types)
+        owned: list[tuple[ir.Value, SemanticType]] = []
         for input_index, expected_index in enumerate(argument_order):
             semantic_type = argument_types[input_index]
             address = builder.load(
                 builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), input_index)], inbounds=True)
             )
-            value = builder.load(builder.bitcast(address, self._llvm_type(semantic_type).as_pointer()))
-            arguments[expected_index] = self._coerce_junction_argument(
-                builder, value, semantic_type, expected_types[expected_index]
+            value = builder.load(builder.bitcast(address, self._junction_member_slot_type(semantic_type)))
+            arguments[expected_index] = self._enter_junction_parameter(
+                builder, value, semantic_type, expected_types[expected_index], owned
             )
 
         receiver = arguments[0]
@@ -716,6 +669,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         )
         callee = builder.bitcast(method_pointer, function_type.as_pointer())
         result = builder.call(callee, (data, *arguments[1:]), name="junction_protocol_method_call")
+        self._leave_junction_parameters(builder, owned)
         if result_type == NONE:
             builder.store(ir.Constant(ir.IntType(8), 0), builder.bitcast(callback.args[1], ir.IntType(8).as_pointer()))
         else:
@@ -742,13 +696,14 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments: list[Any] = [None] * len(expected_types)
+        owned: list[tuple[ir.Value, SemanticType]] = []
         for input_index, expected_index in enumerate(argument_order):
             semantic_type = argument_types[input_index]
             address = builder.load(builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), input_index)]))
-            typed_address = builder.bitcast(address, self._result_payload_llvm_type(semantic_type).as_pointer())
+            typed_address = builder.bitcast(address, self._junction_member_slot_type(semantic_type))
             value = builder.load(typed_address)
-            arguments[expected_index] = self._coerce_junction_argument(
-                builder, value, semantic_type, expected_types[expected_index]
+            arguments[expected_index] = self._enter_junction_parameter(
+                builder, value, semantic_type, expected_types[expected_index], owned
             )
         if arguments[0].type != function.function_type.args[0]:
             # The method is inherited, so it takes the object as a base of the class of the member.
@@ -759,6 +714,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
             receiver = arguments[0]
             callee = self._virtual_method(builder, receiver, *virtual_slot, function.function_type)  # type: ignore[attr-defined]
             result = builder.call(callee, arguments, name="junction_virtual_method_call")
+        self._leave_junction_parameters(builder, owned)
         if result_type == NONE:
             builder.store(ir.Constant(ir.IntType(8), 0), builder.bitcast(callback.args[1], ir.IntType(8).as_pointer()))
         else:
