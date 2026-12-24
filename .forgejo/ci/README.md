@@ -8,10 +8,11 @@ official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
 
 Pull requests skip the native tests (`-m "e2e and not performance"`), the
-slowest step, and the checks that read their results. Pushes to `main`, the
-nightly schedule and manual runs take them, so a native regression shows up
-on `main` within one run of the merge. Run the native tests a change touches
-locally before opening its pull request.
+slowest step, and the checks that read their results. A merge into `main` starts
+no run. The nightly schedule and manual runs take the native tests, so a native
+regression can stay on `main` until the next of them. Run the native tests a
+change touches locally before opening its pull request, and start a run by hand
+after a group of merges.
 
 Fast and native tests write separate Python coverage data files. Coverage.py
 instruments spawned Python compiler processes, including those launched and
