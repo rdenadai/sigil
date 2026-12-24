@@ -11,6 +11,7 @@ from src.analyzer.types import (
     NONE,
     STRING,
     ChildType,
+    ClassType,
     CollectionType,
     FileHandleType,
     FunctionType,
@@ -31,6 +32,7 @@ from src.analyzer.types import (
     TypeParameterType,
     WorkerType,
 )
+from src.parser.schema import ASTNode, ASTType
 
 # The records that the std modules declare and natives return. Their C layout is in src/runtime/std/.
 IO_ERROR = RecordType(qualified_codegen_name("std.io", "IoError"))
@@ -38,6 +40,8 @@ NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
 FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
 SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
+RANDOM_ERROR = RecordType(qualified_codegen_name("std.random", "RandomError"))
+_DURATION = ClassType(qualified_codegen_name("std.time", "Duration"))
 WORKER_ERROR = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
 MATRIX_ERROR = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
@@ -49,6 +53,7 @@ STD_ERRORS: dict[SemanticType, str] = {
     SHARED_ERROR: "shared",
     WORKER_ERROR: "worker",
     MATRIX_ERROR: "matrix",
+    RANDOM_ERROR: "random",
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
@@ -153,8 +158,10 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.io": {
         "sleep": ({"milliseconds": INT64}, _io_task(NONE), "sigil_io_sleep"),
         "read_line": ({}, _io_task(OptionType(STRING)), "sigil_io_read_line"),
-        "read_file": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_file"),
-        "write_file": ({"path": STRING, "data": _BYTES}, _io_task(NONE), "sigil_io_write_file"),
+        "read_bytes": ({"path": STRING}, _io_task(_BYTES), "sigil_io_read_bytes"),
+        "read_text": ({"path": STRING}, _io_task(STRING), "sigil_io_read_text"),
+        "write_bytes": ({"path": STRING, "data": _BYTES, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_bytes"),
+        "write_text": ({"path": STRING, "text": STRING, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_text"),
         "decode_utf8": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
         "encode_utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
         **{f"file_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},
@@ -267,6 +274,14 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "values_equal": ({"left": _T, "right": _T}, BOOL, "sigil_values_equal"),
         # What `clone` gives. It ends the program for a type without a copy, whose collection has none either.
         "clone_of": ({"value": _T}, _T, "sigil_value_clone"),
+        # Whether one reference holds an object, a list, or the object at an index of a list, and it is not frozen.
+        "object_held_once": ({"value": _T}, BOOL, "sigil_object_held_once"),
+        "list_held_once": ({"values": CollectionType("list", _T)}, BOOL, "sigil_list_held_once"),
+        "item_held_once": (
+            {"values": CollectionType("list", _T), "index": INT64},
+            BOOL,
+            "sigil_item_held_once",
+        ),
     },
     "std.fs": {
         "read_text": ({"path": STRING}, _io_result(STRING), "sigil_fs_read_text"),
@@ -307,6 +322,15 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     # std.fs imports std.path, so std.path has an entry of its own for what both need.
     "std.path": {"working_dir": ({}, _io_result(STRING), "sigil_fs_current_dir")},
+    "std.time": {
+        "clock_monotonic": ({}, INT64, "sigil_clock_monotonic"),
+        "clock_system": ({}, INT64, "sigil_clock_system"),
+        "sleep": ({"duration": _DURATION}, TaskType(NONE), "sigil_io_sleep_for"),
+    },
+    "std.random": {
+        "system_seed": ({}, INT64, "sigil_entropy_seed"),
+        "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -358,6 +382,8 @@ _PRIVATE_NATIVES = frozenset(
     }
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
+    | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
+    | {("std.random", "system_seed")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
@@ -397,6 +423,16 @@ def _blocks(module_name: str, name: str) -> bool:
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
+def _defaults(module_name: str, name: str, count: int) -> tuple[ASTNode | None, ...]:
+    """The defaults of a native: only `atomic`, the last parameter of the writes of std.io, has one.
+
+    A function in the .sl file could have it too, but every program that imports std.io would then link libuv.
+    """
+    if (module_name, name) not in {("std.io", "write_bytes"), ("std.io", "write_text")}:
+        return ()
+    return (*(None,) * (count - 1), ASTNode(ASTType.BOOLEAN_LITERAL, "false"))
+
+
 def _type_parameters(signature: FunctionType) -> tuple[str, ...]:
     parts = component_types(signature)
     return tuple(sorted({part.name for part in parts if isinstance(part, TypeParameterType)}))
@@ -406,7 +442,10 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
     symbols = []
     for name, (parameters, returns, lowering) in _NATIVE_FUNCTIONS.get(module_name, {}).items():
         effects = frozenset({"Blocking"} if _blocks(module_name, name) else ())
-        signature = FunctionType(name, tuple(parameters.values()), returns, tuple(parameters), effects=effects)
+        defaults = _defaults(module_name, name, len(parameters))
+        signature = FunctionType(
+            name, tuple(parameters.values()), returns, tuple(parameters), defaults=defaults, effects=effects
+        )
         symbols.append(
             FunctionSymbol(
                 name,

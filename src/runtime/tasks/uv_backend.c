@@ -52,25 +52,25 @@ static uint8_t prepare_descriptors(void) {
     return enough;
 }
 
-const char *sigil_uv_open(void) {
-    if (loop != NULL) return NULL;
-    if (!prepare_descriptors()) return uv_strerror(UV_EMFILE);
+int sigil_uv_open(void) {
+    if (loop != NULL) return 0;
+    if (!prepare_descriptors()) return UV_EMFILE;
     uv_loop_t *opened = malloc(sizeof(*opened));
     if (opened == NULL) sigil_abort_oom();
     int error = uv_loop_init(opened);
     if (error != 0) {
         free(opened);
-        return uv_strerror(error);
+        return error;
     }
     loop = opened;
     sigil_task_set_wait_backend(poll_loop, close_loop);
-    return NULL;
+    return 0;
 }
 
 uv_loop_t *sigil_uv_loop(void) {
-    const char *problem = sigil_uv_open();
-    if (problem != NULL) {
-        sigil_report("cannot open an event loop: %s", problem);
+    int error = sigil_uv_open();
+    if (error != 0) {
+        sigil_report("cannot open an event loop: %s", uv_strerror(error));
         sigil_stop(SIGIL_ABORT);
     }
     return loop;

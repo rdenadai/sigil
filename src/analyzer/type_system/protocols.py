@@ -11,6 +11,7 @@ from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, persistent_arguments
 from src.analyzer.types import (
     ClassType,
+    EnumType,
     FunctionType,
     GenericType,
     OptionType,
@@ -149,7 +150,9 @@ class ProtocolConformanceMixin:
                 node,
                 code=error_code,
                 note=note,
-                help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
+                help=f"Keep the {value_type} in a field of a record that has the fields of the protocol"
+                if isinstance(actual_type, EnumType) and getattr(protocol, "attributes", None)
+                else f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
         class_symbol = self.current_scope.lookup(actual_type.name) or self._lookup_symbol_by_codegen_name(
             actual_type.name

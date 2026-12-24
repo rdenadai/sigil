@@ -39,6 +39,7 @@ from src.analyzer.types.composite import (
     UnionType,
 )
 from src.analyzer.types.handles import MatrixType
+from src.analyzer.types.substitution import TO_BASE, substitute_type
 
 # In the order of `sigil_matrix_dtype` in src/runtime/matrix/matrix.h.
 MATRIX_ELEMENTS = (BOOL, INT8, INT32, INT64, FLOAT32, FLOAT64)
@@ -112,6 +113,21 @@ def keeps_refinement(target: SemanticType, value: SemanticType) -> bool:
     from src.analyzer.type_parts import holds_refinement
 
     return target == value or not holds_refinement(value)
+
+
+def entered_type(value: SemanticType, place: SemanticType | None) -> SemanticType:
+    """Return the type of an element of a new literal whose declared element type is ``place``.
+
+    Nothing else names the literal yet, so an `Option[Small]` in it may become an `Option[int32]`.
+    """
+    from src.analyzer.type_parts import holds_refinement
+
+    if place is None or value == place or not holds_refinement(value) or not can_assign(place, value):
+        return value
+    base = substitute_type(value, TO_BASE)
+    if base == substitute_type(place, TO_BASE):
+        return place
+    return value if holds_refinement(place) else base
 
 
 def takes_junction(parameter: SemanticType) -> bool:

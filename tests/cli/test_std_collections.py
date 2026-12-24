@@ -73,3 +73,24 @@ def test_a_class_of_the_program_with_the_same_shape_gets_the_usual_rules(tmp_pat
     assert "Record field cannot store 'PersistentVector[int32]'" in errors(tmp_path, record)
     pair = f"{shape}fn main() -> None:\n    let pair = (PersistentVector[int32](), 1)\n"
     assert "Recursive class field involving 'Node'" in errors(tmp_path, pair)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "PersistentMap[list[int32], int32]({})",
+        "PersistentMap[list[int32], int32](\n        {}\n    )",
+        "Held[list[int32]]({})",
+        "Held[list[int32]](items={})",
+    ],
+)
+def test_a_key_without_a_hash_has_one_error(tmp_path: Path, call: str) -> None:
+    held = "class Held[K]:\n    pub items: map[K, int32]\n    fn new(items: map[K, int32]):\n        self.items = items\n\n"
+    source = f"{IMPORT}{held}fn main() -> None:\n    let m = {call}\n    print(1)\n"
+    assert errors(tmp_path, source).count("Map key type 'list[int32]' is not hashable") == 1
+
+
+def test_every_call_with_a_key_without_a_hash_has_its_error(tmp_path: Path) -> None:
+    call = "PersistentMap[list[int32], int32]({})"
+    source = f"{IMPORT}fn main() -> None:\n    let a = {call}\n    let b = {call}\n    print(1)\n"
+    assert errors(tmp_path, source).count("Map key type 'list[int32]' is not hashable") == 2

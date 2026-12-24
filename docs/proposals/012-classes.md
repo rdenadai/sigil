@@ -47,6 +47,14 @@ omitted. `-> Self` and the current class name are valid explicit return types;
 other return types are rejected. A missing or bare `return` in `new` returns
 `self`.
 
+In the body of a class, `Self` also stands before a static member: `Self.empty()` and
+`Self.LIMIT` are those of the class that contains the code, with its own type arguments in a
+generic class. It is not the class of the object: `Self` in a base class stays the base
+class. `Self` alone, `Self(...)`, and `Self` outside a class are errors.
+
+A class declares each of its fields once (`E0360`). A derived class may declare the field
+of a base again, with the same type.
+
 Every non-`Option` field declared directly by a class must have a parameter with
 the same name and type in `new`, unless it has a field initializer. Derived
 constructors may also declare parameters used to provide values to `super`.

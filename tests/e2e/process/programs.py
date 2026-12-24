@@ -11,7 +11,7 @@ PRELUDE = (
     "from std.process import Child, ExitStatus, Pipe, ProcessError, ProcessResult\n\n"
     # One word for the outcome of an operation.
     "fn word[T](result: Result[T, ProcessError]) -> string:\n"
-    "    return match result:\n        Err(e) => e.code\n        _ => 'ok'\n\n"
+    "    return match result:\n        Err(e) => `{e.reason}`\n        _ => 'ok'\n\n"
     "fn shown(status: ExitStatus) -> string:\n"
     "    if status.code is None:\n        return `signal {status.signal ?? -1}`\n"
     "    return `exit {status.code ?? -1}`\n\n"

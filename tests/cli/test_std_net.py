@@ -37,8 +37,8 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
             "let written: Task[Result[None, NetError]] = net.write(stream=stream, data=[byte(1)])",
             "let closed: Task[Result[None, NetError]] = net.close(stream=stream)",
             "let closing: Callable[TcpStream, Task[Result[None, NetError]]] = net.close",
-            "let error = NetError { code: 'closed', message: 'done' }",
-            "print(error.code)",
+            "let error = NetError { reason: net.NetReason.Closed, message: 'done' }",
+            "print(error.reason)",
         ),
     )
 
@@ -109,13 +109,13 @@ def test_an_alias_of_the_type_stays_opaque(tmp_path: Path) -> None:
         ("print([stream] == [other])", "TcpStream values have no =="),
         ("print((stream, 1) == (other, 1))", "TcpStream values have no =="),
         ("print(stream in [other])", "TcpStream values have no =="),
-        ("print([stream].contains(other))", "list.contains does not support element type TcpStream"),
+        ("print([stream].contains(other))", "TcpStream values have no =="),
         ("print(any(stream, other) == stream)", "TcpStream values have no =="),
         ("assert stream == other", "TcpStream values have no =="),
         ("print(same(stream, other))", "TcpStream values have no =="),
         ("print(stream < other)", "Cannot compare TcpStream with TcpStream"),
         ("print(stream is other)", "Cannot compare identity of TcpStream with TcpStream"),
-        ("print(stream is TcpStream)", "Type test requires a union or Option subject, got TcpStream"),
+        ("print(stream is TcpStream)", "Type test requires a union, Option or protocol subject, got TcpStream"),
         ("print(stream)", "print does not support argument type 'TcpStream'"),
         ("print([stream])", "print does not support argument type 'list[TcpStream]'"),
         ("print(`{stream}`)", "string interpolation does not support value type TcpStream"),
@@ -166,11 +166,15 @@ def test_a_local_record_of_the_same_name_is_another_type(tmp_path: Path) -> None
     assert "Argument 1 expects TcpStream" in errors(tmp_path, source + "    cancel(net.close(s))\n")
 
 
-MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ code: 'c', message: 'm' }})\n"
+MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ reason: {reason}, message: 'm' }})\n"
 
 
 def test_async_main_reports_the_error_record_of_std_net(tmp_path: Path) -> None:
-    graph, analyses = analyze(tmp_path, "from std.net import NetError as Failure\n\n" + MAIN.format(error="Failure"))
+    graph, analyses = analyze(
+        tmp_path,
+        "from std.net import NetError as Failure, NetReason\n\n"
+        + MAIN.format(error="Failure", reason="NetReason.Closed"),
+    )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     assert "call void @sigil_std_error_report(" in str(llvm_module.get_function("main"))
@@ -178,9 +182,11 @@ def test_async_main_reports_the_error_record_of_std_net(tmp_path: Path) -> None:
 
 
 def test_async_main_matches_the_error_by_its_module(tmp_path: Path) -> None:
-    local = "record NetError:\n    code: string\n    message: string\n\n"
-    assert "async main must return" in errors(tmp_path, local + MAIN.format(error="NetError"))
-    imported = errors(tmp_path, "from lib import NetError\n\n" + MAIN.format(error="NetError"), lib="export " + local)
+    local = "record NetError:\n    reason: string\n    message: string\n\n"
+    assert "async main must return" in errors(tmp_path, local + MAIN.format(error="NetError", reason="'r'"))
+    imported = errors(
+        tmp_path, "from lib import NetError\n\n" + MAIN.format(error="NetError", reason="'r'"), lib="export " + local
+    )
     assert "async main must return" in imported
 
 

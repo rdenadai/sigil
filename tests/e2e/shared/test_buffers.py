@@ -149,8 +149,10 @@ def test_errors_have_their_documented_codes(tmp_path: Path, name: str) -> None:
         "    print(`{word(shared.create(bad, 8))} {word(shared.open(bad))} {word(shared.unlink(bad))}`)",
         "print(word(shared.unlink(name)))",
     )
-    invalid = "invalid_argument"
-    expected = ["not_found", "not_found", *[invalid] * 3, *["shared_failure"] * 3, "not_found", "already_exists"]
+    invalid = "InvalidArgument"
+    # ENOSPC for a name, and ENOMEM without one.
+    full = ["Other { errno: 28 }", "Other { errno: 28 }", "Other { errno: 12 }"]
+    expected = ["NotFound", "NotFound", *[invalid] * 3, *full, "NotFound", "AlreadyExists"]
     expected += [" ".join([invalid] * 3)] * 9 + ["ok"]
     run_asan(tmp_path, source, "\n".join(expected) + "\n")
 
@@ -183,19 +185,19 @@ def test_main_reports_a_shared_error(tmp_path: Path, name: str, is_async: bool) 
     for binary in binaries(tmp_path, source):
         result = run_asan_binary(binary)
         assert result.returncode == 1
-        assert result.stderr == f"shared error [not_found]: open '{name}': No such file or directory\n"
+        assert result.stderr == f"shared error [NotFound]: open '{name}': No such file or directory\n"
 
 
 def test_an_object_without_memory_is_not_a_buffer_yet(tmp_path: Path, name: str) -> None:
     (SHM / name).touch(0o600)
-    run_asan(tmp_path, program(f"print(word(shared.open('{name}')))"), "not_found\n")
+    run_asan(tmp_path, program(f"print(word(shared.open('{name}')))"), "NotFound\n")
 
 
 def test_an_object_that_may_not_be_opened_is_refused(tmp_path: Path, name: str) -> None:
     if os.geteuid() == 0:
         pytest.skip("root may open every object")
     (SHM / name).touch(0o000)
-    run_asan(tmp_path, program(f"print(word(shared.open('{name}')))"), "permission_denied\n")
+    run_asan(tmp_path, program(f"print(word(shared.open('{name}')))"), "PermissionDenied\n")
 
 
 def test_an_object_of_another_user_is_refused(tmp_path: Path, name: str) -> None:
@@ -217,7 +219,7 @@ def test_an_object_of_another_user_is_refused(tmp_path: Path, name: str) -> None
         check=False,
     )
     assert refused.returncode == 1
-    assert refused.stderr == f"shared error [permission_denied]: open '{name}': it belongs to another user\n"
+    assert refused.stderr == f"shared error [PermissionDenied]: open '{name}': it belongs to another user\n"
 
 
 def test_nothing_leaks_and_a_release_unmaps(tmp_path: Path, name: str) -> None:
@@ -227,12 +229,12 @@ def test_nothing_leaks_and_a_release_unmaps(tmp_path: Path, name: str) -> None:
         "for i in 0..50:",
         "    let made = try shared.create(name, 8)",
         "    let again = try shared.open(name)",
-        "    assert word(shared.create(name, 8)) == 'already_exists'",
+        "    assert word(shared.create(name, 8)) == 'AlreadyExists'",
         "    assert mapped(name) == 2",
         "    shared.set_i32(made, 0, i)",
         "    assert shared.get_i32(again, 0) == i",
         "    try shared.unlink(name)",
-        "    assert word(shared.create(name, 1152921504606846976)) == 'shared_failure'",
+        "    assert word(shared.create(name, 1152921504606846976)) == 'Other { errno: 28 }'",
         "print(mapped(name))",
         "print(open_files() - start)",
         "print(word(opened_twice(name)))",
@@ -253,7 +255,7 @@ def test_nothing_leaks_and_a_release_unmaps(tmp_path: Path, name: str) -> None:
             "    return Ok(None)\n\n"
         ),
     )
-    run_asan(tmp_path, source, "0\n0\nnot_found\n0\n")
+    run_asan(tmp_path, source, "0\n0\nNotFound\n0\n")
 
 
 def test_a_buffer_is_an_ordinary_value(tmp_path: Path) -> None:

@@ -19,6 +19,7 @@ from src.analyzer.types import (
     JunctionType,
     MapType,
     OptionType,
+    ResultType,
     SemanticType,
     TupleType,
     UnionType,
@@ -68,6 +69,8 @@ def _close_parts(kind: SemanticType, other: SemanticType) -> SemanticType:
     if isinstance(kind, GenericType) and isinstance(other, GenericType) and kind.base == other.base:
         pairs = zip(kind.arguments, other.arguments, strict=True)
         return GenericType(kind.base, tuple(_close_parts(*pair) for pair in pairs))
+    if isinstance(kind, ResultType) and isinstance(other, ResultType):
+        return ResultType(_close_parts(kind.success, other.success), _close_parts(kind.error, other.error))
     if isinstance(kind, OptionType):
         return OptionType(_close_parts(kind.inner, other.inner if isinstance(other, OptionType) else other))
     return kind

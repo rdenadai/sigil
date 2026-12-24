@@ -1,17 +1,17 @@
 ---
 sep: 053
-status: partial
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Persistent Collections
 
-> **Status:** partial. `PersistentVector`, `PersistentMap`, and `PersistentSet`
-> are implemented, with `==`, hashing, and use in records; batch building is not. Extends
-> [SEP-042](042-standard-library-modules.md) with a new module, `std.collections`.
+> **Status:** implemented: `PersistentVector`, `PersistentMap`, and `PersistentSet`,
+> with `==`, hashing, use in records, and updates in place of a version that nothing
+> else holds. Extends [SEP-042](042-standard-library-modules.md) with a new module, `std.collections`.
 
 **Guide:** [`std.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
 
@@ -105,12 +105,50 @@ Because a version never changes, iteration never reports `source_mutated`.
 ### Structural sharing and ownership
 
 Nodes are immutable once published. Only a constructor fills nodes in place, before
-anything else can refer to them. An update copies the path from the root
+anything else can refer to them, and an [update in place](#updates-in-place) changes
+nodes that nothing else can refer to any more. Any other update copies the path from the root
 to the changed leaf (about log32 n nodes) and shares every other node with
 the old version. Nodes are reference counted by the existing ownership
 runtime; a node is freed when no version refers to it. Since a node never
 points to a newer node, versions cannot form cycles, and reference counting
 reclaims everything.
+
+### Updates in place
+
+In `x := x.append(v)` the assignment drops the old version. When `x` is its only
+holder, that version would be freed as soon as `append` returns, so the update
+changes it instead of copying a path. There is no syntax for it, and the results are
+the same. Only the time of the program and the number of calls of the `hash` and `equals`
+of a key can differ, so no program should depend on that number:
+
+```sigil
+from std.collections import PersistentVector
+
+fn squares(count: int64) -> PersistentVector[int64]:
+    let found = PersistentVector[int64]([])
+    for i in range(count):
+        found := found.append(i * i)
+    return found
+```
+
+It applies to `append`, `set`, and `pop` of a vector, `set` and `remove` of a map,
+and `add` and `remove` of a set, when the receiver is the variable or the field that
+the assignment replaces: `x := x.set(...)` or `self.items := self.items.append(...)`.
+
+The decision is made at run time, from the reference count. Each variable, parameter,
+field, element, closure, and frame of a suspended effect counts as a holder, so a second
+name, a version kept in a record, the caller of a function, or a second `resume` makes
+the update copy. A worker has collections of its own. These cases always copy:
+
+- a frozen copy in a record or a tuple, and the first update of a value taken from one;
+- an object of a subclass, which can have its own version of the method;
+- a map or a set in a field or a module variable, when the hash or the equality of its
+  keys can be code of the program. That code could take a reference to the old version
+  in the middle of the update. It cannot reach a local variable.
+
+A collection that nothing else holds can still share nodes with other versions. Each
+node and each of its lists on the path is changed when only this collection holds it,
+and copied otherwise.
 
 ### Element mutability
 
@@ -158,7 +196,7 @@ error names that record or class. An enum can contain itself, so a tree is an en
 with a field such as `kids: PersistentVector[Tree]`.
 
 The compiler knows that the classes of `std.collections` are persistent, because no
-code of the module changes an object after it is built. There is no syntax for it,
+code of the module changes an object that two holders can reach. There is no syntax for it,
 and a class of the program with the same shape gets the usual rules. So does a
 subclass: a copy of one of its objects is always a new object, because the fields that
 it adds can change.
@@ -186,7 +224,7 @@ Following SEP-042's rule "prefer Sigil code", the algorithms are written in
 trie descent, path copying, and HAMT bitmap indexing. Each
 node holds its children in a list that no code changes after the node is built.
 
-`PersistentVector` needs one private native, `index_error`, which stops the
+`PersistentVector` needs a private native, `index_error`, which stops the
 program with the message of an invalid list index. The other types need three:
 
 | Native | Lowering | Why |
@@ -194,6 +232,9 @@ program with the message of an invalid list index. The other types need three:
 | `popcount(bits: int64) -> int64` | `llvm.ctpop.i64` | HAMT child index from a bitmap; `int64` keeps bit 31 away from the sign |
 | `hash_of[T](value: T) -> int64` | runtime type-ops hash | HAMT needs the hash that `map` and `set` already use |
 | `values_equal[T](a: T, b: T) -> bool` | runtime type-ops equality | key comparison inside a generic body without a protocol bound |
+
+Updates in place need three more, which read a reference count: `object_held_once`,
+`list_held_once`, and `item_held_once`.
 
 `hash_of` and `values_equal` take type parameters. SEP-042 forbids that for
 natives; SEP-045 made an exception for `std.worker`, whose lowering receives
@@ -242,8 +283,8 @@ Optional: [SEP-055](055-static-verification.md); see above.
    Benchmarks against `list` copies.
 2. `PersistentMap` and `PersistentSet` with `popcount`, `hash_of`, and
    `values_equal`.
-3. Transient batch building (`PersistentVector.build(...)` with in-place
-   updates before publish), if benchmarks need it.
+3. Many updates without a version for each of them, if benchmarks need it. They
+   do, and [updates in place](#updates-in-place) give it without a new API.
 4. Structural `==` and hashing by the compiler, and use in records and tuples.
 
 This module can be built in parallel with the rest of the series: it needs
@@ -261,6 +302,44 @@ no language change.
   optimization behind the same API.
 - **Deep immutability of elements.** Rejected: it would force a deep copy or
   freeze of every element on insertion, which is what records already do.
+
+- **`PersistentVector.build(...)`, a builder with in-place updates before publish.** The
+  first plan for a run of updates. It adds a second API for each type, and a program
+  gains nothing until it is rewritten. Updates in place speed up the loops that
+  programs have, also in pure functions, and nothing can keep a builder after its end.
+
+## Benchmarks
+
+Microseconds of processor time for `n` operations with `int64` values, the fastest of
+three runs with `--optimize`. The machine, a desktop with 12 threads, was busy (a load of
+17 to 21), so read the ratios and not the numbers. `set` replaces values in a scattered order, on a
+collection that nothing else holds. "Before" copies a path for each update.
+
+| Updates | n | Before | In place | Constructor | Builtin |
+|---|---:|---:|---:|---:|---:|
+| vector `append` | 1,000 | 4,378 | 717 | 336 | 259 |
+| vector `append` | 100,000 | 181,274 | 27,171 | 11,874 | 7,592 |
+| vector `append` | 1,000,000 | 1,197,253 | 276,395 | 92,359 | 52,659 |
+| vector `set` | 1,000 | 9,917 | 994 | 336 | 86 |
+| vector `set` | 100,000 | 690,844 | 59,107 | 11,874 | 5,607 |
+| vector `set` | 1,000,000 | 7,272,396 | 783,310 | 92,359 | 117,111 |
+| map `set`, new keys | 1,000 | 13,622 | 2,158 | 3,533 | 601 |
+| map `set`, new keys | 100,000 | 1,014,724 | 210,676 | 233,563 | 31,422 |
+| map `set`, new keys | 1,000,000 | 11,892,155 | 1,171,498 | 1,962,164 | 349,676 |
+| map `set`, known keys | 1,000 | 12,626 | 1,912 | 3,533 | 601 |
+| map `set`, known keys | 100,000 | 1,089,848 | 172,182 | 233,563 | 31,422 |
+| map `set`, known keys | 1,000,000 | 20,096,575 | 1,725,739 | 1,962,164 | 349,676 |
+| map `remove` | 1,000 | 13,232 | 3,108 | 3,533 |  |
+| map `remove` | 100,000 | 1,023,838 | 276,969 | 233,563 |  |
+| map `remove` | 1,000,000 | 11,158,029 | 2,487,614 | 1,962,164 |  |
+| set `add` | 1,000 | 18,109 | 3,172 | 3,945 | 425 |
+| set `add` | 100,000 | 1,139,727 | 269,091 | 242,090 | 21,251 |
+| set `add` | 1,000,000 | 12,687,089 | 1,594,350 | 1,952,088 | 272,547 |
+
+A profile of the copying updates of the vector and the map says where the time went:
+about 60% copied nodes, most of it counting one more reference for each child, about 30%
+allocated and freed them, and less than 5% hashed and compared keys. Reuse removes the
+first two. What is left for `set` on a large vector is the way to a scattered element.
 
 ## Decisions
 
@@ -287,13 +366,10 @@ Settled when the SEP was accepted (2026-12-23):
 
 ## Status
 
-Phases 1, 2, and 4 are complete, in `src/std/collections.sl` and
+All phases are complete, in `src/std/collections.sl` and
 `src/codegen/typeops/persistent.py`.
 Sharing of nodes relies on lists that hold objects themselves, not copies
 (SEP-009).
-
-Remaining: transient building (phase 3) for a run of updates, if benchmarks need
-it. The constructors already build in place.
 
 ## See also
 

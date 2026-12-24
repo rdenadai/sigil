@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from src.analyzer.base import JOINED_VALUES
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
-from src.analyzer.contracts.loops import EARLY_CHECKS
-from src.lexer.scanners import decode_integer_literal
 from src.analyzer.contracts.folding import constant
+from src.analyzer.contracts.loops import EARLY_CHECKS
+from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.matrix.elements import matrix_element_context
+from src.analyzer.place_help import place_help
+from src.analyzer.renamed_names import renamed_member_help
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.analyzer.shadowing import rename_hidden_names
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -21,30 +25,28 @@ from src.analyzer.symbols import (
     linkable_codegen_name,
 )
 from src.analyzer.type_system.resolution import spelled
-from src.analyzer.shadowing import rename_hidden_names
-from src.analyzer.place_help import place_help
 from src.analyzer.types import (
     BOOL,
     CALLABLE,
-    ArrayType,
     CHAR,
     INT8,
     INT32,
     INT64,
     NONE,
-    JunctionType,
     STRING,
     UNKNOWN,
+    ArrayType,
     ClassType,
     CollectionType,
     EnumType,
     FunctionType,
     GenericType,
+    IteratorType,
+    JunctionType,
     MapType,
     OptionType,
     PrimitiveType,
     RangeType,
-    IteratorType,
     RecordType,
     ResultType,
     SemanticType,
@@ -53,8 +55,8 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
 )
+from src.lexer.scanners import decode_integer_literal, is_custom_numeric_suffix
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
-from src.lexer.scanners import is_custom_numeric_suffix
 from src.parser.schema import ASTNode, ASTType
 
 INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
@@ -131,6 +133,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
             or value_node.type in {ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}
+            or declared_hint is not None
+            and value_node.type in JOINED_VALUES
+            and is_protocol_value(declared_hint)
             or isinstance(declared_hint, EnumType)
             or isinstance(declared_hint, UnionType)
             and self._selects_generic_class(declared_hint)
@@ -789,7 +794,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
-                return not node.metadata["loop_can_break"] and self._block_guarantees_return(node.children)
+                return not node.metadata["loop_can_break"]
             return False
         branches = node.children
         if not branches or branches[-1].type != ASTType.ELSE_STATEMENT:
@@ -1135,6 +1140,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._node_type(condition) == BOOL or self._junction_contains_only_bools(self._node_type(condition))  # type: ignore[attr-defined]
             ):
                 self._raise_error("Loop condition requires bool", node, TypeMismatchError, code="E0300")
+            if node.value.type == ASTType.BOOLEAN_LITERAL and str(node.value.value).lower() == "true":
+                node.value = None  # `loop true:` is `loop:`, also for the code after it.
         symbols = self._written_constant_symbols(  # type: ignore[attr-defined]
             [*node.children, *([node.value] if node.value is not None else [])]
         )
@@ -1192,7 +1199,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         elif isinstance(iterable_type, JunctionType):
             if len(iterators) != 1:
                 self._raise_error("Junction iteration requires one binding", node, TypeMismatchError, code="E0376")
-            bindings = (JunctionType(iterable_type.mode, iterable_type.members),)
+            bindings = (self._value_type(iterable_node),)
         elif isinstance(iterable_type, MapType):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError, code="E0381")
         elif isinstance(iterable_type, TupleType) and not iterable_type.variadic:
@@ -1280,7 +1287,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 symbol = module.members.get(name)
                 numeric_literal = module.numeric_literals.get(name)
                 if symbol is None and numeric_literal is None:
-                    self._raise_error(f"Unknown symbol '{name}' in module '{module_name}'", imported, code="E0362")
+                    self._raise_error(
+                        f"Unknown symbol '{name}' in module '{module_name}'",
+                        imported,
+                        code="E0362",
+                        help=renamed_member_help(module_name, name),
+                    )
                 if symbol is not None:
                     assert isinstance(symbol, Symbol)
                     if self.current_scope.contains_local(alias):

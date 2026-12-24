@@ -286,7 +286,14 @@ class Script:
         else:
             quotient = self.define(kind, f"(bvsdiv {left.term} {divisor.term})", "").term
             result = f"(ite {adjust} (bvsub {quotient} {bits(1, width)}) {quotient})"
-        return self.define(kind, result, self._rounded(operator, left, right)), checks
+        rounded = self.define(kind, result, self._rounded(operator, left, right))
+        if operator == "%" and number(right) is None:
+            # What is true of every remainder. A solver finds it only after a long search.
+            above = f"(and (bvsle {zero} {rounded.term}) (bvslt {rounded.term} {right.term}))"
+            below = f"(and (bvsle {rounded.term} {zero}) (bvslt {right.term} {rounded.term}))"
+            bound = f"(ite (bvsgt {right.term} {zero}) {above} (or (= {right.term} {zero}) {below}))"
+            self._add(f"(assert {bound})", "")
+        return rounded, checks
 
     @staticmethod
     def _rounded(operator: str, left: Value, right: Value) -> str:

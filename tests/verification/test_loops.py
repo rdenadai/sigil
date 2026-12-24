@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from src.verification import Report, verify
-from src.verification.solver import find_solver
 from tests.verification.programs import analyze
 from tests.verification.solver import needs_z3
 
@@ -97,7 +96,7 @@ def _verify(tmp_path: Path, source: str) -> Report:
             break
     return i
 """,
-            "1 function(s) (1 only if the loops end)",
+            "1 function(s) (1 only if they end)",
         ),
         # A `return` out of a loop, and one in it that is the only way out.
         (
@@ -138,7 +137,23 @@ pure fn kept(n: int32) -> int32:
         p := 443
     return n + p + 1
 """,
-            "1 function(s) (1 only if the loops end)",
+            "1 function(s) (1 only if they end)",
+        ),
+        (
+            """pure fn gcd(a: int32, b: int32) -> int32:
+    requires a > 0 and b > 0
+    ensures result > 0
+    let x = a
+    let y = b
+    loop y != 0:
+        invariant x > 0 and y >= 0
+        decreases y
+        let r = x % y
+        x := y
+        y := r
+    return x
+""",
+            "1 function(s)",
         ),
         # The loop of a function without a contract is followed at its call, which may not come back.
         (
@@ -151,7 +166,7 @@ fn user(n: int32) -> int32:
     forever()
     return 1 // (n - 1)
 """,
-            "1 function(s) (1 only if the loops end)",
+            "1 function(s) (1 only if they end)",
         ),
         # A variable with cases.
         (
@@ -172,29 +187,6 @@ def test_proven(tmp_path: Path, source: str, summary: str) -> None:
     report = _verify(tmp_path, source)
     assert [(item.message, item.line, item.note) for item in report.findings] == []
     assert report.summary == f"verified {summary}, 0 not proven, 0 not verified"
-
-
-def test_a_measure_that_needs_a_remainder(tmp_path: Path) -> None:
-    """z3 4.8.12, the version of Debian, may reach its limit here. It must then say so, and nothing else."""
-    source = """pure fn gcd(a: int32, b: int32) -> int32:
-    requires a > 0 and b > 0
-    ensures result > 0
-    let x = a
-    let y = b
-    loop y != 0:
-        invariant x > 0 and y >= 0
-        decreases y
-        let r = x % y
-        x := y
-        y := r
-    return x
-"""
-    report = _verify(tmp_path, source)
-    if find_solver()[1].startswith("4."):
-        assert {item.note for item in report.findings} <= {"it reached its resource limit"}
-    else:
-        assert report.findings == []
-        assert report.summary == "verified 1 function(s), 0 not proven, 0 not verified"
 
 
 @pytest.mark.parametrize(
@@ -291,8 +283,8 @@ pure fn user(n: int32) -> int32:
 @pytest.mark.parametrize(
     ("value", "summary"),
     [
-        ("first == second ? 1 : 2", "1 function(s) (1 only if the loops end), 0 not proven, 1 not verified"),
-        ("n in first ? 1 : 2", "1 function(s) (1 only if the loops end), 0 not proven, 1 not verified"),
+        ("first == second ? 1 : 2", "1 function(s) (1 only if they end), 0 not proven, 1 not verified"),
+        ("n in first ? 1 : 2", "1 function(s) (1 only if they end), 0 not proven, 1 not verified"),
         ("n == 1 ? 1 : 2", "2 function(s), 0 not proven, 0 not verified"),
     ],
 )
@@ -346,7 +338,7 @@ pure fn plain(n: int32) -> int32:
     report = _verify(tmp_path, source)
     assert report.findings == []
     # Whoever calls it does not end either when it does not.
-    assert report.summary == "verified 3 function(s) (3 only if the loops end), 0 not proven, 0 not verified"
+    assert report.summary == "verified 3 function(s) (3 only if they end), 0 not proven, 0 not verified"
     (found,) = _verify(
         tmp_path, SPIN + "pure fn g(n: int32) -> int32:\n    requires spin(n) == 7\n    return n\n"
     ).findings

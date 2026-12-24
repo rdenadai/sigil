@@ -7,7 +7,15 @@ from dataclasses import fields
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.standard import IO_ERROR, MATRIX_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR
+from src.analyzer.standard import (
+    IO_ERROR,
+    MATRIX_ERROR,
+    NET_ERROR,
+    PROCESS_ERROR,
+    RANDOM_ERROR,
+    SHARED_ERROR,
+    WORKER_ERROR,
+)
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, RecordSymbol
 from src.analyzer.types import (
     NONE,
@@ -16,6 +24,7 @@ from src.analyzer.types import (
     GenericType,
     EnumType,
     HandleType,
+    JunctionType,
     MapType,
     MatrixType,
     RecordType,
@@ -25,13 +34,14 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
 )
+from src.analyzer.core_protocols import ERROR
 from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
-# `async main` may also fail with these records, matched by std module identity, never by bare name.
-ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR)
-SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR)
+# `async main` may also fail with these errors, matched by std module identity, never by bare name.
+ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR, PROCESS_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
+SYNC_MAIN_ERRORS = (IO_ERROR, SHARED_ERROR, WORKER_ERROR, MATRIX_ERROR, RANDOM_ERROR, ERROR)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
     {
@@ -132,11 +142,13 @@ class TaskAnalyzerMixin:
             return (
                 "async main must return None, int32, Result[None, PipelineError], "
                 "Result[None, IoError], Result[None, NetError], Result[None, ProcessError], "
-                "Result[None, SharedError], Result[None, WorkerError], or Result[None, MatrixError]"
+                "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
+                "Result[None, RandomError], or Result[None, Error]"
             )
         return (
             "main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
-            "Result[None, SharedError], Result[None, WorkerError], or Result[None, MatrixError]"
+            "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
+            "Result[None, RandomError], or Result[None, Error]"
         )
 
     def _held_handle(self: Any, semantic_type: SemanticType, seen: set[SemanticType] | None = None) -> str | None:
@@ -246,7 +258,7 @@ class TaskAnalyzerMixin:
                 node,
                 help="Await io.read_line() from std.io instead of calling input()"
                 if node.value == "input"
-                else "The call reads input or uses files. Await io.read_line(), io.read_file() or io.write_file() instead",
+                else "The call reads input or uses files. Await io.read_line(), io.read_text() or io.write_text() instead",
                 code="E0374",
             )
 
@@ -270,7 +282,13 @@ class TaskAnalyzerMixin:
             self._record_type(node, value_type)
             return node
         if not isinstance(value_type, TaskType):
-            self._raise_error(f"await expects a Task, got {value_type}", node, TypeMismatchError, code="E0300")
+            self._raise_error(
+                f"await expects a Task, got {value_type}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                **_junction_of_tasks(value, value_type),
+            )
         self._record_type(node, value_type.result)
         return node
 
@@ -308,7 +326,13 @@ class TaskAnalyzerMixin:
             self._record_type(node, task_type)
             return node
         if not isinstance(task_type, TaskType):
-            self._raise_error(f"{name} expects a Task, got {task_type}", node, TypeMismatchError, code="E0307")
+            self._raise_error(
+                f"{name} expects a Task, got {task_type}",
+                node,
+                TypeMismatchError,
+                code="E0307",
+                **_junction_of_tasks(task, task_type),
+            )
         self._record_type(node, task_type if name == "spawn" else NONE)
         return node
 
@@ -389,6 +413,19 @@ def _type_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
         for item in value if isinstance(value, tuple) else (value,):
             if isinstance(item, SemanticType):
                 yield item
+
+
+def _junction_of_tasks(call: ASTNode, kind: SemanticType) -> dict[str, str]:
+    """The note and the help for a call that a junction made into several calls of an async function."""
+    calls = (call, *call.children)
+    if not isinstance(kind, JunctionType) or not any(
+        "junction_distributed_arguments" in node.metadata or "junction_member_plan" in node.metadata for node in calls
+    ):
+        return {}
+    return {
+        "note": "The call runs once for each member of the junction, so its result is a junction of Tasks",
+        "help": "Keep the values in a list, and loop over it with one Task for each value",
+    }
 
 
 def _lexical_nodes(nodes: Iterable[Any]) -> Iterator[ASTNode]:

@@ -23,10 +23,10 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0312", "Row type in an unsupported position", "030-row-polymorphism.md"),
     ("E0313", "Type test on a row value", "030-row-polymorphism.md"),
     ("E0314", "Invalid row tail", "030-row-polymorphism.md"),
-    ("E0320", "`match` does not cover every member of a union or `Option` subject", "043-union-type-patterns.md"),
+    ("E0320", "`match` leaves out a case that a pattern can name", "043-union-type-patterns.md"),
     ("E0321", "Match arm can never match", "043-union-type-patterns.md"),
     ("E0322", "Type is not a member of the subject", "043-union-type-patterns.md"),
-    ("E0323", "Type test on a subject that is not a union or `Option`", "043-union-type-patterns.md"),
+    ("E0323", "Type test on a subject that is not a union, `Option`, or protocol value", "043-union-type-patterns.md"),
     ("E0324", "Ambiguous union member pattern", "043-union-type-patterns.md"),
     ("E0325", "Union with members that a test cannot tell apart", "043-union-type-patterns.md"),
     (
@@ -164,5 +164,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0429", "Solver for `--verify` missing or failed", "055-static-verification.md"),
     ("E0430", "`try` or `resume` inside the computation of a `handle`", "022-effects.md#computations"),
     ("E0431", "Function with effects called for each member of a junction", "019-junctions.md#effects"),
+    ("E0432", "Function without a `decreases` in a recursion with one", "055-static-verification.md#termination"),
+    ("E0433", "`decreases` of a function that does not call itself", "055-static-verification.md#termination"),
     ("E0435", "Variant with a result type that is not allowed, or in a place that cannot use it", "050-gadts.md"),
 )

@@ -82,7 +82,8 @@ sigil_matrix *sigil_matrix_reshape(const sigil_matrix *source, const sigil_list 
     const int64_t *lengths = (const int64_t *)shape->data;
     int64_t rank = (int64_t)shape->length, size;
     sigil_matrix_note note = {0};
-    if (sigil_matrix_check_shape((sigil_matrix_dtype)source->dtype, rank, lengths, &size, &note)) {
+    if (sigil_matrix_check_shape((sigil_matrix_dtype)source->dtype, rank, lengths, &size, &note) !=
+        MATRIX_FINE) {
         sigil_matrix_stop("matrix.reshape", &note);
     }
     if (size != source->size) {

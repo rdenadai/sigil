@@ -38,6 +38,7 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
+    JunctionType,
     MapType,
     MatrixType,
     TupleType,
@@ -62,7 +63,7 @@ from src.analyzer.matrix.methods import converts_to_expected
 from src.analyzer.refinements.types import UncheckedLiteral
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.specialized_bodies import SpecializedBodyMixin
-from src.analyzer.type_parts import too_deep_to_specialize
+from src.analyzer.type_parts import too_deep_to_specialize, without_member_refinements
 from src.analyzer.type_system.resolution import TypeParameterScope
 from src.parser.schema import ASTNode, ASTType
 
@@ -158,6 +159,7 @@ class AnalyzerBase(
         # The source name of each local that a try, catch or finally block renamed.
         self._call_instances = 0
         self._renamed_locals: dict[str, str] = {}
+        self._union_misfit = None
         self._checking_assignment_target = False
         self._field_target_count = 0
         self._loop_depth = 0
@@ -271,6 +273,11 @@ class AnalyzerBase(
         help: str | None = None,
     ) -> NoReturn:
         token = node.token if node else None
+        if self._union_misfit is not None:
+            target, union, member = self._union_misfit
+            if str(union) in message and str(target) in message:
+                misfit = f"{member}, a member of {union}, does not convert to {target}"
+                note = f"{note}. {misfit}" if note else misfit
         if INSTANCE_MARK in f"{message}{note}{help}":
             message = _CALL_INSTANCE.sub("", message)
             note, help = (text and _CALL_INSTANCE.sub("", text) for text in (note, help))
@@ -347,6 +354,8 @@ class AnalyzerBase(
     def _node_type(self, node: ASTNode) -> SemanticType:
         """Return the type of an expression for an operation, which reads a refined value as one of its base type."""
         kind = self.node_types.get(id(node)) or UnknownType("untyped expression")
+        if type(kind) is JunctionType:
+            return without_member_refinements(kind)
         return kind.wide or kind
 
     def _value_type(self, node: ASTNode) -> SemanticType:
@@ -694,7 +703,10 @@ class AnalyzerBase(
             try:
                 self._validate_specialized_generic_class(symbol, bindings, call_node)  # type: ignore[attr-defined]
             except SemanticError as error:
-                self.diagnostics.append(error)
+                # An argument of the call, such as `{}`, has the same problem when the parameter has the type.
+                known = id(call_node) in self._error_nodes and {item.message for item in self.diagnostics}
+                if not known or error.message not in known:
+                    self.diagnostics.append(error)
         valid: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] = set()
         for declaration, bindings, call_node in self._deferred_generic_collection_checks:
             try:

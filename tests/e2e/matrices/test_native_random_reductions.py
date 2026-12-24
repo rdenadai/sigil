@@ -29,7 +29,7 @@ def add(kind: str, total: float, value: float) -> float:
     """Add as the element type does: with a check for integers, and with one rounding for float32."""
     result = total + value
     if kind in LIMITS and not -LIMITS[kind] <= result < LIMITS[kind]:
-        raise Problem("overflow")
+        raise Problem("Overflow")
     return c_float(result).value if kind == "float32" else result
 
 

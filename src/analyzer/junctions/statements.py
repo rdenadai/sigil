@@ -71,7 +71,10 @@ class JunctionStatementAnalyzerMixin:
         true_type = self._node_type(true_value)
         false_type = self._node_type(false_value)
         result_type: SemanticType
-        if isinstance(true_type, JunctionType) and isinstance(false_type, JunctionType):
+        entered = self._enter_place(node.children[1:], [true_type, false_type], expected)
+        if entered is not None:
+            result_type = entered
+        elif isinstance(true_type, JunctionType) and isinstance(false_type, JunctionType):
             if true_type.mode != false_type.mode:
                 self._raise_error(
                     "Ternary junction branches must use the same mode", node, TypeMismatchError, code="E0382"

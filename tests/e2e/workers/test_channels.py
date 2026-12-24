@@ -25,7 +25,7 @@ async fn take[T](rx: Receiver[T]) -> Option[T]:
 """
 
 
-CLOSED = "Err(WorkerError { code: closed, message: send: the channel is closed })"
+CLOSED = "Err(WorkerError { reason: Closed, message: send: the channel is closed })"
 
 
 def test_messages_arrive_in_order_through_a_full_channel(tmp_path: Path) -> None:
@@ -173,7 +173,7 @@ async fn main() -> Result[None, WorkerError]:
     print(try await worker.join(consumer))
     return Ok(None)
 """
-    moved = "Err(WorkerError { code: closed, message: recv: the receiver was sent to another worker })\n"
+    moved = "Err(WorkerError { reason: Closed, message: recv: the receiver was sent to another worker })\n"
     run_everywhere(tmp_path, IMPORTS + source, f"{moved}{moved}20\n")
 
 

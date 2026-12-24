@@ -1,7 +1,20 @@
 module std.io
 
+export enum IoReason:
+    NotFound
+    PermissionDenied
+    AlreadyExists
+    IsDirectory
+    NotDirectory
+    NotEmpty
+    NoSpace
+    InvalidData
+    InvalidArgument
+    Closed
+    Other { errno: int32 }
+
 export record IoError:
-    code: string
+    reason: IoReason
     message: string
 
 export protocol Reader:
@@ -83,6 +96,9 @@ export class Buffer:
     fn new(source: FileHandle) -> Buffer:
         self.source = source
         return self
+
+    pub static fn default() -> Buffer:
+        return Buffer(buffer_new(''))
 
     pub fn read(self, count: int32) -> Result[Option[list[byte]], IoError]:
         return buffer_read(self.source, count)

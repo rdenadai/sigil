@@ -149,8 +149,12 @@ def standard_signatures(module: str) -> list[str]:
     signatures = []
     for function in standard_functions(f"std.{module}"):
         if not function.is_private_native and (signature := function.signature):
-            pairs = zip(signature.parameter_names, signature.parameters, strict=True)
-            parameters = ", ".join(f"{name}: {type_text(type_)}" for name, type_ in pairs)
+            defaults = signature.defaults or (None,) * len(signature.parameters)
+            rows = zip(signature.parameter_names, signature.parameters, defaults, strict=True)
+            parameters = ", ".join(
+                f"{name}: {type_text(type_)}" + (f" = {default.value}" if default else "")
+                for name, type_, default in rows
+            )
             generics = f"[{', '.join(function.type_parameters)}]" if function.type_parameters else ""
             signatures.append(f"fn {function.name}{generics}({parameters}) -> {signature.returns}")
     source = (ROOT / "src" / "std" / f"{module}.sl").read_text()

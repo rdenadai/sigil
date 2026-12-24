@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, matrix_methods
-from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -14,17 +12,12 @@ from src.analyzer.types import (
     NONE,
     STRING,
     ArrayType,
-    ClassType,
     CollectionType,
-    EnumType,
     FunctionType,
-    GenericType,
     MapType,
     MatrixType,
     OptionType,
     PointerType,
-    PrimitiveType,
-    RecordType,
     SemanticType,
     TypeParameterType,
     is_c_pointer,
@@ -168,17 +161,14 @@ class BuiltinMemberAnalyzerMixin:
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
             "array.contains",
             "list.contains",
-            "list.sort",
         }:
+            self._check_handle_comparison("in", receiver_type.element, receiver_type.element, member)
+        if isinstance(receiver_type, CollectionType) and signature.name == "list.sort":
             element = receiver_type.element
-            if isinstance(element, TypeParameterType) and not (
-                signature.name == "list.sort" and self._order_problem(element) is None
-            ):
-                member.metadata["deferred_element_check"] = signature.name, receiver_type.element
+            if isinstance(element, TypeParameterType) and self._order_problem(element) is not None:
+                member.metadata["deferred_sorted_element"] = element
             else:
-                self._check_member_element(signature.name, receiver_type.element, member)
-            if signature.name != "list.sort":
-                self._check_handle_comparison("in", receiver_type.element, receiver_type.element, member)
+                self._check_sorted_element(element, member)
         source = node.metadata.get("receiver_symbol", receiver)
         if changes_receiver(receiver_type, member.value) and isinstance(source, VariableSymbol) and source.is_const:
             kind = str(receiver_type).partition("[")[0]
@@ -193,27 +183,17 @@ class BuiltinMemberAnalyzerMixin:
         self._record_type(node, signature.returns)
         return node
 
-    def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
-        message = f"{method} does not support element type {element}"
-        if method == "list.sort":
-            self._require_order(element, node, message)
-            return
-        if not self._can_contain(element):
-            self._raise_error(message, node, TypeMismatchError, code="E0300")
-
-    @staticmethod
-    def _can_contain(element: SemanticType) -> bool:
-        record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
-        return isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)
+    def _check_sorted_element(self: Any, element: SemanticType, node: ASTNode) -> None:
+        self._require_order(element, node, f"list.sort does not support element type {element}")
 
     def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
         """Visit the arguments of a collection member with the types it stores."""
         ordered = tuple(kinds.values())
         for index, child in enumerate(member.children):
             if child.type == ASTType.NAMED_ARGUMENT:
-                self._visit_declared(child, kinds.get(str(child.value)))
+                self._visit_expecting(child, kinds.get(str(child.value)))
             else:
-                self._visit_declared(child, ordered[index] if index < len(ordered) else None)
+                self._visit_expecting(child, ordered[index] if index < len(ordered) else None)
 
     def _map_contains_signature(self: Any, member: ASTNode, receiver_type: MapType) -> FunctionType:
         """Read what `map.contains` searches from its `by` argument: the literal 'key' (default) or 'value'.

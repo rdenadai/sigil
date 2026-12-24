@@ -236,12 +236,12 @@ print(matrix.divide(wide, wide))
 print(a)
 """,
         "Ok([[2, 4],\n [101, 6]])\nOk([[0, 0],\n [0, 0]])\n"
-        "Err(MatrixError { code: overflow, message: matrix.multiply: integer overflow at [1, 0]: "
+        "Err(MatrixError { reason: Overflow, message: matrix.multiply: integer overflow at [1, 0]: "
         "100 * 100 does not fit in int8 })\n"
         "Ok([[0.5, 0.5],\n [50, 1]])\n"
-        "Err(MatrixError { code: shape, message: matrix.add: the shapes [2, 2] and [3] do not fit together: "
+        "Err(MatrixError { reason: Shape, message: matrix.add: the shapes [2, 2] and [3] do not fit together: "
         "axis 1 of the result would need length 2 and 3 })\n"
-        "Err(MatrixError { code: conversion, message: matrix.divide: the value 9007199254740993 at [0] "
+        "Err(MatrixError { reason: Conversion, message: matrix.divide: the value 9007199254740993 at [0] "
         "has no exact float64 })\n[[1, 2],\n [100, 4]]\n",
     )
 

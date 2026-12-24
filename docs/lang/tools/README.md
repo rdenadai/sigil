@@ -60,7 +60,7 @@ sigil build main.sl          # writes build/main
 
 See [Export a function to C](../04-expert/09-c-ffi.md#export-a-function-to-c). It
 also takes the [build options](#build-options), and `--verify` as `sigil check` does.
-`--verify=remove` also leaves out the overflow, division, and shift checks that are proven;
+`--verify=remove` also leaves out the checks that are proven;
 see [Remove proven checks](../04-expert/17-static-verification.md#remove-proven-checks).
 
 ## `sigil check`
@@ -74,7 +74,7 @@ Checks syntax and types. It writes nothing, needs no LLVM, and exits 1 when it
 finds an error. With `--format=json` it prints one object for editors and exits 0,
 also when it finds errors; see [Errors for tools](errors.md#errors-for-tools).
 
-`--verify` also tries to prove contracts and refinement types with the solver z3, and
+`--verify` also tries to prove contracts and refinement types with the solver z3 or cvc5, and
 warns about what it cannot prove. See
 [Static verification](../04-expert/17-static-verification.md).
 

@@ -7,6 +7,7 @@ from typing import Any
 from src.analyzer.expressions.literal_operands import literal_chain
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
     BYTE,
     ClassType,
@@ -73,8 +74,9 @@ class JunctionAssignmentAnalyzerMixin:
         if isinstance(right_type, JunctionType):
             self._raise_error("Junction-valued assignment is not supported", node, TypeMismatchError, code="E0382")
 
-        if compound:
-            right_type = self._junction_literal_operand_type(receiver_type, field_path, right, right_type, target)
+        right_type = self._junction_operand_type(
+            receiver_type, field_path, right, right_type, target, compound=compound
+        )
         plan, _ = self._analyze_junction_member_access(target, receiver_type)
         writes = []
         for member_type, member_plan in zip(receiver_type.members, plan[2], strict=True):
@@ -103,16 +105,18 @@ class JunctionAssignmentAnalyzerMixin:
             result_type = writes[0][1]
         return self._record_type(node, result_type) and node
 
-    def _junction_literal_operand_type(
+    def _junction_operand_type(
         self: Any,
         receiver_type: JunctionType,
         field_path: list[str],
         right: ASTNode,
         right_type: SemanticType,
         target: ASTNode,
+        *,
+        compound: bool,
     ) -> SemanticType:
-        """Give a literal compound operand the field type when every member's field has that one type."""
-        if literal_chain(right) is None:
+        """Give a written value the type of the field when every member's field has that one type."""
+        if compound and literal_chain(right) is None:
             return right_type
         payloads = set()
         members = list(receiver_type.members)
@@ -121,10 +125,12 @@ class JunctionAssignmentAnalyzerMixin:
                 members.extend(member_type.members)
                 continue
             field_type = self._junction_field_type(member_type, field_path, target)
-            payloads.add(field_type.inner if isinstance(field_type, OptionType) else field_type)
+            payloads.add(field_type.inner if compound and isinstance(field_type, OptionType) else field_type)
         if len(payloads) == 1:
             (payload,) = payloads
-            if self._adopt_operand_type(right, payload):
+            if not compound and holds_refinement(payload):
+                return self._placed_type(right, payload)
+            if compound and self._adopt_operand_type(right, payload):
                 return payload
         return right_type
 

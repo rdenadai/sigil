@@ -184,7 +184,10 @@ class JunctionStorageCodegenMixin:
         self._type_ops_callbacks_cache[semantic_type] = callbacks
         return callbacks
 
-    def _emit_junction_values(self, mode: str, members: list[tuple[ir.Value, SemanticType, bool]]) -> ir.Value:
+    def _emit_junction_values(
+        self, mode: str, members: list[tuple[ir.Value, SemanticType, bool]], *, share: bool = False
+    ) -> ir.Value:
+        """Make a junction of copies of the values, or with `share` of the values themselves for one operation."""
         pointer = ir.IntType(8).as_pointer()
         input_type = self.module.context.get_identified_type("sigil.junction_input")
         if input_type.is_opaque:
@@ -214,10 +217,11 @@ class JunctionStorageCodegenMixin:
                 )
                 self._builder.store(entry, item_pointer)
 
-        runtime = self.module.globals.get("sigil_junction_new") or ir.Function(
+        name = "sigil_junction_share" if share else "sigil_junction_new"
+        runtime = self.module.globals.get(name) or ir.Function(
             self.module,
             ir.FunctionType(pointer, (ir.IntType(8), pointer, ir.IntType(64))),
-            name="sigil_junction_new",
+            name=name,
         )
         mode_value = ir.Constant(ir.IntType(8), int(mode == "all"))
         item_pointer = self._void_pointer(items) if items is not None else ir.Constant(pointer, None)

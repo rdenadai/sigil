@@ -38,7 +38,7 @@ static int check_lengths(reader *state, const void *values, int64_t level) {
         sigil_matrix_write_shape(&note, level, state->path);
         sigil_matrix_write(&note, " has length %" PRId64 ", but the first row has length %" PRId64, length,
                            state->shape[level]);
-        return sigil_matrix_fail(state->result, state->operation, "ragged", &note);
+        return sigil_matrix_fail(state->result, state->operation, MATRIX_RAGGED, &note);
     }
     for (int64_t index = 0; level + 1 < state->depth && index < length; ++index) {
         state->path[level] = index;
@@ -66,7 +66,7 @@ static int store_values(reader *state, const uint8_t *data, int64_t length) {
             sigil_matrix_write(&note, "the value %" PRId64 " at ", value);
             sigil_matrix_write_shape(&note, state->depth, state->path);
             sigil_matrix_write(&note, " has no exact %s", sigil_matrix_dtype_names[state->target]);
-            return sigil_matrix_fail(state->result, state->operation, "conversion", &note);
+            return sigil_matrix_fail(state->result, state->operation, MATRIX_CONVERSION, &note);
         }
     }
     return 1;
@@ -118,8 +118,8 @@ void sigil_matrix_nest(const sigil_string *operation, const void *values, int32_
         }
         if (!check_lengths(&state, values, 0)) return;
     }
-    const char *problem = sigil_matrix_check_shape(state.target, depth, state.shape, &size, &note);
-    if (problem != NULL) {
+    sigil_matrix_problem problem = sigil_matrix_check_shape(state.target, depth, state.shape, &size, &note);
+    if (problem != MATRIX_FINE) {
         sigil_matrix_fail(result, state.operation, problem, &note);
         return;
     }
@@ -139,14 +139,14 @@ void sigil_matrix_flat(const sigil_string *operation, const void *values, const 
     int64_t rank = (int64_t)shape->length, length = level_length(&state, values, 0), size;
     sigil_matrix_note note = {0};
     memset(result, 0, sizeof(*result));
-    const char *problem = sigil_matrix_check_shape(state.target, rank, dimensions, &size, &note);
-    if (problem == NULL && size != length) {
-        problem = "length";
+    sigil_matrix_problem problem = sigil_matrix_check_shape(state.target, rank, dimensions, &size, &note);
+    if (problem == MATRIX_FINE && size != length) {
+        problem = MATRIX_LENGTH;
         sigil_matrix_write(&note, "the length is %" PRId64 ", but the shape ", length);
         sigil_matrix_write_shape(&note, rank, dimensions);
         sigil_matrix_write(&note, " holds %" PRId64 " element%s", size, size == 1 ? "" : "s");
     }
-    if (problem != NULL) {
+    if (problem != MATRIX_FINE) {
         sigil_matrix_fail(result, state.operation, problem, &note);
         return;
     }

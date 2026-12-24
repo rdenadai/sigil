@@ -232,7 +232,8 @@ class EffectsCodegenMixin(
             and isinstance(source_type.base, RecordType)
         ):
             return False
-        return self._effect_value_is_borrowed(node)
+        # A stored value that changed its type is a new value, which the expression owns.
+        return self._effect_value_is_borrowed(node) and not node.metadata.get("owned_typeops_result")
 
     def _cps_operation_arguments(self, performed: ASTNode):
         effect_name = str(performed.metadata.get("resolved_effect", performed.value[0]))

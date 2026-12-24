@@ -91,8 +91,16 @@ captured by closures.
 ```sigil
 module std.process
 
+export enum ProcessReason:
+    InvalidArgument
+    NotFound
+    PermissionDenied
+    Closed
+    Backpressure
+    Other { errno: int32 }
+
 export record ProcessError:
-    code: string
+    reason: ProcessReason
     message: string
 
 # Exactly one field is set: `code` when the child exited, `signal` when a signal ended it.
@@ -164,8 +172,15 @@ code may call them: they work on memory and never wait for another process.
 ```sigil
 module std.shared
 
+export enum SharedReason:
+    InvalidArgument
+    NotFound
+    AlreadyExists
+    PermissionDenied
+    Other { errno: int32 }
+
 export record SharedError:
-    code: string
+    reason: SharedReason
     message: string
 ```
 
@@ -203,7 +218,7 @@ that contains `/` is not searched; when `cwd` is set, a relative one such as
 `./tool` names a file in the child's working directory, because the child
 changes directory before it runs the program. A candidate must be a regular
 file that the user may execute; one that exists but may not be executed gives
-`permission_denied` when no later folder has the program.
+`PermissionDenied` when no later folder has the program.
 
 - `cwd`: the child's working directory; `None` keeps the parent's.
 - Environment: `inherit_env = true` starts from the parent's environment and
@@ -224,17 +239,17 @@ error[E0346]: Argument 'stdout' of start must be one of the literals 'inherit', 
 ```
 
 A call through a `Callable` value escapes the check. The runtime checks the
-modes again and reports any other string as `Err(invalid_argument)`.
+modes again and reports any other string as `Err(InvalidArgument)`.
 
 Strings with an embedded NUL in `program`, `args`, `cwd`, or `env`, an empty
 `program` or `cwd`, and an `env` name that is empty or contains `=` are
-`Err(invalid_argument)`. Like every SEP-040 argument check, this happens at
+`Err(InvalidArgument)`. Like every SEP-040 argument check, this happens at
 run time, also for constants.
 
 The returned Task is cold: the child starts when the Task is first awaited or
 spawned, and the Task completes when `uv_spawn` returns. A failed `exec` is an
-error of that Task (`not_found`, `permission_denied`), not a child that exits
-with 127. A missing working directory is `not_found` too. Every file
+error of that Task (`NotFound`, `PermissionDenied`), not a child that exits
+with 127. A missing working directory is `NotFound` too. Every file
 descriptor the runtime opens is close-on-exec, so the child inherits only its
 three standard streams.
 
@@ -255,7 +270,7 @@ waiting native.
 `process.kill(child, signal)` sends a signal. After the runtime has reaped
 the child it is a no-op returning `Ok(None)`: the pid may already belong to
 another process, so the runtime never signals a reaped pid. A signal number
-outside `1..64` is `Err(invalid_argument)`. `process.pid(child)` returns the
+outside `1..64` is `Err(InvalidArgument)`. `process.pid(child)` returns the
 OS pid, which stays readable after exit.
 
 ### Pipes
@@ -268,11 +283,11 @@ or `??`.
 `read`, `write`, and `close` on a `Pipe` follow the SEP-040 `TcpStream`
 contract word for word, with `ProcessError` in place of `NetError`: FIFO
 reads and writes, sticky EOF as `Ok(None)`, partial reads, write snapshots
-taken at admission, bounded native queues with `backpressure`, close that
+taken at admission, bounded native queues with `Backpressure`, close that
 drains accepted writes, implicit close when the last user alias drops, and
 the two-count model (user aliases and internal holds). Writing to a pipe
-whose reader is gone is `Err(closed)`. A read on the stdin pipe, or a write on
-the stdout or stderr pipe, is `Err(invalid_argument)`.
+whose reader is gone is `Err(Closed)`. A read on the stdin pipe, or a write on
+the stdout or stderr pipe, is `Err(InvalidArgument)`.
 
 The `Child` holds an alias of each of its pipes until its own last alias is
 released. Dropping the `Child` therefore closes the pipes that the program no
@@ -378,21 +393,21 @@ source.
 ### Creating and opening
 
 `shared.create(name, size)` creates a new named buffer of `size` bytes,
-filled with zeros, and maps it. It fails with `already_exists` if the name is
+filled with zeros, and maps it. It fails with `AlreadyExists` if the name is
 taken. The memory is reserved at once, so a system without room for it gives
-`Err(shared_failure)` here, not a failure at some later write; a `create` that
+`Err(Other)` here, not a failure at some later write; a `create` that
 fails leaves no name behind. `shared.open(name)` maps an existing buffer at its
 current size, which stays the size of that handle.
 `shared.unlink(name)` removes the name; mappings already open stay valid until
 released. Names are 1 to 30 characters from `[A-Za-z0-9_.-]`; the runtime
 adds the leading `/` (macOS limits names to 31 bytes including it). Any other
-name, `.` and `..`, and `size < 1`, is `Err(invalid_argument)`.
+name, `.` and `..`, and `size < 1`, is `Err(InvalidArgument)`.
 
 Names are common to every user of the machine, and any of them can take a name
 first. So a buffer is created with mode 0600, `create` never uses an object
-that exists, and `open` returns `Err(permission_denied)` for an object that
+that exists, and `open` returns `Err(PermissionDenied)` for an object that
 belongs to another user, whatever its mode: its bytes would be that user's.
-An object whose size is still 0 is `Err(not_found)`: its creator has made the
+An object whose size is still 0 is `Err(NotFound)`: its creator has made the
 name but not yet the memory, so a program that retries `open` until the
 buffer is there needs only one code.
 
@@ -479,24 +494,17 @@ applies to Sigil heap values, and the buffer's bytes are not one.
 
 ## Errors
 
-`ProcessError` and `SharedError` are plain records with the SEP-018 shape.
-Each reserves platform-independent codes; OS and libuv codes never appear in
-`code`, only as context in `message`.
-
-| Type | Codes |
-|---|---|
-| `ProcessError` | `invalid_argument`, `not_found`, `permission_denied`, `closed`, `backpressure`, `process_failure` |
-| `SharedError` | `invalid_argument`, `not_found`, `already_exists`, `permission_denied`, `shared_failure` |
-
-Other failures map to `process_failure` or `shared_failure`. Out-of-range and
+`ProcessError` and `SharedError` are plain records with a `reason` and a
+`message` ([SEP-061](061-errors-of-the-standard-library.md)).
+A failure of the system without a name there is `Other { errno }`. Out-of-range and
 misaligned `SharedBuffer` accesses are traps, not `Err`: they are programming
 errors, and a `Result` on every `get_i64` would defeat the purpose of the
 type. Allocation failure stays process-level (SEP-018).
 
 `async main` may return `Result[None, ProcessError]` and
 `Result[None, SharedError]`; `main` may return `Result[None, SharedError]`.
-At that boundary an `Err` prints `process error [code]: message` or
-`shared error [code]: message` to stderr and exits with status 1, as SEP-040
+At that boundary an `Err` prints `process error [NotFound]: message` or
+`shared error [NotFound]: message` to stderr and exits with status 1, as SEP-040
 does for `IoError`. SEP-023's list of `main` return types gains these when
 this SEP is implemented. Types are matched by `std` module identity, not by
 record name.
@@ -525,10 +533,10 @@ E0307 signature mismatch.
   queue, write admission, chunk queue, close), written once over
   `uv_stream_t`. `Pipe` and `TcpStream` share the runtime type
   `sigil_stream`; a pipe knows its direction and maps libuv errors to
-  `ProcessError` codes. `read_all` is a reader that stays first in the queue
+  the reasons of `ProcessError`. `read_all` is a reader that stays first in the queue
   and collects until the end of the stream.
 - The runtime ignores `SIGPIPE` (`SIG_IGN`) once, when the first stream is
-  created, so a write to a closed pipe returns `EPIPE` (`closed`) instead of
+  created, so a write to a closed pipe returns `EPIPE` (`Closed`) instead of
   killing the program. libuv resets signal dispositions in the child.
 - `sigil_uv_before_close` keeps one callback for the streams and one for the
   children, so both close at the end of `async main`.
@@ -661,7 +669,7 @@ Future work: macOS verification, and Windows.
   hatch for code that cannot return, as in C and Python's `os._exit`.
 - **`io.is_terminal(file)` as a function.** Rejected for a method of `File`:
   every other question about an open file is a method.
-- **`IoError` for process failures.** Rejected: it has no `backpressure`
+- **`IoError` for process failures.** Rejected: it has no `Backpressure`
   code, and one error type per module keeps `try` simple.
 - **Typed stdio modes (enum or union).** Rejected for now: enums are not
   implemented, and a union of three empty records costs more than a checked

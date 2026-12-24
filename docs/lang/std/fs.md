@@ -29,7 +29,7 @@ This prints `[milk, bread, eggs]`, `16`, and `false`. The programs
 show more.
 
 Every call except `current_dir` stops the thread, so `async` code cannot use it.
-Await [`io.read_file` and `io.write_file`](io.md#async-functions) there.
+Await [the functions of `std.io`](io.md#async-functions) with the same names there.
 
 ## Whole files
 
@@ -47,7 +47,7 @@ fn append_text(path: string, text: string) -> Result[None, IoError]
   the end. All three create a missing file, but not a missing directory.
 - With `atomic=true`, the new content takes the name of the file in one step, so
   no other program sees half of it.
-- Text is UTF-8. Reading other text is an `invalid_data` error.
+- Text is UTF-8. Reading other text is an `InvalidData` error.
 
 ## Open files
 
@@ -64,7 +64,7 @@ fn temp_file() -> Result[File, IoError]
 |---|---|
 | `open` | read an existing file |
 | `create` | write a new file, or empty an existing one |
-| `create_new` | write a new file; `already_exists` if there is one |
+| `create_new` | write a new file; `AlreadyExists` if there is one |
 | `append` | write at the end |
 | `edit` | read and write an existing file |
 | `temp_file` | read and write a file that disappears when closed |
@@ -91,6 +91,9 @@ fn info(path: string, follow: bool = true) -> Result[FileInfo, IoError]
 | `mode: int32` | the permission bits |
 
 `info` describes the target of a link, unless you pass `follow=false`.
+
+`exists`, `is_file`, and `is_dir` give `false` when the path is not there, and also when
+your program cannot see it. The error of `info` has the reason.
 
 ## Directories and names
 
@@ -141,20 +144,22 @@ Neither `**` nor `walk` enters directories through links.
 
 ## Errors
 
-The `code` of an [`IoError`](io.md#ioerror) is one of:
+The `reason` of an [`IoError`](io.md#ioerror) is an `IoReason`:
 
-| Code | Meaning |
+| Reason | Meaning |
 |---|---|
-| `not_found` | no such file or directory |
-| `already_exists` | the name is taken |
-| `permission_denied` | the system refused |
-| `is_directory`, `not_directory` | the wrong kind of path |
-| `not_empty` | the directory has entries |
-| `no_space` | the disk or the quota is full |
-| `invalid_data` | text or a name that is not UTF-8 |
-| `invalid_argument` | an empty path, or one with a NUL character |
-| `closed` | the file was closed before |
-| `io_failure` | any other failure |
+| `NotFound` | no such file or directory |
+| `AlreadyExists` | the name is taken |
+| `PermissionDenied` | the system refused |
+| `IsDirectory`, `NotDirectory` | the wrong kind of path |
+| `NotEmpty` | the directory has entries |
+| `NoSpace` | the disk or the quota is full |
+| `InvalidData` | text or a name that is not UTF-8 |
+| `InvalidArgument` | an empty path, or one with a NUL character |
+| `Closed` | the file was closed before |
+| `Other { errno: int32 }` | any other failure, with the number that the system gives it |
+
+[Errors of files](../02-intermediate/08-files.md#errors) shows how to use them.
 
 [Standard library](README.md)
 

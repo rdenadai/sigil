@@ -18,7 +18,7 @@ _AFTER_VARIABLE = {
 }
 
 
-FUNCTION_CLAUSES = frozenset({"requires", "ensures"})
+FUNCTION_CLAUSES = frozenset({"requires", "ensures", "decreases"})
 LOOP_CLAUSES = frozenset({"invariant", "decreases"})
 
 

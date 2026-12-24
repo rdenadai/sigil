@@ -128,7 +128,7 @@ def test_an_absolute_path_starts_at_the_current_directory(tmp_path: Path) -> Non
 
 def test_a_current_directory_that_has_gone_is_an_error(tmp_path: Path) -> None:
     out, err = run(tmp_path, "try fs.remove_dir(box)\nprint(try path.absolute('a'))", status=1)
-    assert (out, err) == ("", "io error [not_found]: current_dir '.': No such file or directory\n")
+    assert (out, err) == ("", "io error [NotFound]: current_dir '.': No such file or directory\n")
 
 
 def test_patterns_match_one_name(tmp_path: Path) -> None:

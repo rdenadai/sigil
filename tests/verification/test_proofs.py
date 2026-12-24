@@ -204,10 +204,6 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
     ("source", "found"),
     [
         (
-            "pure fn fact(n: int32) -> int32:\n    if n < 1:\n        return 1\n    return n * fact(n - 1)\n",
-            ("'fact' is not verified: it calls itself", 1),
-        ),
-        (
             "pure fn length(s: string) -> int64:\n    return len(s)\n",
             ("'length' is not verified: it uses a value of type string", 1),
         ),
@@ -224,6 +220,11 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
         (
             "fn twice[T: Addable & Equatable](a: T) -> T:\n    ensures result == a + a\n    return a + a\n",
             ("'twice' is not verified: it is generic", 1),
+        ),
+        (  # Coverage: docs/examples/04-expert/20f-effect-places.sl
+            "effect Ask:\n    fn ask() -> int32:\n        ...\n\nfn asks(i: int32) -> int32 & {Ask}:\n"
+            "    ensures result > i\n    return perform Ask.ask()\n",
+            ("'asks' is not verified: it has the effect Ask", 5),
         ),
     ],
 )

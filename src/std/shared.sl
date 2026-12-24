@@ -1,5 +1,12 @@
 module std.shared
 
+export enum SharedReason:
+    InvalidArgument
+    NotFound
+    AlreadyExists
+    PermissionDenied
+    Other { errno: int32 }
+
 export record SharedError:
-    code: string
+    reason: SharedReason
     message: string

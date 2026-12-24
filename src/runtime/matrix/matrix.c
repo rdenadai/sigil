@@ -55,12 +55,12 @@ void sigil_matrix_stop(const char *operation, const sigil_matrix_note *note) {
     sigil_stop(1);
 }
 
-int sigil_matrix_fail(sigil_matrix_result *result, const char *operation, const char *code,
+int sigil_matrix_fail(sigil_matrix_result *result, const char *operation, sigil_matrix_problem problem,
                       const sigil_matrix_note *note) {
     char message[sizeof(note->text) + 64];
     snprintf(message, sizeof(message), "%s: %s", operation, note->text);
     result->ok = 0;
-    result->error.code = sigil_string_from_input((const uint8_t *)code, strlen(code));
+    result->error.reason = sigil_enum_unit((uint64_t)problem);
     result->error.message = sigil_string_from_input((const uint8_t *)message, strlen(message));
     return 0;
 }
@@ -75,10 +75,10 @@ void sigil_matrix_write_position(sigil_matrix_note *note, const sigil_matrix *ma
     sigil_matrix_write_shape(note, matrix->rank, indices);
 }
 
-const char *sigil_matrix_no_memory(int64_t rank, const int64_t *shape, sigil_matrix_note *note) {
+sigil_matrix_problem sigil_matrix_no_memory(int64_t rank, const int64_t *shape, sigil_matrix_note *note) {
     sigil_matrix_write(note, "not enough memory for the shape ");
     sigil_matrix_write_shape(note, rank, shape);
-    return "memory";
+    return MATRIX_MEMORY;
 }
 
 void sigil_matrix_check_axis(const char *operation, const sigil_matrix *matrix, int64_t axis) {
@@ -128,34 +128,34 @@ int sigil_matrix_store_integer(uint8_t *place, sigil_matrix_dtype kind, int64_t 
 
 /* creation */
 
-const char *sigil_matrix_check_shape(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t *size,
-                                     sigil_matrix_note *note) {
+sigil_matrix_problem sigil_matrix_check_shape(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape,
+                                              int64_t *size, sigil_matrix_note *note) {
     /* The product leaves out dimensions of zero, so the offset of every axis fits too. The header needs room. */
     const uint64_t most = (uint64_t)PTRDIFF_MAX - 4096;
     uint64_t bytes = sigil_matrix_element_sizes[dtype];
     int empty = 0;
     if (rank > SIGIL_MATRIX_MAX_RANK) {
         sigil_matrix_write(note, "a matrix has at most %d dimensions, not %" PRId64, SIGIL_MATRIX_MAX_RANK, rank);
-        return "shape";
+        return MATRIX_SHAPE;
     }
     for (int64_t axis = 0; axis < rank; ++axis) {
         if (shape[axis] < 0) {
             sigil_matrix_write(note, "dimension %" PRId64 " is negative in the shape ", axis);
             sigil_matrix_write_shape(note, rank, shape);
-            return "shape";
+            return MATRIX_SHAPE;
         }
         if (shape[axis] == 0) {
             empty = 1;
         } else if (bytes > most / (uint64_t)shape[axis]) {
             sigil_matrix_write(note, "too many elements for the shape ");
             sigil_matrix_write_shape(note, rank, shape);
-            return "size";
+            return MATRIX_SIZE;
         } else {
             bytes *= (uint64_t)shape[axis];
         }
     }
     *size = empty ? 0 : (int64_t)(bytes / sigil_matrix_element_sizes[dtype]);
-    return NULL;
+    return MATRIX_FINE;
 }
 
 static size_t header_bytes(int64_t rank) {
@@ -189,7 +189,9 @@ sigil_matrix *sigil_matrix_allocate(const char *operation, sigil_matrix_dtype dt
                                     const int64_t *shape) {
     sigil_matrix_note note = {0};
     int64_t size;
-    if (sigil_matrix_check_shape(dtype, rank, shape, &size, &note) != NULL) sigil_matrix_stop(operation, &note);
+    if (sigil_matrix_check_shape(dtype, rank, shape, &size, &note) != MATRIX_FINE) {
+        sigil_matrix_stop(operation, &note);
+    }
     sigil_matrix *matrix = sigil_matrix_try_allocate(dtype, rank, shape, size);
     if (matrix == NULL) {
         sigil_matrix_no_memory(rank, shape, &note);
