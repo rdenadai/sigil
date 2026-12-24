@@ -8,7 +8,8 @@ that fails stops the program, so nothing after it runs. What has no exact transl
 from __future__ import annotations
 
 from ast import literal_eval
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,7 +20,7 @@ from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
 from src.verification.loops import Loop, LoopsMixin
-from src.verification.program import NotModelled, Program, Subject, contract_code
+from src.verification.program import NotModelled, Program, Source, Subject, contract_code
 from src.verification.script import (
     COMPARISONS,
     OPERATORS,
@@ -83,6 +84,19 @@ class Obligation:
 
 
 @dataclass(slots=True)
+class Removable:
+    """A check of the function itself, or a call whose `requires` it has to keep, that a proof can make superfluous."""
+
+    node: ASTNode
+    # The expression around the call of a function in another module, as in `helper.f(x)`.
+    member: ASTNode | None = None
+    # What must hold so that the check holds, and that it does not stop the program in another way.
+    needs: set[Key] = field(default_factory=set)
+    # The functions that run in the check, of which only the contract was read.
+    uses: set[Source] = field(default_factory=set)
+
+
+@dataclass(slots=True)
 class Conditions:
     script: Script
     obligations: list[Obligation]
@@ -91,6 +105,9 @@ class Conditions:
     partial: bool
     # The operations of the function itself that can stop it, with what must hold so that they do not.
     traps: dict[Key, tuple[ASTNode, set[Key]]]
+    checks: dict[int, Removable]
+    # The functions of which only the contract was read.
+    uses: set[Source]
 
 
 @dataclass(slots=True)
@@ -110,6 +127,11 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         # The obligations without a proof that must not count as facts.
         self.refused = refused
         self.traps: dict[Key, tuple[ASTNode, set[Key]]] = {}
+        self.checks: dict[int, Removable] = {}
+        self.uses: set[Source] = set()
+        self._watching: list[Removable] = []
+        # The expressions around the calls of functions in other modules.
+        self._members: dict[int, ASTNode] = {}
         self.script = Script()
         self.obligations: list[Obligation] = []
         self.parameters: list[tuple[str, Term]] = []
@@ -133,7 +155,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         # The call of the verified function in which the followed code runs.
         self._site: ASTNode | None = None
         self._open: list[ASTNode] = []
-        self._results: dict[tuple[int, str, tuple[Term, ...]], Term | None] = {}
+        self._results: dict[tuple[Source, tuple[Term, ...]], Term | None] = {}
 
     # Facts and obligations.
 
@@ -141,10 +163,26 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         if goal != "true":
             self.script.add_fact(goal if self.path == "true" else f"(=> {self.path} {goal})")
 
+    def _is_code_of_function(self) -> bool:
+        """Whether the followed code belongs to the verified function, and has no other callers."""
+        return not self._trusting and (not self._open or self._is_own(self._open[-1]))
+
+    @contextmanager
+    def _watch(self, node: ASTNode, *, can_go: bool = True) -> Iterator[None]:
+        """Collect what a check of the program needs, which runs in the code that is followed now."""
+        if can_go:
+            self._watching.append(self.checks.setdefault(id(node), Removable(node, self._members.get(id(node)))))
+        yield
+        if can_go:
+            self._watching.pop()
+
     def _oblige(self, goal: str, text: str, node: ASTNode, message: str | None = None, trap: str = "") -> None:
         key = id(node), text
-        if trap and not self._trusting and self._site is None and (not self._open or self._is_own(self._open[-1])):
+        if trap and self._site is None and self._is_code_of_function():
             self.traps.setdefault((id(node), trap), (node, set()))[1].add(key)
+        if not self._trusting:
+            for check in self._watching:
+                check.needs.add(key)
         if not self._trusting and goal != "true":
             place = None
             if self._site is not None and node is not self._site:
@@ -223,10 +261,12 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 self._check_consistency(f"the assumptions of '{subject.name}'", clause, start)
                 waiting = False
             if is_contract(child, "ensures"):
-                self._clause(child, child)
+                with self._watch(child):
+                    self._clause(child, child)
             elif is_contract(child, "decreases"):
                 source = child.metadata["contract"].metadata["source_text"]
-                self._oblige(self._boolean(child.children[0]), f"the value of `{source}` is at least 0", child)
+                with self._watch(child):
+                    self._oblige(self._boolean(child.children[0]), f"the value of `{source}` is at least 0", child)
             else:
                 self._statement(child)
 
@@ -311,7 +351,8 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 self.frame.results.append((self.path, value))
             self.path = "false"
         elif node.type == ASTType.ASSERT_STATEMENT and "contract" not in node.metadata and len(node.children) == 1:
-            self._oblige(self._boolean(node.children[0]), f"`{node.metadata['source_text']}`", node)
+            with self._watch(node, can_go=self._site is None and self._is_code_of_function()):
+                self._oblige(self._boolean(node.children[0]), f"`{node.metadata['source_text']}`", node)
         elif node.type == ASTType.CONDITIONAL_STATEMENT:
             self._conditional(node.children)
         elif node.type in {ASTType.LOOP_STATEMENT, ASTType.FOR_STATEMENT}:
@@ -443,6 +484,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             case ASTType.TYPE_TEST:
                 return self._type_test(node)
             case ASTType.CLASS_MEMBER_ACCESS if node.metadata.get("module_member_call"):
+                self._members[id(node.children[0])] = node
                 return self._call(node.children[0])
             case ASTType.CLASS_MEMBER_ACCESS if node.metadata.get("module_member"):
                 return self._global(node)
@@ -572,7 +614,9 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             raise NotModelled("an assignment to something other than a local variable", node)
         operator = str(node.token.value)
         if operator in {"=", ":="}:
-            value = self._convert(source, self.cells[cell].kind)
+            is_measure = "measures" in source.metadata and self._site is None and self._is_code_of_function()
+            with self._watch(source, can_go=is_measure):
+                value = self._convert(source, self.cells[cell].kind)
         else:
             old = self.cells[cell]
             right = self._value(source)
@@ -600,7 +644,9 @@ def conditions(program: Program, module: str, subject: Subject, refused: frozens
         follower.calls,
         follower.partial,
         follower.traps,
+        follower.checks,
+        follower.uses,
     )
 
 
-__all__ = ["NO_KEY", "Conditions", "Key", "Obligation", "conditions"]
+__all__ = ["NO_KEY", "Conditions", "Key", "Obligation", "Removable", "conditions"]

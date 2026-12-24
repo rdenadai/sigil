@@ -259,23 +259,47 @@ define.
 
 ### Removal of proven checks
 
-`--verify=remove` leaves out the checks of integer overflow, division by zero, the overflow
-of a quotient, and shift counts. The rules are stricter than those of a warning:
+`--verify=remove` leaves out these checks when they are proven:
 
-- The proof uses only facts that are proven, or come from a check that always stays: the
-  `requires` of the function, the contract of a called function, and the conditions of
-  refined parameters. After a failed `assert` or overflow check the program does stop, but
-  no proof that removes a check may rest on that. So a function with something unproven
-  is followed again without those facts, until nothing else fails.
-- A check is removed from the function that has it, for all its callers. What is proven only
-  at one call of a function without a contract does not count.
-- A function whose assumptions contradict each other, or may do so, keeps all its checks.
+- integer overflow, division by zero, the overflow of a quotient, and shift counts;
+- `requires` and the condition of a refinement type, at each call or conversion where they
+  are proven;
+- `ensures`, `assert`, and the `invariant` and `decreases` of loops and functions.
+
+The rules are stricter than those of a warning:
+
+- **A proof rests only on what is proven or still checked.** The checks run in some order,
+  and each proof uses only facts from before its own check. So the first check that would
+  fail in the program is one that stays. After an unproven `assert` or overflow check the
+  program does stop, but no proof that removes a check may rest on that. A function
+  with something unproven is followed again without those facts, until nothing else fails.
+- **`requires` goes per call, not per function.** The function keeps its check, for
+  callers that are not verified: other functions, function values, exports to C, effects,
+  workers, and other packages. A call with a proof runs another entry of the same
+  function, which has everything but the `requires`. In a recursion this also leaves out the
+  test that the value of `decreases` gets smaller. A conversion such as `Port(n)` works in
+  the same way. The alternative, to drop the check when all callers are proven, would let one
+  distant call bring it back for all the others.
+- **All other checks belong to the function that has them**, and go for all its callers. What is
+  proven only at one call of a function without a contract does not count.
+- **A clause goes only when it could do nothing but hold.** An operation in it that may
+  stop the program needs a proof too. Each function that it calls must have a complete
+  proof of its own, and so must the functions that those call. Otherwise the clause stays,
+  because without it a stop or an endless call would disappear.
+- **An `assert` can call a function that prints, or change a variable.** Its condition then
+  still runs, and only the test of the result goes.
+- **A function that is proven only partially keeps every clause**, because a proof about a
+  function that may not end says little. That is one with a `loop` or a recursion without
+  `decreases`, or one that calls such a function. Its proven arithmetic checks do go: they
+  hold whenever the program gets there.
+- **A contradiction removes nothing.** A function whose assumptions contradict each other
+  (`E0428`), or may do so, keeps all its checks, and so does one that is not verified.
 - The solver answers again. The file with saved answers is neither read nor written, because
   whoever can change it could then take a check out of the program.
 - Such a build is not cached, so no other build uses its result.
 
-All other checks stay, proven or not: contracts, `assert`, refinements, the invariant and
-measure of a loop, and the conversion to `byte`.
+These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, and the
+checks of records and of methods, which are not verified yet.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
@@ -369,7 +393,7 @@ No SEP depends on this one; every link to it is optional.
    `requires`, `ensures`, refinement entries, overflow and division
    obligations; SMT-LIB2 process; cache; warnings.
 3. Loops with `invariant` and `decreases`; recursion with `decreases`;
-   strict mode; removal of proven checks.
+   strict mode; removal of proven checks (done).
 4. Sequences (strings, arrays, lists), records, and sum-type facts.
 5. Ghost code, lemmas, specification-only functions.
 
@@ -411,7 +435,7 @@ Settled by the first version of `--verify` (2026-12-24):
   together, and the `ensures` of a called function that no result can keep. A
   branch that cannot run is not a contradiction.
 - **A failed check is a fact for what follows it**, because the program stops
-  there. This is sound only while the runtime checks stay, so the
+  there. That is sound only while the check stays, so the
   [removal of proven checks](#removal-of-proven-checks) does not use such a fact.
 - **A build removes proven checks only when asked**, with `--verify=remove`. There is no key
   in `sigil.toml` for it.
@@ -435,7 +459,7 @@ Settled by the first version of `--verify` (2026-12-24):
 Partial. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
 `sigil build --verify` run z3 (tested with 4.8.12 and 5.5). It looks at functions
 that are `pure`, have a contract, or call a function that has one. With
-`--verify=remove` a build leaves out the proven checks of overflow, division, and shifts.
+`--verify=remove` a build leaves out the proven checks.
 
 Modelled, with the exact behaviour of the compiled program (a test compares each
 operation with native code, for all pairs of `int8` and `byte`, and at the edges of
@@ -471,8 +495,8 @@ assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven contracts, `assert`, and refinements, and phases 4 and 5,
-except for the facts of enums, `Option`, and `Result`. The default mode, runtime checking, is
+Phases 1 to 3 are complete. Missing: phases 4 and 5, except for the facts of enums, `Option`,
+and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

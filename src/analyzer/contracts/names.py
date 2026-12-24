@@ -29,6 +29,11 @@ def again_name(function: str) -> str:
     return f"{function}{_MARK}again"
 
 
+def proven_name(function: str) -> str:
+    """The function without its `requires`, for the calls that `--verify=remove` proved."""
+    return f"{function}{_MARK}proven"
+
+
 def checked_name(function: str) -> str:
     """The name of the function, or the type, that a made function belongs to. Any other name is its own."""
     return function.partition(_MARK)[0]
@@ -46,6 +51,10 @@ def check_name(checked: str) -> str:
 
 def convert_name(refinement: str) -> str:
     return f"{refinement}{_MARK}from"
+
+
+def is_check(function: str) -> bool:
+    return function.endswith(f"{_MARK}check")
 
 
 def is_kept(function: str) -> bool:

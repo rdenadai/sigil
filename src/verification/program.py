@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.analyzer.contracts.loops import has_measure
-from src.analyzer.contracts.names import ends_with_caller, is_kept, is_made
+from src.analyzer.contracts.names import checked_name, ends_with_caller, is_kept, is_made
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.expressions.text import text_parts
 from src.analyzer.types import NONE, EnumType, SemanticType, is_printable
@@ -81,6 +81,10 @@ def _runs_no_method(kind: SemanticType | None, seen: frozenset[SemanticType] = f
     return inner is not None and all(_runs_no_method(part, seen) for part in inner)
 
 
+# A function by its module and its name.
+Source = tuple[str, str]
+
+
 class NotModelled(Exception):
     """The program uses something that has no exact translation, so nothing is said about the function."""
 
@@ -146,7 +150,15 @@ class Program:
         self._recursive: dict[int, bool] = {}
 
     def types(self, declaration: ASTNode) -> dict[int, SemanticType]:
-        return self._analyses[self._owners[id(declaration)]]["node_types"]
+        return self.analysis(declaration)["node_types"]
+
+    def analysis(self, declaration: ASTNode) -> dict[str, Any]:
+        """The analysis of the module of a function."""
+        return self._analyses[self._owners[id(declaration)]]
+
+    def source_of(self, declaration: ASTNode) -> Source:
+        """The function of the source that a function belongs to: a made one does the work of another."""
+        return self._owners[id(declaration)], checked_name(declaration.value.name)
 
     def main_types(self, module: str) -> dict[int, SemanticType]:
         return self._analyses[module]["node_types"]
@@ -289,4 +301,4 @@ def _has_obligation(node: ASTNode) -> bool:
     )
 
 
-__all__ = ["NotModelled", "Program", "Subject", "contract_code"]
+__all__ = ["NotModelled", "Program", "Source", "Subject", "contract_code"]

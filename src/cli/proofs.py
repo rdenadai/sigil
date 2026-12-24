@@ -27,7 +27,7 @@ def add_removal_argument(parser: ArgumentParser) -> None:
         dest="verify",
         action="store_const",
         const=REMOVE,
-        help="As --verify, and leave out the proven overflow, division and shift checks",
+        help="As --verify, and leave out the checks that are proven",
     )
 
 

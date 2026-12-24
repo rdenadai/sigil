@@ -68,7 +68,12 @@ class CastCodegenMixin:
         if "contract" in node.metadata:
             self._emit_contract_check(node)  # type: ignore[attr-defined]
             return
+        proven = node.metadata.get("proven_check")
+        if proven == "whole":
+            return
         condition = self._emit_expression(node.children[0], BOOL)
+        if proven:
+            return
         function_type = ir.FunctionType(ir.VoidType(), [ir.IntType(8).as_pointer()])
         runtime = self.module.globals.get("sigil_assert_fail") or ir.Function(
             self.module, function_type, name="sigil_assert_fail"

@@ -163,26 +163,47 @@ what is new.
 
 ## Remove proven checks
 
-Each `+`, `//`, or `<<` on integers comes with a check that stops the program when the result
-would be wrong. A build can leave out those that the solver proves:
+A program checks its contracts, and stops when a `+`, `//`, or `<<` on integers would give a
+wrong result. A build can leave out the checks that the solver proves:
 
 ```sh
 sigil build --verify=remove --optimize main.sl
 ```
 
 ```text
-verified 7 function(s), 0 not proven, 0 not verified; removed 21 check(s)
+verified 7 function(s), 0 not proven, 0 not verified; removed 37 check(s)
 ```
 
-This removes checks of overflow, division by zero, and shift counts. Contracts, `assert`,
-and refinement types are still checked. A check that is not proven stays too, and no
-proof may rest on it:
+A check that is not proven stays, and no proof may rest on it:
 
 ```sigil
 pure fn share(people: int32) -> int32:
     assert people > 0      # not proven, so it stays
     return 100 // people   # stays too; with `requires people > 0` it is removed
 ```
+
+`requires` goes call by call. The function keeps its check for every other caller, such as
+code that is not verified, or C:
+
+```sigil
+pure fn half(n: int32) -> int32:
+    requires n >= 0
+    ensures result >= 0
+    return n // 2
+
+pure fn quarter(n: int32) -> int32:
+    requires n >= 0
+    return half(half(n))   # both calls are proven, and run without the check of `half`
+
+fn main() -> None:
+    let n = int32(input())
+    print(quarter(n))      # stops for -1, as before
+```
+
+A function keeps all its clauses when nothing proves that it ends, or when they contradict
+each other. A clause also stays when it calls a function that has no complete proof.
+The full rules are in
+[SEP-055](../../proposals/055-static-verification.md#removal-of-proven-checks).
 
 The solver runs again for each such build, and does not use its saved answers.
 

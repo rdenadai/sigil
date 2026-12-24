@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import reduce
 from typing import Any
 
-from src.analyzer.contracts.names import body_name, checked_name, is_again, is_clause
+from src.analyzer.contracts.names import body_name, checked_name, is_again, is_check, is_clause
 from src.analyzer.symbols import source_names
 from src.analyzer.types import BOOL, BYTE, NONE
 from src.parser.schema import ASTNode, ASTType
@@ -184,8 +184,14 @@ class CallsMixin:
             if in_clause:
                 raise NotModelled(f"'{name}' in a condition, which may not end", node)
             self.partial = True
+        if not is_check(declaration.value.name):  # The conditions of a type are followed at each conversion.
+            source = self.program.source_of(declaration)
+            for check in self._watching:
+                check.uses.add(source)
+            self.uses.add(source)
         frame = self.frame
         site = self._site or node
+        is_direct = self._site is node and self._is_code_of_function()
         self._enter(declaration, symbol, arguments)
         self._open.append(declaration)
         body = body_name(checked_name(declaration.value.name))
@@ -196,12 +202,14 @@ class CallsMixin:
             code, returned = [], self._result(symbol, declaration, arguments)
         for child in code:
             if is_contract(child, *BEFORE):
-                self._clause(child, site)
+                with self._watch(node, can_go=is_direct):
+                    self._clause(child, site)
                 asked = len(self.script.lines)
             elif "smaller" in child.metadata:
                 # The function itself shows that its measure does not stop the program.
                 text = f"the value of `{child.metadata['contract'].metadata['source_text']}` gets smaller in this call"
-                self._oblige(self._trusted(child.children[0]), text, site)
+                with self._watch(node, can_go=is_direct):
+                    self._oblige(self._trusted(child.children[0]), text, site)
                 asked = len(self.script.lines)
             elif is_contract(child, "ensures", "decreases"):
                 self._assume(self._trusted(child.children[0]))
@@ -238,7 +246,7 @@ class CallsMixin:
             return None
         if is_again(declaration.value.name):
             arguments = arguments[1:]  # Not the measure of the caller.
-        key = (id(self.program.types(declaration)), checked_name(declaration.value.name), tuple(arguments))
+        key = self.program.source_of(declaration), tuple(arguments)
         result = self._results.get(key) if declaration.value.is_pure else None
         if result is None:
             self._modelled(returns, declaration)
