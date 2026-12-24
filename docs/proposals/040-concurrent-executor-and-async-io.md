@@ -62,8 +62,7 @@ with `U+FFFD` like `read_line`, and `io.encode_utf8(text: string) -> list[byte]`
 | `net.close(stream: TcpStream)` | `Task[Result[None, NetError]]` |
 
 The first TCP API is a **client** API: `connect`, `read`, `write`, and `close`.
-Listening and accepting server connections are outside this SEP. Native tests
-can use a loopback server fixture without promising public server APIs.
+Listening and accepting server connections are in [SEP-064](064-tcp-servers.md).
 
 `net.connect` tries the addresses of a name one after another, in the order
 of the resolver, until one accepts. When none does, it reports the first
@@ -485,7 +484,7 @@ completes phase 1. Native tests in `tests/e2e/net/` run Sigil programs against
 loopback servers under ASan, including the example of the
 [user guide](../lang/04-expert/02-async.md), and
 `tests/performance/test_native_net_throughput.py` bounds the cost of a
-transfer. There is no program in `docs/examples/`, since one needs a server.
+transfer. The program with `std.net` in `docs/examples/` is the server of SEP-064.
 
 Future work, outside the Linux implementation:
 

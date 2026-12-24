@@ -1,16 +1,18 @@
 ---
 sep: 064
-status: accepted
+status: implemented
 proposed: 2026-12-24
 approved: 2026-12-24
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # TCP Servers
 
-> **Status:** accepted. Answers #202. It adds to `std.net` of
+> **Status:** implemented on Linux. Answers #202. It adds to `std.net` of
 > [SEP-040](040-concurrent-executor-and-async-io.md), which leaves servers out.
+
+**Guide:** [`std.net`](../lang/std/net.md#servers). **Example:** [`21g-tcp-server.sl`](../examples/04-expert/21g-tcp-server.sl).
 
 ## Motivation
 
@@ -72,9 +74,11 @@ Two reasons are new in `NetReason` ([SEP-061](061-errors-of-the-standard-library
 ### `accept`
 
 - Several Tasks can wait in `accept`. They get the clients in the order in which they asked.
-- Cancelling a Task that waits loses no client: the next `accept` gets it.
-- A client that left before it was accepted is skipped, not an error.
-- With too many open files, libuv drops the clients in the queue, so that they do not wait for
+- Cancelling a Task that waits loses no client: the next `accept` gets it. This holds too when
+  the client is there already and the Task has not run since.
+- A client that dropped the connection before it was accepted is skipped, not an error. One that
+  only finished what it had to say still counts: it may wait for an answer.
+- With too many open files, the clients in the queue are closed, so that they do not wait for
   ever, and `accept` gives an `Err` with the errno (`EMFILE`). A server can go on: the next
   `accept` waits again.
 
@@ -126,7 +130,8 @@ async fn main() -> Result[None, NetError]:
 
 At most 100 clients are served at once, and the others wait in the queue of the system. `main`
 waits for the Tasks that it spawned. Note that `serve` handles the errors itself: a `try` in
-the loop would end the server when one client fails.
+the loop would end the server when one client fails. A server that is stopped needs a way out
+of that loop, because `accept` gives `Closed` each time after a `stop`.
 
 **With workers.** One Task that computes stops all the others of its thread, and one thread uses
 one core. With `shared=true`, each worker listens at the same port for itself:
@@ -174,18 +179,22 @@ each function of `std.net`; it should be the next proposal.
 
 ## Implementation notes
 
-- libuv: `uv_tcp_bind`, `uv_listen`, `uv_accept`, in a new file `src/runtime/std/listener.c`.
-  Streams come from `streams.c` and do not change. `SO_REUSEPORT` is set on the socket before
-  `bind`, so that it works with every version of libuv.
-- libuv takes a client from the system before anyone calls `accept`. The runtime keeps at most
-  one, for the next `accept`, and stops asking until then, so clients wait in the queue of the
-  system and not in memory.
-- Stages: `listen`, `accept`, `port`, `stop`; then `shared`. The feature is implemented after both.
+- `src/runtime/std/listener.c` makes the socket itself and only asks libuv whether a client waits
+  (`uv_poll_t`). It takes a client from the system when a Task wants it, so clients wait in the
+  queue of the system and not in memory. `uv_listen` takes one before anyone calls `accept`, and
+  with no free descriptor it closes the queue and tells nobody, so `accept` could not give an `Err`.
+- Each listener keeps one spare descriptor. When no other is free, it gives that one up to take
+  the clients in the queue and close them.
+- The Task of an `accept` can finish and its awaiter can be cancelled before it runs. The executor
+  remembers whether an `await` gave a result out (`sigil_task_was_received`). A client that nobody
+  received goes back to the listener.
+- Streams come from `streams.c` and do not change. `net.c` looks up the host.
+- When a listener stops, the system drops the clients in its queue, also with `shared`: they do not
+  go to the other listeners of the port.
 - Tests on the loopback device, with port 0: an echo, 200 clients at once, a busy port,
   cancel and `stop` with Tasks that wait, a client that leaves early, no free descriptors,
   IPv6 when the machine has it, `shared` with two workers and with two processes, and all of
-  it under ASan. With a server in the language, `std.net` gets its first example program,
-  and its tests need no server in Python.
+  it under ASan. With a server in the language, `std.net` gets its first example program.
 
 ## Alternatives considered
 

@@ -19,7 +19,7 @@ with their signatures, their errors, and a small program.
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
 | [`std.testing`](testing.md) | make values for tests with parameters | [Testing](../02-intermediate/09-testing.md#property-tests) |
 | [`std.refinement`](../04-expert/15-refinement-types.md) | read the error of `Port.from(x)`; imported for you | |
-| [`std.net`](net.md) | look up names and talk to TCP servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
+| [`std.net`](net.md) | look up names, TCP clients and servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
 
 What needs no import, such as `print` and `len`, is in
 [Built-in functions](../01-basics/08-builtins.md).

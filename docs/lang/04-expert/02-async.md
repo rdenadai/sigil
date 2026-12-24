@@ -3,9 +3,9 @@
 **Status: implemented.** [SEP-023](../../proposals/023-async-await.md)
 defines the language design. Async programs compile and run on a
 single-threaded Task executor; Linux is the supported platform. `std.io` offers
-timers, line input and whole-file reads and writes, `std.net` offers DNS lookups
-and TCP clients, and `std.process` runs child processes. TCP servers, macOS CI
-and Windows come later; see
+timers, line input and whole-file reads and writes, `std.net` offers DNS lookups,
+TCP clients and servers, and `std.process` runs child processes. macOS CI and
+Windows come later; see
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 Calling an `async fn` runs nothing. It returns a `Task[T]`, whose body starts when
@@ -147,7 +147,7 @@ unfinished writes are lost then. Call `net.close` when they have to be sent. The
 are no timeouts yet.
 
 [`std.net`](../std/net.md) lists the reasons of its errors and the rules for streams that
-several Tasks share.
+several Tasks share. It also has [servers](../std/net.md#servers).
 
 ## Names and blocking calls
 
@@ -164,4 +164,4 @@ I/O with `std.io`,
 
 [Previous: Effects](01-effects.md) | [Expert](README.md) | Next: [Iterators](07-iterators.md)
 
-Designed in: [SEP-023: Async and Await](../../proposals/023-async-await.md), [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md).
+Designed in: [SEP-023: Async and Await](../../proposals/023-async-await.md), [SEP-040: Concurrent Executor and Async I/O](../../proposals/040-concurrent-executor-and-async-io.md), [SEP-064: TCP Servers](../../proposals/064-tcp-servers.md).
