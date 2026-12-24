@@ -34,6 +34,9 @@ fn stderr() -> File
 fn buffer(text: string = '') -> Buffer
 ```
 
+`Buffer.default()` is an empty buffer too, for generic code that asks for
+[`Default`](../03-advanced/02-protocols.md#values-that-a-type-creates).
+
 `stdin` and `stdout` share their buffers with `input()` and `print`. A program
 reads standard input in one of three ways; see
 [Reading standard input](../02-intermediate/08-files.md#reading-standard-input).

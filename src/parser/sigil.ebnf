@@ -456,7 +456,8 @@ assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rpar
  member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
                  { dot, member_name, [ lbracket, type, { comma, type }, rbracket ] };
 (* A static method of a type of the language: `int32.parse(text)`, `list[int32].default()` (SEP-058). *)
-type_method_call = ( primitive_type | generic_type ), dot, member_name,
+(* `Self` is the class around it: `Self.make()` is `Box[T].make()` in a class `Box[T]`. *)
+type_method_call = ( "Self" | primitive_type | generic_type ), dot, member_name,
                    lparen, [ call_argument, { comma, call_argument } ], rparen;
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
