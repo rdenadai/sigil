@@ -11,6 +11,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     MATRIX_ELEMENTS,
+    ArrayType,
     AssociatedType,
     CollectionType,
     MatrixType,
@@ -54,26 +55,50 @@ def unsafe_matrix_element(element: SemanticType, source: SemanticType) -> str | 
     return f"Convert it explicitly, as in `{element}(value)`, or choose another element type"
 
 
-def nested_matrix_problem(element: SemanticType, source: SemanticType, *, rows: bool) -> tuple[str, str] | None:
-    """Say why nested values of type ``source`` cannot fill a matrix, with its help, or return None.
+def split_nested(kind: SemanticType) -> tuple[list[SemanticType], SemanticType]:
+    """Return the lists and arrays that hold one value, from the outside in, and the type of the value."""
+    levels: list[SemanticType] = []
+    while isinstance(kind, ArrayType) or isinstance(kind, CollectionType) and kind.name.startswith("list["):
+        levels.append(kind)
+        kind = kind.element
+    return levels, kind
+
+
+# What each function reads: how many lists or arrays hold one value, what to call them, and an example.
+_SOURCES = {
+    "from_list": (1, "a list of numbers", "[1, 2, 3]"),
+    "from_array": (1, "an array of numbers", "![1, 2, 3]"),
+    "from_flat": (1, "one list or array of numbers", "[1, 2, 3, 4]"),
+    "from_rows": (2, "rows of numbers", "[[1, 2], [3, 4]]"),
+    "from_nested": (0, "nested lists or arrays", "[[1, 2], [3, 4]]"),
+}
+
+
+def matrix_source_problem(name: str, element: SemanticType, source: SemanticType) -> tuple[str, str] | None:
+    """Say why values of type ``source`` cannot fill a matrix, with the help for it, or return None.
 
     The program checks each integer while it runs, because the values come from outside: one that the element type
     cannot hold gives an `Err`.
     """
-    depth, leaf = 0, source
-    while isinstance(leaf, CollectionType) and leaf.name.startswith("list["):
-        depth, leaf = depth + 1, leaf.element
+    levels, leaf = split_nested(source)
     if isinstance(leaf, (TypeParameterType, AssociatedType, UnknownType)):
         return None
-    if depth == 0 or rows and depth < 2:
-        shape = "a list of rows" if rows else "nested lists"
-        return f"expects {shape}, not {source}", "Pass a value such as `[[1, 2], [3, 4]]`"
-    if rows and depth > 2:
-        return f"expects rows of numbers, not {source}", "Use `matrix.from_nested` for more than two dimensions"
+    depth, wanted, example = _SOURCES[name]
+    if (
+        not levels
+        or depth not in {0, len(levels)}
+        or name == "from_list"
+        and isinstance(source, ArrayType)
+        or name == "from_array"
+        and not isinstance(source, ArrayType)
+    ):
+        other = "from_nested" if len(levels) > 1 else "from_array" if isinstance(source, ArrayType) else "from_list"
+        help_text = f"Use `matrix.{other}` for this value" if levels else f"Pass a value such as `{example}`"
+        return f"expects {wanted}, not {source}", help_text
     if (
         leaf == element
         or leaf in {BYTE, INT8, INT32, INT64}
-        and element not in {BOOL}
+        and element != BOOL
         or (element, leaf) == (FLOAT64, FLOAT32)
     ):
         return None

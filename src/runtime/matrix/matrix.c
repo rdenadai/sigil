@@ -7,68 +7,78 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-static const uint8_t ELEMENT_SIZES[] = {1, 1, 4, 8, 4, 8, 1};
+const uint8_t sigil_matrix_element_sizes[] = {1, 1, 4, 8, 4, 8, 1};
 
-void sigil_matrix_error(const char *operation, const char *format, ...) {
+/* errors */
+
+void sigil_matrix_write(sigil_matrix_note *note, const char *format, ...) {
+    size_t left = sizeof(note->text) - note->length;
     va_list arguments;
-    fprintf(stderr, "Runtime error: %s: ", operation);
     va_start(arguments, format);
-    vfprintf(stderr, format, arguments);
+    int written = vsnprintf(note->text + note->length, left, format, arguments);
     va_end(arguments);
+    if (written > 0) note->length += (size_t)written < left ? (size_t)written : left - 1;
 }
 
-void sigil_matrix_put_shape(int64_t rank, const int64_t *shape) {
-    fputc('[', stderr);
-    for (int64_t axis = 0; axis < rank; ++axis) fprintf(stderr, axis == 0 ? "%" PRId64 : ", %" PRId64, shape[axis]);
-    fputc(']', stderr);
+void sigil_matrix_write_shape(sigil_matrix_note *note, int64_t rank, const int64_t *shape) {
+    sigil_matrix_write(note, "[");
+    for (int64_t axis = 0; axis < rank; ++axis) {
+        sigil_matrix_write(note, axis == 0 ? "%" PRId64 : ", %" PRId64, shape[axis]);
+    }
+    sigil_matrix_write(note, "]");
 }
 
-void sigil_matrix_stop(void) {
-    fputc('\n', stderr);
+void sigil_matrix_stop(const char *operation, const sigil_matrix_note *note) {
+    fprintf(stderr, "Runtime error: %s: %s\n", operation, note->text);
     exit(1);
+}
+
+int sigil_matrix_fail(sigil_matrix_result *result, const char *operation, const char *code,
+                      const sigil_matrix_note *note) {
+    char message[sizeof(note->text) + 64];
+    snprintf(message, sizeof(message), "%s: %s", operation, note->text);
+    result->ok = 0;
+    result->error.code = sigil_string_from_input((const uint8_t *)code, strlen(code));
+    result->error.message = sigil_string_from_input((const uint8_t *)message, strlen(message));
+    return 0;
 }
 
 /* creation */
 
-/* The bytes of the elements. The product leaves out dimensions of zero, so the offset of every axis fits too. */
-static size_t checked_bytes(const char *operation, sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape,
-                            int64_t *size) {
-    uint64_t bytes = ELEMENT_SIZES[dtype];
-    *size = 1;
+const char *sigil_matrix_check_shape(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t *size,
+                                     sigil_matrix_note *note) {
+    /* The product leaves out dimensions of zero, so the offset of every axis fits too. The header needs room. */
+    const uint64_t most = (uint64_t)PTRDIFF_MAX - 4096;
+    uint64_t bytes = sigil_matrix_element_sizes[dtype];
+    int empty = 0;
     if (rank > SIGIL_MATRIX_MAX_RANK) {
-        sigil_matrix_error(operation, "a matrix has at most %d dimensions, not %" PRId64, SIGIL_MATRIX_MAX_RANK, rank);
-        sigil_matrix_stop();
+        sigil_matrix_write(note, "a matrix has at most %d dimensions, not %" PRId64, SIGIL_MATRIX_MAX_RANK, rank);
+        return "shape";
     }
     for (int64_t axis = 0; axis < rank; ++axis) {
         if (shape[axis] < 0) {
-            sigil_matrix_error(operation, "dimension %" PRId64 " of the shape is negative: ", axis);
-            sigil_matrix_put_shape(rank, shape);
-            sigil_matrix_stop();
+            sigil_matrix_write(note, "dimension %" PRId64 " is negative in the shape ", axis);
+            sigil_matrix_write_shape(note, rank, shape);
+            return "shape";
         }
-        if (shape[axis] != 0 && bytes > (uint64_t)PTRDIFF_MAX / (uint64_t)shape[axis]) {
-            sigil_matrix_error(operation, "too many elements for the shape ");
-            sigil_matrix_put_shape(rank, shape);
-            sigil_matrix_stop();
+        if (shape[axis] == 0) {
+            empty = 1;
+        } else if (bytes > most / (uint64_t)shape[axis]) {
+            sigil_matrix_write(note, "too many elements for the shape ");
+            sigil_matrix_write_shape(note, rank, shape);
+            return "size";
+        } else {
+            bytes *= (uint64_t)shape[axis];
         }
-        if (shape[axis] != 0) bytes *= (uint64_t)shape[axis];
-        if (shape[axis] == 0) *size = 0;
     }
-    if (*size == 0) return 0;
-    *size = (int64_t)(bytes / ELEMENT_SIZES[dtype]);
-    return (size_t)bytes;
+    *size = empty ? 0 : (int64_t)(bytes / sigil_matrix_element_sizes[dtype]);
+    return NULL;
 }
 
-sigil_matrix *sigil_matrix_allocate(const char *operation, sigil_matrix_dtype dtype, int64_t rank,
-                                    const int64_t *shape) {
-    int64_t size;
-    size_t bytes = checked_bytes(operation, dtype, rank, shape, &size);
+sigil_matrix *sigil_matrix_try_allocate(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t size) {
     size_t header = (sizeof(sigil_matrix) + (size_t)rank * sizeof(int64_t) + 15) & ~(size_t)15;
-    sigil_matrix *matrix = bytes > SIZE_MAX - header ? NULL : calloc(1, header + bytes);
-    if (matrix == NULL) {
-        sigil_matrix_error(operation, "not enough memory for the shape ");
-        sigil_matrix_put_shape(rank, shape);
-        sigil_matrix_stop();
-    }
+    sigil_matrix *matrix = calloc(1, header + (size_t)size * sigil_matrix_element_sizes[dtype]);
+    if (matrix == NULL) return NULL;
     matrix->refcount = 1;
     matrix->rank = rank;
     matrix->size = size;
@@ -78,8 +88,22 @@ sigil_matrix *sigil_matrix_allocate(const char *operation, sigil_matrix_dtype dt
     return matrix;
 }
 
+sigil_matrix *sigil_matrix_allocate(const char *operation, sigil_matrix_dtype dtype, int64_t rank,
+                                    const int64_t *shape) {
+    sigil_matrix_note note = {0};
+    int64_t size;
+    if (sigil_matrix_check_shape(dtype, rank, shape, &size, &note) != NULL) sigil_matrix_stop(operation, &note);
+    sigil_matrix *matrix = sigil_matrix_try_allocate(dtype, rank, shape, size);
+    if (matrix == NULL) {
+        sigil_matrix_write(&note, "not enough memory for the shape ");
+        sigil_matrix_write_shape(&note, rank, shape);
+        sigil_matrix_stop(operation, &note);
+    }
+    return matrix;
+}
+
 static size_t data_bytes(const sigil_matrix *matrix) {
-    return (size_t)matrix->size * ELEMENT_SIZES[matrix->dtype];
+    return (size_t)matrix->size * sigil_matrix_element_sizes[matrix->dtype];
 }
 
 static sigil_matrix *from_list(const sigil_string *operation, const sigil_list *shape, int32_t dtype) {
@@ -90,7 +114,7 @@ static sigil_matrix *from_list(const sigil_string *operation, const sigil_list *
 sigil_matrix *sigil_matrix_fill(const sigil_string *operation, const sigil_list *shape, const void *value,
                                 int32_t dtype) {
     sigil_matrix *matrix = from_list(operation, shape, dtype);
-    size_t step = ELEMENT_SIZES[dtype];
+    size_t step = sigil_matrix_element_sizes[dtype];
     for (int64_t index = 0; index < matrix->size; ++index) memcpy(matrix->data + (size_t)index * step, value, step);
     return matrix;
 }
@@ -154,16 +178,17 @@ sigil_matrix *sigil_matrix_copy_frozen(sigil_matrix *source) {
 void sigil_matrix_access_error(const sigil_matrix *matrix, const int64_t *indices, int64_t count, uint8_t write) {
     const char *operation = write ? "matrix.set" : "matrix.get";
     if (write && sigil_refuse_frozen(matrix->frozen, "matrix")) exit(1);
+    sigil_matrix_note note = {0};
     if (count != matrix->rank) {
-        sigil_matrix_error(operation, "got %" PRId64 " %s for the shape ", count, count == 1 ? "index" : "indices");
-        sigil_matrix_put_shape(matrix->rank, matrix->shape);
-        sigil_matrix_stop();
+        sigil_matrix_write(&note, "got %" PRId64 " %s for the shape ", count, count == 1 ? "index" : "indices");
+        sigil_matrix_write_shape(&note, matrix->rank, matrix->shape);
+        sigil_matrix_stop(operation, &note);
     }
     int64_t axis = 0;
-    while (axis < count && indices[axis] >= 0 && indices[axis] < matrix->shape[axis]) ++axis;
-    sigil_matrix_error(operation, "index %" PRId64 " out of range for axis %" PRId64 " with length %" PRId64,
-                       axis < count ? indices[axis] : 0, axis, axis < count ? matrix->shape[axis] : 0);
-    sigil_matrix_stop();
+    while (axis < count - 1 && indices[axis] >= 0 && indices[axis] < matrix->shape[axis]) ++axis;
+    sigil_matrix_write(&note, "index %" PRId64 " out of range for axis %" PRId64 " with length %" PRId64, indices[axis],
+                       axis, matrix->shape[axis]);
+    sigil_matrix_stop(operation, &note);
 }
 
 /* The address of an element whose indices are in a list that the program built. */
@@ -177,40 +202,14 @@ void *sigil_matrix_element(const sigil_matrix *matrix, const sigil_list *indices
         if (valid) offset = offset * matrix->shape[axis] + values[axis];
     }
     if (!valid) sigil_matrix_access_error(matrix, values, count, write);
-    return matrix->data + (size_t)offset * ELEMENT_SIZES[matrix->dtype];
+    return matrix->data + (size_t)offset * sigil_matrix_element_sizes[matrix->dtype];
 }
 
-/* conversion to lists */
-
-static sigil_list *new_list(const sigil_type_ops *ops, const void *values, int64_t length) {
-    sigil_list *list = sigil_list_new(ops, values, (uint64_t)length);
-    if (list == NULL) sigil_abort_oom();
-    return list;
-}
-
+/* The shape as a list that the program may change. */
 sigil_list *sigil_matrix_shape(const sigil_matrix *matrix, const sigil_type_ops *ops) {
-    return new_list(ops, matrix->shape, matrix->rank);
-}
-
-sigil_list *sigil_matrix_to_list(const sigil_matrix *matrix, const sigil_type_ops *ops) {
-    return new_list(ops, matrix->data, matrix->size);
-}
-
-sigil_list *sigil_matrix_to_rows(const sigil_matrix *matrix, const sigil_type_ops *row_ops,
-                                 const sigil_type_ops *ops) {
-    if (matrix->rank != 2) {
-        sigil_matrix_error("matrix.to_rows", "needs a matrix with 2 dimensions, but the shape is ");
-        sigil_matrix_put_shape(matrix->rank, matrix->shape);
-        sigil_matrix_stop();
-    }
-    sigil_list *rows = new_list(row_ops, NULL, 0);
-    size_t step = (size_t)matrix->shape[1] * ELEMENT_SIZES[matrix->dtype];
-    for (int64_t index = 0; index < matrix->shape[0]; ++index) {
-        sigil_list *row = new_list(ops, matrix->data + (size_t)index * step, matrix->shape[1]);
-        if (!sigil_list_append(rows, &row)) sigil_abort_oom();
-        sigil_list_release(row);
-    }
-    return rows;
+    sigil_list *shape = sigil_list_new(ops, matrix->shape, (uint64_t)matrix->rank);
+    if (shape == NULL) sigil_abort_oom();
+    return shape;
 }
 
 /* equality */

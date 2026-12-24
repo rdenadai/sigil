@@ -94,6 +94,7 @@ _T = TypeParameterType("T")
 _V = TypeParameterType("V")
 
 _INDICES = CollectionType("list", INT64)
+_MATRIX_RESULT = ResultType(MatrixType(_T), MATRIX_ERROR)
 
 _AT: dict[str, SemanticType] = {"buffer": SHARED_BUFFER, "offset": INT64}
 
@@ -189,7 +190,8 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.matrix": {
         "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
         "fill": ({"operation": STRING, "shape": _INDICES, "value": _T}, MatrixType(_T), "sigil_matrix_fill"),
-        "nest": ({"operation": STRING, "values": _V}, ResultType(MatrixType(_T), MATRIX_ERROR), "sigil_matrix_nest"),
+        "nest": ({"operation": STRING, "values": _V}, _MATRIX_RESULT, "sigil_matrix_nest"),
+        "flat": ({"operation": STRING, "values": _V, "shape": _INDICES}, _MATRIX_RESULT, "sigil_matrix_flat"),
     },
     "std.collections": {
         # Stops the program like an invalid list index does.

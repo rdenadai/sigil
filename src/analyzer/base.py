@@ -55,6 +55,7 @@ from src.analyzer.type_system import (
 )
 from src.analyzer.float_range import fits_float
 from src.analyzer.matrix.elements import matrix_element_context, matrix_element_problem
+from src.analyzer.matrix.methods import converts_to_expected
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
@@ -598,6 +599,7 @@ class AnalyzerBase(
         if (
             self._selects_generic_class(kind)
             or matrix_element_context(kind) is not None
+            or converts_to_expected(node)
             or node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
             or node.type == ASTType.TUPLE_LITERAL

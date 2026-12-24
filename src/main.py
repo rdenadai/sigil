@@ -109,7 +109,7 @@ SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
 # The storage, kernels and text of Matrix, linked only into programs that use one.
-MATRIX_RUNTIME_SOURCES = ("matrix/matrix.c", "matrix/nested.c", "matrix/render.c")
+MATRIX_RUNTIME_SOURCES = ("matrix/matrix.c", "matrix/from_values.c", "matrix/to_values.c", "matrix/render.c")
 MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.

@@ -107,6 +107,15 @@ def _import_draw(ast: dict[str, Any]) -> None:
         body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.testing", [name], test.token))
 
 
+def _import_matrix_error(ast: dict[str, Any]) -> None:
+    """Import the error of the conversions of a matrix, which a file with matrices need not name."""
+    body = ast.get("body", [])
+    if ast.get("uses_matrix") and find_import(ast, "std.matrix") is None:
+        name = ASTNode(type=ASTType.IDENTIFIER, value=("MatrixError", ".MatrixError"), token=body[0].token)
+        start = 1 if body[0].type == ASTType.MODULE_DECLARATION else 0
+        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.matrix", [name], body[0].token))
+
+
 def _is_hint_file(path: Path, *, follow_symlinks: bool = True) -> bool:
     """File checks used only to enrich a missing-module diagnostic."""
     try:
@@ -547,6 +556,8 @@ def load_module_graph(
                     statement,
                     help="Put it in a function; the program starts at `fn main()`",
                 )
+        if not name.startswith("std."):
+            _import_matrix_error(ast)
         dependencies = imports_in(ast, filename)
         unit = ModuleUnit(name, path, ast, dependencies, filename, digest)
         modules[name] = unit

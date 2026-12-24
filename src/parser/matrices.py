@@ -36,6 +36,7 @@ class MatrixLiteralParserMixin(ParserBase):
         self._match({TokenOperator.EXCLAMATION})
         elements: list[ASTNode] = []
         shape = self._matrix_row(elements, 1)
+        self._ast["uses_matrix"] = True
         return ASTNode(type=ASTType.MATRIX_LITERAL, value=shape, children=elements, token=token)
 
     def _matrix_row(self, elements: list[ASTNode], depth: int) -> tuple[int, ...]:

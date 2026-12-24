@@ -68,6 +68,7 @@ from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
 from src.analyzer.matrix.calls import MatrixCallAnalyzerMixin
 from src.analyzer.matrix.literals import MatrixLiteralAnalyzerMixin
+from src.analyzer.matrix.methods import MatrixTargetAnalyzerMixin
 from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
 from src.analyzer.present_values import PresentValueAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
@@ -100,6 +101,7 @@ class SemanticAnalyzer(
     OpenLiteralAnalyzerMixin,
     MatrixLiteralAnalyzerMixin,
     MatrixCallAnalyzerMixin,
+    MatrixTargetAnalyzerMixin,
     OwnershipAnalyzerMixin,
     PresentValueAnalyzerMixin,
     DestructuringAnalyzerMixin,

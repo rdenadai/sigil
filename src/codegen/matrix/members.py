@@ -6,7 +6,8 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import BOOL, INT64, CollectionType, MatrixType
+from src.analyzer.matrix.elements import split_nested
+from src.analyzer.types import BOOL, INT64, ArrayType, CollectionType, MatrixType
 from src.codegen.matrix.layout import DATA, FLAG, FROZEN, INDEX, KIND, POINTER, RANK, SIZE
 from src.codegen.matrix.layout import call_runtime, load_dimension, load_field
 from src.parser.schema import ASTNode, ASTType
@@ -33,15 +34,35 @@ class MatrixMemberCodegenMixin:
             return self._emit_string_value(str(element))
         if name in {"get", "set"}:
             return self._emit_matrix_access(matrix, kind, arguments)
-        descriptors = {
-            "shape": (INT64,),
-            "copy": (),
-            "to_list": (element,),
-            "to_rows": (CollectionType("list", element), element),
-        }[name]
-        operands = (matrix, *(self._void_pointer(self._type_ops_descriptor(part)) for part in descriptors))
+        if name not in {"shape", "copy"}:
+            return self._emit_matrix_conversion(node, name, matrix)
+        descriptors = (self._void_pointer(self._type_ops_descriptor(INT64)),) if name == "shape" else ()
+        operands = (matrix, *descriptors)
         result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, operands)
         return self._mark_owned_typeops_result(node, result)
+
+    def _emit_matrix_conversion(self: Any, node: ASTNode, name: str, matrix: ir.Value) -> ir.Value:
+        """Copy the elements into the lists and arrays of the result type."""
+        kind = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
+        targets, _ = split_nested(kind.success)
+        level_type = ir.LiteralStructType([INDEX, POINTER])
+        levels = self._entry_alloca(ir.ArrayType(level_type, len(targets)), "matrix_levels")
+        for index, target in enumerate(targets):
+            length = INDEX(target.length if isinstance(target, ArrayType) else -1)
+            descriptor = self._void_pointer(self._type_ops_descriptor(target.element))
+            for field, value in enumerate((length, descriptor)):
+                place = self._builder.gep(levels, (KIND(0), KIND(index), KIND(field)), inbounds=True)
+                self._builder.store(value, place)
+        slot = self._entry_alloca(self._llvm_type(kind), "matrix_result")
+        operands = (
+            self._emit_string(f"matrix.{name}"),
+            matrix,
+            INDEX(0 if name == "to_flat_list" else len(targets)),
+            self._builder.bitcast(levels, POINTER),
+            self._builder.bitcast(slot, POINTER),
+        )
+        call_runtime(self.module, self._builder, "sigil_matrix_collect", ir.VoidType(), operands)
+        return self._mark_owned_typeops_result(node, self._builder.load(slot, name="converted"))
 
     def _emit_matrix_access(self: Any, matrix: ir.Value, kind: MatrixType, arguments: list[ASTNode]) -> ir.Value:
         """Read one element, or write the second argument to it."""
