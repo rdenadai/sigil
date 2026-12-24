@@ -74,6 +74,7 @@ Control over when and how a program runs.
 - [Contracts](04-expert/14-contracts.md)
 - [Refinement types](04-expert/15-refinement-types.md)
 - [Workers](04-expert/16-workers.md)
+- [Static verification](04-expert/17-static-verification.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up
