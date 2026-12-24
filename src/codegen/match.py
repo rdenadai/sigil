@@ -36,7 +36,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         previous_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
         self._active_match_guard_snapshot = previous_guard_snapshot or binding_snapshot
         try:
-            guard = self._emit_expression(arm.children[1])
+            guard = self._emit_expression(arm.children[1], BOOL)
         finally:
             self._active_match_guard_snapshot = previous_guard_snapshot
         for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", [])[len(arm_temporaries) :]):

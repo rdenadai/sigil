@@ -70,7 +70,9 @@ class PatternAnalyzerMixin(AnalyzerBase):
             offset = 1
             if len(arm.children) == 3:
                 guard = self._visit_expecting(arm.children[1], None)
-                if not isinstance(self._node_type(guard), UnknownType) and self._node_type(guard) != BOOL:
+                if not isinstance(self._node_type(guard), UnknownType) and not (
+                    self._node_type(guard) == BOOL or self._junction_contains_only_bools(self._node_type(guard))  # type: ignore[attr-defined]
+                ):
                     self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError, code="E0300")
                 guarded = [symbol.compile_time_integer for symbol in written]
                 if self._is_irrefutable_pattern(pattern):

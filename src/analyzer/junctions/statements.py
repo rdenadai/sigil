@@ -29,16 +29,6 @@ class JunctionStatementAnalyzerMixin:
 
     _visit_ElseIfStatement = _visit_IfStatement
 
-    def _visit_LoopStatement(self: Any, node: ASTNode) -> None:
-        if node.value is not None:
-            condition = self._safe_visit(node.value)
-            condition_type = self._node_type(condition)
-            if not isinstance(condition_type, UnknownType) and not (
-                condition_type == BOOL or self._junction_contains_only_bools(condition_type)
-            ):
-                self._raise_error("Loop condition requires bool", node, TypeMismatchError, code="E0300")
-        return super()._visit_LoopStatement(node)  # type: ignore[misc]
-
     def _visit_AssertStatement(self: Any, node: ASTNode) -> None:
         condition = self._safe_visit(node.children[0])
         condition_type = self._node_type(condition)
