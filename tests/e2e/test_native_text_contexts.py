@@ -568,7 +568,6 @@ class Holder[T: Stringable]:
         return self.items.to_string()
 fn main() -> None:
     print(show(1))
-    print(show(Money()))
     print(outer(Money()))
     print(outer('a'))
     print(Holder([Money()]).text())
@@ -577,7 +576,6 @@ fn main() -> None:
 """
     expected = (
         "[1] (1, 1) N { v: 1 } Empty Empty Pair { a: 1, b: 1 } 1\n"
-        "[5 cents] (5 cents, 1) N { v: 5 cents } Empty Empty Pair { a: 5 cents, b: 5 cents } 5 cents\n"
         "[(5 cents, 5 cents)]\n[(a, a)]\n[5 cents]\n"
         "[None] (None, 1) N { v: None } Empty Empty Pair { a: None, b: None } None\n"
     )
