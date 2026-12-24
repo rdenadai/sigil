@@ -38,7 +38,8 @@ fn loud(x: int64) -> int64:
     return x
 
 fn even(x: int64) -> int64:
-    requires x % 2 == 0
+    requires x % 2 == 0 and square(x) >= 0
+    ensures square(result) == square(x)
     return x
 
 fn add(x: int64, y: int64 = 1) -> int64:

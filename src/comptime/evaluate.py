@@ -226,8 +226,11 @@ class Evaluator:
         program = slice_of(self.modules, sites).program(self.graph, sites)
         try:
             analyses = analyze_module_graph(program)
-        except (SemanticError, SemanticExceptionGroup) as errors:
-            first: Any = errors.exceptions[0] if isinstance(errors, SemanticExceptionGroup) else errors
+        except (SemanticError, ExceptionGroup) as errors:
+            # A group can come out of the analysis as a plain one.
+            first: Any = errors.exceptions[0] if isinstance(errors, ExceptionGroup) else errors
+            if not isinstance(first, SemanticError):
+                raise
             problem = Problem(f"cannot evaluate this expression: {first.message}", note=first.note)
             problem.doubt = True
             raise problem from None

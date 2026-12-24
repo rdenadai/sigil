@@ -355,6 +355,12 @@ const C = comptime spend(3)
     ]
     good = source[: source.index("const A")]
     assert errors(tmp_path, runner, good + MAIN) == []
+    # A clause reads the parameters and `result`, which only a run knows.
+    clause = "fn low(x: int64) -> int64:\n    requires comptime half(x) > 0\n    ensures comptime half(result) > 0\n    return x\n"
+    assert [error.message for error in errors(tmp_path, runner, good + clause + MAIN)] == [
+        "the value of 'x' is not known at compile time",
+        "the value of 'result' is not known at compile time",
+    ]
     # A call that breaks a contract without a run is reported as it is without `comptime`.
     (error,) = errors(tmp_path, runner, f"{good}const D = comptime half(3)\n{MAIN}")
     assert (error.code, error.message) == ("E0401", "This call breaks the contract of 'half': requires x % 2 == 0")
