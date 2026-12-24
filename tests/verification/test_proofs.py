@@ -204,10 +204,6 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
     ("source", "found"),
     [
         (
-            "pure fn fact(n: int32) -> int32:\n    if n < 1:\n        return 1\n    return n * fact(n - 1)\n",
-            ("'fact' is not verified: it calls itself", 1),
-        ),
-        (
             "pure fn length(s: string) -> int64:\n    return len(s)\n",
             ("'length' is not verified: it uses a value of type string", 1),
         ),

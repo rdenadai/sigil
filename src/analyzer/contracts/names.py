@@ -19,6 +19,16 @@ def body_name(function: str) -> str:
     return f"{function}{_MARK}body"
 
 
+def kept_name(function: str) -> str:
+    """The function that runs the body of one with a `decreases`, for a call whose `requires` holds."""
+    return f"{function}{_MARK}kept"
+
+
+def again_name(function: str) -> str:
+    """The function that a call in the same recursion runs, which has to make the value of `decreases` smaller."""
+    return f"{function}{_MARK}again"
+
+
 def checked_name(function: str) -> str:
     """The name of the function, or the type, that a made function belongs to. Any other name is its own."""
     return function.partition(_MARK)[0]
@@ -36,6 +46,19 @@ def check_name(checked: str) -> str:
 
 def convert_name(refinement: str) -> str:
     return f"{refinement}{_MARK}from"
+
+
+def is_kept(function: str) -> bool:
+    return function.endswith(f"{_MARK}kept")
+
+
+def is_again(function: str) -> bool:
+    return function.endswith(f"{_MARK}again")
+
+
+def ends_with_caller(function: str) -> bool:
+    """Whether a call of a made function ends when the function that makes it does, because of a `decreases`."""
+    return function.endswith((f"{_MARK}body", f"{_MARK}kept", f"{_MARK}again"))
 
 
 def clause_name(owner: str, kind: str, number: int) -> str:

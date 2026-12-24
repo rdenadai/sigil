@@ -19,7 +19,7 @@ from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
 from src.verification.loops import Loop, LoopsMixin
-from src.verification.program import NotModelled, Program, Subject
+from src.verification.program import NotModelled, Program, Subject, contract_code
 from src.verification.script import (
     COMPARISONS,
     OPERATORS,
@@ -133,7 +133,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         # The call of the verified function in which the followed code runs.
         self._site: ASTNode | None = None
         self._open: list[ASTNode] = []
-        self._results: dict[tuple[int, tuple[Term, ...]], Term | None] = {}
+        self._results: dict[tuple[int, str, tuple[Term, ...]], Term | None] = {}
 
     # Facts and obligations.
 
@@ -201,8 +201,6 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             return
         if effects := effects_of(subject.symbol):
             raise NotModelled(f"it has {effects}", node)
-        if self.program.calls_itself(node):
-            raise NotModelled("it calls itself", node)
         kinds = subject.symbol.type.parameters  # type: ignore[attr-defined]
         values = []
         start = len(self.script.lines)
@@ -213,9 +211,10 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             self.parameters.append((parameter.name, value))
         self._open.append(node)
         self._enter(node, subject.symbol, values)
-        clause = next((child for child in node.children if is_contract(child, *BEFORE)), node)
+        code = contract_code(node)
+        clause = next((child for child in code if is_contract(child, *BEFORE)), node)
         waiting = True
-        for child in node.children:
+        for child in code:
             if is_contract(child, *BEFORE):
                 # The clause itself must not stop, and what it says holds from here.
                 self._assume(self._boolean(child.children[0]))
@@ -225,6 +224,9 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
                 waiting = False
             if is_contract(child, "ensures"):
                 self._clause(child, child)
+            elif is_contract(child, "decreases"):
+                source = child.metadata["contract"].metadata["source_text"]
+                self._oblige(self._boolean(child.children[0]), f"the value of `{source}` is at least 0", child)
             else:
                 self._statement(child)
 

@@ -147,6 +147,36 @@ iteration and after the last one.
 [Static verification](17-static-verification.md) uses these clauses to prove code with
 loops.
 
+## Recursion
+
+A function that calls itself can say why that ends, with `decreases` and an integer that
+its parameters give:
+
+```sigil
+pure fn gcd(a: int32, b: int32) -> int32:
+    requires a >= 0 and b >= 0
+    decreases b
+    return b == 0 ? a : gcd(b, a % b)
+```
+
+The value must be 0 or more when the function starts, and smaller in each call that the
+function makes to itself. Otherwise the program stops, instead of running until its memory
+ends:
+
+```text
+contract violated: decreases b: the value did not get smaller
+  --> main.sl:3:5
+  caller: main.sl:4:25
+  blame: function
+```
+
+Functions that call each other compare their values, so each of them needs a `decreases`
+(`E0432`). A function without a recursion cannot have one (`E0433`).
+
+Only a call that names the function counts. A call through a value, a method, or a pipe is
+not compared. A method, a local function, and a function with a decorator take no
+`decreases`.
+
 ## Where no contract goes
 
 `main`, a lambda, a method of a protocol, and a `@repr(C)` record take no clause. A
@@ -154,8 +184,9 @@ function keeps its contract when you pass it as a value or export it to C. The r
 of such a call has no `caller:` line.
 
 Run [`30-contracts.sl`](../../examples/04-expert/30-contracts.sl) for a complete program,
-and [`30b-loop-contracts.sl`](../../examples/04-expert/30b-loop-contracts.sl) for loops.
+[`30b-loop-contracts.sl`](../../examples/04-expert/30b-loop-contracts.sl) for loops,
+and [`30c-recursion-contracts.sl`](../../examples/04-expert/30c-recursion-contracts.sl) for recursion.
 
 [Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | Next: [Refinement types](15-refinement-types.md)
 
-Designed in: [SEP-047: Design by Contract](../../proposals/047-design-by-contract.md), and for loops [SEP-055: Static Verification](../../proposals/055-static-verification.md).
+Designed in: [SEP-047: Design by Contract](../../proposals/047-design-by-contract.md), and for loops and recursion [SEP-055: Static Verification](../../proposals/055-static-verification.md).

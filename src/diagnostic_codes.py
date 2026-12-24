@@ -164,5 +164,7 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0429", "Solver for `--verify` missing or failed", "055-static-verification.md"),
     ("E0430", "`try` or `resume` inside the computation of a `handle`", "022-effects.md#computations"),
     ("E0431", "Function with effects called for each member of a junction", "019-junctions.md#effects"),
+    ("E0432", "Function without a `decreases` in a recursion with one", "055-static-verification.md#termination"),
+    ("E0433", "`decreases` of a function that does not call itself", "055-static-verification.md#termination"),
     ("E0435", "Variant with a result type that is not allowed, or in a place that cannot use it", "050-gadts.md"),
 )

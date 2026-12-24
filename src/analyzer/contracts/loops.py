@@ -173,10 +173,13 @@ class LoopContractMixin:
     def _check_measure(self: Any, node: ASTNode) -> None:
         value, again = node.metadata.pop("measure")
         value.children[0] = self._safe_visit(value.children[0])
-        kind = self._node_type(value.children[0])
+        self._require_integer_measure(self._node_type(value.children[0]), node, again)
+
+    def _require_integer_measure(self: Any, kind: SemanticType, node: ASTNode, value: ASTNode) -> None:
+        """Report a measure of another type, and leave a number in `value`: one error is enough."""
         if (kind.wide or kind) in {BYTE, INT8, INT32, INT64}:
             return
-        again.children[0] = ASTNode(ASTType.INTEGER_LITERAL, "0", token=node.token)  # One error is enough.
+        value.children[0] = ASTNode(ASTType.INTEGER_LITERAL, "0", token=node.token)
         if not isinstance(kind, UnknownType):
             self._raise_error(f"`decreases` needs an integer, got {kind}", node, TypeMismatchError, code="E0300")
 

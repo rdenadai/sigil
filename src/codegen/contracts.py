@@ -124,7 +124,9 @@ class ContractCodegenMixin:
             fail,
             (
                 self._emit_string(f"{text}\n  --> {place_of(clause)}"),
-                self._emit_string({"requires": "caller", "where": "value"}.get(clause.value, "literal")),
+                self._emit_string(
+                    {"requires": "caller", "decreases": "caller", "where": "value"}.get(clause.value, "literal")
+                ),
                 place if place is not None else ir.Constant(TEXT, None),
                 self._emit_string(blame),
             ),

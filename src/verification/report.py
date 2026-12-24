@@ -89,7 +89,7 @@ class Report:
         """What was proven, or nothing when the solver was of no use."""
         if any(getattr(finding, "code", None) == "E0429" for finding in self.findings):
             return ""
-        partial = f" ({self.partial} only if the loops end)" if self.partial else ""
+        partial = f" ({self.partial} only if they end)" if self.partial else ""
         removed = "" if self.removed is None else f"; removed {self.removed} check(s)"
         return (
             f"verified {self.proven} function(s){partial}, {self.unproven} not proven, "

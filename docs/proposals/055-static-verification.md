@@ -9,8 +9,7 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** partial. `--verify` proves integer code without recursion;
-> see [Status](#status) for what is modelled. An optional layer over
+> **Status:** partial. `--verify` proves integer code; see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
 
@@ -177,14 +176,50 @@ int32: return f(x) + 1` would yield `f(x) == f(x) + 1`. Therefore:
 
 - A function used in a verified specification must be proven total.
 - Recursive functions and loops prove termination with `decreases expr`,
-  where `expr` is a non-negative integer, or a tuple compared
-  lexicographically, that strictly decreases on each recursive call or
-  iteration.
+  where `expr` is a non-negative integer that strictly decreases on each recursive call or
+  iteration. A tuple compared lexicographically may follow later.
 - A non-recursive pure function without loops is total if its callees are.
 - `for` over a range or a collection terminates without a measure.
 
 Termination checking applies only to verified code. Runtime-checked
 contracts and refinements need only purity.
+
+`decreases` of a function is one more clause at its start, after which the function can call
+itself:
+
+```sigil
+pure fn is_even(n: int32) -> bool:
+    requires n >= 0
+    ensures result == (n % 2 == 0)
+    decreases n
+    return n == 0 or is_odd(n - 1)
+
+pure fn is_odd(n: int32) -> bool:
+    requires n >= 0
+    ensures result == (n % 2 == 1)
+    decreases n
+    return n > 0 and is_even(n - 1)
+```
+
+As in a loop, a program checks it also without `--verify`, and a failure ends with
+`blame: function`:
+
+- After `requires`, the value must be 0 or more. In a call from the same recursion it must
+  also be smaller than the value of the function that makes the call.
+- The value goes from call to call as an argument. So tasks, generators, handlers, and
+  threads that run other calls at the same time do not change it.
+- The recursion is the group of functions at the top of one file that call each other by
+  their names. Each of them needs a `decreases` (`E0432`), and their values are compared
+  with each other. In a function outside of a recursion the clause has no use, and is an
+  error (`E0433`).
+- A call through a value, a method, a pipe, or a clause of the same contract is not in that group. It is
+  not compared at run time, and for a proof the function then may not end.
+- A method, a local function, and a function with a decorator take no `decreases` (`E0400`):
+  which code such a call runs, or what it can see, is not known at that place.
+
+For the solver a recursive call is a call like any other: only its contract is known. The
+proof that the value gets smaller is what makes that valid. A recursion without
+`decreases` is proven only partially, like a loop without one.
 
 ### Ghost code and lemmas (later phases)
 
@@ -386,8 +421,8 @@ Settled by the first version of `--verify` (2026-12-24):
   build, only the saved answers.
 - **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
   that is about 1 and 10 seconds.
-- **A loop without `decreases` is only proven partially**: the summary counts such
-  functions apart, and a condition cannot call them. A function that calls one of them
+- **A loop or a recursion without `decreases` is only proven partially**: the summary counts
+  such functions apart, and a condition cannot call them. A function that calls one of them
   counts as one too.
 - **Dependencies are not verified**, with or without strict mode: only their authors
   can change them. Their contracts still count at each call.
@@ -415,6 +450,7 @@ the wider types):
 | values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
 | loops | `loop`, and `for` over a range like `a..b` or `a..=b`, with `break`, `continue`, `return`, `invariant`, and `decreases` |
 | calls | by contract when the function has one; otherwise the body is followed |
+| recursion | by contract, and `decreases`, also of functions that call each other |
 
 A value with cases is a tag and the fields of each case. A field whose type has no
 translation, and what lies more than three levels inside an unknown value, is hidden: a
@@ -424,7 +460,7 @@ that one of them does match is an obligation too, so nothing rests on the check 
 analyzer.
 
 Not modelled, and so `E0427`: `for` over anything else, such as `range(0, 9, 2)` or a
-list, recursion, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
+list, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
 collections, records, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
@@ -432,7 +468,7 @@ assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven contracts, `assert`, and refinements, recursion with `decreases`, and phases 4 and 5,
+Missing: removal of proven contracts, `assert`, and refinements, and phases 4 and 5,
 except for the facts of enums, `Option`, and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 

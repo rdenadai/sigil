@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.analyzer.contracts.loops import has_measure
-from src.analyzer.contracts.names import is_made
+from src.analyzer.contracts.names import ends_with_caller, is_kept, is_made
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.expressions.text import text_parts
 from src.analyzer.types import NONE, EnumType, SemanticType, is_printable
@@ -111,6 +111,19 @@ def nodes_of(root: ASTNode) -> Iterator[ASTNode]:
             pending.append(node.value)
 
 
+def contract_code(declaration: ASTNode) -> list[ASTNode]:
+    """The statements of a function with a contract: its checks around a call of its body.
+
+    With a `decreases` most of them are in another function, which has the same parameters.
+    """
+    *before, last = declaration.children or [declaration]
+    call = last.children[0] if last.type == ASTType.RETURN_STATEMENT and last.children else last
+    if call.type != ASTType.CALL_EXPRESSION or not is_kept(str(call.value)):
+        return declaration.children
+    symbol: Any = call.metadata["resolved_symbol"]
+    return [*before, *symbol.declaration.children]
+
+
 class Program:
     def __init__(
         self, graph: ModuleGraph, analyses: dict[str, Any], dependencies: frozenset[str] = frozenset()
@@ -130,6 +143,7 @@ class Program:
                 elif node.type == ASTType.TEST_DECLARATION:
                     self._owners[id(node.children[0])] = name
         self._endless: dict[int, bool] = {}
+        self._recursive: dict[int, bool] = {}
 
     def types(self, declaration: ASTNode) -> dict[int, SemanticType]:
         return self._analyses[self._owners[id(declaration)]]["node_types"]
@@ -197,6 +211,11 @@ class Program:
         return self._reaches_loop(declaration, [])
 
     def calls_itself(self, declaration: ASTNode) -> bool:
+        if id(declaration) not in self._recursive:
+            self._recursive[id(declaration)] = self._finds_itself(declaration)
+        return self._recursive[id(declaration)]
+
+    def _finds_itself(self, declaration: ASTNode) -> bool:
         pending, seen = [declaration], set()
         while pending:
             for callee in self._callees(pending.pop()):
@@ -226,11 +245,15 @@ class Program:
         )
 
     def _reaches_loop(self, declaration: ASTNode, open_calls: list[ASTNode]) -> bool:
+        """`open_calls` are the functions on the way here, and the last one calls this one."""
         known = self._endless.get(id(declaration))
         if known is not None:
             return known
-        if any(declaration is item for item in open_calls):
-            return True
+        for index, item in enumerate(open_calls):
+            if declaration is item:
+                # A recursion ends when each call of it passes a value on that gets smaller.
+                around = [*open_calls[index + 1 :], declaration]
+                return not all(ends_with_caller(call.value.name) for call in around)
         types = self.types(declaration)
         result = any(
             node.type not in _ENDS
@@ -257,7 +280,13 @@ def _has_obligation(node: ASTNode) -> bool:
     function = node.value.fn if node.type == ASTType.CLASS_METHOD else node.value
     if isinstance(function, ASTFunctionDeclaration) and function.is_pure:
         return True
-    return any("contract" in item.metadata or "contract_call" in item.metadata for item in nodes_of(node))
+    return any(
+        "contract" in item.metadata
+        or "contract_call" in item.metadata
+        or item.type == ASTType.CALL_EXPRESSION
+        and is_kept(str(item.value))
+        for item in nodes_of(node)
+    )
 
 
-__all__ = ["NotModelled", "Program", "Subject"]
+__all__ = ["NotModelled", "Program", "Subject", "contract_code"]

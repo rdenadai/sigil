@@ -619,7 +619,8 @@ block = newline, indent, { statement, statement_end }, dedent;
    clause. *)
 function_block = newline, indent, { contract_clause }, statement, statement_end,
                  { statement, statement_end }, dedent;
-contract_clause = ( "requires" | "ensures" ), expression, [ comma, string_literal ], newline;
+contract_clause = ( "requires" | "ensures" ), expression, [ comma, string_literal ], newline
+                | decreases_clause;
 invariant_clause = "invariant", expression, [ comma, string_literal ], newline;
 loop_block = newline, indent, { invariant_clause | decreases_clause }, statement, statement_end,
              { statement, statement_end }, dedent;

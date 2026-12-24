@@ -1,7 +1,7 @@
 # Static Verification
 
 **Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
-`Result`, and enums, without recursion.
+`Result`, and enums.
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -105,9 +105,25 @@ Such a counterexample can start in the middle of the loop, with values that the 
 never has. The loop is right then, but the invariant says too little.
 
 `decreases` proves that the loop ends. Without it the rest still counts, but only if the
-loop ends, and the summary says so: `verified 1 function(s) (1 only if the loops end)`. So
+loop ends, and the summary says so: `verified 1 function(s) (1 only if they end)`. So
 does that of a function that calls it, or that compares or prints objects, whose methods
 can loop. A `for` over a range always ends.
+
+## Recursion
+
+A function that calls itself is known in that call by its contract only, as any other
+function. A [`decreases`](14-contracts.md#recursion) proves that the recursion ends:
+
+```sigil
+pure fn sum(n: int32) -> int64:
+    requires n >= 0
+    ensures result == int64(n) * (int64(n) + 1) // 2
+    decreases n
+    return n == 0 ? 0 : int64(n) + sum(n - 1)
+```
+
+Without it, or with a value that does not get smaller, the proof counts only if the
+function ends. The summary says so, and no clause can call the function.
 
 ## Code that needs a proof
 
@@ -174,7 +190,7 @@ The solver runs again for each such build, and does not use its saved answers.
 Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
 `Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
 `loop`, `for` over a range like `0..n`, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
-except `**` and `/`. Everything else gives `E0427`: a `for` over something else, recursion, floats, strings,
+except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats, strings,
 records, tuples, classes, methods, and generic functions.
 
 An enum may still have a field of another type, such as a `string`. A function can test
