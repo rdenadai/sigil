@@ -197,6 +197,10 @@ class EqualityAnalyzerMixin:
             self._raise_error("hash expects exactly one value", node, code="E0306")
         if node.children[0].type == ASTType.SPREAD_EXPRESSION:
             self._raise_error("hash cannot spread its argument", node, code="E0381")
+        if self._is_junction_expression(node.children[0]):
+            self._raise_error(
+                "A junction has no hash", node, TypeMismatchError, code="E0305", help="Hash each of its values"
+            )
         return self._visit_method_of_call(node, node.children[0], "hash", {"hash_call": True})
 
     def _declared_method(self: Any, base: SemanticType, name: str) -> FunctionSymbol | None:

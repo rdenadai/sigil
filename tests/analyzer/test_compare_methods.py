@@ -148,3 +148,8 @@ fn main() -> None:
     found = errors(tmp_path, source)
     assert bool(found) == impure, found
     assert not impure or "assigns the module variable 'count'" in str(found), found
+
+
+def test_a_bound_names_the_method_that_is_missing() -> None:
+    error = error_in_main(PLAIN + "fn top[T: Comparable](value: T) -> T:\n    return value\n", "top(item)")
+    assert error.help == NO_METHOD[1]
