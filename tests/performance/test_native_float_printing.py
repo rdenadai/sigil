@@ -1,12 +1,12 @@
 """Printing floats costs about as much as printing integers, separately from the cost of compiling."""
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, compile_program
+from tests.performance.processor_time import cpu_seconds
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
@@ -24,10 +24,9 @@ def _printer(tmp_path: Path, name: str, start: str, step: str) -> Path:
 
 
 def _cpu_seconds(binary: Path) -> float:
-    before = os.times()
+    started = cpu_seconds()
     subprocess.run([str(binary)], stdout=subprocess.DEVNULL, check=True, timeout=60)
-    after = os.times()
-    return after.children_user - before.children_user + after.children_system - before.children_system
+    return cpu_seconds() - started
 
 
 def test_printing_floats_is_not_much_slower_than_integers(tmp_path: Path) -> None:

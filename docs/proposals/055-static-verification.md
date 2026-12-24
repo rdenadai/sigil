@@ -1,6 +1,6 @@
 ---
 sep: 055
-status: accepted
+status: partial
 proposed: 2026-12-19
 approved: 2026-12-23
 implemented:
@@ -9,10 +9,12 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
-> An optional layer over
+> **Status:** partial. `--verify` proves integer code without loops and recursion;
+> see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
+
+**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl).
 
 ## Motivation
 
@@ -174,7 +176,8 @@ These follow Dafny's design and are not in v1.
 `@verify(strict)` is an attribute that the compiler owns, like `@repr(C)`
 ([SEP-038](038-ffi.md)). It is not a decorator call, and nothing runs for it.
 
-In every mode, a proven obligation removes its runtime check. An unproven one
+In every mode, a proven obligation removes its runtime check (not implemented yet: today
+every check stays). An unproven one
 keeps it, also with `--optimize`: only a proof removes a check. In the default
 mode nothing is proven, so the program behaves exactly as SEP-047 and SEP-048
 define.
@@ -208,15 +211,15 @@ function is not re-verified. `--check` reads the cache but never writes it.
 ## Diagnostics
 
 Verification is a new diagnostics stage, `verify`, in the `sigilc.diagnostics/1`
-envelope ([SEP-034](034-structured-diagnostics.md)). Its E-codes are reserved
-later, when the first obligation kinds land. A failed obligation reports the
+envelope ([SEP-034](034-structured-diagnostics.md)), with the codes `E0425` to
+`E0429`. A failed obligation reports the
 source clause, the path to it, and, when the solver returns a model, a
 counterexample in source terms:
 
 ```text
-warning: could not prove 'requires amount <= account.balance'
-  --> bank.sl:14:12
-  counterexample: account.balance = 0, amount = 1
+warning[E0425]: cannot prove that `requires x >= 0` holds
+  --> main.sl:8:16
+   = note: counterexample: x = -1
 ```
 
 A counterexample can be replayed as a property test
@@ -287,15 +290,54 @@ Settled when the SEP was accepted (2026-12-23):
 - **Unproven checks stay**, also with `--optimize`.
 - **Strict mode is `@verify(strict)`**, an attribute owned by the compiler.
 
-## Open questions
+Settled by the first version of `--verify` (2026-12-24):
 
-- How should counterexamples map bit-vectors and sequences back to source values
-  readably? The solver MVP decides it with real examples.
+- **Counterexamples** show the parameters as Sigil values, and the result of each
+  call that only its contract describes: `x = 3, half(3) = 1`. How to show
+  sequences is open until they are modelled.
+- **Never proven by silence.** A function with one part that has no exact
+  translation is reported as not verified (`E0427`), as a whole.
+- **Contradictions are reported** (`E0428`): assumptions that can never hold
+  together, and the `ensures` of a called function that no result can keep. A
+  branch that cannot run is not a contradiction.
+- **A failed check is a fact for what follows it**, because the program stops
+  there. This is sound only while the runtime checks stay, so the removal of
+  proven checks must not use a fact that was not proven.
+- **Clauses can stop too.** An overflow or a division by zero in a clause is an
+  obligation like the others.
+- **A build with `--verify` always verifies**: it does not use a cached build.
 
 ## Status
 
-Accepted. No compiler stage implements verification. Runtime checking, the
-default mode, is defined by SEP-047 and SEP-048.
+Partial. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
+`sigil build --verify` run z3 (tested with 4.8.12 and 5.5). It looks at functions
+that are `pure`, have a contract, or call a function that has one. No runtime check
+is removed yet.
+
+Modelled, with the exact behaviour of the compiled program (a test compares each
+operation with native code, for all pairs of `int8` and `byte`, and at the edges of
+the wider types):
+
+| Area | What |
+|---|---|
+| types | `bool`, `byte`, `int8`, `int32`, `int64`, and refinements of them |
+| arithmetic | `+`, `-`, `*` and `-x` that trap on overflow; `//` and `%` that round down, and trap on 0 and on the overflow of the lowest number `// -1` |
+| bits | `&`, `\|`, `^`, `~`; `<<` and `>>`, which trap on an invalid count |
+| comparisons | all six, chained ones, `and`, `or`, `not`, with their lazy evaluation |
+| conversions | widening, narrowing (which drops bits), to `byte` (which traps), to `bool` |
+| builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
+| code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
+| calls | by contract when the function has one; otherwise the body is followed |
+
+Not modelled, and so `E0427`: loops, recursion, `match`, `**`, `/`, floats, strings,
+collections, records, enums, classes, methods, generic and async functions, effects,
+functions inside functions, decorated functions, named, default and spread arguments,
+module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
+assignment, and code outside functions.
+
+Missing: the cache of results, `[verify]` in `sigil.toml`, strict mode, removal of
+proven checks, cvc5, and phases 3 to 5. The default mode, runtime checking, is
+defined by SEP-047 and SEP-048.
 
 ## See also
 

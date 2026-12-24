@@ -54,7 +54,7 @@ def test_parameters_with_a_generator_pass(tmp_path: Path, parameters: str) -> No
         ("a: bool from reads()", "E0375", "A generator can perform only Draw"),
         ("a: int32 from 'text'", "E0300", "Cannot assign string to int32"),
         ("a: Option[Point] from points()", "E0300", "The generator gives Point, not Option[Point]"),
-        ("a: Union[int32, string] from 4", "E0300", "The generator gives int32, not Union[int32, string]"),
+        ("a: Union[Point, string] from points()", "E0300", "The generator gives Point, not Union[Point, string]"),
         ("a: int32, b: int32 from a", "E0361", "Undefined variable 'a'"),
         ("a: int32, a: int32", "E0360", "Parameter 'a' already declared"),
     ],

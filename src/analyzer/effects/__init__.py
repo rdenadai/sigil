@@ -3,8 +3,10 @@
 from dataclasses import replace
 from typing import Any
 
+from src.analyzer.conversions import COLLECTION_LITERALS
 from src.analyzer.effects.fixpoint import EffectFixpointMixin
 from src.analyzer.effects.inference import BlockingEffectInference
+from src.analyzer.refinements.analysis import signed_literal
 from src.analyzer.symbols import (
     ClassSymbol,
     EffectSymbol,
@@ -18,7 +20,9 @@ from src.analyzer.types import (
     STRING,
     FunctionType,
     SemanticType,
+    OptionType,
     TupleType,
+    UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.base_fields import class_owners, has_several_bases
@@ -475,6 +479,9 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             result = self._value_type(computation)  # type: ignore[attr-defined]
         finally:
             self._effect_handlers.pop()
+        expected = self._expected_expression_type  # type: ignore[attr-defined]
+        if expected is not None and (computation.type in COLLECTION_LITERALS or signed_literal(computation)):
+            result = self._declared_result(computation, expected)
         for clause in clauses:
             effect, operation, bindings = clause.value
             effect = self._effect_name(effect)
@@ -511,6 +518,17 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 self.current_scope = previous_scope
         self._record_type(node, result)
         return node
+
+    def _declared_result(self: Any, computation: ASTNode, expected: SemanticType) -> SemanticType:
+        """Give a literal under a `handle` the type of the place of the result, and return the type it has then."""
+        self._contextualize_literal(computation, expected)
+        actual = self._placed_type(computation, expected)
+        if self._is_assignable(expected, actual, computation):
+            self._convert_storage(computation, expected)
+            if isinstance(expected, (OptionType, UnionType)):
+                # A handler returns its result as it is, so the value is an Option or a Union before it gets there.
+                self._enter_union(computation, expected)
+        return self._value_type(computation)
 
     def _visit_ResumeExpression(self, node: ASTNode) -> ASTNode:
         if self._in_finally:

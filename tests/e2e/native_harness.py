@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import atexit
+import fcntl
 import json
 import os
 import re
@@ -8,6 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -15,6 +18,7 @@ from textwrap import dedent
 
 import pytest
 
+from conftest import SESSION_RUNTIME_ENV
 from src.cli.toolchain import libuv_flags
 from src.comptime.runner import Runner
 from src.main import (
@@ -92,14 +96,37 @@ def _record_asan_run() -> None:
         handle.write(f"{node_id}\n")
 
 
+@contextmanager
+def _once(directory: Path, name: str) -> Iterator[bool]:
+    """Hold a lock, and tell whether this is the first test process that does the work of this name."""
+    done = directory / f"{name}.done"
+    with open(directory / f"{name}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield not done.exists()
+        done.touch()
+
+
+def _compile_once(directory: Path, name: str, command: list[str], sources: list[str]) -> None:
+    """Compile C sources into a folder, unless another worker of this test session already did."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with _once(directory, name) as is_first:
+        if not is_first:
+            return
+        # The other workers wait for these objects, so a few compilers can run at the same time.
+        with ThreadPoolExecutor(3) as jobs:
+            compiled = jobs.map(
+                lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=120), sources
+            )
+            list(compiled)
+
+
 @lru_cache
 def _runtime_objects(*flags: str) -> Path:
-    """Compile the C runtime once per test process.
+    """Compile the C runtime once per test session.
 
     Nothing is kept between sessions, so an object never outlives its source.
     """
-    directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
-    atexit.register(shutil.rmtree, directory, ignore_errors=True)
+    directory = Path(os.environ[SESSION_RUNTIME_ENV], sha256(repr(flags).encode()).hexdigest()[:16])
     # Generators and async programs also link fiber objects; they keep their base names.
     inputs = [
         *runtime_inputs(),
@@ -111,8 +138,7 @@ def _runtime_objects(*flags: str) -> Path:
         *generator_runtime_inputs(),
         *async_runtime_inputs(),
     ]
-    sources = list(dict.fromkeys(inputs))
-    subprocess.run(["cc", *flags, "-c", *sources], cwd=directory, check=True, timeout=120)
+    _compile_once(directory, "runtime", ["cc", *flags], list(dict.fromkeys(inputs)))
     return directory
 
 
@@ -136,7 +162,7 @@ def _event_loop_objects(*flags: str) -> list[str]:
     require_libuv()
     directory = _runtime_objects(*flags)
     cflags, _ = libuv_flags("cc")
-    subprocess.run(["cc", *flags, *cflags, "-c", *event_loop_inputs()], cwd=directory, check=True, timeout=120)
+    _compile_once(directory, "event-loop", ["cc", *flags, *cflags], list(event_loop_inputs()))
     return [str((directory / Path(source).name).with_suffix(".o")) for source in EVENT_LOOP_SOURCES]
 
 
@@ -145,7 +171,7 @@ def _worker_objects(*flags: str) -> list[str]:
     """Compile the threads of std.worker next to the runtime objects, only for a program that has them."""
     directory = _runtime_objects(*flags)
     cflags, _ = libuv_flags("cc")
-    subprocess.run(["cc", *flags, *cflags, "-c", *worker_runtime_inputs()], cwd=directory, check=True, timeout=120)
+    _compile_once(directory, "workers", ["cc", *flags, *cflags], list(worker_runtime_inputs()))
     return ["-pthread", *(str((directory / Path(source).name).with_suffix(".o")) for source in WORKER_RUNTIME_SOURCES)]
 
 
@@ -184,9 +210,11 @@ def _can_evaluate(program: Path) -> bool:
 @lru_cache
 def _add_comptime_runtime(objects: Path) -> None:
     """Put the library that evaluates `comptime` expressions next to the runtime objects, where the compiler looks."""
-    library = Runner(objects, check=False).runtime()
-    assert library is not None
-    library.replace(objects / COMPTIME_RUNTIME)
+    with _once(objects, "comptime") as is_first:
+        if is_first:
+            library = Runner(objects, check=False).runtime()
+            assert library is not None
+            library.replace(objects / COMPTIME_RUNTIME)
 
 
 @lru_cache(maxsize=1)
@@ -202,9 +230,12 @@ def _compiler() -> subprocess.Popen[str]:
 
 
 def compile_program(
-    program: Path, build_dir: Path, *options: str, input_data: str = ""
+    program: Path, build_dir: Path, *options: str, input_data: str = "", limits: tuple[float, float] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Compile a Sigil file in its own process, linking the shared runtime objects."""
+    """Compile a Sigil file in its own process, linking the shared runtime objects.
+
+    `limits` replaces the seconds that a case of a property test, and an attempt to shrink it, may take.
+    """
     arguments = [str(program), "--build-dir", str(build_dir), *options]
     with tempfile.TemporaryDirectory(prefix="sigil-compile-") as directory:
         streams = [Path(directory, name) for name in ("stdin", "stdout", "stderr")]
@@ -216,7 +247,7 @@ def compile_program(
         objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
         if "--optimize" in options or _can_evaluate(program):
             _add_comptime_runtime(objects)
-        print(json.dumps([str(objects), arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
+        print(json.dumps([str(objects), limits, arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
         result = subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
     # The compiler builds the libuv backend itself, only for a program that runs a root Task.

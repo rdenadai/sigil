@@ -4,7 +4,6 @@ Coverage program: docs/examples/02-intermediate/23-persistent-collections.sl.
 """
 
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -42,8 +41,10 @@ def test_updates_of_a_large_collection_share_its_tree(tmp_path: Path, start: str
     check_updates(
         tmp_path,
         f"""fn main() -> None:{start}
+    let started = clock()
     for i in range(int64(20000)):
         value := {update}
+    print(clock() - started)
     print(value.len() >= 80000)
 """,
     )
@@ -57,9 +58,11 @@ def test_a_new_state_in_a_record_shares_the_tree(tmp_path: Path) -> None:
     count: int64 = 0
 
 fn main() -> None:{VECTOR}
+    let started = clock()
     let state = State {{ values: value }}
     for i in range(int64(20000)):
         state := State {{ values: state.values.set(i, -i), count: state.count + 1 }}
+    print(clock() - started)
     let (last, _) = (state, 1)
     print(last.values.len() == 100000 and state.count == 20000)
 """,
@@ -68,15 +71,18 @@ fn main() -> None:{VECTOR}
 
 def check_updates(tmp_path: Path, source: str) -> None:
     program = tmp_path / "program.sl"
-    program.write_text(f"from std.collections import PersistentMap, PersistentVector\n\n{source}")
+    # Building the first collection can take longer than all updates, so the program measures only the updates.
+    program.write_text(
+        f"from std.collections import PersistentMap, PersistentVector\n\nextern 'C' fn clock() -> int64\n\n{source}"
+    )
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
 
-    started = time.perf_counter()
     result = subprocess.run([str(tmp_path / "build/program")], capture_output=True, text=True, check=False, timeout=60)
-    elapsed = time.perf_counter() - started
-
-    assert (result.returncode, result.stdout) == (0, "true\n"), result.stderr
-    # 20,000 copies of 100,000 elements take 40 s or more; path copies take about one second, and up to 5 s on a busy machine.
+    assert result.returncode == 0, result.stderr
+    microseconds, correct = result.stdout.split()
+    assert correct == "true"
+    elapsed = int(microseconds) / 1e6
+    # 20,000 copies of 100,000 elements take 40 s or more; path copies take less than one second.
     assert elapsed < 15.0, f"20,000 updates took {elapsed:.2f}s"
     print(f"20,000 updates: {elapsed:.2f}s")

@@ -45,6 +45,12 @@ _LITERALS = {
 }
 
 
+def signed_literal(node: ASTNode) -> bool:
+    """Tell whether a value is one scalar literal, with or without a minus."""
+    negative = node.type == ASTType.UNARY_EXPRESSION and node.value == TokenOperator.MINUS
+    return (node.children[0] if negative else node).type in _LITERALS
+
+
 class RefinementAnalyzerMixin:
     def _declare_refinements(self: Any) -> None:
         """Declare the refinement types of the module and make their functions; a base can be declared after its use."""
@@ -261,7 +267,7 @@ class RefinementAnalyzerMixin:
                 self._record_type(node, expected)
             return
         if isinstance(target, UnionType):
-            target = self._refined_member(target, actual)
+            target = self._refined_member(target, actual) or self._literal_member(node, target)
         if target is None or not holds_refinement(target):
             return
         if node.type == ASTType.COALESCE_EXPRESSION:
@@ -306,17 +312,16 @@ class RefinementAnalyzerMixin:
             self._record_type(node, target)
             return
         symbol: Any = getattr(target, "symbol", None)
-        negative = node.type == ASTType.UNARY_EXPRESSION and node.value == TokenOperator.MINUS
         number = self._constant_integer(node)
         fixed = number is not None and self._is_fixed_integer(node)
-        written = node.children[0] if negative else node
+        written = node.children[0] if node.type == ASTType.UNARY_EXPRESSION else node
         # Only a build knows the value of some `comptime` expressions, and a check accepts them.
         unknown = (
             number is UNKNOWN_INTEGER
             or written.type == ASTType.COMPTIME_EXPRESSION
             and VALUE_TYPE not in written.metadata
         )
-        if not fixed and written.type not in _LITERALS:
+        if not fixed and not signed_literal(node):
             self._reject_unchecked(node, target, actual, symbol.name)
         self._contextualize_literal(node, wide)
         if wide in INTEGER_LIMITS and fixed:
@@ -375,4 +380,4 @@ class RefinementAnalyzerMixin:
         )
 
 
-__all__ = ["RefinementAnalyzerMixin"]
+__all__ = ["RefinementAnalyzerMixin", "signed_literal"]

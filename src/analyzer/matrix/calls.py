@@ -37,13 +37,13 @@ _SOURCES = {
 }
 _CONSTRUCTORS = {
     qualified_codegen_name("std.matrix", name): name
-    for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like")
+    for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like", "arange", "linspace", "eye")
 }
 # What the functions on existing matrices need from the elements.
 _NEEDS = {
     **dict.fromkeys(("add", "subtract", "multiply", "divide", "matmul", "minimum", "maximum"), "numbers"),
     **dict.fromkeys(("less", "less_equal", "greater", "greater_equal"), "numbers"),
-    **dict.fromkeys(("atan2", "is_nan", "is_finite"), "floats"),
+    **dict.fromkeys(("atan2", "isclose", "is_nan", "is_finite"), "floats"),
     **dict.fromkeys(("equal", "not_equal", "where")),
 }
 _OPERATIONS = {qualified_codegen_name("std.matrix", name): name for name in _NEEDS}
@@ -51,9 +51,18 @@ _OPERATIONS = {qualified_codegen_name("std.matrix", name): name for name in _NEE
 _KEEPS_ELEMENT = {"add", "subtract", "multiply", "matmul", "minimum", "maximum", "atan2", "where"}
 # The names of the matrices, where they are not `a` and `b`.
 _OPERANDS = {"where": ("mask", "when_true", "when_false"), "atan2": ("y", "x"), "is_nan": ("m",), "is_finite": ("m",)}
+# These take a list of matrices.
+_JOINS = {qualified_codegen_name("std.matrix", name): name for name in ("concatenate", "stack")}
 _LISTS = {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
-# The position of the argument that becomes an element.
-_ELEMENT_ARGUMENTS = {"scalar": 0, "full": 1, "full_like": 1}
+# The positions of the arguments that become elements.
+_ELEMENT_ARGUMENTS = {
+    "scalar": {"value": 0},
+    "full": {"value": 1},
+    "full_like": {"value": 1},
+    "arange": {"start": 0, "stop": 1, "step": 2},
+    "linspace": {"start": 0, "stop": 1},
+}
+_CREATED = {"arange": "numbers", "linspace": "floats"}
 
 
 def _written(kind: SemanticType, node: ASTNode) -> ASTNode:
@@ -117,6 +126,9 @@ class MatrixCallAnalyzerMixin:
         """Choose the element type before the arguments are visited. Return the name of the function."""
         codegen_name = getattr(symbol, "codegen_name", None) or ""
         name = _CONSTRUCTORS.get(codegen_name)
+        if codegen_name in _JOINS:
+            self._begin_matrix_join(node)
+            return None
         if name is None:
             return _OPERATIONS.get(codegen_name)
         written = node.metadata.setdefault("written_matrix_element", node.metadata.get("type_arguments", ()))
@@ -148,6 +160,18 @@ class MatrixCallAnalyzerMixin:
                 node.metadata["type_arguments"] = (element, _written(values, node))
         return name
 
+    def _begin_matrix_join(self: Any, node: ASTNode) -> None:
+        """Choose the element type of a written list with literal matrices, which have none of their own."""
+        source = _argument(node, 0, "matrices")
+        if node.metadata.get("type_arguments") or source is None or source.type != ASTType.LIST_LITERAL:
+            return
+        if any(child.type == ASTType.MATRIX_LITERAL for child in source.children):
+            named = [self._matrix_variable_element(child) for child in source.children]
+            element = next((kind for kind in named if kind is not None), None)
+            element = element or self._known_matrix_element(self._expected_expression_type)
+            if element is not None:
+                node.metadata["type_arguments"] = (_written(element, node),)
+
     def _matrix_variable_element(self: Any, node: ASTNode | None) -> SemanticType | None:
         """Return the element type of an argument that is the name of a matrix, without a visit."""
         symbol = self.current_scope.lookup(node.value) if node and node.type == ASTType.IDENTIFIER else None
@@ -159,9 +183,9 @@ class MatrixCallAnalyzerMixin:
         if name in _OPERATIONS.values():
             return self._end_matrix_operation(node, name)
         element = self._type_from_ast(node.metadata["type_arguments"][0])
-        position = _ELEMENT_ARGUMENTS.get(name)
-        if position is not None:
-            self._check_matrix_value(node, position, "value", element)
+        self._check_matrix_elements(node, name, _CREATED.get(name), element)
+        for parameter, position in _ELEMENT_ARGUMENTS.get(name, {}).items():
+            self._check_matrix_value(node, position, parameter, element)
         source = _source_argument(node, name)
         if source is None:
             return

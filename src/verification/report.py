@@ -1,0 +1,191 @@
+"""Ask the solver about every obligation of a program, and say what it could not prove."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from src.analyzer.types import BOOL, BYTE, SemanticType
+from src.module_graph import ModuleGraph
+from src.parser.schema import ASTNode
+from src.verification.conditions import Conditions, Obligation, conditions
+from src.verification.program import NotModelled, Program, Subject
+from src.verification.script import WIDTHS, Value
+from src.verification.solver import Answer, SolverError, ask, find_solver
+
+
+class Finding(Exception):
+    """Something that verification reports, in the shape that `src.diagnostics` reads."""
+
+    stage = "verify"
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        node: ASTNode | None = None,
+        filename: str | None = None,
+        *,
+        severity: str = "warning",
+        note: str | None = None,
+        help: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        token = node.token if node is not None else None
+        self.line = token.line if token else None
+        self.column = token.column if token else None
+        self.filename = filename
+        self.severity = severity
+        self.note = note
+        self.help = help
+
+
+@dataclass(slots=True)
+class Report:
+    findings: list[BaseException] = field(default_factory=list)
+    # The functions of which every obligation holds, those with something unproven, and those that were not followed.
+    proven: int = 0
+    unproven: int = 0
+    skipped: int = 0
+
+    @property
+    def failed(self) -> bool:
+        """Whether the solver itself was missing or broke. What it could not prove is only a warning."""
+        return any(getattr(finding, "severity", None) == "error" for finding in self.findings)
+
+    @property
+    def summary(self) -> str:
+        return f"verified {self.proven} function(s), {self.unproven} not proven, {self.skipped} not verified"
+
+
+def _shown(value: int, kind: SemanticType) -> str:
+    if kind == BOOL:
+        return "true" if value else "false"
+    width = WIDTHS[kind]
+    return str(value - 2**width if kind != BYTE and value >= 2 ** (width - 1) else value)
+
+
+class _Verifier:
+    def __init__(self, solver: str, found: Conditions) -> None:
+        self._solver = solver
+        self._found = found
+
+    def _ask(self, facts: int, *goals: str, names: list[str] | None = None) -> Answer:
+        lines = [*self._found.script.lines[:facts], *(f"(assert {goal})" for goal in goals if goal != "true")]
+        return ask(self._solver, lines, names or [])
+
+    def check(self, obligation: Obligation) -> Finding | None:
+        if obligation.is_consistency:
+            answer = self._ask(obligation.facts, obligation.path)
+            if answer.state == "sat":
+                return None
+            if answer.state == "unknown":
+                return self._undecided(obligation, answer, f"decide whether {obligation.text} can hold")
+            if obligation.before and self._ask(obligation.before, obligation.path).state == "unsat":
+                return None  # The program does not get here at all.
+            return Finding(
+                "E0428",
+                f"{obligation.text} can never hold together, so everything would follow from them"
+                if obligation.text.startswith("the assumptions")
+                else f"{obligation.text} promises what no value can keep, so everything would follow from it",
+                obligation.node,
+                help="Change the clauses that contradict each other",
+            )
+        # The names of the values that a counterexample shows, and the paths of the calls among them.
+        calls = self._found.calls[: obligation.calls]
+        shown = [value for _, value in self._found.parameters]
+        shown += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
+        names = list(dict.fromkeys(value.term for value in shown if value.term[0] in "vt" and value.term != "true"))
+        answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=names)
+        if answer.state == "unsat":
+            return None
+        if answer.state == "unknown":
+            return self._undecided(obligation, answer, f"prove or refute that {self._holds(obligation)}")
+        example, uses_calls = self._counterexample(calls, answer)
+        notes = [f"counterexample: {example}"] if example else []
+        if obligation.place:
+            notes.append(obligation.place)
+        help_text = None
+        if uses_calls:
+            help_text = "Only the contract of a called function is known here; a stronger `ensures` can help"
+        if obligation.message:
+            notes.append(f"the message of the clause is {obligation.message!r}")
+        return Finding(
+            "E0425",
+            f"cannot prove that {self._holds(obligation)}",
+            obligation.node,
+            note="; ".join(notes) or None,
+            help=help_text,
+        )
+
+    @staticmethod
+    def _holds(obligation: Obligation) -> str:
+        return f"{obligation.text} holds" if obligation.text.startswith("`") else obligation.text
+
+    @staticmethod
+    def _undecided(obligation: Obligation, answer: Answer, what: str) -> Finding:
+        reason = "it reached its time limit" if answer.timed_out else "it reached its resource limit"
+        return Finding("E0426", f"the solver could not {what}", obligation.node, note=reason)
+
+    def _counterexample(self, calls: list[Any], answer: Answer) -> tuple[str, bool]:
+        def text(value: Value) -> str:
+            if value.term.startswith("(_ bv"):
+                return _shown(int(value.term[5:].split()[0]), value.kind)
+            if value.term in {"true", "false"}:
+                return value.term
+            return _shown(answer.values[value.term], value.kind) if value.term in answer.values else "?"
+
+        parts = [f"{name} = {text(value)}" for name, value in self._found.parameters]
+        made = [
+            f"{call.name}({', '.join(map(text, call.arguments))}) = {text(call.result)}"
+            for call in calls
+            if text(Value(BOOL, call.path)) == "true"
+        ]
+        return ", ".join(dict.fromkeys(parts + made)), bool(made)
+
+
+def _verify_function(solver: str, program: Program, module: str, subject: Subject, report: Report) -> list[Finding]:
+    try:
+        found = conditions(program, module, subject)
+    except NotModelled as gap:
+        report.skipped += 1
+        node = gap.node if gap.node is not None and gap.node.token is not None else subject.node
+        if not subject.name:
+            return [Finding("E0427", "this code is not verified: only functions are", node)]
+        reason = gap.reason if gap.reason.startswith("it ") else f"it uses {gap.reason}"
+        return [Finding("E0427", f"'{subject.name}' is not verified: {reason}", node)]
+    verifier = _Verifier(solver, found)
+    findings: list[Finding] = []
+    for obligation in found.obligations:
+        finding = verifier.check(obligation)
+        if finding is not None:
+            findings.append(finding)
+            if finding.code == "E0428":
+                break  # Whatever comes after a contradiction would count as proven.
+    if findings:
+        report.unproven += 1
+    else:
+        report.proven += 1
+    return findings
+
+
+def verify(graph: ModuleGraph, analyses: dict[str, Any]) -> Report:
+    """Verify the functions of a program that have something to prove. It never changes the program."""
+    report = Report()
+    program = Program(graph, analyses)
+    try:
+        solver = find_solver()
+        for module, subject in program.subjects():
+            for finding in _verify_function(solver, program, module, subject, report):
+                finding.filename = graph.modules[module].filename
+                report.findings.append(finding)
+    except SolverError as error:
+        report.findings.append(
+            Finding("E0429", str(error), severity="error", help="Install z3, or leave out `--verify`")
+        )
+    return report
+
+
+__all__ = ["Report", "verify"]

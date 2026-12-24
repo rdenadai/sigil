@@ -1,0 +1,185 @@
+"""What verification reads of an analyzed program: types, constants, and the functions that it can follow."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from src.analyzer.contracts.names import is_made
+from src.analyzer.symbols import FunctionSymbol
+from src.analyzer.types import SemanticType
+from src.module_graph import STD_MODULE_ROOT, ModuleGraph
+from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
+
+
+# Code that ends when the functions that it calls end.
+_ENDS = {
+    ASTType.FUNCTION_DECLARATION,
+    ASTType.VARIABLE_DECLARATION,
+    ASTType.CONSTANT_DECLARATION,
+    ASTType.RETURN_STATEMENT,
+    ASTType.ASSERT_STATEMENT,
+    ASTType.CONDITIONAL_STATEMENT,
+    ASTType.IF_STATEMENT,
+    ASTType.ELSE_IF_STATEMENT,
+    ASTType.ELSE_STATEMENT,
+    ASTType.INTEGER_LITERAL,
+    ASTType.BYTE_LITERAL,
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.IDENTIFIER,
+    ASTType.UNARY_EXPRESSION,
+    ASTType.BINARY_EXPRESSION,
+    ASTType.LOGICAL_EXPRESSION,
+    ASTType.CHAINED_COMPARISON_EXPRESSION,
+    ASTType.TERNARY_EXPRESSION,
+    ASTType.CAST_EXPRESSION,
+    ASTType.ASSIGNMENT_EXPRESSION,
+    ASTType.CALL_EXPRESSION,
+    ASTType.CLASS_MEMBER_ACCESS,
+}
+
+
+class NotModelled(Exception):
+    """The program uses something that has no exact translation, so nothing is said about the function."""
+
+    def __init__(self, reason: str, node: ASTNode | None = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.node = node
+
+
+@dataclass(frozen=True, slots=True)
+class Subject:
+    """A function to verify. Without a symbol verification does not follow it; code outside functions has no name."""
+
+    name: str
+    node: ASTNode
+    symbol: FunctionSymbol | None
+    reason: str = ""
+
+
+def _nodes(root: ASTNode) -> Iterator[ASTNode]:
+    """Every node of a body, with the conditions that a branch keeps in its value."""
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        yield node
+        pending.extend(node.children)
+        if isinstance(node.value, ASTNode):
+            pending.append(node.value)
+
+
+class Program:
+    def __init__(self, graph: ModuleGraph, analyses: dict[str, Any]) -> None:
+        self._analyses = analyses
+        self._modules = [name for name in graph.modules if STD_MODULE_ROOT not in graph.modules[name].path.parents]
+        # The module of each function at the top of a file that no decorator replaces.
+        self._owners: dict[int, str] = {}
+        for name in graph.modules:
+            for node in map(_exported, analyses[name]["body"]):
+                if node.type == ASTType.FUNCTION_DECLARATION:
+                    self._owners[id(node)] = name
+        self._endless: dict[int, bool] = {}
+
+    def types(self, declaration: ASTNode) -> dict[int, SemanticType]:
+        return self._analyses[self._owners[id(declaration)]]["node_types"]
+
+    def main_types(self, module: str) -> dict[int, SemanticType]:
+        return self._analyses[module]["node_types"]
+
+    def follows(self, symbol: object) -> bool:
+        """Whether a call of this symbol runs the statements of its declaration, and nothing else."""
+        return isinstance(symbol, FunctionSymbol) and id(symbol.declaration) in self._owners
+
+    def subjects(self) -> Iterator[tuple[str, Subject]]:
+        """The functions that are declared pure, have a contract, or have to keep one of another function."""
+        for module in self._modules:
+            symbols = self._analyses[module]["symbols"]
+            for item in self._analyses[module]["body"]:
+                node = _exported(item)
+                if node.type == ASTType.FUNCTION_DECLARATION:
+                    if not is_made(node.value.name) and _has_obligation(node):
+                        yield module, self._function(node, symbols.get(node.value.name))
+                elif node.type == ASTType.MAIN_DECLARATION and _has_obligation(node):
+                    yield module, Subject("main", node, None)
+                elif node.type == ASTType.DECORATOR:
+                    inner = next(iter(node.children), node)
+                    while inner.type == ASTType.DECORATOR and inner.children:
+                        inner = inner.children[0]
+                    if inner.type == ASTType.FUNCTION_DECLARATION and _has_obligation(inner):
+                        yield module, Subject(inner.value.name, inner, None, "a decorator replaces it")
+                elif node.type == ASTType.CLASS_DECLARATION:
+                    for member in node.children:
+                        if member.type == ASTType.CLASS_METHOD and not is_made(member.value.fn.name):
+                            if _has_obligation(member):
+                                name = f"{node.value}.{member.value.fn.name}"
+                                yield module, Subject(name, member, None, "it is a method")
+                        elif _has_obligation(member):
+                            yield module, Subject("", member, None)
+                elif _has_obligation(node):
+                    yield module, Subject("", node, None)
+
+    @staticmethod
+    def _function(node: ASTNode, symbol: Any) -> Subject:
+        function = node.value
+        reason = ""
+        if function.type_parameters:
+            reason = "it is generic"
+        elif function.is_async:
+            reason = "it is async"
+        elif not isinstance(symbol, FunctionSymbol):
+            reason = "it is not a function that can be called by its name"
+        return Subject(function.name, node, None if reason else symbol, reason)
+
+    def may_not_end(self, declaration: ASTNode) -> bool:
+        """Whether a function calls itself in some way, or has anything that is not known to end."""
+        return self._reaches_loop(declaration, [])
+
+    def calls_itself(self, declaration: ASTNode) -> bool:
+        pending, seen = [declaration], set()
+        while pending:
+            for callee in self._callees(pending.pop()):
+                if callee is declaration:
+                    return True
+                if id(callee) not in seen:
+                    seen.add(id(callee))
+                    pending.append(callee)
+        return False
+
+    def _callees(self, declaration: ASTNode) -> Iterator[ASTNode]:
+        for node in _nodes(declaration):
+            symbol: Any = node.metadata.get("resolved_symbol")
+            if node.type == ASTType.CALL_EXPRESSION and self.follows(symbol):
+                yield symbol.declaration
+
+    def _reaches_loop(self, declaration: ASTNode, open_calls: list[ASTNode]) -> bool:
+        known = self._endless.get(id(declaration))
+        if known is not None:
+            return known
+        if any(declaration is item for item in open_calls):
+            return True
+        result = any(
+            node.type not in _ENDS
+            or node.type == ASTType.CALL_EXPRESSION
+            and not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False)
+            and not self.follows(node.metadata.get("resolved_symbol"))
+            for node in _nodes(declaration)
+        ) or any(self._reaches_loop(callee, [*open_calls, declaration]) for callee in self._callees(declaration))
+        if result or not open_calls:
+            self._endless[id(declaration)] = result
+        return result
+
+
+def _exported(node: ASTNode) -> ASTNode:
+    return node.children[0] if node.type == ASTType.EXPORT_DECLARATION and node.children else node
+
+
+def _has_obligation(node: ASTNode) -> bool:
+    function = node.value.fn if node.type == ASTType.CLASS_METHOD else node.value
+    if isinstance(function, ASTFunctionDeclaration) and function.is_pure:
+        return True
+    return any("contract" in item.metadata or "contract_call" in item.metadata for item in _nodes(node))
+
+
+__all__ = ["NotModelled", "Program", "Subject"]
