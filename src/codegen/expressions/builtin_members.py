@@ -15,6 +15,7 @@ from src.analyzer.types import (
     ArrayType,
     CollectionType,
     MapType,
+    MatrixType,
     OptionType,
     PrimitiveType,
     ResultType,
@@ -35,7 +36,7 @@ class BuiltinMemberCodegenMixin:
         node: ASTNode,
         member: ASTNode,
         receiver: ir.Value,
-        receiver_type: ArrayType | CollectionType | MapType | PrimitiveType,
+        receiver_type: ArrayType | CollectionType | MapType | MatrixType | PrimitiveType,
     ) -> ir.Value:
         """Call the runtime for a method of an array, list, set, map, or string."""
         arguments = member.metadata.get("bound_arguments", member.children)
@@ -45,6 +46,8 @@ class BuiltinMemberCodegenMixin:
             return self._builder.icmp_unsigned("==", receiver, ir.Constant(receiver.type, None), name="is_null")
         if isinstance(receiver_type, PrimitiveType):
             return self._emit_string_member(node, member, receiver, arguments)
+        if isinstance(receiver_type, MatrixType):
+            return self._emit_matrix_member(node, member, receiver, receiver_type, arguments)
         if isinstance(receiver_type, ArrayType):
             owner = "array"
         elif isinstance(receiver_type, MapType):
@@ -102,7 +105,7 @@ class BuiltinMemberCodegenMixin:
             runtime = self._builtin_member_runtime("sigil_string_scalar_length", _LENGTH, _POINTER)
             return self._builder.call(runtime, (receiver,), name="length")
         kind = CollectionType("list", STRING) if method == "join" else STRING
-        values = [self._emit_expression(argument, kind) for argument in arguments]
+        values = [self._emit_literal_element(argument, kind) for argument in arguments]
         operands = [receiver, *values]
         if method == "split":
             operands.append(self._void_pointer(self._type_ops_descriptor(STRING)))
@@ -255,11 +258,12 @@ class BuiltinMemberCodegenMixin:
 
         `compared` is the type that the runtime compares, when it is not the one of the argument.
         """
-        value = self._emit_expression(argument, kind)
         if self._calls_method(compared or kind, "equals") and self._is_counted(kind):
-            value = self._own_expression_result(argument, value, kind)
+            value = self._own_expression_result(argument, self._emit_expression(argument, kind), kind)
             self._track_expression_temporary(value, kind)
             argument.metadata["held_operand"] = True
+        else:
+            value = self._emit_literal_element(argument, kind)
         return value, self._void_pointer(self._store_member_operand(value, kind, name))
 
     def _load_member_element(self: Any, slot: ir.Value, kind: SemanticType) -> ir.Value:

@@ -295,6 +295,42 @@ def test_the_protocols_as_the_types_of_values(tmp_path: Path) -> None:
     check(tmp_path, classes, body, before)
 
 
+def test_a_persistent_collection_compares_its_elements_with_equals(tmp_path: Path) -> None:
+    classes = f"""from std.collections import PersistentMap, PersistentSet, PersistentVector
+{KEY}
+fn code[T: Hashable](value: T) -> int64:
+    return value.hash()
+
+fn row(id: int32) -> PersistentVector[Key]:
+    return PersistentVector([key(id)])
+
+fn table(id: int32) -> PersistentMap[Key, int32]:
+    return PersistentMap({{key(id): 1}})
+
+fn group(id: int32) -> PersistentSet[Key]:
+    return PersistentSet({{key(id)}})
+"""
+    body = [
+        ("row(1) == row(1)", "true"),
+        ("row(1) == row(2)", "false"),
+        ("{row(1), row(1), row(2)}.len()", "2"),
+        ("{row(1): 'one'}.get(row(1), 'none')", "one"),
+        ("code(row(1)) == hash(row(1))", "true"),
+        ("(row(1), 1) == (row(1), 1)", "true"),
+        ("{table(1), table(1)}.len()", "1"),
+        ("table(1).get(key(1), 0)", "1"),
+        ("{group(1), group(1)}.len()", "1"),
+        ("group(1).contains(key(1))", "true"),
+    ]
+    check(tmp_path, classes, body)
+
+
+def test_a_matrix_is_equatable(tmp_path: Path) -> None:
+    classes = "fn same[T: Equatable](a: T, b: T) -> bool:\n    return a.equals(b)\n"
+    before = "    let a: Matrix[int32] = m![1, 2]\n    let b: Matrix[int32] = m![1, 2]\n"
+    check(tmp_path, classes, [("same(a, b)", "true"), ("same([a], [b])", "true"), ("a.equals(b)", "true")], before)
+
+
 def test_modules_agree_on_the_equality_of_a_class(tmp_path: Path) -> None:
     (tmp_path / "keys.sl").write_text("""module keys
 export class Base:

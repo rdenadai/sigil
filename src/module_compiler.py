@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.classes.unset_fields import unset_field_errors
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
 from src.analyzer.core_methods import core_methods
 from src.analyzer.purity.check import purity_errors
@@ -71,11 +72,19 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
     for name, analyzer, _ in analyzers:
         analyses[name]["purity"] = ModulePurity(purity, analyzer)
     _validate_c_symbols(analyzers)
+    _validate_unset_fields(analyzers)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()
         for symbol in analysis["symbols"].values()
         if isinstance(symbol, RecordSymbol) and symbol.codegen_name is not None
+    }
+    # Every module declares the layout of every record, so it needs the classes in their fields.
+    record_class_names = {
+        name
+        for symbol in record_symbols.values()
+        for field in symbol.fields.values()
+        for name in _class_type_names(field.type)
     }
     protocol_symbols = {
         symbol.type.name: symbol
@@ -100,7 +109,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for node in analysis["body"]
             if node.type == ASTType.CLASS_DECLARATION
         }
-        referenced_class_names = {
+        referenced_class_names = record_class_names | {
             class_name
             for semantic_type in analysis["node_types"].values()
             for class_name in _class_type_names(semantic_type)
@@ -219,6 +228,15 @@ def _validate_open_options(analyzer: SemanticAnalyzer, unit: ModuleUnit) -> None
     if found:
         errors = SemanticExceptionGroup("Semantic analysis errors occurred", found)
         attach_filename(errors, unit.filename)
+        raise errors
+
+
+def _validate_unset_fields(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:
+    """Reject a constructor that lets a method read a field without a value; the method can be of any module."""
+    classes = {name: [symbol for symbol, _ in analyzer.declared_classes()] for name, analyzer, _ in analyzers}
+    for name, found in unset_field_errors(classes):
+        errors = SemanticExceptionGroup("Semantic analysis errors occurred", found)
+        attach_filename(errors, next(unit.filename for known, _, unit in analyzers if known == name))
         raise errors
 
 

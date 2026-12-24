@@ -6,7 +6,7 @@ from functools import partial
 from typing import Any
 
 from src.analyzer.schema import SemanticError
-from src.analyzer.symbols import ClassSymbol
+from src.analyzer.symbols import ClassSymbol, persistent_arguments
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.types import (
     ArrayType,
@@ -222,6 +222,8 @@ class AssignabilityMixin:
                 code="E0305",
                 help="Use a tuple, which cannot change" if isinstance(semantic_type, CollectionType) else None,
             )
+        for argument in persistent_arguments(semantic_type) or ():
+            check(argument)
         if isinstance(semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type, ClassType):
             self._check_class_key(semantic_type, node, use)
         elif isinstance(semantic_type, ArrayType):

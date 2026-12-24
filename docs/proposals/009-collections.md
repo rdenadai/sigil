@@ -81,7 +81,10 @@ writes to it. Use a `const` or a binding that is not reassigned.
 
 Parameters, input, function calls, and other runtime values cannot be used for
 `N`. Arrays with different lengths are different types. There is no conversion
-from an iterable, such as `range(N)`, to an array.
+from an iterable, such as `range(N)`, to an array. The only values that become an
+array while the program runs are those of a matrix: `m.to_array()`
+([SEP-059](059-numeric-matrices.md)) takes the length from the expected type and
+returns an `Err` when the matrix has another one.
 
 A list, set, array, or map cannot hold `complex` values (`E0381`). A tuple can.
 
@@ -190,7 +193,10 @@ apart at once, as in `(a, b) := (b, a)`, is never stored and makes no copies; se
 
 A class that reaches itself through its fields cannot be stored in a tuple
 (E0379), because the copy could have no end. It can be stored in every other
-collection, so a tree is a class with a field such as `kids: list[Node]`.
+collection, so a tree is a class with a field such as `kids: list[Node]`. The
+[persistent collections](053-persistent-collections.md#in-records-and-tuples) are
+trees too, but a tuple or record can hold them, and shares them when their elements
+cannot change.
 
 A change to a frozen collection stops the program. Before it stops, the runtime
 prints `cannot change a frozen list` to stderr, with `set`, `map`, or `array`

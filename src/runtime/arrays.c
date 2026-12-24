@@ -102,6 +102,7 @@ void sigil_array_release(sigil_array *array) {
 }
 
 uint64_t sigil_array_len(const sigil_array *array) { return array == NULL ? 0 : array->length; }
+const uint8_t *sigil_array_data(const sigil_array *array) { return array == NULL ? NULL : array->data; }
 uint64_t sigil_array_version(const sigil_array *array) { return array == NULL ? 0 : array->mutation_version; }
 
 uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destination) {

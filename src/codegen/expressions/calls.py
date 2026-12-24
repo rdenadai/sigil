@@ -873,6 +873,7 @@ class CallsCodegenMixin:
             self._release_expression_temporary(value, semantic_type)
         elif not self._collection_operand_is_borrowed(node):
             self._release_raw_typeops_argument(node, value, semantic_type)
+            self._forget_expression_temporary(value)  # type: ignore[attr-defined]
 
     def _emit_call_arguments(
         self,

@@ -59,6 +59,23 @@ field without an initializer starts as `None`; an initializer for `Option[T]`
 must have type `T`. Other fields without an initializer must be assigned by
 `new` before the instance is returned.
 
+**Fields without a value.** While a field of the object has no value, code that
+the constructor runs must not be able to see it (`E0367`). Until then, `new` can
+use `self` only to set fields, to read fields that are set, and to call methods.
+Such a method, and the methods that it calls on `self`, must follow the same rule:
+they read and replace only fields that are set. Any other use of `self` is
+an error, since the code that gets the object could read the field: as an
+argument, a stored or returned value, a text, or a name in a local function.
+
+- A field with an initializer and an `Option` field have a value before `new`
+  starts. An initializer that calls a method runs earlier: only the fields
+  above it, and those of the bases, have a value.
+- A method that a subclass overrides is checked for each class of the program.
+  `super(...)` runs before the subclass sets its own fields. So when the
+  constructor of a base calls a method, and the override reads a field that only
+  the `new` of the subclass sets, the error is at the `super(...)` of the subclass, or at
+  the class if it has none. The same holds when the base uses `self` as a value.
+
 **Effect typing ([SEP-022](022-effects.md)):** field
 initializers selected for the concrete layout after C3 and field redeclarations
 run before the `new` body. Only their effects contribute to construction: an
@@ -328,7 +345,10 @@ The default of a field is evaluated again for each object that is built. With
 If `super(...)` is omitted, the compiler continues through the remaining C3
 constructor chain using explicit values, parameter defaults, and `None` for
 uninitialized `Option` fields. Omitting it is an error when a required value
-has no default. In multiple inheritance, the first `super` call uses named
+has no default. A value given to `super(...)` goes to the first constructor in
+the order that has a parameter of its name, and is evaluated once. So a class
+that omits `super(...)` builds its base the same way in every subclass. In
+multiple inheritance, the first `super` call uses named
 arguments so each constructor can consume its own values:
 
 ```sigil

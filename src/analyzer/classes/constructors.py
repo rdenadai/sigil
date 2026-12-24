@@ -24,13 +24,21 @@ def _declared_constructor(symbol: ClassSymbol) -> ASTNode | None:
 
 
 class ConstructorAnalyzerMixin(AnalyzerBase):
+    def declared_classes(self) -> list[tuple[ClassSymbol, ASTNode]]:
+        """Return the classes that the module declares."""
+        nodes = map(self._decorated_declaration, self._ast.get("body", []))  # type: ignore[attr-defined]
+        found = [
+            (self.current_scope.lookup(node.value), node) for node in nodes if node.type == ASTType.CLASS_DECLARATION
+        ]
+        return [(symbol, node) for symbol, node in found if isinstance(symbol, ClassSymbol)]
+
     def _add_implicit_constructors(self) -> None:
         """Give a constructor to each class of the module whose bases have one and that declares none."""
-        classes = []
-        for node in map(self._decorated_declaration, self._ast.get("body", [])):  # type: ignore[attr-defined]
-            symbol = self.current_scope.lookup(node.value) if node.type == ASTType.CLASS_DECLARATION else None
-            if isinstance(symbol, ClassSymbol) and symbol.bases and _declared_constructor(symbol) is None:
-                classes.append((symbol, node))
+        classes = [
+            (symbol, node)
+            for symbol, node in self.declared_classes()
+            if symbol.bases and _declared_constructor(symbol) is None
+        ]
         # A base has a shorter resolution order, so its own implicit constructor exists by then.
         for symbol, node in sorted(classes, key=lambda item: len(item[0].mro)):
             constructors = self._base_constructors(symbol)

@@ -121,3 +121,43 @@ fn main() -> None:
 """,
         "[]\nnone\n[]\n6\n[s1]\n2\n1\n0\n2\nfalse\n[c1]\n4\n2\n2\n",
     )
+
+
+def test_a_class_infers_type_arguments_that_are_type_parameters(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Box[T]:
+    pub item: T
+    fn new(item: T):
+        self.item = item
+    pub fn swap[U](self, other: U) -> string:
+        let pair = Pair(other, self.item)
+        return `{pair.left} {pair.right}`
+    pub fn hidden[T](self, other: T) -> T:
+        return Box(other).item
+class Pair[A, B]:
+    pub left: A
+    pub right: B
+    fn new(left: A, right: B):
+        self.left = left
+        self.right = right
+    pub fn swap(self) -> Pair[B, A]:
+        return Pair(self.right, self.left)
+fn show[T](box: Box[T]) -> T:
+    return box.item
+fn wrap[T](value: T) -> string:
+    let nested = Box(Box([value, value]))
+    return `{nested.item.item} {show(Box(value))}`
+fn main() -> None:
+    print(wrap(1))
+    print(wrap(`a{1}`))
+    print(show(Box(`b{1}`)))
+    print(Box(`c{1}`).swap(2))
+    print(Box(1).hidden(`d{1}`))
+    print(Pair(`e{1}`, 3).swap().right)
+    fn inner[V](value: V) -> V:
+        return Box(value).item
+    print(inner(`f{1}`))
+""",
+        "[1, 1] 1\n[a1, a1] a1\nb1\n2 c1\nd1\ne1\nf1\n",
+    )

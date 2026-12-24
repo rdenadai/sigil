@@ -68,6 +68,7 @@ HOLDERS = frozenset(
         ASTType.JUNCTION_LITERAL,
         ASTType.ARRAY_LITERAL,
         ASTType.LIST_LITERAL,
+        ASTType.MATRIX_LITERAL,
     }
 )
 # Nothing runs, and the value is new.

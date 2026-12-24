@@ -6,7 +6,7 @@ from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import RecordSymbol, VariableSymbol
+from src.analyzer.symbols import RecordSymbol, VariableSymbol, persistent_arguments
 from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     CALLABLE,
@@ -27,6 +27,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     RecordType,
@@ -120,12 +121,13 @@ class RecordAnalyzerMixin:
         return all(
             member in {BOOL, BYTE, CHAR, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING}
             or isinstance(member, TypeParameterType)
-            or isinstance(member, MapType)
+            or isinstance(member, (MapType, MatrixType))
             or isinstance(member, CollectionType)
             and member.name.startswith(("list[", "set["))
             or isinstance(member, (EnumType, OptionType, RecordType, TupleType))
             or isinstance(member, GenericType)
             and isinstance(member.base, RecordType)
+            or persistent_arguments(member) is not None
             for member in semantic_type.members
         )
 
@@ -156,6 +158,8 @@ class RecordAnalyzerMixin:
             nested = (semantic_type.success, semantic_type.error)
         elif isinstance(semantic_type, TupleType):
             nested = semantic_type.elements
+        else:
+            nested = persistent_arguments(semantic_type) or ()
         for child in nested:
             self._validate_record_application_type(child, node, checked)
 
@@ -281,9 +285,14 @@ class RecordAnalyzerMixin:
             self._raise_error(f"{noun} field cannot store unsupported value ABI", node, TypeMismatchError, code="E0381")
         if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
             self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
-        if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, (ClassType, ProtocolType)):
+        held = persistent_arguments(semantic_type)
+        if (
+            held is None
+            and isinstance(semantic_type, GenericType)
+            and isinstance(semantic_type.base, (ClassType, ProtocolType))
+        ):
             self._raise_error(f"{noun} field cannot store '{semantic_type}'", node, TypeMismatchError, code="E0381")
-        nested = ()
+        nested = held or ()
         if isinstance(semantic_type, (ArrayType, CollectionType, OptionType, RangeType)):
             nested = (semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner,)
         elif isinstance(semantic_type, MapType):

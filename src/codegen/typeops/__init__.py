@@ -36,6 +36,7 @@ from src.analyzer.types import (
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
 from src.codegen.typeops.methods import MethodTypeOpsCodegenMixin
+from src.codegen.typeops.persistent import PersistentTypeOpsCodegenMixin
 from src.codegen.typeops.scalars import ScalarTypeOpsCodegenMixin
 from src.codegen.union_typeops import UnionTypeOpsCodegenMixin, union_member_inline
 
@@ -46,6 +47,7 @@ class TypeOpsCodegenMixin(
     AggregateTypeOpsCodegenMixin,
     HandleTypeOpsCodegenMixin,
     MethodTypeOpsCodegenMixin,
+    PersistentTypeOpsCodegenMixin,
     ScalarTypeOpsCodegenMixin,
     UnionTypeOpsCodegenMixin,
 ):

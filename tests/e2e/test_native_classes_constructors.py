@@ -454,3 +454,40 @@ fn main() -> None:
 def test_native_compiler_keeps_collection_field_defaults(tmp_path: Path) -> None:
     # docs/examples/02-intermediate/11-classes.sl: fields with a default need no constructor assignment.
     run_with_asan(tmp_path, COLLECTION_FIELD_DEFAULTS, "2\n5\n1\n")
+
+
+def test_a_constructor_calls_methods_that_use_only_fields_with_a_value(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Base:
+    pub names: list[string] = []
+    pub kind: string
+    fn new(kind: string):
+        self.add('first')
+        self.kind = kind
+        self.hook()
+    pub fn add(self, name: string) -> None:
+        self.names.append(name)
+    pub fn hook(self) -> None:
+        self.add(self.kind)
+class Derived(Base):
+    pub note: Option[string]
+    pub extra: list[string] = ['x']
+    pub last: string
+    fn new(kind: string, last: string):
+        super(kind)
+        self.add('second')
+        self.last = last
+        self.show()
+    pub override fn hook(self) -> None:
+        self.add(self.extra.get(0))
+        self.add(self.note ?? 'none')
+        super.hook()
+    pub fn show(self) -> None:
+        print(`{self.names} {self.last}`)
+
+fn main() -> None:
+    let derived = Derived('kind', 'last')
+""",
+        "[first, x, none, kind, second] last\n",
+    )

@@ -432,6 +432,7 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
                 ASTType.LIST_LITERAL,
                 ASTType.SET_LITERAL,
                 ASTType.ARRAY_LITERAL,
+                ASTType.MATRIX_LITERAL,
                 ASTType.MAP_LITERAL,
                 ASTType.TUPLE_LITERAL,
             } or (

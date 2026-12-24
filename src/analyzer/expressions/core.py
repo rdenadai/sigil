@@ -26,6 +26,7 @@ from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
+from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
 from src.analyzer.unions.members import union_use_help
@@ -61,6 +62,7 @@ from src.analyzer.types import (
     ClassType,
     JunctionType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     RecordType,
@@ -370,6 +372,11 @@ class ExpressionAnalyzerMixin(
             for child, other in zip(node.children, (right, left), strict=True):
                 self._close_literal(child, other)  # type: ignore[attr-defined]
             left, right = close_type(left, right), close_type(right, left)
+            if isinstance(left, MatrixType) and isinstance(right, MatrixType):
+                left, right = (
+                    self._node_type(child) if child.type == ASTType.MATRIX_LITERAL else kind
+                    for child, kind in zip(node.children, (left, right), strict=True)
+                )
         integers = {BYTE, INT8, INT32, INT64}
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
         if operator in {"and", "or"}:
@@ -947,7 +954,9 @@ class ExpressionAnalyzerMixin(
                     f"len does not support argument type {types[0]}",
                     node,
                     code="E0307",
-                    help="Define a method len(self) -> int64 on the type to give it a length",
+                    help=MATRIX_LENGTH_HELP
+                    if types and isinstance(types[0], MatrixType)
+                    else "Define a method len(self) -> int64 on the type to give it a length",
                 )
             return
         if name == "range":
@@ -1198,6 +1207,7 @@ class ExpressionAnalyzerMixin(
                     ASTType.LIST_LITERAL,
                     ASTType.SET_LITERAL,
                     ASTType.ARRAY_LITERAL,
+                    ASTType.MATRIX_LITERAL,
                     ASTType.MAP_LITERAL,
                 }:
                     wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)

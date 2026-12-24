@@ -1,8 +1,7 @@
 # `std.collections`: Persistent Collections
 
-**Status: partial.** The types below work. Using one as a map key is
-not planned for this version; see
-[Equality and printing](#equality-and-printing).
+**Status: partial.** The types below work. Building a large collection in place,
+without a version for each step, may come later.
 
 `PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
 as `set` or `append` returns a new version, and the old one stays as it was:
@@ -21,7 +20,8 @@ fn main() -> None:
 
 This prints `[10, 20, 30]`, `[10, 99, 30]`, and `[10, 99, 30, 40]`. Run
 [`23-persistent-collections.sl`](../../examples/02-intermediate/23-persistent-collections.sl)
-for an undo history built this way, and for a map and a set.
+for an undo history built this way, for a map and a set, and for the state of a
+program in a record.
 
 Use it for undo, for snapshots of a state, or to pass a value to code that must
 not change it. When only the last version matters, a
@@ -117,14 +117,17 @@ The order is free, as for `PersistentMap`.
 
 ## Equality and printing
 
-`equals` compares the content: the elements of a vector in order, the entries of a
-map, or the values of a set, each with `==`. `a == b` calls it, and so do `in`,
-`contains`, and `assert_eq`. Use `is` to ask whether two names hold the same object.
+`==` compares the content: the elements of a vector in order, the entries of a
+map, or the values of a set, each with `==`. `a.equals(b)` is the same operation, and
+`in`, `contains`, and `assert_eq` use it. It
+reads every element, also when the two share most of them. `is` tells whether they
+are one object.
 
-They have no `hash`, so a persistent collection cannot be a map key or an element of
-a set.
+One of them can be a map key or a set element when its own elements can, so a
+`PersistentVector[string]` is accepted and a `PersistentVector[list[int32]]` is not.
 
-`print` takes none of them. Print `to_list()`, `to_map()`, or `to_set()`.
+`print` shows only the name of the type, also inside a record. Print `to_list()`,
+`to_map()`, or `to_set()`.
 
 ## Elements
 
@@ -132,8 +135,36 @@ The versions of a collection share their elements. If an element can change, suc
 a list or an object, a change to it shows in every version that holds it. Use
 numbers, strings, records, or other persistent vectors to rule that out.
 
-A tuple cannot hold a persistent collection (error `E0379`), because a tuple copies
-what it holds. Use a class with a field for each value.
+## In a record or a tuple
+
+A record is a good place for the state of a program. Each update makes a new record,
+which shares everything that did not change with the old one:
+
+```sigil
+from std.collections import PersistentMap, PersistentVector
+
+record State:
+    stock: PersistentMap[string, int32]
+    log: PersistentVector[string]
+
+fn sell(state: State, name: string) -> State:
+    let left = state.stock.get(name, 0) - 1
+    return State { stock: state.stock.set(name, left), log: state.log.append(name) }
+
+fn main() -> None:
+    let before = State { stock: PersistentMap({'tea': 5}), log: PersistentVector([]) }
+    let after = sell(before, 'tea')
+    print(`{before.stock.get('tea', 0)} {after.stock.get('tea', 0)}`)
+    print(after == before)
+```
+
+This prints `5 4` and `false`.
+
+Records, [enums](../03-advanced/08-enums.md), and tuples keep a frozen copy of what they hold. When the elements cannot
+change, as here, that copy is the collection itself and costs nothing. When they can,
+as in a `PersistentVector[list[int32]]`, the record keeps frozen copies of all the
+elements, as it does for a list of lists. A record field cannot have objects as
+elements (error `E0381`), but a tuple can hold them.
 
 A vector holds any type that a list can hold, and a map any value that a `map` can
 hold.

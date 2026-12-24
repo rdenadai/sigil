@@ -409,6 +409,7 @@ sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigi
 void sigil_array_retain(sigil_array *array);
 void sigil_array_release(sigil_array *array);
 uint64_t sigil_array_len(const sigil_array *array);
+const uint8_t *sigil_array_data(const sigil_array *array);
 uint64_t sigil_array_version(const sigil_array *array);
 uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destination);
 uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value);

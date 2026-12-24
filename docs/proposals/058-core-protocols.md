@@ -206,6 +206,7 @@ hides the core one in its module.
 | `list`, `set` | elements | elements | no | no | yes | yes | yes | elements |
 | `array` | elements | elements | elements | no | yes | yes | yes | elements |
 | `map` | both | both | no | no | yes | entries | keys | both |
+| `Matrix` | elements | elements | no | no | | | | |
 | tuples | elements | elements | elements | elements | yes | variadic | variadic | elements |
 | `Option`, `Result` | contents | contents | contents | no | | | | contents |
 | records, enums | fields | fields | fields | no | | | | yes |
@@ -384,8 +385,9 @@ Of phase 3:
   through the vtable. A class without it keeps the shared entries, which compare
   identity, so its code does not change.
 - The runtime holds a collection while it compares or hashes its elements.
-- [`std.collections`](053-persistent-collections.md) has `==` through its methods
-  `equals`. It has no `hash` yet, so its types cannot be keys.
+- [`std.collections`](053-persistent-collections.md) has `==` and `hash(x)` through
+  its methods `equals` and `hash`. Its collections never change, so they are keys
+  when their elements are. The compiler has no other rule for their equality.
 
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
