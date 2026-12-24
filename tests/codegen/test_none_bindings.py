@@ -28,7 +28,7 @@ fn take(value: None) -> int32:
     [
         "let x: None = None\n    x := print(2)\n    print(take(x))",
         "const x: None = print(1)\n    print(take(x))",
-        "let (a, b) = (1, None)\n    print(a + take(b))",
+        "let (a, b) = (1, print(2))\n    print(a + take(b))",
         "let x: None = None\n    let f = lambda -> int32 => take(x)\n    print(f())",
         "let x: None = None\n    fn show() -> int32:\n        return take(x)\n    print(show())",
     ],
@@ -42,7 +42,7 @@ def test_none_module_globals_hold_placeholder() -> None:
     llvm_ir = generate(
         """
         let G: None = print(1)
-        let (A, B) = (3, None)
+        let (A, B) = (3, print(2))
 
         fn take(value: None) -> int32:
             return 5

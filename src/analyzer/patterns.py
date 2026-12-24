@@ -54,6 +54,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             if previous_irrefutable and coverage is None:
                 self._raise_error("Match arm is unreachable after an irrefutable pattern", pattern, code="E0321")
             bindings = self._analyze_pattern(pattern, subject_type)
+            self._reject_names_of_none(self._destructuring_sources(pattern, subject))  # type: ignore[attr-defined]
             if coverage is not None:
                 self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
             for name, binding_type in bindings.items():

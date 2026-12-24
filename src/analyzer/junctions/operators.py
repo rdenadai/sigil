@@ -167,10 +167,12 @@ class JunctionOperatorAnalyzerMixin:
                         self._raise_error(
                             "Postfix increment requires mutable junction field", node, TypeMismatchError, code="E0365"
                         )
+                    self._replaced_names.add(field_name)
             else:
                 self._raise_error(
                     "Postfix increment requires mutable junction target", node, TypeMismatchError, code="E0365"
                 )
+            self._note_replaced(operand_node.metadata.get("resolved_symbol") or symbol)
         result_type = self._distribute_unary_type(node.value, self._node_type(operand), node)
         return self._record_type(node, result_type) and node
 
@@ -292,6 +294,24 @@ class JunctionOperatorAnalyzerMixin:
                 pending.append(receiver)
         return False
 
+    def _field_chain_types(self: Any, node: ASTNode) -> list[SemanticType | None]:
+        """Return the type of the first name in a chain of fields, then of each field; None ends the known part."""
+        types = [getattr(self.current_scope.lookup(str(node.value)), "type", None)]
+        member = node.children[0] if node.children else None
+        while member is not None and types[-1] is not None:
+            owner_type = types[-1]
+            base = owner_type.base if isinstance(owner_type, GenericType) else owner_type
+            owner = self.current_scope.lookup(base.name) if isinstance(base, (RecordType, ClassType)) else None
+            field_type = None
+            if isinstance(owner, ClassSymbol) and self._find_attribute(owner, str(member.value)) is not None:
+                field_type = self._member_type(owner, owner_type, str(member.value))
+            elif isinstance(owner, RecordSymbol) and (field := owner.fields.get(str(member.value))) is not None:
+                arguments = owner_type.arguments if isinstance(owner_type, GenericType) else ()
+                field_type = self._substitute_type(field.type, dict(zip(owner.type_parameters, arguments)))
+            types.append(field_type)
+            member = member.children[0] if member.children else None
+        return types
+
     def _is_junction_node(self: Any, node: ASTNode) -> bool:
         if node.type == ASTType.JUNCTION_LITERAL:
             return True
@@ -303,34 +323,7 @@ class JunctionOperatorAnalyzerMixin:
                 if isinstance(source_type, FunctionType):
                     source_type = source_type.returns
             elif source.type == ASTType.CLASS_MEMBER_ACCESS:
-                symbol = self.current_scope.lookup(str(source.value))
-                source_type = getattr(symbol, "type", None)
-                member = source.children[0] if source.children else None
-                while member is not None:
-                    base = source_type.base if isinstance(source_type, GenericType) else source_type
-                    owner = self.current_scope.lookup(base.name) if isinstance(base, (RecordType, ClassType)) else None  # type: ignore[attr-defined]
-                    if isinstance(owner, ClassSymbol):
-                        field = self._find_attribute(owner, str(member.value))  # type: ignore[attr-defined]
-                        if field is None:
-                            source_type = None
-                            break
-                        source_type = self._member_type(owner, source_type, str(member.value))  # type: ignore[attr-defined]
-                        member = member.children[0] if member.children else None
-                        continue
-                    if not isinstance(owner, RecordSymbol):
-                        source_type = None
-                        break
-                    field = owner.fields.get(str(member.value))
-                    if field is None:
-                        source_type = None
-                        break
-                    bindings = (
-                        dict(zip(owner.type_parameters, source_type.arguments, strict=True))
-                        if isinstance(source_type, GenericType)
-                        else {}
-                    )
-                    source_type = self._substitute_type(field.type, bindings)
-                    member = member.children[0] if member.children else None
+                source_type = self._field_chain_types(source)[-1]
             else:
                 source_type = None
             if isinstance(source_type, TupleType) and any(

@@ -10,6 +10,7 @@ from llvmlite import binding, ir
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, qualified_codegen_name
 from src.codegen.expressions.effects.cps.flow.normalize.names import name_locals_apart
+from src.codegen.expressions.lifetimes import mark_replaced_reads
 from src.codegen.expressions.lowering.intrinsics import emit_native_function
 from src.analyzer.types import (
     BOOL,
@@ -251,6 +252,7 @@ class CodegenBase:
         }
         self._effect_reaching_perform = None
         self._cps_rewrite_effect_surface(body)  # type: ignore[attr-defined]
+        mark_replaced_reads(body, self._analysis)
         for declaration in body:
             if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
                 continue
