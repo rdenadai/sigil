@@ -17,6 +17,11 @@ class ComplexValue(ctypes.Structure):
     _fields_ = [("real", ctypes.c_double), ("imaginary", ctypes.c_double)]
 
 
+# The callbacks run here without the runtime, and no allocation fails.
+OUT_OF_MEMORY = ctypes.CFUNCTYPE(None)(lambda: None)
+binding.add_symbol("sigil_out_of_memory", ctypes.cast(OUT_OF_MEMORY, ctypes.c_void_p).value)
+
+
 class OptionalComplex(ctypes.Structure):
     _fields_ = [("present", ctypes.c_bool), ("value", ctypes.POINTER(ComplexValue))]
 

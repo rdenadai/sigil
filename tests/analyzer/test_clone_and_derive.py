@@ -251,3 +251,23 @@ def test_a_pure_function_changes_its_clone_only(tmp_path: Path) -> None:
     assert errors(tmp_path, POINT + change.format("p") + MAIN) != []
     itself = "class Point:\n    pub x: int32 = 1\n    pub fn clone(self) -> Point:\n        return self\n\n"
     assert errors(tmp_path, itself + change.format("clone(p)") + MAIN) != []
+
+
+@pytest.mark.parametrize(
+    ("declaration", "value", "note"),
+    [
+        (
+            "record Pair[T]:\n    first: T\n",
+            "Pair[list[int32]] { first: [1] }",
+            "Field 'Pair.first': Values of type list[int32] have no order",
+        ),
+        (
+            "enum Maybe[T]:\n    Nothing\n    Just { value: T }\n",
+            "Maybe[bool].Nothing",
+            "Field 'Just.value': Values of type bool have no order",
+        ),
+    ],
+)
+def test_the_order_of_a_generic_record_names_the_field_without_one(declaration: str, value: str, note: str) -> None:
+    error = failure(f"@derive(Comparable)\n{declaration}\n" + in_main("", f"let a = {value}", "print(a < a)"))
+    assert (error.code, error.note) == ("E0300", note)

@@ -139,7 +139,9 @@ def test_a_collection_cannot_change_under_its_own_operation(
         source = f"{PROGRAM.replace('CHANGE', change)}    set_up()\n    print({operation})\n"
         checked = run_asan_binary(binaries(folder, source)[1])
         assert checked.returncode < 0, (operation, checked.stdout, checked.stderr)
-        assert checked.stderr == f"cannot change a {kind} while a method of its elements runs\n", operation
+        message, place = checked.stderr.splitlines()
+        assert message == f"cannot change a {kind} while a method of its elements runs", operation
+        assert place.startswith("  --> program.sl:"), operation
 
 
 def test_a_method_replaces_an_earlier_operand(tmp_path: Path) -> None:
@@ -297,4 +299,6 @@ def test_a_collection_cannot_change_while_it_is_copied(tmp_path: Path, change: s
     source = f"{COPIES.replace('CHANGE', change)}    set_up()\n    {statement}\n    print('copied')\n"
     checked = run_asan_binary(binaries(tmp_path, source)[1])
     assert checked.returncode < 0, (checked.stdout, checked.stderr)
-    assert checked.stderr == f"cannot change a {kind} while a method of its elements runs\n"
+    message, place = checked.stderr.splitlines()
+    assert message == f"cannot change a {kind} while a method of its elements runs"
+    assert place.startswith("  --> program.sl:")

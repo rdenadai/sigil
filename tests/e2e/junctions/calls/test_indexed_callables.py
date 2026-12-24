@@ -211,3 +211,44 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(8)\n"
+
+
+INDEX_FORMS = """fn increment(value: int32) -> int32:
+    return value + 1
+
+fn double(value: int32) -> int32:
+    return value * 2
+
+record Spot:
+    at: int32
+    row: int32
+
+class Box:
+    pub actions: any[Callable[int32, int32]] = any(increment, double)
+    pub spot: Spot = Spot { at: 1, row: 0 }
+
+fn main() -> None:
+    let one: int32 = 1
+    let actions: any[Callable[int32, int32]] = any(increment, double)
+    let box = Box()
+"""
+
+
+@E2E_SKIP
+def test_native_index_of_a_call_can_start_with_any_expression(tmp_path: Path) -> None:
+    indexes = [
+        "'c'.len() % 2",
+        "{'a': 1}.len()",
+        "{4, 5}.len() - 1",
+        "int32(one)",
+        "Spot { at: 1, row: 0 }.at",
+        "box.spot.at",
+        "one in {1, 2} ? 1 : 0",
+        "`{one}`.len()",
+    ]
+    calls = [f"    print({name}[{index}](5))\n" for index in indexes for name in ("actions", "box.actions")]
+
+    result = run_program(tmp_path, INDEX_FORMS + "".join(calls), capture_native_output=True)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(10)\n" * len(calls)

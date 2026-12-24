@@ -190,7 +190,7 @@ fn main() -> None:
     )
 
     assert result.returncode != 0
-    assert result.stderr == ""
+    assert result.stderr == "Runtime error: integer overflow\n  --> program.sl:6:18\n"
 
 
 @E2E_SKIP
@@ -252,7 +252,7 @@ fn main() -> None:
     )
 
     assert result.returncode != 0
-    assert result.stderr == ""
+    assert result.stderr == "Runtime error: compound assignment to None\n  --> program.sl:6:18\n"
 
 
 @E2E_SKIP

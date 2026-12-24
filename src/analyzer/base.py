@@ -10,6 +10,7 @@ from src.analyzer.records import record_dependency_order
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
     ClassSymbol,
+    ProtocolSymbol,
     FunctionSymbol,
     ModuleSymbol,
     RecordSymbol,
@@ -236,6 +237,8 @@ class AnalyzerBase(
         self._failed_derives: set[int] = set()
         # A derived method uses the fields of a base class of another module, and any type argument.
         self._writing_derived = False
+        # The protocol that every type parameter has in the body of a derived `add`, `subtract` or `negate`.
+        self._derived_bound: ProtocolSymbol | None = None
         self._class_keys: dict[SemanticType, tuple[ClassSymbol, ASTNode | None, str]] = {}
         # Whether a generic body shows a value whose type its specialization gives, so any protocol can be shown.
         self._shows_type_parameters = False

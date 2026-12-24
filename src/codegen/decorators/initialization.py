@@ -283,12 +283,5 @@ class DecoratorCodegenMixin:
             self._release_managed(decorator, decorator_type)
             same_class = self._builder.icmp_unsigned("==", returned, value, name="class_decorator_identity")
             apply_block = self._builder.function.append_basic_block("class_decorator_identity_ok")
-            error_block = self._builder.function.append_basic_block("class_decorator_identity_error")
-            self._builder.cbranch(same_class, apply_block, error_block)
-            self._builder.position_at_end(error_block)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
-            self._builder.unreachable()
+            self._builder.cbranch(same_class, apply_block, self._trap_target("class_decorator_identity"))  # type: ignore[attr-defined]
             self._builder.position_at_end(apply_block)

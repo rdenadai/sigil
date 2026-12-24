@@ -50,6 +50,8 @@ class JunctionOperatorAnalyzerMixin:
             left = self._safe_visit(node.children[0])
         finally:
             self._expected_expression_type = previous_expected
+        if (call := self._visit_operator_call(node, left)) is not None:
+            return call
         left_type = self._node_type(left)
         left_integer = self._constant_integer(left)  # type: ignore[attr-defined]
         if isinstance(left_type, (MatrixType, ResultType)) and left.type != ASTType.MATRIX_LITERAL:
@@ -185,6 +187,8 @@ class JunctionOperatorAnalyzerMixin:
                     "Postfix increment requires mutable junction target", node, TypeMismatchError, code="E0365"
                 )
             self._note_replaced(operand_node.metadata.get("resolved_symbol") or symbol)
+        if (call := self._visit_negation_call(node, operand)) is not None:
+            return call
         result_type = self._distribute_unary_type(node.value, self._node_type(operand), node)
         return self._record_type(node, result_type) and node
 

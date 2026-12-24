@@ -171,10 +171,14 @@ class TypeResolutionMixin:
 
     def _type_parameter_bound(self: Any, name: str) -> ProtocolSymbol | None:
         """Find protocol bound declared by the active function or class."""
+        if self._derived_bound is not None:
+            return self._derived_bound
         return self._bound_symbol(self._declared_bound(name))
 
     def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
         """Resolve the full protocol bound, including its type arguments."""
+        if self._derived_bound is not None:
+            return self._derived_bound.type
         found = self._bound_declaration(name)
         bound = found[0] if found is not None else None
         if bound is None:

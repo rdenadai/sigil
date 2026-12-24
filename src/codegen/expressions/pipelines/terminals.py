@@ -32,18 +32,11 @@ class PipelineTerminalsCodegenMixin:
             ),
             name="to_list_result",
         )
-        allocation_error_block = self._builder.function.append_basic_block("to_list_allocation_error")
         allocation_ok_block = self._builder.function.append_basic_block("to_list_allocated")
         list_allocated = self._builder.icmp_unsigned(
             "!=", empty_list, ir.Constant(ir.IntType(8).as_pointer(), None), name="to_list_allocated"
         )
-        self._builder.cbranch(list_allocated, allocation_ok_block, allocation_error_block)
-        self._builder.position_at_end(allocation_error_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
+        self._builder.cbranch(list_allocated, allocation_ok_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
         self._builder.position_at_end(allocation_ok_block)
         output = self._builder.alloca(element_llvm, name="to_list_output")
         cond_block = self._builder.function.append_basic_block("to_list_cond")
@@ -97,11 +90,7 @@ class PipelineTerminalsCodegenMixin:
             ),
             (empty_list,),
         )
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
+        self._builder.branch(self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
         self._builder.position_at_end(error_block)
         error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
             self.module,

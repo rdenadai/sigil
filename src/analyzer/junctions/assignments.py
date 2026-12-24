@@ -41,7 +41,16 @@ class JunctionAssignmentAnalyzerMixin:
             if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, JunctionType):
                 target.metadata["junction_receiver_symbol"] = receiver
         if target.type != ASTType.CLASS_MEMBER_ACCESS or not isinstance(receiver_type, JunctionType):
-            return super()._visit_AssignmentExpression(node)  # type: ignore[misc]
+            if not self._expand_compound_assignment(node, receiver_type if temporary_receiver is not None else None):
+                return super()._visit_AssignmentExpression(node)  # type: ignore[misc]
+            previous = self.current_scope
+            self._enter_scope()
+            try:
+                name = str(target.value)
+                self.current_scope.define(name, VariableSymbol(name, receiver_type, is_initialized=True))
+                return super()._visit_AssignmentExpression(node)  # type: ignore[misc]
+            finally:
+                self._leave_scope(previous)
         if len(target.children) != 1 or target.children[0].type != ASTType.CLASS_MEMBER_ACCESS:
             self._raise_error("Junction field writes require field access", target, TypeMismatchError, code="E0365")
         field_path = []

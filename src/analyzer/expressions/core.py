@@ -25,6 +25,7 @@ from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.pipes import keep_call, outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
+from src.analyzer.expressions.arithmetic import ArithmeticAnalyzerMixin
 from src.analyzer.expressions.cloning import CloneAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.iteration import IterationAnalyzerMixin
@@ -100,6 +101,7 @@ class ExpressionAnalyzerMixin(
     StringTemplateAnalyzerMixin,
     EqualityAnalyzerMixin,
     CloneAnalyzerMixin,
+    ArithmeticAnalyzerMixin,
     OrderAnalyzerMixin,
     IterationAnalyzerMixin,
     TextAnalyzerMixin,
@@ -485,6 +487,7 @@ class ExpressionAnalyzerMixin(
                 node,
                 TypeMismatchError,
                 code="E0300",
+                **self._arithmetic_advice(operator, left),
             )
         if operator in {"&", "|", "^", "<<", ">>", "~"} and left not in integers:
             self._raise_error(f"Operator '{operator}' requires integer operands", node, TypeMismatchError, code="E0300")
@@ -775,6 +778,8 @@ class ExpressionAnalyzerMixin(
         if operator in {"=", ":="}:
             return value_type
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+        if isinstance(payload_type, (ClassType, GenericType, RecordType, TypeParameterType)):
+            payload_type = target_type  # Only a number in an Option can be computed in place.
         for operand_type in (payload_type, value_type):
             self._require_known(operand_type)
         refined = payload_type.wide

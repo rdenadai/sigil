@@ -44,15 +44,8 @@ class OrderAnalyzerMixin:
             return next((problem for part in kind.elements if (problem := self._order_problem(part))), None)
         if isinstance(kind, TypeParameterType) and self._writing_derived:
             return None
-        if (layout := self._layout_derives(kind)) is not None:
-            if (kind, "compare") in self._derived_checks or id(layout) in self._failed_derives:
-                return None  # A type that contains itself has no more parts to check, and a failed one is reported.
-            self._derived_checks.add((kind, "compare"))
-            try:
-                parts = map(self._order_problem, self._layout_fields(kind))
-                return next((problem for problem in parts if problem is not None), None)
-            finally:
-                self._derived_checks.discard((kind, "compare"))
+        if self._layout_derives(kind) is not None:
+            return self._layout_problem(kind, "Comparable")
         if isinstance(kind, TypeParameterType):
             bound = self._type_parameter_bound_type(kind.name)
             protocol = self._type_symbol(base_type(bound)) if bound is not None else None
