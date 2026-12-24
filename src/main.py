@@ -109,6 +109,10 @@ ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_env_", re.MULTILINE)
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
+# The storage, kernels and text of Matrix, linked only into programs that use one.
+MATRIX_RUNTIME_SOURCES = ("matrix/matrix.c", "matrix/from_values.c", "matrix/to_values.c", "matrix/render.c")
+MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
+
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
 PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")
 PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MULTILINE)
@@ -153,6 +157,12 @@ def shared_memory_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
 
 
+def matrix_runtime_inputs() -> list[str]:
+    """Return the C sources of Matrix; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in MATRIX_RUNTIME_SOURCES]
+
+
 def property_runtime_inputs() -> list[str]:
     """Return the C sources of property tests; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -182,6 +192,7 @@ def runtime_link_options(
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
         "optimize": optimize,
@@ -248,6 +259,7 @@ def link_program(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    matrices: bool = False,
     properties: bool = False,
     generators: bool = False,
     optimize: bool = False,
@@ -256,8 +268,9 @@ def link_program(
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
     libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env;
-    `shared_memory` adds those of std.shared; `properties` adds those of property tests; `generators` adds the
-    generator runtime; `optimize` compiles the runtime with optimizations. Other programs link as before.
+    `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties` adds those of property
+    tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
+    Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
 
@@ -269,6 +282,7 @@ def link_program(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        matrices=matrices,
         properties=properties,
         generators=generators,
         optimize=optimize,
@@ -291,6 +305,7 @@ def _runtime_sources(
     files: bool,
     environment: bool,
     shared_memory: bool,
+    matrices: bool,
     properties: bool,
     generators: bool,
     optimize: bool,
@@ -314,6 +329,8 @@ def _runtime_sources(
         if sys.platform.startswith("linux"):
             # glibc before 2.34 has shm_open in a library of its own.
             libraries = libraries.extended(LinkOptions(("rt",)))
+    if matrices:
+        inputs += matrix_runtime_inputs()
     if properties:
         inputs += property_runtime_inputs()
     if generators:
@@ -334,6 +351,7 @@ def archive_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    matrices: bool = False,
     properties: bool = False,
     generators: bool = False,
     optimize: bool = False,
@@ -353,6 +371,7 @@ def archive_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        matrices=matrices,
         properties=properties,
         generators=generators,
         optimize=optimize,
@@ -384,6 +403,7 @@ def shared_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    matrices: bool = False,
     properties: bool = False,
     generators: bool = False,
     optimize: bool = False,
@@ -405,6 +425,7 @@ def shared_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        matrices=matrices,
         properties=properties,
         generators=generators,
         optimize=optimize,

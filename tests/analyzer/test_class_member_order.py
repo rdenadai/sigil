@@ -291,7 +291,15 @@ fn main() -> None:
     ("members", "expected"),
     [
         pytest.param(
-            "    fn get(self) -> string:\n        return self.name\n\n    copy: string = self.get()\n", [], id="above"
+            """    first: string = 'first'
+
+    fn get(self) -> string:
+        return self.first
+
+    copy: string = self.get()
+""",
+            [],
+            id="above",
         ),
         pytest.param(
             "    copy: string = self.get()\n\n    fn get(self) -> string:\n        return self.name\n",

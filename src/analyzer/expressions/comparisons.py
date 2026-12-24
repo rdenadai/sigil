@@ -18,6 +18,7 @@ from src.analyzer.types import (
     GenericType,
     IteratorType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     RangeType,
@@ -104,7 +105,7 @@ def supports_identity(left: SemanticType, right: SemanticType) -> bool:
     if left == right:
         return (
             left in _VALUE_TYPES
-            or isinstance(left, (ArrayType, ClassType, CollectionType, IteratorType, MapType, RangeType))
+            or isinstance(left, (ArrayType, ClassType, CollectionType, IteratorType, MapType, MatrixType, RangeType))
             or isinstance(left, GenericType)
             and isinstance(left.base, ClassType)
         )

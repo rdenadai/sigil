@@ -296,6 +296,12 @@ def test_a_file_that_does_not_compile_gets_no_lint_findings(tmp_path: Path) -> N
     assert problems and not any(isinstance(problem, LintDiagnostic) for problem in problems)
 
 
+def test_a_matrix_literal_uses_its_elements_and_not_a_variable_m(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/24-matrices.sl: the `m` of `m![` is not a name.
+    source = "fn main() -> None:\n    let m = 1\n    let x = 2.5\n    print(m![x])\n"
+    assert lint(tmp_path, source) == [("unused-variable", 2)]
+
+
 def test_a_function_with_no_effect_is_reported_only_when_the_project_asks(tmp_path: Path) -> None:
     # docs/examples/04-expert/29-pure-functions.sl
     source = (

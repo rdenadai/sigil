@@ -82,8 +82,8 @@ nonzero status is an implementation detail; the error code and message are
 the stable observable data. This boundary lets native tests observe errors
 without requiring `match`.
 
-**Standard error records (SEP-040, SEP-044, SEP-056):** `main` may return
-`Result[None, IoError]` or `Result[None, SharedError]`, and `async fn main`
+**Standard error records (SEP-040, SEP-044, SEP-056, SEP-059):** `main` may return
+`Result[None, IoError]`, `Result[None, SharedError]`, or `Result[None, MatrixError]`, and `async fn main`
 also `Result[None, NetError]` or `Result[None, ProcessError]`, after explicitly
 importing the error type from its `std` module.
 `Ok(None)` exits successfully; `Err` prints that record's stable `code` and `message` and exits nonzero. An async main using

@@ -17,6 +17,7 @@ from src.analyzer.types import (
     INT8,
     CollectionType,
     MapType,
+    MatrixType,
     IteratorType,
     TupleType,
     OptionType,
@@ -511,7 +512,7 @@ class BuiltinsCodegenMixin(
         semantic_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)  # type: ignore[attr-defined]
         if not is_printable(semantic_type):
             return self._emit_text_print(argument, semantic_type)  # type: ignore[attr-defined]
-        if isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType)):
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType, MatrixType, TupleType)):
             return self._emit_collection_print(argument, semantic_type)
         suffix = builtin_print_suffix(semantic_type)
         if suffix is None:
