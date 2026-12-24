@@ -85,7 +85,7 @@ new list from a filter.
 | `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains` takes scalars, strings, objects, and records, which compare by content. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
-| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
+| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `len()`, `get(index)`, `contains(value)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |
 
 ### List Methods
 
@@ -260,6 +260,9 @@ for examples of each collection literal.
 List spread inserts the elements of another list instead of adding that list
 as one nested element. In `[first, ...more, last]`, Sigil evaluates and copies
 each contribution into the new list from left to right. The
+source can also be a set, an array, a `tuple[T, ...]`, a string, or a range, and an
+[object or an iterator](../03-advanced/02-protocols.md#iteration) in a function that
+returns `Result[..., PipelineError]`. The
 elements join the type of the new list like the elements beside them: a
 `list[int32]` in `[...numbers, 'text']` gives a `list[Union[int32, string]]`, and
 its elements convert to `int64` in a `list[int64]` destination. See

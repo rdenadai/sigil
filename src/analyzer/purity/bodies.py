@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
+from src.analyzer.iterables import CONTAINER, NEEDLE
 from src.analyzer.expressions.ordering import ORDER_OPERATORS
 from src.analyzer.purity.bindings import BindingScannerMixin
 from src.analyzer.purity.calls import CallScannerMixin
@@ -591,6 +592,11 @@ class BodyScanner(
     def search(self, value: ASTNode, container: ASTNode, node: ASTNode) -> None:
         """Add what `value in container` does."""
         kind, held, wanted = self.type_of(container), self.expression(container), self.expression(value)
+        if (call := node.metadata.get("container_call")) is not None:
+            self.scopes.append((self.frame, {CONTAINER: held, NEEDLE: wanted}))
+            self.expression(call)
+            self.scopes.pop()
+            return
         if not any(True for _ in self.text_objects(kind)):
             return
         members = kind.members if isinstance(kind, JunctionType) else (kind,)
@@ -634,11 +640,11 @@ class BodyScanner(
                 self.copy_keys(value, self.type_of(node), node)
         return value
 
-    def element(self, value: Cell | None, source: ASTNode) -> Cell | None:
+    def element(self, value: Cell | None, kind: SemanticType | None) -> Cell | None:
         """What an iterator over a value gives. For a map it is a new entry, which holds a key and a value."""
         if value is None:
             return None
-        if not isinstance(self.type_of(source), MapType):
+        if not isinstance(kind, MapType):
             return value.field(ELEMENT)
         entry = Cell()
         join(entry.field(ELEMENT), value.field(ELEMENT))

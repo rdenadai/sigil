@@ -149,12 +149,8 @@ def test_a_second_analysis_changes_nothing_in_an_example(
     path: Path, monkeypatch: pytest.MonkeyPatch, comptime_folder: Path
 ) -> None:
     """A module whose effects grow is analyzed again, from the tree as it was parsed."""
-    parse_assembly = binding.parse_assembly
 
     def compiled() -> str:
-        # In the global context, LLVM would number the type names of a second compilation.
-        context = binding.create_context()
-        monkeypatch.setattr(binding, "parse_assembly", lambda text: parse_assembly(text, context))
         graph = _example_graph(path)
         return compile_module_graph(graph, analyze_module_graph(graph, Runner(comptime_folder, check=False)))
 

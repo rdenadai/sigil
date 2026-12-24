@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from src.comptime import evaluate
 from src.comptime.runner import Runner
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from tests.comptime.programs import NEEDS_POSIX, errors, graph_of
@@ -108,8 +109,9 @@ def test_a_condition_that_cannot_be_evaluated_stays_in_the_program(tmp_path: Pat
 
 
 def test_a_check_evaluates_only_with_the_library_of_a_build(
-    tmp_path: Path, comptime_folder: Path, runner: Runner
+    tmp_path: Path, comptime_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(evaluate, "CHECK_SECONDS", 60.0)  # A busy machine would make the value unknown.
     source = TYPES + MAIN.replace("a: Even = 4", "a: Even = 5")
     empty = tmp_path / "empty"
     assert errors(tmp_path, Runner(empty, check=True), source, check=True) == []

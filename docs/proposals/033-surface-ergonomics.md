@@ -133,7 +133,10 @@ Destructuring checks every selected field or tuple position. A named field absen
 from the record and type mismatches are compile errors. `_` discards a value; no exhaustiveness
 check is added to `let`.
 
-List spread requires a list-compatible source and preserves element order. Its
+List spread takes a list, set, array, variadic tuple, string, or range, and
+preserves element order. An iterator, or an object with `iter`, works too, in a
+function that returns `Result[..., PipelineError]`
+([SEP-058](058-core-protocols.md#iteration)). Its
 elements join the type of the literal like single elements
 ([SEP-009](009-collections.md)), so `[...numbers, 'text']` is a list of a union.
 Record spread is initially limited to named record literals; anonymous record

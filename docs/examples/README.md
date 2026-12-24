@@ -91,6 +91,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16e-text-of-values.sl`](03-advanced/16e-text-of-values.sl) | The text of records, classes, `Option`, `Result`, and collections; `Stringable` and `Sized` bounds | passing |
 | [`03-advanced/16f-equality-and-hashing.sl`](03-advanced/16f-equality-and-hashing.sl) | `equals` and `hash` of a class in `==`, `in`, sets, and map keys; `Equatable` and `Hashable` bounds | passing |
 | [`03-advanced/16g-comparable.sl`](03-advanced/16g-comparable.sl) | `compare` of a class in `<`, `min`, `max`, and `sort`; tuples in order; `Comparable` bounds | passing |
+| [`03-advanced/16h-iterable.sl`](03-advanced/16h-iterable.sl) | `iter`, `reversed`, and `contains` of a class in `for`, pipelines, `[...x]`, and `in`; `Iterable` and `Collection` bounds | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |

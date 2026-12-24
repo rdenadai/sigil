@@ -381,6 +381,8 @@ def compile_module_graph(
     # Releasing the last reference to a started generator runs its `finally`.
     releases_run_code = any(analysis.get("uses_generators") for analysis in analyses.values())
     replaced_names = set().union(*(analysis.get("replaced_names", ()) for analysis in analyses.values()))
+    # In the global context, LLVM numbers the type names that an evaluation at compile time used before.
+    context = binding.create_context()
     for name in graph.initialization_order:
         analyses[name]["replaced_names"] = replaced_names
         analyses[name]["releases_run_code"] = releases_run_code
@@ -394,7 +396,7 @@ def compile_module_graph(
             c_imports=c_imports,
             worker_program=worker_program,
         )
-        llvm_modules.append(binding.parse_assembly(module_generator.generate()))
+        llvm_modules.append(binding.parse_assembly(module_generator.generate(), context))
         variables += module_generator.variable_names
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:

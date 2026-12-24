@@ -24,6 +24,7 @@ from src.analyzer.types import (
     RangeType,
     RecordType,
     SemanticType,
+    TupleType,
     TypeParameterType,
     UnionType,
     can_assign,
@@ -62,6 +63,8 @@ def _membership_candidates(container: SemanticType) -> tuple[tuple[str, Semantic
         return (("map_key", container.key),)
     if isinstance(container, ArrayType):
         return (("array", container.element),)
+    if isinstance(container, TupleType) and container.variadic and container.elements:
+        return (("list", container.elements[0]),)  # A variadic tuple is a frozen list at run time.
     if isinstance(container, CollectionType):
         return ((container.name.split("[", 1)[0], container.element),)
     return ()
