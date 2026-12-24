@@ -145,7 +145,7 @@ def test_deep_nesting_is_reported_like_a_parse_error(tmp_path: Path, capsys: pyt
     messy.write_text(MESSY)
 
     assert sigil(["fmt", str(deep), str(messy)]) == 1
-    assert capsys.readouterr().err.startswith(f"{deep}: not formatted\nError: ParserError: Source nests too deeply")
+    assert capsys.readouterr().err.startswith(f"{deep}: not formatted\nerror[E0415]: Source nests too deeply")
     assert messy.read_text() == CLEAN
 
 

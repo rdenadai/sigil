@@ -72,6 +72,8 @@ Control over when and how a program runs.
 - [Pure functions](04-expert/12-pure-functions.md)
 - [Linear and affine variables](04-expert/13-linear-and-affine.md)
 - [Contracts](04-expert/14-contracts.md)
+- [Refinement types](04-expert/15-refinement-types.md)
+- [Workers](04-expert/16-workers.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up
@@ -79,7 +81,7 @@ Control over when and how a program runs.
 ### [Standard library](std/README.md)
 
 - [`std.math`](std/math.md): roots, powers, logarithms, and angles
-- [`std.matrix`](std/matrix.md): matrices with a shape, and conversions from and to lists
+- [`std.matrix`](std/matrix.md): create, compare, and convert matrices
 - [`std.collections`](std/collections.md): vectors, maps, and sets that keep their old versions
 - [`std.fs`](std/fs.md): files and directories
 - [`std.path`](std/path.md): paths as text
@@ -87,7 +89,9 @@ Control over when and how a program runs.
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
+- [`std.worker`](std/worker.md): threads, and channels between them
 - [`std.testing`](std/testing.md): generators for property tests
+- [`std.refinement`](04-expert/15-refinement-types.md): the error of a refinement type
 - [`std.net`](std/net.md): names and TCP clients
 
 ### [Tools](tools/README.md)

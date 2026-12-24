@@ -513,6 +513,9 @@ class BuiltinsCodegenMixin(
         if not is_printable(semantic_type):
             return self._emit_text_print(argument, semantic_type)  # type: ignore[attr-defined]
         if isinstance(semantic_type, (ArrayType, CollectionType, MapType, MatrixType, TupleType)):
+            if self._worker_program:  # type: ignore[attr-defined]
+                # One write for the whole text: the output of another worker must not come between its parts.
+                return self._emit_text_print(argument, semantic_type)  # type: ignore[attr-defined]
             return self._emit_collection_print(argument, semantic_type)
         suffix = builtin_print_suffix(semantic_type)
         if suffix is None:

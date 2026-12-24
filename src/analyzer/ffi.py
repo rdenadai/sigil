@@ -378,7 +378,7 @@ class ForeignFunctionAnalyzerMixin:
             defaults=signature.defaults + (None,) * len(extras),
         )
 
-    def _reject_variadic_c_value(self: Any, symbol: object, node: ASTNode) -> None:
+    def _reject_call_only_value(self: Any, symbol: object, node: ASTNode) -> None:
         function = getattr(symbol, "c_function", None)
         if function is not None and function.variadic:
             self._raise_error(f"Variadic extern '{function.symbol}' can only be called directly", node, code="E0337")

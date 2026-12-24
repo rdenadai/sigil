@@ -60,6 +60,7 @@ Empty modules are not added to reserve a name.
 | `std.process`, `std.shared` | [SEP-044](044-process.md) |
 | `std.collections` | [SEP-053](053-persistent-collections.md) |
 | `std.testing` | [SEP-054](054-property-based-testing.md) |
+| `std.refinement` | [SEP-048](048-refinement-types.md) |
 | `std.matrix` | [SEP-059](059-numeric-matrices.md) |
 | `std.env` | [SEP-057](057-program-arguments-and-environment.md) |
 
@@ -109,7 +110,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.shared, std.testing
+error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.refinement, std.shared, std.testing
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -147,6 +148,7 @@ src/std/
   collections.sl std.collections  (SEP-053)
   matrix.sl      std.matrix (SEP-059)
   testing.sl     std.testing  (SEP-054)
+  refinement.sl  std.refinement  (SEP-048)
   worker.sl      std.worker   (SEP-045)
 ```
 
@@ -184,7 +186,7 @@ The rules are:
 - Its result is not a compile-time constant, so it cannot be an array length.
 - A native function cannot have default values or type parameters. The one
   exception: `std.worker` natives take type parameters, and their lowering
-  receives the type-ops descriptor of each type argument
+  receives a description of each type argument
   ([SEP-045](045-workers-and-isolates.md)).
 - A C function that returns a list gets the type-ops descriptor of the elements
   as an extra last argument.

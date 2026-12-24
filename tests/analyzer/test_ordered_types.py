@@ -33,10 +33,10 @@ def test_ordered_types(left: str, right: str) -> None:
         ("'a' < c'b'", ("E0300", "Cannot compare string with char")),
         ("'a' < 1", ("E0300", "Cannot compare string with int32")),
         ("true < false", ("E0300", "Cannot compare bool with bool")),
-        ("('a', 1) < ('b', 1)", ("E0300", "Cannot compare tuple[string, int32] with tuple[string, int32]")),
+        ("('a', true) < ('b', true)", ("E0300", "Cannot compare tuple[string, bool] with tuple[string, bool]")),
         ("'a' < 'b' < c'c'", ("E0300", "Cannot compare string with char")),
         ("min('a', c'b')", ("E0307", "min expects arguments with the same type")),
-        ("max(true, false)", ("E0307", "max expects numbers, characters, or strings, got bool")),
+        ("max(true, false)", ("E0307", "max expects values that have an order, got bool")),
         ("'a' + 'b'", ("E0300", "Cannot perform operation '+' between string and string")),
     ],
 )

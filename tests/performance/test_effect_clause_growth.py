@@ -1,5 +1,6 @@
 """LLVM IR size of handler clauses with several suspending branches."""
 
+import sys
 import time
 
 import pytest
@@ -163,3 +164,53 @@ def _nested_ir_size(depth: int) -> int:
 
 def test_nested_loops_do_not_multiply_ir() -> None:
     assert _nested_ir_size(8) < 3 * _nested_ir_size(4)
+
+
+NESTED = {
+    "optional": ("perform Ask.next('z')", "a?.join({}) ?? 'q'"),
+    "ternary_in_a_call": ("next('z')", "next(s == 'a' ? {} : next('b'))"),
+    "ternary_beside_a_call": ("next('z')", "same(s == 'a' ? {} : next('b'))"),
+}
+
+
+@pytest.mark.parametrize("form", list(NESTED))
+def test_nested_arguments_do_not_double_the_work(form: str) -> None:
+    """Each level was lowered once to check it and once more to emit it."""
+
+    def calls(depth: int) -> int:
+        value, level = NESTED[form]
+        for _ in range(depth):
+            value = level.format(value)
+        source = f"""effect Ask:
+    fn next(k: string) -> string:
+        ...
+class A:
+    pub fn join(self, k: string) -> string:
+        return k
+fn same(k: string) -> string:
+    return k
+fn next(k: string) -> string & {{Ask}}:
+    return perform Ask.next(k)
+fn nested(a: Option[A], s: string) -> string & {{Ask}}:
+    return {value}
+fn main() -> None:
+    let r: string = handle nested(None, 's'):
+        effect Ask.next(k) => resume k
+    print(r)
+"""
+        analysis = SemanticAnalyzer(Parser(Lexer("nested.sl", source.splitlines()).tokenize()).parse()).analyze()
+        count = 0
+
+        def profile(frame, event, argument):
+            nonlocal count
+            count += event == "call"
+
+        previous = sys.getprofile()
+        sys.setprofile(profile)
+        try:
+            CodeGenerator(analysis).generate()
+        finally:
+            sys.setprofile(previous)
+        return count
+
+    assert calls(12) < 4 * calls(6)

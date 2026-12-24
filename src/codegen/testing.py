@@ -8,7 +8,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import module_initializer_name
 from src.analyzer.types import BOOL
-from src.codegen.expressions.comparisons import _emit_owned_operands
+from src.codegen.expressions.comparisons import emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
 
@@ -34,11 +34,11 @@ class TestingCodegenMixin:
         # Effect lowering may rebuild the call with bound operands, so they come from the call itself.
         source = node.metadata["assert_comparison"]
         comparison = ASTNode(source.type, source.value, node.children, source.token)
-        values, types, temporaries = _emit_owned_operands(self, comparison)
+        values, types, temporaries = emit_owned_operands(self, comparison)
         operands = []
         for index, (value, kind) in enumerate(zip(values, types, strict=True)):
             # The comparison and the report read each operand through a hidden local.
-            name = f".sigil.assert.{id(node)}.{index}"
+            name = f".sigil.assert.{index}"
             slot = self._entry_alloca(value.type, name)
             self._builder.store(value, slot)
             self._locals[name] = slot
@@ -72,7 +72,7 @@ class TestingCodegenMixin:
 
     def _emit_assert_matches(self: Any, node: ASTNode) -> ir.Value:
         """Lower assert_matches: evaluate the value once, test the pattern, and report the value on failure."""
-        (value,), (kind,), temporaries = _emit_owned_operands(self, node)
+        (value,), (kind,), temporaries = emit_owned_operands(self, node)
         matched = self._emit_match_pattern(node.metadata["assert_pattern"], value, kind)
         fail_block = self._builder.function.append_basic_block("assert_matches_fail")
         continue_block = self._builder.function.append_basic_block("assert_matches_continue")
@@ -84,7 +84,7 @@ class TestingCodegenMixin:
         label = self._assert_runtime("sigil_assert_label", (pointer,))
         if self._has_text(kind):
             # The report reads the value through a hidden local, like assert_eq.
-            name = f".sigil.assert.{id(node)}"
+            name = ".sigil.assert.value"
             slot = self._entry_alloca(value.type, name)
             self._builder.store(value, slot)
             self._locals[name] = slot

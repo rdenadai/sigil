@@ -11,9 +11,17 @@ from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
 from src.analyzer.core_methods import core_methods
 from src.analyzer.purity.check import purity_errors
 from src.analyzer.purity.program import ModulePurity, PurityAnalysis
+from src.analyzer.refinements.erasure import erase_refinements
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions, standard_types
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    HandleSymbol,
+    ModuleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+)
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -74,6 +82,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         analyses[name]["purity"] = ModulePurity(purity, analyzer)
     _validate_c_symbols(analyzers)
     _validate_unset_fields(analyzers)
+    erase_refinements(analyses)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()
@@ -296,6 +305,8 @@ def compile_module_graph(
     from llvmlite import binding  # type: ignore[import-untyped]
 
     from src.codegen import CodeGenerator
+    from src.codegen.ffi import FFI_INIT
+    from src.codegen.workers import isolate_workers
 
     llvm_modules = []
     exports = bool(c_exports(graph, analyses))
@@ -308,6 +319,8 @@ def compile_module_graph(
         and symbol.c_function is not None
         and not symbol.c_function.export
     }
+    worker_program = "std.worker" in graph.modules
+    variables: list[str] = []
     # A function of any module can replace a field, so each module must know every name.
     # Releasing the last reference to a started generator runs its `finally`.
     releases_run_code = any(analysis.get("uses_generators") for analysis in analyses.values())
@@ -323,8 +336,10 @@ def compile_module_graph(
             test_mode=test_mode and name == graph.root_name,
             ffi_init=exports and name == graph.root_name,
             c_imports=c_imports,
+            worker_program=worker_program,
         )
         llvm_modules.append(binding.parse_assembly(generator.generate()))
+        variables += generator.variable_names
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
@@ -346,6 +361,10 @@ def compile_module_graph(
         for value in [*linked_module.functions, *linked_module.global_variables]:
             if not value.is_declaration and value.name not in public and not value.name.startswith("llvm."):
                 value.linkage = binding.Linkage.internal
+    if worker_program:
+        # Each thread of a C program that calls the library has its own variables, and initializes them.
+        variables.append(f"{FFI_INIT}.done")
+        return isolate_workers(str(linked_module), frozenset(variables), library=library)
     return str(linked_module)
 
 

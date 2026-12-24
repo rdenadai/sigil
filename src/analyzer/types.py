@@ -10,6 +10,11 @@ from typing import Any, ClassVar, overload
 class SemanticType:
     """Base class for analyzer types."""
 
+    # The type without its refinements, for `type Port = int32 where ...`; see src/analyzer/refinements.
+    wide: ClassVar[SemanticType | None] = None
+    # The refinement that this one narrows further, for `type Small = Port where ...`.
+    parent: ClassVar[SemanticType | None] = None
+
     name: str
 
     def __str__(self) -> str:
@@ -221,6 +226,45 @@ class FileHandleType(HandleType):
     runtime: ClassVar[str] = "sigil_file"
 
 
+# What qualified_codegen_name puts before the names of std.worker.
+_WORKER_PREFIX = "sigil_module_3_std_6_worker___"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class WorkerHandleType(HandleType):
+    """A handle of std.worker. It names the type of the values that cross between the workers."""
+
+    element: SemanticType
+
+    def __init__(self, element: SemanticType) -> None:
+        object.__setattr__(self, "name", f"{_WORKER_PREFIX}{self.kind}[{element}]")
+        object.__setattr__(self, "element", element)
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class WorkerType(WorkerHandleType):
+    """A started worker. The element is what its entry returns."""
+
+    kind: ClassVar[str] = "Worker"
+    runtime: ClassVar[str] = "sigil_worker"
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class SenderType(WorkerHandleType):
+    """The sending end of a channel."""
+
+    kind: ClassVar[str] = "Sender"
+    runtime: ClassVar[str] = "sigil_sender"
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class ReceiverType(WorkerHandleType):
+    """The receiving end of a channel. One worker has it at a time."""
+
+    kind: ClassVar[str] = "Receiver"
+    runtime: ClassVar[str] = "sigil_receiver"
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class UnionType(SemanticType):
     members: tuple[SemanticType, ...]
@@ -414,6 +458,10 @@ def is_c_pointer(semantic_type: object) -> bool:
     return isinstance(semantic_type, (CStringType, PointerType))
 
 
+# The substitutions that put the base type in the place of each refinement type.
+TO_BASE: dict[str, SemanticType] = {}
+
+
 @overload
 def substitute_type(semantic_type: FunctionType, substitutions: dict[str, SemanticType]) -> FunctionType: ...
 
@@ -423,6 +471,8 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
 
 
 def substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
+    if substitutions is TO_BASE and semantic_type.wide is not None:
+        semantic_type = semantic_type.wide
     if isinstance(semantic_type, (TypeParameterType, AssociatedType)):
         return substitutions.get(semantic_type.name, semantic_type)
     if isinstance(semantic_type, ClassValueType):
@@ -455,6 +505,8 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
         return IteratorType(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, TaskType):
         return TaskType(substitute_type(semantic_type.result, substitutions))
+    if isinstance(semantic_type, WorkerHandleType):
+        return type(semantic_type)(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, MatrixType):
         return MatrixType(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, EntryType):
@@ -462,7 +514,8 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
             substitute_type(semantic_type.elements[0], substitutions),
             substitute_type(semantic_type.elements[1], substitutions),
         )
-    if isinstance(semantic_type, TupleType):
+    # A refinement has no type parameters, and only its own object is the type.
+    if isinstance(semantic_type, TupleType) and semantic_type.wide is None:
         return TupleType(
             tuple(substitute_type(item, substitutions) for item in semantic_type.elements),
             semantic_type.variadic,
@@ -486,7 +539,7 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
         return semantic_type.symbol.applied(
             tuple(substitute_type(argument, substitutions) for argument in semantic_type.arguments)
         )
-    if isinstance(semantic_type, GenericType):
+    if isinstance(semantic_type, GenericType) and semantic_type.wide is None:
         return GenericType(
             semantic_type.base,
             tuple(substitute_type(argument, substitutions) for argument in semantic_type.arguments),
@@ -568,6 +621,24 @@ def same_type_argument(target: SemanticType, value: SemanticType) -> bool:
     return target == value or (can_assign(target, value) and can_assign(value, target))
 
 
+def narrows(value: SemanticType, target: SemanticType) -> bool:
+    """Tell whether a value of the refined type ``value`` passed the check of the refined type ``target``."""
+    if isinstance(value, UnionType):
+        return all(narrows(member, target) for member in value.members)
+    while value != target:
+        if value.parent is None:
+            return False
+        value = value.parent
+    return True
+
+
+def keeps_refinement(target: SemanticType, value: SemanticType) -> bool:
+    """Whether a collection keeps its refined element: another name for it could otherwise store any base value."""
+    from src.analyzer.type_parts import holds_refinement
+
+    return target == value or not holds_refinement(value)
+
+
 def takes_junction(parameter: SemanticType) -> bool:
     """Report whether a parameter receives a whole junction; any other parameter gets one member for each call."""
     while isinstance(parameter, OptionType):
@@ -581,6 +652,11 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     """Return whether ``value`` can be assigned to ``target``."""
     if isinstance(target, UnknownType) or isinstance(value, UnknownType):
         return True
+    if target.wide is not None:
+        # Only a check gives a value this type.
+        return narrows(value, target)
+    if value.wide is not None and not isinstance(target, (OptionType, UnionType)):
+        value = value.wide
     if isinstance(target, FunctionType) and isinstance(value, FunctionType):
         return (
             target.effects == value.effects
@@ -655,12 +731,15 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
             target_kind == value_kind
             and can_assign(target.element, value.element)
             and _keeps_purity(target.element, value.element)
+            and keeps_refinement(target.element, value.element)
         )
     if isinstance(target, MapType) and isinstance(value, MapType):
         return (
             can_assign(target.key, value.key)
             and can_assign(target.value, value.value)
             and _keeps_purity(target.value, value.value)
+            and keeps_refinement(target.key, value.key)
+            and keeps_refinement(target.value, value.value)
         )
     if isinstance(target, TupleType) and isinstance(value, TupleType):
         if target.variadic:
@@ -801,8 +880,12 @@ __all__ = [
     "MatrixType",
     "TaskType",
     "PipeType",
+    "ReceiverType",
+    "SenderType",
     "SharedBufferType",
     "TcpStreamType",
+    "WorkerHandleType",
+    "WorkerType",
     "RangeType",
     "STRING",
     "CHAR",

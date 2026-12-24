@@ -1,14 +1,7 @@
 #include "hash_index.h"
-#include "lists_internal.h"
+#include "containers_internal.h"
 
 #include <stdbool.h>
-
-struct sigil_set {
-    uint64_t refcount;
-    sigil_list *list;
-    uint64_t *index;
-    uint64_t index_capacity;
-};
 
 /* See sigil_list_hold. A change to the set itself ends the hold first, and drops its reference last. */
 static void sigil_set_hold(const sigil_set *set) {

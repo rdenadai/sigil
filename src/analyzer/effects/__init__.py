@@ -434,7 +434,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             )
         for argument, expected in zip(node.children, parameters, strict=True):
             self._visit_declared(argument, expected)
-            if not self._is_assignable(expected, self._node_type(argument), argument):
+            argument_type = self._placed_type(argument, expected)  # type: ignore[attr-defined]
+            if not self._is_assignable(expected, argument_type, argument):
                 self._raise_error(
                     f"Effect operation '{effect}.{operation}' argument type mismatch", argument, code="E0307"
                 )
@@ -471,7 +472,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         self._effect_handlers.append(covered)
         try:
             computation = self._safe_visit(node.children[0])
-            result = self._node_type(computation)
+            result = self._value_type(computation)  # type: ignore[attr-defined]
         finally:
             self._effect_handlers.pop()
         for clause in clauses:
@@ -518,7 +519,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             self._raise_error("resume requires a handler clause", node, code="E0375")
         parameter_type, result_type = self._effect_clauses[-1]
         self._visit_expecting(node.children[0], parameter_type)
-        if not self._is_assignable(parameter_type, self._node_type(node.children[0]), node.children[0]):
+        value_type = self._placed_type(node.children[0], parameter_type)  # type: ignore[attr-defined]
+        if not self._is_assignable(parameter_type, value_type, node.children[0]):
             self._raise_error("resume value does not match operation return type", node, code="E0375")
         self._convert_storage(node.children[0], parameter_type)
         self._record_type(node, result_type)
@@ -531,7 +533,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             self._raise_error("abort requires a handler clause", node, code="E0375")
         result_type = self._effect_clauses[-1][1]
         self._visit_expecting(node.children[0], result_type)  # type: ignore[attr-defined]
-        if not self._is_assignable(result_type, self._node_type(node.children[0]), node.children[0]):
+        value_type = self._placed_type(node.children[0], result_type)  # type: ignore[attr-defined]
+        if not self._is_assignable(result_type, value_type, node.children[0]):
             self._raise_error("abort value does not match handle result type", node, code="E0375")
         self._convert_storage(node.children[0], result_type)
         self._record_type(node, result_type)

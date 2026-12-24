@@ -8,7 +8,7 @@ from typing import Any, overload
 
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
-from src.analyzer.type_parts import component_types
+from src.analyzer.type_parts import component_types, holds_refinement
 from src.analyzer.types import (
     NONE,
     AssociatedType,
@@ -26,12 +26,15 @@ from src.analyzer.types import (
     MatrixType,
     OptionType,
     ProtocolType,
+    ReceiverType,
     RangeType,
     ResultType,
     SemanticType,
+    SenderType,
     TupleType,
     TypeParameterType,
     UnknownType,
+    WorkerType,
     substitute_type,
 )
 from src.analyzer.base import INSTANCE_MARK
@@ -100,7 +103,7 @@ class GenericAnalyzerMixin:
         ):
             if bound is None:
                 continue
-            value = bindings[name]
+            value = bindings[name].wide or bindings[name]
             target = self._substitute_type(self._bound_protocol(bound, node, symbol), bindings)
             for required in self._required_protocols(target):  # type: ignore[attr-defined]
                 required = self._substitute_type(required, bindings)
@@ -230,6 +233,8 @@ class GenericAnalyzerMixin:
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
         argument_nodes = self._call_argument_nodes(node, parameters, signature.parameter_names)
         if not explicit_nodes:
+            types = self._call_argument_types(node, parameters, signature.parameter_names)
+            parameters = self._sent_parameters(parameters, types)  # type: ignore[attr-defined]
             for parameter, argument in zip(parameters, argument_nodes, strict=True):
                 if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
                     if own:
@@ -253,6 +258,12 @@ class GenericAnalyzerMixin:
                 inferred.update(
                     {name: wanted[name] for name in open_names if name in wanted and not self._is_open(wanted[name])}
                 )
+            expected = self._expected_expression_type  # type: ignore[has-type]
+            if expected is not None and holds_refinement(expected):
+                # The arguments give the base type, and the place that takes the result can ask for its refinement.
+                refined: dict[str, SemanticType] = {}
+                self._infer_type_arguments(signature.returns, expected, refined, node)
+                inferred.update({name: kind for name, kind in refined.items() if kind.wide == inferred.get(name)})
             values = [
                 (parameter, self._node_type(argument))  # type: ignore[attr-defined]
                 for parameter, argument in zip(parameters, argument_nodes, strict=True)
@@ -426,6 +437,11 @@ class GenericAnalyzerMixin:
             self._validate_complex_collection_types(specialized_method.returns, node)
             if isinstance(method.declaration, ASTNode):
                 self._deferred_generic_collection_checks.append((method.declaration, method_bindings, node))
+        # A base whose types are all known is checked where the class names it.
+        for name, arguments in zip(symbol.bases, symbol.base_substitutions, strict=False):
+            if any(map(self._contains_type_parameter, arguments.values())):  # type: ignore[attr-defined]
+                base_bindings = {key: self._substitute_type(kind, class_bindings) for key, kind in arguments.items()}
+                self._validate_specialized_generic_class(symbol.base_symbols[name], base_bindings, node)
 
     def _call_argument_types(
         self, node: ASTNode, parameters: tuple[SemanticType, ...], names: tuple[str, ...]
@@ -499,6 +515,8 @@ class GenericAnalyzerMixin:
                 lambdas.append((len(result), value, generic))
                 result.append(value)
                 continue
+            if generic is not None and seen and isinstance(parameters[0], SenderType):
+                kind = self._sent_parameters((parameters[0], kind), [seen[0][1]])[1]  # type: ignore[attr-defined]
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
                 seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]
@@ -543,7 +561,10 @@ class GenericAnalyzerMixin:
                 return
             if previous is not None:
                 previous, actual = close_type(previous, actual), close_type(actual, previous)
-            if previous is not None and previous != actual:
+            if previous is not None and (previous.wide == actual or actual.wide == previous):
+                # A list keeps its refinement, and a value beside it gives the base type; the call checks the value.
+                actual = previous if previous.wide is not None else actual
+            elif previous is not None and previous != actual:
                 if isinstance(expected, AssociatedType):
                     self._raise_error(
                         f"Associated type '{expected.name}' has conflicting inferred bindings: {previous} and {actual}",
@@ -565,6 +586,9 @@ class GenericAnalyzerMixin:
             (RangeType, ("element",)),
             (IteratorType, ("element",)),
             (TaskType, ("result",)),
+            (WorkerType, ("element",)),
+            (SenderType, ("element",)),
+            (ReceiverType, ("element",)),
             (MatrixType, ("element",)),
         )
         if isinstance(expected, ClassValueType) and isinstance(actual, ClassValueType):

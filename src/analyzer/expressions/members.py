@@ -13,6 +13,7 @@ from src.analyzer.symbols import (
     ProtocolSymbol,
     EnumSymbol,
     RecordSymbol,
+    RefinementSymbol,
     VariableSymbol,
     qualified_codegen_name,
 )
@@ -101,6 +102,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             node.metadata[key] = receiver
         if isinstance(receiver, ModuleSymbol):
             return self._visit_module_member_access(node, receiver)
+        if isinstance(receiver, RefinementSymbol) and node.children:
+            return self._visit_refinement_member(node, node.children[0], receiver)  # type: ignore[attr-defined]
         if isinstance(receiver, EnumSymbol) and node.children:
             return self._visit_variant_access(node, receiver, node.children[0], str(node.value))  # type: ignore[attr-defined]
         if isinstance(receiver, ClassSymbol) and node.value != "self" and node.children:
@@ -119,6 +122,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 self._raise_error(f"Type arguments require a class, but '{node.value}' is not one", node, code="E0372")
             else:
                 receiver_type = receiver.type  # type: ignore[union-attr]
+        receiver_type = receiver_type.wide or receiver_type
         if isinstance(receiver_type, EntryType) and node.children:
             member = node.children[0]
             member_name = str(member.value)
@@ -128,7 +132,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if member.children:
                 member.metadata["receiver_type"] = field_type
                 self._safe_visit(member)
-                field_type = self._node_type(member)
+                field_type = self._value_type(member)  # type: ignore[attr-defined]
             self._record_type(member, field_type)
             self._record_type(node, field_type)
             return node
@@ -186,6 +190,10 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if symbol is None:
             self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member, code="E0362")
         self._reject_handle_type_value(symbol, member)  # type: ignore[attr-defined]
+        if isinstance(symbol, RefinementSymbol) and member.type == ASTType.CALL_EXPRESSION:
+            return self._visit_refinement_call(node, member, symbol)  # type: ignore[attr-defined]
+        if isinstance(symbol, RefinementSymbol) and member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+            return self._visit_refinement_member(node, member.children[0], symbol)  # type: ignore[attr-defined]
         if isinstance(symbol, EnumSymbol) and member.children:
             if "type_arguments" in member.metadata:
                 node.metadata["type_arguments"] = member.metadata["type_arguments"]
@@ -206,7 +214,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                         member.children[0].metadata.get("resolved_method_owner") or symbol.name
                     )
                     node.metadata["module_class_static_symbol"] = symbol
-                self._record_type(node, self._node_type(member))
+                self._record_type(node, self._value_type(member))  # type: ignore[attr-defined]
                 return node
             if not isinstance(symbol, ModuleSymbol):
                 member.metadata["receiver_type"] = symbol.type
@@ -217,7 +225,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 for key in ("module_value_access", "module_value_symbol"):
                     if key in member.metadata:
                         node.metadata[key] = member.metadata[key]
-                self._record_type(node, self._node_type(member))
+                self._record_type(node, self._value_type(member))  # type: ignore[attr-defined]
                 return node
             if not isinstance(symbol, ModuleSymbol):
                 self._raise_error(f"'{member_name}' is not a module", member, code="E0362")
@@ -226,7 +234,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if member.metadata.get("module_member_call"):
                 node.metadata["module_member_call"] = True
                 node.metadata["codegen_name"] = member.metadata.get("codegen_name")
-                self._record_type(node, self._node_type(member))
+                self._record_type(node, self._value_type(member))  # type: ignore[attr-defined]
             else:
                 for key in ("module_class_static_call", "module_class_static_owner", "module_class_static_symbol"):
                     if key in member.metadata:
@@ -242,7 +250,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 ):
                     if key in member.metadata:
                         node.metadata[key] = member.metadata[key]
-                self._record_type(node, self._node_type(member))
+                self._record_type(node, self._value_type(member))  # type: ignore[attr-defined]
             return node
         if member.type == ASTType.CALL_EXPRESSION:
             if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, JunctionType):
@@ -254,11 +262,12 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             self._visit_CallExpression(member)
             node.metadata["module_member_call"] = True
             node.metadata["codegen_name"] = getattr(symbol, "codegen_name", None)
-            self._record_type(node, self._node_type(member))
+            self._record_type(node, self._value_type(member))  # type: ignore[attr-defined]
             return node
         if isinstance(symbol, VariableSymbol) and member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             node.metadata["module_value_access"] = member
             node.metadata["module_value_symbol"] = symbol
+        self._reject_call_only_value(symbol, member)  # type: ignore[attr-defined]
         type_arguments = member.metadata.get("type_arguments", ())
         if type_arguments and not isinstance(symbol, FunctionSymbol):
             self._raise_error("Type arguments require a function", member, code="E0372")  # type: ignore[attr-defined]
@@ -292,9 +301,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 target.metadata["specialized_signature"] = result_type
             self._record_type(member, result_type)
         else:
-            if isinstance(symbol, (ClassSymbol, EnumSymbol, RecordSymbol)):
+            if isinstance(symbol, (ClassSymbol, EnumSymbol, RecordSymbol, RefinementSymbol)):
                 self._reject_type_value(symbol, f"{node.value}.{member_name}", member)  # type: ignore[attr-defined]
-            self._reject_variadic_c_value(symbol, member)  # type: ignore[attr-defined]
             result_type = symbol.type
         self._record_type(node, result_type)
         if not isinstance(symbol, ModuleSymbol):
@@ -383,7 +391,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 member.metadata["receiver_type"] = attribute_type
                 member.metadata["receiver_symbol"] = attribute
                 self._safe_visit(member)
-                attribute_type = self._node_type(member)
+                attribute_type = self._value_type(member)  # type: ignore[attr-defined]
             self._record_type(member, attribute_type)
             self._record_type(node, attribute_type)
             return node
@@ -437,7 +445,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 member.metadata["receiver_type"] = attribute_type
                 member.metadata["receiver_symbol"] = attribute
                 self._safe_visit(member)
-                attribute_type = self._node_type(member)
+                attribute_type = self._value_type(member)  # type: ignore[attr-defined]
             self._record_type(member, attribute_type)
             self._record_type(node, attribute_type)
             return node
@@ -474,7 +482,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 member.metadata["receiver_type"] = attribute_type
                 member.metadata["receiver_symbol"] = attribute
                 self._safe_visit(member)
-                attribute_type = self._node_type(member)
+                attribute_type = self._value_type(member)  # type: ignore[attr-defined]
             self._record_type(member, attribute_type)
             self._record_type(node, attribute_type)
             return node
@@ -571,7 +579,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             member.metadata["receiver_type"] = attribute_type
             member.metadata["receiver_symbol"] = attribute
             self._safe_visit(member)
-            attribute_type = self._node_type(member)
+            attribute_type = self._value_type(member)  # type: ignore[attr-defined]
         self._record_type(member, attribute_type)
         self._record_type(node, attribute_type)
         return node

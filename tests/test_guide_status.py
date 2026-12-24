@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.analyzer.standard import standard_functions
+from src.analyzer.types import FunctionType, SemanticType
 from src.cli.command import COMMANDS
 from src.cli.command import _parser as sigil_parser
 from src.main import build_parser as sigilc_parser
@@ -137,14 +138,21 @@ def as_documented(signature: str) -> str:
     return re.sub(r"^fn (.*) -> Task\[(.*)\]$", r"async fn \1 -> \2", signature)
 
 
+def type_text(type_: SemanticType) -> str:
+    if isinstance(type_, FunctionType):
+        return f"Callable[{', '.join(map(str, (*type_.parameters, type_.returns)))}]"
+    return str(type_)
+
+
 def standard_signatures(module: str) -> list[str]:
     """Every function, method, and constant that a standard module exports, from its natives and its Sigil file."""
     signatures = []
     for function in standard_functions(f"std.{module}"):
         if not function.is_private_native and (signature := function.signature):
             pairs = zip(signature.parameter_names, signature.parameters, strict=True)
-            parameters = ", ".join(f"{name}: {type_}" for name, type_ in pairs)
-            signatures.append(f"fn {function.name}({parameters}) -> {signature.returns}")
+            parameters = ", ".join(f"{name}: {type_text(type_)}" for name, type_ in pairs)
+            generics = f"[{', '.join(function.type_parameters)}]" if function.type_parameters else ""
+            signatures.append(f"fn {function.name}{generics}({parameters}) -> {signature.returns}")
     source = (ROOT / "src" / "std" / f"{module}.sl").read_text()
     source = re.sub(r"^class .*?(?=^\S)", "", source, flags=re.MULTILINE | re.DOTALL)  # Not exported.
     signatures += re.findall(r"^(?:export|    pub) ((?:async )?fn .+):$", source, re.MULTILINE)
@@ -152,7 +160,9 @@ def standard_signatures(module: str) -> list[str]:
     return [as_documented(signature) for signature in signatures]
 
 
-@pytest.mark.parametrize("module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl") if path.stem != "core"))
+@pytest.mark.parametrize(
+    "module", sorted(path.stem for path in (ROOT / "src" / "std").glob("*.sl") if path.stem != "core")
+)
 def test_standard_library_reference_is_complete(module: str):
     index = GUIDE / "std" / "README.md"
     match = re.search(rf"^\| \[`std\.{module}`\]\((.+?)\) \|", index.read_text(), re.MULTILINE)

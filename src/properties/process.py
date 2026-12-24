@@ -17,10 +17,15 @@ from pathlib import Path
 
 # A case can print without end, so only the end of its output is kept.
 OUTPUT_LIMIT = 1 << 16
+# What the status file has in the place of a case: every one passed, or a condition refused all values for one.
 PASSED = (1 << 64) - 1
+NO_VALUE = PASSED - 1
 # The most time for one case. An endless one is found this soon, not when the time of the whole test is up.
 CASE_SECONDS = 10
 ASSERTION_PLACE = re.compile(r"^assertion failed: .*?\n  --> (.+:\d+:\d+)$", re.MULTILINE | re.DOTALL)
+CONTRACT_PLACE = re.compile(
+    r"^contract violated: .*?\n  --> (.+:\d+:\d+)$.*?^  blame: ([\w ]+)$", re.MULTILINE | re.DOTALL
+)
 VARYING = re.compile(r"'[^']*'|-?\d[\d.e+-]*")
 
 
@@ -35,6 +40,7 @@ class Ending:
     choices: list[int] | None = None
     shown: dict[str, str] | None = None
     seconds: float = 0.0
+    has_value: bool = True  # False when the case ended because a generator found no valid value
 
     @property
     def passed(self) -> bool:
@@ -48,6 +54,9 @@ class Ending:
         places = ASSERTION_PLACE.findall(self.stderr)
         if places and self.exit == -signal.SIGABRT:
             return ("assertion", places[-1])
+        contracts = CONTRACT_PLACE.findall(self.stderr)
+        if contracts and self.exit == -signal.SIGABRT:
+            return ("contract", *contracts[-1])
         lines = self.stderr.strip().splitlines()
         # The program can print anything before it crashes; only a runtime that stopped it says why.
         reason = VARYING.sub("#", lines[-1]) if lines and self.exit in {1, -signal.SIGABRT} else ""
@@ -139,6 +148,9 @@ class PropertyProcess:
                     stream.close()
         status = self.status_file.read_bytes() if self.status_file.exists() else b""
         words = [int.from_bytes(status[start : start + 8], "little") for start in range(0, len(status) // 8 * 8, 8)]
+        has_value = words[:1] != [NO_VALUE]
+        if not has_value:
+            words = words[1:2]
         return Ending(
             process.returncode if in_time else None,
             output["stdout"].decode(errors="replace"),
@@ -146,6 +158,7 @@ class PropertyProcess:
             words[0] if words else None,
             words[1:],
             seconds=time.monotonic() - started,
+            has_value=has_value,
         )
 
     def _watch_case(self) -> Callable[[], bool]:

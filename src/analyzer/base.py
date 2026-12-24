@@ -328,7 +328,13 @@ class AnalyzerBase(
         return semantic_type
 
     def _node_type(self, node: ASTNode) -> SemanticType:
-        return self.node_types.get(id(node), UnknownType("untyped expression"))
+        """Return the type of an expression for an operation, which reads a refined value as one of its base type."""
+        kind = self.node_types.get(id(node)) or UnknownType("untyped expression")
+        return kind.wide or kind
+
+    def _value_type(self, node: ASTNode) -> SemanticType:
+        """Return the type of an expression with its refinement, for a place that keeps the value."""
+        return self.node_types.get(id(node)) or UnknownType("untyped expression")
 
     def _contains_unknown(self, semantic_type: SemanticType) -> bool:
         # The type of each outer literal holds the same type object, so its answer is kept.

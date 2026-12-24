@@ -25,12 +25,14 @@ _PARTS = (
 _MOST_PARTS = 2_000
 
 
-def _direct_parts(semantic_type: object) -> Iterator[SemanticType]:
+def direct_parts(semantic_type: object) -> Iterator[SemanticType]:
     for attribute in _PARTS:
         nested = getattr(semantic_type, attribute, None)
         for value in nested if isinstance(nested, tuple) else (nested,):
             if isinstance(value, SemanticType):
                 yield value
+    for _, bound in getattr(semantic_type, "associated_bindings", ()):
+        yield bound
 
 
 def component_types(semantic_type: object) -> Iterator[object]:
@@ -39,7 +41,12 @@ def component_types(semantic_type: object) -> Iterator[object]:
     while pending:
         current = pending.pop()
         yield current
-        pending.extend(_direct_parts(current))
+        pending.extend(direct_parts(current))
+
+
+def holds_refinement(kind: SemanticType) -> bool:
+    """Tell whether a type is a refinement type, or has one inside it."""
+    return any(getattr(part, "wide", None) is not None for part in component_types(kind))
 
 
 def too_deep_to_specialize(semantic_type: SemanticType) -> bool:
@@ -51,5 +58,5 @@ def too_deep_to_specialize(semantic_type: SemanticType) -> bool:
         visited += 1
         if depth > 32 or visited > _MOST_PARTS:
             return True
-        pending.extend((part, depth + 1) for part in _direct_parts(value))
+        pending.extend((part, depth + 1) for part in direct_parts(value))
     return False

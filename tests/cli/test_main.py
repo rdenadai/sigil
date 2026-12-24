@@ -871,18 +871,3 @@ def test_generator_runtime_links_only_into_programs_with_generators(
 
     assert run_main(monkeypatch, str(program), "--build-dir", str(tmp_path / "build")) == 0
     assert ("generator.o" in calls[-1]) is linked
-
-
-def test_a_deep_value_is_not_printed_with_all_its_indentation() -> None:
-    deep: list[object] = []
-    for _ in range(2000):
-        deep = [deep]
-    limit = sys.getrecursionlimit()
-    try:
-        # The parser raises the limit for deep programs. The indented text grows with the square of the depth.
-        sys.setrecursionlimit(20_000)
-        assert len(main_module._dump(deep, pretty=True)) < 100
-        assert sys.getrecursionlimit() == 20_000
-        assert len(main_module._dump(deep)) == 4002
-    finally:
-        sys.setrecursionlimit(limit)

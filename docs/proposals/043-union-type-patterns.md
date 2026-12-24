@@ -299,6 +299,10 @@ Union members follow these rules:
   `E0300` and a row member is error `E0312`
   ([SEP-030](030-row-polymorphism.md)). Their values hide the concrete type
   that the tag records.
+- A collection of objects becomes a collection member of a protocol that the
+  objects have: a `list[City]` fits `Union[list[Named], int32]`. The first member
+  that fits is taken, and the elements are converted. The same conversion works
+  between two unions, and inside `Option` and `Result` (issue #405).
 - A union stores scalars, strings, lists, sets, maps, tuples, records, classes,
   `Option` values, `Task` and `TcpStream`. A callable, `Iterator`, `Result`,
   range, array, junction or pointer member is error `E0300`, whether written or inferred, as
@@ -576,7 +580,7 @@ a free block so that other work on `E0309` and later does not collide.
 | `E0322` | Type is not a member of the subject; also `is None`, `is not None`, and a `None` pattern on a union subject |
 | `E0323` | Type test on a subject that is not a union or `Option` (includes junctions and type parameters) |
 | `E0324` | Ambiguous member: annotate the tuple, list, or generic record pattern |
-| `E0325` | Union has two class members related by inheritance, wherever the type is written or inferred |
+| `E0325` | Union has two class members related by inheritance, or a refinement type and a type that converts with its base ([SEP-048](048-refinement-types.md)), wherever the type is written or inferred |
 
 A plain use of a union where a member is expected stays `E0300`. Its help
 text should suggest `match` or `is`. Two examples:

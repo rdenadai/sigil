@@ -191,8 +191,8 @@ fn main() -> None:
     )
 
 
-def test_staged_argument_runs_before_receiver_chain_is_read(tmp_path: Path) -> None:
-    # docs/lang/04-expert/01-effects.md: a clause that reassigns the field moves the call to the new list.
+def test_receiver_chain_is_read_before_an_argument_that_performs(tmp_path: Path) -> None:
+    # docs/lang/04-expert/01-effects.md: a clause that reassigns the field does not move the call to the new list.
     run_with_asan(
         tmp_path,
         """effect Num:
@@ -208,17 +208,19 @@ fn fill(h: Holder) -> None & {Num}:
 
 fn main() -> None:
     let b = Holder()
+    let first = b.items
     handle fill(b):
         effect Num.get():
             b.items := [100]
             return resume 3
+    print(first)
     print(b.items)
 """,
-        "[100, 3]\n",
+        "[4, 3]\n[100]\n",
     )
 
 
-def test_chain_through_a_call_runs_the_call_once_after_the_argument(tmp_path: Path) -> None:
+def test_chain_through_a_call_runs_the_call_once_before_the_argument(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
         """effect Name:
@@ -249,11 +251,11 @@ fn main() -> None:
             return resume 'N'
     print(b.items)
 """,
-        "get\nme\nget\nme\nget\nget\n{k: [N]}\n[[N]]\n[<N>, N]\n",
+        "me\nget\nme\nget\nget\nget\n{k: [N]}\n[[N]]\n[<N>, N]\n",
     )
 
 
-def test_chain_through_a_call_runs_every_argument_before_the_call(tmp_path: Path) -> None:
+def test_chain_through_a_call_runs_the_call_before_every_argument(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
         """effect Name:
@@ -281,5 +283,5 @@ fn main() -> None:
             print('get')
             return resume 'N'
 """,
-        "get\nside v\nme\n{N: v}\n",
+        "me\nget\nside v\n{N: v}\n",
     )

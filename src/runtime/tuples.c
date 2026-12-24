@@ -43,6 +43,22 @@ uint8_t sigil_tuple_freeze(sigil_tuple *tuple) {
     return sigil_list_freeze((sigil_list *)tuple);
 }
 
+/* The first elements that differ decide, then the length. */
+int32_t sigil_tuple_order(const sigil_tuple *left, const sigil_tuple *right, sigil_compare compare) {
+    const sigil_list *first = (const sigil_list *)left, *second = (const sigil_list *)right;
+    uint64_t lengths[] = {first == NULL ? 0 : first->length, second == NULL ? 0 : second->length};
+    uint64_t shared = lengths[0] < lengths[1] ? lengths[0] : lengths[1];
+    int32_t order = (lengths[0] > lengths[1]) - (lengths[0] < lengths[1]);
+    if (shared == 0) return order;
+    sigil_list_hold(first);
+    sigil_list_hold(second);
+    int32_t found = 0;
+    for (uint64_t i = 0; found == 0 && i < shared; ++i) found = compare(sigil_list_at(first, i), sigil_list_at(second, i));
+    sigil_list_drop(second);
+    sigil_list_drop(first);
+    return found != 0 ? found : order;
+}
+
 void sigil_print_tuple(const sigil_tuple *tuple, sigil_value_printer print) {
     const sigil_list *list = (const sigil_list *)tuple;
     if (list == NULL) {

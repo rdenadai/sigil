@@ -149,7 +149,8 @@ def _component_pairs(
 
 
 def _same_storage(target: SemanticType, source: SemanticType) -> bool:
-    """Compare two types, ignoring names that a callable type may carry."""
+    """Compare two types, ignoring refinements, and names that a callable type may carry."""
+    target, source = target.wide or target, source.wide or source
     if target == source or isinstance(target, FunctionType) and isinstance(source, FunctionType):
         return True
     if isinstance(target, TupleType) and isinstance(source, TupleType) and target.variadic != source.variadic:
@@ -231,7 +232,7 @@ def _without_options(kind: SemanticType) -> SemanticType:
     return kind
 
 
-def _arms(node: ASTNode) -> list[ASTNode]:
+def arms_of(node: ASTNode) -> list[ASTNode]:
     """Return the values that a match or a ternary chooses from."""
     if node.type == ASTType.MATCH_EXPRESSION:
         return [arm.children[-1] for arm in node.children]
@@ -240,12 +241,12 @@ def _arms(node: ASTNode) -> list[ASTNode]:
 
 def written_list(node: ASTNode) -> bool:
     """Report whether a value is a list literal, or chooses one, so its elements can still take a type."""
-    return node.type == ASTType.LIST_LITERAL or any(map(written_list, _arms(node)))
+    return node.type == ASTType.LIST_LITERAL or any(map(written_list, arms_of(node)))
 
 
 def only_written_lists(node: ASTNode) -> bool:
     """Report whether every value that this one can be is a list literal."""
-    arms = _arms(node)
+    arms = arms_of(node)
     return all(map(only_written_lists, arms)) if arms else node.type == ASTType.LIST_LITERAL
 
 
@@ -338,6 +339,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         """
         while isinstance(kind, OptionType):
             kind = kind.inner
+        kind = kind and (kind.wide or kind)
         if _literal_only(node):
             if isinstance(kind, UnionType) and is_floating(node):
                 kind = _literal_target(kind, FLOAT32)
@@ -381,6 +383,8 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         there too, because no later stage does it. ``key`` marks a map key or a set
         element, whose conversion must keep different values different.
         """
+        if target.wide is not None:
+            return  # `_placed_type` made it a value of the base type, and checked it.
         self._close_literal(node, target)  # type: ignore[attr-defined]
         self._undo_conversion_before_union(node, target)
         literal_target = _literal_target(target, self._node_type(node))
@@ -392,7 +396,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
                     self._reject_merged_spread(child, kind)
                     if isinstance(literal_target, CollectionType) and written_list(child.children[0]):
                         self._convert_storage(child.children[0], literal_target)
-                        self._record_type(child, self._node_type(child.children[0]))
+                        self._record_type(child, self._value_type(child.children[0]))
                 else:
                     self._convert_storage(child, kind, element=True, key=is_key or key)
             if not self._contains_unknown(literal_target) and (slots or not is_open(self._node_type(node))):
@@ -410,7 +414,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         ):
             self._reject_merged_keys(node, target, source)
         # A union keeps the type of each arm, which the common type of the arms may have widened.
-        arms = _arms(node)
+        arms = arms_of(node)
         held = _without_options(target)
         members = held.members if isinstance(held, UnionType) else ()
         if arms and isinstance(source, UnionType) and not set(source.members) <= set(members):
@@ -464,9 +468,9 @@ class ConversionAnalyzerMixin(AnalyzerBase):
 
     def _leave_union(self, node: ASTNode) -> None:
         """Give each arm of a choice its own type again, before the arms are built as parts of a wider list."""
-        for arm in _arms(node):
+        for arm in arms_of(node):
             if arm.metadata.get("implicit_conversion") and isinstance(self._node_type(arm), UnionType):
-                original = self._node_type(arm.children[0])
+                original = self._value_type(arm.children[0])
                 self._restore_converted_operand(arm)
                 self._record_type(arm, original)
             self._leave_union(arm)
@@ -476,7 +480,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         target = _without_options(target)
         if not isinstance(target, UnionType) or not node.metadata.get("implicit_conversion"):
             return
-        original = self._node_type(node.children[0])
+        original = self._value_type(node.children[0])
         if original in target.members or node.metadata.get("whole_choice"):
             self._restore_converted_operand(node)
             self._record_type(node, original)
@@ -485,7 +489,8 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         """Make ``node`` the conversion of its former self, whose type is ``source``; the caller records the new type."""
         if not node.metadata.get("implicit_conversion"):
             operand = ASTNode(node.type, node.value, node.children, node.token, node.metadata)
-            self._record_type(operand, source)
+            written = self._value_type(node)
+            self._record_type(operand, written if written.wide == source else source)
             node.type = ASTType.CAST_EXPRESSION
             node.value = None
             node.children = [operand]

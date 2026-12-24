@@ -170,10 +170,10 @@ If every Task is waiting and nothing can wake one, the runtime aborts with
 `async fn main() -> None` starts the executor automatically. It may also
 return `int32`, `Result[None, PipelineError]`, `Result[None, IoError]`,
 `Result[None, NetError]`, `Result[None, ProcessError]`,
-`Result[None, SharedError]`, or `Result[None, MatrixError]`, with the same process-facing success/error
-behavior as synchronous `main`. `IoError`, `NetError`, `ProcessError`,
-`SharedError`, and `MatrixError` must be the records exported by `std.io`, `std.net`,
-`std.process`, `std.shared`, and `std.matrix`: the analyzer matches them by standard-module
+`Result[None, SharedError]`, `Result[None, WorkerError]`, or `Result[None, MatrixError]`, with the same
+process-facing success/error behavior as synchronous `main`. `IoError`, `NetError`, `ProcessError`,
+`SharedError`, `WorkerError`, and `MatrixError` must be the records exported by `std.io`,
+`std.net`, `std.process`, `std.shared`, `std.worker`, and `std.matrix`: the analyzer matches them by standard-module
 nominal identity, so a local record named `IoError` does not qualify. An
 entry point must not silently leave spawned Tasks running after it returns:
 the executor waits for children started by that entry point, including
@@ -214,7 +214,7 @@ Tasks from progressing; this contract guarantees cooperative I/O for the
 
 Tasks are stackful. Each Task owns one C stack (reserved with `mmap` plus a
 guard area, 1 MiB reserved and committed lazily, not configurable). Running
-past it prints `stack overflow in a Task or generator` and ends the process
+past it prints `stack overflow in a Task, a generator or a worker` and ends the process
 with the fault's signal. The report needs a `SIGSEGV`/`SIGBUS` handler, which
 the runtime installs with the first fiber and only where the program or its
 host left the default. The runtime in `src/runtime/` switches contexts on
@@ -246,6 +246,7 @@ event loop, such as `std.io` or `std.net` (SEP-040).
 `Result[None, NetError]` with the record of `std.net`,
 `Result[None, ProcessError]` with the record of `std.process`,
 `Result[None, SharedError]` with the record of `std.shared`, or
+`Result[None, WorkerError]` with the record of `std.worker` (SEP-045), or
 `Result[None, MatrixError]` with the record of `std.matrix`.
 [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) and, with
 `std.io`, [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) run

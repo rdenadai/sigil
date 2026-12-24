@@ -215,6 +215,7 @@ class HandleSymbol(Symbol):
 
     # Only the Sigil file of the module can name it.
     is_private_native: bool = field(default=False, kw_only=True)
+    type_parameters: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(slots=True)
@@ -278,6 +279,20 @@ class ModuleSymbol(Symbol):
     members: dict[str, Symbol] = field(default_factory=dict)
     codegen_symbols: dict[str, Symbol] = field(default_factory=dict)
     numeric_literals: dict[str, NumericLiteralSymbol] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class RefinementSymbol(Symbol):
+    """`type Port = int32 where ...`."""
+
+    # The conditions, those of a refined base first, and the function that checks each.
+    clauses: tuple[Any, ...] = ()
+    checks: tuple[Any, ...] = ()
+    check: FunctionSymbol | None = None
+    convert: FunctionSymbol | None = None
+    # The limits that the conditions give a value; see src/analyzer/refinements/domain.py.
+    domain: Any = None
+    declaration: Any = field(default=None, repr=False)
 
 
 class SymbolTable:

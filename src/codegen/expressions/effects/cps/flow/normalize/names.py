@@ -220,7 +220,9 @@ class _Names:
             self._members(node.children, scope)
         elif kind == ASTType.SAFE_MEMBER_EXPRESSION:
             self._visit_later(node.children[:1], scope)
-            self._members(node.children[1:], scope)
+            access = metadata.get("safe_member_access")
+            if access is None or access.children[0] is not node.children[1]:  # The access holds the same call.
+                self._members(node.children[1:], scope)
         else:
             if (
                 kind == ASTType.IDENTIFIER

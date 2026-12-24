@@ -71,7 +71,8 @@ Use `fn main() -> int32` with an integer expression for an explicit status.
 `Ok(None)` exits with status `0`, while `Err(error)` is rendered to stderr and
 exits nonzero. `Result[None, IoError]` works the same way with the record of
 `std.io` (SEP-056), `Result[None, SharedError]` with the one of `std.shared`
-(SEP-044), and `Result[None, MatrixError]` with the one of `std.matrix` (SEP-059). `async main` also accepts `Result[None, NetError]`
+(SEP-044), `Result[None, WorkerError]` with the one of `std.worker` (SEP-045), and
+`Result[None, MatrixError]` with the one of `std.matrix` (SEP-059). `async main` also accepts `Result[None, NetError]`
 (SEP-040) and `Result[None, ProcessError]` (SEP-044).
 
 An entry file may leave `main` out. The compiler then adds an empty
@@ -143,10 +144,8 @@ The callee or the receiver is read first, then the arguments run from left to
 right, then the defaults of the omitted ones. Each part gives the value that it
 read: when a later argument replaces the variable or the field, the call still
 uses the earlier value, which stays alive until the call ends. The other
-expressions with several parts follow the same rule. One exception remains: when
-an argument contains a `perform` or a call with user effects, the callee or a
-receiver that is only read is read after the arguments
-([SEP-022](022-effects.md)).
+expressions with several parts follow the same rule. It also holds when an
+argument suspends in an effect handler ([SEP-022](022-effects.md)).
 
 `Callable[T1, T2, R]` describes a callable with parameters `T1`, `T2` and
 return type `R`; `Callable[R]` describes a zero-argument callable. Typed

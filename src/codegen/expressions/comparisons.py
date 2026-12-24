@@ -23,7 +23,7 @@ def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator:
     if operator in MEMBERSHIP_OPERATORS:
         item_type, container_type = (_operand_type(codegen, child) for child in node.children)
         needle = protocol_membership_element(item_type, container_type, codegen._protocol_ancestors(item_type))
-    values, types, temporaries = _emit_owned_operands(codegen, node, needle)
+    values, types, temporaries = emit_owned_operands(codegen, node, needle)
     left, right = values
     left_type, right_type = types
     if operator in MEMBERSHIP_OPERATORS:
@@ -38,7 +38,7 @@ def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator:
 
 def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
     """Compare tuples (element by element), records, classes, or options through TypeOps equality."""
-    values, types, temporaries = _emit_owned_operands(codegen, node)
+    values, types, temporaries = emit_owned_operands(codegen, node)
     result = codegen._emit_typeops_equality(values[0], values[1], types[0])
     codegen._release_expression_temporaries(temporaries)
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
@@ -46,7 +46,7 @@ def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) ->
 
 def emit_union_equality(codegen: CodeGenerator, node: ASTNode, operator: str, union: UnionType) -> ir.Value:
     """Compare a union with a member value or a narrower union by widening it to ``union``."""
-    values, types, temporaries = _emit_owned_operands(codegen, node)
+    values, types, temporaries = emit_owned_operands(codegen, node)
     # The conversion returns a reference of its own.
     widened = [
         value if kind == union else codegen._prepare_destructuring_assignment_value(value, kind, union)
@@ -60,17 +60,23 @@ def emit_union_equality(codegen: CodeGenerator, node: ASTNode, operator: str, un
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
 
 
-def emit_string_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
-    """Order two strings by their Unicode scalar values, as `list.sort` does."""
-    values, _, temporaries = _emit_owned_operands(codegen, node)
-    result = compare_strings(codegen, values[0], values[1], operator)
+def emit_owned_order(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
+    """Order two strings, tuples or objects as `list.sort` does."""
+    values, types, temporaries = emit_owned_operands(codegen, node)
+    result = compare_order(codegen, values[0], values[1], types[0], operator)
     codegen._release_expression_temporaries(temporaries)
     return result
 
 
-def compare_strings(codegen: CodeGenerator, left: ir.Value, right: ir.Value, operator: str) -> ir.Value:
+def compare_order(
+    codegen: CodeGenerator, left: ir.Value, right: ir.Value, kind: SemanticType, operator: str
+) -> ir.Value:
+    """Compare two values that the caller holds, of a type that `orders_by_call`. A string compares by its characters."""
     order_type = ir.IntType(32)
     pointer = ir.IntType(8).as_pointer()
+    if kind != STRING:
+        order = codegen._emit_order(left, right, kind)
+        return codegen._builder.icmp_signed(operator, order, ir.Constant(order_type, 0), name="comparison")
     runtime = codegen.module.globals.get("sigil_string_compare") or ir.Function(
         codegen.module, ir.FunctionType(order_type, (pointer, pointer)), name="sigil_string_compare"
     )
@@ -84,7 +90,7 @@ def _operand_type(codegen: CodeGenerator, child: ASTNode) -> SemanticType:
     return cast(SemanticType, codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions))
 
 
-def _emit_owned_operands(
+def emit_owned_operands(
     codegen: CodeGenerator, node: ASTNode, needle: SemanticType | None = None
 ) -> tuple[list[ir.Value], list[SemanticType], list[tuple[ir.Value, SemanticType]]]:
     """Emit both operands, each holding a reference of its own that the caller releases.

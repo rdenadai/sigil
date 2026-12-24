@@ -29,6 +29,7 @@ from src.main import (
     RUNTIME_SOURCES,
     PROPERTY_RUNTIME_SOURCES,
     SHARED_MEMORY_SOURCES,
+    WORKER_RUNTIME_SOURCES,
     async_runtime_inputs,
     env_runtime_inputs,
     event_loop_inputs,
@@ -38,6 +39,7 @@ from src.main import (
     runtime_inputs,
     property_runtime_inputs,
     shared_memory_inputs,
+    worker_runtime_inputs,
 )
 
 # Async Tasks and generators share the fiber runtime: build and link each source once.
@@ -68,6 +70,7 @@ E2E_SKIP = pytest.mark.skipif(
 
 
 ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
+TSAN_FLAGS = ("-fsanitize=thread", "-pthread")
 # A folder that keeps the instrumented programs between test runs. CI leaves it unset and builds all of them.
 ASAN_CACHE_ENV = "SIGIL_ASAN_CACHE"
 ASAN_FLAGS = ("-fsanitize=address", "-fno-omit-frame-pointer")
@@ -152,6 +155,15 @@ def _event_loop_objects(*flags: str) -> list[str]:
     return [str((directory / Path(source).name).with_suffix(".o")) for source in EVENT_LOOP_SOURCES]
 
 
+@lru_cache
+def _worker_objects(*flags: str) -> list[str]:
+    """Compile the threads of std.worker next to the runtime objects, only for a program that has them."""
+    directory = _runtime_objects(*flags)
+    cflags, _ = libuv_flags("cc")
+    subprocess.run(["cc", *flags, *cflags, "-c", *worker_runtime_inputs()], cwd=directory, check=True, timeout=120)
+    return ["-pthread", *(str((directory / Path(source).name).with_suffix(".o")) for source in WORKER_RUNTIME_SOURCES)]
+
+
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io
     or std.net.
@@ -159,7 +171,8 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     A root Task comes from `async main` or an async test. These are the programs `sigilc` links with libuv.
     """
     ir_text = program.read_text()
-    uses_io = any(f"@sigil_{name}_" in ir_text for name in ("io", "net", "stream", "process"))
+    uses_workers = "@sigil_worker_" in ir_text
+    uses_io = uses_workers or any(f"@sigil_{name}_" in ir_text for name in ("io", "net", "stream", "process"))
     if "@sigil_task_" not in ir_text and not uses_io:
         return []
     runtime = _runtime_objects(*flags)
@@ -170,6 +183,7 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     return [
         *objects,
         *_event_loop_objects(*flags),
+        *(_worker_objects(*flags) if uses_workers else ()),
         *libuv.args,
         *(f"-L{folder}" for folder in libuv.search),
         *(f"-l{library}" for library in libuv.libs),
@@ -257,13 +271,17 @@ def _asan_pipeline() -> str:
 
 
 def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
+    return _instrument_ir(source, tmp_path, "sanitize_address", _asan_pipeline())
+
+
+def _instrument_ir(source: Path, tmp_path: Path, attribute: str, passes: str) -> Path:
     instrument_input = tmp_path / "effect-asan-input.ll"
     instrumented_ir = tmp_path / "effect-asan.ll"
     instrumented_object = tmp_path / "effect-asan.o"
     llvm_ir = source.read_text()
-    instrument_input.write_text(re.sub(r"^(define .*) \{$", r"\1 sanitize_address {", llvm_ir, flags=re.MULTILINE))
+    instrument_input.write_text(re.sub(r"^(define .*) \{$", rf"\1 {attribute} {{", llvm_ir, flags=re.MULTILINE))
     instrumented = subprocess.run(
-        ["opt", f"-passes={_asan_pipeline()}", "-S", str(instrument_input), "-o", str(instrumented_ir)],
+        ["opt", f"-passes={passes}", "-S", str(instrument_input), "-o", str(instrumented_ir)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -326,16 +344,26 @@ def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
 
 def _build_asan_binary(tmp_path: Path, program_ll: Path) -> Path:
     """Instrument compiled IR with AddressSanitizer and link it with the runtime objects."""
-    output = tmp_path / "effect-asan"
-    instrumented_object = instrument_asan_ir(program_ll, tmp_path)
-    runtime = _runtime_objects(*ASAN_FLAGS)
+    return _link_instrumented(
+        tmp_path / "effect-asan", program_ll, instrument_asan_ir(program_ll, tmp_path), ASAN_FLAGS
+    )
+
+
+def tsan_binary(tmp_path: Path, program_ll: Path) -> Path:
+    """Instrument compiled IR with ThreadSanitizer and link it with the runtime objects."""
+    instrumented_object = _instrument_ir(program_ll, tmp_path, "sanitize_thread", "tsan-module,function(tsan)")
+    return _link_instrumented(tmp_path / "effect-tsan", program_ll, instrumented_object, TSAN_FLAGS)
+
+
+def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path, flags: tuple[str, ...]) -> Path:
+    runtime = _runtime_objects(*flags)
     linked = subprocess.run(
         [
             "cc",
-            *ASAN_FLAGS,
+            *flags,
             str(instrumented_object),
             *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
-            *_async_link_inputs(program_ll, *ASAN_FLAGS),
+            *_async_link_inputs(program_ll, *flags),
             "-no-pie",
             "-lm",
             "-o",

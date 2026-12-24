@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from math import inf
 from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import source_names
 from src.analyzer.testing import GENERATED_SCALARS
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -31,6 +33,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.codegen.contracts import place_of
 from src.codegen.union_typeops import union_inline_index
 from src.parser.properties import generator_name
 from src.parser.schema import ASTNode
@@ -43,7 +46,18 @@ SCALARS: dict[SemanticType, int] = {
     kind: number
     for number, kind in enumerate((NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING), start=1)
 }
+# The ends of the integer types, for the domains of refinement types.
+INTEGERS = {BYTE: (0, 255), INT8: (-(2**7), 2**7 - 1), INT32: (-(2**31), 2**31 - 1), INT64: (-(2**63), 2**63 - 1)}
 LIST, SET, MAP, ARRAY, VARIADIC_TUPLE, TUPLE, OPTION, RESULT, UNION, RECORD = range(11, 21)
+
+
+def _shape_name(kind: SemanticType) -> str:
+    """Name the shape of a type. The code generator knows a refinement type by the name of its base."""
+    name = f".sigil.shape.{kind}"
+    parts: list[Any] = list(component_types(kind))
+    if all(part.wide is None for part in parts):
+        return name
+    return f"{name}.{'.'.join('' if part.wide is None else part.symbol.codegen_name for part in parts)}"
 
 
 class PropertiesCodegenMixin:
@@ -88,12 +102,12 @@ class PropertiesCodegenMixin:
 
     def _shape(self: Any, kind: SemanticType) -> ir.Constant:
         """Return a pointer to the constant that describes how values of `kind` lie in memory."""
-        name = f".sigil.shape.{kind}"
+        name = _shape_name(kind)
         existing = self.module.globals.get(name)
         if existing is not None:
             return existing.bitcast(POINTER)
         layout = ir.LiteralStructType(
-            (INT, POINTER, POINTER, INT, INT, POINTER.as_pointer(), INT.as_pointer(), POINTER.as_pointer())
+            (INT, POINTER, POINTER, INT, INT, POINTER.as_pointer(), INT.as_pointer(), POINTER.as_pointer(), POINTER)
         )
         shape = ir.GlobalVariable(self.module, layout, name=name)
         shape.linkage = "internal"
@@ -115,9 +129,67 @@ class PropertiesCodegenMixin:
                 self._constant_array(f"{name}.parts", POINTER, [self._shape(part) for part in parts]),
                 self._constant_array(f"{name}.offsets", INT, offsets),
                 self._constant_array(f"{name}.fields", POINTER, [self._constant_text(field) for field in fields]),
+                ir.Constant(POINTER, None) if kind.wide is None else self._refinement(kind, name),
             ],
         )
         return shape.bitcast(POINTER)
+
+    def _refinement(self: Any, kind: Any, name: str) -> ir.Constant:
+        """Return a pointer to the condition of a refinement type, and to what the analyzer could read in it."""
+        domain = kind.symbol.domain
+        first, last = INTEGERS.get(kind.wide, (0, 0))
+        low, high = 0, 0
+        if kind.wide in INTEGERS:
+            # The factors `n` of the numbers `step * n + remainder` between the two ends.
+            least = first if domain.low is None else max(first, domain.low)
+            most = last if domain.high is None else min(last, domain.high)
+            low, high = -((domain.remainder - least) // domain.step), (most - domain.remainder) // domain.step
+            if low > high:
+                low, high = 1, 0
+        is_float = kind.wide in {FLOAT32, FLOAT64}
+        ends = (domain.low, domain.high) if is_float else (None, None)
+        float_ends = [end if limit is None else limit for limit, end in zip(ends, (-inf, inf), strict=True)]
+        conditions = [clause.metadata["text"] for clause in kind.symbol.clauses]
+        values = [
+            self._refinement_test(kind, name).bitcast(POINTER),
+            self._constant_text(kind.symbol.name),
+            self._constant_text(", and ".join(conditions)),
+            *(ir.Constant(INT, number) for number in (low, high, domain.step, domain.remainder)),
+            *(ir.Constant(ir.DoubleType(), end) for end in float_ends),
+            ir.Constant(INT, domain.shortest),
+            ir.Constant(INT, 2**64 - 1 if domain.longest is None else max(domain.longest, 0)),
+        ]
+        layout = ir.LiteralStructType([value.type for value in values])
+        constant = ir.GlobalVariable(self.module, layout, name=f"{name}.refinement")
+        constant.linkage = "internal"
+        constant.global_constant = True
+        constant.initializer = ir.Constant(layout, values)
+        return constant.bitcast(POINTER)
+
+    def _refinement_test(self: Any, kind: Any, name: str) -> ir.Function:
+        """Emit the function that tells whether a value satisfies each condition of its type."""
+        test = ir.Function(self.module, ir.FunctionType(ir.IntType(8), (POINTER,)), name=f"{name}.holds")
+        test.linkage = "internal"
+        builder = ir.IRBuilder(test.append_basic_block("entry"))
+        value = builder.load(builder.bitcast(test.args[0], self._llvm_type(kind.wide).as_pointer()))
+        refused = test.append_basic_block("refused")
+        for clause, check in zip(kind.symbol.clauses, kind.symbol.checks, strict=True):
+            function = self.module.globals.get(check.codegen_name) or ir.Function(
+                self.module, self._callable_function_type(check.type), name=check.codegen_name
+            )
+            if clause.metadata["can_stop"]:
+                enter = self._contract_runtime("sigil_contract_enter", POINTER, POINTER)
+                text = f"{clause.metadata['source_text']}\n  --> {place_of(clause)}"
+                outer = builder.call(enter, (self._constant_text(text),))
+            answer = builder.call(function, (ir.Constant(POINTER, None), value))
+            if clause.metadata["can_stop"]:
+                builder.call(self._contract_runtime("sigil_contract_leave", ir.VoidType(), POINTER), (outer,))
+            holds = test.append_basic_block("holds")
+            builder.cbranch(answer, holds, refused)
+            builder.position_at_end(holds)
+        builder.ret(ir.Constant(ir.IntType(8), 1))
+        ir.IRBuilder(refused).ret(ir.Constant(ir.IntType(8), 0))
+        return test
 
     def _shape_parts(
         self: Any, kind: SemanticType

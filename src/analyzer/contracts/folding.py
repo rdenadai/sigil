@@ -1,13 +1,19 @@
 """The value of a clause that no run can change: literals, comparisons, and `and`, `or` and `not` of them."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from itertools import product
+from math import inf
 from operator import eq, floordiv, ge, gt, le, lt, mod, ne
+from struct import pack, unpack
+from typing import Any
 
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 
-Constant = bool | int | str
+Constant = bool | int | float | str
+# With this name among the values, `len` of a string is known too. No source can spell it.
+LENGTHS = ".len"
 
 COMPARISONS = {
     TokenOperator.EQUAL_EQUAL: eq,
@@ -21,9 +27,29 @@ COMPARISONS = {
 _DIVISIONS = {TokenOperator.MOD: mod, TokenOperator.FLOOR_DIV: floordiv}
 
 
+def _compare_floats(comparison: Callable[[Any, Any], bool], left: Constant, right: Constant) -> bool | None:
+    """Compare numbers when each precision that the program can give them has the same answer."""
+    if isinstance(left, bool | str) or isinstance(right, bool | str):
+        return None
+    pairs = product(*((float(value), _single(value)) for value in (left, right)))
+    answers = {comparison(*pair) for pair in pairs}
+    return answers.pop() if len(answers) == 1 else None
+
+
+def _single(value: int | float) -> float:
+    try:
+        return unpack("f", pack("f", value))[0]
+    except OverflowError:
+        return inf if value > 0 else -inf
+
+
 def _compare(operator: object, left: Constant | None, right: Constant | None) -> bool | None:
     comparison = COMPARISONS.get(operator)  # type: ignore[call-overload]
-    if comparison is None or left is None or type(left) is not type(right):
+    if comparison is None or left is None or right is None:
+        return None
+    if isinstance(left, float) or isinstance(right, float):
+        return _compare_floats(comparison, left, right)
+    if type(left) is not type(right):
         return None
     if isinstance(left, bool | str) and comparison not in (eq, ne):
         return None
@@ -41,8 +67,13 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
             return decode_integer_literal(str(node.value))
         except ValueError:
             return None
+    if node.type == ASTType.FLOAT_LITERAL:
+        return float(str(node.value).replace("_", ""))
     if node.type == ASTType.IDENTIFIER:
         return values.get(str(node.value))
+    if node.type == ASTType.CALL_EXPRESSION and node.value == "len" and LENGTHS in values and len(node.children) == 1:
+        text = constant(node.children[0], values)
+        return len(text) if isinstance(text, str) else None
     if node.type not in {
         ASTType.UNARY_EXPRESSION,
         ASTType.LOGICAL_EXPRESSION,
@@ -61,8 +92,8 @@ def constant(node: ASTNode, values: Mapping[str, Constant]) -> Constant | None:
         operand = operands[0]
         if node.value == TokenKeyword.NOT and isinstance(operand, bool):
             return not operand
-        if node.value == TokenOperator.MINUS and type(operand) is int:
-            return -operand
+        if node.value == TokenOperator.MINUS and type(operand) in {int, float}:
+            return -operand  # type: ignore[operator]
         return None
     if len(operands) != 2:
         return None
