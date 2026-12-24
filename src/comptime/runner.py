@@ -18,6 +18,7 @@ from typing import Any
 
 from src.build_cache import compiler_changed, compiler_states, file_state
 from src.comptime.values import FORMATS, Value
+from src.runtime_sources import MATRIX_SYMBOLS
 
 FOLDER = ".sigil-comptime"
 MEMORY = 256 * 1024 * 1024
@@ -32,12 +33,16 @@ UNLIMITED = 2**62
 
 
 class Runner:
-    """Evaluates in `folder`, the build folder of a program. With `check`, it reads that folder and never writes."""
+    """Evaluates in `folder`, the build folder of a program. With `check`, it reads that folder and never writes.
 
-    def __init__(self, folder: Path, *, check: bool) -> None:
+    `optimize` is the choice of the build: the evaluator then loads the C runtime from the objects of the program.
+    """
+
+    def __init__(self, folder: Path, *, check: bool, optimize: bool = False) -> None:
         self._folder = folder / FOLDER
         self._build = folder
         self._check = check
+        self._optimize = optimize
 
     def run(
         self,
@@ -54,7 +59,7 @@ class Runner:
         `seconds` is the processor time of all expressions, without the start of the child and its code generation.
         `steps` limits each expression, and `total_steps` all of them.
         """
-        runtime = self.runtime()
+        runtime = self.runtime(matrices=MATRIX_SYMBOLS.search(ir_text) is not None)
         if runtime is None:
             return None
         job = {
@@ -94,23 +99,27 @@ class Runner:
             raise RuntimeError(f"the compile-time evaluation stopped: {problem.decode(errors='replace').strip()}")
         return json.loads(answer)
 
-    def runtime(self) -> Path | None:
-        """The C runtime as a shared library. A check uses the one that a build left."""
+    def runtime(self, *, matrices: bool = False) -> Path | None:
+        """The C runtime as a shared library, with Matrix or not. A check uses one that a build left."""
         from src import main
-        from src.runtime_build import cached_runtime_inputs
+        from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
         compiler = shutil.which(main.c_compiler())
         if compiler is None:
             if self._check:
                 return None
             raise RuntimeError(f"command not found: {main.c_compiler()}")
-        sources = [*main.runtime_inputs(), *main.generator_runtime_inputs(), *main.matrix_runtime_inputs()]
-        flags = [*main.OPTIMIZED_RUNTIME, "-fPIC"]
-        files = sorted(path for path in (_SOURCE / "runtime").rglob("*") if path.suffix in {".c", ".h"})
-        states = [file_state(path) for path in (*files, Path(compiler).resolve(), *map(Path, sources))]
-        library = self._folder / f"runtime-{sha256(repr((states, flags)).encode()).hexdigest()[:32]}.so"
-        if library.is_file() and not library.is_symlink() and not self._folder.is_symlink():
-            return library
+        base = [*main.runtime_inputs(), *main.generator_runtime_inputs()]
+        # The matrix kernels take as long to compile as all the rest, and few programs evaluate them.
+        full = [*base, *main.matrix_runtime_inputs()]
+        sources = full if matrices else base
+        flags = main.OPTIMIZED_RUNTIME if self._optimize else ()
+        library = self._library(compiler, sources, flags)
+        other_flags = () if self._optimize else main.OPTIMIZED_RUNTIME
+        others = [(full, flags), (sources, other_flags), (full, other_flags)] if self._check else [(full, flags)]
+        for found in (library, *(self._library(compiler, *other) for other in others)):
+            if found.is_file() and not found.is_symlink() and not self._folder.is_symlink():
+                return found
         if self._check:
             return None
         self._make_folder()
@@ -118,11 +127,17 @@ class Runner:
         with NamedTemporaryFile(dir=self._folder, prefix=".new-", delete=False) as file:
             staged = Path(file.name)
         try:
-            main.run_command([compiler, "-shared", "-fPIC", *objects, "-o", str(staged), "-lm"])
+            command = [compiler, "-shared", "-fPIC", *objects, "-o", str(staged), "-lm"]
+            link_with_runtime(command, objects, main.run_command)
             staged.replace(library)
         finally:
             staged.unlink(missing_ok=True)
         return library
+
+    def _library(self, compiler: str, sources: list[str], flags: Sequence[str]) -> Path:
+        files = sorted(path for path in (_SOURCE / "runtime").rglob("*") if path.suffix in {".c", ".h"})
+        states = [file_state(path) for path in (*files, Path(compiler).resolve(), *map(Path, sources))]
+        return self._folder / f"runtime-{sha256(repr((states, flags)).encode()).hexdigest()[:32]}.so"
 
     def _make_folder(self) -> None:
         if self._folder.is_symlink():

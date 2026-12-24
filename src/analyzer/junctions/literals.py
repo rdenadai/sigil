@@ -102,9 +102,25 @@ class JunctionLiteralAnalyzerMixin:
                 self._raise_error(
                     f"Cannot infer junction member type: {member_type.reason}", child, TypeMismatchError, code="E0373"
                 )
+            if expected_junction is not None and isinstance(member_type, UnionType):
+                for allowed in () if expected_has_type_parameters else expected_junction.members:
+                    if not self._junction_contains_union(allowed) and self._junction_member_assignable(
+                        allowed, member_type, child
+                    ):
+                        # The junction holds the value without its tag.
+                        self._convert_storage(visited, allowed)
+                        member_type = self._node_type(visited)
+                        break
             if self._junction_contains_union(member_type):
+                misfit = self._union_misfit
                 self._raise_error(
-                    f"{member_type} is not supported as a junction member", child, TypeMismatchError, code="E0382"
+                    f"{member_type} is not supported as a junction member",
+                    child,
+                    TypeMismatchError,
+                    code="E0382",
+                    note=f"{misfit[2]}, a member of {member_type}, does not convert to {misfit[0]}"
+                    if expected_junction is not None and misfit is not None and misfit[1] == member_type
+                    else None,
                 )
             if expected_junction is not None and not expected_has_type_parameters:
                 resolved_type = next(

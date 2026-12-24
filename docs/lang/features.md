@@ -42,7 +42,7 @@ Designs without a guide page are in the
 | [Map methods](02-intermediate/01-collections.md#map-methods) | [009](../proposals/009-collections.md) | [`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl) | implemented |
 | [Shared objects in collections](02-intermediate/01-collections.md#objects-and-collections-inside-collections) | [009](../proposals/009-collections.md) | [`08i-shared-objects.sl`](../examples/02-intermediate/08i-shared-objects.sl) | implemented |
 | [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
-| [Persistent vectors, maps, and sets](std/collections.md) | [053](../proposals/053-persistent-collections.md) | [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl) | partial |
+| [Persistent vectors, maps, and sets](std/collections.md) | [053](../proposals/053-persistent-collections.md) | [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl) | implemented |
 | [Matrices, `m![...]`](02-intermediate/11-matrices.md) | [059](../proposals/059-numeric-matrices.md) | [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl), [`24e-matrix-shapes.sl`](../examples/02-intermediate/24e-matrix-shapes.sl) | implemented |
 | [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
@@ -116,6 +116,8 @@ Designs without a guide page are in the
 | [Open files, buffers, standard streams](02-intermediate/08-files.md#open-files) | [056](../proposals/056-files-and-io-buffers.md) | [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl) | implemented |
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
+| [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
+| [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |

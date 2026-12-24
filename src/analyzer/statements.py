@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from src.analyzer.base import JOINED_VALUES
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.contracts.loops import EARLY_CHECKS
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.contracts.folding import constant
+from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import (
@@ -131,6 +133,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
             or value_node.type in {ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}
+            or declared_hint is not None
+            and value_node.type in JOINED_VALUES
+            and is_protocol_value(declared_hint)
             or isinstance(declared_hint, EnumType)
             or isinstance(declared_hint, UnionType)
             and self._selects_generic_class(declared_hint)

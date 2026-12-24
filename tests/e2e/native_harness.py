@@ -214,7 +214,7 @@ def _add_comptime_runtime(objects: Path) -> None:
     """Put the library that evaluates `comptime` expressions next to the runtime objects, where the compiler looks."""
     with _once(objects, "comptime") as is_first:
         if is_first:
-            library = Runner(objects, check=False).runtime()
+            library = Runner(objects, check=False).runtime(matrices=True)
             assert library is not None
             library.replace(objects / COMPTIME_RUNTIME)
 

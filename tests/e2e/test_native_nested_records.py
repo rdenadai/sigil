@@ -418,3 +418,56 @@ fn main() -> None:
             return `{first}|{second}|{b.s}`)
 """
     run_with_asan(tmp_path, source, "no\ntrue\nk0z01|k0z02|k0\n")
+
+
+def test_order_equality_and_hash_read_the_content_of_a_shared_cell(tmp_path: Path) -> None:
+    names = [f"f{index}" for index in range(18)]
+    fields = "\n".join(f"    {name}: int64" for name in names[:-1])
+    source = f"""@derive(Comparable)
+record Large:
+{fields}
+    f17: string
+@derive(Comparable)
+record Middle:
+    first: Large
+    second: Large
+@derive(Comparable)
+record Outer:
+    id: int32
+    left: Middle
+    right: Middle
+@derive(Comparable)
+enum Item:
+    None0
+    Held {{ outer: Outer, last: Large }}
+
+fn large(n: int64) -> Large:
+    return Large {{ {", ".join(f"{name}: 7" for name in names[:-2])}, f16: n, f17: `t{{n}}` }}
+
+fn outer(n: int64) -> Outer:
+    return Outer {{ id: 1, left: Middle {{ first: large(0), second: large(0) }}, right: Middle {{ first: large(0), second: large(n) }} }}
+
+fn item(n: int64) -> Item:
+    return Item.Held {{ outer: outer(0), last: large(n) }}
+
+fn compare[T: Comparable](a: T, b: T) -> string:
+    return `{{a < b}} {{a <= b}} {{a > b}} {{a >= b}}`
+
+fn main() -> None:
+    for n in [1, 2, 3]:
+        print(compare(outer(2), outer(n)))
+        print(compare(item(2), item(n)))
+        print(compare((1, outer(2)), (1, outer(n))))
+        print(`{{outer(2) == outer(n)}} {{item(2) == item(n)}}`)
+    let xs = [outer(3), outer(1), outer(2), outer(1)]
+    xs.sort()
+    print(`{{xs.get(0) == outer(1)}} {{xs.get(1) == outer(1)}} {{xs.get(2) == outer(2)}} {{xs.get(3) == outer(3)}}`)
+    print(`{{min(outer(2), outer(1)) == outer(1)}} {{max(outer(2), outer(1)) == outer(2)}}`)
+    print({{outer(1), outer(2), outer(1)}}.len())
+    print({{item(1): 'one'}}.get(item(1), 'none'))
+"""
+    greater, equal, less = "false false true true", "false true false true", "true true false false"
+    expected = "".join(
+        f"{order}\n" * 3 + f"{same} {same}\n" for order, same in ((greater, "false"), (equal, "true"), (less, "false"))
+    )
+    run_with_asan(tmp_path, source, expected + "true true true true\ntrue true\n2\none\n")

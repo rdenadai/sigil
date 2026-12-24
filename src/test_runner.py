@@ -151,7 +151,7 @@ def _build(
         key = cache_key(graph, optimize=optimize, test_mode=True)
         cached = None if verify else build_cache.load(key)
         if cached is None:
-            analyses = analyze_module_graph(graph, Runner(build_dir, check=False), optimize=optimize)
+            analyses = analyze_module_graph(graph, Runner(build_dir, check=False, optimize=optimize), optimize=optimize)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
     suggested: dict[int, list[list[int]]] = {}

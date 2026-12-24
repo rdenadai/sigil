@@ -185,8 +185,27 @@ SHA-256 of everything that decides the object file:
 Sources are always read and parsed, since an added file or an edited manifest
 can change what an import means; errors are never cached. The link always runs
 too: its result depends on C libraries, linker scripts, and variables that no
-key covers. It takes about 0.1 seconds. The objects of the C runtime have a
-cache of their own, keyed by the C compiler and the preprocessed sources.
+key covers. It takes about 0.1 seconds.
+
+The objects of the C runtime are the same for every program, so they are kept for
+the user, in `$XDG_CACHE_HOME/sigil/runtime` (by default `~/.cache/sigil/runtime`).
+The key of an object is a hash of the C compiler (its path, file state, version, and
+search paths), the flags, and the preprocessed source. A build that finds every object
+takes no lock. Another one compiles what is missing under a lock, and an object appears
+only when it is complete. An object whose size is not the one that the compiler gave it
+is compiled again. When a link fails, the message names the folder, because deleting it
+also replaces an object with other damage. What no build used for 30 days is dropped.
+
+The linker reads these objects, so another user must not be able to place one. The
+folder and its missing parents are created for the owner only. The folder is used only
+when it belongs to the user and no other user can write to it or to a folder on the way
+to it, also through links (a folder with the sticky bit, such as `/tmp`, is accepted). On
+Linux, a folder that its group can write to and that has a POSIX access control list is
+refused. Not checked are the access control lists of other systems and of network file
+systems, and whether the private group of the user is also the main group of another user.
+When the folder is not safe, or an object cannot be compiled there (such as on a full
+disk), the build folder of the program keeps the objects, in `.sigil-runtime`. `--check`
+does not use the cache.
 
 Every build writes its files in a private folder inside the build folder, saves
 the entry from there, and then moves the files to their public names. The
