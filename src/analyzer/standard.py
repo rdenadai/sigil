@@ -331,6 +331,13 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
         "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
     },
+    # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
+    "std.encoding": {
+        "hex": ({"data": _BYTES}, STRING, "sigil_encoding_hex"),
+        "hex_bytes": ({"text": STRING}, ResultType(_BYTES, INT64), "sigil_encoding_from_hex"),
+        "base64_text": ({"data": _BYTES, "url": BOOL}, STRING, "sigil_encoding_base64"),
+        "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -384,6 +391,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.path", "working_dir")}
     | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
     | {("std.random", "system_seed")}
+    | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
@@ -400,6 +408,7 @@ PURE_NATIVES = frozenset(
     for module_name, name in (
         *(("std.math", name) for name in _NATIVE_FUNCTIONS["std.math"]),
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
+        *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         ("std.io", "decode_utf8"),
         ("std.io", "encode_utf8"),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),

@@ -111,7 +111,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
+error[E0387]: unknown standard module 'std.maths'; available: std.collections, std.encoding, std.env, std.fs, std.io, std.math, std.matrix, std.net, std.path, std.process, std.random, std.refinement, std.shared, std.testing, std.time
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
