@@ -146,7 +146,7 @@ pure fn refuse(message: string) -> int64:
 
 record Server:
     port: int64
-    local: bool
+    checked: bool
 
 pure fn valid(text: string) -> bool:
     return match json.parse(text):
@@ -154,12 +154,12 @@ pure fn valid(text: string) -> bool:
         Err(_) => false
 
 pure fn server(text: string) -> Server:
-    return Server {{ port: port(text), local: valid(text) }}
+    return Server {{ port: port(text), checked: valid(text) }}
 
 fn main() -> None:
     print(comptime server('{{"port": 80}}'))
 """
     result = run_program(tmp_path, source, capture_native_output=True)
-    assert (result.returncode, result.stdout) == (0, "Server { port: 80, local: true }\n"), result.stderr
+    assert (result.returncode, result.stdout) == (0, "Server { port: 80, checked: true }\n"), result.stderr
     result = run_program(tmp_path, source.replace('"port": 80', '"port" 80'), capture_native_output=True)
     assert "E0408" in result.stderr
