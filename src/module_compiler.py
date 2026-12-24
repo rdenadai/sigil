@@ -77,7 +77,7 @@ def analyze_module_graph(
     analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]] = []
     for name in graph.initialization_order:
         unit = graph.modules[name]
-        namespace = name if len(graph.modules) > 1 else None
+        namespace = name if len(graph.modules) > 1 or graph.is_part else None
         # Only the graph resolver can assign a bundled module key, independent of source declarations.
         native_functions = standard_functions(name)
         native_symbols: tuple[FunctionSymbol | HandleSymbol, ...] = (*native_functions, *standard_types(name))

@@ -60,6 +60,7 @@ from src.analyzer.matrix.elements import matrix_element_context, matrix_element_
 from src.analyzer.matrix.methods import converts_to_expected
 from src.analyzer.refinements.types import UncheckedLiteral
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
+from src.analyzer.specialized_bodies import SpecializedBodyMixin
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.type_system.resolution import TypeParameterScope
 from src.parser.schema import ASTNode, ASTType
@@ -111,6 +112,7 @@ class AnalyzerBase(
     ProtocolBoundMixin,
     ProtocolConformanceMixin,
     RowTypeMixin,
+    SpecializedBodyMixin,
     NodeVisitor,
 ):
     """State shared by the analyzer's expression and statement mixins."""
@@ -228,7 +230,10 @@ class AnalyzerBase(
         # Protocols without `to_string` whose values the module shows as text. Their witnesses have to give it.
         self._shown_protocols: set[str] = set()
         self._comparable_types: set[SemanticType] = set()
-        self._class_keys: dict[str, tuple[ClassSymbol, ASTNode | None, str]] = {}
+        self._derived_checks: set[tuple[SemanticType, str]] = set()
+        # A derived method uses the fields of a base class of another module, and any type argument.
+        self._writing_derived = False
+        self._class_keys: dict[SemanticType, tuple[ClassSymbol, ASTNode | None, str]] = {}
         # Whether a generic body shows a value whose type its specialization gives, so any protocol can be shown.
         self._shows_type_parameters = False
         # One entry per function, lambda, or test body: True while it is async.
@@ -476,107 +481,6 @@ class AnalyzerBase(
                 self._validate_complex_collection_types(parameter, node)
             self._validate_complex_collection_types(semantic_type.returns, node)
 
-    def _validate_specialized_generic_body(
-        self,
-        declaration: ASTNode,
-        bindings: dict[str, SemanticType],
-        call_node: ASTNode,
-        valid: set[tuple[int, tuple[tuple[str, SemanticType], ...]]],
-    ) -> None:
-        """Check a generic body with concrete types, and every specialization that it calls.
-
-        `valid` holds the specializations that earlier calls checked, and gets the ones found here.
-        """
-        seen: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] = set()
-        pending = [(declaration, bindings)]
-        while pending:
-            declaration, bindings = pending.pop()
-            key = id(declaration), tuple(sorted(bindings.items()))
-            if key in seen or key in valid:
-                continue
-            seen.add(key)
-            if any(too_deep_to_specialize(value) for value in bindings.values()):
-                function = getattr(declaration.value, "fn", declaration.value)
-                function_name = getattr(function, "name", str(declaration.value))
-                self._raise_error(
-                    f"Generic specialization of '{function_name}' recursively expands type arguments",
-                    call_node,
-                    TypeMismatchError,
-                    code="E0379",
-                )
-            pending.extend(self._check_specialized_body(declaration, bindings, call_node))
-        valid |= seen
-
-    def _check_specialized_body(
-        self, declaration: ASTNode, bindings: dict[str, SemanticType], call_node: ASTNode
-    ) -> list[tuple[ASTNode, dict[str, SemanticType]]]:
-        """Check one body and return the specializations that it calls."""
-        called: list[tuple[ASTNode, dict[str, SemanticType]]] = []
-        pending_nodes = [declaration]
-        body_types = declaration.metadata.get("specialization_node_types", {})
-        while pending_nodes:
-            body_node = pending_nodes.pop()
-            if body_node.type == ASTType.MAIN_DECLARATION:
-                continue
-            if body_node is not declaration and body_node.type == ASTType.FUNCTION_DECLARATION:
-                if body_node.value.type_parameters:
-                    continue
-            body_type = body_types.get(id(body_node), self.node_types.get(id(body_node)))
-            if body_type is not None:
-                body_type = self._substitute_type(body_type, bindings)
-                self._validate_complex_collection_types(body_type, call_node)
-                self._check_copies_end(body_type, body_node, call_node)  # type: ignore[attr-defined]
-            if (check := body_node.metadata.get("deferred_element_check")) is not None:
-                method, element = check
-                element = self._substitute_type(element, bindings)  # type: ignore[attr-defined]
-                if not isinstance(element, TypeParameterType):
-                    self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
-            if (matrix_source := body_node.metadata.get("matrix_source")) is not None:
-                name, element, source = matrix_source
-                element, source = (self._substitute_type(kind, bindings) for kind in (element, source))  # type: ignore[attr-defined]
-                self._check_matrix_source(name, element, source, call_node)  # type: ignore[attr-defined]
-            self._check_specialized_handle_rules(body_node, body_type, bindings, call_node)  # type: ignore[attr-defined]
-            if (element := body_node.metadata.get("deferred_iteration_element")) is not None:
-                self._reject_complex_collection_element(self._substitute_type(element, bindings), call_node)  # type: ignore[attr-defined]
-            print_type = body_node.metadata.get("deferred_print_argument_type")
-            if print_type is not None:
-                self._check_specialized_text(body_node, self._substitute_type(print_type, bindings), call_node)  # type: ignore[attr-defined]
-            if body_node.type == ASTType.CALL_EXPRESSION or (
-                body_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-                and isinstance(body_node.metadata.get("resolved_symbol"), FunctionSymbol)
-            ):
-                target = body_node.metadata.get("resolved_symbol")
-                type_arguments = tuple(body_node.metadata.get("resolved_type_arguments", ()))
-                target_declaration = getattr(target, "declaration", None)
-                target_parameters = getattr(target, "type_parameters", ())
-                nested_bindings = None
-                method_body = body_node.metadata.get("specialized_method_body")
-                if method_body is not None:
-                    target_declaration, method_bindings = method_body
-                    nested_bindings = {
-                        name: self._substitute_type(kind, bindings)  # type: ignore[attr-defined]
-                        for name, kind in method_bindings.items()
-                    }
-                elif isinstance(target_declaration, ASTNode) and type_arguments:
-                    nested_bindings = {name: value for name, value in bindings.items() if name not in target_parameters}
-                    concrete_arguments = tuple(self._substitute_type(argument, bindings) for argument in type_arguments)
-                    nested_bindings.update(zip(target_parameters, concrete_arguments, strict=True))
-                if nested_bindings is not None and isinstance(target_declaration, ASTNode):
-                    signature = body_node.metadata.get("specialized_signature")
-                    if isinstance(signature, FunctionType):
-                        specialized_signature = self._substitute_type(signature, bindings)
-                        for parameter in specialized_signature.parameters:
-                            self._validate_complex_collection_types(parameter, call_node)
-                        self._validate_complex_collection_types(specialized_signature.returns, call_node)
-                    called.append((target_declaration, nested_bindings))
-            pending_nodes.extend(body_node.children)
-            if isinstance(body_node.value, ASTNode):
-                pending_nodes.append(body_node.value)
-            for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
-                if isinstance(receiver := body_node.metadata.get(key), ASTNode):
-                    pending_nodes.append(receiver)
-        return called
-
     def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, TypeParameterType):
             return True
@@ -778,7 +682,7 @@ class AnalyzerBase(
         )
         for symbol, bindings, call_node in (*self._deferred_generic_class_checks, *annotation_checks):
             try:
-                self._validate_specialized_generic_class(symbol, bindings, call_node)
+                self._validate_specialized_generic_class(symbol, bindings, call_node)  # type: ignore[attr-defined]
             except SemanticError as error:
                 self.diagnostics.append(error)
         valid: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] = set()

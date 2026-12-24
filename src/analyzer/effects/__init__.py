@@ -4,6 +4,7 @@ from dataclasses import replace
 from typing import Any
 
 from src.analyzer.conversions import COLLECTION_LITERALS
+from src.analyzer.core_methods import is_clone_override
 from src.analyzer.effects.fixpoint import EffectFixpointMixin
 from src.analyzer.effects.inference import BlockingEffectInference
 from src.analyzer.refinements.analysis import signed_literal
@@ -171,6 +172,7 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                         or selected_type.parameter_names[selected_offset:]
                         != expected_type.parameter_names[expected_offset:]
                         or selected_type.returns != expected_type.returns
+                        and not is_clone_override(class_symbol.owner(selected_owner), selected, method)
                     ):
                         self._raise_error(
                             f"C3-selected method '{name}' has incompatible signature with base '{owner_name}'",

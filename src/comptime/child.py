@@ -16,57 +16,121 @@ import select
 import signal
 import struct
 import sys
+from collections.abc import Callable
+from functools import cache
 from typing import Any
 
 from llvmlite import binding  # type: ignore[import-untyped]
 
-from src.comptime.instrument import STEPS_EXIT, TRACE_CALLS, TRACE_GLOBAL
+from src.comptime.instrument import LAYOUT, MAX_DEPTH, STEPS_EXIT, TRACE_CALLS, TRACE_GLOBAL
 
-# More than the largest value, in hexadecimal, with its JSON.
-_MAX_ANSWER = 4 * 1024 * 1024
+# More than the largest value with its JSON, which can write a byte with many characters.
+_MAX_ANSWER = 64 * 1024 * 1024
 _MAX_TEXT = 4096
 # What the instrumented code writes: the steps that are left, how many calls are open, a trap, and the first calls.
 _TRACE_BYTES = 16 + 4 * TRACE_CALLS
 _TOO_LARGE = 3
+_TOO_DEEP = 4
+_POINTER = ctypes.sizeof(ctypes.c_void_p)
+# The cell of an enum value: a count and a table come before the number of the variant, and the fields after it.
+_ENUM_TAG = 16
+_ENUM_FIELDS = 24
+_STRUCTS = {"tuple", "option", "record"}
+_SEQUENCES = {"list": "list", "values": "list", "set": "set"}
 
 
 class _Reader:
     """Read a value of the runtime as data."""
 
-    def __init__(self, runtime: ctypes.CDLL, limit: int) -> None:
-        self.limit = limit
-        self.taken = 0
-        self.functions = {}
-        for name, result in (
-            ("sigil_string_bytes", ctypes.c_void_p),
-            ("sigil_string_byte_length", ctypes.c_uint64),
-            ("sigil_array_data", ctypes.c_void_p),
-            ("sigil_array_len", ctypes.c_uint64),
-        ):
-            function = getattr(runtime, name)
-            function.argtypes, function.restype = [ctypes.c_void_p], result
-            self.functions[name] = function
+    def __init__(self, runtime: ctypes.CDLL, limit: int, sizes: dict[str, int], layout_of: Callable[[str], int]):
+        self.runtime = runtime
+        self.left = limit
+        self.sizes = sizes
+        self.layout_of = layout_of
+        self.fields: dict[str, list] = {}
 
-    def bytes(self, address: int, size: int) -> bytes:
-        self.taken += size
-        if self.taken > self.limit:
+    def call(self, name: str, *arguments: Any, result: Any = ctypes.c_uint64) -> Any:
+        function = getattr(self.runtime, name)
+        function.restype = result
+        return function(*arguments)
+
+    def count(self, size: int) -> None:
+        self.left -= size
+        if self.left < 0:
             os._exit(_TOO_LARGE)
-        return ctypes.string_at(address, size) if size else b""
 
-    def read(self, address: int, shape: Any, sizes: dict[str, int]) -> Any:
-        """Read the value stored at an address."""
+    def layout(self, key: str, index: int) -> int:
+        """The size of a struct, or the place of part `index` - 1 in it."""
+        return ctypes.c_uint64.from_address(self.layout_of(key) + 8 * index).value
+
+    def size(self, shape: Any) -> int:
+        if isinstance(shape, str):
+            return self.sizes.get(shape, _POINTER)
+        return self.layout(json.dumps(shape), 0) if shape[0] in _STRUCTS else _POINTER
+
+    def read(self, address: int, shape: Any, depth: int = 0) -> Any:
+        """Read the value stored at an address. Whoever has the storage counts its size."""
         if isinstance(shape, str) and shape != "string":
-            return self.bytes(address, sizes[shape]).hex()
-        pointer = ctypes.c_void_p.from_address(address).value
+            return ctypes.string_at(address, self.sizes[shape]).hex()
+        if depth > MAX_DEPTH:
+            os._exit(_TOO_DEEP)
+        depth += 1
+        if shape[0] in _STRUCTS:
+            return self.struct(address, shape, depth)
+        pointer = ctypes.c_void_p.from_address(address)
         if shape == "string":
-            size = self.functions["sigil_string_byte_length"](pointer)
-            return self.bytes(self.functions["sigil_string_bytes"](pointer), size).decode()
-        length, data = self.functions["sigil_array_len"](pointer), self.functions["sigil_array_data"](pointer)
-        if isinstance(shape[0], str) and shape[0] != "string":
-            return self.bytes(data, length * sizes[shape[0]]).hex()
-        step = ctypes.sizeof(ctypes.c_void_p)
-        self.bytes(data, length * step)  # Counts the elements before the loop over them.
-        return [self.read(data + index * step, shape[0], sizes) for index in range(length)]
+            size = self.call("sigil_string_byte_length", pointer)
+            self.count(size)
+            data = self.call("sigil_string_bytes", pointer, result=ctypes.c_void_p)
+            return ctypes.string_at(data, size).decode() if size else ""
+        what, *parts = shape
+        if what == "enum":
+            return self.variant(pointer.value or 0, shape, depth)
+        if what == "map":
+            columns = (self.call(f"sigil_map_{part}", pointer, result=ctypes.c_void_p) for part in ("keys", "values"))
+            return [self.items("list", ctypes.c_void_p(column), part, depth) for column, part in zip(columns, parts)]
+        return self.items(what, pointer, parts[0], depth)
+
+    def struct(self, address: int, shape: list, depth: int) -> Any:
+        key = json.dumps(shape)
+        parts = [part for _, part in self.fields[key]] if shape[0] == "record" else shape[1:]
+        if shape[0] == "option":
+            # The mark that there is a value comes first.
+            return (
+                [self.read(address + self.layout(key, 2), parts[0], depth)] if ctypes.string_at(address, 1)[0] else None
+            )
+        return self.parts(address, key, parts, depth)
+
+    def parts(self, address: int, key: str, parts: list, depth: int) -> list:
+        return [self.read(address + self.layout(key, index), part, depth) for index, part in enumerate(parts, start=1)]
+
+    def variant(self, cell: int, shape: list, depth: int) -> list:
+        tag = ctypes.c_uint64.from_address(cell + _ENUM_TAG).value
+        parts = [part for _, part in self.fields[json.dumps(shape)][tag][1]]
+        if not parts:
+            return [tag]
+        key = f"{json.dumps(shape)}.{tag}"
+        self.count(_ENUM_FIELDS + self.layout(key, 0))
+        return [tag, *self.parts(cell + _ENUM_FIELDS, key, parts, depth)]
+
+    def items(self, what: str, pointer: ctypes.c_void_p, element: Any, depth: int) -> Any:
+        """The elements of a collection; scalars stay together."""
+        size = self.size(element)
+        length = self.call(f"sigil_{_SEQUENCES.get(what, what)}_len", pointer)
+        self.count(length * max(size, 1))
+        if what == "array":
+            data = self.call("sigil_array_data", pointer, result=ctypes.c_void_p) or 0
+        else:
+            buffer = ctypes.create_string_buffer(length * size)
+            data = ctypes.addressof(buffer)
+            get = getattr(self.runtime, f"sigil_{_SEQUENCES[what]}_get")
+            get.restype = ctypes.c_uint8
+            get.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p]
+            for index in range(length):
+                get(pointer, index, data + index * size)
+        if isinstance(element, str) and element != "string":
+            return ctypes.string_at(data, length * size).hex() if length else ""
+        return [self.read(data + index * size, element, depth) for index in range(length)]
 
 
 def _limit(kind: int, value: int) -> None:
@@ -90,7 +154,8 @@ def _run(job: dict[str, Any], expression: dict[str, Any], functions: list[Any], 
         function()
     ctypes.CDLL(None).fflush(None)
     signal.setitimer(signal.ITIMER_PROF, 0)
-    return reader.read(expression["address"], expression["shape"], job["sizes"])
+    reader.fields = expression["fields"]
+    return reader.read(expression["address"], expression["shape"])
 
 
 def _drained(pipes: list[int], limits: list[int]) -> list[bytes]:
@@ -144,6 +209,7 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
     calls = list(struct.unpack_from(f"{min(max(open_calls, 0), TRACE_CALLS)}i", trace, 16))
     failure = {
         _TOO_LARGE: "size",
+        _TOO_DEEP: "depth",
         STEPS_EXIT: "steps",
         -signal.SIGPROF: "time",
         -signal.SIGSEGV: "stack",
@@ -185,7 +251,12 @@ def main() -> None:
     job["trace_memory"] = trace
     address = ctypes.addressof(ctypes.c_char.from_buffer(trace))
     ctypes.c_void_p.from_address(engine.get_global_value_address(TRACE_GLOBAL)).value = address
-    reader = _Reader(ctypes.CDLL(job["runtime"]), job["size"])
+    reader = _Reader(
+        ctypes.CDLL(job["runtime"]),
+        job["size"],
+        job["sizes"],
+        cache(lambda key: engine.get_global_value_address(LAYOUT + key)),
+    )
     kind = ctypes.CFUNCTYPE(None)
     outcomes = []
     for expression in job["expressions"]:

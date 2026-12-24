@@ -17,7 +17,7 @@ from src.analyzer.purity.facts import (
     UNKNOWN,
     signature_of,
 )
-from src.analyzer.purity.texts import COMPARE, EQUALS, HASH, OPERATIONS, TO_STRING
+from src.analyzer.purity.texts import CLONE, COMPARE, EQUALS, HASH, OPERATIONS, TO_STRING
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     ArrayType,
@@ -133,6 +133,9 @@ class MemberScannerMixin:
                 self.compare(receiver, next(iter(arguments.values()), None), kind, member)
             elif name == COMPARE:
                 self.order(receiver, next(iter(arguments.values()), None), kind, member)
+            elif name == CLONE:
+                self.copy_keys(receiver, kind, member)
+                return self.operate(CLONE, (receiver,), kind, member)
             elif name in {HASH, TO_STRING}:
                 self.operate(name, (receiver,), kind, member)
             return None

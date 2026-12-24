@@ -1,7 +1,7 @@
 """The order of values: what `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` and `x.compare(y)` accept.
 
 Numbers, characters and strings have an order, and so has a tuple of values that have one. A class gives its own with
-`compare`. `_binary_result` in `core.py` is the one place that decides which rule an operator follows.
+`compare`, and a record or an enum with `@derive(Comparable)`. `_binary_result` in `core.py` is the one place that decides which rule an operator follows.
 """
 
 from __future__ import annotations
@@ -14,7 +14,16 @@ from src.analyzer.expressions.equality import signature_problem
 from src.analyzer.expressions.text import base_type
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
-from src.analyzer.types import INT32, ORDERED_TYPES, FunctionType, SemanticType, TupleType, TypeParameterType
+from src.analyzer.types import (
+    INT32,
+    ORDERED_TYPES,
+    EnumType,
+    FunctionType,
+    RecordType,
+    SemanticType,
+    TupleType,
+    TypeParameterType,
+)
 from src.parser.schema import ASTNode
 
 ORDER_OPERATORS = {"<", "<=", ">", ">="}
@@ -33,6 +42,17 @@ class OrderAnalyzerMixin:
             return None
         if isinstance(kind, TupleType):
             return next((problem for part in kind.elements if (problem := self._order_problem(part))), None)
+        if isinstance(kind, TypeParameterType) and self._writing_derived:
+            return None
+        if self._layout_derives(kind) is not None:
+            if (kind, "compare") in self._derived_checks:
+                return None  # A type that contains itself has no more parts to check.
+            self._derived_checks.add((kind, "compare"))
+            try:
+                parts = map(self._order_problem, self._layout_fields(kind))
+                return next((problem for problem in parts if problem is not None), None)
+            finally:
+                self._derived_checks.discard((kind, "compare"))
         if isinstance(kind, TypeParameterType):
             bound = self._type_parameter_bound_type(kind.name)
             protocol = self._type_symbol(base_type(bound)) if bound is not None else None
@@ -46,12 +66,14 @@ class OrderAnalyzerMixin:
             )
         symbol = self._type_symbol(base_type(kind)) if hasattr(base_type(kind), "name") else None
         if not isinstance(symbol, ClassSymbol):
-            return None, None
+            base = base_type(kind)
+            derives = isinstance(base, RecordType) or isinstance(kind, EnumType)
+            return None, f"Write `@derive(Comparable)` before '{base}'" if derives else None
         if (problem := signature_problem(symbol, "compare")) is not None:
             return problem, f"{_DECLARE}, or compare with a method of another name"
         if self._find_method(symbol, "compare") is None:
             return f"'{symbol.name}' has no method 'compare'", f"{_DECLARE} in '{symbol.name}'"
-        return None
+        return self._derived_problem(kind, "compare")
 
     def _require_order(self: Any, kind: SemanticType, node: ASTNode, message: str, code: str = "E0300") -> None:
         if (problem := self._order_problem(kind)) is not None:

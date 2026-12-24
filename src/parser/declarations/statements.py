@@ -268,7 +268,7 @@ class DeclarationStatementParserMixin(ParserBase):
             ):
                 # A protocol that only joins its parents.
                 if finishes is not None:
-                    raise self._finishes_error("@finishes goes only before a function or a method", finishes)  # type: ignore[attr-defined]
+                    raise self._attribute_error("@finishes goes only before a function or a method", finishes)  # type: ignore[attr-defined]
                 self._advance()
                 self._match({TokenIndentation.NEWLINE})
                 continue

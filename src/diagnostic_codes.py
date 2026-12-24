@@ -154,6 +154,8 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "Evaluation at compile time exceeds a limit of time, memory, stack or size",
         "051-compile-time-execution.md",
     ),
+    ("E0410", "Protocol that `@derive` cannot give a type", "058-core-protocols.md#deriving"),
+    ("E0411", "Core method that would end its object", "058-core-protocols.md#rules-for-a-class"),
     ("E0415", "Source nests too deeply", "034-structured-diagnostics.md#nesting-limit"),
     ("E0425", "Contract, refinement or possible trap that `--verify` could not prove", "055-static-verification.md"),
     ("E0426", "Limit of the solver reached before `--verify` could decide", "055-static-verification.md"),

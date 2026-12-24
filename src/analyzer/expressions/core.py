@@ -25,6 +25,7 @@ from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.pipes import keep_call, outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
+from src.analyzer.expressions.cloning import CloneAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.iteration import IterationAnalyzerMixin
 from src.analyzer.expressions.ordering import ORDER_OPERATORS, OrderAnalyzerMixin
@@ -98,6 +99,7 @@ class ExpressionAnalyzerMixin(
     FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
     EqualityAnalyzerMixin,
+    CloneAnalyzerMixin,
     OrderAnalyzerMixin,
     IterationAnalyzerMixin,
     TextAnalyzerMixin,

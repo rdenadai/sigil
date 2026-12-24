@@ -383,6 +383,50 @@ fn go(c: bool, o: Option[int32]) -> int8:
     let kept: array[int8, 3] = ![a, b, d]
     return kept.get(0)
 """,
+    "parts of a value": """
+record Crate[T]:
+    item: T
+enum Mark:
+    Empty
+    At { port: Port, box: Crate[string] }
+fn mark() -> Mark:
+    return Mark.At { port: 80, box: Crate { item: 'a' } }
+fn boxes() -> map[string, list[Crate[int32]]]:
+    return {'a': [Crate { item: 1 }]}
+fn sizes() -> tuple[int32, string, tuple[int64, bool]]:
+    return (twice(2), text(1), (3, true))
+const (A, B, (C, _)) = comptime sizes()
+const D: array[int32, A] = ![1, 2, 3, 4]
+const E: array[int32, C] = ![1, 2, 3]
+const F: tuple[int32, string] = (comptime twice(1), B)
+fn go(m: Mark = comptime mark()) -> int8:
+    const (x, y) = comptime (twice(3), 'q')
+    let small: int8 = x
+    for box in comptime boxes().get('a', []):
+        print(box.item)
+    let found: Option[Crate[string]] = match comptime mark():
+        Mark.At { box } => box
+        Mark.Empty => None
+    let every: list[Crate[int32]] = [...(comptime [Crate { item: 1 }])]
+    print(every)
+    return small
+""",
+    "a record that satisfies a condition": """
+record Span:
+    low: int32
+    high: int32
+    invariant low <= high
+type Wide = Span where twice(value.high - value.low) > 5
+pure fn rising(x: tuple[int32, int32]) -> bool:
+    let (a, b) = x
+    return a < b
+type Rising = tuple[int32, int32] where rising(value)
+fn span(high: int32) -> Span:
+    return Span { low: 1, high: high }
+const A: Wide = comptime span(9)
+const B: Wide = comptime span(8)
+const C: Rising = comptime (1, 2)
+""",
     "chained comparison": """
 fn go() -> int8:
     let n = 5
