@@ -42,7 +42,7 @@ implement methods in their body. A record can satisfy a field-only protocol,
 including generic field requirements, when used as a protocol value. Equality
 compares corresponding fields in declaration order.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an omitted
+**Effect typing ([SEP-022](022-effects.md)):** an omitted
 field's default contributes its effects to record construction. An explicitly
 supplied field skips that default, including inferred `Blocking`. Constructing
 a record with a blocking omitted default is invalid in async code.

@@ -121,7 +121,8 @@ required member match exactly: a member declared with a protocol type needs the
 same protocol type in the implementation, not a class that conforms to it,
 because the witness does not convert values. Method signatures
 contain no body. `Self` is resolved per implementing receiver, not as a
-globally fixed type. Records may conform only to protocols without methods;
+globally fixed type. Records may conform only to protocols without methods, apart from the
+`to_string` that they have;
 their protocol fields are read-only and a dispatched write traps. Generic
 declarations can use a protocol as a structural bound, for example
 `fn use[T: Sized](value: T) -> None:` or
@@ -143,7 +144,7 @@ same rule, so protocol values work in sets and as map keys. Sets, map keys and
 `in` used to compare record boxes by identity; they now keep one copy of equal
 records.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an
+**Effect typing ([SEP-022](022-effects.md)):** an
 implementing method's effective effects must be a subset of those in the
 protocol requirement, including inferred `Blocking`. A pure protocol method
 cannot dispatch to an effectful witness. The core `Stringable`
