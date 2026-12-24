@@ -132,6 +132,23 @@ def test_optimize_flag_runs_opt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert calls[0][0] == "opt"
 
 
+@pytest.mark.parametrize("optimize", [False, True])
+def test_optimize_flag_optimizes_the_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, optimize: bool) -> None:
+    calls: list[list[str]] = []
+    patch_toolchain(monkeypatch, calls)
+    collected: list[list[str]] = []
+    monkeypatch.setattr(
+        "src.runtime_build.cached_runtime_inputs",
+        lambda inputs, *_, cflags: collected.append(cflags) or inputs,
+    )
+    source = write_program(tmp_path / "main.sl")
+    options = ["--optimize"] if optimize else []
+
+    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), *options) == 0
+
+    assert collected == [list(main_module.OPTIMIZED_RUNTIME) if optimize else []]
+
+
 def test_run_flag_executes_binary_with_plain_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     patch_toolchain(monkeypatch, calls)

@@ -121,6 +121,7 @@ def test_linux_programs_also_link_librt(monkeypatch: pytest.MonkeyPatch) -> None
         "environment": False,
         "properties": False,
         "generators": False,
+        "optimize": False,
     }
     for platform, libraries in (("linux", ("rt",)), ("darwin", ())):
         monkeypatch.setattr(sys, "platform", platform)
