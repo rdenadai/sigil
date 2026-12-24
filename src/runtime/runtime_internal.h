@@ -455,6 +455,8 @@ void sigil_put(const char *text);
 void sigil_put_char(char character);
 void sigil_put_format(const char *format, ...);
 typedef void (*sigil_value_printer)(const void *value);
+/* A negative number, zero or a positive number: the first value comes before, with or after the second. */
+typedef int32_t (*sigil_compare)(const void *left, const void *right);
 void sigil_print_items(char open, char close, const void *values, uint64_t length, uint64_t size,
                        sigil_value_printer print);
 void sigil_print_char_item(const void *item);

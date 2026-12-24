@@ -16,6 +16,7 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
 from src.analyzer.tasks import DEFERRED_HANDLE_COMPARISON
 from src.analyzer.types import (
     BOOL,
+    INT32,
     INT64,
     ClassType,
     FunctionType,
@@ -29,7 +30,7 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 
-def _signature_problem(symbol: ClassSymbol, name: str) -> str | None:
+def signature_problem(symbol: ClassSymbol, name: str) -> str | None:
     root = method_root(symbol, name)
     if root is None or core_method_root(symbol, name) is not None:
         return None
@@ -41,12 +42,12 @@ def _signature_problem(symbol: ClassSymbol, name: str) -> str | None:
 
 def key_problem(symbol: ClassSymbol) -> tuple[str, str] | None:
     """Say why the objects of a class cannot be keys, and how to change that."""
-    problem = _signature_problem(symbol, "equals")
+    problem = signature_problem(symbol, "equals")
     if problem is not None:
         return problem, f"Declare it as `{SIGNATURES['equals']}`"
     if equality_root(symbol) is None:
         return None
-    problem = _signature_problem(symbol, "hash")
+    problem = signature_problem(symbol, "hash")
     if problem is None and method_root(symbol, "hash") is None:
         problem = f"'{symbol.name}' has 'equals' and no 'hash': a set would lose equal objects with different hashes"
     return (problem, f"Declare `{SIGNATURES['hash']}`, equal for equal objects") if problem else None
@@ -62,7 +63,7 @@ class EqualityAnalyzerMixin:
         self._comparable_types.add(kind)  # A type that contains itself has no more parts to check.
         if isinstance(base_type(kind), ClassType):
             symbol = self._type_symbol(base_type(kind))
-            problem = _signature_problem(symbol, "equals") if isinstance(symbol, ClassSymbol) else None
+            problem = signature_problem(symbol, "equals") if isinstance(symbol, ClassSymbol) else None
         else:
             parts = kind.members if isinstance(kind, JunctionType) else text_parts(kind) or ()
             problem = next((found for part in parts if (found := self._equality_problem(part))), None)
@@ -115,7 +116,7 @@ class EqualityAnalyzerMixin:
             f"Class '{symbol.name}' has 'hash' and no 'equals'",
             symbol.methods["hash"].declaration,
             code="E0377",
-            note=_signature_problem(symbol, "equals"),
+            note=signature_problem(symbol, "equals"),
             help=f"Declare `{SIGNATURES['equals']}` too, or give 'hash' another name",
         )
 
@@ -160,7 +161,7 @@ class EqualityAnalyzerMixin:
         )
 
     def _visit_equality_method(self: Any, node: ASTNode, member: ASTNode, kind: SemanticType) -> ASTNode | None:
-        """Analyze `x.equals(y)` and `x.hash()` on a type that does not declare them, and every `hash(x)`."""
+        """Analyze `x.equals(y)`, `x.compare(y)` and `x.hash()` on a type that has them from the compiler, and `hash(x)`."""
         base = base_type(kind)
         if isinstance(kind, UnknownType):
             return None
@@ -170,7 +171,12 @@ class EqualityAnalyzerMixin:
             or self._declares_member(kind, member.value)
         ):
             return None
-        if member.value == "hash":
+        if member.value == "compare":
+            if self._order_problem(kind) is not None:
+                return None
+            signature = FunctionType("compare", (kind,), INT32, parameter_names=("other",))
+            self._visit_member_arguments(member, {"other": kind})
+        elif member.value == "hash":
             self._validate_hashable_key(kind, member, use="Hashed value")
             if self._contains_type_parameter(kind):
                 member.metadata[DEFERRED_HANDLE_COMPARISON] = ("hash", kind, kind)

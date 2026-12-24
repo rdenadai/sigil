@@ -9,7 +9,6 @@ from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, TARGETED, matrix_met
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
-    ORDERED_TYPES,
     BOOL,
     INT64,
     NONE,
@@ -166,7 +165,10 @@ class BuiltinMemberAnalyzerMixin:
             "list.contains",
             "list.sort",
         }:
-            if isinstance(receiver_type.element, TypeParameterType):
+            element = receiver_type.element
+            if isinstance(element, TypeParameterType) and not (
+                signature.name == "list.sort" and self._order_problem(element) is None
+            ):
                 member.metadata["deferred_element_check"] = signature.name, receiver_type.element
             else:
                 self._check_member_element(signature.name, receiver_type.element, member)
@@ -187,16 +189,13 @@ class BuiltinMemberAnalyzerMixin:
         return node
 
     def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
+        message = f"{method} does not support element type {element}"
+        if method == "list.sort":
+            self._require_order(element, node, message)
+            return
         record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
-        supported = (
-            element in ORDERED_TYPES
-            if method == "list.sort"
-            else isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)
-        )
-        if not supported:
-            self._raise_error(
-                f"{method} does not support element type {element}", node, TypeMismatchError, code="E0300"
-            )
+        if not (isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)):
+            self._raise_error(message, node, TypeMismatchError, code="E0300")
 
     def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
         """Visit the arguments of a collection member with the types it stores."""

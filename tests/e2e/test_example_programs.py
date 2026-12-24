@@ -125,6 +125,10 @@ EXPECTED_OUTPUTS = {
     "03-advanced/16f-equality-and-hashing.sl": (
         "true\nfalse\ntrue\ntrue\n{1250 cents, 100 cents}\nhome\ntrue\ntrue\nfalse\ntrue\n1\n2\n1\ntrue\ntrue\n"
     ),
+    "03-advanced/16g-comparable.sl": (
+        "[0.9, 1.2, 1.10]\ntrue\ntrue\n1.5\n[cook, shop, sweep, rest]\ntrue\n"
+        "[(1.0, final), (2.0, alpha), (2.0, beta)]\n3\npear\n1.10\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"

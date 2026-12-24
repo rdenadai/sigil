@@ -24,6 +24,7 @@ from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
+from src.analyzer.expressions.ordering import ORDER_OPERATORS, OrderAnalyzerMixin
 from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP
@@ -41,7 +42,6 @@ from src.analyzer.symbols import (
 )
 from src.analyzer.open_types import close_type, is_open
 from src.analyzer.types import (
-    ORDERED_TYPES,
     BOOL,
     ArrayType,
     BYTE,
@@ -92,6 +92,7 @@ class ExpressionAnalyzerMixin(
     FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
     EqualityAnalyzerMixin,
+    OrderAnalyzerMixin,
     TextAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
@@ -421,9 +422,11 @@ class ExpressionAnalyzerMixin(
                     f"Cannot compare identity of {left} with {right}", node, TypeMismatchError, code="E0300"
                 )
             return BOOL
-        if operator in {"<", "<=", ">", ">="}:
-            if left != right or left not in ORDERED_TYPES:
-                self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
+        if operator in ORDER_OPERATORS:
+            message = f"Cannot compare {left} with {right}"
+            if left != right:
+                self._raise_error(message, node, TypeMismatchError, code="E0300")
+            self._require_order(left, node, message)
             return BOOL
         if operator in {"+", "-", "*", "/"} and (
             left == COMPLEX and right in numeric or right == COMPLEX and left in numeric
@@ -972,9 +975,7 @@ class ExpressionAnalyzerMixin(
             return
         if name in {"min", "max"} and types:
             for value in types:
-                if value not in ORDERED_TYPES:
-                    message = f"{name} expects numbers, characters, or strings, got {value}"
-                    self._raise_error(message, node, code="E0307")
+                self._require_order(value, node, f"{name} expects values that have an order, got {value}", "E0307")
             if len(types) == 2 and types[0] != types[1]:
                 self._raise_error(f"{name} expects arguments with the same type", node, code="E0307")
 

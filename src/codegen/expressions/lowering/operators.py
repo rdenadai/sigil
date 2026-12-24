@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING, cast
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS, comparison_union
+from src.analyzer.expressions.ordering import ORDER_OPERATORS
 from src.codegen.expressions.comparisons import (
     emit_membership_or_identity,
     emit_owned_equality,
-    emit_string_order,
+    emit_owned_order,
     emit_union_equality,
 )
 from src.analyzer.types import (
@@ -31,6 +32,7 @@ from src.analyzer.types import (
     RecordType,
     TupleType,
 )
+from src.codegen.typeops.ordering import orders_by_call
 from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
@@ -73,8 +75,8 @@ def emit_logical(codegen: CoreCodegenMixin, node: ASTNode) -> ir.Value:
             return emit_union_equality(cast("CodeGenerator", codegen), node, operator, union)
         if _owned_equality_type(left_type) and _owned_equality_type(right_type):
             return emit_owned_equality(cast("CodeGenerator", codegen), node, operator)
-    if operator in {"<", "<=", ">", ">="} and codegen._node_semantic_type(node.children[0]) == STRING:
-        return emit_string_order(cast("CodeGenerator", codegen), node, operator)
+    if operator in ORDER_OPERATORS and orders_by_call(codegen._operand_kind(node.children[0])):
+        return emit_owned_order(cast("CodeGenerator", codegen), node, operator)
     left = codegen._emit_expression(node.children[0])
     if node.children[0].type == ASTType.STRING_LITERAL or (
         operator in {"==", "!="}

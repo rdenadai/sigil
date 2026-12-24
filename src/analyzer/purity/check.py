@@ -19,7 +19,7 @@ from src.analyzer.purity.facts import (
 )
 from src.analyzer.purity.program import Impurity, PurityAnalysis, is_open
 from src.analyzer.purity.requests import PureFunction, PureTarget, PureValue, PureWitness
-from src.analyzer.purity.texts import EQUALS, HASH, OPERATIONS, TO_STRING
+from src.analyzer.purity.texts import COMPARE, EQUALS, HASH, OPERATIONS, TO_STRING
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import FunctionSymbol
 from src.parser.schema import ASTNode, ASTType
@@ -29,7 +29,7 @@ CHANGES_VALUE = "E0391"
 READS_VARIABLE = "E0392"
 NOT_PURE = "E0393"
 # How an error names the result of each operation that the compiler provides.
-_PROVIDED = {TO_STRING: "text", EQUALS: "'=='", HASH: "hash"}
+_PROVIDED = {TO_STRING: "text", EQUALS: "'=='", HASH: "hash", COMPARE: "order"}
 _CHANGES = {PARAMETER_WRITE, CAPTURE_WRITE, HANDLER_WRITE}
 
 
