@@ -21,6 +21,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    ResultType,
     SemanticType,
     TupleType,
     TypeParameterType,
@@ -78,6 +79,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
             or node.type == ASTType.TUPLE_LITERAL
+            or builds_result(node)
             or isinstance(kind, EnumType)
             and _names_variant(node)
         )
@@ -136,6 +138,8 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             ]
         if isinstance(kind, ArrayType) and node.type == ASTType.ARRAY_LITERAL:
             return [(child, kind.element) for child in node.children]
+        if isinstance(kind, ResultType) and builds_result(node):
+            return [(child, kind.success if node.value == "Ok" else kind.error) for child in node.children]
         return []
 
     def _report_open_literals(self) -> None:
@@ -215,6 +219,10 @@ def without_call_parameters(kind: SemanticType) -> SemanticType:
     return open_parameters(kind, names) if names else kind
 
 
+def builds_result(node: ASTNode) -> bool:
+    return node.type == ASTType.CALL_EXPRESSION and node.value in {"Ok", "Err"}
+
+
 def _names_variant(node: ASTNode) -> bool:
     """Tell whether an expression may be a variant of an enum: `Tree.Node { ... }`, or `Tree.Leaf` before a visit."""
     if node.type == ASTType.RECORD_LITERAL:
@@ -232,4 +240,4 @@ _EMPTY_LITERALS = {
 }
 
 
-__all__ = ["OpenLiteralAnalyzerMixin", "without_call_parameters"]
+__all__ = ["OpenLiteralAnalyzerMixin", "builds_result", "without_call_parameters"]
