@@ -100,3 +100,21 @@ def test_malformed_enums_are_rejected(parse: Parse, source: str, line: int, text
     assert isinstance(error, ParserError)
     assert text in str(error)
     assert error.line == line
+
+
+def test_a_variant_may_have_a_result_type(parse: Parse) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    source = "enum E[T]:\n    A { value: int64 } -> E[int64]\n    B -> E[list[T]]\n    C\n"
+    results = [variant.metadata["result_type"] for variant in parse(source)["body"][0].children]
+
+    assert results[0].type == ASTType.GENERIC_TYPE
+    assert (results[0].value, len(results[0].children)) == ("E", 1)
+    assert results[1].children[0].type == ASTType.GENERIC_TYPE
+    assert results[2] is None
+
+
+def test_an_arrow_needs_a_type(parse: Parse) -> None:
+    with pytest.raises(ExceptionGroup) as raised:
+        parse("enum E[T]:\n    A ->\n")
+
+    assert isinstance(raised.value.exceptions[0], ParserError)
