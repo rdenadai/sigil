@@ -106,7 +106,8 @@ never has. The loop is right then, but the invariant says too little.
 
 `decreases` proves that the loop ends. Without it the rest still counts, but only if the
 loop ends, and the summary says so: `verified 1 function(s) (1 only if the loops end)`. So
-does that of a function that calls it. A `for` always ends.
+does that of a function that calls it, or that compares or prints objects, whose methods
+can loop. A `for` over a range always ends.
 
 ## Code that needs a proof
 
