@@ -74,12 +74,19 @@ other handles of the standard library.
 ```sigil
 module std.worker
 
+export enum WorkerReason:
+    Trapped
+    Cancelled
+    Closed
+    InvalidArgument
+    Other { errno: int32 }
+
 export record WorkerError:
-    code: string
+    reason: WorkerReason
     message: string
 ```
 
-The module's Sigil code is only the error record; every operation needs the
+The module's Sigil code is only the error record and its reasons; every operation needs the
 runtime. Calls are written qualified (`worker.spawn`, `worker.cancel`), which
 avoids any question about the SEP-023 builtins `spawn` and `cancel`.
 Native table entries:
@@ -167,7 +174,7 @@ behave the same way.
 
 An initializer in a worker cannot start another worker: that worker would run
 the same initializer, and start one more, without end. There, `spawn` returns
-`Err` with code `invalid_argument`. An initializer in the main thread can.
+`Err` with the reason `InvalidArgument`. An initializer in the main thread can.
 
 ### Entry function
 
@@ -282,11 +289,11 @@ only mutable memory two workers see. STM and locks are deferred.
 
 `worker.channel[T](capacity)` creates a bounded multi-producer,
 single-consumer channel; `capacity` from 1 to 2^20, otherwise
-`Err(invalid_argument)`.
+an `Err` with the reason `InvalidArgument`.
 
 - `send(sender, value)` enqueues a copy or move of `value`. Its Task suspends
   while the channel holds `capacity` undelivered messages, which gives
-  backpressure without polling. It returns `Err(closed)` once the channel is
+  backpressure without polling. It returns `Err(Closed)` once the channel is
   closed or its receiver is gone; the value is then dropped.
 - `recv(receiver)` returns the oldest message, suspending while none is
   queued. It returns `Ok(None)` once the channel is closed and drained, which
@@ -298,7 +305,7 @@ single-consumer channel; `capacity` from 1 to 2^20, otherwise
   different runtimes interleave in an unspecified order.
 - Sending a `Sender` creates an alias in the receiving runtime. Sending a
   `Receiver` transfers it: at the call, every alias in the old runtime becomes
-  closed (`recv` returns `Err(closed)`, also one that waits), and the new
+  closed (`recv` returns `Err(Closed)`, also one that waits), and the new
   runtime owns the receiving end. At most one runtime can receive. If the
   message is never delivered, the receiving end is gone with it. A `Receiver`
   that is sent into its own channel, which an enum type permits, can never be
@@ -315,10 +322,10 @@ worker (SEP-023).
 | Worker outcome | `join` result |
 |---|---|
 | entry returned `value` | `Ok(value)` (a `Result` returned by the entry stays nested) |
-| trapped | `Err` with code `trapped`, message the trap text |
-| async entry cancelled by `worker.cancel` | `Err` with code `cancelled` |
-| thread could not start, no memory for its stack, or no event loop for the caller | `spawn` itself returns `Err` with code `worker_failure` |
-| no file descriptors for the event loop of the worker | `Err` with code `trapped` |
+| trapped | `Err` with the reason `Trapped`, message the trap text |
+| async entry cancelled by `worker.cancel` | `Err` with the reason `Cancelled` |
+| thread could not start, no memory for its stack, or no event loop for the caller | `spawn` itself returns `Err` with the reason `Other { errno }` |
+| no file descriptors for the event loop of the worker | `Err` with the reason `Trapped` |
 
 `worker.cancel(w)` asks the worker to stop. An async entry receives a SEP-023
 cancellation of its main Task, delivered at its next suspension point, also
@@ -330,7 +337,7 @@ suspension point and runs to completion; `cancel` cannot stop a CPU loop.
 
 A trap in a worker does not end the process. The worker prints
 `worker trapped: <message>` to stderr, stops, and its `join` returns
-`Err(trapped)`. The objects it owned are leaked, not freed: they may be in an
+`Err(Trapped)`. The objects it owned are leaked, not freed: they may be in an
 inconsistent state, and leaking a bounded amount once per trap is safer than
 running releases through half-updated objects. Each runtime keeps a list of
 its channel ends, and a trap closes them, so other runtimes see the channels
@@ -377,17 +384,17 @@ A worker's own exit follows the same rule for the workers it spawned.
   user type runs, which could wait for another worker. The order of lines from different workers is unspecified.
 - **stdin.** `input()` reads one whole line under the stdin lock and may be
   used in any worker. `io.read_line()` works only in the main runtime in this
-  SEP; in a worker it returns `Err(invalid_argument)`, because SEP-040's stdin
+  SEP; in a worker it returns an `Err` with the reason `InvalidArgument`, because SEP-040's stdin
   reader is a single per-process reader.
 - **Processes.** A worker may use `std.process`. Each runtime spawns on its
   own loop; libuv dispatches `SIGCHLD` to the right loop.
 
 ## Errors
 
-`WorkerError` is a plain record with the SEP-018 shape. Codes:
-`invalid_argument`, `trapped`, `cancelled`, `closed`, `worker_failure`.
+`WorkerError` is a plain record with a `reason` and a `message`
+([SEP-061](061-errors-of-the-standard-library.md)).
 `async main` may return `Result[None, WorkerError]`; an `Err` prints
-`worker error [code]: message` to stderr and exits with status 1, matched by
+`worker error [Trapped]: message` to stderr and exits with status 1, matched by
 `std.worker` identity. SEP-023's list of `main` return types gains it when
 this SEP is implemented.
 

@@ -17,11 +17,11 @@ async fn main() -> Result[None, ProcessError]:
     print(process.success(sorted.status))
     match await process.run('no-such-program'):
         Ok(_) => print('started')
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     return Ok(None)
 ```
 
-This prints `a`, `b`, `true`, and `not_found`. Run
+This prints `a`, `b`, `true`, and `NotFound`. Run
 [`21d-child-processes.sl`](../../examples/04-expert/21d-child-processes.sl) for a
 complete program.
 
@@ -98,16 +98,16 @@ fn exit(code: int32) -> None
 
 ## Errors
 
-`ProcessError` is a record with `code: string` and `message: string`:
+`ProcessError` is a record with `reason: ProcessReason` and `message: string`:
 
-| Code | Meaning |
+| Reason | Meaning |
 |---|---|
-| `invalid_argument` | an empty name, a NUL character, a bad environment name, a signal outside 1 to 64, or a negative count |
-| `not_found` | no such program or folder |
-| `permission_denied` | the system refused |
-| `closed` | the pipe was closed before |
-| `backpressure` | too many writes to the pipe still wait |
-| `process_failure` | any other failure |
+| `InvalidArgument` | an empty name, a NUL character, a bad environment name, a signal outside 1 to 64, or a negative count |
+| `NotFound` | no such program or folder |
+| `PermissionDenied` | the system refused |
+| `Closed` | the pipe was closed before |
+| `Backpressure` | too many writes to the pipe still wait |
+| `Other { errno: int32 }` | any other failure, with the number that the system gives it, or 0 |
 
 A program that fails is not an error of `run`: look at its `status`.
 

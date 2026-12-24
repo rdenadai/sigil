@@ -150,6 +150,12 @@ class CallMixin(PathMixin):
         self.end_variable(variable, node, name)
 
     def end_variable(self: Any, variable: Variable, node: ASTNode, name: str) -> None:
+        if node.metadata.get("junction_distributed_arguments"):
+            if self.use(variable, node):
+                problem = f"would be finished by `{name}` once for each member of the junction"
+                help = f"Evaluate the junction first, or loop over its values, and then call `{name}` with one value"
+                self.report(variable, node, MISUSED, problem, help=help)
+            return
         if isinstance(self.home.node_types.get(id(node)), TaskType) and self.running is not node:
             if self.use(variable, node):
                 problem = f"is finished by `{name}` only when the call runs: write `await` or `spawn` before the call"

@@ -77,6 +77,9 @@ These operations run once for each member and give a junction of the results:
   type such as `any[int32]` or `Option[any[int32]]` takes the whole junction instead. A method of a
   collection or a string works the same way: `[1, 2].contains(any(1, 9))` gives
   `any(true, false)`.
+  In `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
+  write. `super.open(any(80, 81))` and a call on a value of type `T: Protocol` do the
+  same.
 - A call of a junction of functions or closures.
 - A read of a field, and a call of a method of a class, a protocol or a collection:
   `users.name`, `users.address.city`, `words.len()`.
@@ -116,6 +119,8 @@ These are errors when you compile:
   for each member (`E0431`). Handle the effect inside the function, or keep the
   values in a list and loop over it. The parts of a junction may perform:
   `any(perform Ask.next(1), 2)`, `values > perform Ask.next(2)`.
+- A call that ends a [`linear` or `affine`](../04-expert/13-linear-and-affine.md)
+  variable once for each member (`E0395`).
 
 These stop the program when it runs: a compound write to an `Option` field that
 holds `None`, and a conversion to a protocol of an object that contains itself.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.analyzer.renamed_names import old_code_help
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.comptime import merged_integer
 from src.analyzer.symbols import ClassSymbol, RecordSymbol, VariableSymbol
@@ -23,8 +24,20 @@ from src.analyzer.types import (
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.unions.coverage import missing_parts
+from src.analyzer.unions.protocol_tests import hides_type
 from src.parser.matching import has_bare_wildcard
 from src.parser.schema import ASTNode, ASTType
+
+
+def _why_open(missing: dict | None, subject: SemanticType) -> str | None:
+    """Say why only a `_` can end a match, or None when its arms cover every value."""
+    if missing is None:
+        return "The arms combine too many patterns to check that they cover every value"
+    if not missing:
+        return None
+    if hides_type(subject):
+        return f"A value of protocol {subject} can hold other types"
+    return f"Literals, ranges and lists of a fixed length do not cover every {subject}"
 
 
 class PatternAnalyzerMixin(AnalyzerBase):
@@ -106,7 +119,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
             }
             whole = missing == {} and node.children[-1].children[0].type != ASTType.IDENTIFIER_PATTERN
             if not whole and (not isinstance(subject_type, ResultType) or result_arms != {"Ok", "Err"}):
-                self._check_final_catch_all(node, previous_irrefutable, missing or {})
+                self._reject_missing_cases(missing or {}, node, subject_type)  # type: ignore[attr-defined]
+                self._check_final_catch_all(node, previous_irrefutable, _why_open(missing, subject_type))
         if expression and any(arm.metadata.get("equalities") for arm in node.children):
             self._type_unjoined_arms(node, result_types)  # type: ignore[attr-defined]
         elif expression and result_types:
@@ -127,7 +141,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             self._reject_escaping_part(node, "the match", self._node_type(node))  # type: ignore[attr-defined]
         return node
 
-    def _check_final_catch_all(self, node: ASTNode, previous_irrefutable: bool, missing: dict) -> None:
+    def _check_final_catch_all(self, node: ASTNode, previous_irrefutable: bool, note: str | None) -> None:
         """Require a final catch-all arm: one with a bare ``_``, an irrefutable tuple, or a rest-only list."""
         if not node.children:
             return
@@ -141,12 +155,12 @@ class PatternAnalyzerMixin(AnalyzerBase):
             and len(final.children) == 1
             and final.children[0].type == ASTType.REST_PATTERN
         )
-        example = next((pattern for pattern in missing.values() if pattern != "_"), None)
-        note = f"the arms do not cover `{example}`" if example else None
         if not wildcard and final.type != ASTType.TUPLE_PATTERN and not list_rest:
             self._raise_error("Match block must end with a bare '_' wildcard arm", node, code="E0376", note=note)
         elif len(final_arm.children) == 3:
-            self._raise_error("Match wildcard '_' must be unguarded to act as the catch-all arm", node, code="E0376")
+            self._raise_error(
+                "Match wildcard '_' must be unguarded to act as the catch-all arm", node, code="E0376", note=note
+            )
         elif not wildcard and not previous_irrefutable:
             self._raise_error("Final tuple pattern must be irrefutable", final_arm.children[0], code="E0376", note=note)
 
@@ -331,7 +345,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     field,
                     code="E0308",
                     note=f"{record.noun} '{record.name}' does not declare a field named '{name}'",
-                    help=f"Use one of the {record.noun.lower()}'s declared fields",
+                    help=old_code_help(record, field) or f"Use one of the {record.noun.lower()}'s declared fields",
                 )
             field_type = self._substitute_type(attribute.type, substitutions)  # type: ignore[attr-defined]
             field.metadata["field_type"] = attribute.type  # The coverage has its own substitutions.

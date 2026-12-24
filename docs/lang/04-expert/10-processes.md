@@ -48,7 +48,7 @@ status:
 | `signal: Option[int32]` | a signal ended it |
 
 `process.success(status)` is true for code 0. `Err` means that the program
-could not start: `not_found`, `permission_denied`, or `invalid_argument` for
+could not start: `NotFound`, `PermissionDenied`, or `InvalidArgument` for
 an empty name, a NUL character, or a bad environment name.
 
 `input` gives the program bytes to read on its stdin. Without it, stdin is

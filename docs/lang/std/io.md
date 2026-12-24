@@ -110,21 +110,26 @@ Protocols that `File` and `Buffer` satisfy, for functions that take either:
 ```text
 async fn sleep(milliseconds: int64) -> Result[None, IoError]
 async fn read_line() -> Result[Option[string], IoError]
-async fn read_file(path: string) -> Result[list[byte], IoError]
-async fn write_file(path: string, data: list[byte]) -> Result[None, IoError]
+async fn read_bytes(path: string) -> Result[list[byte], IoError]
+async fn read_text(path: string) -> Result[string, IoError]
+async fn write_bytes(path: string, data: list[byte], atomic: bool = false) -> Result[None, IoError]
+async fn write_text(path: string, text: string, atomic: bool = false) -> Result[None, IoError]
 ```
 
-- `sleep` gives `invalid_argument` for a negative duration. `sleep(0)` lets the
+- `sleep` gives `InvalidArgument` for a negative duration. `sleep(0)` lets the
   other ready Tasks run first. [`time.sleep`](time.md#waiting) takes a `Duration`
   instead of a number, and needs no `try`.
 - `read_line` gives `None` at the end of the input. Tasks that wait at the same
   time get one line each, in order. A line that a cancelled Task was waiting for
   goes to the next reader; one that had already arrived is lost with the Task.
-- `read_file` and `write_file` accept regular files only: a directory is
-  `is_directory`, and a pipe or a device is `invalid_argument`.
-- `write_file` creates the file or replaces its content. It copies `data` when it
-  starts, so later changes to the list do not reach the file. A cancelled write
-  can leave part of the file written.
+- The four file functions do what those of [`std.fs`](fs.md#whole-files) do. They
+  accept regular files only: a directory is `IsDirectory`, and a pipe or a device is
+  `InvalidArgument`.
+- `read_text` gives `InvalidData` for bytes that are not UTF-8.
+- `write_bytes` and `write_text` create the file or replace its content.
+  `write_bytes` copies `data` when it starts, so later changes to the list do not
+  reach the file. A cancelled write can leave part of the file written; one with
+  `atomic=true` leaves the old file.
 
 ## Text and bytes
 
@@ -137,8 +142,8 @@ fn decode_utf8(data: list[byte]) -> string
 
 ## `IoError`
 
-A record with `code: string` and `message: string`. The
-[codes of `std.fs`](fs.md#errors) are those of this module too.
+A record with `reason: IoReason` and `message: string`. The
+[reasons of `std.fs`](fs.md#errors) are those of this module too.
 
 [Standard library](README.md)
 

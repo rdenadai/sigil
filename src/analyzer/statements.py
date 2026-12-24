@@ -7,12 +7,14 @@ from dataclasses import replace
 from src.analyzer.base import JOINED_VALUES
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
-from src.analyzer.contracts.loops import EARLY_CHECKS
-from src.lexer.scanners import decode_integer_literal
 from src.analyzer.contracts.folding import constant
+from src.analyzer.contracts.loops import EARLY_CHECKS
 from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.matrix.elements import matrix_element_context
+from src.analyzer.place_help import place_help
+from src.analyzer.renamed_names import renamed_member_help
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.analyzer.shadowing import rename_hidden_names
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -23,30 +25,28 @@ from src.analyzer.symbols import (
     linkable_codegen_name,
 )
 from src.analyzer.type_system.resolution import spelled
-from src.analyzer.shadowing import rename_hidden_names
-from src.analyzer.place_help import place_help
 from src.analyzer.types import (
     BOOL,
     CALLABLE,
-    ArrayType,
     CHAR,
     INT8,
     INT32,
     INT64,
     NONE,
-    JunctionType,
     STRING,
     UNKNOWN,
+    ArrayType,
     ClassType,
     CollectionType,
     EnumType,
     FunctionType,
     GenericType,
+    IteratorType,
+    JunctionType,
     MapType,
     OptionType,
     PrimitiveType,
     RangeType,
-    IteratorType,
     RecordType,
     ResultType,
     SemanticType,
@@ -55,8 +55,8 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
 )
+from src.lexer.scanners import decode_integer_literal, is_custom_numeric_suffix
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
-from src.lexer.scanners import is_custom_numeric_suffix
 from src.parser.schema import ASTNode, ASTType
 
 INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
@@ -1286,7 +1286,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 symbol = module.members.get(name)
                 numeric_literal = module.numeric_literals.get(name)
                 if symbol is None and numeric_literal is None:
-                    self._raise_error(f"Unknown symbol '{name}' in module '{module_name}'", imported, code="E0362")
+                    self._raise_error(
+                        f"Unknown symbol '{name}' in module '{module_name}'",
+                        imported,
+                        code="E0362",
+                        help=renamed_member_help(module_name, name),
+                    )
                 if symbol is not None:
                     assert isinstance(symbol, Symbol)
                     if self.current_scope.contains_local(alias):

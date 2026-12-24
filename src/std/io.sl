@@ -1,7 +1,20 @@
 module std.io
 
+export enum IoReason:
+    NotFound
+    PermissionDenied
+    AlreadyExists
+    IsDirectory
+    NotDirectory
+    NotEmpty
+    NoSpace
+    InvalidData
+    InvalidArgument
+    Closed
+    Other { errno: int32 }
+
 export record IoError:
-    code: string
+    reason: IoReason
     message: string
 
 export protocol Reader:

@@ -62,7 +62,7 @@ async fn main() -> Result[None, WorkerError]:
 fn ok(value: int32) -> int32:
     return value
 """
-    shown = f"Err(WorkerError {{ code: trapped, message: {message} }})\n"
+    shown = f"Err(WorkerError {{ reason: Trapped, message: {message} }})\n"
     binary = build(tmp_path, source)
     result = run(binary)
     assert result.stderr == f"worker trapped: {message}\n"
@@ -87,13 +87,13 @@ async fn main() -> Result[None, WorkerError]:
     let failed = try worker.spawn(entry, 5)
     match await worker.join(failed):
         Ok(value) => print(value)
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     await io.sleep(1)
     return Ok(None)
 """
     result = run(build(tmp_path, source))
     assert result.stderr == "worker trapped: Runtime error: list.get: index 5 out of range for length 1\n"
-    assert (result.returncode, result.stdout) == (0, "trapped\n")
+    assert (result.returncode, result.stdout) == (0, "Trapped\n")
     run_with_tsan(tmp_path, result.stdout, stderr=result.stderr)
 
 
@@ -117,7 +117,7 @@ async fn main() -> Result[None, WorkerError]:
     message = "assertion failed: assert(line != 'second')\n  --> program.sl:6:5"
     result = run(build(tmp_path, source), stdin="first\nsecond\nthird\n")
     assert result.stderr == f"worker trapped: {message}\n"
-    trapped = f"Err(WorkerError {{ code: trapped, message: {message} }})"
+    trapped = f"Err(WorkerError {{ reason: Trapped, message: {message} }})"
     assert (result.returncode, result.stdout) == (0, f"first\n{trapped}\nthird\n")
 
 
@@ -289,19 +289,19 @@ async fn main() -> Result[None, WorkerError]:
     worker.cancel(early)
     match await worker.join(early):
         Ok(_) => print('not cancelled')
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     let plain = try worker.spawn(quick, 5)
     worker.cancel(plain)
     print(try await worker.join(plain))
     worker.cancel(plain)
     return Ok(None)
 """
-    cancelled = "Err(WorkerError { code: cancelled, message: join: the worker was cancelled })\n"
+    cancelled = "Err(WorkerError { reason: Cancelled, message: join: the worker was cancelled })\n"
     binary = build(tmp_path, source)
     result = run(binary)
     lines = result.stdout.splitlines()
     assert sorted(lines[:2]) == ["child cleaned", "entry cleaned"], result.stderr
-    assert result.stdout.count(cancelled) == 1 and lines[-2:] == ["cancelled", "5"]
+    assert result.stdout.count(cancelled) == 1 and lines[-2:] == ["Cancelled", "5"]
     assert (result.returncode, result.stderr) == (0, "")
     require_asan()
     assert run(asan_binary(tmp_path, tmp_path / "build/program.ll")).stdout == result.stdout
@@ -327,10 +327,10 @@ async fn main() -> Result[None, WorkerError]:
     worker.cancel(started)
     match await worker.join(started):
         Ok(_) => print('not cancelled')
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     return Ok(None)
 """
-    run_everywhere(tmp_path, source, "stopped\ncancelled\n")
+    run_everywhere(tmp_path, source, "stopped\nCancelled\n")
 
 
 def test_a_cancelled_main_cancels_its_workers(tmp_path: Path) -> None:
@@ -394,7 +394,7 @@ async fn main() -> Result[None, WorkerError]:
 """
     result = run(build(tmp_path, source))
     assert result.stderr == "worker trapped: deadlock: all tasks are waiting\n"
-    assert result.returncode == 0 and "code: trapped" in result.stdout
+    assert result.returncode == 0 and "reason: Trapped" in result.stdout
 
 
 def test_the_error_of_main_names_the_worker(tmp_path: Path) -> None:
@@ -408,7 +408,7 @@ async fn main() -> Result[None, WorkerError]:
     result = run(build(tmp_path, source))
     message = "Runtime error: list.get: index 5 out of range for length 1"
     assert (result.returncode, result.stdout) == (1, "")
-    assert result.stderr == f"worker trapped: {message}\nworker error [trapped]: {message}\n"
+    assert result.stderr == f"worker trapped: {message}\nworker error [Trapped]: {message}\n"
 
 
 def _c_program(tmp_path: Path, library: Path, driver: str, kind: str) -> Path:
@@ -440,7 +440,7 @@ fn show(name: string) -> None:
 extern 'C' fn start(count: int32) -> int32:
     match worker.spawn(show, `worker {count}`):
         Ok(_) => print('started')
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     return count
 """
     )
@@ -463,7 +463,7 @@ extern 'C' fn start(count: int32) -> int32:
     names.append(`c{count}`)
     match worker.spawn(show, names.get(2)):
         Ok(_) => print('started')
-        Err(error) => print(error.code)
+        Err(error) => print(error.reason)
     return int32(len(names))
 """
     )
@@ -490,14 +490,14 @@ let first: Result[Worker[int32], WorkerError] = worker.spawn(double, [1, 2])
 fn show(value: None) -> None:
     match first:
         Ok(_) => print('started')
-        Err(error) => print(`{error.code}: {error.message}`)
+        Err(error) => print(`{error.reason}: {error.message}`)
 
 async fn main() -> Result[None, WorkerError]:
     print(try await worker.join(try first))
     try await worker.join(try worker.spawn(show, None))
     return Ok(None)
 """
-    message = "invalid_argument: spawn: a worker cannot start another one while it initializes its modules"
+    message = "InvalidArgument: spawn: a worker cannot start another one while it initializes its modules"
     run_everywhere(tmp_path, source, f"4\n{message}\n")
 
 
@@ -526,7 +526,7 @@ async fn main() -> Result[None, WorkerError]:
     for n in 0..COUNT:
         match worker.spawn(wait, 1):
             Ok(one) => started.append(one)
-            Err(error) => refused.append(error.code)
+            Err(error) => refused.append(`{error.reason}`)
     let good = 0
     let trapped = 0
     for one in started:
@@ -551,17 +551,18 @@ def test_workers_without_file_descriptors_trap_with_a_message(tmp_path: Path) ->
 
 def test_spawn_reports_that_main_has_no_event_loop(tmp_path: Path) -> None:
     result = _limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NOFILE, 4)
-    assert result.stdout.splitlines()[-2:] == ["worker_failure"] * 2, result.stderr
+    assert result.stdout.splitlines()[-2:] == ["Other { errno: 24 }"] * 2, result.stderr
 
 
 def test_spawn_reports_that_a_worker_has_no_stack(tmp_path: Path) -> None:
     result = _limited(build(tmp_path, CROWD.replace("COUNT", "100")), resource.RLIMIT_AS, 400 << 20)
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
-    assert lines[:2] == ["true", "true"] and set(lines[3:]) == {"worker_failure"}
+    # ENOMEM from the memory of the stack, or EAGAIN from the thread.
+    assert lines[:2] == ["true", "true"] and set() < set(lines[3:]) <= {"Other { errno: 11 }", "Other { errno: 12 }"}
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="the limit does not hold for root")
 def test_spawn_reports_that_no_thread_can_start(tmp_path: Path) -> None:
     result = _limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NPROC, 1)
-    assert (result.returncode, result.stdout.splitlines()[-2:]) == (0, ["worker_failure"] * 2), result.stderr
+    assert (result.returncode, result.stdout.splitlines()[-2:]) == (0, ["Other { errno: 11 }"] * 2), result.stderr

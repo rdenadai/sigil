@@ -42,4 +42,7 @@ fn main() -> Result[None, RandomError]:
     # For keys and tokens. An Rng is not for secrets: its values can be predicted.
     let key = try random.secure_bytes(16)
     print(key.len())
+    match random.secure_bytes(-1):
+        Err(error) => print(error.reason)
+        _ => print('bytes')
     return Ok(None)

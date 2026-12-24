@@ -79,7 +79,7 @@ fn third(numbers: list[int32]) -> int32:
 async fn see_a_failure() -> Result[None, WorkerError]:
     match await worker.join(try worker.spawn(third, [1, 2])):
         Ok(number) => print(number)
-        Err(error) => print(`{error.code}: {error.message}`)
+        Err(error) => print(`{error.reason}: {error.message}`)
     return Ok(None)
 
 async fn main() -> Result[None, WorkerError]:

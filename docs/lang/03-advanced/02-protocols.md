@@ -355,7 +355,7 @@ fn load(path: string) -> Result[int32, Error]:
 
 fn describe(error: Error) -> string:
     if error is IoError:
-        return `check the path: {error.code}`
+        return `check the path: {error.reason}`
     return match error:
         SizeError { found } => `{found} digits`
         _ => error.message

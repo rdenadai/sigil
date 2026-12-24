@@ -394,7 +394,11 @@ print(values.len())          # 2
 
 `keys` and `values` copy the entries that exist when they run, so a later change
 of the map does not change the lists, and a loop over `keys()` can change the
-map. `remove` keeps the order of the other entries.
+map. `remove` keeps the order of the other entries. Its time does not grow with the
+map, also when a program removes the first entry again and again: it leaves a hole,
+and the holes close together, when they are more than half of the storage or when
+an operation reads every entry, such as `keys`. A loop steps over them, and closes
+them when it passed so many positions that closing costs no more. A set does the same.
 
 `contains` takes a second parameter, `by`, of type `string`. Its argument must
 be the literal `'key'` (the default) or `'value'`, given by name or by

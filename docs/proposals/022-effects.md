@@ -374,6 +374,9 @@ A `handle` may also be a statement of its own, which drops its value. A call
 may be one too, also of a variable that holds a closure or behind `?.`. A chained
 comparison, a map literal, the bounds of a range and both sides of `??` may
 perform, and the value of `??` converts to the type that its place expects.
+An assignment that performs also gives its value, as in
+`return self.total := perform E.read()` and `if (count += perform E.read()) > 3:`;
+an `abort` leaves its target as it was.
 `let x = o?.m()` keeps an `Option[None]` when `m` returns `None`, which tells
 whether the method ran.
 

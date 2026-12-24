@@ -60,6 +60,8 @@ class LambdasCodegenMixin(LocalGenericsCodegenMixin):
             if access.type == ASTType.CLASS_MEMBER_ACCESS
             and (access.value in self._local_semantic_types or access.value in self._active_captures)
         )
+        if any(node.type == ASTType.CLASS_MEMBER_ACCESS and node.value == "super" for node in body_nodes):
+            captures.add("self")
         captures.update(
             leaf.value
             for assignment in body_nodes

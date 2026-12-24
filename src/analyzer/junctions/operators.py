@@ -15,6 +15,7 @@ from src.analyzer.expressions.comparisons import (
 )
 from src.analyzer.expressions.static_values import COMPILER_TYPES
 from src.analyzer.open_literals import builds_result
+from src.analyzer.renamed_names import mark_compared_code
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -27,18 +28,18 @@ from src.analyzer.symbols import (
 )
 from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
-    TO_BASE,
     BOOL,
     BYTE,
-    ClassType,
     COMPLEX,
     FLOAT32,
     FLOAT64,
-    FunctionType,
-    GenericType,
     INT8,
     INT32,
     INT64,
+    TO_BASE,
+    ClassType,
+    FunctionType,
+    GenericType,
     JunctionType,
     MatrixType,
     ProtocolType,
@@ -59,6 +60,7 @@ def _takes_type(needle: ASTNode) -> bool:
 
 class JunctionOperatorAnalyzerMixin:
     def _visit_BinaryExpression(self: Any, node: ASTNode) -> ASTNode:
+        mark_compared_code(node)
         previous_expected = self._expected_expression_type
         membership = str(getattr(node.value, "value", node.value)).lower() in MEMBERSHIP_OPERATORS
         container = self._visit_container_first(node) if membership else None

@@ -56,7 +56,7 @@ def broadcast(kind: str, apply: Callable, *operands: Model) -> Model:
     for operand in operands:
         pairs = list(zip_longest(reversed(shape), reversed(operand.shape), fillvalue=1))[::-1]
         if any(one != other and 1 not in (one, other) for one, other in pairs):
-            raise Problem("shape")
+            raise Problem("Shape")
         shape = [other if one == 1 else one for one, other in pairs]
     cells = []
     for index in product(*map(range, shape)):
@@ -89,7 +89,7 @@ def along(kind: str, model: Model, axis: int, apply: Callable[[list], list]) -> 
 
 def spread(kind: str, values: list, ddof: int, *, root: bool) -> float:
     if len(values) <= ddof:
-        raise Problem("size")
+        raise Problem("Size")
     middle, total = 0.0, 0.0
     for value in values:
         middle += value
@@ -258,7 +258,9 @@ class Program:
             short = min(shape)
             self.show(f"{name}.diagonal()", pick(kind, [short], lambda index: (index[0], index[0])))
         found = [index for index in product(*map(range, shape)) if model.cells[model.offset(index)]]
-        self.show(f"{name}.nonzero()", lambda: Model("int64", [len(found), rank], [at for index in found for at in index]))
+        self.show(
+            f"{name}.nonzero()", lambda: Model("int64", [len(found), rank], [at for index in found for at in index])
+        )
         if kind != "bool":
             values = sorted(set(model.cells))
             self.show(f"{name}.unique()", lambda: Model(kind, [len(values)], values))

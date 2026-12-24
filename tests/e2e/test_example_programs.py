@@ -100,7 +100,7 @@ EXPECTED_OUTPUTS = {
     "a\nb\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
-    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
+    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\nopen\nclosed\n3\n",
     "02-intermediate/18b-swap-objects.sl": "[9, 10]\n[1, 2]\nvisits: 3\n([9, 10], visits)\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "02-intermediate/20-tests.sl": "5\n32\n",
@@ -179,7 +179,7 @@ EXPECTED_OUTPUTS = {
     ),
     "03-advanced/16l-errors-of-several-types.sl": (
         "closed\nloaded 7\nwrite a size: no size\nuse at most 999\nwait longer than 30 seconds\n"
-        "check the path: not_found\nthe file is closed: false\nlate: true\n1\n0\n"
+        "check the path: NotFound\nthe file is closed: false\nlate: true\n1\n0\n"
     ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
@@ -215,10 +215,10 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/26-random.sl": (
         "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
-        "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\n"
+        "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\nInvalidArgument\n"
     ),
     "02-intermediate/22b-open-files.sl": "- milk\n- bread\n- coffee\ntrue\n- milk\n4\n- MILK\n- bread\n- coffee\n- tea\n\n",
-    "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nnot_found\n",
+    "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nno such file\n",
     "02-intermediate/23-persistent-collections.sl": (
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
@@ -317,8 +317,8 @@ EXPECTED_OUTPUTS = {
         "[[-1.5, 2, 3],\n [5, 6, 7]]\n[true, false]\n[[0, 0],\n [0, 0]]\n[0.5, 0.5, 0.5]\n"
         "[true, true]\nint32\n[[1, 2],\n [3, 4]]\n[7, 8, 9]\n[7, 8, 9]\n[[1, 2], [3, 4]]\n[[7],\n"
         " [8],\n [9]]\n"
-        "Err(MatrixError { code: ragged, message: matrix.from_rows: the row at [1] has length 1, but the first row has length 2 })\n"
-        "Err(MatrixError { code: conversion, message: matrix.from_list: the value 300 at [1] has no exact int8 })\n"
+        "Err(MatrixError { reason: Ragged, message: matrix.from_rows: the row at [1] has length 1, but the first row has length 2 })\n"
+        "Err(MatrixError { reason: Conversion, message: matrix.from_list: the value 300 at [1] has no exact int8 })\n"
     ),
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": (
@@ -339,12 +339,12 @@ EXPECTED_OUTPUTS = {
     ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
-    "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",
-    "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nnot_found\n",
-    "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nnot_found\n",
+    "04-expert/21c-async-files.sl": "4\nolá\nIsDirectory\n",
+    "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nNotFound\n",
+    "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nNotFound\n",
     "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
     "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
-    "trapped: Runtime error: list.get: index 2 out of range for length 2\n",
+    "Trapped: Runtime error: list.get: index 2 out of range for length 2\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",

@@ -1,7 +1,17 @@
 module std.matrix
 
+export enum MatrixReason:
+    Ragged
+    Conversion
+    Overflow
+    Rank
+    Length
+    Shape
+    Size
+    Memory
+
 export record MatrixError:
-    code: string
+    reason: MatrixReason
     message: string
 
 export fn from_nested[T, V](values: V) -> Result[Matrix[T], MatrixError]:

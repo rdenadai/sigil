@@ -122,6 +122,16 @@ A method of an object, a collection or a string distributes over a junction in t
 receiver and the arguments evaluate once. A method that changes its collection, such as
 `append`, takes no junction, because it would run once for each member.
 
+An operand or an argument that is not a junction is the value itself in every
+call, not a copy: in `door.open(any(80, 81))` and `account + any(first, second)`,
+what the method writes to `self` stays in the object, as in `open(door, any(80, 81))`.
+That holds for each form of a method call. `super.open(any(80, 81))` runs the method of
+the base class for each member, and a call on a value of type `T: Protocol` runs the
+method of the type argument. The receiver is evaluated once.
+
+A call that ends a `linear` or `affine` variable cannot distribute
+([SEP-025](025-linear-types.md#paths)).
+
 Collection members are frozen snapshots within a junction. Read-only array,
 list, set, and map methods distribute; `list.append`, `array.set`, and
 `map.set` are rejected during analysis rather than trapping at runtime.

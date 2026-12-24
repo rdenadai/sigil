@@ -95,13 +95,13 @@ async fn main() -> None:
 fn secure_bytes(count: int64) -> Result[list[byte], RandomError]
 ```
 
-The bytes come from the system, and no program can predict them. `RandomError` has these
-codes:
+The bytes come from the system, and no program can predict them. `RandomError` has a
+`message` and one of these reasons, from the enum `RandomReason`:
 
-| `code` | Cause |
+| `reason` | Cause |
 |---|---|
-| `invalid_argument` | a negative `count` |
-| `unavailable` | the system refused, as a sandbox can |
+| `InvalidArgument` | a negative `count` |
+| `Unavailable` | the system refused, as a sandbox can |
 
 [Standard library](README.md)
 

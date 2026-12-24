@@ -320,7 +320,8 @@ sigil_receiver *sigil_receiver_share(sigil_receiver *receiver) {
 void sigil_worker_channel(int32_t capacity, const sigil_message_type *type, channel_result *result) {
     *result = (channel_result){0};
     if (capacity < 1 || capacity > LARGEST_CAPACITY) {
-        result->error = (std_error){text("invalid_argument"), text("channel: the capacity must be from 1 to 1048576")};
+        result->error = new_error(because(WORKER_INVALID_ARGUMENT),
+                                  text("channel: the capacity must be from 1 to 1048576"));
         return;
     }
     channel *made = allocate(sizeof(*made));
@@ -346,7 +347,7 @@ void sigil_worker_close(sigil_sender *sender) {
 }
 
 static void *send_reply(const channel_request *request, uint8_t is_closed) {
-    if (is_closed) return failed_reply(request->reply, "closed", "send: the channel is closed");
+    if (is_closed) return failed_reply(request->reply, because(WORKER_CLOSED), "send: the channel is closed");
     return new_reply(request->reply, 1);
 }
 
@@ -354,7 +355,7 @@ static void *recv_reply(const channel_request *request, message *item) {
     if (item == NULL) {
         /* No message comes any more: Ok(None), or an error when the Receiver went to another worker. */
         if (request->end->channel != NULL) return new_reply(request->reply, 1);
-        return failed_reply(request->reply, "closed", "recv: the receiver was sent to another worker");
+        return failed_reply(request->reply, because(WORKER_CLOSED), "recv: the receiver was sent to another worker");
     }
     const sigil_message_type *type = request->end->type;
     uint8_t *result = new_reply(request->reply, 1);
