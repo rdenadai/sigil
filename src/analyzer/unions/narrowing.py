@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from src.analyzer.contracts.loops import EARLY_CHECKS, checks_of
 from src.analyzer.symbols import SymbolTable, VariableSymbol
 from src.analyzer.types import SemanticType
 from src.analyzer.unions.type_tests import TypeTestAnalyzerMixin, logical_operator
@@ -226,6 +227,9 @@ class NarrowingAnalyzerMixin(TypeTestAnalyzerMixin):
 
     def _visit_LoopStatement(self, node: ASTNode) -> None:
         self._end_assigned_narrowing(_assigned_names(node), node)
+        # The checks before the test do not know what the test says.
+        checks, whole = checks_of(node), node.children
+        node.metadata[EARLY_CHECKS], node.children = checks, whole[len(checks) :] if checks else whole
         hooks = self._narrowing_hooks()
         if node.value is not None:
             hooks[id(node.children)] = lambda visit: self._visit_narrowed_block(
@@ -235,6 +239,8 @@ class NarrowingAnalyzerMixin(TypeTestAnalyzerMixin):
             super()._visit_LoopStatement(node)  # type: ignore[misc]
         finally:
             hooks.pop(id(node.children), None)
+            node.children = [*checks, *node.children] if checks else whole
+            del node.metadata[EARLY_CHECKS]
         if node.value is not None and ASTType.BREAK_STATEMENT not in self._loop_body_exits(node.children):  # type: ignore[attr-defined]
             self._narrow_after(node, self._narrowing_facts(node.value)[1])
 
@@ -244,7 +250,7 @@ class NarrowingAnalyzerMixin(TypeTestAnalyzerMixin):
 
     def _visit_AssertStatement(self, node: ASTNode) -> None:
         super()._visit_AssertStatement(node)  # type: ignore[misc]
-        if node.children:
+        if node.children and "loop" not in node.metadata:
             self._narrow_after(node, self._narrowing_facts(node.children[0])[0])
 
     def _visit_LogicalExpression(self, node: ASTNode) -> ASTNode:

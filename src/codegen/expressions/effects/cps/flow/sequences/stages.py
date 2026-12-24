@@ -184,8 +184,8 @@ def emit_perform(
             self._builder.ret(outcome)
             return
     prepared = [] if resumes else self._cps_operation_arguments(performed)
-    arguments = tuple(value for value, _, _ in prepared)
-    parameter_types = tuple(kind for _, kind, _ in prepared)
+    arguments = tuple(value for value, *_ in prepared)
+    parameter_types = tuple(kind for _, kind, *_ in prepared)
     captures = [(name, self._builder.load(slot)) for name, slot in self._cps_frame_locals().items()]
     callback = ir.Function(
         self.module,
@@ -283,11 +283,14 @@ def emit_perform(
         argument_types=parameter_types,
         capture_types=tuple(saved_types[name] for name, _ in captures),
     )
-    for argument, (value, parameter_type, borrowed) in zip(performed.children, prepared):
+    for argument, (value, parameter_type, borrowed, emitted) in zip(performed.children, prepared):
+        self._forget_expression_temporary(emitted)
         if self._type_ops_contains_complex(parameter_type) and argument.metadata.get("owned_typeops_result"):
             self._release_expression_temporary(value, parameter_type)
         elif not borrowed:
             self._release_managed(value, parameter_type)
+    # The request holds the arguments: release what they owned besides their values.
+    self._drain_expression_temporaries()
     if cleanup is not None:
         release_callback = self._emit_cps_frame_cleanup(cleanup, frame_type, captures, len(arguments), saved_types)
         action = ir.FunctionType(ir.VoidType(), (pointer,)).as_pointer()

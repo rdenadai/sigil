@@ -109,6 +109,43 @@ class _Translator:
         return f"(_signed({code}, {width}) & {(1 << (width + first)) - 1})", width + first
 
 
+_WHOLE = {"=": "==", "distinct": "!=", "div": "//", "mod": "%"} | {sign: sign for sign in ("<", "<=", ">", ">=")}
+
+
+def _whole_term(item: Any) -> str:
+    """A term with integers of mathematics. `div` and `mod` are those of Python for the positive divisors here."""
+    if isinstance(item, str):
+        return item.capitalize() if item in {"true", "false"} else item
+    head, *rest = item
+    if head == "_":  # Only the result of a function has a literal with its bits.
+        return str(rest[0].removeprefix("bv"))
+    parts = [_whole_term(part) for part in rest]
+    if head == "ite":
+        return f"({parts[1]} if {parts[0]} else {parts[2]})"
+    if head == "not" or head == "-" and len(parts) == 1:
+        return f"({head} {parts[0]})"
+    if head == "=>":
+        return f"(not {parts[0]} or {parts[1]})"
+    return f"({f' {_WHOLE.get(head, head)} '.join(parts)})"
+
+
+def compile_whole_terms(parameters: list[str], lines: list[str], *terms: str) -> Callable[..., tuple[int, ...]]:
+    """The same for definitions with integers of mathematics. A name whose value nobody asks for may divide by 0."""
+    source = [f"def run({', '.join(parameters)}):"]
+    for line in filter(None, lines):
+        _, name, _, _, value = _read(line)
+        source += [
+            "    try:",
+            f"        {name} = {_whole_term(value)}",
+            "    except ZeroDivisionError:",
+            f"        {name} = 0",
+        ]
+    results = ", ".join(_whole_term(_read(f"{term} ") if "(" in term else term) for term in terms)
+    names: dict[str, Any] = {}
+    exec("\n".join((*source, f"    return ({results},)")), names)  # noqa: S102
+    return names["run"]
+
+
 def compile_terms(widths: dict[str, int], lines: list[str], *terms: str) -> Callable[..., tuple[int, ...]]:
     """Return a function of the variables in `widths` that gives the values of `terms`, after the definitions."""
     parameters = ", ".join(widths)
@@ -125,4 +162,4 @@ def compile_terms(widths: dict[str, int], lines: list[str], *terms: str) -> Call
     return names["run"]
 
 
-__all__ = ["compile_terms"]
+__all__ = ["compile_terms", "compile_whole_terms"]

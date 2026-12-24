@@ -92,7 +92,7 @@ _LITERALS = {
 _COMPARED = {*COMPARISONS, TokenKeyword.AND, TokenKeyword.OR}
 
 
-def _only_compares(node: ASTNode, simple: set[str]) -> bool:
+def only_compares(node: ASTNode, simple: set[str]) -> bool:
     """Whether an expression only compares values that are ready, so that no operation in it can fail."""
     if node.type in _LITERALS:
         return True
@@ -104,7 +104,7 @@ def _only_compares(node: ASTNode, simple: set[str]) -> bool:
         known = node.value == TokenKeyword.NOT
     else:
         known = node.type == ASTType.LOGICAL_EXPRESSION and node.value in _COMPARED
-    return known and all(_only_compares(child, simple) for child in node.children)
+    return known and all(only_compares(child, simple) for child in node.children)
 
 
 class ContractLoweringMixin:
@@ -221,7 +221,7 @@ class ContractLoweringMixin:
                 # The analysis changes the tree of the clause, so this is another one.
                 "condition": deepcopy(condition),
                 "names": tuple(types),
-                "can_stop": not _only_compares(condition, simple),
+                "can_stop": not only_compares(condition, simple),
             },
         )
         self._contract_entries.append(entry)

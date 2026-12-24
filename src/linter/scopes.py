@@ -175,6 +175,7 @@ class NameRules:
             for target in targets:
                 if isinstance(target, ASTNode) and isinstance(target.value, str) and target.value != "_":
                     self.bind(target.value, target, UNUSED_VARIABLE)
+            self.walk(node.metadata)
             for statement in node.children[len(targets) + 1 :]:
                 self.statement(statement)
             self.close(self.scopes.pop())

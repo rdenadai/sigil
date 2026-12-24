@@ -43,7 +43,7 @@ def runtime_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     (runtime / "b.c").write_text(
         '#include "helper.h"\n#include <external.h>\n#include <stdio.h>\n'
         "int helper(void);\n"
-        "void sigil_stack_watch(void) {}\n"
+        "void sigil_stack_watch(void) {}\n"  # Every program calls it when it starts.
         'void sigil_print_i32(int n) { printf("%d\\n", n + helper() + VALUE + EXTERNAL + FLAG_VALUE); }\n'
     )
     log = tmp_path / "compile.log"

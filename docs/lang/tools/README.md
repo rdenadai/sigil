@@ -60,6 +60,8 @@ sigil build main.sl          # writes build/main
 
 See [Export a function to C](../04-expert/09-c-ffi.md#export-a-function-to-c). It
 also takes the [build options](#build-options), and `--verify` as `sigil check` does.
+`--verify=remove` also leaves out the overflow, division, and shift checks that are proven;
+see [Remove proven checks](../04-expert/17-static-verification.md#remove-proven-checks).
 
 ## `sigil check`
 
@@ -204,7 +206,7 @@ stable; use `sigil` for everything else.
 - `--test` takes `--filter`, `--fail-fast`, `--no-capture`, `--format=json`,
   `--cases`, `--seed`, and `--max-shrinks`.
 - `--emit`, `--build-dir`, `--link-lib`, `--link-search`, `--link-arg`,
-  `--optimize` (or `--optm`), `--verify`, and `--verbose` work as above.
+  `--optimize` (or `--optm`), `--verify`, `--verify=remove`, and `--verbose` work as above.
 - The file must end in `.sl`.
 
 [Language guide](../README.md)

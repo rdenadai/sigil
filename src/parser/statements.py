@@ -7,6 +7,7 @@ inheritance; the public ``Parser`` wires this mixin together with
 ``ExpressionParserMixin`` and ``ParserBase``.
 """
 
+from collections.abc import Set
 from typing import Any
 
 from src.lexer import (
@@ -25,8 +26,9 @@ from src.parser.constants import (
     TYPE_DEFAULT_FACTORIES,
     TYPE_PARSE,
 )
-from src.parser.contracts import ContractParserMixin
+from src.parser.contracts import FUNCTION_CLAUSES, ContractParserMixin
 from src.parser.declarations import DeclarationStatementParserMixin, ExternParserMixin
+from src.parser.loops import LoopParserMixin
 from src.parser.matching import MatchParserMixin
 from src.parser.properties import generator_function
 from src.parser.schema import (
@@ -39,7 +41,9 @@ from src.parser.schema import (
 )
 
 
-class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin, ExternParserMixin, MatchParserMixin):
+class StatementParserMixin(
+    ContractParserMixin, DeclarationStatementParserMixin, ExternParserMixin, LoopParserMixin, MatchParserMixin
+):
     """Statement-level grammar: declarations, control flow, and classes."""
 
     def _assignment(self) -> ASTNode:
@@ -123,7 +127,9 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
         declaration.metadata["ownership"] = word.value
         return declaration
 
-    def _get_wrapped_block(self, clauses: list[ASTNode] | None = None) -> list[ASTNode]:
+    def _get_wrapped_block(
+        self, clauses: list[ASTNode] | None = None, words: Set[str] = FUNCTION_CLAUSES
+    ) -> list[ASTNode]:
         """Parse a block of statements wrapped in indentation.
 
         Recovers from individual malformed statements via
@@ -132,7 +138,7 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
         instead of bubbling the error up and dropping the whole function;
         see tests/parser/test_parser_recovery.py.
 
-        The contract clauses at the start of a function body go to ``clauses``.
+        The contract clauses at the start of the block, which start with one of ``words``, go to ``clauses``.
         """
         body: list[ASTNode] = []
         block_depth = self._open_block()
@@ -158,7 +164,7 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
             elif self._skip_unexpected_indentation(block_depth):
                 continue
             try:
-                if clauses is not None and not body and self._starts_contract_clause({"requires", "ensures"}):
+                if clauses is not None and not body and self._starts_contract_clause(words):
                     clauses.append(self._contract_clause())
                     self._expect_line_end(clauses[-1])
                     continue
@@ -298,40 +304,10 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
             return self._match_statement()
 
         if token.type == TokenKeyword.LOOP:
-            outer_depth = self._indentation_depth()
-            try:
-                self._match({TokenKeyword.LOOP})
-                current = self._current_token()
-                loop_condition = self._expression() if current and current.type != TokenDelimiter.COLON else None
-                self._match({TokenDelimiter.COLON})
-                body = self._get_wrapped_block()
-            except ParserError:
-                self._synchronize_nested_block(outer_depth)
-                raise
-            return ASTNode(type=ASTType.LOOP_STATEMENT, value=loop_condition, children=body, token=token)
+            return self._loop_statement()
 
         if token.type == TokenKeyword.FOR:
-            outer_depth = self._indentation_depth()
-            try:
-                self._match({TokenKeyword.FOR})
-                iterator = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
-                iterators = [ASTNode(type=ASTType.IDENTIFIER, value=iterator.value, token=iterator)]
-                if self._accept({TokenDelimiter.COMMA}):
-                    item = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
-                    iterators.append(ASTNode(type=ASTType.IDENTIFIER, value=item.value, token=item))
-                self._match({TokenKeyword.IN})
-                iterable = self._expression()
-                self._match({TokenDelimiter.COLON})
-                body = self._get_wrapped_block()
-            except ParserError:
-                self._synchronize_nested_block(outer_depth)
-                raise
-            return ASTNode(
-                type=ASTType.FOR_STATEMENT,
-                value=iterators,
-                children=iterators + [iterable] + body,
-                token=token,
-            )
+            return self._for_statement()
 
         raise ParserError("Unexpected token in conditional", token.type, token.value, token.line, token.column)
 
@@ -459,15 +435,7 @@ class StatementParserMixin(ContractParserMixin, DeclarationStatementParserMixin,
             self._match({TokenDelimiter.COLON})
             body = self._get_wrapped_block(clauses)
         metadata: dict[str, Any] = {"extern_variadic": True} if variadic else {}
-        if clauses:
-            metadata["contract"] = tuple(clauses)
-            if not body:
-                raise ParserError(
-                    "A function needs a statement after its contract",
-                    line=clauses[-1].token.line,
-                    column=clauses[-1].token.column,
-                    code="E0400",
-                )
+        self._take_clauses(metadata, clauses, body, "function")
 
         function = ASTNode(
             type=(
