@@ -201,7 +201,7 @@ fn main() -> None:
 ```
 
 A function keeps all its clauses when nothing proves that it ends, or when they contradict
-each other. A clause also stays when it calls a function that has no complete proof.
+each other. A clause also stays when it calls a function, proven or not.
 The full rules are in
 [SEP-055](../../proposals/055-static-verification.md#removal-of-proven-checks).
 

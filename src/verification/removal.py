@@ -23,6 +23,25 @@ _ARGUMENTS = ("bound_arguments", "bound_argument_names", "bound_argument_default
 _RUNS = {ASTType.CALL_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}
 
 
+def _runs(condition: ASTNode) -> bool:
+    return any(part.type in _RUNS for part in nodes_of(condition))
+
+
+def _clauses(check: ASTNode) -> list[ASTNode]:
+    """The clauses that a check tests, as the source has them: for a call, those that the called function requires."""
+    if check.type == ASTType.CALL_EXPRESSION:
+        symbol: Any = check.metadata["resolved_symbol"]
+        clauses = symbol.declaration.metadata.get("requires", ())
+    else:
+        clauses = [check.metadata.get("contract") or check.metadata.get("measures")]
+    return [clause.metadata["condition"] for clause in clauses if clause is not None]
+
+
+def _place(condition: ASTNode) -> tuple[object, ...]:
+    token = condition.token
+    return (token.filename, token.line, token.column) if token is not None else (id(condition),)
+
+
 class Removal:
     def __init__(self, program: Program, holds: Callable[[Conditions, Obligation], bool]) -> None:
         self._program = program
@@ -63,12 +82,15 @@ class Removal:
         while incomplete := [name for name, uses in self._complete.items() if not uses <= self._complete.keys()]:
             for name in incomplete:
                 del self._complete[name]
+        # A clause that runs something stays, with every other check of it: a `decreases` has more than one.
+        kept = {_place(clause) for check in self._waiting for clause in _clauses(check.node) if _runs(clause)}
         for check in self._waiting:
             node = check.node
+            if any(_place(clause) in kept for clause in _clauses(node)):
+                continue
             if node.type == ASTType.ASSERT_STATEMENT and "contract" not in node.metadata:
                 # Its condition can change a variable, and a function in it can stop or print.
-                runs = any(part.type in _RUNS for part in nodes_of(node.children[0]))
-                node.metadata["proven_check"] = "result" if runs else "whole"
+                node.metadata["proven_check"] = "result" if _runs(node.children[0]) else "whole"
             elif not check.uses <= self._complete.keys():
                 continue
             elif node.type == ASTType.CALL_EXPRESSION:

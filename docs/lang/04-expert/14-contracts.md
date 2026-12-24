@@ -68,6 +68,9 @@ fn add(cart: Cart, price: int64) -> None:
     # error[E0391]: The `requires` clause of 'add' must be pure but changes its parameter 'cart'
 ```
 
+A clause has no assignment either (`E0392`), not even to a local variable, so the program
+does the same with and without its clauses. An `assert` may assign.
+
 If an operation fails inside a clause, such as a division by zero, the program stops and
 the message adds `inside contract:` with the clause.
 

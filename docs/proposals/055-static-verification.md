@@ -283,9 +283,11 @@ The rules are stricter than those of a warning:
 - **All other checks belong to the function that has them**, and go for all its callers. What is
   proven only at one call of a function without a contract does not count.
 - **A clause goes only when it could do nothing but hold.** An operation in it that may
-  stop the program needs a proof too. Each function that it calls must have a complete
-  proof of its own, and so must the functions that those call. Otherwise the clause stays,
-  because without it a stop or an endless call would disappear.
+  stop the program needs a proof too. Otherwise the clause stays, because without it a stop
+  would disappear.
+- **A clause that calls a function stays**, proven or not, also a built-in one such as `max`. A
+  `decreases` that does so stays with all its checks, and a `requires` that does so stays at
+  each call. A clause has no assignment (`E0392`, SEP-047), and one that had it would stay too.
 - **An `assert` can call a function that prints, or change a variable.** Its condition then
   still runs, and only the test of the result goes.
 - **A function that is proven only partially keeps every clause**, because a proof about a

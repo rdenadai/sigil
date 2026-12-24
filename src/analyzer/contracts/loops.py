@@ -140,7 +140,12 @@ class LoopContractMixin:
             ASTType.CONTRACT_CLAUSE,
             clause.value,
             token=clause.token,
-            metadata={**clause.metadata, "message": reason or clause.metadata.get("message"), "blame": "loop"},
+            metadata={
+                **clause.metadata,
+                "condition": condition,
+                "message": reason or clause.metadata.get("message"),
+                "blame": "loop",
+            },
         )
         return ASTNode(
             ASTType.ASSERT_STATEMENT, "assert", [condition], clause.token, {"contract": entry, "loop": reason}
