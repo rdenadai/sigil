@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ClassValueType,
     CollectionType,
     FunctionType,
+    EnumType,
     GenericType,
     IteratorType,
     TaskType,
@@ -642,7 +643,14 @@ class GenericAnalyzerMixin:
                 self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
         elif isinstance(expected, ArrayType) and isinstance(actual, ArrayType) and expected.length == actual.length:
             self._infer_type_arguments(expected.element, actual.element, bindings, node, error_code=error_code)
-        elif isinstance(expected, GenericType) and isinstance(actual, GenericType) and expected.base == actual.base:
+        elif (
+            isinstance(expected, GenericType)
+            and isinstance(actual, GenericType)
+            and expected.base == actual.base
+            or isinstance(expected, EnumType)
+            and isinstance(actual, EnumType)
+            and expected.symbol is actual.symbol
+        ):
             for left, right in zip(expected.arguments, actual.arguments, strict=True):
                 self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
         elif isinstance(expected, FunctionType) and isinstance(actual, FunctionType):

@@ -1,0 +1,15 @@
+x1
+Ok(None)
+worse
+Ok(None)
+x1
+Ok(None)
+Err(Worse)
+bad
+Ok(None)
+the rest
+Ok(None)
+Bad { reason: x1 }
+Ok(None)
+Worse
+Ok(None)

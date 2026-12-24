@@ -28,6 +28,7 @@ STATEMENT_KEYWORDS = frozenset(
         TokenKeyword.CLASS,
         TokenKeyword.ABSTRACT,
         TokenKeyword.RECORD,
+        TokenKeyword.ENUM,
         TokenKeyword.PROTOCOL,
         TokenKeyword.EFFECT,
         TokenKeyword.OVERRIDE,

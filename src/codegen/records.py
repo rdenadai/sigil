@@ -11,6 +11,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     GenericType,
     JunctionType,
     MapType,
@@ -131,13 +132,18 @@ class RecordCodegenMixin:
     ) -> None:
         semantic_type = self._substitute_type(semantic_type, substitutions)
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
-            if self._has_type_parameter(semantic_type.arguments):
+            if self._has_type_parameter(semantic_type.arguments):  # type: ignore[attr-defined]
                 return
             name = self._specialized_record_name(semantic_type.base.name, tuple(semantic_type.arguments))
             if name not in layouts:
                 record_node = self._record_declaration_node(semantic_type.base.name)
                 layouts[name] = (record_node, tuple(semantic_type.arguments))
                 pending.append((record_node, tuple(semantic_type.arguments)))
+        elif isinstance(semantic_type, EnumType):
+            if self._has_type_parameter(semantic_type.arguments):
+                return
+            for variant in semantic_type.symbol.variants:
+                self._collect_record_layouts(semantic_type.variant(variant), {}, layouts, pending)
         elif isinstance(semantic_type, RecordType):
             if semantic_type.name in layouts:
                 return

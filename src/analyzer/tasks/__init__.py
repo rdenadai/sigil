@@ -14,6 +14,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    EnumType,
     HandleType,
     MapType,
     RecordType,
@@ -136,14 +137,18 @@ class TaskAnalyzerMixin:
             "or Result[None, SharedError]"
         )
 
-    def _held_handle(self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()) -> str | None:
+    def _held_handle(self: Any, semantic_type: SemanticType, seen: set[SemanticType] | None = None) -> str | None:
         """The kind of handle, such as Task, that a value of this type holds directly or through record fields."""
-        if isinstance(semantic_type, HandleType):
+        seen = set() if seen is None else seen
+        if isinstance(semantic_type, HandleType) and not isinstance(semantic_type, EnumType):
             return semantic_type.kind
-        if isinstance(semantic_type, FunctionType) or semantic_type.name in seen:
+        if isinstance(semantic_type, FunctionType) or semantic_type in seen:
             return None
-        seen = seen | {semantic_type.name}
-        parts = [*_type_parts(semantic_type), *self._record_field_types(semantic_type)]
+        seen.add(semantic_type)  # The first handle ends the search, so one search needs each type once.
+        if isinstance(semantic_type, EnumType):
+            parts = [kind for name in semantic_type.symbol.variants for kind in semantic_type.fields(name).values()]
+        else:
+            parts = [*_type_parts(semantic_type), *self._record_field_types(semantic_type)]
         return next((kind for part in parts if (kind := self._held_handle(part, seen))), None)
 
     def _record_field_types(self: Any, semantic_type: SemanticType) -> list[SemanticType]:

@@ -32,6 +32,7 @@ from src.analyzer.types import (
     STRING,
     SemanticType,
     CollectionType,
+    EnumType,
     ClassType,
     FunctionType,
     GenericType,
@@ -317,7 +318,9 @@ class AnalyzerBase(
                 return True
         return False
 
-    def _contains_complex_value(self, semantic_type: SemanticType, seen_records: set[str] | None = None) -> bool:
+    def _contains_complex_value(
+        self, semantic_type: SemanticType, seen_records: set[SemanticType] | None = None
+    ) -> bool:
         seen_records = set() if seen_records is None else seen_records
         if semantic_type == COMPLEX:
             return True
@@ -349,26 +352,23 @@ class AnalyzerBase(
             else semantic_type
         )
         if isinstance(record_type, RecordType):
-            if record_type.name in seen_records:
+            if semantic_type in seen_records or too_deep_to_specialize(semantic_type):
                 return False
             record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
                 record_type.name
             )
             if not isinstance(record, RecordSymbol):
                 return False
-            seen_records.add(record_type.name)
+            seen_records.add(semantic_type)  # The first complex value ends the search.
             bindings = (
                 dict(zip(record.type_parameters, semantic_type.arguments, strict=True))
                 if isinstance(semantic_type, GenericType)
                 else {}
             )
-            try:
-                return any(
-                    self._contains_complex_value(self._substitute_type(field.type, bindings), seen_records)
-                    for field in record.fields.values()
-                )
-            finally:
-                seen_records.remove(record_type.name)
+            return any(
+                self._contains_complex_value(self._substitute_type(field.type, bindings), seen_records)
+                for field in record.fields.values()
+            )
         return False
 
     def _reject_none_union_member(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
@@ -563,7 +563,11 @@ class AnalyzerBase(
         return None
 
     def _selects_generic_class(self, kind: object) -> bool:
-        """Report whether a declared type names a generic class specialization."""
+        """Report whether a declared type names a generic class specialization, or an enum with type arguments."""
+        if isinstance(kind, UnionType):
+            return any(isinstance(member, EnumType) and member.arguments for member in kind.members)
+        if isinstance(kind, EnumType):
+            return bool(kind.arguments)
         if isinstance(kind, GenericType):
             return isinstance(kind.base, ClassType)
         nested = [getattr(kind, name, None) for name in ("inner", "success", "error", "element", "key", "value")]

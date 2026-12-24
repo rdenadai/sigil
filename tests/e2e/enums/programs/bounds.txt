@@ -1,0 +1,11 @@
+Empty
+Circle { radius: 1.5 }
+false
+{Circle { radius: 1.5 }: 1}
+Empty
+Empty
+Node { left: Leaf, value: x, right: Leaf }
+Empty
+Circle { radius: 2 }
+Circle { radius: 2 }
+[Leaf, Node { left: Leaf, value: 1+2i, right: Leaf }]
