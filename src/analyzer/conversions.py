@@ -328,17 +328,22 @@ def _literal_target(target: SemanticType, source: SemanticType) -> SemanticType:
     return target
 
 
+_KEEP_DECLARED_TYPE = frozenset({ASTType.MATCH_EXPRESSION, ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION})
+
+
 class ConversionAnalyzerMixin(AnalyzerBase):
     """Rewrites expressions whose storage does not match their declared type."""
 
-    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
+    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None, *, operand: bool = False) -> None:
         """Let a numeric literal take the floating type its value is declared with.
 
         Arithmetic made only of literals passes the type to its operands. Mixed arithmetic
-        does not: its literals take the type of the operand they meet. A `match` keeps the type for its arms.
+        does not: its literals take the type of the operand they meet. A `match` keeps the type for its arms,
+        and so does a node that has its value from one, but not as an `operand` of the value, as in `total += match ...`.
         """
-        if node.type == ASTType.MATCH_EXPRESSION:
-            node.metadata["declared_type"] = kind
+        if node.type in _KEEP_DECLARED_TYPE:
+            node.metadata["declared_type"] = None if operand else kind
+        place = kind
         while isinstance(kind, OptionType):
             kind = kind.inner
         kind = kind and (kind.wide or kind)
@@ -349,13 +354,13 @@ class ConversionAnalyzerMixin(AnalyzerBase):
                 # A complex value stores its components as float64.
                 _declare_literals(node, FLOAT64 if kind == COMPLEX else kind)
         elif node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
-            self._declare_wide_literal(node.children[0], kind)
+            self._declare_wide_literal(node.children[0], place, operand=operand)
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
-                self._declare_wide_literal(branch, kind)
+                self._declare_wide_literal(branch, place, operand=operand)
         elif node.type == ASTType.MATCH_EXPRESSION:
             for arm in node.children:
-                self._declare_wide_literal(arm.children[-1], kind)
+                self._declare_wide_literal(arm.children[-1], place, operand=operand)
         elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)

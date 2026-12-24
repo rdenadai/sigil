@@ -22,7 +22,7 @@ from src.analyzer.type_equations import is_ambiguous
 from src.analyzer.type_parts import component_types
 from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.resolution import TypeParameterScope, spelled
-from src.analyzer.types import EnumType, FunctionType, PartType, SemanticType, TypeParameterType, UnknownType
+from src.analyzer.types import EnumType, FunctionType, PartType, SemanticType, TypeParameterType, UnionType, UnknownType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -363,11 +363,17 @@ class EqualityAnalyzerMixin(AnalyzerBase):
             scope = scope.enclosing_scope
 
     def _expected_of_arms(self, match: ASTNode, equalities: dict[str, SemanticType]) -> SemanticType | None:
-        """Return the type that a match must have in an arm, or None while its place leaves some of it open."""
-        expected = self._expected_expression_type
-        if (declared := match.metadata.get("declared_type")) is not None:  # The type of the place around it can differ.
-            expected = self._substitute_type(declared, equalities)  # type: ignore[attr-defined]
-        if expected is None or is_open(without_call_parameters(expected)) or self._contains_unknown(expected):
+        """Return the type that a match must have in an arm.
+
+        None stands for a place that leaves some of it open, and for one whose type names no type parameter: the arms
+        cannot say more about that type, so they are joined as those of any other match.
+        """
+        # Only a match that is itself the value of a place has this type, not one that is an operand there.
+        declared = match.metadata.get("declared_type")
+        if declared is None or not self._contains_type_parameter(declared):  # type: ignore[attr-defined]
+            return None
+        expected = self._substitute_type(declared, equalities)  # type: ignore[attr-defined]
+        if is_open(without_call_parameters(expected)) or self._contains_unknown(expected):
             return None
         return expected
 
@@ -419,6 +425,10 @@ class EqualityAnalyzerMixin(AnalyzerBase):
                 help="Move the match to a function with its own type parameter, and call it from the class",
             )
 
+    @staticmethod
+    def _unions(kind: SemanticType) -> set[object]:
+        return {part for part in component_types(kind) if isinstance(part, UnionType)}
+
     def _type_unjoined_arms(self: Any, node: ASTNode, kinds: list[SemanticType]) -> None:
         """Type a match whose arms have equalities: each gives the expected type, or all give the same one."""
         expected = self._expected_of_arms(node, {})
@@ -431,6 +441,17 @@ class EqualityAnalyzerMixin(AnalyzerBase):
         known = [kind for kind in kinds if not isinstance(kind, UnknownType) and not is_open(kind)]
         different = [str(kind) for kind in dict.fromkeys(known)]
         if len(different) > 1:
+            # Arms such as `Ok(1)` and `Err('a')` have a common type, but the only one of int64 and T is a new union.
+            values = [arm.children[-1] for arm in node.children]
+            joined = self._join_arms(values, kinds)
+            made = self._unions(joined) - set().union(*map(self._unions, known))
+            if node.metadata.get("declared_type") is not None:  # The place can ask for a union.
+                made = set(filter(self._contains_type_parameter, made))
+            if not made and not self._contains_unknown(joined):
+                for value in values:
+                    self._convert_storage(value, joined)
+                self._record_type(node, joined)
+                return
             self._raise_error(
                 f"The arms of this match have different types: {', '.join(different)}",
                 node,

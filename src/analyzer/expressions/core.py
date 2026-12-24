@@ -75,6 +75,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnionType,
     UnknownType,
     can_assign,
     substitute_type,
@@ -522,10 +523,19 @@ class ExpressionAnalyzerMixin(
         """Analyze an assignment and validate its target and value types."""
         left = node.children[0]
         target = self.current_scope.lookup(left.value) if left.type == ASTType.IDENTIFIER else None
-        if isinstance(target, VariableSymbol):
-            right = self._visit_expecting(node.children[1], target.type)
+        kind = target.type if isinstance(target, VariableSymbol) else self._assigned_attribute_type(left)
+        if node.token is not None and node.token.value not in {"=", ":="}:
+            previous_expected = self._expected_expression_type
+            self._declare_wide_literal(node.children[1], kind, operand=True)  # type: ignore[call-arg]
+            self._expected_expression_type = kind
+            try:
+                right = self._safe_visit(node.children[1])
+            finally:
+                self._expected_expression_type = previous_expected
+        elif isinstance(target, VariableSymbol):
+            right = self._visit_expecting(node.children[1], kind)
         else:
-            right = self._visit_declared(node.children[1], self._assigned_attribute_type(left))
+            right = self._visit_declared(node.children[1], kind)
         right_type = self._node_type(right)
         if isinstance(right_type, UnknownType):
             return self._record_type(node, right_type) and node
@@ -792,7 +802,7 @@ class ExpressionAnalyzerMixin(
         for child in node.children:
             # Integer arithmetic keeps its own width, and the cast converts its result.
             if child.type != ASTType.BINARY_EXPRESSION or is_floating(child):
-                self._declare_wide_literal(child, target)
+                self._declare_wide_literal(child, target, operand=True)  # type: ignore[call-arg]
             self._safe_visit(child)
         operands = [self._node_type(child) for child in node.children]
         if target == STRING and self._visit_text_cast(node):  # type: ignore[attr-defined]
@@ -811,12 +821,18 @@ class ExpressionAnalyzerMixin(
             self._raise_error("try in finally requires an exhaustive catch", node, TypeMismatchError, code="E0300")
         previous_expected = self._expected_expression_type
         expected_return = self._function_return_types[-1] if self._function_return_types else None
-        if isinstance(expected_return, ResultType) and previous_expected is not None:
+        declared = node.metadata.get("declared_type")
+        if isinstance(expected_return, ResultType) and (place := declared or previous_expected) is not None:
             self._expected_expression_type = (
-                previous_expected
-                if isinstance(previous_expected, ResultType)
-                else ResultType(previous_expected, expected_return.error)
+                place if isinstance(place, ResultType) else ResultType(place, expected_return.error)
             )
+            # The value can still become an Option, a member of a union or a wider number. A type parameter stays exact.
+            if (
+                declared is not None
+                and not isinstance(declared, (OptionType, UnionType))
+                and self._contains_type_parameter(declared)  # type: ignore[attr-defined]
+            ):
+                self._declare_wide_literal(node.children[0], self._expected_expression_type)
         try:
             value = self._safe_visit(node.children[0])
         finally:
@@ -918,6 +934,8 @@ class ExpressionAnalyzerMixin(
         previous_finally = self._in_finally
         self._in_finally = False
         self._async_contexts.append(False)
+        if node.children[0].type == ASTType.MATCH_EXPRESSION and not infers_return and return_type != NONE:
+            self._declare_wide_literal(node.children[0], return_type)
         try:
             self._safe_visit(node.children[0])
             if infers_return:

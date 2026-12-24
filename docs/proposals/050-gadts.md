@@ -173,7 +173,7 @@ refinement counts as its base there, since both share the compiled code.
 Two arms can have different types that are both `T`: `int64` in one, `bool` in the
 other. Their common type says nothing, so a `match` with an equality in an arm does not
 join its arms. Each arm is checked against the expected type of the `match`, under its
-own equality. Without an expected type the arms must have the same type; otherwise it is
+own equality. Without an expected type the arms must have a common type; otherwise it is
 error `E0373`, which asks for one, as in `let value: T = match expr:`.
 
 The expected type reaches a `match` in any place that has a type: a `return`, a
@@ -181,6 +181,11 @@ declaration, an assignment, a field, a branch of `?:`, an element of a literal, 
 argument, and the arm of another `match`. For a parameter of a generic function, that type
 comes from the arguments before the `match` and from the expected result of the call. When
 neither tells it, write the type argument: `same[T](match expr: ...)`.
+
+Only a `match` that is itself the value of the place takes this type. As an operand, as in
+`2 + (match expr: ...)`, or in a cast, its arms must have the same type. Under `try` at a
+place of type `T`, each arm is a `Result[T, E]`. When the type of the place names no type
+parameter, no arm can say more about it, and the arms are joined as in any other `match`.
 
 A type error in an arm names the equalities of the types in its message:
 
