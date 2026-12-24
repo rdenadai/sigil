@@ -26,7 +26,11 @@ def hoist_variants(body: list[ASTNode]) -> None:
 
 def variant_example(variant: RecordSymbol, name: str | None = None) -> str:
     """Write a variant as a program does, with each field."""
-    return " ".join(filter(None, (name or variant.name, "{ " + ", ".join(_field_names(variant)) + " }")))
+    return " ".join(
+        filter(
+            None, (name or variant.name, "{ " + ", ".join(f"{field}: ..." for field in _field_names(variant)) + " }")
+        )
+    )
 
 
 def _field_names(variant: RecordSymbol) -> list[str]:

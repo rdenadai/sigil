@@ -51,8 +51,8 @@ def matching(subject: str, *arms: str) -> str:
     [
         ("let s = Shape.Square", "E0362", ["Enum 'Shape' has no variant 'Square'", "Circle, Rect, Empty"]),
         ("let s = Shape.Square { a: 1 }", "E0362", ["Enum 'Shape' has no variant 'Square'"]),
-        ("let s = Shape.Circle", "E0302", ["Variant 'Shape.Circle' has fields", "Shape.Circle { radius }"]),
-        ("let s = Shape.Circle(1.0)", "E0302", ["is built with braces", "Shape.Circle { radius }"]),
+        ("let s = Shape.Circle", "E0302", ["Variant 'Shape.Circle' has fields", "Shape.Circle { radius: ... }"]),
+        ("let s = Shape.Circle(1.0)", "E0302", ["is built with braces", "Shape.Circle { radius: ... }"]),
         ("let s = Shape.Empty()", "E0308", ["Variant 'Shape.Empty' has no fields", "Write `Shape.Empty` alone"]),
         ("let s = Shape.Empty {}", "E0308", ["Variant 'Shape.Empty' has no fields"]),
         ("let s = Shape.Rect { height: 2.0 }", "E0302", ["Missing required field 'width'", "Variant 'Shape.Rect'"]),
@@ -253,6 +253,20 @@ def test_a_misspelled_variant(subject: str, arms: list[str], code: str, text: st
 def test_a_name_unlike_a_variant_gets_no_spelling_help() -> None:
     source = matching("Shape = Shape.Empty", "other => 1", "_ => 2")
     assert_error(source, "E0321", "Remove the arm")
+
+
+@pytest.mark.parametrize(
+    ("value", "texts"),
+    [
+        ("Tree.Leaf", ["`let empty: Tree[int32] = Tree.Leaf`"]),
+        ("[Way.Down { next: Way.Up }]", ["type of 's' from a variant", "`let empty: Way[int32] = Way.Up`"]),
+        ("Way.Down { next: [] }", ["`let empty: list[int32] = []`"]),
+        ("Either.Left { value: 'x' }", ["write `Either[string, int32].Left` in place of `Either.Left`"]),
+    ],
+)
+def test_the_help_for_an_open_type_is_valid_code(value: str, texts: list[str]) -> None:
+    source = "enum Way[T]:\n    Up\n    Down { next: T }\nenum Either[A, B]:\n    Left { value: A }\n    Right { value: B }\n"
+    assert_error(source + in_main(f"let s = {value}"), "E0373", *texts)
 
 
 @pytest.mark.parametrize("name", ["First", "Second", "Third"])

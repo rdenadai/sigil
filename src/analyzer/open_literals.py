@@ -138,27 +138,35 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         kind = self._node_type(literal)
         if isinstance(kind, EnumType):
             text = str(literal.value)
-            example = f"{text.rsplit('.', 1)[0]}[{', '.join(['int32'] * len(kind.arguments))}]"
+            owner, _, variant = text.rpartition(".")
+            arguments = ("int32" if is_open(argument) else str(argument) for argument in kind.arguments)
+            example = f"{owner}[{', '.join(arguments)}]"
         else:
             text, example = _EMPTY_LITERALS[literal.type]  # type: ignore[index]
         source = "a variant" if isinstance(kind, EnumType) else "an empty literal"
         message = (
             f"Cannot infer the type of '{text if name is None else name}'{'' if name is None else f' from {source}'}"
         )
-        self._raise_error(message, literal, code="E0373", help=f"Give it a type, as in `let empty: {example} = {text}`")
+        advice = f"Give it a type, as in `let empty: {example} = {text}`"
+        if isinstance(kind, EnumType) and literal.children:
+            advice = f"Give its type arguments: write `{example}.{variant}` in place of `{text}`"
+        self._raise_error(message, literal, code="E0373", help=advice)
 
     def _open_literal(self, node: ASTNode) -> ASTNode | None:
         """Find the first empty literal inside a value that still has no type."""
         pending = [node]
+        variant = None
         while pending:
             part = pending.pop()
             if part.type in _EMPTY_LITERALS and not part.children and is_open(self._node_type(part)):
                 return part
             kind = self._node_type(part)
             if part.type == ASTType.RECORD_LITERAL and isinstance(kind, EnumType) and is_open(kind):
-                return part
+                if not part.children:
+                    return part
+                variant = variant or part  # A field may hold the literal that leaves the type open.
             pending.extend(reversed(part.children))
-        return None
+        return variant
 
     def unknown_type_error(self) -> SemanticError | None:
         """Return an error for a value that no other check found to have no type; it cannot be compiled."""
