@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.lexer.scanners import decode_integer_literal
+from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -117,6 +118,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or isinstance(declared_hint, OptionType)
             or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
             or self._nested_result_context(declared_hint) is not None
+            or matrix_element_context(declared_hint) is not None
             or value_node.type == ASTType.TRY_EXPRESSION
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
@@ -158,6 +160,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ASTType.SET_LITERAL,
             ASTType.LIST_LITERAL,
             ASTType.MAP_LITERAL,
+            ASTType.MATRIX_LITERAL,
         }:
             self._contextualize_literal(value, declared)  # type: ignore[attr-defined]
             value_type = self._node_type(value)

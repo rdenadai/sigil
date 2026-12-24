@@ -1,6 +1,7 @@
 """Native exports of bundled standard modules, independent of LLVM."""
 
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -15,6 +16,7 @@ from src.analyzer.types import (
     FunctionType,
     IteratorType,
     MapType,
+    MatrixType,
     OptionType,
     PipeType,
     RecordType,
@@ -32,6 +34,7 @@ NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
 FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
 SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
+MATRIX_ERROR = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
 STD_ERRORS: dict[SemanticType, str] = {
@@ -39,6 +42,7 @@ STD_ERRORS: dict[SemanticType, str] = {
     NET_ERROR: "net",
     PROCESS_ERROR: "process",
     SHARED_ERROR: "shared",
+    MATRIX_ERROR: "matrix",
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
@@ -87,6 +91,9 @@ _STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] 
 # The type parameter of a native that works on every type. Its C function takes the type-ops descriptor of the type
 # first, and pointers to the values.
 _T = TypeParameterType("T")
+_V = TypeParameterType("V")
+
+_INDICES = CollectionType("list", INT64)
 
 _AT: dict[str, SemanticType] = {"buffer": SHARED_BUFFER, "offset": INT64}
 
@@ -178,6 +185,12 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
     },
     "std.shared": _shared_functions(),
+    # The matrix kernels take the numbers of their types; see src/codegen/matrix/natives.py.
+    "std.matrix": {
+        "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
+        "fill": ({"operation": STRING, "shape": _INDICES, "value": _T}, MatrixType(_T), "sigil_matrix_fill"),
+        "nest": ({"operation": STRING, "values": _V}, ResultType(MatrixType(_T), MATRIX_ERROR), "sigil_matrix_nest"),
+    },
     "std.collections": {
         # Stops the program like an invalid list index does.
         "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error"),
@@ -277,6 +290,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
+    | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
@@ -293,6 +307,13 @@ def _blocks(module_name: str, name: str) -> bool:
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
+def _type_parameters(signature: FunctionType) -> tuple[str, ...]:
+    """Name the type parameters of a native in the order of their first use, the result before the parameters."""
+    kinds = (signature.returns, *signature.parameters)
+    names = (part.name for kind in kinds for part in component_types(kind) if isinstance(part, TypeParameterType))
+    return tuple(dict.fromkeys(names))
+
+
 def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
     symbols = []
     for name, (parameters, returns, lowering) in _NATIVE_FUNCTIONS.get(module_name, {}).items():
@@ -303,7 +324,7 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
                 name,
                 signature,
                 signature=signature,
-                type_parameters=(_T.name,) if _T in signature.parameters else (),
+                type_parameters=_type_parameters(signature),
                 codegen_name=qualified_codegen_name(module_name, name),
                 native_intrinsic=lowering,
                 is_private_native=(module_name, name) in _PRIVATE_NATIVES,

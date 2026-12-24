@@ -60,6 +60,9 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
 
     def _close_literal(self, node: ASTNode, target: SemanticType) -> None:
         """Write the type that `target` gives to the open literals inside a value."""
+        if node.type == ASTType.MATRIX_LITERAL:
+            self._retype_matrix_literal(node, target)  # type: ignore[attr-defined]
+            return
         kind = self._node_type(node)
         if not is_open(kind) or target == kind:
             return
