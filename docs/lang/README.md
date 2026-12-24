@@ -43,6 +43,7 @@ Larger programs: collections, classes, modules, files, and tests.
 - [Files](02-intermediate/08-files.md)
 - [Testing](02-intermediate/09-testing.md)
 - [Packages](02-intermediate/10-packages.md)
+- [Matrices](02-intermediate/11-matrices.md)
 
 ### [Advanced](03-advanced/README.md)
 
@@ -75,6 +76,7 @@ Control over when and how a program runs.
 ### [Standard library](std/README.md)
 
 - [`std.math`](std/math.md): roots, powers, logarithms, and angles
+- [`std.matrix`](std/matrix.md): matrices with a shape, and conversions from and to lists
 - [`std.collections`](std/collections.md): vectors, maps, and sets that keep their old versions
 - [`std.fs`](std/fs.md): files and directories
 - [`std.path`](std/path.md): paths as text
