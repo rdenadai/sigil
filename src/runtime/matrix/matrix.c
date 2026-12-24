@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 const uint8_t sigil_matrix_element_sizes[] = {1, 1, 4, 8, 4, 8, 1};
+const char *const sigil_matrix_dtype_names[] = {"bool", "int8", "int32", "int64", "float32", "float64"};
 
 /* errors */
 
@@ -43,6 +44,39 @@ int sigil_matrix_fail(sigil_matrix_result *result, const char *operation, const 
     return 0;
 }
 
+/* The indices of the element at a position in row-major order. */
+void sigil_matrix_write_position(sigil_matrix_note *note, const sigil_matrix *matrix, int64_t position) {
+    int64_t indices[SIGIL_MATRIX_MAX_RANK];
+    for (int64_t axis = matrix->rank - 1; axis >= 0; --axis) {
+        indices[axis] = position % matrix->shape[axis];
+        position /= matrix->shape[axis];
+    }
+    sigil_matrix_write_shape(note, matrix->rank, indices);
+}
+
+const char *sigil_matrix_no_memory(int64_t rank, const int64_t *shape, sigil_matrix_note *note) {
+    sigil_matrix_write(note, "not enough memory for the shape ");
+    sigil_matrix_write_shape(note, rank, shape);
+    return "memory";
+}
+
+/* integers of any width */
+
+int sigil_matrix_is_exact(int64_t value, int bits) {
+    uint64_t magnitude = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
+    while (magnitude != 0 && (magnitude & 1) == 0) magnitude >>= 1;
+    return magnitude >> bits == 0;
+}
+
+int64_t sigil_matrix_read_integer(const uint8_t *data, int64_t index, int kind) {
+    switch (kind) {
+        case SIGIL_MATRIX_INT8: return ((const int8_t *)data)[index];
+        case SIGIL_MATRIX_INT32: return ((const int32_t *)(const void *)data)[index];
+        case SIGIL_MATRIX_INT64: return ((const int64_t *)(const void *)data)[index];
+        default: return data[index];
+    }
+}
+
 /* creation */
 
 const char *sigil_matrix_check_shape(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t *size,
@@ -75,17 +109,31 @@ const char *sigil_matrix_check_shape(sigil_matrix_dtype dtype, int64_t rank, con
     return NULL;
 }
 
-sigil_matrix *sigil_matrix_try_allocate(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t size) {
-    size_t header = (sizeof(sigil_matrix) + (size_t)rank * sizeof(int64_t) + 15) & ~(size_t)15;
-    sigil_matrix *matrix = calloc(1, header + (size_t)size * sigil_matrix_element_sizes[dtype]);
+static size_t header_bytes(int64_t rank) {
+    return (sizeof(sigil_matrix) + (size_t)rank * sizeof(int64_t) + 15) & ~(size_t)15;
+}
+
+static sigil_matrix *start(sigil_matrix *matrix, sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape,
+                           int64_t size) {
     if (matrix == NULL) return NULL;
     matrix->refcount = 1;
     matrix->rank = rank;
     matrix->size = size;
+    matrix->frozen = 0;
     matrix->dtype = (uint8_t)dtype;
-    matrix->data = (uint8_t *)matrix + header;
+    matrix->data = (uint8_t *)matrix + header_bytes(rank);
     if (rank != 0) memcpy(matrix->shape, shape, (size_t)rank * sizeof(int64_t));
     return matrix;
+}
+
+sigil_matrix *sigil_matrix_try_allocate(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t size) {
+    return start(calloc(1, header_bytes(rank) + (size_t)size * sigil_matrix_element_sizes[dtype]), dtype, rank, shape,
+                 size);
+}
+
+sigil_matrix *sigil_matrix_try_reserve(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t size) {
+    return start(malloc(header_bytes(rank) + (size_t)size * sigil_matrix_element_sizes[dtype]), dtype, rank, shape,
+                 size);
 }
 
 sigil_matrix *sigil_matrix_allocate(const char *operation, sigil_matrix_dtype dtype, int64_t rank,
@@ -95,8 +143,7 @@ sigil_matrix *sigil_matrix_allocate(const char *operation, sigil_matrix_dtype dt
     if (sigil_matrix_check_shape(dtype, rank, shape, &size, &note) != NULL) sigil_matrix_stop(operation, &note);
     sigil_matrix *matrix = sigil_matrix_try_allocate(dtype, rank, shape, size);
     if (matrix == NULL) {
-        sigil_matrix_write(&note, "not enough memory for the shape ");
-        sigil_matrix_write_shape(&note, rank, shape);
+        sigil_matrix_no_memory(rank, shape, &note);
         sigil_matrix_stop(operation, &note);
     }
     return matrix;
