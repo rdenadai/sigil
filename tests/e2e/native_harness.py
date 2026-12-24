@@ -79,6 +79,8 @@ TSAN_FLAGS = ("-fsanitize=thread", "-pthread")
 ASAN_CACHE_ENV = "SIGIL_ASAN_CACHE"
 ASAN_FLAGS = ("-fsanitize=address", "-fno-omit-frame-pointer")
 # A sanitizer finding exits 99, so a test that expects status 1 still sees it.
+# Only for a program or tool that hangs. A busy machine made the same program take 27 s instead of 5 s.
+HANG_SECONDS = 180
 ASAN_OPTIONS = "detect_leaks=1:halt_on_error=1:exitcode=99"
 
 
@@ -115,7 +117,7 @@ def _compile_once(directory: Path, name: str, command: list[str], sources: list[
         # The other workers wait for these objects, so a few compilers can run at the same time.
         with ThreadPoolExecutor(3) as jobs:
             compiled = jobs.map(
-                lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=120), sources
+                lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=HANG_SECONDS), sources
             )
             list(compiled)
 
@@ -279,7 +281,7 @@ def run_program(
             text=True,
             input=input_data if input_data is not None else "",
             check=False,
-            timeout=30,
+            timeout=HANG_SECONDS,
         )
     return result
 
@@ -292,7 +294,7 @@ def _asan_is_available() -> bool:
 
 @lru_cache(maxsize=1)
 def _asan_pipeline() -> str:
-    version = subprocess.run(["opt", "--version"], capture_output=True, text=True, check=True, timeout=30).stdout
+    version = subprocess.run(["opt", "--version"], capture_output=True, text=True, check=True, timeout=HANG_SECONDS).stdout
     match = re.search(r"LLVM version (\d+)", version)
     if match is None:
         raise RuntimeError("Could not determine LLVM opt version")
@@ -315,7 +317,7 @@ def _instrument_ir(source: Path, tmp_path: Path, attribute: str, passes: str) ->
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=HANG_SECONDS,
     )
     assert instrumented.returncode == 0, instrumented.stderr
     compiled = subprocess.run(
@@ -324,7 +326,7 @@ def _instrument_ir(source: Path, tmp_path: Path, attribute: str, passes: str) ->
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=HANG_SECONDS,
     )
     assert compiled.returncode == 0, compiled.stderr
     return instrumented_object
@@ -347,7 +349,7 @@ def _asan_toolchain_key() -> bytes:
     for path in sorted(path for path in runtime.rglob("*") if path.suffix in {".c", ".h"}):
         digest.update(f"{path.relative_to(runtime)}\0".encode() + sha256(path.read_bytes()).digest())
     for tool in ("cc", "opt", "llc"):
-        version = subprocess.run([tool, "--version"], capture_output=True, check=True, timeout=30).stdout
+        version = subprocess.run([tool, "--version"], capture_output=True, check=True, timeout=HANG_SECONDS).stdout
         digest.update(str(shutil.which(tool)).encode() + version)
     digest.update(repr((NATIVE_RUNTIME_SOURCES, TASK_RUNTIME_SOURCES, pkg_config_libuv())).encode())
     return digest.digest()
@@ -402,7 +404,7 @@ def _link_instrumented(output: Path, program_ll: Path, instrumented_object: Path
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=HANG_SECONDS,
     )
     assert linked.returncode == 0, linked.stderr
     return output
@@ -457,7 +459,7 @@ def run_asan_binary(
         capture_output=True,
         text=True,
         check=False,
-        timeout=30,
+        timeout=HANG_SECONDS,
     )
     assert checked.returncode != 99 and "Sanitizer" not in checked.stderr, checked.stderr
     _record_asan_run()
