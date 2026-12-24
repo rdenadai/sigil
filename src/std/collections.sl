@@ -1,9 +1,17 @@
 module std.collections
 
 # The trees below have up to 32 children per node, so five bits of an index choose a child at each level.
-# A node never changes after it is built: an update builds the nodes on one path and refers to all the others.
-# So no code here may change a list that a node holds. `list.set` is avoided even on a new list: it compares the
-# old value with the new one, which can read two whole lists when the elements are lists.
+# A node never changes while two versions can reach it: an update builds the nodes on one path and refers to all the
+# others. So no code here may change a list that a node holds, except the `_in_place` updates and what they call.
+#
+# The compiler calls `x.append_in_place(v)` for `x := x.append(v)`, and the same for the other updates, when `x` is the
+# only reference to its collection. The old version would end there, so it becomes the new one. Its nodes and lists can
+# still belong to other versions: `object_held_once`, `item_held_once` and `list_held_once` tell, and what is shared is
+# copied first. Code of the program can run in `hash_of`, in `values_equal` and when a value is released, and it can
+# read `x`. So the key is found before the first change, and an old value lives until the last one.
+#
+# `list.set` is avoided even on a new list: it compares the old value with the new one, which can read two whole lists
+# when the elements are lists.
 
 # A branch has `children` and a leaf has `items`; the other list is empty.
 class Node[T]:
@@ -13,6 +21,15 @@ class Node[T]:
     fn new(children: list[Node[T]], items: list[T]):
         self.children = children
         self.items = items
+
+    # The child at `position`, for a change: a copy takes its place when another version holds it too.
+    pub fn own_child(self, position: int64) -> Node[T]:
+        if not list_held_once(self.children):
+            self.children := [...self.children]
+        if not item_held_once(self.children, position):
+            let shared = self.children.get(position)
+            replace_in_place(self.children, position, Node[T](shared.children, shared.items))
+        return self.children.get(position)
 
 # A copy of `values` with `value` at `position`, which can be the end.
 fn replaced[E](values: list[E], position: int64, value: E) -> list[E]:
@@ -36,6 +53,10 @@ fn without_last[E](values: list[E]) -> list[E]:
     let copy: list[E] = [...values]
     copy.pop()
     return copy
+
+fn replace_in_place[E](values: list[E], position: int64, value: E) -> None:
+    let old = values.remove(position)
+    values.insert(position, value)
 
 # The last 1 to 32 elements are in `tail`, outside the tree, so most calls of `append` copy one short list.
 # `depth` counts the levels of branches: a tree of depth 1 is a branch whose children are leaves.
@@ -144,6 +165,44 @@ export class PersistentVector[T]:
             depth := depth + 1
         root := self.with_leaf(root, depth, stored, Node[T]([], self.tail))
         return self.version(self.size + 1, depth, root, [value])
+
+    fn set_in_place(self, index: int64, value: T) -> PersistentVector[T]:
+        self.check('PersistentVector.set', index)
+        if index >= self.size - self.tail.len():
+            if not list_held_once(self.tail):
+                self.tail := [...self.tail]
+            replace_in_place(self.tail, index & 31, value)
+            return self
+        if not object_held_once(self.root):
+            self.root := Node[T](self.root.children, self.root.items)
+        let node = self.root
+        let level = self.depth
+        loop level > 0:
+            node := node.own_child(index >> (5 * level) & 31)
+            level := level - 1
+        if not list_held_once(node.items):
+            node.items := [...node.items]
+        replace_in_place(node.items, index & 31, value)
+        return self
+
+    # A full tail moves to the tree once in 32 calls, so that call makes a new version.
+    fn append_in_place(self, value: T) -> PersistentVector[T]:
+        if self.tail.len() == 32:
+            return self.append(value)
+        if not list_held_once(self.tail):
+            self.tail := [...self.tail]
+        self.tail.append(value)
+        self.size := self.size + 1
+        return self
+
+    fn pop_in_place(self) -> PersistentVector[T]:
+        if self.tail.len() <= 1:
+            return self.pop()
+        if not list_held_once(self.tail):
+            self.tail := [...self.tail]
+        let last = self.tail.pop()
+        self.size := self.size - 1
+        return self
 
     pub fn pop(self) -> PersistentVector[T]:
         if self.size <= 1:
@@ -288,6 +347,78 @@ class MapNode[K, V]:
         let node = self.with_children(self.child_bits ^ bit, without(self.children, slot))
         return node.with_entries(self.entry_bits | bit, keys, values)
 
+    fn own_entries(self) -> None:
+        if not list_held_once(self.keys):
+            self.keys := [...self.keys]
+        if not list_held_once(self.values):
+            self.values := [...self.values]
+
+    # Whether the path of `hash` goes on to a child.
+    pub fn leads_on(self, hash: int64) -> bool:
+        return self.child_bits != 0 and self.child_bits & self.bit(hash) != 0
+
+    # The child on the path of `hash`, for a change: a copy takes its place when another version holds it too.
+    pub fn own_child(self, hash: int64) -> MapNode[K, V]:
+        let position = popcount(self.child_bits & (self.bit(hash) - 1))
+        if not list_held_once(self.children):
+            self.children := [...self.children]
+        if not item_held_once(self.children, position):
+            let shared = self.children.get(position)
+            replace_in_place(self.children, position, shared.copy())
+        return self.children.get(position)
+
+    pub fn copy(self) -> MapNode[K, V]:
+        return self.with_entries(self.entry_bits, self.keys, self.values)
+
+    # Set the entry at `found`, or add one when `found` is -1. This node is the holder of `hash`.
+    pub fn put_entry(self, key: K, value: V, hash: int64, found: int64) -> None:
+        self.own_entries()
+        if found >= 0:
+            replace_in_place(self.values, found, value)
+            return
+        if self.level == LAST_LEVEL:
+            self.keys.append(key)
+            self.values.append(value)
+            return
+        let bit = self.bit(hash)
+        let index = popcount(self.entry_bits & (bit - 1))
+        if self.entry_bits & bit == 0:
+            self.keys.insert(index, key)
+            self.values.insert(index, value)
+            self.entry_bits := self.entry_bits | bit
+            return
+        # Another key has the slot, so both move to a new child.
+        let other = self.keys.get(index)
+        let child = MapNode[K, V](self.level + 1).put(other, self.values.get(index), hash_of(other))
+        child := child.put(key, value, hash)
+        if not list_held_once(self.children):
+            self.children := [...self.children]
+        self.children.insert(popcount(self.child_bits & (bit - 1)), child)
+        self.child_bits := self.child_bits | bit
+        self.keys.remove(index)
+        self.values.remove(index)
+        self.entry_bits := self.entry_bits ^ bit
+
+    # Remove the entry at `found` of the holder of `hash`. A child that keeps one entry gives it back to its parent.
+    pub fn drop_entry(self, hash: int64, found: int64) -> None:
+        let bit = self.level == LAST_LEVEL ? int64(0) : self.bit(hash)
+        if not self.leads_on(hash):
+            self.own_entries()
+            self.keys.remove(found)
+            self.values.remove(found)
+            self.entry_bits := self.entry_bits & ~bit
+            return
+        let child = self.own_child(hash)
+        child.drop_entry(hash, found)
+        if child.keys.len() == 1 and child.children.len() == 0:
+            self.own_entries()
+            let index = popcount(self.entry_bits & (bit - 1))
+            self.keys.insert(index, child.keys.get(0))
+            self.values.insert(index, child.values.get(0))
+            self.entry_bits := self.entry_bits | bit
+            self.children.remove(popcount(self.child_bits & (bit - 1)))
+            self.child_bits := self.child_bits ^ bit
+
 # The node at `level` for the entries at the indexes in `order`. It makes each child before the node that holds it.
 fn map_node[K, V](
     level: int64, keys: list[K], values: list[V], hashes: list[int64], order: list[int64]
@@ -373,6 +504,32 @@ export class PersistentMap[K, V]:
             return self
         return self.version(self.size - 1, self.root.without_key(key, hash_of(key)))
 
+    fn set_in_place(self, key: K, value: V) -> PersistentMap[K, V]:
+        let hash = hash_of(key)
+        let found = self.root.holder(hash).find(key, hash)
+        if not object_held_once(self.root):
+            self.root := self.root.copy()
+        let node = self.root
+        loop node.leads_on(hash):
+            node := node.own_child(hash)
+        node.put_entry(key, value, hash, found)
+        if found < 0:
+            self.size := self.size + 1
+        return self
+
+    fn remove_in_place(self, key: K) -> PersistentMap[K, V]:
+        let hash = hash_of(key)
+        let found = self.root.holder(hash).find(key, hash)
+        if found < 0:
+            return self
+        let old_key = self.root.holder(hash).keys.get(found)
+        let old_value = self.root.holder(hash).values.get(found)
+        if not object_held_once(self.root):
+            self.root := self.root.copy()
+        self.root.drop_entry(hash, found)
+        self.size := self.size - 1
+        return self
+
     pub fn equals(self, other: PersistentMap[K, V]) -> bool:
         if self.size != other.size:
             return false
@@ -438,6 +595,15 @@ export class PersistentSet[T]:
 
     pub fn remove(self, value: T) -> PersistentSet[T]:
         return self.contains(value) ? self.version(self.entries.remove(value)) : self
+
+    fn add_in_place(self, value: T) -> PersistentSet[T]:
+        if not self.contains(value):
+            self.entries := self.entries.set(value, true)
+        return self
+
+    fn remove_in_place(self, value: T) -> PersistentSet[T]:
+        self.entries := self.entries.remove(value)
+        return self
 
     pub fn equals(self, other: PersistentSet[T]) -> bool:
         return self.entries.equals(other.entries)

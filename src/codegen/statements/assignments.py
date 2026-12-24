@@ -342,6 +342,7 @@ class AssignmentsCodegenMixin:
     def _emit_assignment(self, node, *, discard=False):
         """Emit LLVM for an assignment expression."""
         node.metadata.pop("owned_typeops_result", None)
+        self._mark_receiver_ends(node)
         target = node.children[0]
         if target.type == ASTType.CLASS_MEMBER_ACCESS and target.metadata.get("module_member"):
             return self._emit_module_global_assignment(node, target, discard=discard)
