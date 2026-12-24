@@ -60,6 +60,7 @@ Designs without a guide page are in the
 | [Protocol parents, `static` requirements, `T: A & B`](03-advanced/02-protocols.md#extending-protocols) | [058](../proposals/058-core-protocols.md) | [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl) | partial |
 | [Text of every value, `Stringable` and `Sized` as bounds](03-advanced/02-protocols.md#protocols-that-every-program-has) | [058](../proposals/058-core-protocols.md) | [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl) | partial |
 | [`equals`, `hash`, `Equatable` and `Hashable`](03-advanced/02-protocols.md#equality-and-hashing) | [058](../proposals/058-core-protocols.md) | [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl) | partial |
+| [`compare` and `Comparable`](03-advanced/02-protocols.md#order) | [058](../proposals/058-core-protocols.md) | [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl) | partial |
 | [Generics](03-advanced/06-generics.md) | [021](../proposals/021-generics.md) | [`20-generics.sl`](../examples/03-advanced/20-generics.sl) | implemented |
 | [Row types, `{ name: string, ... }`](03-advanced/07-row-types.md) | [030](../proposals/030-row-polymorphism.md) | [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl) | implemented |
 | [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |

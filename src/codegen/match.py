@@ -98,6 +98,8 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
             expected_type or self._analysis["node_types"][id(node)],
             self._type_substitutions,  # type: ignore[attr-defined]
         )
+        if isinstance(result_semantic_type, OptionType):
+            expected_type = result_semantic_type  # An arm may give a payload or None.
         subject, subject_owners, subject_owned, tracked_subject = self._prepare_match_subject(node.value, subject_type)
         subject_slot = self._builder.alloca(subject.type, name="match_subject")
         self._builder.store(subject, subject_slot)

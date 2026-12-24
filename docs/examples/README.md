@@ -90,6 +90,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16d-protocol-parents.sl`](03-advanced/16d-protocol-parents.sl) | Protocols that extend others, several bounds, and static requirements | passing |
 | [`03-advanced/16e-text-of-values.sl`](03-advanced/16e-text-of-values.sl) | The text of records, classes, `Option`, `Result`, and collections; `Stringable` and `Sized` bounds | passing |
 | [`03-advanced/16f-equality-and-hashing.sl`](03-advanced/16f-equality-and-hashing.sl) | `equals` and `hash` of a class in `==`, `in`, sets, and map keys; `Equatable` and `Hashable` bounds | passing |
+| [`03-advanced/16g-comparable.sl`](03-advanced/16g-comparable.sl) | `compare` of a class in `<`, `min`, `max`, and `sort`; tuples in order; `Comparable` bounds | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
@@ -99,6 +100,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/20b-effects-result-catch.sl`](04-expert/20b-effects-result-catch.sl) | Effects and Result recovery | passing |
 | [`04-expert/20c-effect-input.sl`](04-expert/20c-effect-input.sl) | Answer an input request with a synchronous effect handler | passing |
 | [`04-expert/20d-effect-clauses.sl`](04-expert/20d-effect-clauses.sl) | Loops, `try/catch` and forwarding in a handler clause, and a local function that waits | passing |
+| [`04-expert/20e-effect-values.sl`](04-expert/20e-effect-values.sl) | The receiver of a call that waits for an argument, and values that convert in a function with effects | passing |
 | [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.io` timers | passing |
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |
@@ -118,7 +120,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/28c-c-structs.sl`](04-expert/28c-c-structs.sl) | `@repr(C)` structs, read and written through pointers in `unsafe:` | passing |
 | [`04-expert/29-pure-functions.sl`](04-expert/29-pure-functions.sl) | `pure fn`, read-only parameters, `& {}` on a callable type, and a pure protocol method | passing |
 | [`04-expert/30-contracts.sl`](04-expert/30-contracts.sl) | `requires`, `ensures`, and `invariant`, a contract that an override keeps, and `ensures` on a `Result` | passing |
-| [`04-expert/31-refinement-types.sl`](04-expert/31-refinement-types.sl) | Types with a condition over a number, a string, a record, and another such type; `Name.from` with `try` | passing |
+| [`04-expert/31-refinement-types.sl`](04-expert/31-refinement-types.sl) | Types with a condition over a number, a string, a record, and another such type; `Name.from` with `try`; a property test with valid values | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.

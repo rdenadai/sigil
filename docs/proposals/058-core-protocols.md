@@ -9,12 +9,12 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 3 of the [phasing](#phasing) are implemented:
+> **Status:** partial. Phases 1 to 4 of the [phasing](#phasing) are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
-> every value, and `Stringable`, `Sized`, `Equatable`, and `Hashable`. The other core
-> protocols are not.
+> every value, and `Stringable`, `Sized`, `Equatable`, `Hashable`, and `Comparable`.
+> The other core protocols are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl).
 
 ## Overview
 
@@ -221,7 +221,8 @@ equality and hashing of built-in types are those of today.
 - **A class prints its name** when it has no `to_string`, for example `Version`.
   Its fields may be private or lead back to itself, so they do not appear.
 - **Floats** keep IEEE rules for operators: `nan < 1.0` and `nan == nan` are
-  `false`. `compare` and `sort` need a total order, and put NaN last.
+  `false`. `compare` and `sort` need a total order, and put NaN last. So do the
+  parts of a tuple. `min` and `max` of two floats ignore a NaN, as before.
 
 ### Rules for a class
 
@@ -248,6 +249,45 @@ equality and hashing of built-in types are those of today.
 - A method with one of these names and another signature stays an ordinary
   method. Using the built-in is then an error that shows the expected
   signature.
+
+### Order
+
+- `<`, `<=`, `>`, `>=`, `min`, `max`, and `sort` compare the result of
+  `a.compare(b)` with zero. The operands have one type, as for `==`.
+- Two tuples compare part by part. The first parts that differ decide, then the
+  length of two variadic tuples.
+- `min` and `max` give the first value when the two have the same place.
+- `a.compare(b)` works on every type of the `Comparable` column above.
+- Two values of a protocol have no order, because each can have another type, and
+  a type parameter does not accept them for the same reason. `a.compare(b)`
+  compiles for them and traps when the types differ, as every `Self` argument does.
+- An `Option` has no order: nothing says where `None` belongs.
+
+### Which rule an operator follows
+
+One function of the analyzer decides it, `_binary_result` in
+`src/analyzer/expressions/core.py`. It takes the first of these that applies:
+
+1. A junction applies the operator to each of its values, and each result follows
+   this list again.
+2. A literal takes the type of the other operand.
+3. `and` and `or` take `bool`. `==`, `!=`, `in`, `not in`, `is`, and `is not` follow
+   the rules of equality and identity above. A matrix has these too.
+4. With a matrix on either side, the operator is the elementwise one of
+   [SEP-059](059-numeric-matrices.md), or an error. A matrix never gets an operator
+   from a protocol, so `m < n` cannot start to mean one `bool` for two whole
+   matrices.
+5. `<`, `<=`, `>`, and `>=` follow the order above.
+6. The other operators need numbers.
+
+`Addable` and the other arithmetic protocols (phase 7) come between 5 and 6, for an
+operand that is a class. A matrix or a number is never one, so the rules do not
+overlap. A bound `[T: Addable]` with a matrix as `T` is the one place where both meet:
+the specialized body has a matrix, and rule 4 applies to it.
+
+An operator that calls a method calls it through the vtable, so a contract of the
+method ([SEP-047](047-design-by-contract.md)) is checked, and a `pure` function that
+uses the operator needs a method without side effects.
 
 ### Deriving
 
@@ -368,7 +408,7 @@ generate the same code as today.
 
 ## Current state
 
-Phases 1 to 3 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+Phases 1 to 4 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -389,6 +429,18 @@ Of phase 3:
 - [`std.collections`](053-persistent-collections.md) has `==` and `hash(x)` through
   its methods `equals` and `hash`. Its collections never change, so they are keys
   when their elements are. The compiler has no other rule for their equality.
+  `hash(v)` is the public form: the method `hash` of these classes is private.
+
+Of phase 4:
+
+- `Comparable` is in `src/std/core.sl`.
+- Each type with an order that is not one instruction has one function that compares
+  two of its values (`src/codegen/typeops/ordering.py`). Operators, `min`, `max`,
+  `compare`, and `sort` call it. The table of operations of a type did not grow.
+- `sort` of numbers, characters, and strings uses the same functions of the runtime
+  as before. It was stable already.
+- `sort` holds its list, and `<`, `min`, and `max` hold their operands, while a method
+  runs.
 
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
@@ -411,7 +463,7 @@ compare values.
 2. `Stringable` and `Sized` everywhere: `print`, `string`, records, `Option`,
    `Result`, and the built-in types as bounds. **Implemented.**
 3. `Equatable` and `Hashable`, with `hash(x)`. **Implemented.**
-4. `Comparable`: operators, `min`, `max`, and a stable `sort`.
+4. `Comparable`: operators, `min`, `max`, and a stable `sort`. **Implemented.**
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
 6. `Cloneable`, `clone(x)`, and `@derive`.
 7. Arithmetic, `Default`, `Parsable`, and `Bounded`.
@@ -515,6 +567,18 @@ compare values.
   between two functions still compares identity.
 - **`hash(x)` gives no promise between runs or versions.** It is only equal for
   equal values in one run.
+- **Tuples use the total order of `compare` for `<` too.** Comparing the float
+  parts with the IEEE `<` was the alternative. Then `(nan, 1)` and `(nan, 2)` would
+  have no order, and `<` and `sort` would disagree on the same two tuples.
+- **Two protocol values have no order**, an error when the program is compiled.
+  Letting `<` trap when the types differ was the alternative, as `a.compare(b)` does.
+  An operator does not look like a call that can fail, and a bound finds the problem
+  earlier.
+- **A bound gives `<` by the shape of its method.** `[T: Ranked]` has it when `Ranked`
+  requires `compare(self, other: Self) -> int32`, also without `Comparable` as its
+  parent. Conformance is by structure everywhere else.
+- **A list cannot change while it is sorted.** The rule for `equals` holds for
+  `compare`: a change traps, and replacing the variable is allowed.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.

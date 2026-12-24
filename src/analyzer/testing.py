@@ -40,6 +40,9 @@ GENERATED_SCALARS = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT
 
 def without_generator(kind: SemanticType) -> SemanticType | None:
     """The first part of a type that no builtin generator makes, or None when there is one for all of it."""
+    if kind.wide is not None:
+        missing = without_generator(kind.wide)
+        return kind if missing == kind.wide else missing
     if kind in GENERATED_SCALARS:
         return None
     parts: tuple[SemanticType, ...]

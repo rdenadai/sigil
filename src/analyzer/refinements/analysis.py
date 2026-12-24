@@ -22,12 +22,13 @@ from src.analyzer.contracts.folding import LENGTHS, constant
 from src.analyzer.contracts.lowering import call_node, identifier_node
 from src.analyzer.contracts.names import REFINEMENT_ERROR, check_name, clause_name, convert_name
 from src.analyzer.conversions import arms_of
+from src.analyzer.refinements.domain import domain_of
 from src.analyzer.refinements.types import changing_part, refined_type
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.statements import INTEGER_LIMITS
 from src.analyzer.symbols import FunctionSymbol, RefinementSymbol, qualified_codegen_name
 from src.analyzer.type_parts import holds_refinement
-from src.analyzer.types import ClassType, OptionType, SemanticType, UnionType, UnknownType, can_assign
+from src.analyzer.types import FLOAT32, FLOAT64, ClassType, OptionType, SemanticType, UnionType, UnknownType, can_assign
 from src.lexer import TokenAnnotationTypes, TokenOperator
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
@@ -190,6 +191,11 @@ class RefinementAnalyzerMixin:
                 symbol.checks = (*(base.checks if base is not None else ()), own)
                 symbol.check = self.current_scope.lookup(check_name(symbol.name))
                 symbol.convert = self.current_scope.lookup(convert_name(symbol.name))
+                symbol.domain = domain_of(
+                    (clause.metadata["condition"] for clause in symbol.clauses),
+                    is_float=symbol.type.wide in {FLOAT32, FLOAT64},
+                    knows_len=bool(self._known_lengths()),
+                )
 
     def _visit_RefinementDeclaration(self: Any, node: ASTNode) -> None:
         symbol = self.current_scope.lookup(node.value)

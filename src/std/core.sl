@@ -20,3 +20,8 @@ export protocol Equatable:
 # hash(x), the elements of a set and the keys of a map. Equal values have equal hashes.
 export protocol Hashable(Equatable):
     fn hash(self) -> int64
+
+# a < b, a <= b, a > b, a >= b, min(a, b), max(a, b) and list.sort() order with it. The result is
+# negative when self comes before other, zero when they are equal in order, and positive after it.
+export protocol Comparable:
+    fn compare(self, other: Self) -> int32

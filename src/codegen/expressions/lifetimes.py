@@ -250,9 +250,9 @@ class _Marker:
         access = read
         while access.children:
             access = access.children[0]
+            if access.type == ASTType.CALL_EXPRESSION:
+                return False  # The result of a method is a value of its own.
             fields.append(str(access.value))
-        if access.type == ASTType.CALL_EXPRESSION:
-            return False
         return self._root_replaced(later, read) or self._fields_replaced(later, fields)
 
     def _root_replaced(self, later: frozenset[str], read: ASTNode) -> bool:

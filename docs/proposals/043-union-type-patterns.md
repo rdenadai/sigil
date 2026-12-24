@@ -299,6 +299,10 @@ Union members follow these rules:
   `E0300` and a row member is error `E0312`
   ([SEP-030](030-row-polymorphism.md)). Their values hide the concrete type
   that the tag records.
+- A collection of objects becomes a collection member of a protocol that the
+  objects have: a `list[City]` fits `Union[list[Named], int32]`. The first member
+  that fits is taken, and the elements are converted. The same conversion works
+  between two unions, and inside `Option` and `Result` (issue #405).
 - A union stores scalars, strings, lists, sets, maps, tuples, records, classes,
   `Option` values, `Task` and `TcpStream`. A callable, `Iterator`, `Result`,
   range, array, junction or pointer member is error `E0300`, whether written or inferred, as

@@ -6,13 +6,29 @@ from src.analyzer.types import BOOL, OptionType, can_assign
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
+# Statements that a caller makes around the result of an arm.
+_ARM_STATEMENTS = {ASTType.ASSIGNMENT_EXPRESSION, ASTType.RETURN_STATEMENT, ASTType.VARIABLE_DECLARATION}
+
+
 class MatchCPSCodegenMixin:
     def _cps_match_arm_statements(self, statement, position):
         """Normalize an arm statement, first binding the interpolations of an effectful template it uses.
 
         The surface pass binds such interpolations before a statement, but an arm result or a guard only
-        becomes a statement here. The rewrite works on a copy, so normalizing the same arm again binds again.
+        becomes a statement here. The rewrite works on a copy, because the caller may use the statement as it is.
+
+        The check of a form and its output ask for the same arm. Both use the first result, because an arm
+        that holds another match would otherwise double the work with each level.
         """
+        arm = statement.children[-1] if statement.type in _ARM_STATEMENTS else statement
+        key = id(arm), position, self._cps_normalizing_return_type, *self._type_substitutions.items()
+        if key not in self._cps_arm_forms:
+            # The arm is in the value to keep its id in use.
+            self._cps_arm_forms[key] = arm, self._cps_new_arm_statements(statement, position)
+        staged = self._cps_arm_forms[key][1]
+        return None if staged is None else list(staged)
+
+    def _cps_new_arm_statements(self, statement, position):
         copy = ASTNode(
             statement.type, statement.value, list(statement.children), statement.token, dict(statement.metadata)
         )
@@ -156,6 +172,8 @@ class MatchCPSCodegenMixin:
                 or item.children[0].type == ASTType.PERFORM_EXPRESSION
                 and all(self._handle_computation_is_pure(argument) for argument in item.children[0].children)
                 or self._cps_effectful_call(item.children[0]) is not None
+                or self._cps_embedded_conditional(item.children[0])
+                or item.children[0].type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}
             )
             for index, statement in enumerate(prefix)
             for item in self._cps_normalize_statement(statement, f"staged.{index}") or [statement]
@@ -495,7 +513,18 @@ class MatchCPSCodegenMixin:
         return kind == expected or isinstance(expected, OptionType) and can_assign(expected, kind)
 
     def _cps_match_supported(self, node, names, result_type):
-        if (
+        if not self._cps_match_suspends(node, result_type):
+            return False
+        # The value of an arm goes to the match, whose value may stay in this function.
+        returns, self._cps_normalizing_return_type = self._cps_normalizing_return_type, result_type
+        try:
+            return self._cps_match_arms_supported(node, names, result_type)
+        finally:
+            self._cps_normalizing_return_type = returns
+
+    def _cps_match_suspends(self, node, result_type):
+        """Report a match of `result_type` with an arm that performs, without a check of its arms."""
+        return not (
             node.type != ASTType.MATCH_EXPRESSION
             or not self._cps_match_type_fits(node, result_type)
             or not self._cps_supported_operation_result(self._node_semantic_type(node.value))
@@ -510,8 +539,9 @@ class MatchCPSCodegenMixin:
                 and (len(arm.children) != 3 or self._handle_computation_is_pure(arm.children[1]))
                 for arm in node.children
             )
-        ):
-            return False
+        )
+
+    def _cps_match_arms_supported(self, node, names, result_type):
         for index, arm in enumerate(node.children):
             pattern = arm.children[0]
             if not self._handle_computation_is_pure(pattern):

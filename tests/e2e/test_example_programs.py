@@ -125,6 +125,10 @@ EXPECTED_OUTPUTS = {
     "03-advanced/16f-equality-and-hashing.sl": (
         "true\nfalse\ntrue\ntrue\n{1250 cents, 100 cents}\nhome\ntrue\ntrue\nfalse\ntrue\n1\n2\n1\ntrue\ntrue\n"
     ),
+    "03-advanced/16g-comparable.sl": (
+        "[0.9, 1.2, 1.10]\ntrue\ntrue\n1.5\n[cook, shop, sweep, rest]\ntrue\n"
+        "[(1.0, final), (2.0, alpha), (2.0, beta)]\n3\npear\n1.10\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -270,6 +274,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/20d-effect-clauses.sl": (
         "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
     ),
+    "04-expert/20e-effect-values.sl": "Ana: [12]\nBia: []\ntea costs 12, gift free\n",
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",

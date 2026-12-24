@@ -209,6 +209,18 @@ def test_a_checked_value_acts_as_its_base(tmp_path: Path, group: str) -> None:
     run_with_asan(tmp_path, source, expected)
 
 
+def test_a_function_that_nothing_calls_can_take_a_type_with_a_refinement_inside(tmp_path: Path) -> None:
+    source = f"""\
+{PORT}
+fn unused(port: Option[Port]) -> bool:
+    return (port ?? 80) > 10
+
+fn main() -> None:
+    print('ok')
+"""
+    run_with_asan(tmp_path, source, "ok\n")
+
+
 def test_effects_tasks_and_generators_carry_a_refinement(tmp_path: Path) -> None:
     source = f"""\
 {PORT}

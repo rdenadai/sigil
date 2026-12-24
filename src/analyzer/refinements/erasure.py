@@ -20,12 +20,13 @@ _PLAIN = {str, int, bool, float, bytes, type(None)}
 
 def _parts(item: Any) -> Iterator[Any]:
     kind = type(item)
-    if kind is dict:
+    # The result of an analysis is a dictionary with attributes.
+    if isinstance(item, dict):
         yield from item.keys()
         yield from item.values()
     elif kind in {list, tuple, set, frozenset}:
         yield from item
-    elif kind.__module__.startswith("src."):
+    if kind.__module__.startswith("src."):
         yield from getattr(item, "__dict__", {}).values()
         for owner in kind.__mro__:
             names = getattr(owner, "__slots__", ())
@@ -52,7 +53,7 @@ def erase_refinements(analyses: dict[str, Any]) -> None:
         seen[id(item)] = item
         if isinstance(item, SemanticType) and item.wide is None and holds_refinement(item):
             kinds.append(item)
-        elif type(item) in {dict, set} and any(type(key) not in _PLAIN for key in item):
+        elif isinstance(item, (dict, set)) and any(type(key) not in _PLAIN for key in item):
             tables.append(item)
         pending.extend(_parts(item))
     for symbol in symbols:

@@ -1,18 +1,16 @@
-"""What the text of a value, a comparison and a hash run: a method of each object, which its real class decides."""
+"""What the text of a value, a comparison, an order and a hash run: a method of each object, which its real class decides."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from src.analyzer.core_methods import core_method_root
+from src.analyzer.core_methods import core_method_root, core_signature
 from src.analyzer.expressions.text import base_type, stringable_signature, text_parts
 from src.analyzer.purity.cells import ELEMENT, Cell
 from src.analyzer.purity.facts import BOUND_CALL, UNKNOWN, signature_of
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol
 from src.analyzer.types import (
-    BOOL,
-    INT64,
     AssociatedType,
     ClassType,
     CollectionType,
@@ -32,10 +30,11 @@ from src.parser.schema import ASTNode
 TO_STRING = "to_string"
 EQUALS = "equals"
 HASH = "hash"
+COMPARE = "compare"
 # A copy of a value indexes the keys of each set and map in it again. A program cannot write this name.
 COPY = "copy()"
 # What the compiler does with a value to run each of these methods, for an error.
-OPERATIONS = {TO_STRING: "shows", EQUALS: "compares", HASH: "hashes", COPY: "copies"}
+OPERATIONS = {TO_STRING: "shows", EQUALS: "compares", HASH: "hashes", COMPARE: "orders", COPY: "copies"}
 # Types that a call gives: a type parameter, or the type that a class declares for a protocol.
 OPEN_TYPES = (TypeParameterType, AssociatedType)
 
@@ -62,6 +61,10 @@ class TextScannerMixin:
         self.operate(EQUALS, (right, left), kind, node)
         self.copy_keys(left, kind, node)
         self.copy_keys(right, kind, node)
+
+    def order(self: Any, left: Cell | None, right: Cell | None, kind: SemanticType | None, node: ASTNode) -> None:
+        """Add what `left < right` does."""
+        self.operate(COMPARE, (left, right), kind, node)
 
     def look_up(self: Any, element: Cell | None, value: Cell | None, kind: SemanticType | None, node: ASTNode) -> None:
         """Add what a set or a map does to find a value: it hashes and compares keys."""
@@ -128,7 +131,7 @@ class TextScannerMixin:
     def core_methods(
         self: Any, kind: SemanticType, name: str
     ) -> Iterator[tuple[FunctionSymbol | None, dict[str, SemanticType]]]:
-        """The methods that can give the text or the hash of an object, or compare it, with their type arguments.
+        """The methods that can give the text or the hash of an object, or compare or order it, with their type arguments.
 
         The real class can be any subclass or, for a protocol, any class that has the other members. None stands for
         code that is not known. An object without the method shows the name of its class, or has an identity.
@@ -180,10 +183,7 @@ class TextScannerMixin:
             return stringable_signature(method) is not None
         if isinstance(owner, ClassSymbol):
             return core_method_root(owner, method.name) is not None
-        signature = signature_of(method)
-        given = (TypeParameterType("Self"),) if method.name == EQUALS else ()
-        returns = BOOL if method.name == EQUALS else INT64
-        return method.name in OPERATIONS and signature.parameters[1:] == given and signature.returns == returns
+        return core_signature(method)
 
     def unknown_types(self: Any, owner: Any, holder: Any) -> dict[str, SemanticType]:
         """The type parameters of a class that a value of type `owner` does not tell: it can be a generic subclass."""
@@ -192,4 +192,4 @@ class TextScannerMixin:
         return {name: UnknownType() for name in holder.type_parameters}
 
 
-__all__ = ["EQUALS", "HASH", "OPEN_TYPES", "OPERATIONS", "TO_STRING", "TextScannerMixin"]
+__all__ = ["COMPARE", "EQUALS", "HASH", "OPEN_TYPES", "OPERATIONS", "TO_STRING", "TextScannerMixin"]

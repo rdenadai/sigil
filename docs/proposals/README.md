@@ -149,7 +149,7 @@ Recommended order:
 3. [049](049-sum-types.md) sum types: implemented.
 4. [048](048-refinement-types.md) refinement types (implemented).
 5. [054](054-property-based-testing.md) property-based testing; it needs no
-   type-system change. Only its refinement generators are left.
+   type-system change. Only the seeding from SEP-055 is left.
 6. [051](051-compile-time-execution.md) compile-time execution.
 7. [050](050-gadts.md) GADTs, the most expensive analyzer work.
 8. [053](053-persistent-collections.md) persistent collections and

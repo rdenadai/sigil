@@ -2,12 +2,14 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <signal.h>
 #include <stdio.h>
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 /* The cases of one property test: where their choices come from, and what the runner learns about them.
@@ -23,9 +25,14 @@
 
 /* The runner neither shrinks nor replays a case with more choices than it records; see runner.py. */
 enum { LARGEST_SIZE = 100, MOST_RECORDED = 1 << 16 };
+/* Less than the time that the runner gives a case, so that the report can say what is wrong. */
+enum { MOST_REFUSING_SECONDS = 5 };
 
 static uint64_t random_state[4];
 static uint64_t case_size;
+static uint64_t grown_size; /* see sigil_grow_values */
+static uint64_t current_case;
+static time_t first_refusal; /* of the case, 0 before it */
 static const uint64_t *given; /* the choices to replay, NULL in a new case */
 static uint64_t given_count;
 static uint64_t used_count;
@@ -104,7 +111,46 @@ uint8_t sigil_choices_are_fresh(void) {
 }
 
 uint64_t sigil_case_size(void) {
-    return case_size;
+    return case_size > grown_size ? case_size : grown_size;
+}
+
+/* Values that a condition refuses */
+
+uint64_t sigil_choices_mark(void) {
+    return used_count;
+}
+
+void sigil_choices_reject(uint64_t mark) {
+    if (given != NULL) {
+        /* The shrinker turned a valid value into one that no test gets: the case counts as passed. */
+        finish_run();
+        _exit(0);
+    }
+    used_count = mark;
+    if (records && mark < MOST_RECORDED && ftruncate(status_file, (off_t)(8 + mark * 8)) != 0) _exit(2);
+}
+
+uint64_t sigil_grow_values(uint64_t size) {
+    uint64_t previous = grown_size;
+    grown_size = size < LARGEST_SIZE ? size : LARGEST_SIZE;
+    return previous;
+}
+
+uint8_t sigil_refused_too_long(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (first_refusal == 0) first_refusal = now.tv_sec;
+    return now.tv_sec - first_refusal > MOST_REFUSING_SECONDS;
+}
+
+_Noreturn void sigil_no_valid_value(const char *type, const char *condition, uint64_t attempts) {
+    const uint64_t status[] = {UINT64_MAX - 1, current_case};
+    if (status_file >= 0) write_status(status, sizeof(status), 0);
+    if (attempts == 0) fprintf(stderr, "Runtime error: %s has no valid value: requires %s\n", type, condition);
+    else
+        fprintf(stderr, "Runtime error: no valid value of %s after %" PRIu64 " attempts: requires %s\n", type, attempts,
+                condition);
+    exit(1);
 }
 
 uint64_t sigil_choice(uint64_t last, uint64_t fresh) {
@@ -167,7 +213,7 @@ static int64_t random_integer(int64_t low, int64_t high) {
         return edge < low ? low : edge > high ? high : edge;
     }
     if (kind < 5) {
-        uint64_t near = 2 * (case_size + 5);
+        uint64_t near = 2 * (sigil_case_size() + 5);
         return choice_to_integer(sigil_random_up_to(near < span ? near : span), low, high);
     }
     /* Any length in bits is equally likely, so that numbers of every magnitude come up. */
@@ -296,6 +342,8 @@ int32_t sigil_property_run(int32_t argument_count, char **arguments, void (*run_
     for (; index < end; ++index) {
         write_status(&index, sizeof(index), 0);
         used_count = 0;
+        current_case = index;
+        first_refusal = 0;
         if (!replays) start_case(seed, index);
         run_case();
     }
