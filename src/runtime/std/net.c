@@ -33,6 +33,7 @@ typedef struct {
     sigil_task *task;  /* NULL once cancelled */
     char *host;        /* NULL when it is not a usable name */
     int32_t port;
+    uint8_t shared; /* for listen */
     purpose purpose;
     const sigil_type_ops *string_ops; /* for the list of resolve */
     uint8_t busy;                     /* a native callback will still use this */
@@ -185,7 +186,7 @@ static void finish_listen(lookup *search) {
     }
     set_port(address, search->port);
     int status;
-    sigil_listener *listener = sigil_listener_open(address->ai_addr, &status);
+    sigil_listener *listener = sigil_listener_open(address->ai_addr, search->shared, &status);
     if (listener == NULL) {
         fail_lookup(search, sigil_net_cause(status), uv_strerror(status));
         return;
@@ -285,7 +286,8 @@ sigil_task *sigil_net_connect(const sigil_string *host, int32_t port) {
     return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, sigil_stream_release_result);
 }
 
-sigil_task *sigil_net_listen(const sigil_string *host, int32_t port) {
+sigil_task *sigil_net_listen(const sigil_string *host, int32_t port, uint8_t shared) {
     lookup *search = new_lookup(LISTEN, host, port);
+    search->shared = shared;
     return sigil_task_new_native(start_lookup, stop_lookup, search, release_lookup, release_listener);
 }

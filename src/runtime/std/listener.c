@@ -157,10 +157,12 @@ static uint8_t set_option(int descriptor, int level, int option, int value) {
 }
 
 /* Returns 0, or -1 with errno. */
-static int bind_and_listen(int descriptor, const struct sockaddr *address, int32_t *port) {
+static int bind_and_listen(int descriptor, const struct sockaddr *address, uint8_t shared, int32_t *port) {
     socklen_t size = address->sa_family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6);
     /* Connections of an earlier program that wind down do not keep the port. */
     if (!set_option(descriptor, SOL_SOCKET, SO_REUSEADDR, 1)) return -1;
+    /* The system gives each new client to one of the listeners. */
+    if (shared && !set_option(descriptor, SOL_SOCKET, SO_REUSEPORT, 1)) return -1;
     /* The settings of the system decide otherwise whether '::' takes IPv4 clients. */
     if (address->sa_family == AF_INET6 && !set_option(descriptor, IPPROTO_IPV6, IPV6_V6ONLY, 0)) return -1;
     if (bind(descriptor, address, size) != 0 || listen(descriptor, QUEUE_LENGTH) != 0) return -1;
@@ -172,10 +174,10 @@ static int bind_and_listen(int descriptor, const struct sockaddr *address, int32
     return 0;
 }
 
-sigil_listener *sigil_listener_open(const struct sockaddr *address, int *status) {
+sigil_listener *sigil_listener_open(const struct sockaddr *address, uint8_t shared, int *status) {
     int descriptor = new_socket(address->sa_family);
     int32_t port = 0;
-    if (descriptor < 0 || bind_and_listen(descriptor, address, &port) != 0) {
+    if (descriptor < 0 || bind_and_listen(descriptor, address, shared, &port) != 0) {
         *status = uv_translate_sys_error(errno);
         if (descriptor >= 0) close(descriptor);
         return NULL;

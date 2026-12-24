@@ -141,7 +141,7 @@ static void *connect_main(void *env) {
 static void *listen_main(void *env) {
     (void)env;
     sigil_string *host = text("name");
-    sigil_task *listening = sigil_net_listen(host, 0);
+    sigil_task *listening = sigil_net_listen(host, 0, 0);
     sigil_string_release(host);
     void *result;
     assert(sigil_task_await(listening, &result) == 0);

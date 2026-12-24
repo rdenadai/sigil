@@ -1,7 +1,7 @@
 """The servers of `std.net`: listen, accept, port and stop, natively and under AddressSanitizer.
 
 Each program has its clients in itself, at a port that the system chooses.
-Coverage program: docs/examples/04-expert/21i-tcp-server.sl.
+Coverage program: docs/examples/04-expert/21g-tcp-server.sl.
 """
 
 import resource
@@ -471,3 +471,83 @@ def test_a_client_that_left_is_skipped(tmp_path: Path) -> None:
                 open_client.sendall(b"open")
                 output, errors = program.communicate("go\n", timeout=HANG_SECONDS)
         assert (program.returncode, output, errors) == (0, "Ok(None)\nfinished\nopen\n", "")
+
+
+SHARED = f"""{IMPORTS}# Answer each client with a name until the listener stops.
+async fn serve(server: TcpListener, name: string) -> Result[None, NetError]:
+    loop:
+        let client = try await net.accept(server)
+        try await say(client, name)
+        try await net.close(client)
+
+# Connect until each of the names has answered. The system chooses who gets a client.
+async fn hear_all(port: int32, names: set[string]) -> Result[None, NetError]:
+    let silent = names.clone()
+    loop len(silent) > 0:
+        silent.remove(await hear(try await net.connect('127.0.0.1', port)))
+    return Ok(None)
+
+async fn listens(port: int32, shared: bool) -> string:
+    return match await net.listen('127.0.0.1', port, shared):
+        Ok(_) => 'listens'
+        Err(e) => `{{e.reason}}`
+
+"""
+
+
+def test_a_shared_port_needs_shared_on_every_side(tmp_path: Path) -> None:
+    source = f"""{SHARED}async fn main() -> Result[None, NetError]:
+    let shared = try await net.listen('127.0.0.1', 0, shared=true)
+    let alone = try await net.listen('127.0.0.1', 0, shared=false)
+    for say in [true, false]:
+        print(await listens(net.port(shared), say))
+        print(await listens(net.port(alone), say))
+    let other = try await net.listen('127.0.0.1', net.port(shared), shared=true)
+    let _ = spawn(serve(shared, 'one'))
+    let _ = spawn(serve(other, 'two'))
+    try await hear_all(net.port(shared), {{'one', 'two'}})
+    # The other one goes on alone.
+    net.stop(shared)
+    for _ in 0..20:
+        print(await hear(try await net.connect('127.0.0.1', net.port(other))))
+    net.stop(other)
+    return Ok(None)
+"""
+    run_with_asan(tmp_path, source, "listens\nAddressInUse\nAddressInUse\nAddressInUse\n" + "two\n" * 20)
+
+
+def test_two_processes_share_a_port(tmp_path: Path) -> None:
+    source = f"""import std.env as env
+import std.process as process
+from std.process import Pipe, ProcessError
+{SHARED}async fn child(port: int32, name: string) -> Result[None, NetError]:
+    print(await listens(port, false))
+    let server = try await net.listen('127.0.0.1', port, shared=true)
+    let _ = spawn(serve(server, name))
+    # Until the parent closes the pipe.
+    let _ = await io.read_line()
+    net.stop(server)
+    return Ok(None)
+
+async fn parent(server: TcpListener) -> Result[None, ProcessError]:
+    let port = net.port(server)
+    let started = try await process.start('/proc/self/exe', [string(port)], stdin='pipe')
+    print(await hear_all(port, {{'parent', 'child'}}))
+    let pipe = process.stdin(started)
+    if pipe is Pipe:
+        print(await process.close(pipe))
+    print(process.success(try await process.wait(started)))
+    return Ok(None)
+
+async fn main() -> Result[None, NetError]:
+    let arguments = env.args()
+    if len(arguments) > 0:
+        return await child(int32(arguments.get(0)), 'child')
+    let server = try await net.listen('127.0.0.1', 0, shared=true)
+    let _ = spawn(serve(server, 'parent'))
+    print(await parent(server))
+    net.stop(server)
+    return Ok(None)
+"""
+    # The child writes what it printed when it ends, before the parent does.
+    run_with_asan(tmp_path, source, "AddressInUse\n" + "Ok(None)\n" * 2 + "true\nOk(None)\n")

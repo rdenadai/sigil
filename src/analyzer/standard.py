@@ -186,7 +186,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     "std.net": {
         "resolve": ({"host": STRING}, _net_task(CollectionType("list", STRING)), "sigil_net_resolve"),
         "connect": ({"host": STRING, "port": INT32}, _net_task(TCP_STREAM), "sigil_net_connect"),
-        "listen": ({"host": STRING, "port": INT32}, _net_task(TCP_LISTENER), "sigil_net_listen"),
+        "listen": ({"host": STRING, "port": INT32, "shared": BOOL}, _net_task(TCP_LISTENER), "sigil_net_listen"),
         "accept": ({"listener": TCP_LISTENER}, _net_task(TCP_STREAM), "sigil_listener_accept"),
         "port": ({"listener": TCP_LISTENER}, INT32, "sigil_listener_port"),
         "stop": ({"listener": TCP_LISTENER}, NONE, "sigil_listener_stop"),
@@ -430,11 +430,11 @@ def _blocks(module_name: str, name: str) -> bool:
 
 
 def _defaults(module_name: str, name: str, count: int) -> tuple[ASTNode | None, ...]:
-    """The defaults of a native: only `atomic`, the last parameter of the writes of std.io, has one.
+    """The defaults of a native: only the last parameter of these has one, `atomic` or `shared`.
 
     A function in the .sl file could have it too, but every program that imports std.io would then link libuv.
     """
-    if (module_name, name) not in {("std.io", "write_bytes"), ("std.io", "write_text")}:
+    if (module_name, name) not in {("std.io", "write_bytes"), ("std.io", "write_text"), ("std.net", "listen")}:
         return ()
     return (*(None,) * (count - 1), ASTNode(ASTType.BOOLEAN_LITERAL, "false"))
 

@@ -1,6 +1,6 @@
 """TCP servers in workers: a listener ends with its worker, and `shared` listeners divide the clients.
 
-docs/examples/04-expert/21i-tcp-server.sl
+docs/examples/04-expert/21g-tcp-server.sl
 """
 
 from pathlib import Path
@@ -82,3 +82,46 @@ async fn main() -> Result[None, NetError]:
         run_with_tsan(tmp_path, result.stdout, stderr=stderr)
     else:
         run_everywhere(tmp_path, source, "Ok(ended)\n" if ending == "returns" else "Ok(Cancelled)\n")
+
+
+def test_workers_share_a_port(tmp_path: Path) -> None:
+    source = f"""{IMPORTS}async fn serve(server: TcpListener, name: string) -> Result[None, NetError]:
+    loop:
+        let client = try await net.accept(server)
+        try await net.write(client, io.encode_utf8(name))
+        try await net.close(client)
+
+async fn work(job: tuple[int32, string]) -> Result[None, NetError]:
+    let (port, name) = job
+    return await serve(try await net.listen('127.0.0.1', port, shared=true), name)
+
+async fn answer(port: int32) -> Result[string, NetError]:
+    let client = try await net.connect('127.0.0.1', port)
+    return Ok(io.decode_utf8((try await net.read(client, 100)) ?? []))
+
+# The system chooses who gets a client, so ask until each has answered.
+async fn hear_all(port: int32) -> Result[None, NetError]:
+    let silent = {{'main', 'one', 'two'}}
+    loop len(silent) > 0:
+        silent.remove(try await answer(port))
+    return Ok(None)
+
+async fn run(port: int32) -> Result[None, WorkerError]:
+    let one = try worker.spawn(work, (port, 'one'))
+    let two = try worker.spawn(work, (port, 'two'))
+    print(await hear_all(port))
+    for started in [one, two]:
+        worker.cancel(started)
+        match await worker.join(started):
+            Ok(_) => print('ended')
+            Err(e) => print(e.reason)
+    return Ok(None)
+
+async fn main() -> Result[None, NetError]:
+    let server = try await net.listen('127.0.0.1', 0, shared=true)
+    let _ = spawn(serve(server, 'main'))
+    print(await run(net.port(server)))
+    net.stop(server)
+    return Ok(None)
+"""
+    run_everywhere(tmp_path, source, "Ok(None)\nCancelled\nCancelled\nOk(None)\n")

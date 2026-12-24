@@ -38,6 +38,7 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
             "let closed: Task[Result[None, NetError]] = net.close(stream=stream)",
             "let closing: Callable[TcpStream, Task[Result[None, NetError]]] = net.close",
             "let listening: Task[Result[TcpListener, NetError]] = net.listen(host='h', port=80)",
+            "let shared: Task[Result[TcpListener, NetError]] = net.listen('h', 80, shared=true)",
             "let accepted: Task[Result[TcpStream, NetError]] = net.accept(listener=listener)",
             "let port: int32 = net.port(listener=listener)",
             "let stopped: None = net.stop(listener=listener)",
@@ -143,6 +144,7 @@ def test_an_alias_of_the_type_stays_opaque(tmp_path: Path) -> None:
         ("let names = {listener: 1}", "Map key type 'TcpListener' is not hashable"),
         ("cancel(net.close(listener))", "Argument 1 expects TcpStream"),
         ("net.stop(stream)", "Argument 1 expects TcpListener"),
+        ("cancel(net.listen('h', 80, 1))", "Argument 3 expects bool"),
     ],
 )
 def test_operations_that_a_handle_does_not_have_are_rejected(tmp_path: Path, statement: str, message: str) -> None:
@@ -226,7 +228,7 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     assert re.search(r"call i8\* @sigil_net_connect\(i8\* \S+, i32 80\)", ir_text)
     assert re.search(r"call i8\* @sigil_stream_write\(i8\* \S+, i8\* \S+\)", ir_text)
     assert re.search(r"call i8\* @sigil_stream_close\(i8\* \S+\)", ir_text)
-    assert re.search(r"call i8\* @sigil_net_listen\(i8\* \S+, i32 80\)", ir_text)
+    assert re.search(r"call i8\* @sigil_net_listen\(i8\* \S+, i32 80, i1 false\)", ir_text)
     assert re.search(r"call i8\* @sigil_listener_accept\(i8\* \S+\)", ir_text)
     assert re.search(r"call i32 @sigil_listener_port\(i8\* \S+\)", ir_text)
     assert re.search(r"call void @sigil_listener_stop\(i8\* \S+\)", ir_text)
