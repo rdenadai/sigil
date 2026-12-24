@@ -360,3 +360,26 @@ pure fn go(x: int32) -> int32:
 print(go(1))
 """
     assert codes(tmp_path, source) == expected
+
+
+@pytest.mark.parametrize(
+    ("base", "expected"),
+    [("bump(1)", ["E0390"]), ("3", [])],
+)
+def test_an_argument_is_not_for_a_base_parameter_of_the_same_name(
+    base: str, expected: list[str], tmp_path: Path
+) -> None:
+    # Without `super(...)` the constructor of the base runs with its defaults.
+    source = f"""class A:
+    pub a: int32 = 0
+    fn new(b: int32 = {base}):
+        self.a := b
+class B(A):
+    pub b: int32 = 0
+    fn new(b: int32):
+        self.b := b
+pure fn f() -> int32:
+    return B(1).b
+print(f())
+"""
+    assert codes(tmp_path, source) == expected

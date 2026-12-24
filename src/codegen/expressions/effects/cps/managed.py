@@ -18,6 +18,7 @@ from src.analyzer.types import (
     STRING,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     HandleType,
@@ -64,7 +65,7 @@ class ManagedCPSCodegenMixin:
             and self._cps_complex_aggregate_member(semantic_type)
             or isinstance(semantic_type, UnionType)
             and self._cps_union_supported(semantic_type)
-            or isinstance(semantic_type, (TupleType, RecordType, CollectionType, MapType))
+            or isinstance(semantic_type, (TupleType, RecordType, CollectionType, EnumType, MapType))
             and self._cps_supported_operation_result(semantic_type)
             or isinstance(semantic_type, GenericType)
             and isinstance(semantic_type.base, RecordType)
@@ -86,7 +87,7 @@ class ManagedCPSCodegenMixin:
                 and self._cps_supported_operation_result(kind)
                 or isinstance(kind, CollectionType)
                 and kind.name.startswith(("list[", "set["))
-                or isinstance(kind, MapType)
+                or isinstance(kind, (EnumType, MapType))
                 or isinstance(kind, UnionType)
                 and self._cps_union_supported(kind)
             )
@@ -104,7 +105,7 @@ class ManagedCPSCodegenMixin:
             and all(self._cps_complex_result_variant(variant) for variant in (kind.success, kind.error))
             or isinstance(kind, CollectionType)
             and kind.name.startswith(("list[", "set["))
-            or isinstance(kind, MapType)
+            or isinstance(kind, (EnumType, MapType))
             or isinstance(kind, UnionType)
             and self._cps_union_supported(kind)
         )

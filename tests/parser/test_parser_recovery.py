@@ -206,11 +206,6 @@ ONE_PER_LINE = "Write each statement on its own line"
         ("print(1))", 13, "This ')' has no opening bracket"),
         ("return 1 2", 14, ONE_PER_LINE),
         ("return 1, 2", 13, "A tuple needs parentheses: `(first, second)`"),
-        (
-            "let p = shapes.Point { x: 1 }",
-            26,
-            "A record literal takes a plain name: import 'Point' by name to build it",
-        ),
         ("break continue", 11, ONE_PER_LINE),
         ("while x < 3:", 11, "'while' does not start a block"),
     ],

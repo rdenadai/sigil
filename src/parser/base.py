@@ -191,7 +191,6 @@ class ParserBase:
         reserved = {
             "var",
             "struct",
-            "enum",
             "with",
             "defer",
             "region",
@@ -411,8 +410,6 @@ class ParserBase:
                 help_text = f"This '{token.value}' has no opening bracket"
             elif token.type == TokenDelimiter.COMMA:
                 help_text = "A tuple needs parentheses: `(first, second)`"
-            elif token.type == TokenDelimiter.LBRACE and previous.type == TokenIdentifier.IDENTIFIER:
-                help_text = f"A record literal takes a plain name: import '{previous.value}' by name to build it"
             elif last is not None and last.token is previous and last.type == ASTType.IDENTIFIER:
                 if getattr(self._previous_token(), "type", None) == TokenDelimiter.COLON:
                     help_text = f"'{previous.value}' does not start a block"

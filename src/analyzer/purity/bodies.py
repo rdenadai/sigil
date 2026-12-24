@@ -89,6 +89,7 @@ PLAIN = frozenset(
 SEPARATE = frozenset(
     {
         ASTType.CLASS_DECLARATION,
+        ASTType.ENUM_DECLARATION,
         ASTType.RECORD_DECLARATION,
         ASTType.PROTOCOL_DECLARATION,
         ASTType.EFFECT_DECLARATION,

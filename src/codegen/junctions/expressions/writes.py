@@ -10,6 +10,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import ProtocolSymbol
 from src.analyzer.types import BYTE, ClassType, GenericType, NONE, OptionType, JunctionType, SemanticType
+from src.codegen.expressions.lifetimes import REPLACED_READ, keep_value
 from src.codegen.junctions.expressions.storage import JunctionStorageCodegenMixin
 from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode
@@ -44,7 +45,10 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
                     self._release_managed(source, source_type)
             return self._emit_junction_member_write(node)
         with self._field_receiver_slot(node.children[0]):
-            return super()._emit_assignment(node, discard=discard)
+            value = super()._emit_assignment(node, discard=discard)
+            if discard or REPLACED_READ not in node.metadata:
+                return value
+            return keep_value(self, value, self._node_semantic_type(node))  # type: ignore[attr-defined]
 
     def _emit_unary_expression(self: Any, node: ASTNode, semantic_type: object) -> ir.Value:
         if node.value not in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:

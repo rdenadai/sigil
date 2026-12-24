@@ -684,7 +684,10 @@ class BlockingEffectInference:
                 if member.type == ASTType.CLASS_METHOD and member.value.fn is node.value
             )
             method_parameters = analyzer._type_parameter_names(node.value.type_parameters, method)
-            analyzer._push_type_parameters(tuple(owner.type_parameters) + method_parameters)
+            analyzer._push_type_parameters(
+                tuple(owner.type_parameters) + method_parameters,
+                (*owner.type_parameter_bounds, *node.value.type_parameter_bounds),
+            )
             try:
                 self_type = (
                     GenericType(owner.type, tuple(TypeParameterType(name) for name in owner.type_parameters))

@@ -13,7 +13,7 @@ from src.lexer import Lexer
 from src.linter.config import LintConfig, parse_config, suppressions
 from src.linter.fix import fix_imports
 from src.linter.rules import PURE_CANDIDATE, LintDiagnostic
-from src.linter.scopes import name_findings
+from src.linter.scopes import mark_variants, name_findings
 from src.linter.structure import structure_findings
 from src.main import MAX_INPUT_BYTES
 from src.packages import load_packages
@@ -49,9 +49,10 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
     try:
         tokens = Lexer(filename=display, lines=lines).tokenize()
         project = find_project(source_path)
+        analyzed = Parser(tokens, lines).parse()
         graph = load_module_graph(
             source_path,
-            Parser(tokens, lines).parse(),
+            analyzed,
             MAX_INPUT_BYTES,
             entry_size=len(source.encode("utf-8")),
             root=project.root if project is not None else None,
@@ -59,7 +60,9 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
             packages=load_packages(source_path, project, source),
         )
         analyses = analyze_module_graph(graph)
-        program = Parser(tokens, lines).parse()["body"]
+        tree = Parser(tokens, lines).parse()
+        mark_variants(tree, analyzed)
+        program = tree["body"]
     except* _COMPILE_ERRORS as group:
         errors.extend(group.exceptions)
     if errors:

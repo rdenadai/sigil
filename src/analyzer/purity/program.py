@@ -38,6 +38,7 @@ from src.analyzer.types import (
     OptionType,
     PrimitiveType,
     RangeType,
+    EnumType,
     RecordType,
     ResultType,
     SemanticType,
@@ -521,6 +522,8 @@ class PurityAnalysis:
             parts = kind.elements
         elif isinstance(kind, GenericType) and isinstance(kind.base, RecordType):
             parts = (kind.base, *kind.arguments)
+        elif isinstance(kind, EnumType):
+            parts = tuple(field for variant in kind.symbol.variants for field in kind.fields(variant).values())
         elif isinstance(kind, RecordType) and isinstance(symbol := self.type_symbol(kind, home), RecordSymbol):
             # The type arguments say what a field of the type of a parameter can hold.
             fields = (field.type for field in symbol.fields.values())

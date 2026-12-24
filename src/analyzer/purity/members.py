@@ -277,8 +277,9 @@ class MemberScannerMixin:
                     given |= arguments
                 omitted = self.omitted(node)
                 if without_super:
-                    # Nothing passes an argument to it, so it runs with its defaults.
-                    omitted |= given.keys() - arguments.keys()
+                    # Nothing passes an argument to it, so it runs with its defaults. An argument of the class's own
+                    # constructor can have the name of a parameter here, and is not for it.
+                    omitted |= given.keys() - (arguments.keys() if first is not symbol else set())
                 given["self"] = created
                 self.apply_defaults(constructor, node, given, types, omitted)
                 without_super = not self.program.calls_super(constructor)
@@ -317,7 +318,7 @@ class MemberScannerMixin:
             self.call_function(constructor, given, node, self.class_bindings(owner, base, owner.type), base.name)
 
     def record_defaults(self: Any, node: ASTNode, record: Cell) -> None:
-        symbol = self.program.type_symbol(self.type_of(node), self.home)
+        symbol = self.home.current_scope.lookup(str(node.value))  # The record, or the variant of an enum.
         supplied = {str(child.value) for child in node.children}
         if any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children):
             return

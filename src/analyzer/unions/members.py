@@ -8,6 +8,7 @@ from src.analyzer.types import (
     NONE,
     ArrayType,
     ClassType,
+    EnumType,
     ClassValueType,
     FunctionType,
     GenericType,
@@ -106,7 +107,9 @@ class UnionMemberMixin(AnalyzerBase):
                 note="The answer is known from the static type"
                 if not isinstance(subject, TypeParameterType)
                 else "A type parameter is not a union; its answer would differ between specializations",
-                help="Test a value whose type is Union[...] or Option[...]",
+                help="Compare with `==`, or use `match`, to test the variant"
+                if isinstance(subject, EnumType)
+                else "Test a value whose type is Union[...] or Option[...]",
             )
         return members  # type: ignore[return-value]
 

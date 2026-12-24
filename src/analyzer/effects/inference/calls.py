@@ -8,7 +8,7 @@ fields and returned callables reach their real targets.
 
 from typing import Any
 
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, EnumSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import ClassType, FunctionType, GenericType, OptionType, ProtocolType, TupleType, UnknownType
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
@@ -241,9 +241,9 @@ class CallScanner:
             and receiver.type == ASTType.INDEX_EXPRESSION
             and receiver.children[0].type == ASTType.IDENTIFIER
             and (indexed := str(receiver.children[0].value)) not in scope
-            and isinstance(self.analyzer.current_scope.lookup(indexed), ClassSymbol)
+            and isinstance(self.analyzer.current_scope.lookup(indexed), (ClassSymbol, EnumSymbol))
         ):
-            # `Box[Item].make()` still reads as an index here; a class cannot be indexed, so Item is its argument.
+            # `Box[Item].make()` still reads as an index here; a type cannot be indexed, so Item is its argument.
             name = indexed
         elif isinstance(receiver, ASTNode):
             # The receiver of `make().read()` is an expression; its access has no name to look up.

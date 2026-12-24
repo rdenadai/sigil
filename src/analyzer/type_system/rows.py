@@ -200,7 +200,7 @@ class RowTypeMixin:
     def _lower_function_row_tails(self: Any, function: ASTFunctionDeclaration, node: ASTNode) -> None:
         signature = [parameter.declared_type for parameter in function.params] + [function.return_type_node]
         bounds = list(function.type_parameter_bounds)
-        self._push_type_parameters(function.type_parameters)
+        self._push_type_parameters(function.type_parameters, function.type_parameter_bounds)
         try:
             for index, (name, bound) in enumerate(zip(function.type_parameters, bounds, strict=True)):
                 if bound != ROW_KIND:

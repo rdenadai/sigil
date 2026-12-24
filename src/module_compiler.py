@@ -15,6 +15,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     JunctionType,
@@ -152,7 +153,9 @@ def _class_type_names(semantic_type: SemanticType) -> set[str]:
         return _class_type_names(semantic_type.base) | set().union(
             *(_class_type_names(argument) for argument in semantic_type.arguments)
         )
-    if isinstance(semantic_type, JunctionType):
+    if isinstance(semantic_type, EnumType):
+        members = semantic_type.arguments
+    elif isinstance(semantic_type, JunctionType):
         members = semantic_type.members
     elif isinstance(semantic_type, OptionType):
         members = (semantic_type.inner,)
@@ -270,7 +273,13 @@ def compile_module_graph(
         and symbol.c_function is not None
         and not symbol.c_function.export
     }
+    # A function of any module can replace a field, so each module must know every name.
+    # Releasing the last reference to a started generator runs its `finally`.
+    releases_run_code = any(analysis.get("uses_generators") for analysis in analyses.values())
+    replaced_names = set().union(*(analysis.get("replaced_names", ()) for analysis in analyses.values()))
     for name in graph.initialization_order:
+        analyses[name]["replaced_names"] = replaced_names
+        analyses[name]["releases_run_code"] = releases_run_code
         share_inherited_types(analyses[name], analyses)
         generator = CodeGenerator(
             analyses[name],
