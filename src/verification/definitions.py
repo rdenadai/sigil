@@ -41,14 +41,17 @@ class DefinitionsMixin:
     def _relate(self: Any, key: tuple[Source, tuple[Term, ...]], result: Term) -> None:
         """Add that a pure function gives equal results for equal arguments, which can be written in different ways."""
         source, arguments = key
-        if any(self._can_hold_list(value.kind) for value in (result, *arguments)):
+        if self._can_hold_list(result.kind):
             return
         call = self._open[-1]
 
         def relate(known: tuple[Term, ...], found: Term) -> None:
             same = "true"
             for one, other in zip(arguments, known, strict=True):
-                same = self.script.both(same, self._same(one, other, call))
+                if one != other:
+                    if self._can_hold_list(one.kind):
+                        return  # Two lists are equal only when all their elements are.
+                    same = self.script.both(same, self._same(one, other, call))
             self._state(self.script.either(self.script.negated(same), self._same(result, found, call)))
 
         others = [(known, found) for (name, known), (found, _) in self._results.items() if name == source]

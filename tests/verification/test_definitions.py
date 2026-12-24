@@ -25,6 +25,17 @@ pure fn total(n: int32) -> int64:
 """
 
 
+SUM_FIRST = """\
+pure fn sum_first(items: list[int8], n: int64) -> int64:
+    requires 0 <= n <= items.len() and n <= 1000
+    ensures -128 * n <= result
+    ensures result <= 127 * n
+    decreases n
+    return n == 0 ? 0 : sum_first(items, n - 1) + int64(items.get(n - 1))
+
+"""
+
+
 def _found(tmp_path: Path, source: str) -> list[tuple[str, int]]:
     return [(item.code, item.line) for item in verify(*analyze(tmp_path, source)).findings]
 
@@ -66,6 +77,21 @@ pure fn four(n: int32) -> int32:
     ensures result == twice(twice(n))
     return n * 4
 """,
+    "a-loop-over-a-list": SUM_FIRST
+    + """\
+pure fn sum(items: list[int8]) -> int64:
+    requires items.len() <= 1000
+    ensures result == sum_first(items, items.len())
+    let found: int64 = 0
+    let i: int64 = 0
+    loop i < items.len():
+        invariant 0 <= i <= items.len()
+        invariant found == sum_first(items, i)
+        decreases items.len() - i
+        found += int64(items.get(i))
+        i += 1
+    return found
+""",
 }
 OPEN = {
     # In code a function is known by its contract.
@@ -94,6 +120,22 @@ pure fn other(a: int32, b: int32) -> int64:
     ensures result == 0
     return total(a) - total(b)
 """,
+    "another-list": SUM_FIRST
+    + """\
+pure fn other(a: list[int8], b: list[int8]) -> int64:
+    requires a.len() == b.len() and 0 < a.len() <= 9
+    ensures result == 0
+    return sum_first(a, 1) - sum_first(b, 1)
+""",
+    "a-list-after-a-change": SUM_FIRST
+    + """\
+fn changed() -> int64:
+    ensures result == 0
+    let items: list[int8] = [1, 2]
+    let before = sum_first(items, 1)
+    items.set(0, 7)
+    return before - sum_first(items, 1)
+""",
 }
 
 
@@ -104,5 +146,5 @@ def test_the_definition_is_enough(tmp_path: Path, source: str) -> None:
 
 @pytest.mark.parametrize("source", OPEN.values(), ids=OPEN)
 def test_nothing_more_is_known(tmp_path: Path, source: str) -> None:
-    line = 7 + next(number for number, text in enumerate(source.splitlines()) if "ensures" in text)
+    line = 7 + max(number for number, text in enumerate(source.splitlines()) if "ensures" in text)
     assert _found(tmp_path, TOTAL + source) == [("E0425", line)]
