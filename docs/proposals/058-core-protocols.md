@@ -274,6 +274,9 @@ so neither is a `Collection[T]` of one `T`. Ranges and iterators are `Iterable`.
 "Elements", "fields", and so on mean: when every one of them has it. The
 equality and hashing of built-in types are those of today.
 
+A type parameter has what its bound requires. With `[T: Stringable]`, `list[T]`,
+`Option[T]`, and a record with a field of type `T` are `Stringable` too.
+
 - **Records** print as they are written: `Point { x: 1, y: 2 }`. They are
   immutable, so a clone is the same value.
 - **`Option` and `Result`** print as `None`, the value, `Ok(1)`, and `Err(no)`.

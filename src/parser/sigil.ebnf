@@ -206,7 +206,8 @@ protocol_field = identifier, colon, type, newline;
 enum_declaration = "enum", identifier, [ type_parameters ], colon, enum_block;
 enum_block = indent, enum_variant, { enum_variant }, dedent;
 enum_variant = identifier, [ lbrace, record_field_inline,
-               { comma, record_field_inline }, [ comma ], rbrace ], newline;
+               { comma, record_field_inline }, [ comma ], rbrace ],
+               [ arrow, type ], newline;
 record_field_inline = identifier, [ colon, type ], [ equal, expression ];
 struct_declaration = "struct", identifier, [ type_parameters ], colon,
                     record_block;

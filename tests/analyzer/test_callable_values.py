@@ -143,3 +143,14 @@ def test_nested_lambda_can_capture_callable_and_value_from_outer_scope() -> None
     ).analyze()
 
     assert analysis["diagnostics"] == []
+
+
+def test_calling_a_field_says_that_it_is_one(parse) -> None:
+    source = "class A:\n    pub n: int32 = 1\n    pub f: Callable[int32, int32] = lambda n => n\n"
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(parse(f"{source}\nlet x = A().n()\nlet y = A().f(1)\n")).analyze()
+
+    assert [item.help for item in error.value.exceptions] == [
+        "'n' is a field, not a method",
+        "'f' is a field, not a method. To call its function, name it first: `let f = ...`",
+    ]

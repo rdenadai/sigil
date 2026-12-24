@@ -65,3 +65,8 @@ def test_an_error_in_a_lambda_body_stays_in_the_lambda() -> None:
         SemanticAnalyzer(Parser(Lexer("lambda.sl", lines).tokenize(), lines).parse()).analyze()
 
     assert [error.line for error in raised.value.exceptions] == [2]  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("body", ["let f = lambda n => `{n}`", "let f = lambda n => n + 1\nprint(f(1))"])
+def test_a_lambda_without_a_declared_type_names_its_parameter(body: str) -> None:
+    assert "Cannot infer the type of parameter 'n'" in messages(body)[0]

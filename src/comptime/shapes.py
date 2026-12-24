@@ -126,7 +126,8 @@ def _describe_record(kind: Any, records: Mapping[str, Any], found: Description) 
         return None
     if (key := key_of(shape)) not in found.fields:
         bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
-        fields = _describe_fields(symbol.fields, bindings, records, found)
+        kinds = {name: substitute_type(field.type, bindings) for name, field in symbol.fields.items()}
+        fields = _describe_fields(kinds, records, found)
         if fields is None:
             return None
         found.fields[key] = fields
@@ -140,9 +141,10 @@ def _describe_enum(kind: EnumType, records: Mapping[str, Any], found: Descriptio
     if shape is None or (key := key_of(shape)) in found.fields:
         return shape
     variants = found.fields[key] = []  # Known before its fields, which can hold the enum itself.
-    bindings = dict(zip(symbol.type_parameters, kind.arguments, strict=True))
-    for tag, (name, variant) in enumerate(symbol.variants.items()):
-        fields = _describe_fields(variant.fields, bindings, records, found)
+    possible = kind.variants()
+    for tag, name in enumerate(symbol.variants):
+        # A variant that this type cannot have keeps its tag, and no value needs its fields.
+        fields = _describe_fields(kind.fields(name) if name in possible else {}, records, found)
         if fields is None:
             return None
         variants.append([name, fields])
@@ -158,13 +160,10 @@ def _named(
     return None if None in shapes else [what, name, *shapes]
 
 
-def _describe_fields(
-    fields: Mapping[str, Any], bindings: dict[str, SemanticType], records: Mapping[str, Any], found: Description
-) -> list | None:
+def _describe_fields(kinds: Mapping[str, SemanticType], records: Mapping[str, Any], found: Description) -> list | None:
     described = []
-    for name, declared in fields.items():
-        kind = substitute_type(substitute_type(declared.type, bindings), TO_BASE)
-        shape = _describe(kind, records, found)
+    for name, kind in kinds.items():
+        shape = _describe(substitute_type(kind, TO_BASE), records, found)
         if shape is None:
             return None
         described.append([name, shape])

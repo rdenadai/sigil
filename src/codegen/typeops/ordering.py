@@ -86,8 +86,9 @@ class OrderTypeOpsCodegenMixin:
             builder.ret(order)
         done = builder.append_basic_block("same")
         switch = builder.switch(tags[0], done)
+        possible = kind.variants()
         for tag, (name, variant) in enumerate(kind.symbol.variants.items()):
-            if not variant.fields:
+            if not variant.fields or name not in possible:
                 continue
             block = builder.append_basic_block("variant")
             switch.add_case(ir.Constant(tags[0].type, tag), block)

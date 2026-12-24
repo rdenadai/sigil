@@ -150,7 +150,7 @@ class TaskAnalyzerMixin:
             return None
         seen.add(semantic_type)  # The first handle ends the search, so one search needs each type once.
         if isinstance(semantic_type, EnumType):
-            parts = [kind for name in semantic_type.symbol.variants for kind in semantic_type.fields(name).values()]
+            parts = [kind for name in semantic_type.variants() for kind in semantic_type.fields(name).values()]
         else:
             parts = [*_type_parts(semantic_type), *self._record_field_types(semantic_type)]
         return next((kind for part in parts if (kind := self._held_handle(part, seen))), None)

@@ -1,0 +1,33 @@
+ab
+[x, y]
+y
+[[1, 1],
+ [1, 1]]
+[[true, true],
+ [true, true]]
+ab
+[[1, 1],
+ [1, 1]]
+7
+8
+0
+true
+7!
+none
+q=z
+qz
+number 9
+none
+111
+12
+abcdefhg
+[l]
+10
+dddd
+11
+a-b
+other
+[i]
+5
+0
+held
