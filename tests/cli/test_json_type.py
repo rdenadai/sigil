@@ -77,3 +77,31 @@ def test_errors_say_the_name_and_not_the_union(tmp_path: Path, line: str, messag
 
 def test_a_program_cannot_declare_such_a_name(tmp_path: Path) -> None:
     assert "The type 'Tree' needs a condition" in errors(tmp_path, "type Tree = Option[int32]\n")
+
+
+@pytest.mark.parametrize(
+    "line",
+    (
+        "let made: map[string, Json] = {}\n    let found: Json = made.get('a')",
+        "let made: map[string, Json] = {}\n    let found: Json = made.get(key='a')",
+        "let made: map[int32, Option[string]] = {}\n    let found: Option[string] = made.get(1)",
+    ),
+)
+def test_a_map_of_options_needs_no_fallback(tmp_path: Path, line: str) -> None:
+    analyze(tmp_path, program(line))
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    (
+        (
+            "let made: map[string, int32] = {}\n    print(made.get('a'))",
+            "'get' expects 2 arguments, got 1: missing 'default'",
+        ),
+        ("let made: map[string, Json] = {}\n    print(made.get(default=1))", "Missing required argument 'key'"),
+        ("let made: map[string, Json] = {}\n    print(made.get(1))", "Argument 1 expects string, got int32"),
+        ("let made: map[string, Json] = {}\n    print(made.get('a', 1, 2))", "'get' expects 2 arguments, got 3"),
+    ),
+)
+def test_other_calls_of_get_are_errors(tmp_path: Path, line: str, message: str) -> None:
+    assert message in errors(tmp_path, program(line))
