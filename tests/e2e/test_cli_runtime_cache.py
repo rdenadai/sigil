@@ -16,6 +16,15 @@ from tests.e2e.native_harness import E2E_SKIP, ROOT
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP, pytest.mark.skipif(os.name != "posix", reason="requires a POSIX toolchain")]
 
+COMPTIME = """fn square(n: int32) -> int32:
+    return n * n
+
+const A = comptime square(4)
+
+fn main() -> None:
+    print(A + 25)
+"""
+
 
 @pytest.fixture
 def runtime_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -28,6 +37,7 @@ def runtime_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     include.mkdir()
     (include / "external.h").write_text("#define EXTERNAL 0\n")
     monkeypatch.setenv("CPATH", str(include))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     (runtime / "helper.h").write_text("#define VALUE 1\n")
     (runtime / "a.c").write_text("int helper(void) { return 0; }\n")
     (runtime / "b.c").write_text(
@@ -108,7 +118,7 @@ def test_unchanged_runtime_is_not_preprocessed_again(tmp_path: Path, runtime_fix
         assert result.stdout == output
         return len(preprocessed.read_text().splitlines()) - previous
 
-    assert build("8\n") == 2  # before and after the compilation
+    assert build("8\n") == 1  # The states of the files show that the compiler read what the preprocessor did.
     assert build("8\n") == 0
 
     # The new content has the size and modification time of the old one.
@@ -116,9 +126,9 @@ def test_unchanged_runtime_is_not_preprocessed_again(tmp_path: Path, runtime_fix
     status = header.stat()
     header.write_text("#define EXTERNAL 5\n")
     os.utime(header, ns=(status.st_atime_ns, status.st_mtime_ns))
-    assert build("13\n") == 2
+    assert build("13\n") in {1, 2}  # Twice when the header is so new that its time says nothing.
 
-    [manifest] = (tmp_path / "build/.sigil-runtime").glob("inputs-*.json")
+    [manifest] = (tmp_path / "cache/sigil/runtime").glob("inputs-*.json")
     manifest.write_text("{")
     assert build("13\n") == 1
     assert build("13\n") == 0
@@ -144,7 +154,9 @@ def test_runtime_cache_retries_failure_and_shares_concurrent_build(tmp_path: Pat
     assert log.read_text().splitlines() == ["compile"] * 4
 
 
-def test_programs_with_different_runtime_sources_share_a_build_folder(tmp_path: Path) -> None:
+def test_programs_with_different_runtime_sources_share_the_objects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The first program needs every source of the second one, and more."""
     # docs/examples/02-intermediate/22-files.sl
     generator = "fn one() -> Iterator[int32]:\n    yield 1\n\n"
@@ -153,10 +165,98 @@ def test_programs_with_different_runtime_sources_share_a_build_folder(tmp_path: 
         "import std.fs as fs\n\n" + generator + main + "    print(fs.exists('.'))\n    return Ok(None)\n"
     )
     (tmp_path / "less.sl").write_text(generator + main + "    return Ok(None)\n")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     # A process of its own, because the shared test compiler links prebuilt objects.
     for name, output in (("more", "1\ntrue\n"), ("less", "1\n"), ("more", "1\ntrue\n")):
-        command = [sys.executable, "-m", "src.main", str(tmp_path / f"{name}.sl"), "--run"]
+        # Each one has a build folder of its own.
+        command = [sys.executable, "-m", "src.main", str(tmp_path / f"{name}.sl"), "--run", "--build-dir"]
+        command.append(str(tmp_path / f"build-{name}"))
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
         assert (result.returncode, result.stdout) == (0, output), result.stderr
-    objects = [path.name.partition("-")[2] for path in (tmp_path / "build/.sigil-runtime").glob("*.o")]
+    objects = [path.name.partition("-")[2] for path in (tmp_path / "cache/sigil/runtime").glob("*.o")]
+    assert objects
     assert len(objects) == len(set(objects)), "a source of both programs was compiled twice"
+
+
+@pytest.mark.parametrize("optimize", [False, True], ids=["plain", "optimized"])
+def test_a_comptime_build_compiles_each_source_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, optimize: bool
+) -> None:
+    """The evaluator loads the objects that the program links, and neither needs the matrix kernels."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "main.sl").write_text(COMPTIME)
+    command = [sys.executable, "-m", "src.main", str(tmp_path / "main.sl"), "--run", *["--optimize"] * optimize]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert (result.returncode, result.stdout) == (0, "41\n"), result.stderr
+    objects = [path.name.partition("-")[2] for path in (tmp_path / "cache/sigil/runtime").glob("*.o")]
+    assert len(objects) == len(set(objects))
+    assert "lists.o" in objects and "elementwise.o" not in objects
+
+
+def test_a_check_leaves_the_cache_of_the_user_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "main.sl").write_text(COMPTIME)
+    command = [sys.executable, "-m", "src.main", str(tmp_path / "main.sl"), "--check"]
+    assert subprocess.run(command, cwd=ROOT, capture_output=True, timeout=120).returncode == 0
+    assert [path.name for path in tmp_path.iterdir()] == ["main.sl"]
+
+
+def _open_to_others(cache: Path) -> None:
+    (cache / "sigil/runtime").mkdir(parents=True)
+    (cache / "sigil/runtime").chmod(0o777)
+
+
+def _parent_open_to_others(cache: Path) -> None:
+    (cache / "sigil/runtime").mkdir(parents=True, mode=0o700)
+    (cache / "sigil").chmod(0o777)
+
+
+def _link(cache: Path) -> None:
+    (cache / "sigil").mkdir(parents=True)
+    (cache.parent / "elsewhere").mkdir()
+    (cache / "sigil/runtime").symlink_to(cache.parent / "elsewhere")
+
+
+def _file(cache: Path) -> None:
+    cache.write_text("")
+
+
+def _read_only(cache: Path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("the superuser can write to every folder")
+    cache.mkdir(mode=0o500)
+
+
+@pytest.mark.parametrize("prepare", [_open_to_others, _parent_open_to_others, _link, _file, _read_only])
+def test_a_cache_that_is_not_safe_or_usable_is_left_alone(tmp_path: Path, runtime_fixture, prepare) -> None:
+    runtime, log, _, _ = runtime_fixture
+    cache = tmp_path / "cache"
+    prepare(cache)
+    (tmp_path / "main.sl").write_text("fn main() -> None:\n    print(7)\n")
+    for _ in range(2):
+        result = _build(tmp_path / "main.sl", runtime)
+        assert (result.returncode, result.stdout) == (0, "8\n"), result.stderr
+    assert log.read_text().splitlines() == ["compile"] * 2
+    assert not [path for path in cache.rglob("*") if path.is_file()]
+    assert not list((tmp_path / "elsewhere").glob("*"))
+    assert len(list((tmp_path / "build/.sigil-runtime").glob("*.o"))) == 2
+
+
+def test_the_cache_drops_what_no_build_used_for_a_month(tmp_path: Path, runtime_fixture) -> None:
+    runtime, *_ = runtime_fixture
+    (tmp_path / "main.sl").write_text("fn main() -> None:\n    print(7)\n")
+    assert _build(tmp_path / "main.sl", runtime).returncode == 0
+    cache = tmp_path / "cache/sigil/runtime"
+    assert cache.stat().st_mode & 0o777 == 0o700
+    [old] = cache.glob("*-a.o")
+    os.utime(old, (0, 0))
+    assert _build(tmp_path / "main.sl", runtime).returncode == 0
+    assert old.stat().st_mtime > 0  # A build renews what it uses.
+    os.utime(old, (0, 0))
+    (cache / ".new-stopped").mkdir()
+    os.utime(cache / ".new-stopped", (0, 0))
+    (runtime / "a.c").write_text("int helper(void) { return 1; }\n")
+    result = _build(tmp_path / "main.sl", runtime)
+    assert (result.returncode, result.stdout) == (0, "9\n"), result.stderr
+    assert not old.exists() and not (cache / ".new-stopped").exists()
+    assert len(list(cache.glob("*.o"))) == 2
