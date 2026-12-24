@@ -62,8 +62,7 @@ def _cps_safe_perform(self, expression):
         if arg.type == ASTType.PERFORM_EXPRESSION
         or self._cps_effectful_call(arg) is not None
         or self._cps_normalized_operands(arg) is not None
-        or self._cps_embedded_conditional(arg)
-        or _nests_operations(self, arg)
+        or not self._handle_computation_is_pure(arg)
         and self._cps_staged_value_supported(arg)
     ]
     if (

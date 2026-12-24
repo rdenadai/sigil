@@ -579,6 +579,40 @@ fn main() -> None:
 """,
         "G1D!N2\n",
     ),
+    "optional_call_of_a_method_with_a_conditional": (
+        OBJECTS,
+        """fn f(u: U, t: T, s: string) -> string & {Out}:
+    print(u.o?.d(t.m(u.o?.m('1') ?? s)) ?? 'c')
+    return u.o?.d(t.m(s == 's' ? perform Out.o('2') : s)) ?? 'c'
+fn main() -> None:
+    let u: U = U(T('T'))
+    let s: string = handle f(u, u.t, 's'):
+        effect Out.o(k) => resume side(k)
+    print(s)
+    u.o := T('O')
+    let t: string = handle f(u, u.t, 's'):
+        effect Out.o(k) => resume side(k)
+    print(t)
+""",
+        "c\nc\n1\nO1\nOTO1z\n2\n2\nOT2z\n",
+    ),
+    "closure_in_a_list_is_read_before_its_argument": (
+        LAMBDAS,
+        """let call: Callable[string, string] = n1
+class V:
+    fn get(self, k: string) -> string & {Out}:
+        return perform Out.o(k)
+fn f(v: V) -> string & {Out}:
+    return `{[call(v.get('a')), call('b')]}`
+fn main() -> None:
+    let s: string = handle f(V()):
+        effect Out.o(k):
+            call := lambda x: string => `N{x}`
+            return resume k
+    print(s)
+""",
+        "[na, Nb]\n",
+    ),
     "tuple_of_a_template_and_an_operation": (
         OBJECTS,
         """fn f(u: U) -> string & {Out}:

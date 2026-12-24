@@ -156,6 +156,8 @@ class MatchCPSCodegenMixin:
                 or item.children[0].type == ASTType.PERFORM_EXPRESSION
                 and all(self._handle_computation_is_pure(argument) for argument in item.children[0].children)
                 or self._cps_effectful_call(item.children[0]) is not None
+                or self._cps_embedded_conditional(item.children[0])
+                or item.children[0].type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}
             )
             for index, statement in enumerate(prefix)
             for item in self._cps_normalize_statement(statement, f"staged.{index}") or [statement]

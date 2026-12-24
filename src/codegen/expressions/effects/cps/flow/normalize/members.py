@@ -56,10 +56,11 @@ class MemberCPSCodegenMixin:
     def _cps_staged_member(self, node):
         """Report a method call that needs a statement of its own: it suspends before the method runs.
 
-        That is in its receiver, in an argument or in a default. The lowering of a statement handles each.
+        That is in its receiver, in an argument or in a default. So does the call of a closure. The lowering of a statement handles each.
         """
         if node.type == ASTType.CALL_EXPRESSION:
-            return self._cps_staged_default(node)
+            # A closure is read before the arguments, which may replace the variable that holds it.
+            return self._cps_staged_default(node) or self._cps_closure_binding(node, None) is not None
         if node.type != ASTType.CLASS_MEMBER_ACCESS or not node.children or self._handle_computation_is_pure(node):
             return False
         if isinstance(node.metadata.get("junction_receiver_expression"), ASTNode):
