@@ -13,8 +13,7 @@ superseded-by:
 > Extends [SEP-049](049-sum-types.md). Lowest priority of the SEP-046 to
 > SEP-055 series.
 
-**Guide:** [Enums](../lang/03-advanced/08-enums.md#variants-that-fix-the-type).
-**Example:** [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl).
+**Guide:** [Enums](../lang/03-advanced/08-enums.md#variants-that-fix-the-type). **Example:** [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl).
 
 ## Motivation
 

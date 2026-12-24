@@ -201,5 +201,4 @@ tree, and an expression simplifier.
 
 [Previous: Row types](07-row-types.md) | [Advanced](README.md) | Next: [Expert](../04-expert/README.md)
 
-Designed in: [SEP-049: Sum Types](../../proposals/049-sum-types.md) and
-[SEP-050: GADTs](../../proposals/050-gadts.md).
+Designed in: [SEP-049: Sum Types](../../proposals/049-sum-types.md), [SEP-050: GADTs](../../proposals/050-gadts.md).
