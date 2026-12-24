@@ -483,16 +483,20 @@ def test_analyzer_rejects_value_variable_in_nested_generic_type_argument() -> No
     assert any("type argument" in str(item).lower() for item in error.value.exceptions)
 
 
-@pytest.mark.parametrize("type_arguments", ["int32", "int32, string"])
-def test_analyzer_rejects_type_arguments_on_callable_junction(type_arguments: str) -> None:
+@pytest.mark.parametrize("call", ["actions[int32]", "actions[int32, string]", "box.actions[int32]", "box.actions[None]"])
+def test_analyzer_rejects_type_arguments_on_callable_junction(call: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
             f"""fn increment(value: int32) -> int32:
     return value + 1
 
+class Box:
+    pub actions: any[Callable[int32, int32]] = any(increment)
+
 fn main() -> None:
+    let box = Box()
     let actions: any[Callable[int32, int32]] = any(increment)
-    print(actions[{type_arguments}](5))
+    print({call}(5))
 """
         )
 

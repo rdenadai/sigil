@@ -22,6 +22,7 @@ from src.parser.constants import (
     COMPOUND_ASSIGNMENT_OPERATORS,
     TERM_OPERATORS,
     MEMBER_NAMES,
+    LITERALS_EQUAL_TO_TYPES,
     TYPE_ANNOTATIONS,
 )
 from src.parser.primary_expressions import PrimaryExpressionParserMixin
@@ -582,11 +583,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             identifier for custom types, else ``None``.
         """
         current = self._current_token()
-        if (
-            current
-            and type(current.type) is TokenLiteral
-            and current.type in {TokenLiteral.STRING, TokenLiteral.CHAR, TokenLiteral.BYTE, TokenLiteral.COMPLEX}
-        ):
+        if current and type(current.type) is TokenLiteral and current.type in LITERALS_EQUAL_TO_TYPES:
             type_token = None
         else:
             type_token = self._accept(

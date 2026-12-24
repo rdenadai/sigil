@@ -448,7 +448,9 @@ call_argument = expression | ellipsis, expression | identifier, equal, expressio
 assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rparen;
 (* `Box[int32].make(3)` calls a static method of one specialization. The parser
    reads a single type name, as in `Box[Item].make(3)`, as an index; the
-   analyzer takes it as a type argument when the name before it is a class or an enum. *)
+   analyzer takes it as a type argument when the name before it is a class or an enum.
+   Brackets that do not hold a list of types up to the `]` are an index, whatever
+   they start with: `v['c'.len()]`, `v[{1, 2}.len()]`, `v[int32(x)]`. *)
  member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
                  { dot, member_name, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
