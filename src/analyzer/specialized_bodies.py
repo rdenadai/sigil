@@ -74,6 +74,8 @@ class SpecializedBodyMixin:
             self._check_specialized_handle_rules(body_node, body_type, bindings, call_node)
             if (element := body_node.metadata.get("deferred_iteration_element")) is not None:
                 self._reject_complex_collection_element(self._substitute_type(element, bindings), call_node)
+            if (field_type := body_node.metadata.get("deferred_field_type")) is not None:
+                self._validate_record_storage(self._substitute_type(field_type, bindings), call_node)
             print_type = body_node.metadata.get("deferred_print_argument_type")
             if print_type is not None:
                 self._check_specialized_text(body_node, self._substitute_type(print_type, bindings), call_node)
