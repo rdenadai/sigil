@@ -93,6 +93,7 @@ def _starts_operand(token: Token) -> bool:
         TokenDelimiter.BACKSTICK,
         TokenKeyword.SELF,
         TokenKeyword.AWAIT,
+        TokenKeyword.COMPTIME,
     }
 
 
