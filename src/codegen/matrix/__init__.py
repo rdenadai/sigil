@@ -3,9 +3,10 @@
 from src.codegen.matrix.literals import MatrixLiteralCodegenMixin
 from src.codegen.matrix.members import MatrixMemberCodegenMixin
 from src.codegen.matrix.natives import emit_matrix_native
+from src.codegen.matrix.operators import MatrixOperatorCodegenMixin
 
 
-class MatrixCodegenMixin(MatrixLiteralCodegenMixin, MatrixMemberCodegenMixin):
+class MatrixCodegenMixin(MatrixLiteralCodegenMixin, MatrixMemberCodegenMixin, MatrixOperatorCodegenMixin):
     """Compose the matrix lowering mixins."""
 
 

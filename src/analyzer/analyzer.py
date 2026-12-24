@@ -74,10 +74,12 @@ from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
 from src.analyzer.matrix.calls import MatrixCallAnalyzerMixin
 from src.analyzer.matrix.literals import MatrixLiteralAnalyzerMixin
 from src.analyzer.matrix.methods import MatrixTargetAnalyzerMixin
+from src.analyzer.matrix.operators import MatrixOperatorAnalyzerMixin
 from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
 from src.analyzer.present_values import PresentValueAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
 from src.analyzer.unions import UnionAnalyzerMixin
+from src.analyzer.workers import WorkerAnalyzerMixin
 
 DEFINITIONS = {
     ASTType.FUNCTION_DECLARATION,
@@ -103,6 +105,7 @@ class SemanticAnalyzer(
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
+    WorkerAnalyzerMixin,
     ComptimeAnalyzerMixin,
     TaskAnalyzerMixin,
     EnumPatternAnalyzerMixin,
@@ -112,6 +115,7 @@ class SemanticAnalyzer(
     MatrixLiteralAnalyzerMixin,
     MatrixCallAnalyzerMixin,
     MatrixTargetAnalyzerMixin,
+    MatrixOperatorAnalyzerMixin,
     OwnershipAnalyzerMixin,
     PresentValueAnalyzerMixin,
     DestructuringAnalyzerMixin,
@@ -495,13 +499,12 @@ class SemanticAnalyzer(
                     for argument, argument_node in zip(arguments, base_node.children, strict=True):
                         if argument.name == "Unknown" and argument_node.type == ASTType.IDENTIFIER:
                             self._raise_error(f"Unknown type '{argument_node.value}'", argument_node, code="E0361")
-                    self._validate_type_parameter_bounds(
-                        base_symbol,
-                        dict(zip(base_symbol.type_parameters, arguments, strict=True)),
-                        base_node,
-                    )
+                    bindings = dict(zip(base_symbol.type_parameters, arguments, strict=True))
+                    self._validate_type_parameter_bounds(base_symbol, bindings, base_node)
+                    if arguments and not any(map(self._contains_type_parameter, arguments)):
+                        self._deferred_generic_class_checks.append((base_symbol, bindings, base_node))
                     base_types.append(GenericType(base_symbol.type, arguments) if arguments else base_symbol.type)
-                    substitutions.append(dict(zip(base_symbol.type_parameters, arguments, strict=True)))
+                    substitutions.append(bindings)
                 symbol.base_types = tuple(base_types)
                 symbol.base_substitutions = tuple(substitutions)
                 symbol.base_symbols = {}

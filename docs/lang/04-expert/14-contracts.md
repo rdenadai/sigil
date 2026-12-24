@@ -109,6 +109,6 @@ of such a call has no `caller:` line.
 
 Run [`30-contracts.sl`](../../examples/04-expert/30-contracts.sl) for a complete program.
 
-[Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | Next: [Compile-time values](16-comptime.md)
+[Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | Next: [Workers](15-workers.md)
 
 Designed in: [SEP-047: Design by Contract](../../proposals/047-design-by-contract.md).

@@ -1,14 +1,4 @@
-#include "runtime_internal.h"
-
-struct sigil_array {
-    uint64_t refcount;
-    uint64_t length;
-    uint64_t mutation_version;
-    uint8_t frozen;
-    uint32_t held; /* See sigil_list_hold. */
-    sigil_type_ops ops;
-    uint8_t *data;
-};
+#include "containers_internal.h"
 
 static void sigil_array_hold(const sigil_array *array) {
     sigil_array *held = (sigil_array *)array;

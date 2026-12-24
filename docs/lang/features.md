@@ -43,7 +43,7 @@ Designs without a guide page are in the
 | [Shared objects in collections](02-intermediate/01-collections.md#objects-and-collections-inside-collections) | [009](../proposals/009-collections.md) | [`08i-shared-objects.sl`](../examples/02-intermediate/08i-shared-objects.sl) | implemented |
 | [List spread, `[...a, b]`](02-intermediate/01-collections.md#combine-lists) | [033](../proposals/033-surface-ergonomics.md) | [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl) | implemented |
 | [Persistent vectors, maps, and sets](std/collections.md) | [053](../proposals/053-persistent-collections.md) | [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl) | partial |
-| [Matrices, `m![...]`](02-intermediate/11-matrices.md) | [059](../proposals/059-numeric-matrices.md) | [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl) | partial |
+| [Matrices, `m![...]`](02-intermediate/11-matrices.md) | [059](../proposals/059-numeric-matrices.md) | [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl) | partial |
 | [Types of empty literals](02-intermediate/01-collections.md#empty-literals) | [009](../proposals/009-collections.md) | [`08h-empty-literals.sl`](../examples/02-intermediate/08h-empty-literals.sl) | implemented |
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
 | [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
@@ -106,6 +106,7 @@ Designs without a guide page are in the
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
+| [Workers and channels](04-expert/15-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |
 | [C functions, structs, exports](04-expert/09-c-ffi.md) | [038](../proposals/038-ffi.md) | [`28-c-ffi.sl`](../examples/04-expert/28-c-ffi.sl) | implemented |
 | [Hot reload](04-expert/planned.md#hot-reload) | [026](../proposals/026-hot-reload.md) | [`24-hot-reload.sl`](../examples/04-expert/24-hot-reload.sl) | reserved |
 

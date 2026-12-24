@@ -373,6 +373,10 @@ def emit_named_call(
         and (native_intrinsic is not None or isinstance(function, ir.Function))
     ):
         builder = codegen._builder
+        if native_intrinsic is not None and native_intrinsic.startswith("sigil_worker_"):
+            types = resolved_type_arguments or ()
+            result = codegen._emit_worker_native(symbol, arguments, temporaries, types)  # type: ignore[attr-defined]
+            return codegen._mark_owned_typeops_result(node, result)  # type: ignore[attr-defined]
         if native_intrinsic is not None:
             if native_intrinsic.startswith("sigil_matrix_"):
                 result = emit_matrix_native(codegen, symbol, arguments, resolved_type_arguments or ())

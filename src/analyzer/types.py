@@ -221,6 +221,45 @@ class FileHandleType(HandleType):
     runtime: ClassVar[str] = "sigil_file"
 
 
+# What qualified_codegen_name puts before the names of std.worker.
+_WORKER_PREFIX = "sigil_module_3_std_6_worker___"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class WorkerHandleType(HandleType):
+    """A handle of std.worker. It names the type of the values that cross between the workers."""
+
+    element: SemanticType
+
+    def __init__(self, element: SemanticType) -> None:
+        object.__setattr__(self, "name", f"{_WORKER_PREFIX}{self.kind}[{element}]")
+        object.__setattr__(self, "element", element)
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class WorkerType(WorkerHandleType):
+    """A started worker. The element is what its entry returns."""
+
+    kind: ClassVar[str] = "Worker"
+    runtime: ClassVar[str] = "sigil_worker"
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class SenderType(WorkerHandleType):
+    """The sending end of a channel."""
+
+    kind: ClassVar[str] = "Sender"
+    runtime: ClassVar[str] = "sigil_sender"
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class ReceiverType(WorkerHandleType):
+    """The receiving end of a channel. One worker has it at a time."""
+
+    kind: ClassVar[str] = "Receiver"
+    runtime: ClassVar[str] = "sigil_receiver"
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class UnionType(SemanticType):
     members: tuple[SemanticType, ...]
@@ -455,6 +494,8 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
         return IteratorType(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, TaskType):
         return TaskType(substitute_type(semantic_type.result, substitutions))
+    if isinstance(semantic_type, WorkerHandleType):
+        return type(semantic_type)(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, MatrixType):
         return MatrixType(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, EntryType):
@@ -801,8 +842,12 @@ __all__ = [
     "MatrixType",
     "TaskType",
     "PipeType",
+    "ReceiverType",
+    "SenderType",
     "SharedBufferType",
     "TcpStreamType",
+    "WorkerHandleType",
+    "WorkerType",
     "RangeType",
     "STRING",
     "CHAR",

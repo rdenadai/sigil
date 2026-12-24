@@ -116,6 +116,6 @@ and `--fix` writes it. See [`comptime-candidate`](../tools/linting.md#rules).
 
 Run [`32-comptime.sl`](../../examples/04-expert/32-comptime.sl) for a complete program.
 
-[Previous: Contracts](14-contracts.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Workers](15-workers.md) | [Expert](README.md) | Next: [Planned features](planned.md)
 
 Designed in: [SEP-051: Compile-Time Execution](../../proposals/051-compile-time-execution.md).

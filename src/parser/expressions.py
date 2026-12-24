@@ -20,6 +20,7 @@ from src.parser.callables import CallableParserMixin
 from src.parser.constants import (
     COMPARISON_OPERATORS,
     COMPOUND_ASSIGNMENT_OPERATORS,
+    MEMBER_NAMES,
     TERM_OPERATORS,
     TYPE_ANNOTATIONS,
 )
@@ -95,7 +96,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                 )
                 continue
             if self._accept({TokenDelimiter.DOT}):
-                member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
+                member = self._match(MEMBER_NAMES)
                 type_arguments: tuple[ASTNode, ...] = ()
                 if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
                     if self._looks_like_valid_type_application():

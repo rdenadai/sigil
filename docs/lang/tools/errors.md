@@ -51,6 +51,7 @@ read.
 | `E0389` | indented lines where no block can start | [Layout](../01-basics/01-layout.md) |
 | `E0390` to `E0393` | a `pure` function that is not pure | [Pure functions](../04-expert/12-pure-functions.md) |
 | `E0397` | a matrix literal whose rows differ in shape | [Matrices](../02-intermediate/11-matrices.md) |
+| `E0398` | matrix shapes that do not fit together | [Matrices](../02-intermediate/11-matrices.md#arithmetic) |
 | `E0400`, `E0401` | a contract that is not allowed, or a call that breaks one | [Contracts](../04-expert/14-contracts.md) |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.

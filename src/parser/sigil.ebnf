@@ -165,6 +165,8 @@ member_modifier = "override" | "static" | "pub" | "const";
 class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
 (* `set` is a type name, and also the name of a method, as in `values.set(0, 1)`. *)
 method_name = identifier | "set";
+(* After a dot no junction can start, so `mask.all()` and `mask.any()` are calls of methods. *)
+member_name = method_name | "all" | "any";
 method_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,
                       method_name, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
@@ -362,10 +364,10 @@ postfix_expression = factor, { index_access, [ indexed_junction_call ] | junctio
                      [ increment | decrement ];
 index_access = lbracket, expression, rbracket;
 indexed_junction_call = lparen, [ call_argument, { comma, call_argument } ], rparen;
-junction_member_access = dot, method_name,
+junction_member_access = dot, member_name,
                          [ lbracket, type_argument, { comma, type_argument }, rbracket ],
                           [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
-safe_member_access = "?.", method_name, [ lbracket, type_argument, { comma, type_argument }, rbracket ],
+safe_member_access = "?.", member_name, [ lbracket, type_argument, { comma, type_argument }, rbracket ],
                      [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
 
 factor = junction_literal
@@ -430,7 +432,7 @@ assert_matches_call = "assert_matches", lparen, expression, comma, pattern, rpar
    reads a single type name, as in `Box[Item].make(3)`, as an index; the
    analyzer takes it as a type argument when the name before it is a class or an enum. *)
  member_access = ( identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ] | "self" | "super" ),
-                 { dot, method_name, [ lbracket, type, { comma, type }, rbracket ] };
+                 { dot, member_name, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                      [ arrow, function_return_type ], [ effect_clause ],

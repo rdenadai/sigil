@@ -42,6 +42,7 @@ from src.analyzer.types import (
     IteratorType,
     JunctionType,
     MapType,
+    MatrixType,
     SemanticType,
     TupleType,
 )
@@ -540,6 +541,8 @@ class BodyScanner(
         children = (*parts, *node.children)
         spreads = [child.type == ASTType.SPREAD_EXPRESSION for child in children]
         by_position = node.type == ASTType.TUPLE_LITERAL and not any(spreads)
+        if node.type == ASTType.BINARY_EXPRESSION and isinstance(self.type_of(node), MatrixType):
+            return result  # The elements are copied, so a change of the result does not reach an operand.
         for position, (value, spread) in enumerate(zip(values, spreads, strict=True)):
             if value is not None:
                 name = str(position) if by_position else ELEMENT

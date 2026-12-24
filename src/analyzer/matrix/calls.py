@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.matrix.elements import matrix_source_problem
+from src.analyzer.matrix.elements import matrix_quotient_element, matrix_source_problem
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import qualified_codegen_name
 from src.analyzer.types import (
+    BOOL,
     FLOAT32,
     FLOAT64,
     ArrayType,
@@ -36,6 +37,10 @@ _SOURCES = {
 _CONSTRUCTORS = {
     qualified_codegen_name("std.matrix", name): name
     for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like")
+}
+# These take two matrices of numbers.
+_ARITHMETIC = {
+    qualified_codegen_name("std.matrix", name): name for name in ("add", "subtract", "multiply", "divide", "matmul")
 }
 _LISTS = {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
 # The position of the argument that becomes an element.
@@ -93,10 +98,18 @@ def _typed_literal(node: ASTNode, element: SemanticType) -> SemanticType | None:
 
 class MatrixCallAnalyzerMixin:
     def _begin_matrix_call(self: Any, node: ASTNode, symbol: object) -> str | None:
-        """Choose the element type before the arguments are visited. Return the name of a matrix constructor."""
-        name = _CONSTRUCTORS.get(getattr(symbol, "codegen_name", None) or "")
-        if name is None:
-            return None
+        """Choose the element type before the arguments are visited. Return the name of the function."""
+        codegen_name = getattr(symbol, "codegen_name", None) or ""
+        name = _CONSTRUCTORS.get(codegen_name)
+        if name is None and (name := _ARITHMETIC.get(codegen_name)) is not None:
+            # A matrix with a name decides, so a literal takes its type instead of conflicting with it.
+            operands = (self._matrix_variable_element(_argument(node, *place)) for place in ((0, "a"), (1, "b")))
+            element = next(filter(None, operands), None)
+            if element is not None and not node.metadata.get("type_arguments"):
+                node.metadata["type_arguments"] = (_written(element, node),)
+                node.metadata["written_matrix_element"] = ()
+        if name in _ARITHMETIC.values() or name is None:
+            return name
         written = node.metadata.setdefault("written_matrix_element", node.metadata.get("type_arguments", ()))
         if len(written) > 1:
             self._raise_error(
@@ -134,6 +147,8 @@ class MatrixCallAnalyzerMixin:
 
     def _end_matrix_call(self: Any, node: ASTNode, name: str) -> None:
         """Check the arguments against the element type, and find what a nested source holds."""
+        if name in _ARITHMETIC.values():
+            return self._end_matrix_arithmetic(node, name)
         element = self._type_from_ast(node.metadata["type_arguments"][0])
         position = _ELEMENT_ARGUMENTS.get(name)
         if position is not None:
@@ -146,6 +161,32 @@ class MatrixCallAnalyzerMixin:
         self._check_matrix_source(name, element, kind, source)
         node.metadata["matrix_source"] = name, element, kind
         node.metadata["type_arguments"] = (node.metadata["type_arguments"][0], _written(kind, node))
+
+    def _end_matrix_arithmetic(self: Any, node: ASTNode, name: str) -> None:
+        """Reject operands without numbers, and give `divide` the element type of its result."""
+        written = node.metadata.setdefault("written_matrix_element", node.metadata.get("type_arguments", ()))
+        operand = _argument(node, 0, "a")
+        kind = self._node_type(operand) if operand is not None else None
+        if not isinstance(kind, MatrixType):
+            return  # The check of the call reports it.
+        if kind.element == BOOL or isinstance(kind.element, TypeParameterType):
+            self._raise_error(
+                f"matrix.{name} needs numbers, not {kind}",
+                operand,
+                TypeMismatchError,
+                code="E0300",
+                help="Use a matrix with a written numeric element type",
+            )
+        if name == "divide":
+            if len(written) > 1:
+                self._raise_error(
+                    f"Function '{node.value}' expects 1 type argument(s), got {len(written)}", node, code="E0372"
+                )
+            element = self._type_from_ast(written[0]) if written else kind.element
+            node.metadata["type_arguments"] = (
+                _written(element, node),
+                _written(matrix_quotient_element(element), node),
+            )
 
     def _check_matrix_source(self: Any, name: str, element: SemanticType, kind: SemanticType, node: ASTNode) -> None:
         if isinstance(element, (TypeParameterType, UnknownType)):

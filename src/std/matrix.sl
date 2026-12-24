@@ -39,3 +39,19 @@ export fn ones_like[T](m: Matrix[T]) -> Matrix[T]:
 
 export fn full_like[T](m: Matrix[T], value: T) -> Matrix[T]:
     return fill[T]('matrix.full_like', m.shape(), value)
+
+export fn add[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
+    return combine[T, T]('matrix.add', 0, a, b)
+
+export fn subtract[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
+    return combine[T, T]('matrix.subtract', 1, a, b)
+
+export fn multiply[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
+    return combine[T, T]('matrix.multiply', 2, a, b)
+
+# Q is T for floats, and float64 for integers. The compiler fills it in.
+export fn divide[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]:
+    return combine[Q, T]('matrix.divide', 3, a, b)
+
+export fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
+    return product[T]('matrix.matmul', a, b)

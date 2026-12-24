@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE
 #include "runtime_internal.h"
 
 #include <inttypes.h>
@@ -89,26 +90,40 @@ void sigil_print_string(const sigil_string *value) {
         printf("null\n");
         return;
     }
+    /* The line of another worker must not come between the text and its end. */
+    flockfile(stdout);
     fwrite(sigil_string_bytes(value), 1, (size_t)sigil_string_byte_length(value), stdout);
-    fputc('\n', stdout);
+    putc_unlocked('\n', stdout);
+    funlockfile(stdout);
 }
 
 static void sigil_assert_header(const char *message) {
-    /* Keep the output printed before the failure: abort does not flush stdio. */
-    fflush(stdout);
-    fprintf(stderr, "assertion failed: %s\n", message == NULL ? "condition is false" : message);
-    fflush(stderr);
+    sigil_report("assertion failed: %s", message == NULL ? "condition is false" : message);
 }
 
 void sigil_assert_fail(const char *message) {
     sigil_assert_header(message);
-    abort();
+    sigil_stop(SIGIL_ABORT);
 }
+
+/* A worker borrows stdout for its report, and gives it back: the other workers go on. */
+static _Thread_local int borrowed_stdout = -1;
 
 /* Start the report of a failed assert_eq/assert_ne. The operands are printed next with the print
    lowering, which writes to stdout, so stdout goes to stderr until sigil_assert_abort ends the process. */
 void sigil_assert_report(const char *message) {
     sigil_assert_header(message);
+    /* A second failure, in the text of an operand of the first, is a part of the same report. */
+    if (sigil_in_worker() && borrowed_stdout < 0) {
+        flockfile(stdout);
+        fflush(stdout);
+        borrowed_stdout = dup(STDOUT_FILENO);
+        if (borrowed_stdout < 0) {
+            /* No descriptor to keep it with: the operands stay on stdout. */
+            funlockfile(stdout);
+            return;
+        }
+    }
     dup2(STDERR_FILENO, STDOUT_FILENO);
 }
 
@@ -118,9 +133,20 @@ void sigil_assert_label(const char *label) {
     fflush(stderr);
 }
 
+/* Also called after a trap, which can happen in the text of an operand. */
+void sigil_assert_return_stdout(void) {
+    if (borrowed_stdout < 0) return;
+    fflush(stdout);
+    dup2(borrowed_stdout, STDOUT_FILENO);
+    close(borrowed_stdout);
+    borrowed_stdout = -1;
+    funlockfile(stdout);
+}
+
 void sigil_assert_abort(void) {
     fflush(stdout);
-    abort();
+    sigil_assert_return_stdout();
+    sigil_stop(SIGIL_ABORT);
 }
 
 void sigil_pipeline_error_report(void *error) {

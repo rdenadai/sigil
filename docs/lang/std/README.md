@@ -14,6 +14,7 @@ with their signatures, their errors, and a small program.
 | [`std.env`](env.md) | read program arguments and environment variables | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
+| [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/15-workers.md) |
 | [`std.testing`](testing.md) | make values for tests with parameters | [Testing](../02-intermediate/09-testing.md#property-tests) |
 | [`std.net`](net.md) | look up names and talk to TCP servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
 
@@ -47,12 +48,14 @@ is a record with a `code` for the program and a `message` for people. Compare th
 | `NetError` | `std.net` |
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |
+| `WorkerError` | `std.worker` |
 | `MatrixError` | `std.matrix` |
 
 When `main` returns an `IoError`, the program prints `io error [code]: message`
-to stderr and exits with status 1. It can also return a `SharedError` or a
-`MatrixError`, and an `async main` a `NetError` or a `ProcessError`; the message
-then starts with `shared`, `matrix`, `net`, or `process`.
+to stderr and exits with status 1. It can also return a `SharedError`, a
+`WorkerError`, or a `MatrixError`, and an `async main` a `NetError` or a
+`ProcessError`; the message then starts with `shared`, `worker`, `matrix`, `net`,
+or `process`.
 
 ## Reading a signature
 
