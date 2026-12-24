@@ -453,6 +453,11 @@ class GenericAnalyzerMixin:
             self._validate_complex_collection_types(specialized_method.returns, node)
             if isinstance(method.declaration, ASTNode):
                 self._deferred_generic_collection_checks.append((method.declaration, method_bindings, node))
+        # A base whose types are all known is checked where the class names it.
+        for name, arguments in zip(symbol.bases, symbol.base_substitutions, strict=False):
+            if any(map(self._contains_type_parameter, arguments.values())):  # type: ignore[attr-defined]
+                base_bindings = {key: self._substitute_type(kind, class_bindings) for key, kind in arguments.items()}
+                self._validate_specialized_generic_class(symbol.base_symbols[name], base_bindings, node)
 
     def _call_argument_types(
         self, node: ASTNode, parameters: tuple[SemanticType, ...], names: tuple[str, ...]

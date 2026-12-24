@@ -199,6 +199,32 @@ def test_a_generic_function_is_checked_where_its_types_are_known(tmp_path: Path)
     assert "E0329" in message and "Account" in message
 
 
+def test_a_generic_base_class_is_checked_with_the_types_of_the_subclass(tmp_path: Path) -> None:
+    classes = (
+        "class Base[T]:\n    fn open(self) -> bool:\n        let _ = worker.channel[T](1)\n        return true\n\n"
+        "class Middle[U](Base[list[U]]):\n    pub size: int32 = 1\n\n"
+    )
+    for base in ("Base[int32]", "Middle[Point]"):
+        analyze(tmp_path, program(declarations=f"{classes}class Last({base}):\n    pub more: int32 = 1\n\n"))
+    for base in ("Base[Account]", "Middle[Account]"):
+        message = errors(tmp_path, program(declarations=f"{classes}class Last({base}):\n    pub more: int32 = 1\n\n"))
+        assert "E0329" in message and "Account" in message
+    assert "E0329" in errors(tmp_path, program("let _ = Middle[Account]()", declarations=classes))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "let start = worker.spawn",
+        "let start = worker.spawn[int32, int32]",
+        "let open = worker.channel[int32]",
+        "let both = [worker.channel]",
+    ],
+)
+def test_spawn_and_channel_are_only_called(tmp_path: Path, line: str) -> None:
+    assert "can only be called" in errors(tmp_path, program(line))
+
+
 @pytest.mark.parametrize(
     "line",
     ["let a: Worker = 1", "let a: Sender[int32, int32] = 1", "let a: Receiver[Missing] = 1", "let a = Worker(1)"],

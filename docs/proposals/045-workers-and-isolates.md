@@ -187,6 +187,10 @@ The entry's effect set must contain no user effect (E0331). Handlers of the
 spawning code do not exist in the worker. Inferred `Blocking` is allowed: it
 blocks only the worker's thread, which makes workers the place for blocking
 calls. Inside the worker, code may use `handle` and its own effects freely.
+`spawn` and `channel` themselves can only be called. As a value, such as
+`let start = worker.spawn`, they are error E0371, since no call would check the
+entry and the types.
+
 
 An entry declared `async fn f(a: A) -> T` runs as the worker's async main: the
 worker's executor starts, runs it and every Task it spawns, and joins them as
@@ -198,7 +202,8 @@ runs directly on the thread's stack.
 A value crosses between runtimes in four places: the spawn argument, the
 entry's result, `send`, and `recv`. Its type must be sendable; otherwise the
 call is rejected with E0329 at the instantiation of `spawn`, `channel`, or the
-entry, after generic specialization. Sendable:
+entry, after generic specialization. In a generic class, that is where a
+program names its type arguments, also as the base of another class. Sendable:
 
 - `None`, `bool`, `byte`, `char`, every integer and float type, `complex`,
   `string`;

@@ -123,6 +123,12 @@ class WorkerAnalyzerMixin:
             bindings[parameters[0].element.name] = arguments[0].element
         return parameters[0], *(self._substitute_type(part, bindings) for part in parameters[1:])
 
+    def _reject_call_only_value(self: Any, symbol: object, node: ASTNode) -> None:
+        super()._reject_call_only_value(symbol, node)  # type: ignore[misc]
+        if getattr(symbol, "native_intrinsic", None) in CROSSINGS:
+            name = "spawn" if symbol.native_intrinsic == SPAWN else "channel"  # type: ignore[attr-defined]
+            self._raise_error(f"'worker.{name}' can only be called: it is not a value", node, code="E0371")
+
     def _raise_entry_error(self: Any, message: str, node: ASTNode) -> None:
         self._raise_error(message, node, TypeMismatchError, code="E0330", help=_ENTRY_HELP)
 

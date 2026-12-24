@@ -54,6 +54,8 @@ the channel is closed and empty. `close` closes the channel for every worker;
 values already in it can still be read.
 
 A cancelled `send` that was still waiting does not happen, and a cancelled `recv`
+`spawn` and `channel` can only be called: they are not values.
+
 loses no value.
 
 ## `WorkerError`
