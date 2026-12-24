@@ -122,6 +122,10 @@ A method of an object, a collection or a string distributes over a junction in t
 receiver and the arguments evaluate once. A method that changes its collection, such as
 `append`, takes no junction, because it would run once for each member.
 
+An operand or an argument that is not a junction is the value itself in every
+call, not a copy: in `door.open(any(80, 81))` and `account + any(first, second)`,
+what the method writes to `self` stays in the object, as in `open(door, any(80, 81))`.
+
 Collection members are frozen snapshots within a junction. Read-only array,
 list, set, and map methods distribute; `list.append`, `array.set`, and
 `map.set` are rejected during analysis rather than trapping at runtime.

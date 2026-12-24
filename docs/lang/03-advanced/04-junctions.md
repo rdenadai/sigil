@@ -77,6 +77,8 @@ These operations run once for each member and give a junction of the results:
   type such as `any[int32]` takes the whole junction instead. A method of a
   collection or a string works the same way: `[1, 2].contains(any(1, 9))` gives
   `any(true, false)`.
+  In `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
+  write.
 - A call of a junction of functions or closures.
 - A read of a field, and a call of a method of a class, a protocol or a collection:
   `users.name`, `users.address.city`, `words.len()`.
