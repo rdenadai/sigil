@@ -199,8 +199,8 @@ or caller locals.
   use that name.
 - Local function names are not hoisted. A call before the declaration is invalid.
 - `lambda => expression` has no parameters.
-- A lambda in a class method cannot capture `self`, directly or through a local
-  alias, because the reference cycle would never be freed. A local taken from
+- A lambda in a class method cannot capture `self`, directly, with `super.name(...)`, or
+  through a local alias, because the reference cycle would never be freed. A local taken from
   `self`, such as `let start = self.base` or the result of one of its methods,
   can be captured when its type shows that the value does not hold the receiver.
   The capture is rejected (`E0381`) when the type leads back to the class of
