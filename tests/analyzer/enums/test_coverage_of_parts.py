@@ -233,6 +233,23 @@ def _gadt_errors(subject: str, arms: list[str]) -> list:
             "tuple[Option[Val[T]], Val[T]]",
             ["(None, _)", "(_: Val[int32], Num)", "(_, Less)", "(Truth, Truth)", "(Less, _)"],
         ),
+        # A written `T` is the type that the arm knows, wherever in the pattern the variant that says it is.
+        (
+            "tuple[Option[Val[T]], Val[T]]",
+            ["(None, _)", "(_: Val[T], Num)", "(_: Val[T], Truth)", "(other: Val[T], Less)"],
+        ),
+        ("tuple[Val[T], Option[T]]", ["(_, None)", "(Num, given: T)", "(Truth, given: T)", "(Less, given: T)"]),
+        (
+            "tuple[Val[T], Result[Union[list[T], Val[T]], T]]",
+            [
+                "(_, Err(_))",
+                "(Num, Ok(many: list[T]))",
+                "(Num, Ok(one: Val[T]))",
+                "(Truth, Ok(_: Union[list[T], Val[T]]))",
+                "(Less, _)",
+            ],
+        ),
+        ("Option[Val[T]]", ["None", "Num: Val[T]", "Truth { yes }: Val[T]", "Less: Val[T]"]),
     ],
 )
 def test_variants_that_a_type_cannot_have_need_no_arm(subject: str, arms: list[str]) -> None:

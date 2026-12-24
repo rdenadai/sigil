@@ -28,7 +28,7 @@ class ProtocolTestMixin:
 
     def _resolve_held_type(self: Any, type_node: ASTNode, subject: SemanticType, node: ASTNode) -> SemanticType:
         """Return the record or class type that a test on a protocol value names."""
-        selected = self._type_from_ast(type_node)
+        selected = self._pattern_type(type_node, subject)
         if isinstance(selected, UnknownType):
             return selected
         base = selected.base if isinstance(selected, GenericType) else selected
