@@ -219,7 +219,9 @@ A parameter that takes the whole junction makes one call, which may have effects
 A call that distributes cannot start one `Task` for each member: nothing can await
 an `any[Task[...]]`. The analyzer reports `E0382` at the call. Keep the values in a
 list, and loop over it with one `Task` for each value. A parameter that takes the
-whole junction makes one call, which gives one `Task`.
+whole junction makes one call, which gives one `Task`. For the same reason, a member
+of a junction literal cannot be a `Task`, or a tuple, `Option`, or collection that
+holds one (`E0382`).
 
 ### Printing and failure behavior
 

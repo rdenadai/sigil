@@ -128,6 +128,8 @@ These are errors when you compile:
   (`E0382`), because nothing can await a junction of Tasks. Keep the values in a list,
   and loop over it with one Task for each value. An async function with a parameter
   such as `any[int32]` takes the whole junction, and is allowed.
+- A junction with a Task in a member, such as `any(fetch(1), fetch(2))` (`E0382`), for
+  the same reason.
 - A call that ends a [`linear` or `affine`](../04-expert/13-linear-and-affine.md)
   variable once for each member (`E0395`).
 

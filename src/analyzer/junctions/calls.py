@@ -29,6 +29,9 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 
+TASKS_IN_A_LIST = "Keep the values in a list, and loop over it with one Task for each value"
+
+
 class JunctionCallAnalyzerMixin:
     @staticmethod
     def _junction_default_shape(node: ASTNode):
@@ -246,7 +249,7 @@ class JunctionCallAnalyzerMixin:
                 node,
                 TypeMismatchError,
                 code="E0382",
-                help="Keep the values in a list, and loop over it with one Task for each value",
+                help=TASKS_IN_A_LIST,
             )
         performed = sorted(effect for effect in effects if effect != "Blocking")
         if performed:

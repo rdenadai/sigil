@@ -199,7 +199,7 @@ class TaskAnalyzerMixin:
     ) -> None:
         """Repeat the handle bans of a generic body once its type parameters are known."""
         if body_type is not None:
-            for part in _all_parts(self._substitute_type(body_type, bindings)):
+            for part in all_parts(self._substitute_type(body_type, bindings)):
                 if isinstance(part, CollectionType) and part.name.startswith("set["):
                     self._reject_handle_set_element(part.element, call)
                 elif isinstance(part, MapType) and self._held_handle(part.key):
@@ -393,15 +393,15 @@ def _tag_expression_statements(body: list[Any]) -> None:
             pending.extend(node.value)
 
 
-def _all_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
+def all_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
     yield semantic_type
     if not isinstance(semantic_type, FunctionType):
         for part in _type_parts(semantic_type):
-            yield from _all_parts(part)
+            yield from all_parts(part)
 
 
 def _mentions_type_parameter(semantic_type: SemanticType) -> bool:
-    return any(isinstance(part, TypeParameterType) for part in _all_parts(semantic_type))
+    return any(isinstance(part, TypeParameterType) for part in all_parts(semantic_type))
 
 
 def _type_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
@@ -435,4 +435,4 @@ def _lexical_nodes(nodes: Iterable[Any]) -> Iterator[ASTNode]:
             pending.extend(node.value)
 
 
-__all__ = ["ASYNC_MAIN_ERRORS", "TASK_BUILTINS", "TaskAnalyzerMixin"]
+__all__ = ["ASYNC_MAIN_ERRORS", "TASK_BUILTINS", "TaskAnalyzerMixin", "all_parts"]

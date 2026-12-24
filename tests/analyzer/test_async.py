@@ -110,6 +110,28 @@ def test_a_junction_cannot_start_one_task_for_each_member(call: str, form: str) 
     assert error.help == "Keep the values in a list, and loop over it with one Task for each value"
 
 
+@pytest.mark.parametrize(
+    ("literal", "held"),
+    [
+        ("any(fetch(1), fetch(2))", "Task[int32]"),
+        ("any(1, all(fetch(1)))", "Task[int32]"),
+        ("any((fetch(1), 1))", "tuple[Task[int32], int32]"),
+        ("all([fetch(1)])", "list[Task[int32]]"),
+        ("any(maybe, None)", "Option[Task[int32]]"),
+    ],
+)
+def test_a_junction_cannot_hold_a_task(literal: str, held: str) -> None:
+    source = "async fn main() -> None:\n    let maybe: Option[Task[int32]] = fetch(3)\n"
+    [error] = errors(PRELUDE + source + f"    let x = {literal}\n")
+    assert f"A junction cannot hold '{held}', because nothing can await a Task inside it" in error.message
+    assert error.code == "E0382"
+    assert error.help == "Keep the values in a list, and loop over it with one Task for each value"
+
+
+def test_a_junction_can_hold_async_functions() -> None:
+    assert not errors(PRELUDE + "async fn main() -> None:\n    let both = any(fetch, fetch)\n")
+
+
 def test_an_async_function_can_take_a_whole_junction() -> None:
     source = "async fn count(ids: any[int32]) -> int32:\n    return 2\n\n"
     source += "async fn main() -> None:\n    print(await count(any(1, 2)))\n"

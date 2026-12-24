@@ -6,8 +6,10 @@ from typing import Any
 
 from src.analyzer.expressions.comparisons import membership_targets
 from src.analyzer.expressions.literal_operands import literal_chain
+from src.analyzer.junctions.calls import TASKS_IN_A_LIST
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol
+from src.analyzer.tasks import all_parts
 from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
     ArrayType,
@@ -32,6 +34,7 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TO_BASE,
+    TaskType,
     TupleType,
     UnionType,
     UnknownType,
@@ -114,6 +117,14 @@ class JunctionLiteralAnalyzerMixin:
             if isinstance(member_type, UnknownType):
                 self._raise_error(
                     f"Cannot infer junction member type: {member_type.reason}", child, TypeMismatchError, code="E0373"
+                )
+            if any(isinstance(part, TaskType) for part in all_parts(member_type)):
+                self._raise_error(
+                    f"A junction cannot hold '{member_type}', because nothing can await a Task inside it",
+                    child,
+                    TypeMismatchError,
+                    code="E0382",
+                    help=TASKS_IN_A_LIST,
                 )
             if expected_junction is not None and isinstance(member_type, UnionType):
                 for allowed in () if expected_has_type_parameters else expected_junction.members:
