@@ -10,6 +10,7 @@ from src.analyzer.records import record_dependency_order
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
     ClassSymbol,
+    ProtocolSymbol,
     FunctionSymbol,
     ModuleSymbol,
     RecordSymbol,
@@ -234,8 +235,12 @@ class AnalyzerBase(
         self._shown_protocols: set[str] = set()
         self._comparable_types: set[SemanticType] = set()
         self._derived_checks: set[tuple[SemanticType, str]] = set()
+        # The types whose `@derive` is an error, by the id() of the symbol: their uses are not reported again.
+        self._failed_derives: set[int] = set()
         # A derived method uses the fields of a base class of another module, and any type argument.
         self._writing_derived = False
+        # The protocol that every type parameter has in the body of a derived `add`, `subtract` or `negate`.
+        self._derived_bound: ProtocolSymbol | None = None
         self._class_keys: dict[SemanticType, tuple[ClassSymbol, ASTNode | None, str]] = {}
         # Whether a generic body shows a value whose type its specialization gives, so any protocol can be shown.
         self._shows_type_parameters = False
@@ -555,7 +560,7 @@ class AnalyzerBase(
             or converts_to_expected(node)
             or node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
-            or node.type == ASTType.TUPLE_LITERAL
+            or node.type in {ASTType.TUPLE_LITERAL, ASTType.LAMBDA_EXPRESSION}
             or self._nested_result_context(kind) is not None  # type: ignore[attr-defined]
         ):
             return self._visit_expecting(node, kind)
@@ -669,6 +674,8 @@ class AnalyzerBase(
         self._assumed_effects = self._effect_facts()
         for node in record_dependency_order(body):
             self._safe_visit(node)
+            # Before the code that uses the type. A part that comes later leaves the answer to the check at the end.
+            self._check_derived_layouts((node,))  # type: ignore[attr-defined]
         self._check_large_literals()
         for check, type_parameters in self._deferred_bound_checks:
             self._type_parameters = type_parameters

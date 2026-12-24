@@ -89,7 +89,7 @@ def test_native_compiler_checks_unsigned_byte_compound_overflow(tmp_path: Path) 
     )
 
     assert result.returncode != 0
-    assert result.stderr == ""
+    assert result.stderr == "Runtime error: integer overflow\n  --> program.sl:3:11\n"
 
 
 def test_native_compiler_shifts_unsigned_byte_compound_right(tmp_path: Path) -> None:

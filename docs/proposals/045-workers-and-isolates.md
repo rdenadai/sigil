@@ -495,8 +495,9 @@ the signal of arithmetic traps from `SIGILL` to `SIGABRT`; nothing needs that.
 A worker switches from the current fiber to the stack of the thread, and never
 goes back: no `longjmp` runs through frames that hold half-changed objects. The
 thread prints the message, closes what other runtimes can see, and gives the
-outcome to those who wait. An arithmetic trap has no message of its own and is
-reported as `invalid operation`.
+outcome to those who wait. An arithmetic trap is reported as `invalid operation`.
+On the main thread it prints its reason and its position before the signal, such as
+`Runtime error: division by zero`.
 
 ## Ownership and safety
 

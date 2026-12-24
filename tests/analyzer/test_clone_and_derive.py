@@ -168,6 +168,21 @@ def test_what_cannot_be_derived(source: str, message: str) -> None:
     assert (error.code, error.message) == ("E0410", message)
 
 
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "record A:\n    x: list[int32] = [1]",
+        "class A:\n    pub x: list[int32] = [1]",
+        "class A[T]:\n    pub x: list[T] = []",
+    ],
+)
+def test_a_failed_derive_is_one_error(tmp_path: Path, declaration: str) -> None:
+    value = "A {}" if declaration.startswith("record") else "A[int32]()" if "[T]" in declaration else "A()"
+    uses = f"let all_ = [{value}]", "all_.sort()", f"print({value} < {value})"
+    found = errors(tmp_path, in_main(f"@derive(Comparable)\n{declaration}\n\n", *uses))
+    assert [message for _, _, message in found] == ["'A' cannot derive Comparable: the field 'x' does not have it"]
+
+
 def test_a_method_of_the_class_wins() -> None:
     source = "@derive(Stringable, Equatable)\nclass A:\n    pub fn to_string(self) -> string:\n        return 'a'\n\n"
     analyze(in_main(source, "print(A())", "print(A() == A())"))
@@ -236,3 +251,23 @@ def test_a_pure_function_changes_its_clone_only(tmp_path: Path) -> None:
     assert errors(tmp_path, POINT + change.format("p") + MAIN) != []
     itself = "class Point:\n    pub x: int32 = 1\n    pub fn clone(self) -> Point:\n        return self\n\n"
     assert errors(tmp_path, itself + change.format("clone(p)") + MAIN) != []
+
+
+@pytest.mark.parametrize(
+    ("declaration", "value", "note"),
+    [
+        (
+            "record Pair[T]:\n    first: T\n",
+            "Pair[list[int32]] { first: [1] }",
+            "Field 'Pair.first': Values of type list[int32] have no order",
+        ),
+        (
+            "enum Maybe[T]:\n    Nothing\n    Just { value: T }\n",
+            "Maybe[bool].Nothing",
+            "Field 'Just.value': Values of type bool have no order",
+        ),
+    ],
+)
+def test_the_order_of_a_generic_record_names_the_field_without_one(declaration: str, value: str, note: str) -> None:
+    error = failure(f"@derive(Comparable)\n{declaration}\n" + in_main("", f"let a = {value}", "print(a < a)"))
+    assert (error.code, error.note) == ("E0300", note)

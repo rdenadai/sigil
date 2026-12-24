@@ -103,6 +103,19 @@ def test_a_literal_that_is_not_valid(tmp_path: Path, runner: Runner, old: str, n
     assert [(error.code, error.message) for error in found] == [("E0401", message)]
 
 
+def test_a_condition_that_compares_with_a_junction(tmp_path: Path, runner: Runner) -> None:
+    source = """
+type Step = int32 where value == any(1, 2, 4)
+
+fn main() -> None:
+    let steps: list[Step] = [1, 4]
+    print(steps)
+"""
+    assert checks(tmp_path, runner, source) == 0
+    found = errors(tmp_path, runner, source.replace("[1, 4]", "[1, 3]"))
+    assert [error.message for error in found] == ["3 is not a valid Step: requires value == any(1, 2, 4)"]
+
+
 def test_a_condition_that_cannot_be_evaluated_stays_in_the_program(tmp_path: Path, runner: Runner) -> None:
     main = "\nfn main() -> None:\n    let a: Endless = 1\n    let b: Even = 222\n    let c: Bound = 3\n    print(a + b + c)\n"
     assert checks(tmp_path, runner, TYPES + main) == 2

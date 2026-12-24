@@ -56,6 +56,7 @@ This is implemented for declarations, assignment, and `match`; see
 
 Generic records can be [protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl).
 `<` needs [`@derive(Comparable)`](02-protocols.md#derived-methods), which compares the fields in order.
+`+` and `-` need [`@derive(Addable, Subtractable)`](02-protocols.md#arithmetic), which work field by field.
 
 Records with hashable fields can be [map keys or set elements](../../examples/03-advanced/15c-hashable-record-keys.sl).
 Collection fields are [copied and frozen](../../examples/03-advanced/15d-record-collection-immutability.sl)

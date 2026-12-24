@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.core_methods import DERIVED
+from src.analyzer.core_methods import ARITHMETIC, DERIVED
 from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.iterables import as_list
 from src.analyzer.schema import FollowOnError, TypeMismatchError
@@ -43,7 +43,7 @@ from src.parser.schema import ASTNode, ASTType
 
 # The methods that a type can have from the compiler.
 PROVIDED_METHODS = frozenset(
-    {"to_string", "len", "equals", "hash", "compare", "iter", "reversed", "contains", "get", "clone"}
+    {"to_string", "len", "equals", "hash", "compare", "iter", "reversed", "contains", "get", "clone", *ARITHMETIC}
 )
 
 TEXT_HELP = "Declare it as `fn to_string(self) -> string`"
@@ -281,6 +281,8 @@ class TextAnalyzerMixin:
             self._require_derived(kind, member.value, member, "E0305")
         if member.value in {"equals", "hash", "compare"}:
             return self._visit_equality_method(node, member, kind)
+        if member.value in ARITHMETIC:
+            return self._visit_arithmetic_method(node, member, kind)
         if member.value == "clone":
             return self._visit_clone_method(node, member, kind)
         if member.value in {"iter", "reversed"}:
@@ -332,6 +334,8 @@ class TextAnalyzerMixin:
             return self._provides_equality(kind, name, signature)
         if name == "compare":
             return self._provides_order(kind, signature)
+        if name in ARITHMETIC:
+            return self._provides_arithmetic(kind, name, signature)
         if name in {"iter", "reversed", "contains", "get"}:
             return self._provides_iteration(kind, name, signature)
         if signature.parameter_names != ("self",):

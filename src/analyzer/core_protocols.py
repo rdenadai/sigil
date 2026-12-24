@@ -63,6 +63,10 @@ class CoreProtocolMixin:
             help="Remove @finishes, or give the method another name",
         )
 
+    def _core_protocol(self: Any, name: str) -> ProtocolSymbol:
+        """Return a core protocol, also in a module that hides its name."""
+        return self.current_scope.lookup(qualified_codegen_name(CORE_MODULE, name))
+
     def _declare_core_protocols(self: Any) -> None:
         self.current_scope.fallback = {}
         declared: dict[str, ProtocolSymbol] = {}

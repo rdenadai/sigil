@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import product
 from typing import Any
 
 from src.analyzer.comptime import merged_integer
@@ -49,6 +50,8 @@ class JunctionOperatorAnalyzerMixin:
             left = self._safe_visit(node.children[0])
         finally:
             self._expected_expression_type = previous_expected
+        if (call := self._visit_operator_call(node, left)) is not None:
+            return call
         left_type = self._node_type(left)
         left_integer = self._constant_integer(left)  # type: ignore[attr-defined]
         if isinstance(left_type, (MatrixType, ResultType)) and left.type != ASTType.MATRIX_LITERAL:
@@ -112,12 +115,14 @@ class JunctionOperatorAnalyzerMixin:
             mode = right.mode
         else:
             return self._binary_result(operator, left, right, node)
-        results = tuple(
-            self._distribute_binary_type(operator, left_member, right_member, node)
-            for left_member in left_members
-            for right_member in right_members
-        )
-        return JunctionType(mode, results)
+        results = []
+        calls = []
+        for left_member, right_member in product(left_members, right_members):
+            results.append(self._distribute_binary_type(operator, left_member, right_member, node))
+            calls.append(node.metadata.pop("container_call", None))
+        if any(calls):
+            node.metadata["container_call"] = tuple(calls)  # The `contains` of each pair of members.
+        return JunctionType(mode, tuple(results))
 
     def _visit_UnaryExpression(self: Any, node: ASTNode) -> ASTNode:
         operand_node = node.children[0]
@@ -182,6 +187,8 @@ class JunctionOperatorAnalyzerMixin:
                     "Postfix increment requires mutable junction target", node, TypeMismatchError, code="E0365"
                 )
             self._note_replaced(operand_node.metadata.get("resolved_symbol") or symbol)
+        if (call := self._visit_negation_call(node, operand)) is not None:
+            return call
         result_type = self._distribute_unary_type(node.value, self._node_type(operand), node)
         return self._record_type(node, result_type) and node
 

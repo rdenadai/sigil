@@ -77,7 +77,7 @@ class Conditions:
         module = clause.metadata["module"] or self._graph.root_name
         declaration = declaration_of(self._evaluator.modules[module].items[clause.metadata["owner"]].node)
         base = declaration.metadata["base"]
-        site = read_expression(module, declaration.metadata["where"].children[0])
+        site = read_expression(module, _as_bool(declaration.metadata["where"].children[0]))
         if "value" in site.bound:
             return None  # A parameter has the same name, and the constant gets another one.
         site.names = site.names - {"value"} | read_expression(module, base).names
@@ -87,6 +87,12 @@ class Conditions:
         self._graph.modules[module].ast["uses_comptime"] = True
         inner = [*site.inner, *(part.node for part in slice_of(self._evaluator.modules, [site]).sites())]
         return site if all(VALUE_TYPE in node.metadata for node in inner) else None
+
+
+def _as_bool(condition: ASTNode) -> ASTNode:
+    """`condition ? true : false`: a comparison with `any(...)` gives a junction, which has no value outside a test."""
+    answers = [ASTNode(ASTType.BOOLEAN_LITERAL, value, [], condition.token) for value in ("true", "false")]
+    return ASTNode(ASTType.TERNARY_EXPRESSION, "?", [condition, *answers], condition.token)
 
 
 def _answer(site: Site | None) -> bool | None:

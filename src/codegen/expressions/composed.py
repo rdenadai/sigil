@@ -11,6 +11,7 @@ from src.codegen.matrix import MatrixCodegenMixin
 from src.codegen.expressions.operators import OperatorsCodegenMixin
 from src.codegen.expressions.result import ResultCodegenMixin
 from src.codegen.expressions.templates import StringTemplateCodegenMixin
+from src.codegen.traps import TrapsCodegenMixin
 
 
 class ExpressionCodegenMixin(
@@ -23,6 +24,7 @@ class ExpressionCodegenMixin(
     BuiltinMemberCodegenMixin,
     MatrixCodegenMixin,
     OperatorsCodegenMixin,
+    TrapsCodegenMixin,
     LambdasCodegenMixin,
     BuiltinsCodegenMixin,
 ):

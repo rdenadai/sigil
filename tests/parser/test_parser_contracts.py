@@ -100,7 +100,14 @@ def test_misplaced_clauses_are_errors(parse, source: str, code: str, text: str) 
     assert error.code == code and text in str(error)
 
 
-def test_a_late_clause_says_where_a_contract_goes(parse) -> None:
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fn f(x: int32) -> int32:\n    let y = x\n    ensures y > 0\n    return x\n",
+        "class A:\n    pub x: int32 = 1\n    invariant x > 0\n",
+    ],
+)
+def test_a_misplaced_clause_says_where_a_contract_goes(parse, source: str) -> None:
     with pytest.raises(ExceptionGroup) as caught:
-        parse("fn f(x: int32) -> int32:\n    let y = x\n    ensures y > 0\n    return x\n")
+        parse(source)
     assert "A contract goes before the other statements" in caught.value.exceptions[0].help

@@ -30,6 +30,15 @@ class CollectionCodegenMixin:
         return value if value.type == pointer else self._builder.bitcast(value, pointer)
 
     def _emit_string(self, value: str) -> ir.Value:
+        zero = ir.Constant(ir.IntType(32), 0)
+        return self._builder.gep(self._string_global(value), [zero, zero], inbounds=True, name="string")
+
+    def _static_string(self, value: str) -> ir.Value:
+        """Return the pointer to a text as a constant, which needs no instruction."""
+        zero = ir.Constant(ir.IntType(32), 0)
+        return self._string_global(value).gep([zero, zero])
+
+    def _string_global(self, value: str) -> ir.GlobalVariable:
         global_value = self._string_constants.get(value)
         if global_value is None:
             data = bytearray(value.encode("utf-8")) + b"\x00"
@@ -39,8 +48,7 @@ class CollectionCodegenMixin:
             global_value.linkage = "private"
             global_value.initializer = ir.Constant(array_type, [ir.Constant(ir.IntType(8), byte) for byte in data])
             self._string_constants[value] = global_value
-        zero = ir.Constant(ir.IntType(32), 0)
-        return self._builder.gep(global_value, [zero, zero], inbounds=True, name="string")
+        return global_value
 
     def _string_data(self, decoded: str) -> ir.GlobalVariable:
         global_value = self._string_constants.get(decoded)

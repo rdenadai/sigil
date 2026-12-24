@@ -10,6 +10,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.core_methods import ARITHMETIC
 from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.expressions.text import base_type, text_parts
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, source_names
@@ -110,6 +111,8 @@ class TextCodegenMixin:
             return self._emit_text(value, kind)
         if node.value in {"equals", "hash", "compare"}:
             return self._emit_provided_equality(node, value, kind, provided=declared is not None)
+        if node.value in ARITHMETIC:
+            return self._emit_provided_arithmetic(node, value, kind, provided=declared is not None)
         if node.value == "clone":
             return self._emit_provided_clone(value, kind, provided=declared is not None)
         if node.value in {"iter", "reversed"} and iterated_element(kind, node.value) is not None:

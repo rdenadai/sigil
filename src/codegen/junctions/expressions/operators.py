@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import (
@@ -305,10 +307,13 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
             case_type.set_body(pointer, pointer, pointer, pointer, pointer, pointer)
         cases_type = ir.ArrayType(case_type, len(combinations))
         cases = self._entry_alloca(cases_type, "junction_binary_cases")
+        calls = node.metadata.get("container_call")
         for index, ((left_member, right_member), output_type) in enumerate(
             zip(combinations, result_type.members, strict=True)
         ):
-            callback = self._emit_junction_binary_callback(node, left_member, right_member, output_type)
+            callback = self._emit_junction_binary_callback(
+                node, left_member, right_member, output_type, calls[index] if calls else None
+            )
             descriptor = self._junction_type_ops_descriptor(output_type)
             printer = self._junction_print_callback(output_type)
             values = (
@@ -352,7 +357,12 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
         return mapped
 
     def _emit_junction_binary_callback(
-        self, expression: ASTNode, left_type: SemanticType, right_type: SemanticType, result_type: SemanticType
+        self,
+        expression: ASTNode,
+        left_type: SemanticType,
+        right_type: SemanticType,
+        result_type: SemanticType,
+        container_call: Any,
     ) -> ir.Function:
         pointer = ir.IntType(8).as_pointer()
         index = getattr(self, "_junction_binary_callback_index", 0)
@@ -390,6 +400,8 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
             operator = expression.value[1] if isinstance(expression.value, list) else expression.value
             operation_value = str(getattr(operator, "value", operator)).lower()
         operation = ASTNode(type=expression.type, value=operation_value, children=[left_node, right_node])
+        if container_call is not None:
+            operation.metadata["container_call"] = container_call
         previous_analysis_types = {
             id(item): analysis_types.get(id(item)) for item in (left_node, right_node, operation)
         }
@@ -400,7 +412,8 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
                 "__junction_right": self._builder.bitcast(function.args[1], self._llvm_type(right_type).as_pointer()),
             }
             self._local_semantic_types = {"__junction_left": left_type, "__junction_right": right_type}
-            self._type_substitutions = {}
+            if container_call is None:  # The nodes of the call have the types of a generic body.
+                self._type_substitutions = {}
             self._is_constructor = False
             self._is_main = False
             self.__dict__["_current_return_type"] = NONE

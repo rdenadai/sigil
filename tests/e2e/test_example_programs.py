@@ -155,6 +155,22 @@ EXPECTED_OUTPUTS = {
         "[Release { year: 2026, name: c }, Release { year: 2027, name: b }]\n"
         "[Low, Normal { weight: 1 }, Normal { weight: 2 }, High]\n"
     ),
+    "03-advanced/16j-arithmetic-protocols.sl": (
+        "950 cents\n"
+        "-250 cents\n"
+        "250 cents, 251 cents\n"
+        "251 cents\n"
+        "Vector { x: 3, y: -4 }\n"
+        "Vector { x: -1, y: 2 }\n"
+        "Progress { done: 65 }\n"
+        "260 cents\n"
+        "Vector { x: 4.5, y: -6 }\n"
+        "6\n"
+        "[2, 4]\n"
+        "5\n"
+        "10\n"
+        "255\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"

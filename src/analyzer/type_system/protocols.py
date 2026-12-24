@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.core_methods import DERIVED, SIGNATURES, core_signature
+from src.analyzer.core_methods import ARITHMETIC, DERIVED, SIGNATURES, core_signature
 from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, persistent_arguments
@@ -483,6 +483,15 @@ class ProtocolConformanceMixin:
                 node,
                 code=error_code,
             )
+        arithmetic = protocol_symbol.methods.keys() & ARITHMETIC
+        if arithmetic and error_code != "E0304":
+            self._raise_error(
+                f"A value of type {value_type} cannot become a value of protocol '{protocol_type.name}'",
+                node,
+                code=error_code,
+                note="Two protocol values can have different types, so their protocol gives no arithmetic",
+                help=f"Take the value with a type parameter: [T: {protocol_type.name}]",
+            )
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
         bindings.update(associated_bindings)
         if isinstance(value_type, GenericType):
@@ -521,7 +530,8 @@ class ProtocolConformanceMixin:
             if protocol_arguments or implementation_bindings
             else protocol_symbol.type
         )
-        self._record_implementation(record_symbol, protocol_symbol.type.name, value_type, implementation)
+        if not arithmetic:  # No value of the record has such a type, so nothing needs a witness.
+            self._record_implementation(record_symbol, protocol_symbol.type.name, value_type, implementation)
         if isinstance(value_type, GenericType):
             record_symbol.protocol_specializations.setdefault(protocol_symbol.type.name, {})[value_type.arguments] = (
                 implementation

@@ -505,10 +505,11 @@ class CallableAnalyzerMixin:
         method: str,
         metadata: dict[str, Any] | None = None,
         *,
+        arguments: list[ASTNode] | None = None,
         visited: bool = False,
     ) -> ASTNode:
         """Analyze `len(value)` as the call `value.len()`, rewriting the node in place."""
-        call = ASTNode(type=ASTType.CALL_EXPRESSION, value=method, token=node.token, metadata=metadata or {})
+        call = ASTNode(ASTType.CALL_EXPRESSION, method, arguments or [], node.token, metadata or {})
         node.type = ASTType.CLASS_MEMBER_ACCESS
         node.children = [call]
         node.metadata = {}

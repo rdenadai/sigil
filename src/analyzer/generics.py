@@ -115,6 +115,7 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                 required = self._substitute_type(required, bindings)
                 protocol = protocol_base(required)
                 assert protocol is not None
+                self._reject_refined_arithmetic(bindings[name], protocol, node)  # type: ignore[attr-defined]
                 if isinstance(value, TypeParameterType):
                     source = self._type_parameter_bound_type(value.name)
                     if not self._bound_covers(source, required):  # type: ignore[attr-defined]

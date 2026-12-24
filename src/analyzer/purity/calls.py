@@ -7,7 +7,7 @@ from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
 from src.analyzer.ownership.marks import finished_parameter
-from src.analyzer.core_methods import NEW_FROM_FIELDS
+from src.analyzer.core_methods import ARITHMETIC, NEW_FROM_FIELDS
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, REACHABLE, Cell, Root, join
 from src.analyzer.purity.facts import (
     BLOCKING,
@@ -48,6 +48,9 @@ from src.parser.schema import ASTNode, ASTType
 
 # The step of a `PartType` that stands for a type and all that is inside it.
 _INSIDE = "*"
+# The methods of a built-in type that change it. A type argument with `add` is a number, a matrix or a record: a set
+# conforms to no protocol with that name.
+_CHANGES_ARGUMENT = MUTATING_METHODS - ARITHMETIC.keys()
 _CALLBACKS = frozenset({"transform", "filter", "each", "reduce"})
 # Builtins that give one of their arguments back, maybe inside a Result or a Task.
 _SAME_VALUE = frozenset({"Ok", "Err", "min", "max", "abs", "spawn"})
@@ -209,7 +212,7 @@ class CallScannerMixin:
         if name in OPERATIONS and (method is None or self.is_core_method(method, owner)):
             return True
         if method is None:
-            return not isinstance(base, (ClassType, ProtocolType, UnknownType)) and name not in MUTATING_METHODS
+            return not isinstance(base, (ClassType, ProtocolType, UnknownType)) and name not in _CHANGES_ARGUMENT
         return all(map(self.writes_nothing, self.program.implementations(owner, method)))
 
     def writes_nothing(self: Any, method: FunctionSymbol) -> bool:
@@ -327,7 +330,7 @@ class CallScannerMixin:
             return
         method = self.home._find_method(owner, fact[2]) if isinstance(owner, ClassSymbol) else None
         if method is None:
-            if isinstance(base, (ClassType, ProtocolType)) or fact[2] in MUTATING_METHODS:
+            if isinstance(base, (ClassType, ProtocolType)) or fact[2] in _CHANGES_ARGUMENT:
                 self.add((UNKNOWN,), node, text)
             return
         targets = [method] if method.is_static else self.program.implementations(owner, method)
