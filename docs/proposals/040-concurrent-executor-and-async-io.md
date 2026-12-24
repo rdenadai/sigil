@@ -43,9 +43,9 @@ user-declared `effect IO` handler is involved.
 The following signatures are conceptual contracts; module member access uses
 Sigil's normal `import std.io as io` / `import std.net as net` syntax. Each
 function returns a cold Task whose operation starts when it is awaited or
-spawned. `std.io` also exports two synchronous helpers:
-`io.decode_utf8(data: list[byte]) -> string`, which replaces invalid UTF-8
-with `U+FFFD` like `read_line`, and `io.encode_utf8(text: string) -> list[byte]`.
+spawned. The two synchronous helpers for UTF-8 that `std.io` first had are now
+`encoding.utf8` and `encoding.from_utf8_lossy`
+([SEP-062](062-binary-and-text-encodings.md)).
 
 | Module call | Result of calling |
 |---|---|
@@ -474,7 +474,7 @@ libuv only for `async main` and async tests. Native Sigil programs in
 join scopes, deadlock, and async main under ASan.
 
 `std.io` exports `sleep`, `read_line`, `read_bytes`, `read_text`, `write_bytes`,
-`write_text`, `decode_utf8`, `encode_utf8`, `IoReason`, and `IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
+`write_text`, `IoReason`, and `IoError`, and `async main` can return `Result[None, IoError]`. Native tests in
 `tests/e2e/tasks/test_std_io.py` cover overlapping sleeps, cancellation, stdin,
 and errors under ASan, and `tests/performance/` has a sleep fan-out.
 [`21-async-await.sl`](../examples/04-expert/21-async-await.sl) runs end to end.

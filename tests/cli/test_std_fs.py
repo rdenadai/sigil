@@ -97,7 +97,7 @@ def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Pa
     [
         ("from std.fs import FileInfo\n\n" + SYNC, (True, False)),
         ("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('a'))\n", (True, False)),
-        ("import std.io as io\n\nfn main() -> None:\n    print(io.decode_utf8([byte(65)]))\n", (True, False)),
+        ("import std.io as io\n\nfn main() -> None:\n    print(io.buffer().size())\n", (True, False)),
         (
             "import std.fs as fs\nimport std.io as io\n\nfn main() -> None:\n"
             "    let pause = io.sleep\n    print(fs.exists('a'))\n",

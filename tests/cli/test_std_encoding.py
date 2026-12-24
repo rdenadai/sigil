@@ -5,8 +5,10 @@ Coverage program: docs/examples/02-intermediate/27-encodings.sl.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
+import llvmlite.binding as binding
 import pytest
 
 from src.main import runtime_link_options
@@ -28,6 +30,8 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
         "    let first: list[byte] = try encoding.from_hex(text=one)\n"
         "    let second: list[byte] = try encoding.from_base64(text=two)\n"
         "    let third: Result[list[byte], EncodingError] = encoding.from_base64_url(text=three)\n"
+        "    let bytes: list[byte] = encoding.utf8(text='é')\n"
+        "    let lossy: string = encoding.from_utf8_lossy(data=bytes)\n"
         "    let text: Result[string, EncodingError] = encoding.from_utf8(data=first)\n"
         "    return third\n\n"
         "fn place(error: EncodingError) -> int64:\n    let message: string = error.message\n"
@@ -51,3 +55,21 @@ def test_std_encoding_links_nothing_more(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, f"{IMPORTS}fn main() -> None:\n    print(encoding.hex([byte(1)]))\n")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
     assert not any(options.values())
+
+
+def test_utf8_lowers_to_the_runtime_of_strings(tmp_path: Path) -> None:
+    source = f"{IMPORTS}fn main() -> None:\n    print(encoding.from_utf8_lossy(encoding.utf8('a')))\n"
+    graph, analyses = analyze(tmp_path, source)
+    llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
+    llvm_module.verify()
+    entry = str(llvm_module.get_function("main"))
+    assert "call i8* @sigil_string_decode_utf8(i8* " in entry
+    # A native that returns a list also gets the descriptor of its elements.
+    assert re.search(
+        r"(%\S+) = bitcast \S+ @\.sigil\.typeops\.byte\S* to i8\*\n.*@sigil_string_encode_utf8\(.*, i8\* \1\)", entry
+    )
+
+
+def test_only_a_list_of_bytes_is_accepted(tmp_path: Path) -> None:
+    for name in ("from_utf8_lossy", "from_utf8", "hex", "base64"):
+        assert "list[byte]" in errors(tmp_path, f"{IMPORTS}fn main() -> None:\n    print(encoding.{name}([1, 2]))\n")

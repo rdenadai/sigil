@@ -16,12 +16,12 @@ __all__ = ["name"]
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 PARENT = (
-    "import std.env as env\nimport std.io as io\nimport std.process as process\n\n"
+    "import std.encoding as encoding\nimport std.env as env\nimport std.process as process\n\n"
     # The parent gets the path of the child program as its argument.
     "async fn child(role: string) -> string:\n"
     "    let ended = await process.run(env.args().get(0), [role])\n"
     "    return match ended:\n"
-    "        Ok(ran) => `{io.decode_utf8(ran.stdout).trim()}{io.decode_utf8(ran.stderr).trim()}`\n"
+    "        Ok(ran) => `{encoding.from_utf8_lossy(ran.stdout).trim()}{encoding.from_utf8_lossy(ran.stderr).trim()}`\n"
     "        Err(error) => `{error.reason}`\n"
     "        _ => '?'\n\n"
 )
