@@ -76,6 +76,7 @@ Designs without a guide page are in the
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
 | [Linear and affine variables, `@finishes`](04-expert/13-linear-and-affine.md) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | implemented |
 | [`requires`, `ensures`, `invariant`](04-expert/14-contracts.md) | [047](../proposals/047-design-by-contract.md) | [`30-contracts.sl`](../examples/04-expert/30-contracts.sl) | implemented |
+| [`type Name = Base where ...`](04-expert/15-refinement-types.md) | [048](../proposals/048-refinement-types.md) | [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl) | implemented |
 
 ## Sequences and concurrency
 

@@ -15,6 +15,7 @@ with their signatures, their errors, and a small program.
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.testing`](testing.md) | make values for tests with parameters | [Testing](../02-intermediate/09-testing.md#property-tests) |
+| [`std.refinement`](../04-expert/15-refinement-types.md) | read the error of `Port.from(x)`; imported for you | |
 | [`std.net`](net.md) | look up names and talk to TCP servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
 
 What needs no import, such as `print` and `len`, is in
@@ -48,6 +49,7 @@ is a record with a `code` for the program and a `message` for people. Compare th
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |
 | `MatrixError` | `std.matrix` |
+| `RefinementError` | `std.refinement` |
 
 When `main` returns an `IoError`, the program prints `io error [code]: message`
 to stderr and exits with status 1. It can also return a `SharedError` or a

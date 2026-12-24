@@ -3,7 +3,7 @@
 **Status: reserved.** None of this works yet. The compiler refuses the keywords on
 this page, so that no program uses them for something else.
 
-Accepted designs without reserved syntax, such as refinement types, are in
+Accepted designs without reserved syntax, such as compile-time execution, are in
 the [proposal index](../../proposals/README.md#sep-index).
 
 ## Regions and Cleanup
@@ -63,6 +63,6 @@ Names in the template and names in the caller's code never mix. That is what
 The design is in [SEP-027](../../proposals/027-macros.md), and
 [`25-macros.sl`](../../examples/04-expert/25-macros.sl) shows the reserved syntax.
 
-[Previous: Contracts](14-contracts.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: Refinement types](15-refinement-types.md) | [Expert](README.md) | [Language guide](../README.md)
 
 Designed in: [SEP-024: Regions and Cleanup](../../proposals/024-regions.md), [SEP-026: Hot Reload](../../proposals/026-hot-reload.md), [SEP-027: Hygienic Macros](../../proposals/027-macros.md).

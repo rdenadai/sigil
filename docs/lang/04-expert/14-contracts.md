@@ -25,6 +25,9 @@ record Account:
 `result` is the value that the function returns. The text after the comma is optional,
 and the report of a broken clause shows it.
 
+When many functions need the same condition for one value, give the condition a name with a
+[refinement type](15-refinement-types.md).
+
 ## When a clause is false
 
 The program stops, and says who is wrong:
@@ -109,6 +112,6 @@ of such a call has no `caller:` line.
 
 Run [`30-contracts.sl`](../../examples/04-expert/30-contracts.sl) for a complete program.
 
-[Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | Next: [Refinement types](15-refinement-types.md)
 
 Designed in: [SEP-047: Design by Contract](../../proposals/047-design-by-contract.md).
