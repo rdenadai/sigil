@@ -10,6 +10,7 @@ struct sigil_map {
     uint64_t capacity;
     uint64_t mutation_version;
     uint8_t frozen;
+    uint32_t held; /* See sigil_list_hold. */
     sigil_type_ops key_ops;
     sigil_type_ops value_ops;
     uint8_t *keys;
@@ -20,6 +21,18 @@ struct sigil_map {
 
 static uint8_t *sigil_map_at(uint8_t *data, uint64_t index, const sigil_type_ops *ops) {
     return data + index * ops->size;
+}
+
+static void sigil_map_hold(const sigil_map *map) {
+    sigil_map *held = (sigil_map *)map;
+    ++held->refcount;
+    ++held->held;
+}
+
+static void sigil_map_drop(const sigil_map *map) {
+    sigil_map *held = (sigil_map *)map;
+    --held->held;
+    sigil_map_release(held);
 }
 
 static uint8_t sigil_map_grow(sigil_map *map) {
@@ -289,7 +302,7 @@ uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destina
 }
 
 uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination, void *value_destination) {
-    if (map == NULL || key == NULL || key_destination == NULL || value_destination == NULL || sigil_refuse_frozen(map->frozen, "map")) return 0;
+    if (map == NULL || key == NULL || key_destination == NULL || value_destination == NULL || sigil_refuse_change(map->frozen, map->held, "map")) return 0;
     uint8_t found;
     uint64_t slot = sigil_map_slot(map, key, &found);
     if (found) {
@@ -313,7 +326,7 @@ uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination,
 }
 
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value) {
-    if (map == NULL || key == NULL || value == NULL || sigil_refuse_frozen(map->frozen, "map")) return 0;
+    if (map == NULL || key == NULL || value == NULL || sigil_refuse_change(map->frozen, map->held, "map")) return 0;
     uint8_t found;
     uint64_t slot = map->index_capacity == 0 ? 0 : sigil_map_slot(map, key, &found);
     if (map->index_capacity != 0 && found) {
@@ -383,14 +396,20 @@ uint8_t sigil_map_freeze(sigil_map *map) {
 }
 
 void sigil_print_map(const sigil_map *map, sigil_value_printer print_key, sigil_value_printer print_value) {
+    if (map == NULL) {
+        sigil_put("{}");
+        return;
+    }
+    sigil_map_hold(map);
     sigil_put_char('{');
-    for (uint64_t index = 0; map != NULL && index < map->length; ++index) {
+    for (uint64_t index = 0; index < map->length; ++index) {
         if (index != 0) sigil_put(", ");
         print_key(sigil_map_at(map->keys, index, &map->key_ops));
         sigil_put(": ");
         print_value(sigil_map_at(map->values, index, &map->value_ops));
     }
     sigil_put_char('}');
+    sigil_map_drop(map);
 }
 
 uint8_t sigil_map_contains(const sigil_map *map, const void *key) {
@@ -401,7 +420,7 @@ uint8_t sigil_map_contains(const sigil_map *map, const void *key) {
 }
 
 uint8_t sigil_map_take(sigil_map *map, const void *key, void *value_destination) {
-    if (map == NULL || key == NULL || sigil_refuse_frozen(map->frozen, "map")) return SIGIL_MEMBER_FAILED;
+    if (map == NULL || key == NULL || sigil_refuse_change(map->frozen, map->held, "map")) return SIGIL_MEMBER_FAILED;
     if (!sigil_map_contains(map, key)) return SIGIL_MEMBER_UNCHANGED;
     void *removed = sigil_alloc_payload(1, (size_t)map->key_ops.size, map->key_ops.alignment);
     if (removed == NULL) return SIGIL_MEMBER_FAILED;
@@ -412,7 +431,7 @@ uint8_t sigil_map_take(sigil_map *map, const void *key, void *value_destination)
 }
 
 uint8_t sigil_map_clear(sigil_map *map) {
-    if (map == NULL || sigil_refuse_frozen(map->frozen, "map")) return 0;
+    if (map == NULL || sigil_refuse_change(map->frozen, map->held, "map")) return 0;
     if (map->length == 0) return 1;
     for (uint64_t i = 0; i < map->length; ++i) {
         if (map->key_ops.release != NULL) map->key_ops.release(sigil_map_at(map->keys, i, &map->key_ops));

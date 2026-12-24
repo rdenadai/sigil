@@ -6,6 +6,7 @@ from typing import Any
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
+from src.analyzer.core_methods import core_methods
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions, standard_types
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
@@ -86,6 +87,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         if isinstance(symbol, ClassSymbol)
     }
     displaced = displaced_fields(class_symbols.values())
+    methods = core_methods(class_symbols.values())
     for analysis in analyses.values():
         local_class_names = {
             getattr(analysis["symbols"].get(node.value), "codegen_name", None) or str(node.value)
@@ -116,6 +118,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
                 break
             referenced_class_names |= descendants | field_classes
         analysis["displaced_fields"] = displaced
+        analysis["core_methods"] = methods
         analysis["module_record_symbols"] = record_symbols
         analysis["module_protocol_symbols"] = protocol_symbols
         analysis["shown_protocols"] = shown_protocols

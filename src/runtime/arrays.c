@@ -5,9 +5,22 @@ struct sigil_array {
     uint64_t length;
     uint64_t mutation_version;
     uint8_t frozen;
+    uint32_t held; /* See sigil_list_hold. */
     sigil_type_ops ops;
     uint8_t *data;
 };
+
+static void sigil_array_hold(const sigil_array *array) {
+    sigil_array *held = (sigil_array *)array;
+    ++held->refcount;
+    ++held->held;
+}
+
+static void sigil_array_drop(const sigil_array *array) {
+    sigil_array *held = (sigil_array *)array;
+    --held->held;
+    sigil_array_release(held);
+}
 
 static uint8_t *array_at(const sigil_array *array, uint64_t index) {
     return array->data + index * array->ops.size;
@@ -98,7 +111,7 @@ uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destinat
 }
 
 uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
-    if (array == NULL || value == NULL || index >= array->length || sigil_refuse_frozen(array->frozen, "array")) return 0;
+    if (array == NULL || value == NULL || index >= array->length || sigil_refuse_change(array->frozen, array->held, "array")) return 0;
     uint8_t *destination = array_at(array, index);
     uint8_t changed = array->ops.content_equals != NULL
         ? !array->ops.content_equals(destination, value)
@@ -164,6 +177,11 @@ uint8_t sigil_array_freeze(sigil_array *array) {
 }
 
 void sigil_print_array(const sigil_array *array, sigil_value_printer print) {
-    sigil_print_items('[', ']', array == NULL ? NULL : array->data, array == NULL ? 0 : array->length,
-                      array == NULL ? 0 : array->ops.size, print);
+    if (array == NULL) {
+        sigil_put("[]");
+        return;
+    }
+    sigil_array_hold(array);
+    sigil_print_items('[', ']', array->data, array->length, array->ops.size, print);
+    sigil_array_drop(array);
 }

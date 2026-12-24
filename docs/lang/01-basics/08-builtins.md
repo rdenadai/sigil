@@ -71,6 +71,9 @@ variable of its base class `Animal` prints as a `Dog`. If its `to_string`
 performs an effect, only code that knows it is a `Dog` can run that method, and
 the others show the name `Dog`.
 
+A `to_string` that changes the list, set, map or array that is being shown stops the
+program: `cannot change a list while a method of its elements runs`.
+
 Functions, iterators, ranges, tasks, and handles such as an
 open file have no text: using one, also inside another value, is error E0307 or
 E0300. The full program is

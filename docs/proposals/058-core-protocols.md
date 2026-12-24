@@ -460,6 +460,11 @@ compare values.
   unnamed value such as `print(make())`.
 - **What `to_string` itself prints goes to standard output**, before the text
   that it is part of.
+- **A collection cannot change while a method of its elements runs.** The runtime
+  calls `to_string` in the middle of its own work, so a `to_string` that appends
+  to the list that `print` is showing traps: `cannot change a list while a method
+  of its elements runs`. It can replace the variable that holds the list, because
+  the operation keeps the value alive until it ends.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.

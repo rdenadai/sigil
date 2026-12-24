@@ -140,7 +140,16 @@ class TextCodegenMixin:
         printer = self._text_printer(kind)
         slot = self._entry_alloca(value.type, "text_value")
         self._builder.store(value, slot)
-        return self._collect_text(self._builder, printer, self._builder.bitcast(slot, _POINTER))
+        # The runtime holds a collection that it shows.
+        held = isinstance(kind, (OptionType, ResultType, TupleType, UnionType)) and self._calls_method(
+            kind, "to_string"
+        )
+        if held:
+            self._hold_value(self._builder, kind, slot, release=False)
+        text = self._collect_text(self._builder, printer, self._builder.bitcast(slot, _POINTER))
+        if held:
+            self._hold_value(self._builder, kind, slot, release=True)
+        return text
 
     def _collect_text(self: Any, builder: ir.IRBuilder, printer: ir.Function, address: ir.Value) -> ir.Value:
         builder.call(self._text_runtime("sigil_text_begin", ir.VoidType(), 0), ())

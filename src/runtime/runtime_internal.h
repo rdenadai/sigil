@@ -281,6 +281,8 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source);
 uint8_t sigil_list_freeze(sigil_list *list);
 /* Returns `frozen`; when it is set, explains on stderr why the program is about to trap. */
 uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind);
+/* The same for a collection that the runtime is reading while a method of an element runs; see sigil_list_hold. */
+uint8_t sigil_refuse_change(uint8_t frozen, uint32_t held, const char *kind);
 
 /* What a method did when its caller must tell "nothing to do" from a failure, which traps. */
 enum { SIGIL_MEMBER_FAILED = 0, SIGIL_MEMBER_CHANGED = 1, SIGIL_MEMBER_UNCHANGED = 2 };
