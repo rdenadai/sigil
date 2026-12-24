@@ -287,11 +287,8 @@ def _selected(
                 yield from _selected(head, member, facts)
         return
     whole = pattern.type == ASTType.LIST_PATTERN and [item.type for item in pattern.children] == [ASTType.REST_PATTERN]
-    for member in (
-        [kind]
-        if subject_members(kind) is None
-        else _members_of(kind, pattern.metadata.get("union_select", kind), facts)
-    ):
+    selected = pattern.metadata.get("union_select")  # Also a record that a value of a protocol can hold.
+    for member in [kind] if selected is None else _members_of(kind, selected, facts):
         if "enum_variant" in pattern.metadata and isinstance(member, EnumType):
             yield member.variant(pattern.metadata["enum_variant"]), pattern
         else:

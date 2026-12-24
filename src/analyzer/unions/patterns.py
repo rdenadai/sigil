@@ -233,7 +233,7 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
             pattern.type == ASTType.TYPE_PATTERN
         )
         if irrefutable:
-            irrefutable = self._is_irrefutable_pattern(head, nested_record=True)  # type: ignore[attr-defined]
+            irrefutable = self._is_irrefutable_pattern(head, nested_record=True, selected=True)  # type: ignore[attr-defined]
         return chosen, chosen if irrefutable else frozenset()
 
     def _start_member_coverage(self, subject_type: SemanticType) -> dict | None:

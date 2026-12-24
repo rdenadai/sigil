@@ -202,6 +202,53 @@ def test_what_one_arm_knows_does_not_cover_the_others(subject: str, arms: list[s
     assert _gadt_errors(subject, arms) == [("E0376", f"the arms do not cover {missing}")]
 
 
+HELD = """protocol Named:
+    name: string
+
+record Dog:
+    name: string
+
+record Cat:
+    name: string
+
+"""
+
+
+# docs/examples/03-advanced/16l-errors-of-several-types.sl
+@pytest.mark.parametrize(
+    ("subject", "arms", "missing"),
+    [
+        ("Named", ["Dog { name }"], None),
+        ("Named", ["Dog { name }", "_: Cat"], None),
+        ("Result[int32, Named]", ["Ok(_)", "Err(Dog { name })"], "`Err(_)`"),
+        ("tuple[Named, int32]", ["(_: Cat, _)", "(Dog { name }, _)"], "`(_, _)`"),
+        ("tuple[Union[Dog, Cat], int32]", ["(Dog { name }, _)"], "`(_: Cat, _)`"),
+        ("tuple[Option[Dog], int32]", ["(Dog { name }, _)"], "`(None, _)`"),
+    ],
+)
+def test_a_record_does_not_cover_the_other_values_of_a_place(subject: str, arms: list[str], missing: str) -> None:
+    def errors(written: list[str]) -> list:
+        rows = "".join(f"        {arm} => {index}\n" for index, arm in enumerate(written))
+        found = _analyze(f"{HELD}fn inspect(value: {subject}) -> int32:\n    return match value:\n{rows}")
+        return [(error.code, error.note) for error in found]
+
+    assert errors(arms) == [("E0376", f"the arms do not cover {missing}" if missing else None)]
+    assert errors([*arms, "_"]) == []
+
+
+@pytest.mark.parametrize(
+    "arms",
+    [
+        ["(Dog { name }, _)", "(cat: Cat, _)"],
+        ["(_: Dog, _)", "(Cat { name }, 1)", "(Cat { name }, _)"],
+    ],
+)
+def test_the_members_of_a_union_cover_an_item_of_a_tuple(arms: list[str]) -> None:
+    rows = "".join(f"        {arm} => {index}\n" for index, arm in enumerate(arms))
+    source = f"{HELD}fn inspect(value: tuple[Union[Dog, Cat], int32]) -> int32:\n    return match value:\n{rows}"
+    assert [(error.code, error.message) for error in _analyze(source)] == []
+
+
 def _wide(count: int) -> str:
     return "enum Wide:\n" + "".join(f"    V{index}\n" for index in range(count)) + "\n"
 

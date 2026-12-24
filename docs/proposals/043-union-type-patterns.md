@@ -394,6 +394,9 @@ match (light, waiting):                          # tuple[Light, bool]
   which is per member: an arm is dead after an arm that matches everything, or when
   earlier arms each cover the whole member or variant that it selects. Coverage of
   parts reports no dead arm.
+- A pattern for a member of a union, or for a type that a protocol value can hold,
+  covers only that: `(Dog { name }, _)` leaves out the cats of a
+  `tuple[Union[Dog, Cat], int32]`, and the other values of a protocol need a name or `_`.
 - Literals, ranges, guards, and list patterns other than `[...rest]` cover nothing,
   at any depth. Two equal literals are the matter of the
   [linter](036-linter.md), not of this rule.

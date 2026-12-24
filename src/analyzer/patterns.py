@@ -368,7 +368,10 @@ class PatternAnalyzerMixin(AnalyzerBase):
         for name, binding_type in source.items():
             self._add_pattern_binding(target, name, binding_type, node)
 
-    def _is_irrefutable_pattern(self, pattern: ASTNode, *, nested_record: bool = False) -> bool:
+    def _is_irrefutable_pattern(self, pattern: ASTNode, *, nested_record: bool = False, selected: bool = False) -> bool:
+        """Tell whether a pattern matches each value; `selected`: each value of the member that it selects."""
+        if "union_select" in pattern.metadata and not selected:
+            return False
         if pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:
             return True
         if pattern.type == ASTType.BINDING_PATTERN:
