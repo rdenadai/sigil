@@ -71,6 +71,24 @@ let first = try worker.spawn(simulate, rng.int_between(0, 1000000000))
 let second = try worker.spawn(simulate, rng.int_between(0, 1000000000))
 ```
 
+## In async functions
+
+Nothing in this module waits, so nothing needs `await`: call it in an `async fn` as in any
+other function. Two Tasks can share an `Rng`, but the order in which they run decides who
+gets which value. For the same values in every run, give each Task its own:
+
+```sigil
+async fn roll(rng: random.Rng) -> int64:
+    let first = rng.int_between(1, 6)
+    await time.sleep(time.milliseconds(10))
+    return first + rng.int_between(1, 6)
+
+async fn main() -> None:
+    let red = spawn(roll(random.seeded(1)))
+    let blue = spawn(roll(random.seeded(2)))
+    print((await red) + (await blue))
+```
+
 ## Secure bytes
 
 ```text

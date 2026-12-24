@@ -135,6 +135,23 @@ Other Tasks run while one sleeps. The wait is never shorter than the duration, a
 of zero or less only lets the other ready Tasks run first. `io.sleep(milliseconds)` of
 [`std.io`](io.md) does the same with a number.
 
+Only `sleep` needs `await`. The clocks answer at once, in an `async fn` and in any other
+function. `elapsed` includes the time in which the Task waited:
+
+```sigil
+async fn measured(pause: time.Duration) -> time.Duration:
+    let start = time.monotonic()
+    await time.sleep(pause)
+    return start.elapsed()
+
+async fn main() -> None:
+    let start = time.monotonic()
+    let first = spawn(measured(time.milliseconds(50)))
+    let second = spawn(measured(time.milliseconds(50)))
+    print((await first) + (await second))   # a little over 100ms
+    print(start.elapsed())                  # a little over 50ms
+```
+
 ## Where the clocks do not work
 
 A [`pure`](../04-expert/12-pure-functions.md) function and

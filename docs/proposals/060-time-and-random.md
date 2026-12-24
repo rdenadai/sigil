@@ -147,6 +147,44 @@ guide says it before anything else. Its errors are `invalid_argument` for a nega
 count and `unavailable` when the system refuses. `main` can return a `RandomError`.
 `from_system` stops the program in that case, since a program can do nothing about it.
 
+## In async functions
+
+Both modules work the same in an `async fn`, an async method, and a spawned Task. There
+is one set of names, with no async copy of it:
+
+```sigil
+import std.random as random
+import std.time as time
+from std.random import RandomError, Rng
+from std.time import Duration
+
+async fn roll(rng: Rng, pause: Duration) -> int64:
+    let first = rng.int_between(1, 6)
+    await time.sleep(pause)
+    return first + rng.int_between(1, 6)
+
+async fn main() -> Result[None, RandomError]:
+    let start = time.monotonic()
+    let red = spawn(roll(random.seeded(1), time.milliseconds(50)))
+    let blue = spawn(roll(random.seeded(2), time.milliseconds(50)))
+    print((await red) + (await blue))
+    print(start.elapsed())                       # about 50ms: both waited together
+    print((try random.secure_bytes(16)).len())   # 16
+    return Ok(None)
+```
+
+- `sleep` is the only function that waits, so it is the only one that needs `await`. While
+  one Task sleeps, the others run. A function that is not async cannot sleep.
+- The clocks, `Duration`, every method of `Rng`, `from_system`, and `secure_bytes` answer
+  at once. They need no `await`, and none of them has the effect `Blocking`.
+- `elapsed` measures real time: it includes the time in which the Task waited and others
+  ran.
+- An `Instant` and an `Rng` keep their values across an `await`.
+- Two Tasks can share an `Rng`. A call always finishes before another Task runs, so no
+  value is lost or drawn twice, but which Task gets which value depends on the order in
+  which they run. For the same values in every run, give each Task its own `seeded`
+  generator, as above.
+
 ## Rules for both modules
 
 - Reading a clock, `from_system`, and `secure_bytes` work outside of the program. `pure`

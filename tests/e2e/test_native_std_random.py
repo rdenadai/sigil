@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+from tests.e2e.native_harness import E2E_SKIP, require_libuv, run_asan, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -284,3 +284,44 @@ async fn main() -> Result[None, worker.WorkerError]:
     return Ok(None)
 """
     run_asan(tmp_path, source, "true\n")
+
+
+def test_tasks_draw_from_their_own_or_a_shared_generator(tmp_path: Path) -> None:
+    require_libuv()
+    source = """
+import std.random as random
+import std.time as time
+from std.random import RandomError, Rng
+
+async fn draws(rng: Rng, count: int32, pause: float64) -> list[int64]:
+    let values: list[int64] = []
+    for _ in 0..count:
+        values.append(rng.int_between(1, 1000000))
+        await time.sleep(time.milliseconds(pause))
+    return values
+
+async fn token() -> Result[int64, RandomError]:
+    let bytes = try random.secure_bytes(16)
+    await time.sleep(time.milliseconds(1))
+    return Ok(bytes.len())
+
+fn sorted(values: list[int64]) -> list[int64]:
+    values.sort()
+    return values
+
+async fn main() -> Result[None, RandomError]:
+    let alone = await draws(random.seeded(7), 6, 0)
+    let first = spawn(draws(random.seeded(7), 6, 3))
+    let second = spawn(draws(random.seeded(7), 6, 1))
+    print((await first) == alone and (await second) == alone)
+    let rng = random.seeded(7)
+    let one = spawn(draws(rng, 3, 2))
+    let other = spawn(draws(rng, 3, 1))
+    let shared = await one
+    for value in await other:
+        shared.append(value)
+    print(sorted(shared) == sorted(alone))
+    print(try await token())
+    return Ok(None)
+"""
+    run_asan(tmp_path, source, "true\ntrue\n16\n")

@@ -171,3 +171,30 @@ def test_durations_work_at_compile_time_and_clocks_do_not(tmp_path: Path) -> Non
     for clock in ("time.now().since_epoch()", "time.monotonic().elapsed()"):
         result = run_program(tmp_path, program(f"print(comptime {clock}.nanoseconds())"))
         assert "E0406" in result.stderr, result.stderr
+
+
+def test_tasks_measure_while_others_wait(tmp_path: Path) -> None:
+    require_libuv()
+    source = (
+        HEADER
+        + """
+class Probe:
+    pub started: Instant
+
+    fn new(started: Instant):
+        self.started = started
+
+    pub async fn wait(self, pause: Duration) -> Duration:
+        await time.sleep(pause)
+        return self.started.elapsed()
+
+async fn main() -> None:
+    let start = time.monotonic()
+    let first = spawn(Probe(time.monotonic()).wait(time.milliseconds(400)))
+    let second = spawn(Probe(time.monotonic()).wait(time.milliseconds(400)))
+    let both = (await first) + (await second)
+    print(both >= time.milliseconds(800))
+    print(start.elapsed() < time.milliseconds(800))
+"""
+    )
+    run_asan(tmp_path, source, "true\ntrue\n")
