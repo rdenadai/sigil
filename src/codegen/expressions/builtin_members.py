@@ -105,7 +105,7 @@ class BuiltinMemberCodegenMixin:
             runtime = self._builtin_member_runtime("sigil_string_scalar_length", _LENGTH, _POINTER)
             return self._builder.call(runtime, (receiver,), name="length")
         kind = CollectionType("list", STRING) if method == "join" else STRING
-        values = [self._emit_expression(argument, kind) for argument in arguments]
+        values = [self._emit_literal_element(argument, kind) for argument in arguments]
         operands = [receiver, *values]
         if method == "split":
             operands.append(self._void_pointer(self._type_ops_descriptor(STRING)))
@@ -253,7 +253,7 @@ class BuiltinMemberCodegenMixin:
 
     def _emit_member_operand(self: Any, argument: ASTNode, kind: SemanticType, name: str) -> tuple[ir.Value, ir.Value]:
         """Emit an element or key argument and return its value and the address the runtime reads."""
-        value = self._emit_expression(argument, kind)
+        value = self._emit_literal_element(argument, kind)
         return value, self._void_pointer(self._store_member_operand(value, kind, name))
 
     def _load_member_element(self: Any, slot: ir.Value, kind: SemanticType) -> ir.Value:
