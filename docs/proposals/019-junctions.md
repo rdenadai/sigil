@@ -107,6 +107,11 @@ match arm such as `found: any[int32] => ...` read the junction out of an
 Cartesian product. The function is checked for every concrete member-type
 combination.
 
+A method of an object, a collection or a string distributes over a junction in the same way:
+`numbers.contains(any(1, 9))` is `any(true, false)`, as `any(1, 9) in numbers` is. The
+receiver and the arguments evaluate once. A method that changes its collection, such as
+`append`, takes no junction, because it would run once for each member.
+
 Collection members are frozen snapshots within a junction. Read-only array,
 list, set, and map methods distribute; `list.append`, `array.set`, and
 `map.set` are rejected during analysis rather than trapping at runtime.
