@@ -48,6 +48,8 @@ static inline int sigil_in_worker(void) {
 enum { SIGIL_ABORT = -1 };
 void sigil_report(const char *format, ...);
 _Noreturn void sigil_stop(int status);
+/* End the report of a failed assertion of this thread, if it has one. */
+void sigil_assert_return_stdout(void);
 
 uint64_t sigil_hash_string(const char *value);
 

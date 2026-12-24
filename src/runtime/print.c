@@ -113,10 +113,16 @@ static _Thread_local int borrowed_stdout = -1;
    lowering, which writes to stdout, so stdout goes to stderr until sigil_assert_abort ends the process. */
 void sigil_assert_report(const char *message) {
     sigil_assert_header(message);
-    if (sigil_in_worker()) {
+    /* A second failure, in the text of an operand of the first, is a part of the same report. */
+    if (sigil_in_worker() && borrowed_stdout < 0) {
         flockfile(stdout);
         fflush(stdout);
         borrowed_stdout = dup(STDOUT_FILENO);
+        if (borrowed_stdout < 0) {
+            /* No descriptor to keep it with: the operands stay on stdout. */
+            funlockfile(stdout);
+            return;
+        }
     }
     dup2(STDERR_FILENO, STDOUT_FILENO);
 }
@@ -127,13 +133,19 @@ void sigil_assert_label(const char *label) {
     fflush(stderr);
 }
 
+/* Also called after a trap, which can happen in the text of an operand. */
+void sigil_assert_return_stdout(void) {
+    if (borrowed_stdout < 0) return;
+    fflush(stdout);
+    dup2(borrowed_stdout, STDOUT_FILENO);
+    close(borrowed_stdout);
+    borrowed_stdout = -1;
+    funlockfile(stdout);
+}
+
 void sigil_assert_abort(void) {
     fflush(stdout);
-    if (borrowed_stdout >= 0) {
-        dup2(borrowed_stdout, STDOUT_FILENO);
-        close(borrowed_stdout);
-        funlockfile(stdout);
-    }
+    sigil_assert_return_stdout();
     sigil_stop(SIGIL_ABORT);
 }
 

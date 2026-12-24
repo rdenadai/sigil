@@ -132,6 +132,35 @@ async fn main() -> Result[None, WorkerError]:
 
 def test_a_trap_in_the_main_thread_ends_the_process(tmp_path: Path) -> None:
     source = """fn endless(value: int32) -> int32:
+def test_a_trap_inside_the_report_of_an_assertion_gives_stdout_back(tmp_path: Path) -> None:
+    source = """class Broken:
+    n: int32
+
+    pub fn new(self, n: int32) -> None:
+        self.n = n
+
+    pub fn equals(self, other: Broken) -> bool:
+        return false
+
+    pub fn to_string(self) -> string:
+        LINE
+        return `{[1].get(self.n)}`
+
+fn entry(value: int32) -> int32:
+    assert_eq(Broken(value), Broken(value))
+    return 1
+
+async fn main() -> Result[None, WorkerError]:
+    let _ = await worker.join(try worker.spawn(entry, 5))
+    print('after')
+    return Ok(None)
+"""
+    for line in ("let n = self.n", "assert_eq(self.n, 6)"):
+        result = run(build(tmp_path, source.replace("LINE", line)))
+        assert (result.returncode, result.stdout) == (0, "after\n"), result.stderr
+        assert result.stderr.count("worker trapped: ") == 1
+
+
     loop true:
         value += 0
     return value

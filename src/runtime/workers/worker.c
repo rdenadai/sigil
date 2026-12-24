@@ -297,6 +297,7 @@ static void *worker_thread(void *argument) {
     }
     sigil_channels_leave();
     if (outcome != RETURNED) cancel_workers(&runtime);
+        sigil_assert_return_stdout();
     sigil_fiber_discard(body);
     sigil_fiber_thread_end();
     wait_for_workers(&runtime);
