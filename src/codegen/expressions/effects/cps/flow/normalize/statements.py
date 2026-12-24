@@ -86,10 +86,8 @@ class StatementCPSCodegenMixin:
             stages = (
                 [binding]
                 if iterable.type == ASTType.IDENTIFIER or self._cps_normalized_prefix(iterable)
-                else self._cps_normalize_statement(binding, f"{position}.iterable")
+                else self._cps_stage_binding(binding, f"{position}.iterable")
             )
-            if stages is None:
-                return None
         else:
             return None
         loop = ASTNode(
@@ -351,10 +349,7 @@ class StatementCPSCodegenMixin:
                     bindings.append(binding)
                     suspended |= not self._handle_computation_is_pure(child)
                 else:
-                    staged = self._cps_normalize_statement(binding, f"{position}.{index}.{part_index}")
-                    if staged is None:
-                        return None
-                    bindings.extend(staged)
+                    bindings.extend(self._cps_stage_binding(binding, f"{position}.{index}.{part_index}"))
                     suspended = True
                 parts.append(identifier)
             entries.append(ASTNode(ASTType.MAP_ENTRY, children=parts, token=entry.token))

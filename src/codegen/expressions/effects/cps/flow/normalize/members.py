@@ -58,11 +58,36 @@ class MemberCPSCodegenMixin:
 
         That is in its receiver, in an argument or in a default. The lowering of a statement handles each.
         """
+        if node.type == ASTType.CALL_EXPRESSION:
+            return self._cps_staged_default(node)
         if node.type != ASTType.CLASS_MEMBER_ACCESS or not node.children or self._handle_computation_is_pure(node):
             return False
         if isinstance(node.metadata.get("junction_receiver_expression"), ASTNode):
             return True
         return node.children[0].type != ASTType.CALL_EXPRESSION or self._cps_staged_arguments(node)
+
+    def _cps_method_call(self, node):
+        return (
+            node.type == ASTType.CLASS_MEMBER_ACCESS
+            and len(node.children) == 1
+            and node.children[0].type == ASTType.CALL_EXPRESSION
+        )
+
+    def _cps_staged_default(self, call):
+        """Report a call of a function whose default performs after an argument that suspends.
+
+        With no such argument the call is one of a function that evaluates the default.
+        """
+        omitted = call.metadata.get("bound_argument_defaults")
+        return (
+            call.type == ASTType.CALL_EXPRESSION
+            and bool(omitted)
+            and any(not self._handle_computation_is_pure(argument) for argument in call.children)
+            and any(
+                used and not self._cps_cleanup_expression_is_synchronous(argument)
+                for argument, used in zip(call.metadata["bound_arguments"], omitted, strict=True)
+            )
+        )
 
     def _cps_staged_arguments(self, node):
         call = node.children[0]

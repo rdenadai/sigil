@@ -52,6 +52,7 @@ _EAGER = {
     ASTType.UNARY_EXPRESSION,
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
+    ASTType.SET_LITERAL,
     ASTType.RECORD_LITERAL,
     ASTType.CALL_EXPRESSION,
 }
@@ -327,6 +328,8 @@ class SurfaceCPSCodegenMixin:
             branch = pending.pop()
             if branch.type == ASTType.TERNARY_EXPRESSION:
                 pending.extend(branch.children[1:])
+            elif branch.type == ASTType.LAMBDA_EXPRESSION:
+                return branch
             elif branch.type == ASTType.IDENTIFIER:
                 named = self._node_semantic_type(branch)
                 # The type of a function also has its name; the check has accepted every branch.
@@ -405,11 +408,17 @@ class SurfaceCPSCodegenMixin:
             node.type not in _EAGER
             and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
             or any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children)
-            or node.type == ASTType.CALL_EXPRESSION
-            and any(child.type == ASTType.NAMED_ARGUMENT for child in node.children)
-            or any(node.metadata.get("bound_argument_defaults", ()))
         ):
             return None
+        if any(
+            omitted and not self._handle_computation_is_pure(argument)
+            for argument, omitted in zip(
+                node.metadata.get("bound_arguments") or (),
+                node.metadata.get("bound_argument_defaults") or (),
+                strict=False,
+            )
+        ):
+            return None  # The lowering of a default that performs reads the arguments of the call.
         last = max(index for index, child in enumerate(node.children) if self._cps_surface_spills(child))
         children = []
         for index, child in enumerate(node.children):
@@ -429,7 +438,7 @@ class SurfaceCPSCodegenMixin:
         self._analysis["node_types"][self._keep_synthetic_node(rebuilt)] = self._node_semantic_type(node)
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
-            replacements = dict(zip(map(id, node.children), children, strict=True))
+            replacements = dict(zip(map(id, _arguments(node)), _arguments(rebuilt), strict=True))
             rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
         return rebuilt
 

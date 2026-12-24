@@ -4,6 +4,7 @@ from src.analyzer.types import NONE, FunctionType, JunctionType, OptionType, Pri
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 _CHOICES = {ASTType.MATCH_EXPRESSION, ASTType.TERNARY_EXPRESSION}
+_FUNCTIONS = {ASTType.LAMBDA_EXPRESSION, *_CHOICES}
 _DECLARATIONS = {ASTType.CONSTANT_DECLARATION, ASTType.VARIABLE_DECLARATION}
 
 
@@ -52,6 +53,12 @@ class ConversionCPSCodegenMixin:
         else:
             return None
         source = self._cps_value_type(value)
+        # A lambda gets the type of its place from a declaration.
+        written = statement.type == ASTType.RETURN_STATEMENT and value.type in _FUNCTIONS
+        if isinstance(source, FunctionType) and written and isinstance(target, FunctionType):
+            stages = []
+            value = self._cps_bind_conversion(value, target, f".sigil.effect.function.{position}", stages)
+            return [*stages, self._cps_rebuild(statement, children=[value])]
         # The arms of a choice give different values: convert the one that it chose.
         if self._cps_converts_in_place(target, source, chosen=value.type in _CHOICES):
             return None

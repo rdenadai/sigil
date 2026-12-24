@@ -71,6 +71,8 @@ def _cps_safe_perform(self, expression):
         if arg.type == ASTType.PERFORM_EXPRESSION
         or self._cps_effectful_call(arg) is not None
         or self._cps_normalized_operands(arg) is not None
+        or _nests_operations(self, arg)
+        and self._cps_staged_value_supported(arg)
     ]
     if (
         not performed
@@ -78,10 +80,7 @@ def _cps_safe_perform(self, expression):
         and not effectful_method
         or any(
             item.type == ASTType.PERFORM_EXPRESSION
-            and (
-                not self._cps_supported_operation_result(self._node_semantic_type(item))
-                or not all(self._handle_computation_is_pure(arg) for arg in item.children)
-            )
+            and not self._cps_supported_operation_result(self._node_semantic_type(item))
             for item in performed
         )
         or any(
@@ -135,10 +134,12 @@ def _cps_coalesce_fallback_supported(self, fallback):
     if fallback.type == ASTType.MATCH_EXPRESSION and self._cps_embedded_conditional(fallback):
         return True
     if fallback.type == ASTType.COALESCE_EXPRESSION:
-        return all(
-            self._handle_computation_is_pure(item) or self._cps_coalesce_fallback_supported(item)
-            for item in fallback.children
-        )
+        option, last = fallback.children
+        return (
+            self._handle_computation_is_pure(option)
+            or self._cps_safe_perform(option) is not None
+            or self._cps_coalesce_fallback_supported(option)
+        ) and (self._handle_computation_is_pure(last) or self._cps_coalesce_fallback_supported(last))
     performed = self._cps_performed_expression(fallback)
     if performed is not None:
         return all(self._handle_computation_is_pure(argument) for argument in performed.children)
@@ -404,18 +405,10 @@ def _emit_safe_member(
             for item in (prefix_binding, prefix_ref):
                 self._synthetic_node_types[self._keep_synthetic_node(item)] = self._node_semantic_type(child)
                 self._analysis["node_types"][self._keep_synthetic_node(item)] = self._node_semantic_type(child)
-            if (
-                child.type != ASTType.PERFORM_EXPRESSION
-                and self._cps_effectful_call(child) is None
-                and not pure_record
-                and not self._handle_computation_is_pure(child)
-            ):
-                normalized = self._cps_normalize_statement(prefix_binding, prefix_name)
-                if normalized is None:
-                    raise self._error("Cannot normalize effectful optional method argument")
-                prefix.extend(normalized)
-            else:
+            if pure_record or self._handle_computation_is_pure(child):
                 prefix.append(prefix_binding)
+            else:
+                prefix.extend(self._cps_stage_binding(prefix_binding, prefix_name))
             replacement = prefix_ref
             if original_child is last_perform:
                 past_performs = True

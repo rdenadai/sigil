@@ -74,15 +74,14 @@ class StatementValueCPSCodegenMixin(
             self._type_substitutions = previous
 
     def _cps_normalize_method_defaults(self, statement, expression, position):
-        if expression.type != ASTType.CLASS_MEMBER_ACCESS or len(expression.children) != 1:
+        member = expression.children[0] if self._cps_method_call(expression) else expression
+        if member is expression and not self._cps_staged_default(expression):
             return None
-        member = expression.children[0]
-        if member.type != ASTType.CALL_EXPRESSION:
-            return None
+        signature = member.metadata.get("specialized_signature")
         omitted = member.metadata.get("bound_argument_defaults", ())
         arguments = member.metadata.get("bound_arguments", ())
-        names = member.metadata.get("bound_argument_names", ())
-        kinds = member.metadata.get("bound_argument_types", ())
+        names = member.metadata.get("bound_argument_names") or getattr(signature, "parameter_names", ())
+        kinds = member.metadata.get("bound_argument_types") or getattr(signature, "parameters", ())
         indices = member.metadata.get("bound_argument_source_indices", ())
         if (
             not arguments
@@ -103,7 +102,7 @@ class StatementValueCPSCodegenMixin(
             )
         ):
             return None
-        renamed = {"self": expression.value}
+        renamed = {"self": expression.value} if member is not expression else {}
         identifiers = [None] * len(arguments)
         bindings = []
         source_offset = 0
@@ -167,7 +166,9 @@ class StatementValueCPSCodegenMixin(
             "bound_argument_source_indices": list(range(len(identifiers))),
         }
         rebound = ASTNode(member.type, member.value, identifiers, member.token, metadata)
-        returned = ASTNode(expression.type, expression.value, [rebound], expression.token, dict(expression.metadata))
+        returned = rebound
+        if member is not expression:
+            returned = self._cps_rebuild(expression, children=[rebound])
         for item in (rebound, returned):
             self._cps_surface_type(item, self._node_semantic_type(expression))
         children = (
@@ -549,6 +550,7 @@ class StatementValueCPSCodegenMixin(
                 expression.type == ASTType.COALESCE_EXPRESSION
                 and self._cps_safe_perform(expression.children[0]) is not None
                 and statement.type == ASTType.RETURN_STATEMENT
+                and self._handle_computation_is_pure(expression.children[1])
             )
         ):
             left, fallback = expression.children
