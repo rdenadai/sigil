@@ -82,8 +82,7 @@ for index, value in iterable:
 | `Iterator[T]` | next element | `index, next element` |
 | a class, protocol value, or type parameter with `iter(self) -> Iterator[T]` | as `Iterator[T]` | as `Iterator[T]` |
 
-The index is an `int32` for arrays, lists, sets, and tuples, and an `int64` for
-strings and iterators. A map needs `iter(...)`. A fixed tuple is not iterable
+The index is an `int64`, as `len()` and the argument of `get()` are. A map needs `iter(...)`. A fixed tuple is not iterable
 (`E0300`), and neither is a variadic tuple that holds `complex` values (`E0381`),
 in a loop, in `iter`, in a pipeline stage, or in `yield from`.
 String loops decode complete Unicode scalar values and never expose UTF-8

@@ -137,7 +137,7 @@ def test_loop_over_a_list_in_a_generator_uses_a_checked_cursor() -> None:
         """
         fn each(values: list[int32]) -> Iterator[int32]:
             for index, value in values:
-                yield value + index
+                yield value + int32(index)
 
         fn main() -> Result[None, PipelineError]:
             for value in [1, 2]:

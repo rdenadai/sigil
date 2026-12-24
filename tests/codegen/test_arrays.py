@@ -102,7 +102,7 @@ def test_codegen_lowers_indexed_static_array_iteration() -> None:
         fn main() -> None:
             let values: array[int32, 2] = ![1, 2]
             for index, value in values:
-                let copied_index: int32 = index
+                let copied_index: int64 = index
                 let copied_value: int32 = value
         """
     )
@@ -111,7 +111,7 @@ def test_codegen_lowers_indexed_static_array_iteration() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert '%"index" = alloca i32' in ir_text
+    assert '%"index" = alloca i64' in ir_text
     assert '%"value" = alloca i32' in ir_text
 
 

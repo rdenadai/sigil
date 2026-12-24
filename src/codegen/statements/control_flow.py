@@ -5,7 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.contracts.loops import body_of, checks_of
-from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT32, INT64
+from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT64
 from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
 from src.codegen.statements.ownership import OwnershipCodegenMixin
 from src.parser.schema import ASTType
@@ -381,8 +381,8 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.store(collection_ptr, collection_slot)  # type: ignore[attr-defined]
         self._track_managed_local(collection_slot, element_type)  # type: ignore[attr-defined]
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
-        index_slot = self._entry_alloca(ir.IntType(32), "for_index")
-        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        index_slot = self._entry_alloca(ir.IntType(64), "for_index")
+        self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
         step_block = self._builder.function.append_basic_block("for_step")
@@ -398,8 +398,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             name=length_call_name,
         )
         length = self._builder.call(length_runtime, (collection_ptr,), name="for_len")
-        length_trunc = self._builder.trunc(length, ir.IntType(32), name="for_len_trunc")
-        cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
+        cond = self._builder.icmp_signed("<", current_index, length, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
@@ -410,18 +409,17 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             ir.FunctionType(ir.IntType(8), [ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()]),
             name=get_call_name,
         )
-        length_for_call = self._builder.sext(current_index, ir.IntType(64), name="for_idx_i64")
         element_slot = self._entry_alloca(element_llvm_type, "for_elem_storage")
-        self._builder.call(get_runtime, (collection_ptr, length_for_call, self._void_pointer(element_slot)))
+        self._builder.call(get_runtime, (collection_ptr, current_index, self._void_pointer(element_slot)))
         element = self._builder.load(element_slot, name="for_elem")
         if element_type.element == BOOL:
             element = self._builder.trunc(element, ir.IntType(1), name="bool_element")
         body_snapshot = self._cleanup_snapshot()
         if len(iterators) == 2:
-            idx_slot = self._entry_alloca(ir.IntType(32), iterators[0].value)
+            idx_slot = self._entry_alloca(ir.IntType(64), iterators[0].value)
             self._builder.store(current_index, idx_slot)
             self._locals[iterators[0].value] = idx_slot
-            self._local_semantic_types[iterators[0].value] = INT32
+            self._local_semantic_types[iterators[0].value] = INT64
             val_slot = self._entry_alloca(self._llvm_type(element_type.element), iterators[1].value)
             self._builder.store(element, val_slot)
             self._locals[iterators[1].value] = val_slot
@@ -445,7 +443,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         else:
             self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
-        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(64), 1), name="for_step_value")
         self._builder.store(incremented, index_slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)
@@ -461,8 +459,8 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             self._retain_managed(array_value, array_type)
         self._track_managed_local(array_slot, array_type)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
-        index_slot = self._entry_alloca(ir.IntType(32), "for_index")
-        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        index_slot = self._entry_alloca(ir.IntType(64), "for_index")
+        self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
         step_block = self._builder.function.append_basic_block("for_step")
@@ -471,7 +469,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.position_at_end(cond_block)
         self._emit_loop_checks(node)  # type: ignore[attr-defined]
         current_index = self._builder.load(index_slot, name="for_idx")
-        condition = self._builder.icmp_unsigned("<", current_index, ir.Constant(ir.IntType(32), array_type.length))
+        condition = self._builder.icmp_unsigned("<", current_index, ir.Constant(ir.IntType(64), array_type.length))
         self._builder.cbranch(condition, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
@@ -487,20 +485,19 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             ),
             name="sigil_array_get",
         )
-        wide_index = self._builder.zext(current_index, ir.IntType(64), name="for_array_index")
         found = self._builder.call(
             array_runtime,
-            (self._builder.load(array_slot), wide_index, self._void_pointer(element_slot)),
+            (self._builder.load(array_slot), current_index, self._void_pointer(element_slot)),
         )
         self._trap_on_runtime_failure(found, "array_get")
         element = self._builder.load(element_slot, name="for_elem")
         if array_type.element == BOOL:
             element = self._builder.trunc(element, ir.IntType(1), name="for_bool_elem")
         if len(iterators) == 2:
-            idx_slot = self._entry_alloca(ir.IntType(32), iterators[0].value)
+            idx_slot = self._entry_alloca(ir.IntType(64), iterators[0].value)
             self._builder.store(current_index, idx_slot)
             self._locals[iterators[0].value] = idx_slot
-            self._local_semantic_types[iterators[0].value] = INT32
+            self._local_semantic_types[iterators[0].value] = INT64
             value_name = iterators[1].value
         else:
             value_name = iterators[0].value
@@ -519,7 +516,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         else:
             self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
-        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(64), 1), name="for_step_value")
         self._builder.store(incremented, index_slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)

@@ -60,3 +60,16 @@ fn main() -> None:
         _generate(source)
     [error] = getattr(raised.value, "exceptions", [raised.value])
     assert (error.code, error.message) == ("E0381", "Complex values are not supported as collection elements")
+
+
+@pytest.mark.parametrize("effects", ["", " & {Ask}"])
+@pytest.mark.parametrize("kind", ["list[int32]", "set[int32]", "tuple[int32, ...]", "array[int32, 2]"])
+def test_a_loop_counts_as_len_does(kind: str, effects: str) -> None:
+    # A counter of 32 bits would leave out the end of a very long list.
+    ir_text = _generate(
+        f"effect Ask:\n    fn ask() -> int32:\n        ...\n\nfn last(items: {kind}) -> int64{effects}:\n"
+        f"    let found: int64 = 0\n    for i, x in items:\n        found := i\n"
+        f"        print({'perform Ask.ask()' if effects else 'x'})\n    return found\n\nfn main() -> None:\n    print(1)\n"
+    )
+
+    assert "trunc i64" not in ir_text and "sext i32" not in ir_text
