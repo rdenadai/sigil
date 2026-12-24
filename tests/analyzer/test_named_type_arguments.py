@@ -82,3 +82,31 @@ fn main() -> None:
     print(same[Producer[Item=int32]](One()).get())
 """
     SemanticAnalyzer(parse(source)).analyze()
+
+
+@pytest.mark.parametrize("name", ["Pair", "Tree"])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "record Holder:\n    part: {}",
+        "enum Holder:\n    One {{ part: {} }}",
+        "enum Holder[T]:\n    One {{ part: {} }} -> Holder[int64]",
+        "class Holder:\n    pub part: {}",
+        "let make = lambda part: {} => 1",
+    ],
+)
+def test_a_generic_type_needs_its_arguments_everywhere(parse, name: str, use: str) -> None:
+    declarations = DECLARATIONS.partition("fn main")[0]
+    with pytest.raises(SemanticExceptionGroup) as caught:
+        SemanticAnalyzer(parse(f"{declarations}{use.format(name)}\n")).analyze()
+
+    count = 2 if name == "Pair" else 1
+    found = [(error.code, error.message) for error in caught.value.exceptions]
+    assert found == [("E0372", f"Generic type '{name}' expects {count} argument(s), got 0")]
+
+
+def test_a_generic_enum_cannot_contain_itself_without_arguments(parse) -> None:
+    source = "enum Chain[T]:\n    Link { value: T, next: Chain }\n    End\n"
+    with pytest.raises(SemanticExceptionGroup) as caught:
+        SemanticAnalyzer(parse(source)).analyze()
+    assert [error.code for error in caught.value.exceptions] == ["E0372"]

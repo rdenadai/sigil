@@ -246,8 +246,16 @@ class TypeResolutionMixin:
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node, code="E0361")
         self._reject_variant_type(symbol, node)
+        self._reject_bare_generic(symbol, type_name, node)
         self._reject_static_protocol_value(symbol, node)
         return symbol.type
+
+    def _reject_bare_generic(self: Any, symbol: object, name: str, node: ASTNode) -> None:
+        """Reject the name of a generic type alone, which says nothing about its parts."""
+        if isinstance(symbol, (EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol)) and symbol.type_parameters:
+            self._raise_error(
+                f"Generic type '{name}' expects {len(symbol.type_parameters)} argument(s), got 0", node, code="E0372"
+            )
 
     def _declared_type(self: Any, declaration: Any) -> SemanticType:
         declared = getattr(declaration, "declared_type", None)
@@ -290,18 +298,7 @@ class TypeResolutionMixin:
                 return AssociatedType(str(value))
             symbol = self.current_scope.lookup(str(value))
             self._reject_variant_type(symbol, node)
-            if isinstance(symbol, (EnumSymbol, RecordSymbol)) and symbol.type_parameters:
-                self._raise_error(
-                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0",
-                    node,
-                    code="E0372",
-                )
-            if isinstance(symbol, (HandleSymbol, ProtocolSymbol)) and symbol.type_parameters:
-                self._raise_error(
-                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0",
-                    node,
-                    code="E0372",
-                )
+            self._reject_bare_generic(symbol, str(value), node)
             self._reject_static_protocol_value(symbol, node)
             return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
         if node.type == ASTType.NAMED_ARGUMENT:
