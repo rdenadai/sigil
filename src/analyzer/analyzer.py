@@ -64,6 +64,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.comptime import ComptimeAnalyzerMixin
 from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
@@ -100,6 +101,7 @@ class SemanticAnalyzer(
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
+    ComptimeAnalyzerMixin,
     TaskAnalyzerMixin,
     EnumPatternAnalyzerMixin,
     UnionAnalyzerMixin,

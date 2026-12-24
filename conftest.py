@@ -1,9 +1,11 @@
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from src.comptime.runner import Runner
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
 
@@ -101,3 +103,18 @@ def find_all(node: Any, target: ASTType) -> list[ASTNode]:
 
     walk(node)
     return results
+
+
+@pytest.fixture(scope="session")
+def comptime_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A build folder with the C runtime library. The processes of a test run share it, so it is built once."""
+    base = tmp_path_factory.getbasetemp()
+    folder = (base.parent if "PYTEST_XDIST_WORKER" in os.environ else base) / "comptime"
+    folder.mkdir(exist_ok=True)
+    assert Runner(folder, check=False).runtime() is not None
+    return folder
+
+
+@pytest.fixture
+def runner(comptime_folder: Path) -> Runner:
+    return Runner(comptime_folder, check=False)

@@ -57,6 +57,7 @@ from src.analyzer.type_system import (
 from src.analyzer.float_range import fits_float
 from src.analyzer.matrix.elements import matrix_element_context, matrix_element_problem
 from src.analyzer.matrix.methods import converts_to_expected
+from src.analyzer.comptime import depends_on_unknown_length
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.type_system.resolution import TypeParameterScope
@@ -676,7 +677,7 @@ class AnalyzerBase(
         # An expression can be analyzed more than once, as a piped value is; its error is still one.
         distinct: dict[tuple[str, int | None, int | None], SemanticError] = {}
         for error in self.diagnostics:
-            if not isinstance(error, FollowOnError):
+            if not isinstance(error, FollowOnError) and not depends_on_unknown_length(error.message):
                 distinct.setdefault((error.message, error.line, error.column), error)
         self.diagnostics = list(distinct.values())
         if self.diagnostics:

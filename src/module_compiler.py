@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.classes.unset_fields import unset_field_errors
@@ -32,8 +32,22 @@ from src.parser import ASTType
 from src.specialization.base_fields import displaced_fields
 from src.specialization.graph import propagate_module_specializations, share_inherited_types
 
+if TYPE_CHECKING:
+    from src.comptime.runner import Runner
 
-def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
+
+def analyze_module_graph(graph: ModuleGraph, comptime: Runner | None = None, *, check: bool = False) -> dict[str, Any]:
+    """Analyze every module of a program.
+
+    `comptime` runs the `comptime` expressions. Without it, or when a `check` cannot run one, they have no value: the
+    program is still analyzed, but it cannot be compiled.
+    """
+    evaluator = None
+    if any(unit.ast.get("uses_comptime") for unit in graph.modules.values()):
+        from src.comptime.evaluate import Evaluator, reject_changed, report_doubts
+
+        evaluator = Evaluator(graph, comptime, check=check)
+        evaluator.evaluate()
     modules: dict[str, ModuleSymbol] = {}
     analyses: dict[str, Any] = {}
     analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]] = []
@@ -65,9 +79,13 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             },
             numeric_literals=analyzer.exported_numeric_literals,
         )
+    if evaluator is not None:
+        report_doubts(evaluator)
     _validate_module_callable_defaults(analyzers)
     purity = PurityAnalysis([analyzer for _, analyzer, _ in analyzers])
     _validate_purity(purity, analyzers)
+    if evaluator is not None:
+        reject_changed(evaluator, purity, analyses)
     for name, analyzer, _ in analyzers:
         analyses[name]["purity"] = ModulePurity(purity, analyzer)
     _validate_c_symbols(analyzers)
@@ -139,6 +157,10 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for name, symbol in class_symbols.items()
             if name in referenced_class_names and name not in local_class_names
         }
+    if evaluator is not None or any(unit.ast.get("comptime_values") for unit in graph.modules.values()):
+        from src.comptime.values import use_literals
+
+        use_literals(analyses)
     propagate_module_specializations(graph, analyses)
     class_specializations = {
         symbol.codegen_name: analysis.get("module_class_specializations", {}).get(symbol.name, set())
@@ -270,11 +292,17 @@ def c_exports(graph: ModuleGraph, analyses: dict[str, Any]) -> list[FunctionSymb
 
 
 def compile_module_graph(
-    graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False, library: bool = False
+    graph: ModuleGraph,
+    analyses: dict[str, Any],
+    *,
+    test_mode: bool = False,
+    library: bool = False,
+    generator: type | None = None,
 ) -> str:
     """Return the linked LLVM IR; in test mode the root module's main runs one of its tests.
 
-    A library keeps only its C exports external, so two Sigil libraries link into one C program.
+    A library keeps only its C exports external, so two Sigil libraries link into one C program. `generator` replaces
+    the code generator of each module.
     """
     from llvmlite import binding  # type: ignore[import-untyped]
 
@@ -299,7 +327,7 @@ def compile_module_graph(
         analyses[name]["replaced_names"] = replaced_names
         analyses[name]["releases_run_code"] = releases_run_code
         share_inherited_types(analyses[name], analyses)
-        generator = CodeGenerator(
+        module_generator = (generator or CodeGenerator)(
             analyses[name],
             module_name=name,
             module_initializers=graph.initialization_order if name == graph.root_name else (),
@@ -307,7 +335,7 @@ def compile_module_graph(
             ffi_init=exports and name == graph.root_name,
             c_imports=c_imports,
         )
-        llvm_modules.append(binding.parse_assembly(generator.generate()))
+        llvm_modules.append(binding.parse_assembly(module_generator.generate()))
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)

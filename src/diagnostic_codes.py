@@ -138,4 +138,13 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "Matrix literal with rows of different shapes, a spread, or too many dimensions",
         "059-numeric-matrices.md",
     ),
+    ("E0405", "Value that `comptime` needs is not known at compile time", "051-compile-time-execution.md"),
+    ("E0406", "Operand of `comptime` has an effect", "051-compile-time-execution.md"),
+    ("E0407", "Result of `comptime` has a type that cannot be embedded", "051-compile-time-execution.md"),
+    ("E0408", "Evaluation at compile time failed: a trap or a failed `assert`", "051-compile-time-execution.md"),
+    (
+        "E0409",
+        "Evaluation at compile time exceeds a limit of time, memory, stack or size",
+        "051-compile-time-execution.md",
+    ),
 )

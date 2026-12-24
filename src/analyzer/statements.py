@@ -327,6 +327,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _constant_integer(self, node: ASTNode) -> int | None:
         if node.type == ASTType.UNARY_EXPRESSION and "postfix_integer" in node.metadata:
             return node.metadata["postfix_integer"]
+        if node.type == ASTType.COMPTIME_EXPRESSION:
+            return node.metadata.get("comptime_integer")
         if node.type == ASTType.SPREAD_EXPRESSION and "destructuring_integer" in node.metadata:
             return node.metadata["destructuring_integer"]
         if node.type == ASTType.INTEGER_LITERAL:

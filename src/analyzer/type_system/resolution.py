@@ -311,7 +311,14 @@ class TypeResolutionMixin:
             length = self._constant_integer(node.children[1])
             if length is None or length < 0 or length > 9223372036854775807:
                 self._require_declared(node.children[1])
-                self._raise_error("Array length must be a non-negative compile-time integer", node, code="E0380")
+                length = self._unknown_length(node.children[1])
+            if length is None or length < 0 or length > 9223372036854775807:
+                self._raise_error(
+                    "Array length must be a non-negative compile-time integer",
+                    node,
+                    code="E0380",
+                    help=self._comptime_help(node.children[1]),
+                )
             return ArrayType(element, length)
         if name in {"list", "set"} and len(args) == 1:
             self._reject_complex_collection_element(args[0], node)

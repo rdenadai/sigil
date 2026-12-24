@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from llvmlite import ir
+from typing import Any
+
+from llvmlite import binding, ir
 
 from src.analyzer.types import BOOL, CollectionType, GenericType, MapType, OptionType, TupleType, UnionType
 from src.parser.schema import ASTNode, ASTType
@@ -255,6 +257,8 @@ class CollectionCodegenMixin:
 
     def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
+        if "comptime_data" in node.metadata:
+            return self._new_array(element, *self._emit_array_data(node.metadata["comptime_data"], element_type))
         values = [self._emit_literal_element(child, element) for child in node.children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
@@ -268,23 +272,7 @@ class CollectionCodegenMixin:
             if values
             else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
-        runtime = self.module.globals.get("sigil_array_new") or ir.Function(
-            self.module,
-            ir.FunctionType(
-                ir.IntType(8).as_pointer(),
-                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64)),
-            ),
-            name="sigil_array_new",
-        )
-        result = self._builder.call(
-            runtime,
-            (
-                self._void_pointer(self._type_ops_descriptor(element)),
-                self._void_pointer(data),
-                ir.Constant(ir.IntType(64), len(values)),
-            ),
-            name="array",
-        )
+        result = self._new_array(element, data, len(values))
         for child, value in zip(node.children, values, strict=True):
             if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
@@ -293,6 +281,36 @@ class CollectionCodegenMixin:
                     self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
         return result
+
+    def _new_array(self: Any, element: object, data: ir.Value, length: int) -> ir.Value:
+        runtime = self.module.globals.get("sigil_array_new") or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64)),
+            ),
+            name="sigil_array_new",
+        )
+        return self._builder.call(
+            runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(element)),
+                self._void_pointer(data),
+                ir.Constant(ir.IntType(64), length),
+            ),
+            name="array",
+        )
+
+    def _emit_array_data(self: Any, data: bytes, element_type: ir.Type) -> tuple[ir.Value, int]:
+        """Put the scalars of an array that the compiler computed in the program, and return them with their number."""
+        size = element_type.get_abi_size(binding.create_target_data(self.module.data_layout))
+        storage = ir.ArrayType(ir.IntType(8), len(data))
+        values = ir.GlobalVariable(self.module, storage, name=self.module.get_unique_name("comptime_array"))
+        values.global_constant = True
+        values.linkage = "private"
+        values.align = 8
+        values.initializer = ir.Constant(storage, bytearray(data))
+        return self._builder.bitcast(values, ir.IntType(8).as_pointer()), len(data) // size
 
     def _emit_tuple(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)

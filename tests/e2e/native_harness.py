@@ -16,6 +16,7 @@ from textwrap import dedent
 import pytest
 
 from src.cli.toolchain import libuv_flags
+from src.comptime.runner import Runner
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
     ENV_RUNTIME_SOURCES,
@@ -37,6 +38,7 @@ from src.main import (
     property_runtime_inputs,
     shared_memory_inputs,
 )
+from tests.e2e.prebuilt_compiler import COMPTIME_RUNTIME
 
 # Async Tasks and generators share the fiber runtime: build and link each source once.
 NATIVE_RUNTIME_SOURCES = tuple(
@@ -159,6 +161,14 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     ]
 
 
+@lru_cache
+def _add_comptime_runtime(objects: Path) -> None:
+    """Put the library that evaluates `comptime` expressions next to the runtime objects, where the compiler looks."""
+    library = Runner(objects, check=False).runtime()
+    assert library is not None
+    library.replace(objects / COMPTIME_RUNTIME)
+
+
 @lru_cache(maxsize=1)
 def _compiler() -> subprocess.Popen[str]:
     """Start the compiler that this test process uses. It stops when its input closes."""
@@ -184,6 +194,8 @@ def compile_program(
         assert compiler.stdin is not None and compiler.stdout is not None
         # `--optimize` also optimizes the runtime, so these programs test it.
         objects = _runtime_objects(*(OPTIMIZED_RUNTIME if "--optimize" in options else ()))
+        if "--optimize" in options or program.is_file() and "comptime" in program.read_text():
+            _add_comptime_runtime(objects)
         print(json.dumps([str(objects), arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
         status = int(compiler.stdout.readline())
         result = subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
