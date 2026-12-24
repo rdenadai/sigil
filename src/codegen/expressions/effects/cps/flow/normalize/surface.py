@@ -381,8 +381,11 @@ class SurfaceCPSCodegenMixin:
         )
 
     def _cps_chooses_function(self, node):
-        """Report a ternary of functions. Only a local that has a value from the start can hold its result."""
-        return node.type == ASTType.TERNARY_EXPRESSION and isinstance(self._node_semantic_type(node), FunctionType)
+        """Report a ternary of functions with a named one, which gives the local for its result a first value."""
+        if node.type != ASTType.TERNARY_EXPRESSION:
+            return False
+        kind = self._node_semantic_type(node)
+        return isinstance(kind, FunctionType) and self._cps_surface_named_branch(kind, node) is not None
 
     def _cps_surface_spill_handles(self, node, prefix):
         """Bind each `handle` or effectful template nested in an eagerly evaluated `node`, and the operands

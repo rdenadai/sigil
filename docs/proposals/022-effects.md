@@ -349,11 +349,21 @@ guard of a `match` arm. A receiver that suspends, or that constructs an object,
 runs before the arguments, as in code without effects.
 A `handle` may also be a statement of its own, which drops its value.
 
-One form is not lowered yet: `resume` or `try` inside a computation that is more
-than one call or `perform`, such as `handle f(resume k):` or
-`handle f(try parse(perform E.read())):`. The compiler rejects it when it
-generates code, so `--check` does not report it. A `let` before the statement
-avoids it. The compiler also checks that each effect that leaves a function is
+Some forms are not lowered yet:
+
+- `resume` or `try` inside a computation that is more than one call or
+  `perform`, such as `handle f(resume k):` or
+  `handle f(try parse(perform E.read())):`;
+- named arguments of a method that is reached through a field, as in
+  `self.store.save(text=perform E.read())`;
+- a template that performs as a named argument, or in the list that a `for`
+  reads;
+- a nested ternary of lambdas that performs, or one that a function returns;
+- a method of a protocol value or bound with an argument that performs, in a
+  generic function.
+
+The compiler rejects them when it generates code, so `--check` does not report
+them. A `let` before the statement avoids them. The compiler also checks that each effect that leaves a function is
 one that the function declares, so a form that the lowering gets wrong is an
 error with a line, not a program that stops.
 

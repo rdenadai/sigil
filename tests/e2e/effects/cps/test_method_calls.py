@@ -511,3 +511,46 @@ def test_a_method_call_suspends_in_every_place(tmp_path: Path, name: str) -> Non
 def test_method_calls(tmp_path: Path, name: str) -> None:
     source, expected = PROGRAMS[name]
     run_with_asan(tmp_path, PRELUDE + source, expected)
+
+
+def test_a_condition_that_performs_chooses_between_lambdas(tmp_path: Path) -> None:
+    # Such a choice names no function, so no local can start with one.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn next(k: string) -> string:
+        ...
+
+fn ap(f: Callable[string, string], x: string) -> string:
+    return f(x)
+
+fn check(p: string) -> bool & {Ask}:
+    return perform Ask.next(p) == 'p'
+
+fn bound(p: string) -> string & {Ask}:
+    let mark = `m{p}`
+    let f: Callable[string, string] = (perform Ask.next(p)) == 'p' ? (lambda z: string -> string => `{mark}{z}`) : (lambda z: string -> string => z)
+    return f(p)
+
+fn argument(p: string) -> string & {Ask}:
+    return ap(check(p) ? (lambda z: string -> string => `1{z}`) : (lambda z: string -> string => `2{z}`), 'x')
+
+fn plain(p: string) -> string & {Ask}:
+    return perform Ask.next(p)
+
+fn main() -> None:
+    print(handle bound('p'):
+        effect Ask.next(k) => resume k)
+    print(handle argument('p'):
+        effect Ask.next(k) => resume `{k}!`)
+    print(handle argument('p'):
+        effect Ask.next(k):
+            let a: string = resume k
+            return `{a}{resume 'n'}`)
+    print(handle plain('a'):
+        effect Ask.next(k):
+            let f: Callable[string, string] = (resume k) == 'a' ? (lambda z: string -> string => `y{z}`) : (lambda z: string -> string => z)
+            return f(k))
+""",
+        "mpp\n2x\n1x2x\nya\n",
+    )
