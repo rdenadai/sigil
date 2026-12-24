@@ -53,6 +53,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes
+from src.parser.generics import type_text
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -303,6 +304,14 @@ class TypeResolutionMixin:
                 )
             self._reject_static_protocol_value(symbol, node)
             return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
+        if node.type == ASTType.NAMED_ARGUMENT:
+            # Only a protocol has associated types to bind; its generic type reads the names itself.
+            self._raise_error(
+                f"Type argument '{type_text(node)}' has a name, but only the associated types of a protocol have names",
+                node,
+                code="E0372",
+                help=f"Write '{type_text(node.children[0])}'",
+            )
         if node.type != ASTType.GENERIC_TYPE:
             return UnknownType(f"invalid type node: {node.type}")
         name = value.name.lower() if hasattr(value, "name") else str(value).lower()
@@ -316,6 +325,8 @@ class TypeResolutionMixin:
                 name for index, (name, _) in enumerate(named_associated) if name in dict(named_associated[:index])
             )
             self._raise_error(f"Duplicate associated type binding '{duplicate}'", node, code="E0360")
+        if named_associated and not isinstance(self.current_scope.lookup(str(value)), (ClassSymbol, ProtocolSymbol)):
+            self._type_from_ast(next(child for child in node.children if child.type == ASTType.NAMED_ARGUMENT))
         args = tuple(self._type_from_ast(child) for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         positional_nodes = tuple(child for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         if name == "array":

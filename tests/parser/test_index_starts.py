@@ -73,6 +73,11 @@ def test_an_index_means_the_same_as_its_parenthesized_form(parse, place, start):
         ("make[any[int32, string]](1)", 1),
         ("make[{ x: int32, y: int32 }](1)", 1),
         ("Box[Item](1)", 1),
+        ("Box[T=string](1)", 1),
+        ("make[T=string](1)", 1),
+        ("make[int32, T=string]", 2),
+        ("make[T=string]", 1),
+        ("Box[T=string].make(1)", 1),
     ],
 )
 def test_types_in_brackets_are_still_type_arguments(parse, source, count):
