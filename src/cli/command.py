@@ -34,7 +34,7 @@ def _add_build_options(parser: ArgumentParser) -> None:
 
 
 def _add_verify_argument(
-    parser: ArgumentParser, help: str = "Prove contracts and refinements with z3; warn otherwise"
+    parser: ArgumentParser, help: str = "Prove contracts and refinements with a solver; warn otherwise"
 ) -> None:
     parser.add_argument("--verify", action="store_true", help=help)
 
@@ -68,7 +68,7 @@ def _parser() -> ArgumentParser:
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
     test.add_argument("--fail-fast", action="store_true", help="Stop after the first failing test")
     add_property_arguments(test)
-    _add_verify_argument(test, "Also let z3 look for arguments that make a test with parameters fail")
+    _add_verify_argument(test, "Also let the solver look for arguments that make a test with parameters fail")
     test.add_argument("--format", choices=["text", "json"], default="text", help="Test result output format")
     test.add_argument("file", type=Path, help="Test file or directory")
 

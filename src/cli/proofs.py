@@ -27,7 +27,7 @@ def add_removal_argument(parser: ArgumentParser) -> None:
         dest="verify",
         action="store_const",
         const=REMOVE,
-        help="As --verify, and leave out the proven overflow, division and shift checks",
+        help="As --verify, and leave out the checks that are proven",
     )
 
 
@@ -35,6 +35,12 @@ def _is_strict(node: ASTNode) -> bool:
     while node.type in {ASTType.DECORATOR, ASTType.EXPORT_DECLARATION} and node.children:
         node = node.children[0]
     return VERIFY_STRICT in node.metadata
+
+
+def chosen_solver(project: Project | None) -> str | None:
+    """The solver that `sigil.toml` names, with its version if it has one."""
+    settings = project.manifest.verify if project is not None and project.manifest is not None else None
+    return settings.solver if settings is not None else None
 
 
 def proof_request(
@@ -55,7 +61,7 @@ def proof_request(
     return Request(
         strict=is_strict,
         only_strict=not getattr(args, "verify", False),
-        solver=settings.solver if settings is not None else None,
+        solver=chosen_solver(project),
         dependencies=dependencies,
         # Whoever could change the saved answers could take a check out of the program.
         answers=None if removes else build_dir / f".{args.file.stem}.proofs.json",
@@ -65,4 +71,4 @@ def proof_request(
     )
 
 
-__all__ = ["REMOVE", "add_removal_argument", "proof_request"]
+__all__ = ["REMOVE", "add_removal_argument", "chosen_solver", "proof_request"]

@@ -110,6 +110,7 @@ EXPECTED_OUTPUTS = {
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
         "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\ntrue\n"
+        "dog rex\nhello dog rex\nhello tom\n"
     ),
     "03-advanced/15g-enums.sl": (
         "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
@@ -359,6 +360,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"
     "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n3\n",
     "04-expert/30b-loop-contracts.sl": "5050\n9\n35\n",
+    "04-expert/30c-recursion-contracts.sl": "12\n3\n2\n1\ntrue\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
     "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n5050\n",

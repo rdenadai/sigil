@@ -79,6 +79,8 @@ class UnionTypeOpsCodegenMixin:
             return all(self._protocol_fits(member, target) for member in source.members)
         if isinstance(target, UnionType):
             return any(self._protocol_fits(source, member) for member in target.members)
+        if isinstance(target, OptionType) and not isinstance(source, OptionType):
+            return self._protocol_fits(source, target.inner)
         if type(source) is not type(target) or not isinstance(
             source, (ArrayType, CollectionType, IteratorType, MapType, OptionType, ResultType, TupleType)
         ):

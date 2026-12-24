@@ -103,7 +103,7 @@ open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
   type: `n == 1 ? 1 : 'a'` is a `Union[int32, string]`. Their order does not
   matter; [SEP-009](009-collections.md) has the rule, which literals share.
 - Unions support `==`, hashing, map keys, set elements, record fields, copies,
-  and conversion to a wider union.
+  and conversion to a type that takes each member ([Conversion](#conversion)).
 - `match` has literal, range, list, tuple, record (with rest), class, `Ok` and
   `Err`, OR, binding, and identifier patterns. Literal and record patterns
   require the subject's exact type, so none of them accepts a union subject.
@@ -399,6 +399,53 @@ member it could also fit. So:
 - **Generic members.** `Union[Box[int32], Box[string]]` has two members. The
   pattern `Box { value }` is ambiguous there (`E0324`); write
   `Box { value }: Box[int32]`.
+
+### Conversion
+
+A union value converts to a type when each of its members converts to that type
+by itself. The compiler tests each member as it tests a single value, so the
+result can be:
+
+- the base class of all members: a `Union[Cat, Dog]` is accepted as an `Animal`;
+- a protocol that each member satisfies, also a generic protocol such as
+  `Boxed[int32]` and a protocol of the language such as `Stringable`;
+- a wider number: a `Union[int32, float32]` is accepted as a `float64`, but a
+  `Union[int64, float32]` is not accepted as a `float32`;
+- a union that takes each member, so a `Union[Cat, Dog]` is accepted as a
+  `Union[Animal, string]`;
+- an `Option` of any of these.
+
+The rule is the same for a stored union and for a ternary or a `match` whose
+arms have different types, and it applies in every place that takes a value of a
+declared type. An arm can also hold a protocol value there, although a protocol is
+not a member of a union: `let who: Named = first ? named : Dog('rex')`. When a member does not convert, the program is rejected, and the
+note of the error names that member:
+
+```text
+error[E0300]: Cannot assign Union[Cat, Rock] to Animal
+  = note: The declaration requires Animal. Rock, a member of Union[Cat, Rock], does not convert to Animal
+```
+
+The conversion reads the tag once. The result has no tag, or has the tag of the
+new union, and it holds its own reference to the object: a change through the new
+name is visible in the object that the union holds. A record becomes a protocol
+value as a copy, as it does without a union. The object keeps its class, so a
+method that `Dog` overrides runs from an `Animal`. In a wider union, `is` and
+`match` see the member that took the value: a `Dog` in a `Union[Animal, string]`
+is an `Animal`.
+
+Three places keep their own rule. A row type takes only records, so it rejects a
+union ([SEP-030](030-row-polymorphism.md)). A type argument with a bound, as in
+`fn show[T: Named](value: T)`, must be a type that has the methods, and a union has
+none: write `show[Named](found)`. The fallback of `??` has the type of the `Option`
+payload.
+
+A junction does not hold a union. `any[Animal]` takes a `Union[Cat, Dog]` as a
+member, which it holds as an `Animal`.
+
+A collection of unions follows [SEP-009](009-collections.md#implicit-conversion),
+as any other collection does. A `list[Union[Cat, Dog]]` in a place for a
+`list[Animal]` gives a new list that holds the same objects.
 
 ### Bindings and ownership
 

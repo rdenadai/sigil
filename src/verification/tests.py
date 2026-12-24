@@ -11,7 +11,9 @@ from src.verification.report import Questions, Request, Verifier
 from src.verification.solver import CHECK_RESOURCES
 
 
-def refuted_tests(graph: ModuleGraph, analyses: dict[str, Any]) -> dict[int, list[list[int]]]:
+def refuted_tests(
+    graph: ModuleGraph, analyses: dict[str, Any], solver: str | None = None
+) -> dict[int, list[list[int]]]:
     """Return arguments with which each test may fail, by the index of the test in the root module.
 
     They are only candidates: of a function with a contract the solver knows no more than that contract.
@@ -19,7 +21,7 @@ def refuted_tests(graph: ModuleGraph, analyses: dict[str, Any]) -> dict[int, lis
     """
     program = Program(graph, analyses)
     # The generated cases look for the same failures, so this gives up as soon as a check does.
-    questions = Questions(Request(resources=CHECK_RESOURCES))
+    questions = Questions(Request(solver=solver, resources=CHECK_RESOURCES))
     found = {}
     for index, test in program.tests(graph.root_name):
         try:

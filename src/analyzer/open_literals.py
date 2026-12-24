@@ -9,11 +9,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from src.analyzer.base import COLLECTION_LITERALS, INSTANCE_MARK, JOINED_VALUES, AnalyzerBase
+from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.schema import SemanticError
 from src.analyzer.open_types import close_type, common_types, is_open, open_parameters
 from src.analyzer.types import (
     ArrayType,
     NONE,
+    ClassType,
     CollectionType,
     EnumType,
     GenericType,
@@ -26,6 +28,7 @@ from src.analyzer.types import (
     can_assign,
 )
 from src.analyzer.type_parts import component_types
+from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -38,6 +41,11 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         An arm that is `None` makes the result an `Option` of the others. A call that returns None is not such an
         arm: it has no value to hold.
         """
+        declared = self._expected_expression_type
+        if declared is not None and len(set(kinds)) > 1 and self._joins_base_values(kinds, declared):
+            # A union cannot hold these values, so each arm enters the type of the place.
+            if all(self._is_assignable(declared, kind, arm) for arm, kind in zip(arms, kinds, strict=True)):  # type: ignore[attr-defined]
+                return declared
         absent = [arm.type == ASTType.NONE_LITERAL for arm in arms]
         present = [kind for kind, none in zip(kinds, absent, strict=True) if not none]
         if not any(absent) or not present:
@@ -46,6 +54,16 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         members = result.members if isinstance(result, UnionType) else (result,)
         holds_none = any(member == NONE or isinstance(member, OptionType) for member in members)
         return result if holds_none else OptionType(result)
+
+    @staticmethod
+    def _joins_base_values(kinds: list[SemanticType], declared: SemanticType) -> bool:
+        """Tell whether a value of the protocol or generic class that a place takes is beside values of other types."""
+        place, *arms = (kind.inner if isinstance(kind, OptionType) else kind for kind in (declared, *kinds))
+        if is_open(declared) or is_row_type(place):
+            return False
+        if is_protocol_value(place):
+            return any(is_protocol_value(arm) and not is_row_type(arm) for arm in arms)
+        return isinstance(place, GenericType) and isinstance(place.base, ClassType) and place in arms
 
     def _type_empty_literal(self, node: ASTNode, expected: SemanticType) -> None:
         """Give an empty literal its declared type, which stays open where a call has yet to infer it."""

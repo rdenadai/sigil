@@ -497,7 +497,11 @@ class DestructuringCodegenMixin:
             )
             return self._builder.call(
                 runtime,
-                (value, self._type_ops_descriptor(target_item_type).bitcast(pointer), convert.bitcast(pointer)),
+                (
+                    value,
+                    self._type_ops_descriptor(target_item_type, allow_complex=True).bitcast(pointer),
+                    convert.bitcast(pointer),
+                ),
             )
         if source_type != target_type and (
             isinstance(source_type, MapType)
