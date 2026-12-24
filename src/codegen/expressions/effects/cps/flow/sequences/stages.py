@@ -14,6 +14,8 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 
+from ...dispatch.frames import ABORTED
+
 
 def _cps_performed_expression(self, expression):
     if expression.type == ASTType.PERFORM_EXPRESSION:
@@ -64,6 +66,13 @@ def _cps_performed_expression(self, expression):
     return None
 
 
+def _cps_aborted_value(self, statement):
+    """Return the value of `abort value` or `return abort value`, or None for another statement."""
+    if statement.type == ASTType.RETURN_STATEMENT and statement.children:
+        statement = statement.children[0]
+    return statement.children[0] if statement.type == ASTType.ABORT_EXPRESSION else None
+
+
 def _emit_cps_sequence_return(self, value, expression, cleanup, parent_frame, outcome_type):
     source_value = value
     semantic_type = self._node_semantic_type(expression) if expression is not None else NONE
@@ -108,13 +117,34 @@ def _emit_cps_sequence_return(self, value, expression, cleanup, parent_frame, ou
         # As in a plain return: release what the expression owned besides its value.
         self._forget_expression_temporary(source_value)
         self._drain_expression_temporaries()
+    self._emit_cps_outcome(value, cleanup, parent_frame, outcome_type)
+
+
+def _emit_cps_abort(self, aborted, cleanup, parent_frame, outcome_type):
+    """End the handle with a value, which gets the type of the handle."""
+    kind = self._cps_return_type
+    value = self._cps_resume_value(aborted, kind)
+    if (
+        self._cps_owned_value_type(kind)
+        and not self._type_ops_contains_complex(kind)
+        and self._effect_value_is_borrowed_as(aborted, kind)
+    ):
+        self._retain_managed(value, kind)
+    self._forget_expression_temporary(value)
+    self._drain_expression_temporaries()
+    self._emit_cps_outcome(value, cleanup, parent_frame, outcome_type, ABORTED)
+
+
+def _emit_cps_outcome(self, value, cleanup, parent_frame, outcome_type, tag=None):
+    """Run the pending cleanups and return an owned value."""
     if cleanup is not None:
         # The frame holds the variables as they were when it was suspended; this function has their last values.
         if parent_frame is not None:
             self._cps_clear_frame_cleanup(parent_frame)
         self._emit_effect_cleanup(cleanup)
     self._release_cps_managed_locals()
-    self._builder.ret(self._builder.insert_value(ir.Constant(outcome_type, None), value, 1))
+    outcome = self._builder.insert_value(ir.Constant(outcome_type, None), value, 1)
+    self._builder.ret(outcome if tag is None else self._builder.insert_value(outcome, tag, 0))
 
 
 def _emit_cps_resumed_expression(self, expression, performed, value):
@@ -142,10 +172,21 @@ def emit_perform(
 ):
     pointer = ir.IntType(8).as_pointer()
     outcome_type = function.function_type.return_type
-    prepared = self._cps_operation_arguments(performed)
+    resumes = "cps_resume" in performed.metadata
+    if resumes:
+        resumed, copied = self._emit_cps_resume(self._cps_request, performed)
+        if statement.type == ASTType.RETURN_STATEMENT and initializer is performed and cleanup is None:
+            # Nothing runs after the resumed computation, so the loop keeps only the request, for its cleanups.
+            request = self._builder.load(self._locals[self._cps_request])
+            held = self._builder.call(self._cps_dispatch_hold(), (request,))
+            outcome = self._cps_request_resume(resumed, copied, request=held)
+            self._release_cps_managed_locals()
+            self._builder.ret(outcome)
+            return
+    prepared = [] if resumes else self._cps_operation_arguments(performed)
     arguments = tuple(value for value, _, _ in prepared)
     parameter_types = tuple(kind for _, kind, _ in prepared)
-    captures = [(name, self._builder.load(slot)) for name, slot in self._locals.items()]
+    captures = [(name, self._builder.load(slot)) for name, slot in self._cps_frame_locals().items()]
     callback = ir.Function(
         self.module,
         ir.FunctionType(outcome_type, (pointer, self._result_payload_llvm_type(self._node_semantic_type(performed)))),
@@ -176,6 +217,7 @@ def emit_perform(
         for offset, (name, _) in enumerate(captures, start=2 + len(arguments)):
             self._locals[name] = self._builder.gep(frame, (zero, ir.Constant(ir.IntType(32), offset)))
             self._local_semantic_types[name] = saved_types[name]
+        self._cps_bind_environments()
         if statement.type == ASTType.RETURN_STATEMENT:
             value = self._emit_cps_resumed_expression(initializer, performed, callback.args[1])
             self._emit_cps_sequence_return(value, initializer, cleanup, callback.args[0], outcome_type)
@@ -231,6 +273,8 @@ def emit_perform(
         self._list_locals = saved_lists
         self._class_locals = saved_classes
 
+    if not resumes:
+        self._cps_check_effects({str(performed.metadata.get("resolved_effect", performed.value[0]))}, performed)
     request = self._effect_step_request(
         performed,
         callback,
@@ -239,7 +283,7 @@ def emit_perform(
         argument_types=parameter_types,
         capture_types=tuple(saved_types[name] for name, _ in captures),
     )
-    for argument, (value, parameter_type, borrowed) in zip(performed.children, prepared, strict=True):
+    for argument, (value, parameter_type, borrowed) in zip(performed.children, prepared):
         if self._type_ops_contains_complex(parameter_type) and argument.metadata.get("owned_typeops_result"):
             self._release_expression_temporary(value, parameter_type)
         elif not borrowed:
@@ -255,6 +299,11 @@ def emit_perform(
         self._builder.call(setter, (request, release_callback))
         if parent_frame is not None:
             self._cps_clear_frame_cleanup(parent_frame)
+    if resumes:
+        outcome = self._cps_request_resume(resumed, copied, environment=request, continuation=callback)
+        self._release_cps_managed_locals()
+        self._builder.ret(outcome)
+        return
     self._release_cps_managed_locals()
     suspended = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 1), 0)
     self._builder.ret(self._builder.insert_value(suspended, request, 2))

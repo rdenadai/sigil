@@ -110,6 +110,7 @@ class ASTType(StrEnum):
     BOUND_LIST = "BoundList"
     ROW_FIELD = "RowField"
     ARRAY_LITERAL = "ArrayLiteral"
+    MATRIX_LITERAL = "MatrixLiteral"
     LIST_LITERAL = "ListLiteral"
     SPREAD_EXPRESSION = "SpreadExpression"
     TUPLE_LITERAL = "TupleLiteral"

@@ -71,7 +71,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/22b-open-files.sl`](02-intermediate/22b-open-files.sl) | Open files, memory buffers, standard streams, `Reader`, and `Writer` | passing |
 | [`02-intermediate/22c-paths-and-names.sl`](02-intermediate/22c-paths-and-names.sl) | `std.path`, `walk`, `glob`, `copy`, atomic writes, links, and temporary files | passing |
 | [`02-intermediate/22d-program-arguments.sl`](02-intermediate/22d-program-arguments.sl) | `std.env`: program arguments and environment variables | passing |
-| [`02-intermediate/23-persistent-collections.sl`](02-intermediate/23-persistent-collections.sl) | `std.collections`: an undo history with `PersistentVector`, and versions of a map and a set | passing |
+| [`02-intermediate/23-persistent-collections.sl`](02-intermediate/23-persistent-collections.sl) | `std.collections`: an undo history with `PersistentVector`, versions of a map and a set, and a state in a record | passing |
+| [`02-intermediate/24-matrices.sl`](02-intermediate/24-matrices.sl) | `Matrix[T]`, `m![...]`, and conversions with `std.matrix` | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -92,6 +93,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/20-effects.sl`](04-expert/20-effects.sl) | Effects and handlers | passing |
 | [`04-expert/20b-effects-result-catch.sl`](04-expert/20b-effects-result-catch.sl) | Effects and Result recovery | passing |
 | [`04-expert/20c-effect-input.sl`](04-expert/20c-effect-input.sl) | Answer an input request with a synchronous effect handler | passing |
+| [`04-expert/20d-effect-clauses.sl`](04-expert/20d-effect-clauses.sl) | Loops, `try/catch` and forwarding in a handler clause, and a local function that waits | passing |
 | [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.io` timers | passing |
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |

@@ -59,6 +59,7 @@ HOLDERS = frozenset(
         ASTType.JUNCTION_LITERAL,
         ASTType.ARRAY_LITERAL,
         ASTType.LIST_LITERAL,
+        ASTType.MATRIX_LITERAL,
         ASTType.TUPLE_LITERAL,
         ASTType.SET_LITERAL,
         ASTType.MAP_LITERAL,

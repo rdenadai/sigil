@@ -75,14 +75,14 @@ void *sigil_effect_frame_new(const void *source, uint64_t size, sigil_effect_fra
 void *sigil_effect_frame_new_owned(const void *source, uint64_t size, sigil_effect_frame_action retain,
                                    sigil_effect_frame_action release);
 void *sigil_effect_frame_clone(const void *payload);
+void *sigil_effect_frame_clone_inside(const void *payload, void *const *outer, uint64_t count);
 void sigil_effect_frame_defer_clone(void **slot);
 void sigil_effect_frame_defer_release(void *payload);
+void sigil_effect_frame_defer_share(void **slot);
+void sigil_effect_frame_retain(void *payload);
 void *sigil_effect_frame_hold(void *payload);
 void sigil_effect_frame_set_ancestor(void *payload, void *ancestor);
 void sigil_effect_frame_set_cleanup(void *payload, sigil_effect_frame_action cleanup);
-void sigil_effect_frame_set_cleanup_context(void *payload, sigil_effect_frame_action cleanup, void *context);
-void sigil_effect_frame_discard_cleanup_context(void *payload, sigil_effect_frame_action cleanup);
-void sigil_effect_frame_transfer_cleanup_context(void *source, void *destination);
 void sigil_effect_frame_clear_cleanup(void *payload);
 void sigil_effect_frame_release(void *payload);
 /* Park holds a frame reference; wake transfers it once, and release drops it if unwoken. */
@@ -403,6 +403,7 @@ sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigi
 void sigil_array_retain(sigil_array *array);
 void sigil_array_release(sigil_array *array);
 uint64_t sigil_array_len(const sigil_array *array);
+const uint8_t *sigil_array_data(const sigil_array *array);
 uint64_t sigil_array_version(const sigil_array *array);
 uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destination);
 uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value);

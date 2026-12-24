@@ -38,6 +38,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     MapType,
+    MatrixType,
     TupleType,
     OptionType,
     ResultType,
@@ -55,6 +56,8 @@ from src.analyzer.type_system import (
     TypeResolutionMixin,
 )
 from src.analyzer.float_range import fits_float
+from src.analyzer.matrix.elements import matrix_element_context, matrix_element_problem
+from src.analyzer.matrix.methods import converts_to_expected
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.type_system.resolution import TypeParameterScope
@@ -63,7 +66,13 @@ from src.parser.schema import ASTNode, ASTType
 
 INSTANCE_MARK = "\x1f"  # Before the number of a call, in the name of a type parameter that the call infers.
 _CALL_INSTANCE = re.compile(rf"{INSTANCE_MARK}\d+")
-COLLECTION_LITERALS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
+COLLECTION_LITERALS = {
+    ASTType.LIST_LITERAL,
+    ASTType.SET_LITERAL,
+    ASTType.MAP_LITERAL,
+    ASTType.ARRAY_LITERAL,
+    ASTType.MATRIX_LITERAL,
+}
 # Their value is one of several expressions, which may be literals.
 JOINED_VALUES = {ASTType.TERNARY_EXPRESSION, ASTType.COALESCE_EXPRESSION, ASTType.MATCH_EXPRESSION}
 LITERAL_TYPES = {
@@ -415,6 +424,9 @@ class AnalyzerBase(
             if semantic_type.name.startswith("set["):
                 self._validate_hashable_key(semantic_type.element, node, use="Set element")  # type: ignore[attr-defined]
             self._validate_complex_collection_types(semantic_type.element, node)
+        elif isinstance(semantic_type, MatrixType):
+            if problem := matrix_element_problem(semantic_type.element):
+                self._raise_error(problem, node, TypeMismatchError, code="E0372")
         elif isinstance(semantic_type, MapType):
             self._reject_complex_collection_element(semantic_type.key, node)
             self._reject_complex_collection_element(semantic_type.value, node)
@@ -490,6 +502,10 @@ class AnalyzerBase(
                 element = self._substitute_type(element, bindings)  # type: ignore[attr-defined]
                 if not isinstance(element, TypeParameterType):
                     self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
+            if (matrix_source := body_node.metadata.get("matrix_source")) is not None:
+                name, element, source = matrix_source
+                element, source = (self._substitute_type(kind, bindings) for kind in (element, source))  # type: ignore[attr-defined]
+                self._check_matrix_source(name, element, source, call_node)  # type: ignore[attr-defined]
             self._check_specialized_handle_rules(body_node, body_type, bindings, call_node)  # type: ignore[attr-defined]
             if (element := body_node.metadata.get("deferred_iteration_element")) is not None:
                 self._reject_complex_collection_element(self._substitute_type(element, bindings), call_node)  # type: ignore[attr-defined]
@@ -596,6 +612,8 @@ class AnalyzerBase(
         self._declare_wide_literal(node, kind)
         if (
             self._selects_generic_class(kind)
+            or matrix_element_context(kind) is not None
+            or converts_to_expected(node)
             or node.type in COLLECTION_LITERALS
             or node.type in JOINED_VALUES
             or node.type == ASTType.TUPLE_LITERAL

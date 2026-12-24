@@ -81,7 +81,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             step = self._builder.select(
                 self._builder.icmp_signed(">", start, stop), ir.Constant(integer, -1), ir.Constant(integer, 1)
             )
-        names = tuple(self._locals)
+        names = tuple(self._cps_frame_locals())
         types = {name: self._local_semantic_types[name] for name in names}
         values = tuple(self._builder.load(self._locals[name]) for name in names)
         outcome_type = function.function_type.return_type
@@ -106,13 +106,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         self._option_locals = []
         self._list_locals = []
         try:
-            for name, semantic_type, value in zip(names, types.values(), loop_function.args[5:], strict=True):
-                slot = self._entry_alloca(value.type, name)
-                self._builder.store(value, slot)
-                self._locals[name] = slot
-                self._local_semantic_types[name] = semantic_type
-                self._retain_managed(value, semantic_type)
-                self._track_managed_local(slot, semantic_type)
+            self._cps_enter_loop(types, loop_function.args[5:])
             iterator = loop.children[0].value
             index_slot = self._entry_alloca(integer, iterator)
             self._builder.store(loop_function.args[0], index_slot)
@@ -271,7 +265,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
     def _emit_cps_condition_loop(
         self, loop, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
     ):
-        names = tuple(self._locals)
+        names = tuple(self._cps_frame_locals())
         types = {name: self._local_semantic_types[name] for name in names}
         values = tuple(self._builder.load(self._locals[name]) for name in names)
         pointer = ir.IntType(8).as_pointer()
@@ -292,13 +286,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
         self._option_locals = []
         self._list_locals = []
         try:
-            for name, semantic_type, value in zip(names, types.values(), loop_function.args[1:], strict=True):
-                slot = self._entry_alloca(value.type, name)
-                self._builder.store(value, slot)
-                self._locals[name] = slot
-                self._local_semantic_types[name] = semantic_type
-                self._retain_managed(value, semantic_type)
-                self._track_managed_local(slot, semantic_type)
+            self._cps_enter_loop(types, loop_function.args[1:])
             carried = dict(self._locals)
             head = loop_function.append_basic_block("effect_loop_head")
             self._builder.branch(head)

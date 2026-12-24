@@ -236,12 +236,10 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                 values.append(writer.bitcast(ir.IntType(8).as_pointer()))
             class_freeze = self._emit_type_ops_callbacks(ClassType(class_name))[3]  # type: ignore[attr-defined]
             values.append(class_freeze.bitcast(ir.IntType(8).as_pointer()))
-            values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
-            values.append(
-                self._emit_class_protocol_equal(class_name).bitcast(ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
-            )
+            tag, equal, hash_function = self._emit_class_protocol_equality(class_name)  # type: ignore[attr-defined]
+            values.extend((tag, equal))
             values.append(self._emit_class_protocol_snapshot(class_name).bitcast(ir.IntType(8).as_pointer()))
-            values.append(self._emit_protocol_identity(class_name).bitcast(ir.IntType(8).as_pointer()))
+            values.append(hash_function)
             global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_witnesses(self) -> None:

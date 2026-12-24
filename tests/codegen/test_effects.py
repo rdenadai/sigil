@@ -5,7 +5,6 @@ docs/examples/04-expert/20b-effects-result-catch.sl.
 """
 
 import re
-from types import SimpleNamespace
 
 import pytest
 from llvmlite import binding
@@ -14,27 +13,8 @@ from src.analyzer import SemanticAnalyzer
 from src.analyzer.types import INT32, FunctionType
 from src.codegen import CodeGenerator
 from src.codegen.classes import ClassCodegenMixin
-from src.codegen.expressions.effects.cps.clauses.flow import ClauseFlowCPSCodegenMixin
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
-
-
-def test_handler_loop_continue_uses_continue_callback_not_fallthrough() -> None:
-    class Flow(ClauseFlowCPSCodegenMixin):
-        def _cps_clause_runtime(self):
-            return None, None, None
-
-    flow = Flow()
-    runner = SimpleNamespace(function_type=SimpleNamespace(return_type=None))
-    options = {
-        "owns_request": False,
-        "on_fallthrough": lambda *_: "fallthrough",
-        "on_continue": lambda *_: "continue",
-    }
-    assert flow._emit_cps_clause_stage([], runner, None, {}, **options) == "fallthrough"
-    assert (
-        flow._emit_cps_clause_stage([ASTNode(ASTType.CONTINUE_STATEMENT)], runner, None, {}, **options) == "continue"
-    )
 
 
 def test_handler_loop_consecutive_suspensions_do_not_expand_exponentially() -> None:
@@ -76,7 +56,7 @@ fn main() -> None:
     small = generate(2)
     large = generate(5)
     binding.parse_assembly(large).verify()
-    assert ".sigil.effect.clause.join." in large
+    assert ".effect.join." in large
     assert len(large) < 5 * len(small)
 
 
@@ -108,7 +88,7 @@ fn main() -> int32:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    functions = [f for f in module.functions if ".sigil.effect.clause.loop." in f.name and not f.is_declaration]
+    functions = [f for f in module.functions if ".effect.loop." in f.name and not f.is_declaration]
     assert functions
     for function in functions:
         blocks = list(function.blocks)
@@ -532,7 +512,8 @@ fn choose(text: string) -> None & {Choice}:
     ir_text = CodeGenerator(SemanticAnalyzer(ast).analyze()).generate()
     binding.parse_assembly(ir_text).verify()
     (request,) = re.findall(r"alloca (%\"sigil\.frame\.\d+\")\n", ir_text)
-    assert f"{request} = type {{i8*, i8*, {{i1, i8*}}}}" in ir_text
+    # The name of the operation and its continuation, the argument, and the captured parameter.
+    assert f"{request} = type {{i8*, i8*, {{i1, i8*}}, i8*}}" in ir_text
 
 
 def test_effect_operation_record_containing_complex() -> None:

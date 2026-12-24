@@ -10,8 +10,10 @@ class ClauseFrameCPSCodegenMixin:
     def _cps_clause_runtime(self):
         pointer = ir.IntType(8).as_pointer()
         action = ir.FunctionType(ir.VoidType(), (pointer,)).as_pointer()
-        clone = self.module.globals.get("sigil_effect_frame_clone") or ir.Function(
-            self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_effect_frame_clone"
+        clone = self.module.globals.get("sigil_effect_frame_clone_inside") or ir.Function(
+            self.module,
+            ir.FunctionType(pointer, (pointer, pointer.as_pointer(), ir.IntType(64))),
+            name="sigil_effect_frame_clone_inside",
         )
         release = self.module.globals.get("sigil_effect_frame_release") or ir.Function(
             self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_effect_frame_release"
@@ -23,67 +25,25 @@ class ClauseFrameCPSCodegenMixin:
         )
         return clone, release, allocate
 
-    def _cps_clause_frame(
-        self, fields, owned_indices, name, held_indices=(), managed_indices=None, *, deep_copy_complex=False
-    ):
+    def _cps_clause_frame(self, fields, owned_indices, name):
+        """Allocate a frame that owns the frames at `owned_indices`."""
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)
         zero = ir.Constant(integer, 0)
         frame_type = self._effect_frame_type(value.type for value in fields)
         action_type = ir.FunctionType(ir.VoidType(), (pointer,))
-        retain = ir.Function(self.module, action_type, name=f"{name}.retain")
-        drop = ir.Function(self.module, action_type, name=f"{name}.release")
-        retain.linkage = drop.linkage = "private"
-        clone, release, allocate = self._cps_clause_runtime()
-        hold = self.module.globals.get("sigil_effect_frame_hold") or ir.Function(
-            self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_effect_frame_hold"
-        )
+        callbacks = []
         saved_builder = self._builder
         try:
-            self._builder = ir.IRBuilder(retain.append_basic_block("entry"))
-            frame = self._builder.bitcast(retain.args[0], frame_type.as_pointer())
-            actions = []
-            held = []
-            for index in owned_indices:
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                value = self._builder.load(slot)
-                if index in held_indices:
-                    held.append((value, slot))
-                else:
-                    actions.append((value, slot, CLONE))
-
-            def retain_immediate():
-                for value, slot in held:
-                    self._builder.store(self._builder.call(hold, (value,)), slot)
-                for index, semantic_type in (managed_indices or {}).items():
-                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                    value = self._builder.load(slot)
-                    if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
-                        self._builder.store(self._acquire_value(value, semantic_type), slot)
-                    else:
-                        self._retain_managed(value, semantic_type)
-
-            self._emit_cps_frame_actions(actions, retain_immediate)
-            self._builder.ret_void()
-
-            self._builder = ir.IRBuilder(drop.append_basic_block("entry"))
-            frame = self._builder.bitcast(drop.args[0], frame_type.as_pointer())
-            actions = [
-                (self._builder.load(self._builder.gep(frame, (zero, ir.Constant(integer, index)))), None, RELEASE)
-                for index in owned_indices
-            ]
-
-            def release_immediate():
-                for index, semantic_type in (managed_indices or {}).items():
-                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                    value = self._builder.load(slot)
-                    if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
-                        self._release_typeops_value(value, semantic_type)
-                    else:
-                        self._release_managed(value, semantic_type)
-
-            self._emit_cps_frame_actions(actions, release_immediate)
-            self._builder.ret_void()
+            for suffix, action in (("retain", CLONE), ("release", RELEASE)):
+                callback = ir.Function(self.module, action_type, name=f"{name}.{suffix}")
+                callback.linkage = "private"
+                self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
+                frame = self._builder.bitcast(callback.args[0], frame_type.as_pointer())
+                slots = [self._builder.gep(frame, (zero, ir.Constant(integer, index))) for index in owned_indices]
+                self._emit_cps_frame_actions([(self._builder.load(slot), slot, action) for slot in slots])
+                self._builder.ret_void()
+                callbacks.append(callback)
         finally:
             self._builder = saved_builder
         source = self._entry_alloca(frame_type, name)
@@ -94,11 +54,25 @@ class ClauseFrameCPSCodegenMixin:
         size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(frame_type.as_pointer(), None), (ir.Constant(integer, 1),)), ir.IntType(64)
         )
-        return self._builder.call(allocate, (self._builder.bitcast(source, pointer), size, retain, drop)), frame_type
+        return self._builder.call(
+            self._cps_clause_runtime()[2], (self._builder.bitcast(source, pointer), size, *callbacks)
+        ), frame_type
 
     def _emit_cps_clause_bind(
-        self, step, environment, continuation, argument_types, operation_type, selector=None, abort_continuation=None
+        self,
+        step,
+        environment,
+        continuation,
+        argument_types,
+        operation_type,
+        selector=None,
+        operations=(),
+        abort_continuation=None,
     ):
+        """Run `continuation` with the value of `step`, now or after the operation that `step` waits for.
+
+        `operations` are the ones that have this layout, when no selector has checked the operation before.
+        """
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)
         zero = ir.Constant(integer, 0)
@@ -153,7 +127,6 @@ class ClauseFrameCPSCodegenMixin:
             self._builder.position_at_end(dispatch)
             self._builder.store(ir.Constant(pointer, None), env_slot)
             routed = self._builder.call(selector or binder, (invoked, captured_env))
-            self._cps_transfer_cleanup_context(resume.args[0], routed)
             self._builder.ret(routed)
 
             self._builder = ir.IRBuilder(binder.append_basic_block("entry"))
@@ -192,6 +165,8 @@ class ClauseFrameCPSCodegenMixin:
             child = self._builder.extract_value(binder.args[0], 2)
             prefix = self._builder.bitcast(child, prefix_type.as_pointer())
             operation = self._builder.load(self._builder.gep(prefix, (zero, zero)))
+            if operations:
+                self._emit_cps_operation_check(operation, operations)
             arguments = tuple(
                 self._builder.load(self._builder.gep(prefix, (zero, ir.Constant(integer, index))))
                 for index in range(2, child_index)
@@ -207,12 +182,31 @@ class ClauseFrameCPSCodegenMixin:
             self._builder = saved_builder
         return self._builder.call(binder, (step, environment))
 
+    def _emit_cps_operation_check(self, operation, expected):
+        """Stop the program at an operation outside `expected`: its arguments have a layout that is not known here."""
+        known = self._builder.function.append_basic_block("operation_known")
+        for effect, method in expected:
+            following = self._builder.function.append_basic_block("operation_next")
+            order = self._builder.call(
+                self._cps_dispatch_strcmp(), (operation, self._effect_operation_name(effect, method))
+            )
+            self._builder.cbranch(self._builder.icmp_signed("==", order, order.type(0)), known, following)
+            self._builder.position_at_end(following)
+        self._emit_cps_dispatch_trap()
+        self._builder.position_at_end(known)
+
     def _emit_cps_clause_select(self, step, environment, continuation, layouts, *, abort_continuation=None):
         kinds = list(dict.fromkeys(layouts.values()))
         if len(kinds) == 1:
             argument_types, operation_type = kinds[0]
             return self._emit_cps_clause_bind(
-                step, environment, continuation, argument_types, operation_type, abort_continuation=abort_continuation
+                step,
+                environment,
+                continuation,
+                argument_types,
+                operation_type,
+                operations=layouts,
+                abort_continuation=abort_continuation,
             )
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)

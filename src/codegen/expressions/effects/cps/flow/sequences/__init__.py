@@ -43,8 +43,29 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
     _cps_outer_scope = catches._cps_outer_scope
 
     _cps_performed_expression = stages._cps_performed_expression
+    _cps_aborted_value = stages._cps_aborted_value
+    _emit_cps_abort = stages._emit_cps_abort
+    _emit_cps_outcome = stages._emit_cps_outcome
     _emit_cps_sequence_return = stages._emit_cps_sequence_return
     _emit_cps_resumed_expression = stages._emit_cps_resumed_expression
+
+    def _cps_suspends(self, statements):
+        """Report whether a body suspends, not counting the functions that it declares."""
+        pending = list(statements)
+        while pending:
+            node = pending.pop()
+            if (
+                node.type == ASTType.PERFORM_EXPRESSION
+                or self._cps_effectful_call(node) is not None
+                or node.type == ASTType.SAFE_MEMBER_EXPRESSION
+                and self._cps_safe_perform(node) is not None
+            ):
+                return True
+            if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
+                values = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
+                receiver = node.metadata.get("junction_receiver_expression")
+                pending.extend(child for child in (*node.children, *values, receiver) if isinstance(child, ASTNode))
+        return False
 
     def _emit_sequence_cps_entry(self, node, function, signature, argument_offset=1):
         statements = node.children
@@ -52,12 +73,14 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         parameter_types = dict(
             zip((parameter.name for parameter in node.value.params), signature.parameters, strict=True)
         )
+        environments = node.metadata.get("cps_environments", ())
+        shared = {name: kind for _, _, fields in environments for name, (_, kind) in fields.items()}
         if len(statements) == 1 and statements[0].type == ASTType.TRY_STATEMENT:
             protected = statements[0]
             if len(protected.children) == 1 and protected.children[0].type == ASTType.FINALLY_CLAUSE:
                 statements = protected.value
                 cleanup = protected.children[0].children
-                if not self._cps_cleanup_statements_supported(cleanup, parameter_types.copy()):
+                if not self._cps_cleanup_statements_supported(cleanup, {**parameter_types, **shared}):
                     return False
         if (
             not self._cps_runtime_result_type(signature.returns)
@@ -65,58 +88,15 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             or any(not self._cps_supported_operation_result(parameter) for parameter in signature.parameters)
         ):
             return False
-        performs = sum(child.type == ASTType.PERFORM_EXPRESSION for child in self._nodes(statements))
-        calls = sum(self._cps_effectful_call(child) is not None for child in self._nodes(statements))
-        performs += calls
-        performs += sum(
-            self._cps_safe_perform(child) is not None
-            for child in self._nodes(statements)
-            if child.type == ASTType.SAFE_MEMBER_EXPRESSION
-        )
-        if not performs:
-            pending = list(self._nodes(statements))
-            while pending:
-                child = pending.pop()
-                if child.type == ASTType.TRY_STATEMENT:
-                    pending.extend(self._nodes(child.value))
-                elif child.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(child) is not None:
-                    performs = 1
-                    break
-        performs += sum(
-            condition.type == ASTType.PERFORM_EXPRESSION
-            for statement in self._nodes(statements)
-            if statement.type in {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT}
-            for condition in self._nodes(statement.value)
-        )
-        performs += sum(
-            condition.type == ASTType.PERFORM_EXPRESSION
-            for statement in self._nodes(statements)
-            if statement.type == ASTType.LOOP_STATEMENT
-            for condition in self._nodes(statement.value)
-        )
-        effectful_loop = any(
-            child.type in {ASTType.FOR_STATEMENT, ASTType.LOOP_STATEMENT}
-            and (
-                child.type == ASTType.LOOP_STATEMENT
-                and isinstance(child.value, ASTNode)
-                and child.value.type == ASTType.PERFORM_EXPRESSION
-                or any(
-                    nested.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(nested) is not None
-                    for nested in self._nodes(
-                        child.children[2:] if child.type == ASTType.FOR_STATEMENT else child.children
-                    )
-                )
-            )
-            for child in self._nodes(statements)
-        )
         if (
-            not performs and not effectful_loop and not node.metadata.get("cps_constructor")
+            not node.metadata.keys() & {"cps_constructor", "cps_clause", "cps_captured", "cps_normalized"}
+            and not self._cps_suspends(statements)
         ) or not self._cps_sequence_supported(
             statements,
-            {parameter.name for parameter in node.value.params},
+            parameter_types.keys() | shared.keys(),
             result_type=signature.returns,
             allow_fallthrough=signature.returns == NONE,
-            types=parameter_types.copy(),
+            types={**parameter_types, **shared},
         ):
             return False
         saved_builder = getattr(self, "_builder", None)
@@ -125,6 +105,15 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         saved_constructor = getattr(self, "_is_constructor", None)
         saved_result_type = getattr(self, "_cps_return_type", None)
         saved_catch, self._cps_catch = self._cps_catch, None
+        # A `handle` inside a `try` lowers its clauses while that `try` is open; they do not fail into it.
+        saved_try = getattr(self, "_active_try_handler", None), getattr(self, "_pending_finally_values", [])
+        self._active_try_handler, self._pending_finally_values = None, []
+        saved_clause = self._cps_environments, self._cps_request
+        self._cps_environments, self._cps_request = environments, node.metadata.get("cps_clause")
+        saved_effects = getattr(self, "_cps_declared_effects", None)
+        # The signature of a clause body names the resume. What it lets out is in the signature around it.
+        declared = signature if self._cps_request is None else self._current_effect_signature
+        self._cps_declared_effects = declared.effects
         saved_options = getattr(self, "_option_locals", None)
         saved_lists = getattr(self, "_list_locals", None)
         saved_scope = self._cps_enter_runtime_scope()
@@ -148,9 +137,13 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 self._locals[parameter.name] = slot
                 self._local_semantic_types[parameter.name] = semantic_type
                 self._track_managed_local(slot, semantic_type)
+            self._cps_bind_environments()
             self._emit_cps_sequence(statements, function, cleanup=cleanup or None)
         finally:
             self._cps_catch = saved_catch
+            self._cps_environments, self._cps_request = saved_clause
+            self._cps_declared_effects = saved_effects
+            self._active_try_handler, self._pending_finally_values = saved_try
             self._cps_leave_runtime_scope(saved_scope)
             self._builder = saved_builder
             self._locals = saved_locals
@@ -279,6 +272,10 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 ):
                     self._emit_cps_match(statement.children[0], function, cleanup, parent_frame)
                     return
+                aborted = self._cps_aborted_value(statement)
+                if aborted is not None:
+                    self._emit_cps_abort(aborted, cleanup, parent_frame, outcome_type)
+                    return
                 if statement.type == ASTType.BREAK_STATEMENT:
                     on_break(parent_frame)
                     return
@@ -388,6 +385,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         on_continue,
                     )
                     return
+                if statement.type in {ASTType.FUNCTION_DECLARATION, ASTType.DECORATOR}:
+                    self._emit_function_block([statement], function.name)
+                    continue
                 if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                     self._emit_assignment(statement, discard=True)
                     # As in a plain block: release what the value expression owned, such as a match result.

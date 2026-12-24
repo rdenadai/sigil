@@ -46,14 +46,14 @@ class Pair[A, B]:
         self.second = second
 
     fn swap(self) -> Pair[B, A]:
-        return Pair[B, A](self.second, self.first)
+        return Pair(self.second, self.first)
 
 fn twin[T](value: T) -> Pair[T, T]:
     return Pair[T, T](value, value)
 ```
 
-Write the type arguments there: `Pair(value, value)` gets "Could not infer type
-parameter". Only `Box(value)` inside `Box[T]` may leave them out.
+The type arguments can be written, as in `twin`, or left out when the values
+decide them, as in `swap`.
 
 A generic function declared inside another function follows the same rules. It can
 also use the type parameters of the function or method around it:

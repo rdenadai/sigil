@@ -50,6 +50,27 @@ The default of a field runs once for each object. `items: list[int32] = []` give
 every object its own list; `items: list[int32] = SHARED` makes all of them hold
 the list of the variable `SHARED`.
 
+A constructor must set a field before anything can read it. This is `E0367`:
+
+```sigil
+class Label:
+    pub text: string
+
+    fn new(text: string):
+        self.show()
+        self.text = text
+
+    pub fn show(self) -> None:
+        print(self.text)
+```
+
+Call `show` after the assignment. Until every field has a value, `self` can only
+set fields, read those that are set, and call methods that do no more than that;
+it cannot be an argument or be stored. A field with an initializer and an `Option`
+field have a value from the start. A subclass sets its fields after
+`super(...)`, so a method that the parent constructor calls cannot use them
+unless they have an initializer.
+
 `Self` is a type name for the class that declares the method. A constructor
 returns `Self` when no return type is written.
 

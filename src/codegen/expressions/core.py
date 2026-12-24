@@ -102,16 +102,8 @@ class CoreCodegenMixin:
         """Emit LLVM for an expression node."""
         if node.type == ASTType.PERFORM_EXPRESSION and node is getattr(self, "_active_effect_node", None):
             return self._active_effect_value
-        if node.type == ASTType.PERFORM_EXPRESSION and getattr(self, "_active_effect_handler", None) is not None:
-            return self._emit_deep_perform(node, self._active_effect_handler)
         if "c_callback" in node.metadata:
             return self._emit_c_callback(node)  # type: ignore[attr-defined]
-        if node.type == ASTType.HANDLE_EXPRESSION:
-            return self._emit_task_scope(node, lambda: emit_handle(self, node, expected_type))  # type: ignore[attr-defined]
-        if "cps_option_part" in node.metadata:
-            # A clause reads whether its option local is present, or its payload; the node is never in source.
-            option = self._builder.load(self._locals[str(node.value)])  # type: ignore[attr-defined]
-            return self._builder.extract_value(option, node.metadata["cps_option_part"])  # type: ignore[attr-defined]
         if expected_type is not None and self._type_substitutions:  # type: ignore[has-type]
             expected_type = self._substitute_type(expected_type, self._type_substitutions)  # type: ignore[attr-defined,has-type]
         if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
@@ -238,6 +230,8 @@ class CoreCodegenMixin:
         if node.type == ASTType.ARRAY_LITERAL:
             element_type = semantic_type.element if isinstance(semantic_type, ArrayType) else INT32
             return self._emit_array(node, element_type)
+        if node.type == ASTType.MATRIX_LITERAL:
+            return self._emit_matrix(node)  # type: ignore[attr-defined]
         if node.type == ASTType.LIST_LITERAL:
             collection_type = semantic_type
             return self._emit_list(
@@ -270,6 +264,8 @@ class CoreCodegenMixin:
                 return keep_value(self, value, semantic_type)
             # An inherited generic method is emitted again for each subclass, where `self` is the subclass.
             return self._upcast_class(value, actual_type) if node.value == "self" else value
+        if node.type == ASTType.HANDLE_EXPRESSION:
+            return self._emit_task_scope(node, lambda: emit_handle(self, node, expected_type))  # type: ignore[attr-defined]
         if node.type == ASTType.CALL_EXPRESSION and "task_builtin" in node.metadata:
             return self._emit_task_builtin(node)  # type: ignore[attr-defined]
         if node.type == ASTType.CALL_EXPRESSION:

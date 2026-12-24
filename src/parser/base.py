@@ -6,6 +6,7 @@ mixins compose on top of it; the public ``Parser`` class inherits from
 all three.
 """
 
+import sys
 from typing import TYPE_CHECKING, Any
 
 from src.lexer import (
@@ -34,6 +35,36 @@ _TOKEN_NAMES: dict[str, str] = {
 
 
 _LAYOUT_TOKENS = frozenset(TokenIndentation)
+
+# The passes after the parser visit the tree by recursion, with up to 21 calls for each level.
+_MAX_DEPTH = 2_000
+_RECURSION_LIMIT = 50_000
+
+
+def _too_deep(token: Token | None) -> ParserError:
+    return ParserError(
+        "Source nests too deeply",
+        line=token.line if token else None,
+        column=token.column if token else None,
+        help="Give a part of the expression a name, or move a part of the code to a function",
+    )
+
+
+def _reject_deep_tree(body: list[ASTNode]) -> None:
+    """Raise a ParserError at the first node that is more than `_MAX_DEPTH` levels below a statement."""
+    pending: list[tuple[Any, int, Token | None]] = [(node, 1, None) for node in reversed(body)]
+    while pending:
+        value, depth, token = pending.pop()
+        if isinstance(value, ASTNode):
+            token = value.token or token
+            if depth > _MAX_DEPTH:
+                raise _too_deep(token)
+            pending.append((value.value, depth + 1, token))
+            value = value.children
+        elif isinstance(value, dict):
+            value = value.values()
+        if isinstance(value, (list, tuple, type({}.values()))):
+            pending.extend((item, depth + 1, token) for item in value)
 
 
 def _describe_expected(expected: set[Any]) -> str:
@@ -526,6 +557,7 @@ class ParserBase:
         Raises:
             ExceptionGroup: wrapping every ``ParserError`` found, if any.
         """
+        sys.setrecursionlimit(max(sys.getrecursionlimit(), _RECURSION_LIMIT))
         malformed = False
         while token := self._current_token():
             if malformed:
@@ -540,13 +572,20 @@ class ParserBase:
                 elif stmt:
                     self._ast["body"].append(stmt)
                 self._expect_line_end(stmt)
-            except ParserError as error:
-                self._errors.append(error)
+            except (ParserError, RecursionError) as error:
+                self._errors.append(error if isinstance(error, ParserError) else _too_deep(self._current_token()))
                 self._synchronize()
                 malformed = True
+        if not self._errors and len(self.tokens) > _MAX_DEPTH:  # A level needs a token.
+            try:
+                _reject_deep_tree(self._ast["body"])
+            except ParserError as error:
+                self._errors.append(error)
         if self._errors:
             self._locate_error_ends()
             raise ExceptionGroup("Parsing errors occurred", self._errors)
+        if any(token.value == "Matrix" and token.type == TokenIdentifier.IDENTIFIER for token in self.tokens):
+            self._ast["uses_matrix"] = True
         return self._ast
 
     def _locate_error_ends(self) -> None:

@@ -17,14 +17,13 @@ from src.analyzer.types import (
     BOOL,
     BYTE,
     COMPLEX,
-    INT32,
     ArrayType,
     ClassType,
     CollectionType,
     EnumType,
-    FunctionType,
     GenericType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     ResultType,
@@ -54,6 +53,7 @@ def _owned_equality_type(kind: object) -> bool:
             CollectionType,
             EnumType,
             MapType,
+            MatrixType,
             ProtocolType,
         ),
     ) or (isinstance(kind, GenericType) and isinstance(kind.base, (RecordType, ClassType, ProtocolType)))
@@ -76,7 +76,12 @@ def emit_logical(codegen: CoreCodegenMixin, node: ASTNode) -> ir.Value:
     if operator in {"<", "<=", ">", ">="} and codegen._node_semantic_type(node.children[0]) == STRING:
         return emit_string_order(cast("CodeGenerator", codegen), node, operator)
     left = codegen._emit_expression(node.children[0])
-    if node.children[0].type == ASTType.STRING_LITERAL:
+    if node.children[0].type == ASTType.STRING_LITERAL or (
+        operator in {"==", "!="}
+        and codegen._node_semantic_type(node.children[0]) == STRING
+        and not node.children[0].metadata.get("owned_typeops_result")
+        and not codegen._effect_value_is_borrowed(node.children[0])  # type: ignore[attr-defined]
+    ):
         codegen._track_expression_temporary(left, STRING)  # type: ignore[attr-defined]
     for _, owner, owner_type in getattr(codegen, "_pending_tuple_owners", {}).pop(id(node.children[0]), []):
         codegen._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]
@@ -119,38 +124,7 @@ def emit_binary(codegen: CoreCodegenMixin, node: ASTNode, llvm_type: ir.Type) ->
         else (node.value.value if hasattr(node.value, "value") else str(node.value))
     )
     left = codegen._emit_expression(node.children[0])
-    if (
-        operator == "+"
-        and left.type == codegen._effect_outcome_type(INT32)
-        and node.children[1].type == ASTType.CALL_EXPRESSION
-    ):
-        suffix = node.children[1]
-        source = codegen._effect_source(suffix)
-        signature = suffix.metadata.get("specialized_signature") or getattr(
-            suffix.metadata.get("resolved_symbol"), "type", None
-        )
-        if (
-            source is not None
-            and isinstance(signature, FunctionType)
-            and not signature.effects
-            and not signature.parameters
-            and not suffix.children
-            and signature.returns == INT32
-            and id(source) not in codegen._decorator_chains
-        ):
-            symbol = codegen._analysis["symbols"][source.value.name]
-            function = codegen.module.globals.get(symbol.codegen_name or source.value.name)
-            if isinstance(function, ir.Function):
-                return codegen._emit_cps_mapped_step(left, function, node.children[0], deferred=True)
-        raise codegen._error("Continuation lowering requires a deferred pure suffix")
     right = codegen._emit_expression(node.children[1])
-    if (
-        operator == "+"
-        and codegen._node_semantic_type(node) == INT32
-        and left.type == codegen._effect_outcome_type(INT32)
-        and right.type == ir.IntType(32)
-    ):
-        return codegen._emit_cps_mapped_step(left, right, node.children[0])
     complex_operands = {
         codegen._analysis["node_types"].get(id(node.children[0])),
         codegen._analysis["node_types"].get(id(node.children[1])),

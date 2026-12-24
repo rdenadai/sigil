@@ -46,7 +46,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
     ):
         integer = ir.IntType(64)
         pointer = ir.IntType(8).as_pointer()
-        names = tuple(self._locals)
+        names = tuple(self._cps_frame_locals())
         types = {name: self._local_semantic_types[name] for name in names}
         values = tuple(self._builder.load(self._locals[name]) for name in names)
         iterators = loop.value
@@ -69,13 +69,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
         try:
-            for name, semantic_type, value in zip(names, types.values(), local_values, strict=True):
-                slot = self._entry_alloca(value.type, name)
-                self._builder.store(value, slot)
-                self._locals[name] = slot
-                self._local_semantic_types[name] = semantic_type
-                self._retain_managed(value, semantic_type)
-                self._track_managed_local(slot, semantic_type)
+            self._cps_enter_loop(types, local_values)
             index_name = f"{loop_function.name}.index"
             index_slot = self._entry_alloca(integer, index_name)
             self._builder.store(index, index_slot)
@@ -225,7 +219,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
     ):
         integer = ir.IntType(32)
         pointer = ir.IntType(8).as_pointer()
-        names = tuple(self._locals)
+        names = tuple(self._cps_frame_locals())
         types = {name: self._local_semantic_types[name] for name in names}
         values = tuple(self._builder.load(self._locals[name]) for name in names)
         iterators = loop.value
@@ -253,13 +247,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         self._locals, self._local_semantic_types = {}, {}
         self._option_locals, self._list_locals = [], []
         try:
-            for name, semantic_type, value in zip(names, types.values(), loop_function.args[2:], strict=True):
-                slot = self._entry_alloca(value.type, name)
-                self._builder.store(value, slot)
-                self._locals[name] = slot
-                self._local_semantic_types[name] = semantic_type
-                self._retain_managed(value, semantic_type)
-                self._track_managed_local(slot, semantic_type)
+            self._cps_enter_loop(types, loop_function.args[2:])
             index_name = f"{loop_function.name}.index"
             index_slot = self._entry_alloca(integer, index_name)
             self._builder.store(loop_function.args[0], index_slot)

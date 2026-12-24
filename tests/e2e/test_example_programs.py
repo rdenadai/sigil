@@ -156,6 +156,15 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/23-persistent-collections.sl": (
         "edited: oat milk, bread, coffee\nundo: milk, bread, coffee\nundo again: milk, bread\ntrue\n"
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
+        "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
+    ),
+    "02-intermediate/24-matrices.sl": (
+        "[[1, 2, 3],\n [4, 5, 6]]\n[2, 3]\n6\n6\n[[1, 2, 3],\n [5, 6, 7]]\ntrue\nfalse\n"
+        "[[-1.5, 2, 3],\n [5, 6, 7]]\n[true, false]\n[[0, 0],\n [0, 0]]\n[0.5, 0.5, 0.5]\n"
+        "[true, true]\nint32\n[[1, 2],\n [3, 4]]\n[7, 8, 9]\n[7, 8, 9]\n[[1, 2], [3, 4]]\n[[7],\n"
+        " [8],\n [9]]\n"
+        "Err(MatrixError { code: ragged, message: matrix.from_rows: the row at [1] has length 1, but the first row has length 2 })\n"
+        "Err(MatrixError { code: conversion, message: matrix.from_list: the value 300 at [1] has no exact int8 })\n"
     ),
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": (
@@ -167,6 +176,9 @@ EXPECTED_OUTPUTS = {
         "[done, cancelled: ana has only 30]\n{ana: 30, bia: 90}\ndone\ncancelled: ana has only 30\n\n3 names\n"
     ),
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
+    "04-expert/20d-effect-clauses.sl": (
+        "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
+    ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",

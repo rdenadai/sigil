@@ -61,6 +61,16 @@ class QuietLoopCPSCodegenMixin:
         """Record a join function that takes the repeat flag as its last argument."""
         quiet.joins[join] = dict(zip(names, join.args[1:-1], strict=True))
 
+    def _cps_enter_loop(self, types, values):
+        """Give the loop function its own copy of each variable that it receives."""
+        for (name, semantic_type), value in zip(types.items(), values, strict=True):
+            slot = self._entry_alloca(value.type, name)
+            self._builder.store(self._cps_clause_acquire(value, semantic_type), slot)
+            self._locals[name] = slot
+            self._local_semantic_types[name] = semantic_type
+            self._track_managed_local(slot, semantic_type)
+        self._cps_bind_environments()
+
     def _cps_leave_loop_scope(self, names):
         """Leave the variables that an iteration declared: the code after it knows only `names`."""
         self._locals, self._local_semantic_types = self._cps_outer_scope(names)
