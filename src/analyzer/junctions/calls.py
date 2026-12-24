@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RefinementSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -78,6 +78,8 @@ class JunctionCallAnalyzerMixin:
 
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin and node.value == "print":
             self._check_spread_junction_print(node)
+        if isinstance(symbol, RefinementSymbol):
+            return visited  # It became a call of the function that checks, which distributes already.
         return self._distribute_call_arguments(node, visited)
 
     def _visit_indexed_callable_receiver(self: Any, node: ASTNode, receiver_expression: ASTNode) -> ASTNode | None:
@@ -294,7 +296,7 @@ class JunctionCallAnalyzerMixin:
                         TypeMismatchError,
                         code="E0382",
                     )
-            result_type = self._node_type(visited)
+            result_type = self._value_type(visited)
             combinations = [()]
             for _, junction_type in distributed:
                 combinations = [(*combo, member) for combo in combinations for member in junction_type.members]  # type: ignore[misc]

@@ -80,7 +80,9 @@ These operations run once for each member and give a junction of the results:
   Each member converts to the type of the parameter as an ordinary argument does: a
   parameter of type `Union[int32, string]` or `Option[string]` takes
   `any(1, 'a')` or `any('a', None)`.
-  A static method does the same: `Door.parse(any('a', 'b'))`.
+  A static method and a constructor do the same: `Door.parse(any('a', 'b'))`,
+  `Door(any(1, 2))`. With a refined type, `Port(any(80, 81))` checks each member and
+  gives an `any[Port]`.
   In `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
   write. `super.open(any(80, 81))` and a call on a value of type `T: Protocol` do the
   same.

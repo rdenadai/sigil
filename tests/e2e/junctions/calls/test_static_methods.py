@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 # docs/proposals/019-junctions.md
@@ -152,6 +152,7 @@ export fn label(v: Union[int32, string], end: int32 = 3) -> string:
     return v is string ? `s{end}` : `n{end}`
 export fn same[T](v: T) -> T:
     return v
+export type Size = int32 where value > 0
 export let next = lambda v: int32 -> int32 => v + 1
 """)
     source = """import doors as doors
@@ -166,6 +167,7 @@ fn main() -> None:
     print(doors.Door(any(`a{n}`, `b{n}`)).t)
     print(doors.next(any(1, 2)))
     print(doors.Door.new(any(`a{n}`, `b{n}`)).t)
+    print(doors.Size(any(1, n)))
     print(math.sqrt(any(1.0, 4.0)))
 """
     expected = """any('n1', 'sa1')
@@ -176,6 +178,7 @@ any('a1', 'b1')
 any('a1', 'b1')
 any(2, 3)
 any('a1', 'b1')
+any(1, 1)
 any(1, 2)
 """
     run_with_asan(tmp_path, source, expected)
@@ -208,3 +211,55 @@ fn main() -> None:
 """
     expected = "a1\nany('a1', 'b')\nany(1, 2)\nany(all('a1', 'b'), all('c'))\nany('s1', 'b')\n9\nany('x1', 'y')\nz1\n"
     run_with_asan(tmp_path, HEAD + source, expected)
+
+
+REFINED = """type Size = int32 where value > 0
+type Name = string where value.len() > 0
+fn next(size: Size) -> int32:
+    return size + 1
+class Door:
+    pub t: int32 = 0
+    pub static fn sized(v: int32) -> Size:
+        return Size(v)
+    pub fn made(self, v: int32) -> Size:
+        return Size(v)
+"""
+
+
+def test_a_refined_type_checks_each_member(tmp_path: Path) -> None:
+    source = """fn main() -> None:
+    let n = 1
+    let sizes: any[Size] = Size(any(n, 2))
+    print(sizes)
+    print(next(sizes))
+    print(sizes + 1)
+    print(Size(any(all(1, 2), all(3))))
+    print(Name(any(`a{n}`, 'b')))
+    let same: any[Size] = Door.sized(any(1, 2))
+    let made: any[Size] = Door().made(any(1, 2))
+    let many: any[Size] = any(Door(), Door()).made(1)
+    print(next(same))
+    print(next(made))
+    print(next(many))
+    for item in Size.from(any(1, n - 1)):
+        print('checked')
+"""
+    expected = """any(1, 2)
+any(2, 3)
+any(2, 3)
+any(all(1, 2), all(3))
+any('a1', 'b')
+any(2, 3)
+any(2, 3)
+any(2, 2)
+checked
+checked
+"""
+    run_with_asan(tmp_path, REFINED + source, expected)
+
+
+def test_a_refined_type_stops_the_program_at_a_member_that_is_not_valid(tmp_path: Path) -> None:
+    source = "fn main() -> None:\n    let n = 0\n    print(Size(any(1, n)))\n"
+    result = run_program(tmp_path, REFINED + source)
+    assert result.returncode != 0
+    assert "contract violated: Size requires value > 0" in result.stderr

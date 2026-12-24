@@ -209,7 +209,7 @@ class JunctionMemberAnalyzerMixin:
         self._distribute_call_arguments(member, member)
         if member.metadata.get("junction_distributed_arguments"):
             member.metadata["junction_static_call"] = True
-            self._record_type(node, self._node_type(member))
+            self._record_type(node, self._value_type(member))
         return visited
 
     def _distribute_scalar_receiver_call(
@@ -247,7 +247,7 @@ class JunctionMemberAnalyzerMixin:
         mode = distributed[0][1].mode
         result_type = JunctionType(
             mode,
-            tuple(self._junction_nested_call_result(members, self._node_type(member)) for members in combinations),
+            tuple(self._junction_nested_call_result(members, self._value_type(member)) for members in combinations),
         )
         member.metadata["junction_distributed_arguments"] = tuple(index for index, _ in distributed)
         member.metadata["junction_argument_modes"] = tuple(
@@ -469,7 +469,7 @@ class JunctionMemberAnalyzerMixin:
         result_members = []  # type: ignore[var-annotated]
         distributed_indices = set()
         for member_plan, analyzed_call in zip(plan[2], analyzed_calls, strict=True):
-            result = self._node_type(member_plan[2])
+            result = self._value_type(member_plan[2])
             combinations = [()]
             call_distributed_indices = []
             for index, (argument, parameter_type) in enumerate(

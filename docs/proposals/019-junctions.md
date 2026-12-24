@@ -80,7 +80,8 @@ members. The operation must be valid for every possible member type; otherwise
 analysis fails. Member reads and calls require the member types to support the
 same operation with compatible signatures.
 A call of a static method distributes over its arguments as a call of a function,
-through a class, `Self`, a type parameter, or a module.
+through a class, `Self`, a type parameter, or a module. A constructor does the same,
+and `Size(any(1, 2))` with a refined type checks each member and gives an `any[Size]`.
 Each member converts to the type of its parameter by the rules of an ordinary
 argument: to a union, an `Option`, a base class, a protocol, a wider number, or
 the base of a refined type. This holds for functions, methods, static
