@@ -9,7 +9,7 @@ from src.analyzer.enums.declarations import has_fields
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol
 from src.analyzer.types import EnumType, GenericType, SemanticType
-from src.analyzer.unions.members import subject_members
+from src.analyzer.type_parts import subject_members
 from src.parser.schema import ASTNode, ASTType
 
 

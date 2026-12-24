@@ -31,7 +31,7 @@ from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
-from src.analyzer.unions.members import union_use_help
+from src.analyzer.place_help import place_help
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -559,7 +559,7 @@ class ExpressionAnalyzerMixin(
                         node,
                         TypeMismatchError,
                         code="E0300",
-                        help=union_use_help(right_type, symbol.type, f"Provide a value of type {symbol.type}"),
+                        help=place_help(right, right_type, symbol.type, f"Provide a value of type {symbol.type}"),
                     )
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
@@ -735,7 +735,7 @@ class ExpressionAnalyzerMixin(
                 if assignment_operator in {"=", ":="}:
                     constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
-            help = union_use_help(right_type, symbol.type, None)
+            help = place_help(right, right_type, symbol.type, None)
             self._raise_error(
                 f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300", help=help
             )
@@ -953,7 +953,7 @@ class ExpressionAnalyzerMixin(
                 body,
                 TypeMismatchError,
                 code="E0300",
-                help=union_use_help(actual, expected, f"Use a body of type {expected}"),
+                help=place_help(body, actual, expected, f"Use a body of type {expected}"),
             )
 
     def _validate_builtin_arguments(self, node: ASTNode, arguments: tuple[ASTNode, ...]) -> None:
@@ -1324,7 +1324,7 @@ class ExpressionAnalyzerMixin(
                     TypeMismatchError,
                     code="E0307",
                     note=f"Parameter '{names[index]}' is declared as {expected}",
-                    help=f"Pass a value of type {expected}",
+                    help=place_help(argument, argument_type, expected, f"Pass a value of type {expected}"),
                 )
             if supplied[index] and argument is not None:
                 self._convert_storage(

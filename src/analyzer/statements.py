@@ -20,7 +20,7 @@ from src.analyzer.symbols import (
 )
 from src.analyzer.type_system.resolution import spelled
 from src.analyzer.shadowing import rename_hidden_names
-from src.analyzer.unions.members import union_use_help
+from src.analyzer.place_help import place_help
 from src.analyzer.types import (
     BOOL,
     CALLABLE,
@@ -214,6 +214,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         element,
                         TypeMismatchError,
                         code="E0300",
+                        help=place_help(element, element_type, declared.element, None),
                     )
             self._record_type(value, declared)
             value_type = declared
@@ -231,7 +232,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 TypeMismatchError,
                 code="E0300",
                 note=f"The declaration requires {declared}",
-                help=union_use_help(value_type, declared, f"Provide a value of type {declared}"),
+                help=place_help(value, value_type, declared, f"Provide a value of type {declared}"),
             )
         source_binding = value.metadata.get("resolved_symbol")
         if (
@@ -494,6 +495,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 param.default,
                 TypeMismatchError,
                 code="E0300",
+                help=place_help(default, self._node_type(default), parameter_type, None),
             )
         self._convert_storage(default, parameter_type)
         return effects
@@ -1014,7 +1016,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 TypeMismatchError,
                 code="E0300",
                 note=f"The function is declared to return {expected}",
-                help=union_use_help(actual, expected, f"Return a value of type {expected}"),
+                help=place_help(
+                    node.children[0] if node.children else None, actual, expected, f"Return a value of type {expected}"
+                ),
             )
         if node.children:
             self._convert_storage(value, expected)
