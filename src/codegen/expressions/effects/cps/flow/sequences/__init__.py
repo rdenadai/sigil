@@ -281,6 +281,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 ):
                     self._emit_cps_match(statement.children[0], function, cleanup, parent_frame)
                     return
+                if statement.type == ASTType.ELLIPSIS_LITERAL:
+                    continue
                 aborted = self._cps_aborted_value(statement)
                 if aborted is not None:
                     self._emit_cps_abort(aborted, cleanup, parent_frame, outcome_type)
