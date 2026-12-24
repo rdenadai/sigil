@@ -58,9 +58,7 @@ class JunctionLiteralAnalyzerMixin:
     def _visit_JunctionLiteral(self: Any, node: ASTNode) -> ASTNode:
         mode = self._junction_mode(node.value)
         contextual = getattr(self, "_junction_expression_contexts", {}).get(id(node))
-        expected = contextual or self._expected_expression_type
-        while isinstance(expected, OptionType):
-            expected = expected.inner
+        expected = contextual or self._literal_place(node)
         place = expected
         if isinstance(expected, JunctionType) and holds_refinement(expected):
             place, expected = (

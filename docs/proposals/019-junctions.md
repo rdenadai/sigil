@@ -105,7 +105,7 @@ member; identical spelling in different modules is not sufficient.
 
 A function parameter annotated with `any[...]` or `all[...]` receives the
 whole junction, and so does one annotated with `Option[any[...]]` or
-`Option[all[...]]`. Calls distribute only for parameters expecting ordinary
+`Option[all[...]]`, also as a member of a `Union`. Calls distribute only for parameters expecting ordinary
 value types, `Option[string]` among them. A junction whose members need a wider
 type or a protocol is converted wherever it is stored: in a variable, a field,
 a collection, a tuple, an `Option` or a `Result`. `if value is any[int32]:` and a

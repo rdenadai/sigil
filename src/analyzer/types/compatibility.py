@@ -136,6 +136,8 @@ def takes_junction(parameter: SemanticType) -> bool:
         parameter = parameter.inner
         if parameter == BOOL:
             return False
+    if isinstance(parameter, UnionType):
+        return any(member != BOOL and takes_junction(member) for member in parameter.members)
     return parameter == BOOL or isinstance(parameter, JunctionType)
 
 

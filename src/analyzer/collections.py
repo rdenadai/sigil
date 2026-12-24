@@ -14,7 +14,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     MapType,
-    OptionType,
+    NONE,
     ProtocolType,
     RangeType,
     SemanticType,
@@ -49,27 +49,23 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         self._record_type(node, source)
         return node
 
-    def _element_types(self, nodes: list[ASTNode]) -> tuple[SemanticType, ...]:
-        expected = self._expected_expression_type
-        while isinstance(expected, OptionType):
-            expected = expected.inner
-        if isinstance(expected, TupleType) and not expected.variadic and len(expected.elements) == len(nodes):
+    def _element_types(self, node: ASTNode) -> tuple[SemanticType, ...]:
+        expected = self._literal_place(node)  # type: ignore[attr-defined]
+        if isinstance(expected, TupleType) and not expected.variadic and len(expected.elements) == len(node.children):
             kinds: tuple[SemanticType | None, ...] = expected.elements
         elif isinstance(expected, TupleType) and expected.variadic:
-            kinds = expected.elements * len(nodes)
+            kinds = expected.elements * len(node.children)
         else:
             element = expected.element if isinstance(expected, (CollectionType, ArrayType)) else None
-            kinds = (element,) * len(nodes)
+            kinds = (element,) * len(node.children)
         return tuple(
-            entered_type(self._node_type(self._visit_declared(node, kind)), kind)
-            for node, kind in zip(nodes, kinds, strict=True)
+            entered_type(self._node_type(self._visit_declared(child, kind)), kind)
+            for child, kind in zip(node.children, kinds, strict=True)
         )
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
         elements: list[SemanticType] = []
-        expected = self._expected_expression_type
-        while isinstance(expected, OptionType):
-            expected = expected.inner
+        expected = self._literal_place(node)  # type: ignore[attr-defined]
         declared = expected if isinstance(expected, CollectionType) and expected.name.startswith("list[") else None
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
@@ -124,31 +120,30 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return node
 
     def _visit_ArrayLiteral(self, node: ASTNode) -> ASTNode:
-        elements = self._element_types(node.children)
-        if not elements and isinstance(self._expected_expression_type, ArrayType):
-            self._type_empty_literal(node, self._expected_expression_type)  # type: ignore[attr-defined]
+        elements = self._element_types(node)
+        expected = self._literal_place(node)  # type: ignore[attr-defined]
+        if not elements and isinstance(expected, ArrayType):
+            self._type_empty_literal(node, expected)  # type: ignore[attr-defined]
             return node
         element_type = self._common_elements(elements, node)
-        if isinstance(self._expected_expression_type, ArrayType):
-            element_type = self._declared_protocol_element(element_type, self._expected_expression_type.element, node)
+        if isinstance(expected, ArrayType):
+            element_type = self._declared_protocol_element(element_type, expected.element, node)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, ArrayType(element_type, len(node.children)))
         self._convert_storage(node, ArrayType(element_type, len(node.children)))
         return node
 
     def _visit_SetLiteral(self, node: ASTNode) -> ASTNode:
-        elements = self._element_types(node.children)
-        expected = self._expected_expression_type
-        while isinstance(expected, OptionType):
-            expected = expected.inner
+        elements = self._element_types(node)
+        expected = self._literal_place(node)  # type: ignore[attr-defined]
         if not elements and (
             isinstance(expected, MapType) or isinstance(expected, CollectionType) and expected.name.startswith("set[")
         ):
             self._type_empty_literal(node, expected)  # type: ignore[attr-defined]
             return node
         element_type = self._common_elements(elements, node)
-        if isinstance(self._expected_expression_type, CollectionType):
-            element_type = self._declared_protocol_element(element_type, self._expected_expression_type.element, node)
+        if isinstance(expected, CollectionType):
+            element_type = self._declared_protocol_element(element_type, expected.element, node)
         self._reject_complex_collection_element(element_type, node)
         self._reject_handle_set_element(element_type, node)  # type: ignore[attr-defined]
         self._validate_hashable_key(element_type, node, use="Set element")
@@ -158,7 +153,8 @@ class CollectionAnalyzerMixin(AnalyzerBase):
 
     def _visit_TupleLiteral(self, node: ASTNode) -> ASTNode:
         elements = []
-        expected = self._expected_expression_type
+        previous = self._expected_expression_type
+        expected = self._literal_place(node)  # type: ignore[attr-defined]
         for index, child in enumerate(node.children):
             if isinstance(expected, TupleType):
                 self._expected_expression_type = (
@@ -171,7 +167,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             try:
                 visited = self._safe_visit(child)
             finally:
-                self._expected_expression_type = expected
+                self._expected_expression_type = previous
             elements.append(self._node_type(visited))
             child.metadata["destructuring_integer"] = self._constant_integer(visited)  # type: ignore[attr-defined]
         self._record_type(node, TupleType(tuple(elements)))
@@ -183,9 +179,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return node
 
     def _visit_MapLiteral(self, node: ASTNode) -> ASTNode:
-        expected = self._expected_expression_type
-        while isinstance(expected, OptionType):
-            expected = expected.inner
+        expected = self._literal_place(node)  # type: ignore[attr-defined]
         if not node.children and isinstance(expected, MapType):
             self._type_empty_literal(node, expected)  # type: ignore[attr-defined]
             return node
@@ -213,14 +207,33 @@ class CollectionAnalyzerMixin(AnalyzerBase):
     ) -> SemanticType:
         if not elements:
             if node is not None:
+                node.metadata["fitting_members"] = self._written_members(node)  # type: ignore[attr-defined]
                 self._empty_literals.append(node)
             return OpenType("empty collection requires context")
+        if declared or node is None:
+            return common_types(elements)
+        expected = self._literal_place(node)  # type: ignore[attr-defined]
+        if isinstance(expected, UnionType):
+            # Several members are written this way, and the elements may tell which one it is.
+            fitting = [
+                member
+                for member in self._written_members(node)  # type: ignore[attr-defined]
+                if isinstance(member, (ArrayType, CollectionType))
+                and all(can_assign(member.element, kind) for kind in elements)
+            ]
+            if len(fitting) == 1:
+                return common_types(tuple(entered_type(kind, fitting[0].element) for kind in elements))
+            if len(fitting) > 1 and NONE in elements:
+                self._raise_error(
+                    f"The literal fits {' and '.join(map(str, fitting))}, both in {expected}",
+                    node,
+                    TypeMismatchError,
+                    code="E0300",
+                    help="Give the literal a type of its own in a variable first",
+                )
         result = common_types(elements)
-        expected = self._expected_expression_type
-        while isinstance(expected, OptionType):
-            expected = expected.inner
         # A declared element type converts None into its own Option instead.
-        if not declared and not isinstance(expected, (ArrayType, CollectionType, MapType)):
+        if not isinstance(expected, (ArrayType, CollectionType, MapType)):
             self._reject_none_union_member(result, node)
         return result
 

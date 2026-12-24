@@ -138,7 +138,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and is_protocol_value(declared_hint)
             or isinstance(declared_hint, EnumType)
             or isinstance(declared_hint, UnionType)
-            and self._selects_generic_class(declared_hint)
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
         )

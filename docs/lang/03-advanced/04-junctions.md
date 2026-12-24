@@ -74,7 +74,7 @@ These operations run once for each member and give a junction of the results:
 - Arithmetic, comparisons, `not`, `and` and `or`. With two junctions, they run for
   each pair of members, and `and` and `or` always evaluate both sides.
 - A call with a junction where the function expects one member. A parameter of a
-  type such as `any[int32]` takes the whole junction instead. A method of a
+  type such as `any[int32]` or `Option[any[int32]]` takes the whole junction instead. A method of a
   collection or a string works the same way: `[1, 2].contains(any(1, 9))` gives
   `any(true, false)`.
 - A call of a junction of functions or closures.
