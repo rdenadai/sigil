@@ -12,7 +12,7 @@ from src.cli.sources import SourceError, read_source, replace_source, source_tar
 from src.lexer import Lexer
 from src.linter.config import LintConfig, parse_config, suppressions
 from src.linter.fix import fix_imports
-from src.linter.rules import LintDiagnostic
+from src.linter.rules import PURE_CANDIDATE, LintDiagnostic
 from src.linter.scopes import mark_variants, name_findings
 from src.linter.structure import structure_findings
 from src.main import MAX_INPUT_BYTES
@@ -20,7 +20,7 @@ from src.packages import load_packages
 from src.module_compiler import analyze_module_graph
 from src.module_graph import load_module_graph
 from src.parser import Parser
-from src.parser.schema import ParserError
+from src.parser.schema import ASTNode, ParserError
 
 _COMPILE_ERRORS = (SemanticError, TypeMismatchError, ParserError, SyntaxError)
 
@@ -59,7 +59,7 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
             entry_filename=display,
             packages=load_packages(source_path, project, source),
         )
-        analyze_module_graph(graph)
+        analyses = analyze_module_graph(graph)
         tree = Parser(tokens, lines).parse()
         mark_variants(tree, analyzed)
         program = tree["body"]
@@ -68,8 +68,11 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
     if errors:
         return errors
     allowed = suppressions(lines)
+    found = [*name_findings(program, lines), *structure_findings(program, lines)]
+    if config.level(PURE_CANDIDATE.name) != "allow":
+        found += [pure_candidate(node) for node in analyses[graph.root_name]["purity"].candidates()]
     findings: list[LintDiagnostic] = []
-    for finding in [*name_findings(program, lines), *structure_findings(program, lines)]:
+    for finding in found:
         level = config.level(finding.rule)
         if level == "allow" or (finding.rule in allowed.get(finding.line or 0, ())):
             continue
@@ -78,6 +81,16 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
         findings.append(finding)
     findings.sort(key=lambda finding: (finding.line or 0, finding.column or 0))
     return [*findings]
+
+
+def pure_candidate(node: ASTNode) -> LintDiagnostic:
+    token = node.token
+    function = getattr(node.value, "fn", node.value)
+    line, column = (token.line, token.column) if token is not None else (None, None)
+    end_column = token.end_column if token is not None else None
+    return LintDiagnostic(
+        f"'{function.name}' has no effects; declare it `pure fn`", PURE_CANDIDATE, line, column, end_column
+    )
 
 
 class _Linter:

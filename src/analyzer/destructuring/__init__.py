@@ -270,6 +270,7 @@ class DestructuringAnalyzerMixin:
                     binding_type.returns,
                     binding_type.parameter_names,
                     effects=binding_type.effects,
+                    pure=binding_type.pure,
                 )
             symbol = VariableSymbol(
                 name,

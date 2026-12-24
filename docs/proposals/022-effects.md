@@ -131,8 +131,8 @@ computation, and of each frame that an enclosing clause retains.
 
 Synchronous `finally` cleanup cannot suspend. A direct `perform` or a call
 whose effective effects include a user-declared effect is rejected in a
-`finally` block, even when an outer handler could handle it. Pure calls such
-as `print()` remain valid. Declaring an effectful local function does not
+`finally` block, even when an outer handler could handle it. Calls without
+user effects, such as `print()`, remain valid. Declaring an effectful local function does not
 execute its body; calling it from `finally` is rejected. Scheduling children
 during async cleanup is specified separately by SEP-023.
 In synchronous code, `Blocking` from `input()` or a transitive helper is not a
@@ -188,7 +188,9 @@ The value names a declared effectful function, not an effect operation itself;
 operations are invoked with `perform`. `Callable[P, R] & {E}` describes a
 callable whose invocation may perform `E`. Assignments and indirect calls
 preserve/check that set; effects are invariant across callable assignments.
-Bare `Callable[P, R]` is pure.
+Bare `Callable[P, R]` has no user effects and does not block. It can still
+print or write module state; the empty clause `Callable[P, R] & {}` rules that
+out too ([SEP-046](046-pure-functions.md)).
 Lambdas may use the same suffix after their return annotation, for example
 `lambda prompt: string -> string & {IO} => perform IO.read(prompt)`; local
 functions are subject to the same rule. `IO` is an ordinary
