@@ -196,3 +196,31 @@ fn main() -> None:
 """,
         "a1\nb2\nc3\nd4\ne5\n0\n2\n4\n1\n2\n3\n4\n4\n2\n0\ntrue\nfalse\n[0, 10, 20, 30, 40]\n0\n1\n2\n15\n0\n1\n2\n3\n4\n",
     )
+
+
+def test_a_class_with_a_core_bound_needs_no_other_use_of_the_protocol(tmp_path: Path) -> None:
+    # The first use of `Sized` came from the scan of the protocols, which it changed.
+    run_with_asan(
+        tmp_path,
+        """class Holder[T: Sized]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+    pub fn size(self) -> int64:
+        return self.value.len()
+
+class Words:
+    pub items: list[string] = ['a', 'b']
+
+    pub fn len(self) -> int64:
+        return self.items.len()
+
+fn main() -> None:
+    print(Holder('abc').size())
+    print(Holder([1, 2]).size())
+    print(Holder(Words()).size())
+""",
+        "3\n2\n2\n",
+    )

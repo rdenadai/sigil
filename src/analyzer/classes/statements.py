@@ -314,7 +314,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
 
     def _record_implicit_protocol_implementations(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         scope = self.current_scope.enclosing_scope or self.current_scope
-        for protocol in scope.symbols.values():
+        # A check may name a core protocol for the first time, which adds it to the scope.
+        for protocol in list(scope.symbols.values()):
             if not isinstance(protocol, ProtocolSymbol) or protocol.type_parameters or protocol.is_bound_only:
                 continue
             if "to_string" in protocol.methods and self._uses_default_text(protocol, "to_string", class_symbol):  # type: ignore[attr-defined]
