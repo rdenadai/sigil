@@ -1,5 +1,7 @@
 """Grammar for effect declarations, operations, and handlers."""
 
+from typing import Any
+
 from src.lexer import (
     TokenAnnotationTypes,
     TokenDelimiter,
@@ -24,6 +26,17 @@ class EffectsParserMixin:
             and token.type == TokenIdentifier.IDENTIFIER
             and token.value == "pure"
             and following in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}
+        )
+
+    def _starts_lemma(self) -> bool:
+        """`lemma` is a keyword only directly before `fn`."""
+        token = self._current_token()
+        following: Any = getattr(self._next_token(), "type", None)  # type: ignore[attr-defined]
+        return (
+            token is not None
+            and token.type == TokenIdentifier.IDENTIFIER
+            and token.value == "lemma"
+            and following in {TokenKeyword.FN, TokenKeyword.FUNCTION}
         )
 
     def _accept_pure(self) -> bool:

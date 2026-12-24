@@ -1,7 +1,6 @@
 # Static Verification
 
-**Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
-`Result`, and enums.
+**Status: implemented.** It follows only [part of the language](#what-it-can-follow).
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -62,7 +61,8 @@ has one. In it, these must hold wherever the program gets to them:
   shift count that fits, and a `byte(...)` from 0 to 255.
 
 A function with a contract is known to its callers by that contract only. If a proof fails
-because of that, make its `ensures` say more.
+because of that, make its `ensures` say more. A clause, an invariant, or a [lemma](#lemmas) that
+calls a pure function also knows one step of its body.
 
 | Code | Meaning |
 |---|---|
@@ -125,6 +125,58 @@ pure fn sum(n: int32) -> int64:
 
 Without it, or with a value that does not get smaller, the proof counts only if the
 function ends. The summary says so, and no clause can call the function.
+
+## Lemmas
+
+Some facts are true, but the solver cannot find the proof alone, because it takes an
+induction. A lemma is that proof:
+
+```sigil
+pure fn total(n: int32) -> int64:
+    requires 0 <= n <= 1000
+    ensures 0 <= result <= int64(n) * 1000
+    decreases n
+    return n == 0 ? 0 : int64(n) + total(n - 1)
+
+lemma fn closed_form(n: int32) -> None:
+    requires 0 <= n <= 1000
+    ensures total(n) * 2 == int64(n) * int64(n + 1)
+    decreases n
+    if n > 0:
+        closed_form(n - 1)
+```
+
+Its body shows why `ensures` is true. For 0 there is nothing to say. For every other `n` the
+call says that it is true for `n - 1`, and the solver does the step from there to `n`.
+
+Call the lemma where you need the fact, for the values that you need:
+
+```sigil
+pure fn quick_total(n: int32) -> int64:
+    requires 0 <= n <= 1000
+    ensures result == total(n)
+    closed_form(n)
+    return int64(n) * int64(n + 1) // 2
+```
+
+A lemma has no code in the program, and nothing computes the arguments of its calls. It returns
+`None`, needs an `ensures`, and stands at the top of a file. A call is a statement of its own
+(otherwise `E0436`).
+
+A lemma without a complete proof says nothing to its callers, as if the call was not there:
+
+```sigil
+lemma fn positive(n: int32) -> None:
+    ensures n > 0
+    positive(n)
+```
+
+```text
+warning[E0425]: the calls of the lemma 'positive' give no fact: it may not end
+   = help: A proof by induction needs a `decreases`
+```
+
+A lemma also needs a proof of each function that it uses.
 
 ## Code that needs a proof
 
@@ -207,15 +259,65 @@ The full rules are in
 
 The solver runs again for each such build, and does not use its saved answers.
 
+## Records and lists
+
+The `invariant` of a record is something to prove where you build one, and a fact everywhere
+else. For a list the solver knows its length, the type of its elements, and the elements that
+your function reads. An index that is not in the list stops the program, so each `get` needs a
+proof:
+
+```sigil
+pure fn find(items: list[int32], wanted: int32) -> int64:
+    ensures result == -1 or items.get(result) == wanted
+    for index, item in items:
+        if item == wanted:
+            return index
+    return -1
+
+pure fn last(items: list[int32]) -> int32:
+    return items.get(items.len() - 1)
+```
+
+```text
+warning[E0425]: cannot prove that this index is inside of the sequence
+   = note: counterexample: items = []
+```
+
+A function can use `append` and `set` on a list that it makes itself, also through a second name.
+It cannot change a list that other code may hold, such as a parameter, or one that it gave to
+another function (`E0427`). After a call of a function that is not `pure`, nothing is known of a
+list that the call could reach, except what its `ensures` says.
+
+Use `clone()` to keep a list for yourself.
+
+## Strings
+
+Of a string the solver knows `len`, and whether it is equal to another one. It knows a literal
+completely:
+
+```sigil
+type Name = string where 0 < value.len() <= 20
+
+pure fn share(name: Name, points: int64) -> int64:
+    return points // name.len()
+
+pure fn code(answer: string) -> int32:
+    ensures (answer == 'yes') == (result == 1)
+    return answer == 'yes' ? 1 : 0
+```
+
+It knows nothing of the text of a template like `` `{x}` ``. Other methods, such as `trim`, the order of
+strings, and a `for` over the characters give `E0427`.
+
 ## What it can follow
 
-Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
-`Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
-`loop`, `for` over a range like `0..n`, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
-except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats, strings,
-records, tuples, classes, methods, and generic functions.
+Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, `Option`,
+`Result`, enums, records, tuples, lists, arrays, and strings. Local variables, assignments, `if`, `match`, `return`, `assert`,
+`loop`, `for` over a range like `0..n`, a list or an array, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
+except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats,
+maps, sets, classes, methods, and generic functions.
 
-An enum may still have a field of another type, such as a `string`. A function can test
+An enum may still have a field of another type, such as a `float64`. A function can test
 which variant it has, and only the use of that field gives `E0427`. A counterexample shows
 it as `...`:
 
@@ -223,7 +325,10 @@ it as `...`:
    = note: counterexample: shape = Shape.Named { name: ... }
 ```
 
-Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl) for a complete program.
+Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl),
+[`32a-verified-lists.sl`](../../examples/04-expert/32a-verified-lists.sl),
+[`32b-verified-strings.sl`](../../examples/04-expert/32b-verified-strings.sl), and
+[`32c-lemmas.sl`](../../examples/04-expert/32c-lemmas.sl) for complete programs.
 
 [Previous: Workers](16-workers.md) | [Expert](README.md) | Next: [Compile-time values](18-comptime.md)
 

@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
@@ -312,4 +314,28 @@ fn main() -> Result[None, PipelineError]:
     return Ok(None)
 """,
         "[a1, b1]\n[a1]\n[a1!, b1!]\n[1, 2]\n[0]\n[a1]\n[b1]\n",
+    )
+
+
+@E2E_SKIP
+@pytest.mark.parametrize(
+    "source", ["= [7, 8, 9]", "= ![7, 8, 9]", "= {7, 8, 9}", ": tuple[int32, ...] = (7, 8, 9)", "= iter([7, 8, 9])"]
+)
+def test_a_generator_yields_the_index_of_a_loop(tmp_path: Path, source: str) -> None:
+    run_with_asan(
+        tmp_path,
+        f"""fn places() -> Iterator[int64]:
+    let items {source}
+    for index, item in items:
+        yield index
+        yield index + int64(item)
+
+fn main() -> Result[None, PipelineError]:
+    let sum: int64 = 0
+    for place in places():
+        sum := sum * 3 + place
+    print(sum)
+    return Ok(None)
+""",
+        "692\n",
     )

@@ -61,6 +61,7 @@ read.
 | `E0430` | `try` or `resume` in the expression that a `handle` runs | [Effects](../04-expert/01-effects.md#where-an-operation-can-stand) |
 | `E0431` | a function with effects called for each member of a junction | [Junctions](../03-advanced/04-junctions.md#supported-operations-and-limits) |
 | `E0432`, `E0433` | a recursion where one function has no `decreases`, or a `decreases` without a recursion | [Contracts](../04-expert/14-contracts.md#recursion) |
+| `E0436` | a lemma, or a use of one, that is not allowed | [Static verification](../04-expert/17-static-verification.md#lemmas) |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.
 Codes that start with `L` come from [`sigil lint`](linting.md).

@@ -229,7 +229,7 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                     self._locals[name] = slot
                     self._local_semantic_types[name] = receiver_type
                     continue
-                self._locals[name] = self._builder.bitcast(address, self._llvm_type(semantic_type).as_pointer())
+                self._locals[name] = self._builder.bitcast(address, self._junction_member_slot_type(semantic_type))
                 self._local_semantic_types[name] = semantic_type
                 if i:
                     self._analysis["node_types"][self._keep_synthetic_node(arguments[i - 1])] = semantic_type  # type: ignore[attr-defined]
@@ -266,17 +266,19 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callee = builder.extract_value(closure, 0)
         environment = builder.extract_value(closure, 1)
         call_arguments = []
+        owned: list[tuple[ir.Value, SemanticType]] = []
         for argument_index, parameter_type in enumerate(signature.parameters, start=1):
             address = builder.load(
                 builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_order.index(argument_index))])
             )
             argument = builder.load(
-                builder.bitcast(address, self._llvm_type(member_types[argument_index]).as_pointer())
+                builder.bitcast(address, self._junction_member_slot_type(member_types[argument_index]))
             )
             call_arguments.append(
-                self._coerce_junction_argument(builder, argument, member_types[argument_index], parameter_type)
+                self._enter_junction_parameter(builder, argument, member_types[argument_index], parameter_type, owned)
             )
         value = builder.call(callee, (environment, *call_arguments))
+        self._leave_junction_parameters(builder, owned)
         output_type = ir.IntType(8) if signature.returns == NONE else self._llvm_type(signature.returns)
         builder.store(
             ir.Constant(output_type, 0) if signature.returns == NONE else value,

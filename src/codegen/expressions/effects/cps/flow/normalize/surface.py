@@ -101,7 +101,12 @@ _TEMPLATE_STATEMENTS = {
 
 
 class SurfaceCPSCodegenMixin:
+    # Nodes known to hold an active node, and pipes whose nodes all have a type, by id. Both keep the node alive.
+    _cps_active_nodes: dict[int, ASTNode] = {}
+    _cps_typed_pipes: dict[int, ASTNode] = {}
+
     def _cps_rewrite_effect_surface(self, nodes):
+        self._cps_active_nodes, self._cps_typed_pipes = {}, {}
         for node in nodes:
             self._cps_surface_children(node)
 
@@ -156,8 +161,24 @@ class SurfaceCPSCodegenMixin:
         )
 
     def _cps_surface_inert(self, node):
-        """Report a subtree with nothing to rewrite, without walking it recursively when it is deep."""
-        return not _contains(node, _ACTIVE)
+        """Report a subtree with nothing to rewrite, without walking it recursively when it is deep.
+
+        The way down to the active node is kept, so a deep chain is not searched again from each of its levels.
+        """
+        active = self._cps_active_nodes
+        parents: dict[int, ASTNode] = {}
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if current.type in _ACTIVE or id(current) in active:
+                while current is not node:
+                    current = parents[id(current)]
+                    active[id(current)] = current
+                return False
+            for child in _evaluated(current):
+                parents[id(child)] = current
+                pending.append(child)
+        return True
 
     def _cps_surface_tree(self, node):
         """Rewrite an expression and everything below it."""
@@ -196,10 +217,13 @@ class SurfaceCPSCodegenMixin:
         pending = [lowered]
         while pending:
             current = pending.pop()
+            if id(current) in self._cps_typed_pipes:
+                continue
             kind = self._node_semantic_type(current)
             if kind is not None and id(current) not in self._analysis["node_types"]:
                 self._cps_surface_type(current, kind)
             pending.extend(child for child in current.children if isinstance(child, ASTNode))
+        self._cps_typed_pipes[id(lowered)] = lowered
         return lowered
 
     def _cps_surface_bool_match(self, node, condition, taken, skipped):
@@ -623,8 +647,13 @@ def _contains(node, types, skip=frozenset()):
             return True
         if current.type in skip:
             continue
-        # A `try` keeps its protected statements in its value.
-        nested = current.value if isinstance(current.value, list) else (current.value,)
-        receiver = current.metadata.get("junction_receiver_expression")
-        pending.extend(child for child in (*nested, *current.children, receiver) if isinstance(child, ASTNode))
+        pending.extend(_evaluated(current))
     return False
+
+
+def _evaluated(node):
+    """Return every node directly below `node`."""
+    # A `try` keeps its protected statements in its value.
+    nested = node.value if isinstance(node.value, list) else (node.value,)
+    receiver = node.metadata.get("junction_receiver_expression")
+    return [child for child in (*nested, *node.children, receiver) if isinstance(child, ASTNode)]

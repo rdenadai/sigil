@@ -22,7 +22,8 @@ not matter, and a type that converts to another one is left out: `['a', 5, wide]
 with an `int64` is a `list[Union[int64, string]]`. An integer stays beside a float
 that could round it, such as an `int64` beside a `float64`
 ([SEP-009](../../proposals/009-collections.md) has the rule). A union cannot hold
-`None`, so `[1, None]` needs a declared type such as `list[Option[int32]]`.
+`None`, so `[1, None]` needs a declared type such as `list[Option[int32]]`. A member of a
+union counts too: `let found: Union[list[Option[int32]], string] = [1, None]`.
 
 With a declared type, each number takes it: in `let sizes: list[int8] = [size(), 9]` the 9
 is an `int8`. Without one, `[size(), 9]` is a `list[int32]`.

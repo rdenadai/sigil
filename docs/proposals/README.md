@@ -115,7 +115,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
 | [053](053-persistent-collections.md) | Persistent Collections | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [054](054-property-based-testing.md) | Property-Based Testing | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
-| [055](055-static-verification.md) | Static Verification | partial | 2026-12-19 | 2026-12-23 |  | |
+| [055](055-static-verification.md) | Static Verification | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
 | [058](058-core-protocols.md) | Core Protocols | implemented | 2026-12-23 | 2026-12-23 | 2026-12-24 | |
@@ -148,12 +148,12 @@ Recommended order:
    arrives with SEP-055 and is not a prerequisite.
 2. [047](047-design-by-contract.md) contracts, with runtime checks (implemented); then
    [055](055-static-verification.md), the optional verification track
-   (partial: `--verify` proves code over integers and enums, and `--verify=remove` leaves
-   out the proven checks).
+   (implemented: `--verify` proves code over integers, enums, records, lists, and strings, `lemma fn` is a proof by
+   hand, and `--verify=remove` leaves out the proven checks).
 3. [049](049-sum-types.md) sum types: implemented.
 4. [048](048-refinement-types.md) refinement types (implemented).
-5. [054](054-property-based-testing.md) property-based testing; it needs no
-   type-system change. Only the seeding from SEP-055 is left.
+5. [054](054-property-based-testing.md) property-based testing (implemented). With `--verify` the
+   counterexamples of the solver are its first cases.
 6. [051](051-compile-time-execution.md) compile-time execution (implemented).
 7. [050](050-gadts.md) GADTs: implemented.
 8. [053](053-persistent-collections.md) persistent collections (implemented) and

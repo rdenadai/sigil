@@ -24,7 +24,7 @@ HALF = """pure fn half(x: int32) -> int32:
 SHAPE = """enum Shape:
     Point
     Rect { width: int32, height: int32 }
-    Named { name: string }
+    Named { name: float64 }
     Held { inner: Shape }
 
 """
@@ -80,11 +80,12 @@ def test_proven(tmp_path: Path, source: str) -> None:
     assert report.proven > 0
 
 
-def test_the_example_is_proven(tmp_path: Path) -> None:
-    source = (Path(__file__).parents[2] / "docs/examples/04-expert/32-static-verification.sl").read_text()
+@pytest.mark.parametrize(("example", "count"), [("32-static-verification", 7), ("32a-verified-lists", 5), ("32b-verified-strings", 4), ("32c-lemmas", 8)])
+def test_the_examples_are_proven(tmp_path: Path, example: str, count: int) -> None:
+    source = (Path(__file__).parents[2] / f"docs/examples/04-expert/{example}.sl").read_text()
     report = _verify(tmp_path, source)
     assert _found(report) == []
-    assert report.summary == "verified 7 function(s), 0 not proven, 0 not verified"
+    assert report.summary == f"verified {count} function(s), 0 not proven, 0 not verified"
 
 
 @pytest.mark.parametrize(
@@ -204,8 +205,8 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
     ("source", "found"),
     [
         (
-            "pure fn length(s: string) -> int64:\n    return len(s)\n",
-            ("'length' is not verified: it uses a value of type string", 1),
+            "pure fn half(x: float64) -> float64:\n    return x / 2.0\n",
+            ("'half' is not verified: it uses a value of type float64", 1),
         ),
         (
             HALF + "class Box:\n    x: int32\n\n    fn get(self) -> int32:\n        return half(self.x)\n",
@@ -216,6 +217,11 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
             "class M:\n    pub fn add(self, other: M) -> M:\n        return M()\n\n    pub fn equals(self, other: M) -> bool:\n"
             "        return false\n\nfn twice(a: M) -> M:\n    ensures result == a + a\n    return a + a\n",
             ("'twice' is not verified: it uses a value of type M", 8),
+        ),
+        (  # The method can stop the program.
+            "class M:\n    n: int32 = 0\n\n    pub fn to_string(self) -> string:\n        return `{1 // self.n}`\n\n"
+            "fn show(items: list[M]) -> int32:\n    ensures result == 1\n    print(items)\n    return 1\n",
+            ("'show' is not verified: it uses text that a method of the program can write", 9),
         ),
         (
             "fn twice[T: Addable & Equatable](a: T) -> T:\n    ensures result == a + a\n    return a + a\n",
@@ -250,8 +256,11 @@ def test_a_hard_fact_reaches_the_limit_of_the_solver(tmp_path: Path) -> None:
     ("source", "example"),
     [
         ("pure fn f(x: Option[int8]) -> int8:\n    return (x ?? 0) + 1\n", "x = 127"),
-        ("pure fn f(x: Option[string]) -> int32:\n    ensures result == 1\n    return x is None ? 0 : 1\n", "x = None"),
-        ("pure fn f(x: Option[string]) -> int32:\n    ensures result == 1\n    return x is None ? 1 : 0\n", "x = ..."),
+        (
+            "pure fn f(x: Option[float64]) -> int32:\n    ensures result == 1\n    return x is None ? 0 : 1\n",
+            "x = None",
+        ),
+        ("pure fn f(x: Option[float64]) -> int32:\n    ensures result == 1\n    return x is None ? 1 : 0\n", "x = ..."),
         (
             "pure fn f(x: Result[None, bool]) -> bool:\n    ensures result\n    return match x:\n"
             "        Ok(_) => true\n        Err(e) => e\n",
@@ -269,8 +278,8 @@ def test_a_hard_fact_reaches_the_limit_of_the_solver(tmp_path: Path) -> None:
         ),
         # Two values that nobody knows are not the same one.
         (
-            "pure fn size(x: Option[string]) -> int32:\n    requires x is not None\n    return 1\n\n"
-            "pure fn f(x: Option[string], y: Option[string]) -> int32:\n    ensures result == 0\n"
+            "pure fn size(x: Option[float64]) -> int32:\n    requires x is not None\n    return 1\n\n"
+            "pure fn f(x: Option[float64], y: Option[float64]) -> int32:\n    ensures result == 0\n"
             "    if x is None or y is None:\n        return 0\n    return size(x) ^ size(y)\n",
             "x = ..., y = ..., size(...) = ",
         ),
@@ -285,10 +294,10 @@ def test_the_counterexample_of_a_value_with_cases(tmp_path: Path, source: str, e
 @pytest.mark.parametrize(
     ("body", "reason"),
     [
-        ("    return s == Shape.Point ? 0 : s == s ? 1 : 2\n", "a comparison of values that hold a string"),
-        ("    return match s:\n        Named { name } => int32(name.len())\n        _ => 0\n", "a member"),
-        ("    return match s:\n        Named { name: 'a' } => 1\n        _ => 0\n", "this pattern"),
-        ("    let t = Shape.Rect { height: 1, width: 2 }\n    return 0\n", "a variant with a default or"),
+        ("    return s == Shape.Point ? 0 : s == s ? 1 : 2\n", "a comparison of values that hold a float64"),
+        ("    return match s:\n        Named { name } => int32(name)\n        _ => 0\n", "a value of type float64"),
+        ("    return match s:\n        Named { name: 0.5 } => 1\n        _ => 0\n", "this pattern"),
+        ("    let t = Shape.Named { name: 0.5 }\n    return 0\n", "a value of type float64"),
     ],
 )
 def test_what_a_hidden_field_does(tmp_path: Path, body: str, reason: str) -> None:
@@ -298,10 +307,15 @@ def test_what_a_hidden_field_does(tmp_path: Path, body: str, reason: str) -> Non
 
 
 def test_code_without_a_translation_in_another_function_is_shown_at_the_call(tmp_path: Path) -> None:
-    source = PORT + "pure fn port(n: int32) -> bool:\n    let p = Port.from(n)\n    return p == p\n"
-    (found,) = _verify(tmp_path, source).findings
-    assert (found.code, found.line, found.column) == ("E0427", 4, 13)
-    assert found.message == "'port' is not verified: it uses a value of type RefinementError, in 'Port'"
+    source = """pure fn half(n: int32) -> int32:
+    return int32(float64(n) / 2.0)
+
+pure fn port(n: int32) -> int32:
+    return 1 + half(n)
+"""
+    _, found = _verify(tmp_path, source).findings
+    assert (found.code, found.line, found.column) == ("E0427", 5, 16)
+    assert found.message == "'port' is not verified: it uses the operator `/`, in 'half'"
 
 
 def test_only_the_variants_that_a_type_can_have(tmp_path: Path) -> None:

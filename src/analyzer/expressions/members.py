@@ -54,6 +54,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
     def _visit_ClassMemberAccess(self, node: ASTNode) -> ASTNode:
         """Analyze member access, calls, and super dispatch."""
         if node.value == "super" and self._class_stack:
+            if self.current_scope.lookup("self") is None:
+                self._raise_undefined(node)  # type: ignore[attr-defined]
             current = self._class_stack[-1]
             member = node.children[0] if node.children else None
             if not current.bases or member is None:
@@ -101,8 +103,6 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return self._visit_static_requirement(node)
         if receiver is None and "receiver_type" not in node.metadata and (kind := self._named_type(node)) is not None:  # type: ignore[attr-defined]
             return self._visit_static_value(node, node.children[0], kind)  # type: ignore[attr-defined]
-        if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
-            receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
             if node.value == "ptr" and "type_arguments" in node.metadata:
                 self._raise_error(
@@ -111,7 +111,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                     code="E0362",
                     help="Write `ptr[T]()` for a null pointer and `pointer.is_null()` to test one",
                 )
-            self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
+            self._raise_undefined(node)  # type: ignore[attr-defined]
         if isinstance(receiver, VariableSymbol):
             key = "resolved_receiver_symbol" if receiver.codegen_name else "resolved_local_receiver"
             node.metadata[key] = receiver
@@ -123,6 +123,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return self._visit_static_value(node, node.children[0], self._named_record(node, receiver))  # type: ignore[attr-defined]
         if isinstance(receiver, EnumSymbol) and node.children:
             return self._visit_variant_access(node, receiver, node.children[0], str(node.value))  # type: ignore[attr-defined]
+        if isinstance(receiver, ClassSymbol) and self._becomes_constructor_call(node, receiver):  # type: ignore[attr-defined]
+            return self._visit_CallExpression(node)  # type: ignore[attr-defined]
         if isinstance(receiver, ClassSymbol) and node.value != "self" and node.children:
             namespace = self._static_field_namespace(receiver, node.children[0])  # type: ignore[attr-defined]
             if namespace is not None:
@@ -220,6 +222,8 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if "type_arguments" in member.metadata:
                 node.metadata["type_arguments"] = member.metadata["type_arguments"]
             return self._visit_variant_access(node, symbol, member.children[0], f"{node.value}.{member_name}")  # type: ignore[attr-defined]
+        if isinstance(symbol, ClassSymbol):
+            self._becomes_constructor_call(member, symbol)  # type: ignore[attr-defined]
         if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             if isinstance(symbol, ClassSymbol):
                 namespace = self._static_field_namespace(symbol, member.children[0])  # type: ignore[attr-defined]
@@ -556,8 +560,6 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
                 self._raise_error("Constructor 'new' must be called on its class", member, code="E0368")
-            if member_name == "new" and class_symbol.is_abstract:
-                self._raise_error(f"Cannot construct abstract class '{class_symbol.name}'", member, code="E0377")
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 type_arguments = member.metadata.get("type_arguments", ())

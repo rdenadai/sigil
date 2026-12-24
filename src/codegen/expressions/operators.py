@@ -28,18 +28,18 @@ class OperatorsCodegenMixin:
             operation = self._builder.urem if operator == "%" else self._builder.udiv
             return operation(left, right, name="value")
 
-        one = ir.Constant(right.type, 1)
         negative_one = self._builder.icmp_signed("==", right, ir.Constant(right.type, -1))
-        if operator == "%":
-            # Every multiple of -1 has remainder zero. Use +1 to avoid LLVM's
-            # undefined MIN % -1 without evaluating that instruction on the pair.
-            right = self._builder.select(negative_one, one, right, name="remainder_divisor")
-        else:
-            if "quotient" not in proven:
-                minimum = ir.Constant(left.type, -(1 << (left.type.width - 1)))
-                is_minimum = self._builder.icmp_signed("==", left, minimum)
-                self._trap_if(self._builder.and_(is_minimum, negative_one), "quotient_overflow")  # type: ignore[attr-defined]
+        if operator != "%" and "quotient" not in proven:
+            minimum = ir.Constant(left.type, -(1 << (left.type.width - 1)))
+            is_minimum = self._builder.icmp_signed("==", left, minimum)
+            self._trap_if(self._builder.and_(is_minimum, negative_one), "quotient_overflow")  # type: ignore[attr-defined]
+        # MIN % -1 is undefined in LLVM. With a divisor of 1 instead, the remainder is zero too, and the quotient only
+        # needs the other sign. `//` does the same as `%`, so that LLVM uses one division for both.
+        right = self._builder.select(negative_one, ir.Constant(right.type, 1), right, name="safe_divisor")
+        if operator != "%":
             quotient = self._builder.sdiv(left, right, name="truncated_quotient")
+            opposite = self._builder.sub(zero, left, name="opposite")
+            quotient = self._builder.select(negative_one, opposite, quotient, name="signed_quotient")
             if operator == "/":
                 return quotient
 

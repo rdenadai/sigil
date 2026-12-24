@@ -380,6 +380,9 @@ class ContractLoweringMixin:
                         "Write it in the method of the base, or return a Result",
                     )
             entries, helpers = self._clauses(member, self._clause_owner(symbol, function.name), function)
+            if function.name == "new":
+                for helper in helpers:
+                    helper.metadata["before_object"] = True
             node.children.extend(self._method(helper, is_static=not virtual) for helper in helpers)
             entries = [*inherited, *entries]
             member.metadata["requires"] = tuple(entry for entry in entries if entry.value == "requires")
@@ -587,6 +590,7 @@ class ContractLoweringMixin:
 
     def _check_contract_call(self: Any, node: ASTNode, symbol: Any) -> None:
         """Mark a call of a function with a `requires`, and report one that its literal arguments break."""
+        self._check_lemma_call(node, symbol)
         declaration = getattr(symbol, "declaration", None)
         clauses = declaration.metadata.get("requires") if isinstance(declaration, ASTNode) else None
         if not clauses:
