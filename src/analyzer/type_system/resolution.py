@@ -74,6 +74,14 @@ ANNOTATION_TYPES = {
     TokenAnnotationTypes.CALLABLE: CALLABLE,
 }
 
+_COLLECTION_EXAMPLES = {
+    TokenAnnotationTypes.LIST: "list[int32]",
+    TokenAnnotationTypes.SET: "set[int32]",
+    TokenAnnotationTypes.MAP: "map[string, int32]",
+    TokenAnnotationTypes.TUPLE: "tuple[int32, string]",
+    TokenAnnotationTypes.ARRAY: "array[int32, 3]",
+}
+
 
 def spelled(parameter: str) -> str:
     """Return a type parameter as the source spells it; see `_distinct_type_parameters`."""
@@ -91,8 +99,10 @@ class TypeParameterScope(dict[str, TypeParameterType]):
 class TypeResolutionMixin:
     """Turn declared types into semantic types."""
 
-    def _annotation_type(self: Any, annotation: Any, type_name: str | None = None) -> SemanticType:
-        """Resolve an annotation and optional named type to a semantic type."""
+    def _annotation_type(
+        self: Any, annotation: Any, type_name: str | None = None, node: ASTNode | None = None
+    ) -> SemanticType:
+        """Resolve an annotation and optional named type to a semantic type; `node` is the place of an error."""
         if type_name:
             if type_name == "Self":
                 if self._protocol_self_type is not None:
@@ -107,14 +117,14 @@ class TypeResolutionMixin:
             if symbol is None and type_name == "cstring":
                 return CSTRING
             if isinstance(symbol, HandleSymbol) and symbol.type_parameters:
-                self._raise_error(f"Generic type '{type_name}' expects 1 argument(s), got 0", node=None, code="E0372")
+                self._raise_error(f"Generic type '{type_name}' expects 1 argument(s), got 0", node, code="E0372")
             if symbol is None and type_name == "Matrix":
                 return MatrixType(FLOAT64)
             if isinstance(symbol, ProtocolSymbol):
                 if symbol.type_parameters:
                     self._raise_error(
                         f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
-                        node=None,
+                        node,
                         code="E0372",
                     )
                 return symbol.type
@@ -123,7 +133,7 @@ class TypeResolutionMixin:
             if isinstance(symbol, (EnumSymbol, RecordSymbol)) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
-                    node=None,
+                    node,
                     code="E0372",
                 )
             return (
@@ -133,6 +143,8 @@ class TypeResolutionMixin:
             )
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
+        if node is not None:
+            self._reject_bare_collection(annotation, node)
         return UnknownType(f"unknown annotation: {annotation}")
 
     def _push_type_parameters(self: Any, names: tuple[str, ...], bounds: tuple[ASTNode | str | None, ...] = ()) -> None:
@@ -250,6 +262,12 @@ class TypeResolutionMixin:
         self._reject_static_protocol_value(symbol, node)
         return symbol.type
 
+    def _reject_bare_collection(self: Any, annotation: Any, node: ASTNode) -> None:
+        """Reject `list` and the like alone, which do not say what they hold."""
+        if (example := _COLLECTION_EXAMPLES.get(annotation)) is not None:
+            name = example.partition("[")[0]
+            self._raise_error(f"Type '{name}' needs type arguments, as in `{example}`", node, code="E0372")
+
     def _reject_bare_generic(self: Any, symbol: object, name: str, node: ASTNode) -> None:
         """Reject the name of a generic type alone, which says nothing about its parts."""
         if isinstance(symbol, (EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol)) and symbol.type_parameters:
@@ -279,6 +297,7 @@ class TypeResolutionMixin:
                 return self._declaring_class_type()
             if value in ANNOTATION_TYPES:
                 return self._annotation_type(value)
+            self._reject_bare_collection(value, node)
             if str(value).lower() in {"option", "result", "union"}:
                 return UnknownType(f"generic type requires arguments: {value}")
             if str(value) == "Task" and self.current_scope.lookup("Task") is None:
