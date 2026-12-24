@@ -49,7 +49,7 @@ class SequencesMixin:
     own: set[int]
 
     def _state(self, fact: str) -> None:
-        """Something that is true whether the program gets here or not."""
+        """Something that is true whether the program gets here or not: what it says of a new value, or of one list."""
         if fact != "true":
             self.script.add_fact(fact)
 
@@ -115,7 +115,7 @@ class SequencesMixin:
 
     def _joined(self: Any, first: Seq, second: Seq) -> Seq:
         length = self.script.binary("+", first.length, second.length)[0]
-        self._state(self._within(length, constant(MOST_LENGTH + 1, INT64)))
+        self._assume(self._within(length, constant(MOST_LENGTH + 1, INT64)))
         return Seq(first.kind, length, Joined(first, second))
 
     def _element(self: Any, node: ASTNode, kind: SemanticType) -> Term:
@@ -412,7 +412,7 @@ class SequencesMixin:
     def _append(self: Any, cell: int, element: Term) -> None:
         old = self.cells[cell]
         length = self.script.binary("+", old.length, constant(1, INT64))[0]
-        self._state(self._within(length, constant(MOST_LENGTH + 1, INT64)))
+        self._assume(self._within(length, constant(MOST_LENGTH + 1, INT64)))
         self.cells[cell] = Seq(old.kind, length, Changed(old, old.length, element))
 
     def _changeable(self: Any, target: Term, node: ASTNode) -> int:
