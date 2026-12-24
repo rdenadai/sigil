@@ -69,6 +69,7 @@ class CallableAnalyzerMixin:
                 if bindings and any(signature.defaults):
                     node.metadata["default_type_substitutions"] = bindings
                 self._check_call(node, signature, bound=True)
+                self._check_contract_call(node, constructor)  # type: ignore[attr-defined]
                 self._check_effects(signature.effects, node)
             self._record_type(node, NONE)
             return node
@@ -85,6 +86,7 @@ class CallableAnalyzerMixin:
             if constructor is not None:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
                 self._bind_call_arguments(node, signature, bound=True)
+                self._check_contract_call(node, constructor)  # type: ignore[attr-defined]
                 self._check_effects(signature.effects, node)
             elif self._unset_field(symbol) is not None:  # type: ignore[attr-defined]
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node, code="E0378")
@@ -404,6 +406,7 @@ class CallableAnalyzerMixin:
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol, own)
             self._bind_call_arguments(node, signature)
+            self._check_contract_call(node, symbol)  # type: ignore[attr-defined]
         self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
             result_type = expected_result

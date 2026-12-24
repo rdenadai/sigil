@@ -31,7 +31,7 @@ structured data to a child, use its [pipes](10-processes.md) instead.
 | `shared.create(name, size)` | a new buffer of `size` bytes, all 0 |
 | `shared.open(name)` | the buffer that another program (or this one) created |
 | `shared.unlink(name)` | remove the name; buffers already open keep working |
-| `shared.allocate(size)` | a buffer without a name, for the [workers](14-workers.md) of this program |
+| `shared.allocate(size)` | a buffer without a name, for the [workers](15-workers.md) of this program |
 | `shared.size(buffer)` | its size in bytes, an `int64` |
 
 The first four return a `Result` with a `SharedError`, whose `code` is

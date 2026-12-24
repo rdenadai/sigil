@@ -75,6 +75,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             elif bindings:
                 member.metadata["specialized_signature"] = signature
             self._check_call(member, signature, bound=True)  # type: ignore[attr-defined]
+            self._check_contract_call(member, method)  # type: ignore[attr-defined]
             self._check_effects(signature.effects, member)  # type: ignore[attr-defined]
             self._record_type(member, signature.returns)  # type: ignore[attr-defined]
             self._record_type(node, signature.returns)  # type: ignore[attr-defined]
@@ -543,6 +544,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 signature = self._specialize_call(member, signature, method, own, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = class_symbol.method_roots(member_name)[0].unique_name
             self._check_call(member, signature, bound=not method.is_static)
+            self._check_contract_call(member, method)  # type: ignore[attr-defined]
             self._check_effects(signature.effects, member)
             self._record_type(member, signature.returns)
             self._record_type(node, signature.returns)

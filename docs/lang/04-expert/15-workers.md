@@ -160,6 +160,6 @@ The program ends after its workers, even when `main` returns first. Two workers
 that wait for each other wait for ever: the compiler and the runtime do not
 detect it.
 
-[Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Contracts](14-contracts.md) | [Expert](README.md) | Next: [Planned features](planned.md)
 
 Designed in: [SEP-045: Workers and Isolates](../../proposals/045-workers-and-isolates.md).

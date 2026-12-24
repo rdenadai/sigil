@@ -12,7 +12,7 @@ superseded-by:
 > executor; anonymous shared memory comes from SEP-044. Other systems are
 > future work, as in SEP-040.
 
-**Guide:** [Workers](../lang/04-expert/14-workers.md), [`std.worker`](../lang/std/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
+**Guide:** [Workers](../lang/04-expert/15-workers.md), [`std.worker`](../lang/std/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
 
 ## Motivation
 

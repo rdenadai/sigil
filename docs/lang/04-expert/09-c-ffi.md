@@ -281,7 +281,7 @@ libraries can live in one process, each with its own globals. Shared
 libraries are not supported with cl.exe yet.
 
 An export cannot perform effects. Call exports from one C thread at a time.
-In a library that uses [`std.worker`](14-workers.md), each C thread that calls an
+In a library that uses [`std.worker`](15-workers.md), each C thread that calls an
 export has its own module variables. They are not released when the thread ends.
 An error inside Sigil code, such as a failed `assert`, ends the C program.
 

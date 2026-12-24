@@ -2,6 +2,7 @@
 
 from src.codegen.base import CodegenBase, CodegenError
 from src.codegen.casts import CastCodegenMixin
+from src.codegen.contracts import ContractCodegenMixin
 from src.codegen.classes import ClassCodegenMixin
 from src.codegen.decorators import DecoratorCodegenMixin
 from src.codegen.ffi import ForeignFunctionCodegenMixin
@@ -34,6 +35,7 @@ class CodeGenerator(
     CollectionCodegenMixin,
     TypeOpsCodegenMixin,
     CastCodegenMixin,
+    ContractCodegenMixin,
     PropertiesCodegenMixin,
     TestingCodegenMixin,
     TaskCodegenMixin,

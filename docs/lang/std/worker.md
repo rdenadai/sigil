@@ -3,7 +3,7 @@
 **Status: implemented.** Linux only.
 
 `std.worker` runs functions in other threads, and moves values between them. Learn
-it in [Workers](../04-expert/14-workers.md).
+it in [Workers](../04-expert/15-workers.md).
 
 ```sigil
 import std.worker as worker

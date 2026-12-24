@@ -14,7 +14,7 @@ with their signatures, their errors, and a small program.
 | [`std.env`](env.md) | read program arguments and environment variables | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
-| [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/14-workers.md) |
+| [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/15-workers.md) |
 | [`std.testing`](testing.md) | make values for tests with parameters | [Testing](../02-intermediate/09-testing.md#property-tests) |
 | [`std.net`](net.md) | look up names and talk to TCP servers | [Async](../04-expert/02-async.md#talking-to-a-server-with-stdnet) |
 
