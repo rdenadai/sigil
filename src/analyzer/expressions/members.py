@@ -447,7 +447,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if not isinstance(record, RecordSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
-            attribute = record.fields.get(str(member.value))
+            attribute = self._record_field(record, str(member.value))  # type: ignore[attr-defined]
             if attribute is None:
                 self._raise_error(
                     f"Unknown member '{member.value}' on '{record.name}'",

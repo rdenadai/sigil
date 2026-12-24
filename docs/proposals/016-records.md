@@ -45,9 +45,10 @@ compares corresponding fields in declaration order.
 **Effect typing ([SEP-022](022-effects.md)):** an omitted
 field's default contributes its effects to record construction. An explicitly
 supplied field skips that default, including inferred `Blocking`. Constructing
-a record with a blocking omitted default is invalid in async code. A default
-that builds its own record without the field, directly or through the defaults of
-other records and variants, never ends and is the error `E0379`.
+a record with a blocking omitted default is invalid in async code. A default can use
+a field that is declared later, in its own record or in another one, when that field
+has a written type. A default that builds its own record without the field, directly or
+through the defaults of other records and variants, never ends and is the error `E0379`.
 
 Records accept primitives, strings, records, tuples, options, arrays,
 results, and collections when all nested values are record-storable. Union
