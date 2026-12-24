@@ -68,6 +68,14 @@ def spelled(parameter: str) -> str:
     return parameter.rstrip("'")
 
 
+class TypeParameterScope(dict[str, TypeParameterType]):
+    """The type parameters that a declaration makes visible, and their bounds."""
+
+    def __init__(self, names: tuple[str, ...], bounds: tuple[ASTNode | str | None, ...]) -> None:
+        super().__init__({spelled(name): TypeParameterType(name) for name in names})
+        self.bounds = dict(zip(names, bounds))
+
+
 class TypeResolutionMixin:
     """Turn declared types into semantic types."""
 
@@ -111,8 +119,9 @@ class TypeResolutionMixin:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
 
-    def _push_type_parameters(self: Any, names: tuple[str, ...]) -> None:
-        self._type_parameters.append({spelled(name): TypeParameterType(name) for name in names})
+    def _push_type_parameters(self: Any, names: tuple[str, ...], bounds: tuple[ASTNode | str | None, ...] = ()) -> None:
+        """Make type parameters visible, with the `bounds` of a declaration that no scope can name yet."""
+        self._type_parameters.append(TypeParameterScope(names, bounds))
 
     def _pop_type_parameters(self: Any) -> None:
         self._type_parameters.pop()
@@ -152,7 +161,12 @@ class TypeResolutionMixin:
     def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
         """Resolve the full protocol bound, including its type arguments."""
         found = self._bound_declaration(name)
-        return self._bound_type(found[0]) if found is not None else None
+        bound = found[0] if found is not None else None
+        if bound is None:
+            bound = next(
+                (scope.bounds[name] for scope in reversed(self._type_parameters) if name in scope.bounds), None
+            )
+        return self._bound_type(bound) if bound is not None else None
 
     def _declared_bound(self: Any, name: str) -> ASTNode | str | None:
         found = self._bound_declaration(name)
