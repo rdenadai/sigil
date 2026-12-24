@@ -33,7 +33,9 @@ narrows `value` in the code the test guards. See
 union values by content. Lists, arrays, sets and maps also compare by content:
 `[1, 2] == [1, 2]` and `{1, 2} == {2, 1}` are true. Lists and arrays compare in
 order; sets and maps ignore order. Use `is` to test whether two names refer to
-the same collection. A union also compares with one of its member values
+the same collection. Two objects of a class are equal when they are the same object,
+or when the method `equals` of the class says so: see
+[Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). A union also compares with one of its member values
 or with a narrower union, so `u == 3` is true only when `u` holds an `int32`
 equal to `3`. The same rule finds member values in collections of unions, as
 in `3 in values`. See

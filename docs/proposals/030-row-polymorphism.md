@@ -156,7 +156,7 @@ records are hashable. Floating-point fields follow IEEE comparison, as record
 `==` does.
 
 The same rule applies to every protocol value that holds a record. A protocol
-value that holds a class compares by identity, like class `==`.
+value that holds a class compares like class `==`.
 
 Membership follows the same rule in every form. `value in items` and
 `items.contains(value)` accept a row or protocol value of the element type,

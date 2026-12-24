@@ -225,13 +225,7 @@ class RecordAnalyzerMixin:
                         TypeMismatchError,
                         code="E0373",
                     )
-                field_type = (
-                    self._type_from_ast(declaration.declared_type)
-                    if declaration.declared_type is not None
-                    else self._validate_named_type(declaration.type_name, member)  # type: ignore[attr-defined]
-                    if declaration.type_name
-                    else self._annotation_type(declaration.attr_type, declaration.type_name)
-                )
+                field_type = self._field_type(member)
                 if declaration.name in record.fields:
                     self._raise_error(
                         f"Duplicate {record.noun.lower()} field '{declaration.name}'", member, code="E0360"
@@ -316,6 +310,44 @@ class RecordAnalyzerMixin:
         for child in nested:
             self._validate_record_storage(child, node, noun)
 
+    def _record_field(self: Any, record: RecordSymbol, name: str) -> Any:
+        """Find a field, also one of a declaration whose defaults are still being analyzed, or return None."""
+        if name in record.fields or not isinstance(record.declaration, ASTNode):
+            return record.fields.get(name)
+        member = next(
+            (
+                field
+                for field in record.declaration.children
+                if field.type == ASTType.RECORD_FIELD and field.value.name == name
+            ),
+            None,
+        )
+        if member is None:
+            return None
+        declaration = member.value
+        if declaration.declared_type is None and declaration.type_name is None:
+            if declaration.attr_type == TokenAnnotationTypes.NONE:
+                self._raise_error(
+                    f"The type of field '{name}' of '{record.name}' is not known yet",
+                    member,
+                    TypeMismatchError,
+                    code="E0373",
+                    help=f"Write the type of '{name}'",
+                )
+        self._push_type_parameters(record.type_parameters, record.type_parameter_bounds)
+        try:
+            return VariableSymbol(name, self._field_type(member), is_const=True)
+        finally:
+            self._pop_type_parameters()
+
+    def _field_type(self: Any, member: ASTNode) -> SemanticType:
+        declaration = member.value
+        if declaration.declared_type is not None:
+            return self._type_from_ast(declaration.declared_type)
+        if declaration.type_name:
+            return self._validate_named_type(declaration.type_name, member)
+        return self._annotation_type(declaration.attr_type, declaration.type_name)
+
     def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
         record = self.current_scope.lookup(str(node.value))
         if not isinstance(record, RecordSymbol):
@@ -364,9 +396,10 @@ class RecordAnalyzerMixin:
         seen: set[str] = set()
         has_spread = any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children)
         supplied = {str(field.value): field for field in node.children if field.type != ASTType.SPREAD_EXPRESSION}
-        if not record.fields and isinstance(record.declaration, ASTNode):
+        if isinstance(record.declaration, ASTNode) and not has_spread:
+            # The default of a field can build a record whose declaration is not analyzed to its end.
             for field in record.declaration.children:
-                if field.type == ASTType.RECORD_FIELD and field.value.name not in supplied and not has_spread:
+                if field.type == ASTType.RECORD_FIELD and field.value.name not in {*supplied, *record.fields}:
                     if field.children:
                         self._check_effects(self._pending_initializer_effects(field.children[0]), node)
                     else:
@@ -406,7 +439,7 @@ class RecordAnalyzerMixin:
             if name in seen and not has_spread:
                 self._raise_error(f"Duplicate field '{name}'", field_node, code="E0360")
             seen.add(name)
-            field = record.fields.get(name)
+            field = self._record_field(record, name)
             if field is None:
                 self._raise_error(
                     f"Unknown field '{name}'",
@@ -441,7 +474,7 @@ class RecordAnalyzerMixin:
                 )
         self._infer_from_present_values(  # type: ignore[attr-defined]
             [
-                (record.fields[str(field.value)].type, self._node_type(field.children[0]))  # type: ignore[attr-defined]
+                (self._record_field(record, str(field.value)).type, self._node_type(field.children[0]))  # type: ignore[attr-defined]
                 for field in node.children
                 if field.type != ASTType.SPREAD_EXPRESSION
             ],
@@ -476,7 +509,7 @@ class RecordAnalyzerMixin:
                         "Record spread requires the same specialized type", field_node, TypeMismatchError, code="E0300"
                     )
                 continue
-            field = record.fields[str(field_node.value)]
+            field = self._record_field(record, str(field_node.value))
             expected = self._substitute_type(field.type, bindings)
             self._close_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             self._contextualize_literal(field_node.children[0], expected)  # type: ignore[attr-defined]

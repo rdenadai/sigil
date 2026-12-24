@@ -168,6 +168,9 @@ pure fn label(items: list[Item]) -> string:
 This is an error, because the text of the list calls `Item.to_string`, which
 changes the item. Without the line that counts, `label` is pure.
 
+The same rule holds for `equals` and `hash`, which `==`, `in`, `contains`, sets and
+map keys run ([Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing)).
+
 ## Finishing a value
 
 A pure function can finish a [`linear` variable](13-linear-and-affine.md) that it

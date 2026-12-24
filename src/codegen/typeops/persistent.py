@@ -1,4 +1,4 @@
-"""TypeOps of the persistent collections, whose frozen copies share nodes and which compare by content."""
+"""The frozen copies of persistent collections, which share nodes."""
 
 from __future__ import annotations
 
@@ -21,9 +21,6 @@ from src.analyzer.types import (
     UnionType,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
 _POINTER = ir.IntType(8).as_pointer()
 
 
@@ -31,9 +28,7 @@ class PersistentTypeOpsCodegenMixin:
     if TYPE_CHECKING:
         _class_type_substitutions: dict[str, dict[str, SemanticType]]
         _class_types: dict[str, ir.IdentifiedStructType]
-        _virtual_method: Callable[[ir.IRBuilder, ir.Value, str, int, ir.Function], ir.Value]
         _vtable_globals: dict[str, ir.GlobalVariable]
-        _vtable_slots: dict[str, dict[str, int]]
         module: ir.Module
 
     def _persistent_layout(self, semantic_type: SemanticType) -> str | None:
@@ -98,41 +93,3 @@ class PersistentTypeOpsCodegenMixin:
         value = builder.load(builder.bitcast(slot, _POINTER.as_pointer()))
         with builder.if_then(self._has_layout(builder, value, layout)):
             builder.ret(ir.Constant(ir.IntType(1), 1))
-
-    def _persistent_method(self, semantic_type: SemanticType, name: str) -> ir.Function | None:
-        """Return the `equals` or `hash` of a persistent collection; its private nodes have none."""
-        layout = self._persistent_layout(semantic_type)
-        if layout is None or name not in self._vtable_slots.get(layout, {}):
-            return None
-        function = self.module.globals.get(f"{layout}.{name}")
-        return function if isinstance(function, ir.Function) else None
-
-    def _call_persistent_method(
-        self, builder: ir.IRBuilder, function: ir.Function, name: str, values: tuple[ir.Value, ...]
-    ) -> ir.Value:
-        """Call the method that the class of the first object has."""
-        layout = function.name.removesuffix(f".{name}")
-        arguments = [
-            builder.bitcast(value, argument.type) for value, argument in zip(values, function.args, strict=True)
-        ]
-        method = self._virtual_method(builder, arguments[0], name, self._vtable_slots[layout][name], function)
-        return builder.call(method, arguments)
-
-    def _emit_persistent_protocol_equality(self, layout: str) -> tuple[ir.Constant, ir.Constant, ir.Constant] | None:
-        """Return the type tag, equal and hash witness slots of a persistent collection behind a protocol."""
-        slots = []
-        for name, returns, count in (("equals", ir.IntType(1), 2), ("hash", ir.IntType(64), 1)):
-            method = self._persistent_method(ClassType(layout), name)
-            if method is None:
-                return None
-            function = ir.Function(
-                self.module,
-                ir.FunctionType(returns, (_POINTER,) * count),
-                name=self.module.scope.deduplicate(f"sigil.protocol.{name}.{layout}"),
-            )
-            function.linkage = "internal"
-            builder = ir.IRBuilder(function.append_basic_block("entry"))
-            builder.ret(self._call_persistent_method(builder, method, name, function.args))
-            slots.append(function.bitcast(_POINTER))
-        # Every module sees one vtable of a class, so its address tells the class.
-        return self._vtable_globals[layout].bitcast(_POINTER), slots[0], slots[1]
