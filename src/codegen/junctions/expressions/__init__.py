@@ -7,6 +7,7 @@ from typing import Any
 from llvmlite import ir
 
 from src.analyzer.types import BOOL, BYTE, NONE, JunctionType, OptionType, ResultType, SemanticType, UnionType
+from src.codegen.junctions.expressions.narrowing import JunctionNarrowingCodegenMixin
 from src.codegen.junctions.expressions.operators import JunctionOperatorCodegenMixin
 from src.codegen.junctions.expressions.retyping import JunctionRetypeCodegenMixin
 from src.codegen.junctions.expressions.writes import JunctionMemberWriteCodegenMixin
@@ -14,7 +15,12 @@ from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
-class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCodegenMixin, JunctionRetypeCodegenMixin):
+class JunctionCodegenMixin(
+    JunctionMemberWriteCodegenMixin,
+    JunctionOperatorCodegenMixin,
+    JunctionRetypeCodegenMixin,
+    JunctionNarrowingCodegenMixin,
+):
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         semantic_type = self._node_semantic_type(node)
         if expected_type == BOOL and isinstance(semantic_type, JunctionType):
