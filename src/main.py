@@ -323,7 +323,7 @@ def shared_library(
     )
     link = link.extended(libraries)
     try:
-        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=[*cflags, "-fPIC"])
+        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return False
@@ -657,7 +657,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         try:
             if module_graph is None:
                 raise RuntimeError("Module graph is missing after successful parsing")
-            comptime = Runner(build_dir, check=args.check)
+            comptime = Runner(build_dir, check=args.check, optimize=args.optimize)
             module_analyses = analyze_module_graph(
                 module_graph, comptime, check=args.check, optimize=args.optimize and not args.check
             )
