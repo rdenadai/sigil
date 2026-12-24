@@ -6,6 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, VariableSymbol
 from src.analyzer.types import (
+    BOOL,
     NONE,
     STRING,
     CollectionType,
@@ -281,7 +282,6 @@ class EffectsCodegenMixin(
             self._current_return_type = None
         self._locals = dict(previous_locals)
         self._local_semantic_types = dict(previous_types)
-        owned: list[tuple] = []
         tracked = self._cleanup_snapshot()  # type: ignore[attr-defined]
         enclosing_temporaries = getattr(self, "_expression_temporaries", [])
         self._expression_temporaries: list[tuple] = []
@@ -290,20 +290,7 @@ class EffectsCodegenMixin(
                 if statement.type == ASTType.FUNCTION_DECLARATION:
                     self._emit_local_function_declaration(statement)
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
-                    semantic_type = self._analysis["node_types"][id(statement)]
-                    if self._type_substitutions:
-                        semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
-                    initial = statement.children[0]
-                    managed = self._cps_owned_value_type(semantic_type)
-                    value = self._emit_expression(initial, semantic_type)
-                    if managed and self._effect_value_is_borrowed(initial):
-                        self._retain_managed(value, semantic_type)
-                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
-                    slot = self._entry_alloca(value.type, f"{statement.value.name}.effect.finally")
-                    self._builder.store(value, slot)
-                    self._locals[statement.value.name] = slot
-                    self._local_semantic_types[statement.value.name] = semantic_type
-                    owned.append((slot, semantic_type))
+                    self._emit_declaration(statement)
                 elif statement.type == ASTType.CALL_EXPRESSION or statement.type in DISCARDED_EXPRESSIONS:
                     self._emit_effect_discarded(statement)
                 elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
@@ -313,12 +300,14 @@ class EffectsCodegenMixin(
                     taken = self._builder.function.append_basic_block("effect_cleanup_then")
                     skipped = self._builder.function.append_basic_block("effect_cleanup_else")
                     done = self._builder.function.append_basic_block("effect_cleanup_done")
-                    self._builder.cbranch(self._emit_expression(arms[0].value), taken, skipped)
+                    self._builder.cbranch(self._emit_expression(arms[0].value, BOOL), taken, skipped)
                     for block, arm in zip((taken, skipped), arms, strict=True):
                         self._builder.position_at_end(block)
                         self._emit_effect_cleanup(arm.children)
                         self._builder.branch(done)
                     self._builder.position_at_end(done)
+                elif statement.type == ASTType.ELLIPSIS_LITERAL:
+                    continue
                 elif statement.type == ASTType.ASSERT_STATEMENT:
                     self._emit_assert(statement)
                 elif statement.type == ASTType.MATCH_STATEMENT:
@@ -344,8 +333,6 @@ class EffectsCodegenMixin(
                 # As in a plain block: release what the statement owned besides its value.
                 self._drain_expression_temporaries()  # type: ignore[attr-defined]
             self._release_tracked_since(tracked)  # type: ignore[attr-defined]
-            for slot, semantic_type in reversed(owned):
-                self._release_managed(self._builder.load(slot), semantic_type)
         finally:
             self._discard_tracked_since(tracked)  # type: ignore[attr-defined]
             self._expression_temporaries = enclosing_temporaries
@@ -353,7 +340,7 @@ class EffectsCodegenMixin(
             self._local_semantic_types = previous_types
             self._closure_locals = previous_closures
             if not has_return_type:
-                del self._current_return_type
+                self.__dict__.pop("_current_return_type", None)
 
     def _effect_member_call_is_pure(self, member):
         """Report whether a resolved method call performs no effect."""
