@@ -10,7 +10,7 @@ import re
 REFINEMENT_ERROR = "$RefinementError"
 _MARK = "$contract$"
 # The owner of a method also has the name of its module, which a message leaves out.
-_CLAUSE = re.compile(r"'(?:\w*__)?([\w$]+)\$contract\$(requires|ensures|invariant|where)\d+'")
+_CLAUSE = re.compile(r"'(?:\w*__)?([\w$]+)\$contract\$(requires|ensures|invariant|decreases|where)\d+'")
 _MADE = re.compile(r"(?:\w*__)?([\w$]+)\$contract\$\w+")
 
 

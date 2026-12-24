@@ -9,6 +9,7 @@ it, in their order, so the lowering sees a plain template of locals.
 
 from itertools import count
 
+from src.analyzer.contracts.loops import checks_of
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -387,7 +388,8 @@ class SurfaceCPSCodegenMixin:
             token=loop.token,
         )
         loop.value = None
-        loop.children[:0] = [*prefix, exit]
+        start = len(checks_of(loop))
+        loop.children[start:start] = [*prefix, exit]
 
     def _cps_surface_spills(self, node):
         """Report a `handle` or an effectful string template evaluated as part of `node`."""

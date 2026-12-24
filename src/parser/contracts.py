@@ -1,4 +1,7 @@
-"""Contract clauses: `requires` and `ensures` of a function, `invariant` of a record, and `where` of a type."""
+"""Contract clauses of functions, records, loops, and refinement types."""
+
+from collections.abc import Set
+from typing import Any
 
 from src.lexer import TokenDelimiter, TokenIdentifier, TokenIndentation, TokenKeyword, TokenLiteral, TokenOperator
 from src.parser.base import ParserBase
@@ -15,8 +18,12 @@ _AFTER_VARIABLE = {
 }
 
 
+FUNCTION_CLAUSES = frozenset({"requires", "ensures"})
+LOOP_CLAUSES = frozenset({"invariant", "decreases"})
+
+
 class ContractParserMixin(ParserBase):
-    def _starts_contract_clause(self, kinds: set[str]) -> bool:
+    def _starts_contract_clause(self, kinds: Set[str]) -> bool:
         """The words are keywords only as the first word of a line in these places, so they stay usable as names."""
         token, following = self._current_token(), self._next_token()
         return (
@@ -33,9 +40,23 @@ class ContractParserMixin(ParserBase):
         token = self._match({TokenIdentifier.IDENTIFIER})
         condition = self._expression()  # type: ignore[attr-defined]
         metadata = {"source_text": self._source_text(start) or token.value}
-        if self._accept({TokenDelimiter.COMMA}):
+        if token.value != "decreases" and self._accept({TokenDelimiter.COMMA}):
             metadata["message"] = str(self._match({TokenLiteral.STRING}).value)
         return ASTNode(ASTType.CONTRACT_CLAUSE, token.value, [condition], token, metadata)
+
+    def _take_clauses(self, metadata: dict[str, Any], clauses: list[ASTNode], body: list[ASTNode], owner: str) -> None:
+        """Keep the clauses that a block started with, which do not replace its statements."""
+        if not clauses:
+            return
+        metadata["contract"] = tuple(clauses)
+        if not body:
+            token = clauses[-1].token
+            raise ParserError(
+                f"A {owner} needs a statement after its contract",
+                line=token.line if token else None,
+                column=token.column if token else None,
+                code="E0400",
+            )
 
     def _refinement_declaration(self) -> ASTNode:
         """Parse `type Port = int32 where 1 <= value <= 65535`; `where` is a keyword only here."""

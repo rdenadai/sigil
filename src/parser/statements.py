@@ -7,6 +7,7 @@ inheritance; the public ``Parser`` wires this mixin together with
 ``ExpressionParserMixin`` and ``ParserBase``.
 """
 
+from collections.abc import Set
 from typing import Any
 
 from src.lexer import (
@@ -25,7 +26,7 @@ from src.parser.constants import (
     TYPE_DEFAULT_FACTORIES,
     TYPE_PARSE,
 )
-from src.parser.contracts import ContractParserMixin
+from src.parser.contracts import FUNCTION_CLAUSES, ContractParserMixin
 from src.parser.declarations import DeclarationStatementParserMixin, ExternParserMixin
 from src.parser.loops import LoopParserMixin
 from src.parser.matching import MatchParserMixin
@@ -126,7 +127,9 @@ class StatementParserMixin(
         declaration.metadata["ownership"] = word.value
         return declaration
 
-    def _get_wrapped_block(self, clauses: list[ASTNode] | None = None) -> list[ASTNode]:
+    def _get_wrapped_block(
+        self, clauses: list[ASTNode] | None = None, words: Set[str] = FUNCTION_CLAUSES
+    ) -> list[ASTNode]:
         """Parse a block of statements wrapped in indentation.
 
         Recovers from individual malformed statements via
@@ -135,7 +138,7 @@ class StatementParserMixin(
         instead of bubbling the error up and dropping the whole function;
         see tests/parser/test_parser_recovery.py.
 
-        The contract clauses at the start of a function body go to ``clauses``.
+        The contract clauses at the start of the block, which start with one of ``words``, go to ``clauses``.
         """
         body: list[ASTNode] = []
         block_depth = self._open_block()
@@ -161,7 +164,7 @@ class StatementParserMixin(
             elif self._skip_unexpected_indentation(block_depth):
                 continue
             try:
-                if clauses is not None and not body and self._starts_contract_clause({"requires", "ensures"}):
+                if clauses is not None and not body and self._starts_contract_clause(words):
                     clauses.append(self._contract_clause())
                     self._expect_line_end(clauses[-1])
                     continue
@@ -432,15 +435,7 @@ class StatementParserMixin(
             self._match({TokenDelimiter.COLON})
             body = self._get_wrapped_block(clauses)
         metadata: dict[str, Any] = {"extern_variadic": True} if variadic else {}
-        if clauses:
-            metadata["contract"] = tuple(clauses)
-            if not body:
-                raise ParserError(
-                    "A function needs a statement after its contract",
-                    line=clauses[-1].token.line,
-                    column=clauses[-1].token.column,
-                    code="E0400",
-                )
+        self._take_clauses(metadata, clauses, body, "function")
 
         function = ASTNode(
             type=(

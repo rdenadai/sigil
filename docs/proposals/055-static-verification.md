@@ -111,8 +111,27 @@ pure fn sum_to(n: int32) -> int64:
 ```
 
 `invariant` and `decreases` are contextual keywords as the first lines of a
-loop body. A loop without an invariant gets only the facts that hold
-before it; it is verified only if that is enough.
+loop body, in every function, in `for`, and in `loop` without a condition. Their
+expressions are pure, as in `requires`. A loop without an invariant gets only the facts
+that hold before it; it is verified only if that is enough.
+
+They are contracts, so a program checks them also without `--verify`, and the report of a
+failure ends with `blame: loop`:
+
+- `invariant` runs before the first test of the loop, and each time that control comes
+  back to the test: at the normal end of the body and at `continue`, after a `finally`
+  around it. It does not run on `break`, `return` or an error.
+- `decreases` is optional. Its value is an integer that is 0 or more when the body starts,
+  and smaller each time that control comes back to the test. A loop without it is only
+  proven partially, which the summary says.
+- After the test ends a loop, the invariant and the negated test hold. After a `break`,
+  the invariant at the start of that iteration and the facts on the path to the `break`
+  hold.
+- In a `for` over a range, a clause can name the variable. It is the value of the next
+  iteration, and the first value not taken when the loop ends. When the type cannot hold
+  that value, as after `0..=2147483647`, the last check leaves out the clauses with the
+  variable. For another iterable a clause cannot name it (`E0400`), because it has no value
+  before the first iteration and after the last one.
 
 Calls are modular: a call uses the callee's contract, not its body. A pure,
 total function used in a specification is also unfolded a bounded number of

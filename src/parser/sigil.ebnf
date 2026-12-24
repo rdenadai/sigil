@@ -263,9 +263,9 @@ macro_parameter = identifier | "..." identifier;
 conditional_statement = "if", expression, colon, block,
                         { "else", "if", expression, colon, block },
                         [ "else", colon, block ];
-loop_statement = "loop", [ expression ], colon, block;
+loop_statement = "loop", [ expression ], colon, loop_block;
 for_statement = "for", binding, [ comma, binding ], "in", expression,
-                colon, block;
+                colon, loop_block;
 binding = identifier | placeholder;
 match_statement = "match", expression, colon, match_block;
 match_expression = "match", expression, colon, match_block;
@@ -601,9 +601,9 @@ migration_declaration = "migrate", identifier, colon, block;
 
 block = newline, indent, { statement, statement_end }, dedent;
 
-(* `requires`, `ensures` and `invariant` are contextual keywords (SEP-047): the
-   first word of a line that starts a function body or follows the fields of a
-   record. A line where `:`, `,`, `.`, `[`, an operator other than `-`, or the
+(* `requires`, `ensures`, `invariant` and `decreases` are contextual keywords
+   (SEP-047, SEP-055): the first word of a line that starts the body of a
+   function or a loop, or follows the fields of a record. A line where `:`, `,`, `.`, `[`, an operator other than `-`, or the
    end of the line comes next is about a name spelled like that. Everywhere
    else they are ordinary identifiers. A lambda and a protocol method take no
    clause. *)
@@ -611,6 +611,9 @@ function_block = newline, indent, { contract_clause }, statement, statement_end,
                  { statement, statement_end }, dedent;
 contract_clause = ( "requires" | "ensures" ), expression, [ comma, string_literal ], newline;
 invariant_clause = "invariant", expression, [ comma, string_literal ], newline;
+loop_block = newline, indent, { invariant_clause | decreases_clause }, statement, statement_end,
+             { statement, statement_end }, dedent;
+decreases_clause = "decreases", expression, newline;
 
 (* Inside `(`, `[` and `{` the lexer emits none of these tokens: line breaks and
    indentation have no meaning there. The exception is the `match_block` or

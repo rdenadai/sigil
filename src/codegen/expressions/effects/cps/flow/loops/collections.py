@@ -2,6 +2,7 @@
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.contracts.loops import body_of
 from src.analyzer.types import (
     BOOL,
     CHAR,
@@ -32,7 +33,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             and len(set(bindings)) == len(bindings)
             and not set(bindings) & names
             and self._cps_sequence_supported(
-                loop.children[len(iterators) + 1 :],
+                body_of(loop),
                 names | set(bindings),
                 result_type=result_type,
                 allow_fallthrough=True,
@@ -96,6 +97,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             head = loop_function.append_basic_block("effect_string_head")
             self._builder.branch(head)
             self._builder.position_at_end(head)
+            self._emit_loop_checks(loop)
             index = self._builder.load(index_slot)
             body = loop_function.append_basic_block("effect_string_body")
             completed = loop_function.append_basic_block("effect_string_done")
@@ -147,7 +149,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             previous, quiet = self._cps_enter_quiet_loop(loop_function, head, frame, carried, iteration_tracking)
             try:
                 self._emit_cps_sequence(
-                    loop.children[len(iterators) + 1 :],
+                    body_of(loop),
                     function,
                     repeat,
                     cleanup=cleanup,
@@ -197,7 +199,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         iterators = loop.value
         iterable = loop.children[len(iterators)]
         bindings = [iterator.value for iterator in iterators]
-        body = loop.children[len(iterators) + 1 :]
+        body = body_of(loop)
         # Normalization gives the loop a local of its own when the body assigns the collection.
         return (
             iterable.value in names
@@ -257,6 +259,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             head = loop_function.append_basic_block("effect_list_head")
             self._builder.branch(head)
             self._builder.position_at_end(head)
+            self._emit_loop_checks(loop)
             index = self._builder.load(index_slot)
             collection = self._builder.load(self._locals[iterable_name])
             if collection_kind == "array":
@@ -334,7 +337,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             )
             try:
                 self._emit_cps_sequence(
-                    loop.children[len(iterators) + 1 :],
+                    body_of(loop),
                     function,
                     repeat,
                     cleanup=cleanup,
