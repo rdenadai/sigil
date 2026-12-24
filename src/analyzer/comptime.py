@@ -4,24 +4,44 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.types import ArrayType, SemanticType
+from src.analyzer.types import INT8, INT32, INT64, ArrayType, SemanticType, UnknownType
+from src.comptime.values import PROBLEM, VALUE_INTEGER, VALUE_TYPE, type_of
 from src.parser.schema import ASTNode, ASTType
 
 # The arguments that a suggestion shows as the source has them.
 _SHORT = {ASTType.INTEGER_LITERAL, ASTType.IDENTIFIER}
+_INTEGERS = {INT8, INT32, INT64}
 
 
-class _UnknownLength(int):
-    """The length of an array that only a build knows. It equals every other one, so a check reports no mismatch."""
+class _Unknown(int):
+    """An integer that only a build knows. No limit excludes it, so a check reports nothing that a value could avoid."""
+
+    __slots__ = ()
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, int)
+        return other is self
 
     def __ne__(self, other: object) -> bool:
-        return not isinstance(other, int)
+        return not self == other
 
     def __hash__(self) -> int:
         return 0
+
+    def __lt__(self, other: int) -> bool:
+        return False
+
+    __gt__ = __lt__
+
+    def __le__(self, other: int) -> bool:
+        return True
+
+    __ge__ = __le__
+
+    def __neg__(self) -> int:
+        return self
+
+    def __add__(self, other: int) -> int:
+        return self
 
     def __str__(self) -> str:
         return "?"
@@ -30,19 +50,30 @@ class _UnknownLength(int):
         return "?"
 
 
+class _UnknownLength(_Unknown):
+    """The length of an array that only a build knows. It equals every other one, so a check reports no mismatch."""
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, int)
+
+    __hash__ = _Unknown.__hash__
+
+
+UNKNOWN_INTEGER = _Unknown()
 UNKNOWN_LENGTH = _UnknownLength()
 
 
-def depends_on_unknown_length(message: str) -> bool:
-    """Whether an error compares types by their names, where an unknown length still differs from a known one."""
-    return f", {UNKNOWN_LENGTH}]" in message
+def _without_refinement(kind: SemanticType) -> SemanticType:
+    """The type of a value that a build embeds, which has no name of a refinement."""
+    if isinstance(kind, ArrayType):
+        return ArrayType(_without_refinement(kind.element), kind.length)
+    return kind.wide or kind
 
 
 class ComptimeAnalyzerMixin:
     def _visit_ComptimeExpression(self: Any, node: ASTNode) -> ASTNode:
-        # `src/comptime` imports the analyzer, and most programs never need it.
-        from src.comptime.values import PROBLEM, VALUE_TYPE, type_of
-
         shape = node.metadata.get(VALUE_TYPE)
         if shape is not None:
             self._record_literal(node.children[0], kind := type_of(shape))
@@ -51,8 +82,17 @@ class ComptimeAnalyzerMixin:
         problem = node.metadata.get(PROBLEM)
         if problem is not None:
             raise problem
-        self._record_type(node, self._node_type(self._visit_expecting(node.children[0], None)))
+        self._record_type(node, _without_refinement(self._node_type(self._visit_expecting(node.children[0], None))))
         return node
+
+    def _comptime_integer(self: Any, node: ASTNode) -> int | None:
+        """The integer of a `comptime` expression, or the one that stands for an integer without a value."""
+        if VALUE_INTEGER in node.metadata:
+            return node.metadata[VALUE_INTEGER]
+        # Before the visit of the expression it has no type, and then it could be an integer.
+        kind = self.node_types.get(id(node))
+        is_integer = kind is None or isinstance(kind, UnknownType) or kind in _INTEGERS
+        return UNKNOWN_INTEGER if PROBLEM in node.metadata and is_integer else None
 
     def _record_literal(self: Any, node: ASTNode, kind: SemanticType) -> None:
         self._record_type(node, kind)
@@ -63,8 +103,6 @@ class ComptimeAnalyzerMixin:
         """The length that stands for a `comptime` value that is missing, or None when none is missing."""
         if not self._ast.get("comptime_unknown") or node.type == ASTType.INTEGER_LITERAL:
             return None
-        from src.comptime.values import PROBLEM
-
         pending = [node]
         while pending:
             part = pending.pop()

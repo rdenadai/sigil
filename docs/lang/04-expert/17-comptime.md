@@ -93,7 +93,8 @@ not hang it.
 `--check`, which the editor runs while you type, never writes a file. It uses the
 runtime and the values that the last build left in the `build` folder. Before the first
 build, or when a value takes longer than two seconds, the value is unknown. The check
-then reports nothing about it, and accepts each length of an array that depends on it.
+then reports nothing about it: it accepts each length of an array that depends on it, and
+takes it for a valid value of an `int8` or a [refinement type](15-refinement-types.md).
 A build always reports the error.
 
 ## Calls without `comptime`

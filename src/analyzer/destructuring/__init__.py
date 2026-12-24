@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.analyzer.conversions import COLLECTION_LITERALS, merges_keys
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, linkable_codegen_name
 from src.analyzer.open_types import close_type, is_open
@@ -220,7 +221,7 @@ class DestructuringAnalyzerMixin:
 
     @staticmethod
     def _known_ordered_comparison(left, right, operator):
-        if left is None or right is None:
+        if left is None or right is None or UNKNOWN_INTEGER in (left, right):
             return None
         op = getattr(operator, "value", operator)
         return {"<": left < right, "<=": left <= right, ">": left > right, ">=": left >= right}.get(op)

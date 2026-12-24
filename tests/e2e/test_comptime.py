@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from src.comptime.runner import Runner
+from tests.comptime.programs import errors
+from tests.comptime.valid_programs import VALID_PROGRAMS
 from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = E2E_SKIP
@@ -410,3 +413,8 @@ fn main() -> None:
     result = run_program(tmp_path, source, capture_native_output=True, optimize=True)
     assert result.returncode == normal.returncode != 0
     assert (result.stdout, result.stderr) == (normal.stdout, normal.stderr)
+
+
+@pytest.mark.parametrize("source", VALID_PROGRAMS.values(), ids=VALID_PROGRAMS)
+def test_a_build_accepts_what_a_check_has_to_accept(tmp_path: Path, runner: Runner, source: str) -> None:
+    assert errors(tmp_path, runner, source) == []

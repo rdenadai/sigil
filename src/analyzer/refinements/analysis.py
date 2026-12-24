@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.analyzer.contracts.folding import LENGTHS, constant
 from src.analyzer.contracts.lowering import call_node, identifier_node
 from src.analyzer.contracts.names import REFINEMENT_ERROR, check_name, clause_name, convert_name
@@ -29,6 +30,7 @@ from src.analyzer.statements import INTEGER_LIMITS
 from src.analyzer.symbols import FunctionSymbol, RefinementSymbol, qualified_codegen_name
 from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import FLOAT32, FLOAT64, ClassType, OptionType, SemanticType, UnionType, UnknownType, can_assign
+from src.comptime.values import VALUE_TYPE
 from src.lexer import TokenAnnotationTypes, TokenOperator
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
@@ -39,6 +41,7 @@ _LITERALS = {
     ASTType.BYTE_LITERAL,
     ASTType.CHAR_LITERAL,
     ASTType.STRING_LITERAL,
+    ASTType.COMPTIME_EXPRESSION,
 }
 
 
@@ -305,7 +308,14 @@ class RefinementAnalyzerMixin:
         negative = node.type == ASTType.UNARY_EXPRESSION and node.value == TokenOperator.MINUS
         number = self._constant_integer(node)
         fixed = number is not None and self._is_fixed_integer(node)
-        if not fixed and (node.children[0] if negative else node).type not in _LITERALS:
+        written = node.children[0] if negative else node
+        # Only a build knows the value of some `comptime` expressions, and a check accepts them.
+        unknown = (
+            number is UNKNOWN_INTEGER
+            or written.type == ASTType.COMPTIME_EXPRESSION
+            and VALUE_TYPE not in written.metadata
+        )
+        if not fixed and written.type not in _LITERALS:
             self._reject_unchecked(node, target, actual, symbol.name)
         self._contextualize_literal(node, wide)
         if wide in INTEGER_LIMITS and fixed:
@@ -319,6 +329,9 @@ class RefinementAnalyzerMixin:
         if converted:
             self._wrap_conversion(node, self._node_type(node))
             self._record_type(node, wide)
+        if unknown:
+            self._record_type(node, target)
+            return
         given = number if fixed else constant(node.children[0] if converted else node, {})
         values = {**self._known_lengths(), **({} if given is None else {"value": given})}
         answers = [constant(clause.metadata["condition"], values) for clause in symbol.clauses]

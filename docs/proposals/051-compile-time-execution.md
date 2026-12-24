@@ -304,11 +304,18 @@ three rules:
 - It reads the shared library and the values that a build left in the build
   folder, and writes nothing. A known value needs no child process.
 - Without the library, it does not evaluate.
-- All evaluations of one check have 2 seconds together.
+- All evaluations of one check have 2 seconds together, by the clock. More is no
+  error: the values are unknown.
 
-A value that a check cannot get is unknown, and an unknown value is no error. An
-array length that needs it equals every other length. A build always evaluates, so
-it reports what a check could not.
+A value that a check cannot get is unknown, and an unknown value is no error: the check
+accepts it wherever some value of its type is valid. An unknown array length equals every
+other length. An unknown integer fits an `int8`, an unknown value satisfies the condition of
+a refinement type, and an unknown divisor or step is not zero. Its type is known, so a
+`string` in the place of a `Port` is still an error. A build always evaluates, so it
+reports what a check could not.
+
+A build follows the same rule for the value of an expression that failed, so it reports
+that failure and not what follows from it.
 
 ### Proof by computation
 

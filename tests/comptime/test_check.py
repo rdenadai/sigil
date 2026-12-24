@@ -14,6 +14,7 @@ import pytest
 from src.comptime import evaluate
 from src.comptime.runner import Runner
 from tests.comptime.programs import errors
+from tests.comptime.valid_programs import VALID_PROGRAMS
 
 ROOT = Path(__file__).parents[2]
 PROGRAM = """
@@ -42,6 +43,32 @@ def test_a_check_without_a_build_reports_no_unknown_length(tmp_path: Path) -> No
     found = errors(tmp_path, runner, PROGRAM.replace("print(comptime square(3))", "print(missing)"), check=True)
     assert [error.code for error in found] == ["E0361"]
     assert sorted(path.name for path in tmp_path.iterdir()) == ["main.sl"]
+
+
+@pytest.mark.parametrize("source", VALID_PROGRAMS.values(), ids=VALID_PROGRAMS)
+def test_a_check_without_a_build_accepts_a_valid_program(tmp_path: Path, source: str) -> None:
+    assert errors(tmp_path, Runner(tmp_path, check=True), source, check=True) == []
+
+
+def test_a_check_reports_what_no_value_makes_valid(tmp_path: Path) -> None:
+    source = """type Port = int32 where 1 <= value <= 65535
+
+fn text() -> string:
+    return 'ab'
+
+const A: Port = comptime text()
+const B: int8 = comptime text()
+const C: array[int32, comptime 2 + 2] = [1, 2]
+
+fn main() -> None:
+    print(1)
+"""
+    found = errors(tmp_path, Runner(tmp_path, check=True), source, check=True)
+    assert [(error.line, error.message) for error in found] == [
+        (6, "Cannot assign string to Port"),
+        (7, "Cannot assign string to int8"),
+        (8, "Cannot assign list[int32] to array[int32, ?]"),
+    ]
 
 
 def test_a_check_after_a_build_knows_the_length(tmp_path: Path, comptime_folder: Path) -> None:

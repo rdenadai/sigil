@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.comptime import UNKNOWN_INTEGER
 from src.analyzer.matrix.elements import matrix_element_problem
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -321,6 +322,8 @@ class TypeResolutionMixin:
             length = self._constant_integer(node.children[1])
             if length is None or length < 0 or length > 9223372036854775807:
                 self._require_declared(node.children[1])
+                length = self._unknown_length(node.children[1])
+            elif length is UNKNOWN_INTEGER:
                 length = self._unknown_length(node.children[1])
             if length is None or length < 0 or length > 9223372036854775807:
                 self._raise_error(
