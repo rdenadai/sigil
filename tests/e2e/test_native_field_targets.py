@@ -422,7 +422,8 @@ class K:
 
 fn main() -> None:
     let k = K()
-    let (kept, _) = (k, 1)
+    let held = (k, 1)
+    let (kept, _) = held
     fn free(w: int32) -> None:
         k.n := w
     fn frozen(w: int32) -> None:

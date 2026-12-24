@@ -133,7 +133,9 @@ Destructuring checks every selected field or tuple position. A named field absen
 from the record and type mismatches are compile errors. `_` discards a value; no exhaustiveness
 check is added to `let`.
 
-List spread requires a list-compatible source and preserves element order.
+List spread requires a list-compatible source and preserves element order. Its
+elements join the type of the literal like single elements
+([SEP-009](009-collections.md)), so `[...numbers, 'text']` is a list of a union.
 Record spread is initially limited to named record literals; anonymous record
 construction requires a separate structural-record decision. Later fields
 override earlier fields. Call spread must have statically compatible tuple
