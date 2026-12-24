@@ -23,6 +23,7 @@ from src.analyzer.types import (
     TaskType,
     JunctionType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     RangeType,
@@ -587,6 +588,7 @@ class GenericAnalyzerMixin:
             (RangeType, ("element",)),
             (IteratorType, ("element",)),
             (TaskType, ("result",)),
+            (MatrixType, ("element",)),
         )
         if isinstance(expected, ClassValueType) and isinstance(actual, ClassValueType):
             self._infer_type_arguments(expected.instance, actual.instance, bindings, node)

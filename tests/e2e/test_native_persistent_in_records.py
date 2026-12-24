@@ -484,3 +484,17 @@ fn main() -> None:
     result = subprocess.run([asan_binary(tmp_path, tmp_path / "build" / "main.ll")], capture_output=True, text=True)
     assert (result.returncode, result.stderr) == (0, "")
     assert result.stdout == "2\n2\ntrue\nPair { a: PersistentVector, b: PersistentMap }\ntrue\ntrue\n"
+
+
+def test_a_record_copies_matrices(tmp_path: Path) -> None:
+    source = """record Box:
+    items: PersistentVector[Matrix[int32]]
+
+fn main() -> None:
+    let m: Matrix[int32] = m![1, 2]
+    let items = PersistentVector([m])
+    let box = Box { items: items }
+    m.set([0], 9)
+    print(`{items.get(0)} {box.items.get(0)} {box.items is items}`)
+"""
+    run_with_asan(tmp_path, IMPORT + source, "[9, 2] [1, 2] false\n")

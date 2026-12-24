@@ -15,6 +15,7 @@ from src.analyzer.types import (
     ArrayType,
     CollectionType,
     MapType,
+    MatrixType,
     OptionType,
     PrimitiveType,
     ResultType,
@@ -35,7 +36,7 @@ class BuiltinMemberCodegenMixin:
         node: ASTNode,
         member: ASTNode,
         receiver: ir.Value,
-        receiver_type: ArrayType | CollectionType | MapType | PrimitiveType,
+        receiver_type: ArrayType | CollectionType | MapType | MatrixType | PrimitiveType,
     ) -> ir.Value:
         """Call the runtime for a method of an array, list, set, map, or string."""
         arguments = member.metadata.get("bound_arguments", member.children)
@@ -45,6 +46,8 @@ class BuiltinMemberCodegenMixin:
             return self._builder.icmp_unsigned("==", receiver, ir.Constant(receiver.type, None), name="is_null")
         if isinstance(receiver_type, PrimitiveType):
             return self._emit_string_member(node, member, receiver, arguments)
+        if isinstance(receiver_type, MatrixType):
+            return self._emit_matrix_member(node, member, receiver, receiver_type, arguments)
         if isinstance(receiver_type, ArrayType):
             owner = "array"
         elif isinstance(receiver_type, MapType):

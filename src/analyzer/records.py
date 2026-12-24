@@ -27,6 +27,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     RecordType,
@@ -120,7 +121,7 @@ class RecordAnalyzerMixin:
         return all(
             member in {BOOL, BYTE, CHAR, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING}
             or isinstance(member, TypeParameterType)
-            or isinstance(member, MapType)
+            or isinstance(member, (MapType, MatrixType))
             or isinstance(member, CollectionType)
             and member.name.startswith(("list[", "set["))
             or isinstance(member, (EnumType, OptionType, RecordType, TupleType))

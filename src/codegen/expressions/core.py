@@ -238,6 +238,8 @@ class CoreCodegenMixin:
         if node.type == ASTType.ARRAY_LITERAL:
             element_type = semantic_type.element if isinstance(semantic_type, ArrayType) else INT32
             return self._emit_array(node, element_type)
+        if node.type == ASTType.MATRIX_LITERAL:
+            return self._emit_matrix(node)  # type: ignore[attr-defined]
         if node.type == ASTType.LIST_LITERAL:
             collection_type = semantic_type
             return self._emit_list(

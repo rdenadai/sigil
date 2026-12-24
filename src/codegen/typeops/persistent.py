@@ -13,6 +13,7 @@ from src.analyzer.types import (
     CollectionType,
     GenericType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     ResultType,
@@ -58,7 +59,7 @@ class PersistentTypeOpsCodegenMixin:
         if isinstance(semantic_type, UnionType):
             return all(map(self._never_changes, semantic_type.members))
         base = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
-        return not isinstance(base, (ArrayType, CollectionType, MapType, ClassType, ProtocolType))
+        return not isinstance(base, (ArrayType, CollectionType, MapType, MatrixType, ClassType, ProtocolType))
 
     def _has_layout(self, builder: ir.IRBuilder, value: ir.Value, layout: str) -> ir.Value:
         """Tell whether an object has exactly this class: a subclass can have fields that change."""

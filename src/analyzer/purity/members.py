@@ -251,6 +251,8 @@ class MemberScannerMixin:
             return result
         elif name == "get":
             join(element, arguments.get("default"))
+        elif full_name.startswith("matrix."):
+            return Cell()  # A copy, a new collection, or a number.
         elif name not in _READING_METHODS:
             self.add((UNKNOWN,), node, self.calls(name))
             return self.unfollowed((receiver, *arguments.values()), node, None, text=f"'{name}'")

@@ -19,6 +19,7 @@ from src.analyzer.types import (
     GenericType,
     IteratorType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     RangeType,
@@ -75,7 +76,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                     ),
                 )
                 and self._cps_supported_operation_result(member)
-                or isinstance(member, MapType)
+                or isinstance(member, (MapType, MatrixType))
                 or isinstance(member, CollectionType)
                 and member.name.startswith(("list[", "set["))
             )

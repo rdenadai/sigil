@@ -31,6 +31,7 @@ def emit_handle(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object 
             ASTType.LIST_LITERAL,
             ASTType.TUPLE_LITERAL,
             ASTType.ARRAY_LITERAL,
+            ASTType.MATRIX_LITERAL,
             ASTType.SET_LITERAL,
             ASTType.MAP_LITERAL,
             ASTType.CAST_EXPRESSION,

@@ -18,6 +18,7 @@ from src.analyzer.types import (
     HandleType,
     IteratorType,
     MapType,
+    MatrixType,
     RangeType,
     SemanticType,
     TupleType,
@@ -412,7 +413,9 @@ class HandleTypeOpsCodegenMixin:
         destination = builder.bitcast(copy.args[0], value_type.as_pointer())
         source = builder.bitcast(copy.args[1], value_type.as_pointer())
         snapshot_token = None
-        if isinstance(semantic_type, (IteratorType, RangeType, HandleType)):
+        if isinstance(semantic_type, (IteratorType, RangeType, HandleType)) and not isinstance(
+            semantic_type, MatrixType
+        ):
             runtime_name = self._handle_runtime_name(semantic_type, "retain")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
@@ -517,7 +520,7 @@ class HandleTypeOpsCodegenMixin:
             else:
                 builder.position_at_end(merge_block)
                 builder.store(ir.Constant(pointer, None), destination)
-        elif isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
+        elif isinstance(semantic_type, (ArrayType, CollectionType, MapType, MatrixType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "copy_frozen")
@@ -562,7 +565,7 @@ class HandleTypeOpsCodegenMixin:
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
         builder = ir.IRBuilder(freeze.append_basic_block("entry"))
-        if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType, MatrixType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "freeze")
@@ -630,7 +633,7 @@ class HandleTypeOpsCodegenMixin:
             )
             hash_builder.ret(hash_builder.load(identity_pointer))
             return copy, retain, release, freeze, equal, hash_function
-        if isinstance(semantic_type, (ArrayType, CollectionType, EnumType, MapType)) or (
+        if isinstance(semantic_type, (ArrayType, CollectionType, EnumType, MapType, MatrixType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "equals")
