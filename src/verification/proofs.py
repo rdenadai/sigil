@@ -21,6 +21,8 @@ class Checked:
     found: Conditions | None
     findings: list[Any]
     refused: set[Key] = field(default_factory=set)
+    # What the calls of lemmas in it need a complete proof of.
+    rests: frozenset[Source] = frozenset()
     # The functions that it took for proven, of those that matter to it.
     believed: frozenset[Source] = frozenset()
 
@@ -52,18 +54,19 @@ class Proofs:
         while True:
             for place, (module, subject) in wanted.items():
                 old = self.checked.get(place)
-                if old is None or old.found is not None and old.believed != old.found.rests & self.proven:
+                if old is None or old.believed != old.rests & self.proven:
                     self.checked[place] = new = self._check(module, subject, self.proven)
-                    new.believed = frozenset(new.found.rests & self.proven) if new.found is not None else frozenset()
+                    new.believed = new.rests & self.proven
             rests: set[Source] = set()
             for item in self.checked.values():
-                rests |= item.found.rests if item.found is not None else set()
+                rests |= item.rests
             reached = {id(known[source][1].node): known[source] for source in self._reached(rests, known)}
             if not reached.keys() <= wanted.keys():
                 wanted |= reached
                 continue
-            before, self.proven = self.proven, self.proven & self._complete()
+            before, self.proven = self.proven, self._still_proven()
             if not rests & (before - self.proven):
+                self.proven &= self._checked().keys()
                 return
 
     def _reached(self, rests: set[Source], known: dict[Source, tuple[str, Subject]]) -> set[Source]:
@@ -80,16 +83,33 @@ class Proofs:
                 pending.extend(item.found.uses)
         return found
 
-    def _complete(self) -> set[Source]:
-        uses = {
-            self._program.source_of(item.subject.node): item.found.uses
-            for item in self.checked.values()
-            if item.subject.symbol and item.found is not None and not item.findings and not item.found.partial
+    def _checked(self) -> dict[Source, Checked]:
+        return {
+            self._program.source_of(item.subject.node): item for item in self.checked.values() if item.subject.symbol
         }
-        while incomplete := [source for source, others in uses.items() if not others <= uses.keys()]:
-            for source in incomplete:
-                del uses[source]
-        return set(uses)
+
+    def _still_proven(self) -> frozenset[Source]:
+        """Take away what has no complete proof, and what rests on it.
+
+        A function that fails stays for now when it believed in one that goes: what that one says can be the reason,
+        and it is verified again without it.
+        """
+        checked = self._checked()
+        failed = {
+            source for source, item in checked.items() if item.found is None or item.findings or item.found.partial
+        }
+        waiting = {source for source in failed if checked[source].believed}
+        while True:
+            proven = set(self.proven - (failed - waiting))
+            while lost := [
+                source
+                for source in proven & checked.keys()
+                if (found := checked[source].found) is not None and not found.uses <= proven
+            ]:
+                proven.difference_update(lost)
+            if waiting == (still := {source for source in waiting if not checked[source].believed <= proven}):
+                return frozenset(proven)
+            waiting = still
 
     def doubt(self, item: Checked) -> str | None:
         """Why the calls of a lemma give no fact, when no other finding says so."""

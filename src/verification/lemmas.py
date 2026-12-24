@@ -41,16 +41,19 @@ class LemmasMixin:
         self.uses.add(source)
 
     def _call_lemma(self: Any, node: ASTNode, declaration: ASTNode) -> None:
+        source = self.program.source_of(declaration)
         if not self.program.verifies(declaration):
-            name = self.program.source_of(declaration)[1]
-            raise NotModelled(f"the lemma '{name}' of another package", node)
+            raise NotModelled(f"the lemma '{source[1]}' of another package", node)
+        self.rests.add(source)
         frame = getattr(self, "frame", None)
         before = self.cells, self._site, self._trusting, list(self._open)
         path, outer, unrun = self.path, self._lemma_call, self._unrun
         self._lemma_call, self._unrun = node, True
         try:
             self._call(node)
-        except _NoFact:
+        except (_NoFact, NotModelled) as reason:
+            if isinstance(reason, NotModelled) and source in self.proven:
+                raise
             self.cells, self._site, self._trusting, self._open = before
             if frame is not None:
                 self.frame = frame

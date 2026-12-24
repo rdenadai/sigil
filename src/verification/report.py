@@ -241,11 +241,13 @@ def _check(questions: Questions, program: Program, module: str, subject: Subject
     except NotModelled as gap:
         node = gap.node if gap.node is not None and gap.node.token is not None else subject.node
         if not subject.name:
-            return Checked(subject, None, [Finding("E0427", "this code is not verified: only functions are", node)])
+            text = "this code is not verified: only functions are"
+            return Checked(subject, None, [Finding("E0427", text, node)], rests=gap.rests)
         reason = gap.reason if gap.reason.startswith("it ") else f"it uses {gap.reason}"
-        return Checked(subject, None, [Finding("E0427", f"'{subject.name}' is not verified: {reason}", node)])
+        text = f"'{subject.name}' is not verified: {reason}"
+        return Checked(subject, None, [Finding("E0427", text, node)], rests=gap.rests)
     verifier = Verifier(questions, found)
-    checked = Checked(subject, found, [])
+    checked = Checked(subject, found, [], rests=frozenset(found.rests))
     # The lemmas and functions whose missing proof can be the reason.
     unproven = " and ".join(repr(name) for _, name in sorted(found.rests - proven))
     for obligation in found.obligations:

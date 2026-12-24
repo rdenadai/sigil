@@ -31,6 +31,8 @@ CLAIMS = [
     "{helper}(x) <= x",
     "{helper}(x) == {value}",
     "x % 7 < 7 and x >= 0",
+    # The solver has no translation of an order of strings.
+    "x > 3 and 'a' < 'b'",
 ]
 REQUIRES = ["x >= 0", "0 <= x <= 50", "x > 0 and x < 0", "x != 9", "x > 3"]
 

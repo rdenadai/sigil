@@ -192,6 +192,96 @@ def test_the_call_checks_nothing(tmp_path: Path, source: str, lines: list[int]) 
     assert _found(_verify(tmp_path, source)) == [("E0425", line) for line in lines]
 
 
+GENERIC = "pure fn same[T](value: T) -> T:\n    return value\n"
+
+
+@pytest.mark.parametrize(
+    ("lemma", "call"),
+    [
+        ("lemma fn claim(s: string) -> None:\n    ensures s < 'a' or s >= 'a'\n    return\n", "claim('b')"),
+        ("lemma fn claim(x: float64) -> None:\n    ensures x == x or x != x\n    return\n", "claim(1.5)"),
+        (GENERIC + "lemma fn claim(n: int32) -> None:\n    ensures same(n) == n\n    return\n", "claim(n)"),
+    ],
+    ids=["an-order-of-strings", "a-float", "a-generic-function"],
+)
+def test_a_lemma_without_a_translation_leaves_its_caller_as_it_is(tmp_path: Path, lemma: str, call: str) -> None:
+    source = f"{lemma}@verify(strict)\npure fn user(n: int32) -> int32:\n    requires n > 0\n    {call}\n    return 100 // n\n"
+    report = _verify(tmp_path, source)
+    assert [(item.code, item.severity) for item in report.findings if item.line <= lemma.count("\n")] == [
+        ("E0427", "warning")
+    ] * len(report.findings)
+    assert not report.failed and (report.proven, report.skipped) == (1, len(report.findings))
+    # The solver knows nothing from the call.
+    source = source.replace("requires n > 0", "requires n >= 0")
+    assert _found(_verify(tmp_path, source))[-1] == ("E0425", source.count("\n"))
+
+
+def test_a_lemma_after_one_without_a_translation_is_still_a_fact(tmp_path: Path) -> None:
+    """All lemmas count at first, so the second one believes in the first one until that fails."""
+    source = """\
+lemma fn claim(n: int32) -> None:
+    requires n > 3
+    ensures n > 0
+    order('a')
+lemma fn order(s: string) -> None:
+    ensures s < 'a' or s >= 'a'
+    return
+pure fn user(n: int32) -> int32:
+    requires n > 3
+    ensures result > 0
+    claim(n)
+    return n
+"""
+    report = _verify(tmp_path, source)
+    assert _found(report) == [("E0427", 6)] and report.proven == 2
+    # Two that wait for each other both fail.
+    source = """\
+lemma fn claim(n: int32) -> None:
+    requires n >= 0
+    ensures 'a' < 'b' and n > 0
+    decreases n
+    if n > 0:
+        other(n - 1)
+lemma fn other(n: int32) -> None:
+    requires n >= 0
+    ensures 'a' < 'b' and n > 0
+    decreases n
+    if n > 0:
+        claim(n - 1)
+pure fn user(n: int32) -> int32:
+    requires n >= 0
+    ensures result > 0
+    claim(n)
+    return n
+"""
+    assert _found(_verify(tmp_path, source)) == [("E0427", 3), ("E0427", 9), ("E0425", 15)]
+
+
+@pytest.mark.parametrize(
+    "lemma",
+    [
+        "type Positive = int32 where good(value)\n"
+        "lemma fn claim(n: int32) -> None:\n    ensures n > 0\n    let p = Positive(n)\n",
+        "type Positive = int32 where good(value)\n"
+        "lemma fn about(p: Positive) -> None:\n    ensures p > 0\n    return\n"
+        "lemma fn claim(n: int32) -> None:\n    ensures n > 0\n    about(Positive(n))\n",
+        "record Box:\n    n: int32\n    invariant good(n)\n"
+        "lemma fn claim(n: int32) -> None:\n    ensures n > 0\n    let box = Box { n: n }\n",
+        "record Box:\n    n: int32\n    invariant good(n)\n"
+        "lemma fn about(box: Box) -> None:\n    ensures box.n > 0\n    return\n"
+        "lemma fn claim(n: int32) -> None:\n    ensures n > 0\n    about(Box { n: n })\n",
+    ],
+    ids=["a-type", "a-type-in-a-call", "a-record", "a-record-in-a-call"],
+)
+def test_a_circle_through_a_condition_proves_nothing(tmp_path: Path, lemma: str) -> None:
+    """`good` is right only because of `claim`, which rests on the type or the record, whose condition is `good`."""
+    good = "pure fn good(n: int32) -> bool:\n    ensures result == (n > 0)\n    claim(n)\n    return true\n"
+    report = _verify(tmp_path, lemma + good + USER)
+    assert report.proven == 0
+    last = lemma.count("\n")
+    assert _found(report)[-2:] == [("E0425", last + 2), ("E0425", last + 6)]
+
+
 def test_a_lemma_about_its_caller_proves_nothing(tmp_path: Path) -> None:
     source = USER + "lemma fn claim(n: int32) -> None:\n    ensures user(n) > 0\n    return\n"
     assert _found(_verify(tmp_path, source)) == [("E0425", 2), ("E0427", 6)]

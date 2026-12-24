@@ -115,6 +115,8 @@ class NotModelled(Exception):
         super().__init__(reason)
         self.reason = reason
         self.node = node
+        # What the calls of lemmas before this place need a complete proof of.
+        self.rests: frozenset[Source] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

@@ -747,6 +747,9 @@ def conditions(
         follower.follow(module, subject)
     except RecursionError:
         raise NotModelled("an expression that nests too deeply", subject.node) from None
+    except NotModelled as gap:
+        gap.rests = frozenset(follower.rests)
+        raise
     return Conditions(
         follower.script,
         follower.obligations,

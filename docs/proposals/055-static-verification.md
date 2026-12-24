@@ -330,7 +330,8 @@ proven:
 - the same for the functions in the arguments of the call;
 - at the call, that the arguments can be computed and that `requires` holds.
 
-Otherwise the call gives no fact, and the caller is verified without it. The report says when the
+Otherwise the call gives no fact, and the caller is verified without it. That is also so for a
+lemma with something that has no translation, such as a `float64` (`E0427` at the lemma). The report says when the
 reason is not in the lemma itself (`it rests on 'half', which has no complete proof`), and a
 failed proof of the caller names the lemma. The call gives nothing for the paths on which it
 does not stand, as in the other branch of an `if`.
