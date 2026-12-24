@@ -1,6 +1,7 @@
 """Measure the Sigil programs of `benchmarks/programs`, or compare two earlier measurements.
 
     python benchmarks/run.py --output new.json --flag=--optimize
+    python benchmarks/run.py --flag=--optimize --old-compiler ../main
     python benchmarks/run.py --compare old.json new.json
 
 Each program is checked against its Python model before anything is measured. See README.md.
@@ -12,10 +13,11 @@ import json
 import os
 import platform
 import random
+import shlex
 import subprocess
 import sys
 import time
-from argparse import ArgumentParser, Namespace
+from argparse import ArgumentParser
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import median, quantiles
@@ -55,12 +57,10 @@ def measured(command: list[str], cwd: Path, output: Path) -> Sample:
 class Workload:
     """One program at one size, compiled by one compiler with one set of flags."""
 
-    def __init__(self, name: str, size: int, compiler: Path, flags: list[str], scratch: Path) -> None:
+    def __init__(self, name: str, size: int, expected: str, compiler: Path, flags: list[str], scratch: Path) -> None:
         self.name = name
         self.size = size
-        # In a process of its own: the memory of a model would raise the smallest peak that this one can measure.
-        model = [sys.executable, str(HERE / "models.py"), name, str(size)]
-        self.expected = subprocess.run(model, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+        self.expected = expected
         self._compiler = compiler
         self._flags = flags
         self._scratch = scratch
@@ -84,6 +84,12 @@ class Workload:
         if printed != self.expected:
             raise SystemExit(f"{self.name} {self.size} printed {printed!r}; the model says {self.expected!r}")
         return sample
+
+
+def model_result(name: str, size: int) -> str:
+    """What the Python model prints. Its own process: its memory would raise the smallest peak that this one measures."""
+    command = [sys.executable, str(HERE / "models.py"), name, str(size)]
+    return subprocess.run(command, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
 
 
 def first_line(command: list[str], cwd: Path) -> str:
@@ -124,37 +130,53 @@ def metadata(compiler: Path, flags: list[str], memory_floor: float) -> dict[str,
     }
 
 
-def measure(args: Namespace) -> dict[str, Any]:
-    compiler = args.compiler.resolve()
-    names = args.workloads or list(WORKLOADS)
+def measure(names: list[str], repeats: int, sides: list[tuple[Path, list[str]]]) -> list[dict[str, Any]]:
+    """Measure the programs with each side, a compiler and its flags, and return the report of each.
+
+    The two samples of a pair follow each other, so both meet the same machine.
+    """
     with TemporaryDirectory(prefix="sigil-bench-") as folder:
-        scratch = Path(folder)
-        workloads = []
+        root = Path(folder)
+        pairs = []
         for name in names:
-            workload = Workload(name, WORKLOADS[name][2], compiler, args.flag, scratch)
-            # Outside the samples: the first build of all also builds the C runtime, and the output must be right.
-            workload.compile()
-            workload.run()
-            workloads.append(workload)
+            size = WORKLOADS[name][2]
+            expected = model_result(name, size)
+            pair = []
+            for number, (compiler, flags) in enumerate(sides):
+                scratch = root / str(number)
+                scratch.mkdir(exist_ok=True)
+                workload = Workload(name, size, expected, compiler, flags, scratch)
+                # Outside the samples: the first build of all also builds the C runtime, and the output must be right.
+                workload.compile()
+                workload.run()
+                pair.append(workload)
+            pairs.append(pair)
             print(f"checked {name}", file=sys.stderr)
         # A child starts as a copy of this process, so the kernel never reports a smaller peak than this one.
-        floor = measured(["true"], scratch, scratch / "true.txt")["peak_bytes"]
-        report: dict[str, Any] = {"schema": SCHEMA, "metadata": metadata(compiler, args.flag, floor)}
+        floor = measured(["true"], root, root / "true.txt")["peak_bytes"]
+        about = [metadata(compiler, flags, floor) for compiler, flags in sides]
         loads = [os.getloadavg()[0]]
         reference = []
-        for number in range(args.repeats):
-            # A new order in each round, so that a slow minute of the machine does not fall on one workload.
-            tasks = [(workload, kind) for workload in workloads for kind in ("compile", "run")]
+        for number in range(repeats):
+            # A new order in each round, so that a slow minute of the machine does not fall on one workload or side.
+            tasks = [(pair, kind) for pair in pairs for kind in ("compile", "run")]
             random.shuffle(tasks)
-            for workload, kind in tasks:
-                workload.samples[kind].append(workload.compile() if kind == "compile" else workload.run())
-            reference.append(measured(REFERENCE, scratch, scratch / "reference.txt"))
+            for pair, kind in tasks:
+                for workload in random.sample(pair, len(pair)):
+                    workload.samples[kind].append(workload.compile() if kind == "compile" else workload.run())
+            reference.append(measured(REFERENCE, root, root / "reference.txt"))
             loads.append(os.getloadavg()[0])
-            print(f"round {number + 1} of {args.repeats}, load {loads[-1]:.1f}", file=sys.stderr)
-    report["metadata"]["load"] = [round(load, 2) for load in loads]
-    report["reference"] = reference
-    report["workloads"] = {workload.name: {"size": workload.size, **workload.samples} for workload in workloads}
-    return report
+            print(f"round {number + 1} of {repeats}, load {loads[-1]:.1f}", file=sys.stderr)
+    load = [round(load, 2) for load in loads]
+    return [
+        {
+            "schema": SCHEMA,
+            "metadata": {**about[side], "load": load},
+            "reference": reference,
+            "workloads": {pair[side].name: {"size": pair[side].size, **pair[side].samples} for pair in pairs},
+        }
+        for side in range(len(sides))
+    ]
 
 
 def values(entry: dict[str, Any], kind: str, key: str) -> list[float]:
@@ -203,11 +225,30 @@ def verdict(old: list[float], new: list[float]) -> tuple[float, str]:
     return ratio, "worse" if ratio > 1 else "better"
 
 
-def compare(old_path: Path, new_path: Path) -> None:
-    reports = [json.loads(path.read_text()) for path in (old_path, new_path)]
-    for path, report in zip((old_path, new_path), reports, strict=True):
-        if report.get("schema") != SCHEMA:
-            raise SystemExit(f"{path} is not a file of this runner")
+def paired_verdict(old: list[float], new: list[float]) -> tuple[float, str]:
+    """The median of the ratios of the pairs, and whether nine of ten pairs show the same difference."""
+    ratios = [after / before for before, after in zip(old, new, strict=True)]
+    ratio = median(ratios)
+    agree = sum((each > 1) == (ratio > 1) for each in ratios)
+    if agree < 0.9 * len(ratios) or abs(ratio - 1) < SMALLEST_DIFFERENCE:
+        return ratio, "noise"
+    return ratio, "worse" if ratio > 1 else "better"
+
+
+def load_reports(paths: list[Path]) -> tuple[list[dict[str, Any]], bool]:
+    """The old and the new report, from the file of one paired run or from two files, and whether they are pairs."""
+    files = [json.loads(path.read_text()) for path in paths]
+    if any(file.get("schema") != SCHEMA for file in files):
+        raise SystemExit("--compare needs files of this runner")
+    pair = len(files) == 1
+    reports = files[0].get("pair", []) if pair else files
+    if len(reports) != 2 or any("metadata" not in report for report in reports):
+        raise SystemExit("--compare needs the file of one paired run, or two files of single runs")
+    return reports, pair
+
+
+def compare(reports: list[dict[str, Any]], *, paired: bool) -> None:
+    judge = paired_verdict if paired else verdict
     old, new = reports
     for label, report in (("old", old), ("new", new)):
         about = report["metadata"]
@@ -234,7 +275,7 @@ def compare(old_path: Path, new_path: Path) -> None:
             if key == "peak_bytes" and at_floor(old, before) and at_floor(new, entry):
                 cells.append("not visible")
                 continue
-            ratio, word = verdict(values(before, kind, key), values(entry, kind, key))
+            ratio, word = judge(values(before, kind, key), values(entry, kind, key))
             cells.append(f"{ratio:.2f} {word:>5}")
         print(f"{name:16}" + "".join(f"{cell:>16}" for cell in cells))
 
@@ -255,18 +296,33 @@ def main() -> None:
     parser.add_argument(
         "--compiler", type=Path, default=HERE.parent, help="the checkout whose compiler to measure (default: this one)"
     )
-    parser.add_argument("--compare", nargs=2, type=Path, metavar=("OLD", "NEW"), help="compare two JSON files")
+    parser.add_argument("--old-compiler", type=Path, help="also measure this checkout, in turns, and compare")
+    parser.add_argument(
+        "--old-flags", type=shlex.split, help='also measure these flags, in turns, and compare; "" for no flags'
+    )
+    parser.add_argument(
+        "--compare", nargs="+", type=Path, metavar="FILE", help="compare OLD and NEW, or the file of one paired run"
+    )
     args = parser.parse_args()
     if args.compare:
-        compare(*args.compare)
+        reports, paired = load_reports(args.compare)
+        compare(reports, paired=paired)
         return
     unknown = set(args.workloads) - set(WORKLOADS)
     if unknown:
         parser.error(f"unknown workload: {', '.join(sorted(unknown))}")
-    report = measure(args)
+    sides = [(args.compiler.resolve(), args.flag)]
+    if args.old_compiler is not None or args.old_flags is not None:
+        old_flags = args.flag if args.old_flags is None else args.old_flags
+        sides.insert(0, ((args.old_compiler or args.compiler).resolve(), old_flags))
+    reports = measure(args.workloads or list(WORKLOADS), args.repeats, sides)
     if args.output:
-        args.output.write_text(json.dumps(report, indent=1) + "\n")
-    show(report)
+        content = reports[0] if len(reports) == 1 else {"schema": SCHEMA, "pair": reports}
+        args.output.write_text(json.dumps(content, indent=1) + "\n")
+    for report in reports:
+        show(report)
+    if len(reports) == 2:
+        compare(reports, paired=True)
 
 
 if __name__ == "__main__":
