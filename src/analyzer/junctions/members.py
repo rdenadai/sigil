@@ -5,7 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from src.analyzer.expressions.builtin_members import changes_receiver, has_builtin_methods
+from src.analyzer.expressions.builtin_members import builtin_methods, changes_receiver, has_builtin_methods
+from src.analyzer.iterables import as_list
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -125,11 +126,19 @@ class JunctionMemberAnalyzerMixin:
         ):
             return self._hoist_junction_receiver(node, nested_member)
         class_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
+        builtin = builtin_methods(as_list(receiver_type)) if receiver_type is not None else None
         scalar_instance_method = (
             (isinstance(receiver, VariableSymbol) or node.value == "$safe_receiver" or receiver_expression is not None)
-            and isinstance(class_type, (ClassType, ProtocolType))
             and member is not None
             and member.type == ASTType.CALL_EXPRESSION
+            and (
+                isinstance(class_type, (ClassType, ProtocolType))
+                # A method that changes a collection would run once for each member.
+                or receiver_type is not None
+                and builtin is not None
+                and member.value in builtin[1]
+                and not changes_receiver(receiver_type, member.value)
+            )
         )
         if not scalar_instance_method:
             return super()._visit_ClassMemberAccess(node)  # type: ignore[misc]
@@ -145,7 +154,7 @@ class JunctionMemberAnalyzerMixin:
         return self._distribute_scalar_receiver_call(node, member, visited, receiver_type)
 
     def _distribute_scalar_receiver_call(
-        self: Any, node: ASTNode, member: ASTNode, visited: ASTNode, receiver_type: SemanticType | None
+        self: Any, node: ASTNode, member: ASTNode, visited: ASTNode, receiver_type: SemanticType
     ) -> ASTNode:
         bound_types = member.metadata.get("bound_argument_types", ())
         bound_arguments = member.metadata.get("bound_arguments", ())
@@ -187,7 +196,7 @@ class JunctionMemberAnalyzerMixin:
         )
         member.metadata["junction_result_mode"] = mode
         node.metadata["junction_scalar_receiver_distributed"] = True
-        node.metadata["junction_scalar_receiver_type"] = receiver_type
+        node.metadata["junction_scalar_receiver_type"] = as_list(receiver_type)
         self._record_type(member, result_type)
         self._record_type(visited, result_type)
         return visited

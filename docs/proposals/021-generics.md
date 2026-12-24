@@ -147,7 +147,8 @@ Supported in v1:
 
 - Generic functions and classes.
 - Generic instance and static methods.
-- Explicit type applications and inference.
+- Explicit type applications and inference. A new `Ok(value)` or `Err(error)` gives its
+  payload to the inference: `first(Ok([1]), [2])` binds `T` to `list[int32]`.
 - Nested collection and algebraic types.
 - Parameterized inheritance and C3 method resolution.
 - Structural protocol bounds on generic functions and classes.

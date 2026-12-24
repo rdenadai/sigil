@@ -39,6 +39,12 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._declare_static_fields(node, class_symbol)  # type: ignore[attr-defined]
             self._check_static_names(node, class_symbol)  # type: ignore[attr-defined]
             methods = [member for member in node.children if member.type == ASTType.CLASS_METHOD]
+            fields = set()
+            for member in node.children:
+                if member.type == ASTType.CLASS_ATTRIBUTE:
+                    if member.value.name in fields:
+                        self._raise_error(f"Field '{member.value.name}' already declared", member, code="E0360")
+                    fields.add(member.value.name)
             self._visit_attributes(node, class_symbol)
             names = set()
             for member in methods:

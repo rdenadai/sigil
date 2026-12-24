@@ -115,7 +115,27 @@ class WorkerAnalyzerMixin:
         for part in (signature.parameters[0], signature.returns):
             if any(isinstance(kind, JunctionType) for kind in component_types(part)):
                 self._reject_unsendable(part.result if isinstance(part, TaskType) else part, entry)
+                return symbol
+        self._check_entry_arguments(entry, symbol)
         return symbol
+
+    def _check_entry_arguments(self: Any, entry: ASTNode, symbol: FunctionSymbol) -> None:
+        """Reject `work[any[int32]]`: a junction does not fit `spawn`, so the call would report the function instead."""
+        if entry.type == ASTType.INDEX_EXPRESSION:
+            written = (self._ambiguous_type_argument(entry.children[1]),)
+        else:
+            name = entry
+            while name.children:
+                name = name.children[0]
+            written = name.metadata.get("type_arguments", ())
+        if None in written or len(written) != len(symbol.type_parameters):
+            return
+        bindings = {name: self._type_from_ast(node) for name, node in zip(symbol.type_parameters, written, strict=True)}
+        signature: Any = symbol.type
+        for part in (signature.parameters[0], signature.returns):
+            sent = self._substitute_type(part.result if isinstance(part, TaskType) else part, bindings)
+            if any(isinstance(kind, JunctionType) for kind in component_types(sent)):
+                self._check_sendable((sent,), entry)
 
     def _sent_parameters(
         self: Any, parameters: tuple[SemanticType, ...], arguments: list[SemanticType | None]

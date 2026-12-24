@@ -88,8 +88,10 @@ equal element, and maps for an equal key (values are searched with
 the bounds, direction, inclusivity, and step. An object answers with its method
 `contains(self, value: T) -> bool` ([SEP-058](058-core-protocols.md#iteration)). `not in` negates the result.
 Needles may use the same type as the stored element, a supported numeric
-widening, or promotion into an optional element. Other type combinations
-are rejected during analysis.
+widening, or promotion into an optional element. An object may be of a subclass of
+the element class. A literal takes the element type: `[1] in rows` works for a
+`list[list[int64]]`, and `Ok(1) in results` for a `list[Result[int32, string]]`. Other type
+combinations are rejected during analysis.
 
 `==` and `!=` compare tuples element by element, and records, options and
 unions by content. Lists and arrays are equal when they have the same length

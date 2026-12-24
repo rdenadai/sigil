@@ -5,8 +5,16 @@ from __future__ import annotations
 from itertools import product
 from typing import Any
 
+from src.analyzer.base import COLLECTION_LITERALS
 from src.analyzer.comptime import merged_integer
+from src.analyzer.expressions.comparisons import (
+    MEMBERSHIP_OPERATORS,
+    is_protocol_value,
+    membership_targets,
+    searched_element,
+)
 from src.analyzer.expressions.static_values import COMPILER_TYPES
+from src.analyzer.open_literals import builds_result
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -19,6 +27,7 @@ from src.analyzer.symbols import (
 )
 from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
+    TO_BASE,
     BOOL,
     BYTE,
     ClassType,
@@ -38,6 +47,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     UnknownType,
+    substitute_type,
 )
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
@@ -46,7 +56,11 @@ from src.parser.schema import ASTNode, ASTType
 class JunctionOperatorAnalyzerMixin:
     def _visit_BinaryExpression(self: Any, node: ASTNode) -> ASTNode:
         previous_expected = self._expected_expression_type
-        if node.children[0].type == ASTType.MATRIX_LITERAL:
+        membership = str(getattr(node.value, "value", node.value)).lower() in MEMBERSHIP_OPERATORS
+        container = self._visit_container_first(node) if membership else None
+        if container is not None:
+            self._expected_expression_type = searched_element(self._node_type(container))
+        elif node.children[0].type == ASTType.MATRIX_LITERAL:
             self._expected_expression_type = None  # The other operand, or else the expected type, decides later.
         try:
             left = self._safe_visit(node.children[0])
@@ -62,10 +76,12 @@ class JunctionOperatorAnalyzerMixin:
         symbols = self._written_constant_symbols([node.children[1]]) if logical else []  # type: ignore[attr-defined]
         before = [symbol.compile_time_integer for symbol in symbols]
         try:
-            right = self._safe_visit(node.children[1])
+            right = container or self._safe_visit(node.children[1])
         finally:
             self._expected_expression_type = previous_expected
         right_type = self._node_type(right)
+        if membership:
+            left_type = self._enter_element(left, left_type, right_type)
         right_integer = self._constant_integer(right)  # type: ignore[attr-defined]
         if logical and left_type == BOOL and right_type == BOOL:
             literal = str(left.value).lower() if left.type == ASTType.BOOLEAN_LITERAL else None
@@ -109,6 +125,28 @@ class JunctionOperatorAnalyzerMixin:
         self._record_type(node, result_type)
         self._record_type(result, result_type)
         return result
+
+    def _visit_container_first(self: Any, node: ASTNode) -> ASTNode | None:
+        """Visit the right side of `[1] in lists`, which gives the literal its type, unless it writes a variable."""
+        needle, container = node.children
+        literal = needle.type in COLLECTION_LITERALS | {ASTType.TUPLE_LITERAL} or builds_result(needle)
+        if not literal or self._written_constant_symbols([container]):
+            return None
+        return self._visit_expecting(container, None)
+
+    def _enter_element(self: Any, needle: ASTNode, kind: SemanticType, container: SemanticType) -> SemanticType:
+        """Convert what `in` looks for to the element type, as the argument of `contains`."""
+        element = searched_element(container)
+        if element is None or is_protocol_value(element) or isinstance(kind, (JunctionType, UnknownType)):
+            return kind
+        element = substitute_type(element, TO_BASE)
+        if membership_targets(kind, container):
+            return kind
+        self._close_literal(needle, element)
+        if not self._is_assignable(element, self._node_type(needle), needle):
+            return kind
+        self._convert_storage(needle, element)
+        return self._node_type(needle)
 
     def _distribute_binary_type(
         self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
