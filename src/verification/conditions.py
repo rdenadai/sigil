@@ -167,7 +167,7 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin
         # The call of the verified function in which the followed code runs.
         self._site: ASTNode | None = None
         self._open: list[ASTNode] = []
-        self._results: dict[tuple[Source, tuple[Term, ...]], Term | None] = {}
+        self._results: dict[tuple[Source, tuple[Term, ...]], tuple[Term, Term]] = {}
 
     # Facts and obligations.
 

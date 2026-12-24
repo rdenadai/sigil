@@ -266,16 +266,18 @@ class CallsMixin:
             arguments = arguments[1:]  # Not the measure of the caller.
         arguments = [self._contents(argument) for argument in arguments]
         key = self.program.source_of(declaration), tuple(arguments)
-        result = self._results.get(key) if declaration.value.is_pure else None
-        if result is None:
-            self._modelled(returns, declaration)
-            result = self._declared(returns)
-            self._results[key] = result
-            name = written(declaration.value.name)
-            self.calls.append(CallShown(name, tuple(arguments), self._contents(result), self.path))
-        else:
+        known = self._results.get(key) if declaration.value.is_pure else None
+        if known is not None:
+            result = self._made_again(*known)
             self._assume_refinement(returns, result)
-        return result
+            return result  # type: ignore[no-any-return]
+        self._modelled(returns, declaration)
+        result = self._declared(returns)
+        # Later the program can change the lists in it.
+        contents = self._contents(result)
+        self._results[key] = result, contents
+        self.calls.append(CallShown(written(declaration.value.name), tuple(arguments), contents, self.path))
+        return result  # type: ignore[no-any-return]
 
 
 __all__ = ["BEFORE", "CallShown", "CallsMixin", "effects_of", "is_contract", "written"]

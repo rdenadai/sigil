@@ -151,6 +151,17 @@ class SequencesMixin:
             return Sum(value.kind, value.tag, fields)
         return value
 
+    def _made_again(self: Any, value: Term, contents: Term) -> Term:
+        """An equal value whose lists are other objects, with these elements."""
+        if isinstance(value, Ref):
+            return self._new(contents)  # type: ignore[no-any-return]
+        if isinstance(value, Sum) and self._holds_ref(value):
+            assert isinstance(contents, Sum)
+            pairs = zip(value.fields, contents.fields, strict=True)
+            fields = tuple(one and tuple(map(self._made_again, one, other or ())) for one, other in pairs)
+            return Sum(value.kind, value.tag, fields)
+        return value
+
     def _choose(
         self: Any,
         condition: str,
