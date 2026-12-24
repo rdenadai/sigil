@@ -112,6 +112,8 @@ These are errors when you compile:
   for each member (`E0431`). Handle the effect inside the function, or keep the
   values in a list and loop over it. The parts of a junction may perform:
   `any(perform Ask.next(1), 2)`, `values > perform Ask.next(2)`.
+- A call that ends a [`linear` or `affine`](../04-expert/13-linear-and-affine.md)
+  variable once for each member (`E0395`).
 
 These stop the program when it runs: a compound write to an `Option` field that
 holds `None`, and a conversion to a protocol of an object that contains itself.
