@@ -33,6 +33,7 @@ from src.analyzer.types import (
     GenericType,
     HandleType,
     MapType,
+    MatrixType,
     OptionType,
     ReceiverType,
     RecordType,
@@ -63,7 +64,7 @@ _REPLY = ir.LiteralStructType((_POINTER, _INT64, _INT64, _INT64))
 _PLAIN = frozenset({NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64})
 _CHANNEL_ENDS = (SenderType, ReceiverType)
 _THUNK = ir.FunctionType(ir.VoidType(), (_POINTER, _POINTER, _POINTER))
-_STRING, _COMPLEX, _LIST, _SET, _ARRAY, _MAP, _STRUCT, _OPTION, _RESULT, _UNION, _HANDLE, _ENUM = range(12)
+_STRING, _COMPLEX, _LIST, _SET, _ARRAY, _MAP, _STRUCT, _OPTION, _RESULT, _UNION, _HANDLE, _ENUM, _MATRIX = range(13)
 
 
 def _release_name(module_name: str) -> str:
@@ -220,7 +221,7 @@ class WorkerCodegenMixin:
             array.initializer = ir.Constant(layout, [ir.Constant(_PART, part) for part in shapes])
             table = array.bitcast(_POINTER)
         share = adopt = _NULL
-        if isinstance(kind, HandleType) and number == _HANDLE:
+        if isinstance(kind, HandleType) and number in {_HANDLE, _MATRIX}:
             share = self._task_runtime(f"{kind.runtime}_share", _POINTER, (_POINTER,)).bitcast(_POINTER)
         if isinstance(kind, _CHANNEL_ENDS):
             adopt = self._task_runtime("sigil_channel_end_adopt", ir.VoidType(), (_POINTER,)).bitcast(_POINTER)
@@ -252,7 +253,7 @@ class WorkerCodegenMixin:
             has_fields = any(variant.fields for variant in kind.symbol.variants.values())
             return (_ENUM if has_fields else None), [(zero, kind.variant(name)) for name in kind.symbol.variants]
         if isinstance(kind, HandleType):
-            return _HANDLE, []
+            return (_MATRIX if isinstance(kind, MatrixType) else _HANDLE), []
         if isinstance(kind, MapType):
             return _MAP, [(zero, kind.key), (zero, kind.value)]
         if isinstance(kind, ArrayType):

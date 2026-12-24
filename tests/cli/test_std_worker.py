@@ -143,6 +143,8 @@ SENDABLE = (
     "Union[int32, string]",
     "Pair[Point]",
     "SharedBuffer",
+    "Matrix[float64]",
+    "list[Matrix[bool]]",
     "Sender[int32]",
     "Receiver[list[string]]",
     "list[Sender[Receiver[int32]]]",

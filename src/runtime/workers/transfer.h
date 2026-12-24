@@ -19,6 +19,7 @@ typedef enum {
     SHAPE_UNION,  /* one part for each member */
     SHAPE_HANDLE,
     SHAPE_ENUM, /* one part for each variant: its fields */
+    SHAPE_MATRIX, /* `share` copies it */
 } sigil_shape_kind;
 
 typedef struct sigil_shape sigil_shape;
@@ -33,7 +34,7 @@ struct sigil_shape {
     uint32_t kind;
     uint32_t part_count;
     const sigil_shape_part *parts;
-    /* SHAPE_HANDLE: a new handle to the same native object, for another worker. */
+    /* SHAPE_HANDLE: a new handle to the same native object, for another worker. SHAPE_MATRIX: a copy. */
     void *(*share)(void *handle);
     /* SHAPE_HANDLE: called by the worker that gets the handle, or NULL. */
     void (*adopt)(void *handle);

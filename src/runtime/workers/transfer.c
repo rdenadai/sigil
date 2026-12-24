@@ -178,6 +178,7 @@ static uint8_t is_unique(const sigil_shape *shape, void *object) {
         case SHAPE_MAP: return ((const sigil_map *)object)->refcount == 1;
         /* The cell of a variant without fields has the count 0: it is a constant that every worker can read. */
         case SHAPE_ENUM: return ((const sigil_enum *)object)->count <= 1;
+        case SHAPE_MATRIX: return *(const uint64_t *)object == 1;
         /* A handle belongs to one worker, so another worker always gets a new one. */
         default: return 0;
     }
@@ -290,7 +291,8 @@ static void add_reference(const sigil_shape *shape, void *object) {
         case SHAPE_ARRAY: ++((sigil_array *)object)->refcount; break;
         case SHAPE_MAP: ++((sigil_map *)object)->refcount; break;
         case SHAPE_ENUM: ++((sigil_enum *)object)->count; break;
-        /* Every handle starts with its count. */
+        /* Every handle starts with its count, and so does a matrix. */
+        case SHAPE_MATRIX:
         case SHAPE_HANDLE: ++*(uint64_t *)object; break;
         default: abort();
     }
@@ -314,6 +316,7 @@ static void *copy_object(crossing *state, const sigil_shape *shape, void *object
         case SHAPE_ARRAY: return copy_array(state, shape, object);
         case SHAPE_MAP: return copy_map(state, shape, object);
         case SHAPE_ENUM: return copy_enum(state, shape, object);
+        case SHAPE_MATRIX:
         case SHAPE_HANDLE: {
             void *copy = shape->share(object);
             if (*(uint64_t *)object > 1) memo_add(state, object, copy);

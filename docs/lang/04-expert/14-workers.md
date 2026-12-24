@@ -79,6 +79,7 @@ These types can be sent:
 - lists, sets, maps, arrays, tuples, `Option`, `Result`, and unions of types that can
   be sent
 - records and [enums](../03-advanced/08-enums.md) whose fields can be sent
+- [matrices](../02-intermediate/11-matrices.md)
 - `Sender`, `Receiver`, and `SharedBuffer`
 
 Anything else is error `E0329`, which names the part that cannot be sent. An object

@@ -30,6 +30,7 @@ from src.analyzer.types import (
     IteratorType,
     JunctionType,
     MapType,
+    MatrixType,
     OptionType,
     ProtocolType,
     ReceiverType,
@@ -200,7 +201,7 @@ class WorkerAnalyzerMixin:
     ) -> tuple[SemanticType, str, str] | None:
         """The first type inside a type whose values cannot cross, with the reason and what to do."""
         if semantic_type in _SCALARS or isinstance(
-            semantic_type, (SharedBufferType, SenderType, ReceiverType, UnknownType, TypeParameterType)
+            semantic_type, (MatrixType, SharedBufferType, SenderType, ReceiverType, UnknownType, TypeParameterType)
         ):
             return None
         if semantic_type.name in seen:

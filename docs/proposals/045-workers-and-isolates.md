@@ -213,6 +213,7 @@ program names its type arguments, also as the base of another class. Sendable:
   `string`;
 - arrays, lists, sets, maps, tuples, `Option`, `Result`, and unions whose
   component types are all sendable;
+- `Matrix[T]` (SEP-059), which is one block of numbers;
 - records and enums (SEP-049) whose fields are all sendable;
 - `SharedBuffer` (shared, see below), `Sender[T]` (aliased), and
   `Receiver[T]` (transferred).
@@ -221,7 +222,9 @@ Every other type is not sendable, notably classes (their identity and
 mutable fields would silently split into two objects), protocol values (they
 may hold a class), functions and `Callable` values, iterators, Tasks,
 `Worker` handles (join only from the spawning runtime), `TcpStream`, `Child`,
-`Pipe`, an open file, and junctions. A class can be sent by converting it to a
+`Pipe`, an open file, and junctions. The persistent collections of
+`std.collections` are classes, so they are not sendable either: send
+the result of `to_list()`, `to_map()`, or `to_set()`. A class can be sent by converting it to a
 record first. The error names the part that cannot be sent, such as the field of
 a record. A kind of type that the compiler gets later is not sendable until
 somebody describes how it crosses.
@@ -245,7 +248,7 @@ extra one. The runtime walks the value's managed objects; if each is reached
 once and has refcount 1, the graph is handed over as is (a move, Pony's `iso`
 checked at run time). Otherwise it copies and drops the consumed reference.
 Scalars inside a collection are not visited, so moving a `list[int64]` of any
-length is O(1); moving a `list[string]` is one refcount check per string with
+length or a matrix is O(1); moving a `list[string]` is one refcount check per string with
 no allocation.
 
 So `worker.send(out, build_rows())` moves, while sending a named list that

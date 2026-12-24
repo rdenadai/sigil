@@ -567,7 +567,8 @@ A matrix in a list, map, class field, module variable, closure, generator, `Task
 junction is the same matrix, and a change is visible everywhere. A record and a tuple
 keep a frozen copy, as for a list, and `set` on it stops the program. A matrix can
 change, so it cannot be a map key or a set element (`E0305`). An `extern 'C'` function
-cannot take or return one in v1.
+cannot take or return one in v1. Another worker gets a copy, as of a list
+([SEP-045](045-workers-and-isolates.md)).
 
 ### Reductions and axes
 

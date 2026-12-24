@@ -29,8 +29,8 @@ void sigil_matrix_write_shape(sigil_matrix_note *note, int64_t rank, const int64
 }
 
 void sigil_matrix_stop(const char *operation, const sigil_matrix_note *note) {
-    fprintf(stderr, "Runtime error: %s: %s\n", operation, note->text);
-    exit(1);
+    sigil_report("Runtime error: %s: %s", operation, note->text);
+    sigil_stop(1);
 }
 
 int sigil_matrix_fail(sigil_matrix_result *result, const char *operation, const char *code,
@@ -154,6 +154,17 @@ sigil_matrix *sigil_matrix_copy(const sigil_matrix *source) {
     return copy;
 }
 
+/* The same matrix for another worker (SEP-045), which stays frozen. */
+void *sigil_matrix_share(void *matrix) {
+    const sigil_matrix *source = matrix;
+    sigil_matrix *copy =
+        sigil_matrix_try_allocate((sigil_matrix_dtype)source->dtype, source->rank, source->shape, source->size);
+    if (copy == NULL) sigil_abort_oom();
+    memcpy(copy->data, source->data, data_bytes(source));
+    copy->frozen = source->frozen;
+    return copy;
+}
+
 uint8_t sigil_matrix_freeze(sigil_matrix *matrix) {
     if (matrix != NULL) matrix->frozen = 1;
     return matrix != NULL;
@@ -177,7 +188,7 @@ sigil_matrix *sigil_matrix_copy_frozen(sigil_matrix *source) {
  * place and only calls this when one of them is wrong. */
 void sigil_matrix_access_error(const sigil_matrix *matrix, const int64_t *indices, int64_t count, uint8_t write) {
     const char *operation = write ? "matrix.set" : "matrix.get";
-    if (write && sigil_refuse_frozen(matrix->frozen, "matrix")) exit(1);
+    if (write && sigil_refuse_frozen(matrix->frozen, "matrix")) sigil_stop(1);
     sigil_matrix_note note = {0};
     if (count != matrix->rank) {
         sigil_matrix_write(&note, "got %" PRId64 " %s for the shape ", count, count == 1 ? "index" : "indices");

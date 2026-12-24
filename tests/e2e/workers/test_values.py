@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP
-from tests.e2e.workers.programs import run_everywhere
+from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -42,6 +42,8 @@ VALUES = {
     "list[string]": ("['a', 'b']", "[a, b]"),
     "list[list[string]]": ("[['a'], ['b', 'c'], []]", "[[a], [b, c], []]"),
     "set[string]": ("{'a', 'b'}", "{a, b}"),
+    "Matrix[float64]": ("m![1.5, 2.25]", "[1.5, 2.25]"),
+    "Option[Matrix[int8]]": ("None", "None"),
     "map[string, list[int64]]": ("{'a': [int64(1)], 'b': []}", "{a: [1], b: []}"),
     "array[string, 2]": ("!['a', 'b']", "[a, b]"),
     "tuple[string, int32]": ("('a', 1)", "(a, 1)"),
@@ -60,6 +62,53 @@ VALUES = {
 def test_a_value_crosses_and_comes_back(tmp_path: Path, kind: str) -> None:
     value, shown = VALUES[kind]
     run_everywhere(tmp_path, round_trip(kind, value), f"{shown}\n" * 3)
+
+
+def test_a_matrix_is_copied_unless_nothing_else_refers_to_it(tmp_path: Path) -> None:
+    """docs/examples/02-intermediate/24-matrices.sl"""
+    source = """record Named:
+    name: string
+    table: Matrix[float64]
+
+fn change(tables: list[Matrix[int32]]) -> list[Matrix[int32]]:
+    tables.get(0).set([0, 1], 7)
+    print(tables)
+    return tables
+
+fn build(size: int64) -> Matrix[bool]:
+    return m![true, false]
+
+fn poke(table: Matrix[float64]) -> None:
+    table.set([0], 1.0)
+
+fn keep(value: Named) -> Named:
+    poke(value.table)
+    return value
+
+async fn main() -> Result[None, WorkerError]:
+    let table: Matrix[int32] = m![[1, 2], [3, 4]]
+    let empty: Matrix[int32] = m![]
+    let changed = try await worker.join(try worker.spawn(change, [table, table, empty]))
+    table.set([1, 1], 9)
+    changed.get(1).set([1, 0], 8)
+    print(changed)
+    print(table)
+    print(try await worker.join(try worker.spawn(build, int64(2))))
+    let (tx, rx) = try worker.channel[Union[Matrix[float32], string]](1)
+    try await worker.send(tx, m![float32(1.5)])
+    print(try await worker.recv(rx))
+    print(await worker.join(try worker.spawn(keep, Named { name: 'a', table: m![0.5] })))
+    return Ok(None)
+"""
+    message = "cannot change a frozen matrix"
+    shown = "[[[1, 7],\n [3, 4]], [[1, 7],\n [3, 4]], []]"
+    again = "[[[1, 7],\n [8, 4]], [[1, 7],\n [8, 4]], []]"
+    trapped = f"Err(WorkerError {{ code: trapped, message: {message} }})"
+    expected = f"{shown}\n{again}\n[[1, 2],\n [3, 9]]\n[true, false]\n[1.5]\n{trapped}\n"
+    binary = build(tmp_path, source)
+    result = run(binary)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, f"worker trapped: {message}\n")
+    run_with_tsan(tmp_path, expected, stderr=result.stderr)
 
 
 def test_records_cross_with_everything_in_them(tmp_path: Path) -> None:
