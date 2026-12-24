@@ -71,7 +71,7 @@ def test_runtime_cache_compiles_with_the_requested_flags(tmp_path: Path, monkeyp
     source.write_text("int value;\n")
     compiles: list[list[str]] = []
 
-    def fake_run(command: list[str]) -> subprocess.CompletedProcess[str]:
+    def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if "-o" in command:
             compiles.append(command)
             Path(command[command.index("-o") + 1]).write_text("")

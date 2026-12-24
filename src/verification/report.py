@@ -13,8 +13,9 @@ from src.module_graph import ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
 from src.verification.cache import AnswerCache
-from src.verification.conditions import NO_KEY, Conditions, Key, Obligation, conditions
+from src.verification.conditions import Conditions, Obligation, conditions
 from src.verification.program import NotModelled, Program, Subject
+from src.verification.removal import Removal
 from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
 from src.verification.sums import cases, leaves
 from src.verification.solver import BUILD_RESOURCES, Answer, SolverError, ask, find_solver, question
@@ -56,7 +57,7 @@ class Request:
     strict: bool = False
     # Whether the functions that need no proof are left out.
     only_strict: bool = False
-    # The solver that a strict function accepts, as in `z3 4.13`; None for any.
+    # The solver of the project, with the version that strict code accepts, as in `z3 4.13`; None for any z3.
     solver: str | None = None
     # The packages of the program, whose authors verify them.
     dependencies: frozenset[str] = frozenset()
@@ -89,7 +90,7 @@ class Report:
         """What was proven, or nothing when the solver was of no use."""
         if any(getattr(finding, "code", None) == "E0429" for finding in self.findings):
             return ""
-        partial = f" ({self.partial} only if the loops end)" if self.partial else ""
+        partial = f" ({self.partial} only if they end)" if self.partial else ""
         removed = "" if self.removed is None else f"; removed {self.removed} check(s)"
         return (
             f"verified {self.proven} function(s){partial}, {self.unproven} not proven, "
@@ -113,16 +114,16 @@ class Questions:
     """Asks the solver, unless an earlier run saved the answer."""
 
     def __init__(self, request: Request) -> None:
-        self._solver, self.version = find_solver()
+        self.solver = find_solver(*(request.solver or "").split()[:1])
         self._resources = request.resources
-        self.cache = AnswerCache(request.answers, self.version, writes=request.saves_answers)
+        self.cache = AnswerCache(request.answers, str(self.solver), writes=request.saves_answers)
 
     def ask(self, lines: list[str], names: list[str], *, whole: bool = False) -> Answer:
         text = question(lines, names, whole=whole)
         key = self.cache.key(text)
         answer = self.cache.load(key, self._resources)
         if answer is None:
-            answer = ask(self._solver, text, self._resources)
+            answer = ask(self.solver, text, self._resources)
             self.cache.store(key, answer, self._resources)
         return answer
 
@@ -264,7 +265,7 @@ class Verifier:
 
 
 def _verify_function(
-    questions: Questions, program: Program, module: str, subject: Subject, report: Report
+    questions: Questions, program: Program, module: str, subject: Subject, report: Report, removal: Removal | None
 ) -> list[Finding]:
     try:
         found = conditions(program, module, subject)
@@ -290,32 +291,9 @@ def _verify_function(
     else:
         report.proven += 1
         report.partial += found.partial
-    if report.removed is not None:
-        report.removed += _remove_checks(questions, program, module, subject, found, refused)
+    if removal is not None:
+        removal.add(module, subject, found, refused)
     return findings
-
-
-def _remove_checks(
-    questions: Questions, program: Program, module: str, subject: Subject, found: Conditions, refused: set[Key]
-) -> int:
-    """Mark the operations that cannot stop the program, and return how many checks that saves.
-
-    After a check without a proof the rest took it for a fact, as the program stops there. The proofs that count here
-    do not use such facts, so the function is followed again without them until everything it uses is proven.
-    """
-    while refused and NO_KEY not in refused:
-        found = conditions(program, module, subject, frozenset(refused))
-        verifier = Verifier(questions, found)
-        more = {item.key for item in found.obligations if item.key not in refused and verifier.check(item) is not None}
-        if not more:
-            break
-        refused = refused | more
-    if NO_KEY in refused:
-        return 0  # The assumptions may contradict each other, so a proof would mean nothing.
-    traps = [(node, trap) for (_, trap), (node, needs) in found.traps.items() if not needs & refused]
-    for node, trap in traps:
-        node.metadata.setdefault("proven_traps", set()).add(trap)
-    return len(traps)
 
 
 def solver_finding(error: SolverError) -> Finding:
@@ -330,7 +308,7 @@ def _accepts(wanted: str | None, version: str) -> bool:
 
 def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Request()) -> Report:
     """Verify the functions of a program that have something to prove. It never changes the program."""
-    report = Report(removed=0 if request.removes else None)
+    report = Report()
     program = Program(graph, analyses, request.dependencies)
     subjects = [
         (module, subject, request.strict or VERIFY_STRICT in subject.node.metadata)
@@ -338,20 +316,25 @@ def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Requ
     ]
     try:
         questions = Questions(request)
-        if any(strict for *_, strict in subjects) and not _accepts(request.solver, questions.version):
+        if any(strict for *_, strict in subjects) and not _accepts(request.solver, questions.solver.version):
             raise SolverError(
-                f"sigil.toml asks for the solver {request.solver}, and this is z3 {questions.version}",
+                f"sigil.toml asks for the solver {request.solver}, and this is {questions.solver}",
                 "Install that version, or change `solver` under [verify]",
             )
+        removal = Removal(program, lambda found, item: Verifier(questions, found).check(item) is None)
         for module, subject, strict in subjects:
             if request.only_strict and not strict:
                 continue
-            for finding in _verify_function(questions, program, module, subject, report):
+            for finding in _verify_function(
+                questions, program, module, subject, report, removal if request.removes else None
+            ):
                 finding.filename = graph.modules[module].filename
                 if strict:
                     finding.severity = "error"
                     finding.help = finding.help or "The code is strict, so it needs a proof of each check"
                 report.findings.append(finding)
+        if request.removes:
+            report.removed = removal.apply()
         questions.cache.save()
     except SolverError as error:
         report.findings.append(solver_finding(error))

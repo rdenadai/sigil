@@ -1,4 +1,4 @@
-"""The solver: z3, a program of its own that reads SMT-LIB 2 from its standard input."""
+"""The solver: z3 or cvc5, a program of its own that reads SMT-LIB 2 from its standard input."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import subprocess
 from dataclasses import dataclass, field
 from shutil import which
 
-# What z3 counts instead of time, so that a slow machine proves the same facts as a fast one. An editor waits for
+# What a solver counts instead of time, so that a slow machine proves the same facts as a fast one. An editor waits for
 # `--check`, so it gets less, and the answers that a build saved.
 BUILD_RESOURCES = 10_000_000
 CHECK_RESOURCES = 1_000_000
@@ -15,7 +15,9 @@ CHECK_RESOURCES = 1_000_000
 SECONDS = 120
 _VALUE = re.compile(r"\((\w+) (#x[0-9a-f]+|#b[01]+|true|false|\d+|\(- \d+\))\)")
 _WORDS = {"true": 1, "false": 0}
-_VERSION = re.compile(r"Z3 version (\d+(?:\.\d+)*)")
+# The options with which a solver reads SMT-LIB 2 from its standard input. The text is the same for each of them.
+_READS_INPUT = {"z3": ("-in",), "cvc5": ("--lang=smt2", "-")}
+SOLVERS = tuple(_READS_INPUT)
 
 
 class SolverError(Exception):
@@ -23,7 +25,17 @@ class SolverError(Exception):
 
     def __init__(self, message: str, help: str | None = None) -> None:
         super().__init__(message)
-        self.help = help or "Install z3; without `--verify` and strict code, Sigil does not need it"
+        self.help = help
+
+
+@dataclass(frozen=True, slots=True)
+class Solver:
+    name: str
+    path: str
+    version: str
+
+    def __str__(self) -> str:
+        return f"{self.name} {self.version}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,19 +54,22 @@ def _run(command: list[str], text: str) -> subprocess.CompletedProcess[str]:
         raise SolverError(f"cannot run the solver '{command[0]}': {error.strerror}") from error
 
 
-def find_solver() -> tuple[str, str]:
-    """Return the path of the solver and its version."""
-    solver = which("z3")
-    if solver is None:
-        raise SolverError("verification needs the solver `z3`, which is not on PATH")
+def find_solver(name: str = "z3") -> Solver:
+    """Return the solver that a project chose, as it is on PATH."""
+    path = which(name)
+    if path is None:
+        raise SolverError(
+            f"verification needs the solver `{name}`, which is not on PATH",
+            f"Install {name}; without `--verify` and strict code, Sigil does not need it",
+        )
     try:
-        said = _run([solver, "--version"], "").stdout
+        said = _run([path, "--version"], "").stdout
     except subprocess.TimeoutExpired:
         said = ""
-    version = _VERSION.search(said)
+    version = re.search(rf"{name} version (\d+(?:\.\d+)*)", said, re.IGNORECASE)
     if version is None:
-        raise SolverError(f"the solver '{solver}' does not say its version")
-    return solver, version[1]
+        raise SolverError(f"the solver '{path}' does not say its version")
+    return Solver(name, path, version[1])
 
 
 def question(lines: list[str], names: list[str], *, whole: bool = False) -> str:
@@ -66,16 +81,16 @@ def question(lines: list[str], names: list[str], *, whole: bool = False) -> str:
     return "\n".join((f"(set-logic {'QF_NIA' if whole else 'QF_BV'})", *lines, *asked, ""))
 
 
-def ask(solver: str, text: str, resources: int) -> Answer:
+def ask(solver: Solver, text: str, resources: int) -> Answer:
     options = f"(set-option :produce-models true)\n(set-option :rlimit {resources})\n"
     try:
-        done = _run([solver, "-in"], options + text)
+        done = _run([solver.path, *_READS_INPUT[solver.name]], options + text)
     except subprocess.TimeoutExpired:
         return Answer("unknown", timed_out=True)
     state, _, rest = done.stdout.partition("\n")
     if state.strip() not in {"unsat", "sat", "unknown"}:
         said = (done.stdout or done.stderr).strip().splitlines()
-        raise SolverError(f"the solver '{solver}' did not answer: {said[0] if said else 'no output'}")
+        raise SolverError(f"the solver '{solver.path}' did not answer: {said[0] if said else 'no output'}")
     values = {}
     if state == "sat":
         for name, value in _VALUE.findall(rest):
@@ -86,4 +101,14 @@ def ask(solver: str, text: str, resources: int) -> Answer:
     return Answer(state.strip(), values)
 
 
-__all__ = ["BUILD_RESOURCES", "CHECK_RESOURCES", "Answer", "SolverError", "ask", "find_solver", "question"]
+__all__ = [
+    "BUILD_RESOURCES",
+    "CHECK_RESOURCES",
+    "SOLVERS",
+    "Answer",
+    "Solver",
+    "SolverError",
+    "ask",
+    "find_solver",
+    "question",
+]

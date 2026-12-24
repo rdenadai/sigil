@@ -96,6 +96,7 @@ class LoopsMixin:
             self._loop_checks(node, following, starts=False)
         self.inside -= 1
         self._merge(loop.leaves)
+        self._join_measures(node)
 
     def _leave(self, states: list[State]) -> None:
         """End the way that is followed, whose state goes on in another place."""
@@ -139,7 +140,8 @@ class LoopsMixin:
             if starts and check.metadata["contract"].value == "decreases":
                 continue  # There is no value to compare with.
             if named or not check.metadata["names_variable"]:
-                self._read_check(node, check, variable, oblige)
+                with self._watch(check, can_go=self._site is None and self._is_code_of_function()):
+                    self._read_check(node, check, variable, oblige)
 
     def _read_check(self: Any, node: ASTNode, check: ASTNode, variable: Value | None, use: Any) -> None:
         """Read a clause with the names around the loop, and the variable of a range."""
@@ -152,7 +154,20 @@ class LoopsMixin:
     def _measure_check(self: Any, node: ASTNode) -> None:
         source = node.metadata["contract"].metadata["source_text"]
         text = f"the value of `{source}` is at least 0 when an iteration starts"
-        self._oblige(self._boolean(node.children[0]), text, node)
+        with self._watch(node, can_go=self._site is None and self._is_code_of_function()):
+            self._oblige(self._boolean(node.children[0]), text, node)
+
+    def _join_measures(self: Any, node: ASTNode) -> None:
+        """The value of a `decreases` goes with its checks: the last value, and the two that compare it."""
+        start = 0
+        for smaller in checks_of(node):
+            if smaller.metadata["contract"].value == "decreases":
+                assignment, positive = body_of(node)[start : start + 2]
+                start += 2
+                group = [self.checks.get(id(item)) for item in (assignment.children[1], smaller, positive)]
+                if None not in group:
+                    group[0].needs = set().union(*(item.needs for item in group))
+                    group[0].uses = set().union(*(item.uses for item in group))
 
     # Ranges.
 

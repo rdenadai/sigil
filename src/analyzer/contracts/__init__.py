@@ -2,3 +2,4 @@
 
 from src.analyzer.contracts.lowering import ContractLoweringMixin as ContractLoweringMixin
 from src.analyzer.contracts.loops import LoopContractMixin as LoopContractMixin
+from src.analyzer.contracts.recursion import RecursionContractMixin as RecursionContractMixin
