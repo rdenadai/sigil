@@ -9,7 +9,7 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 5 of the [phasing](#phasing) are implemented:
+> **Status:** partial. Phases 1 to 6 of the [phasing](#phasing) are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
 > every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, `Cloneable`,
 > `@derive`, and the protocols of collections. The other core protocols are not.
