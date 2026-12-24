@@ -28,7 +28,7 @@ from src.analyzer.purity.facts import (
     signature_of,
 )
 from src.analyzer.purity.frames import Frame, LocalCall, Specialized, ValueCall
-from src.analyzer.purity.texts import OPEN_TYPES, TO_STRING
+from src.analyzer.purity.texts import OPEN_TYPES, OPERATIONS
 from src.analyzer.standard import PURE_NATIVES, changes_its_argument
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -187,12 +187,15 @@ class CallScannerMixin:
 
     def changes_nothing(self: Any, kind: SemanticType, name: str) -> bool:
         """Whether the method that a type argument brings changes none of its arguments."""
-        if name == TO_STRING:
-            targets = self.bound_text_methods(kind)
-            return all(target is not None and self.writes_nothing(target) for target, _ in targets)
+        if name in OPERATIONS and not all(
+            target is not None and self.writes_nothing(target) for target, _ in self.bound_core_methods(kind, name)
+        ):
+            return False
         base = kind.base if isinstance(kind, GenericType) else kind
         owner = self.program.type_symbol(base, self.home)
         method = self.home._find_method(owner, name) if isinstance(owner, ClassSymbol) else None
+        if name in OPERATIONS and (method is None or self.is_core_method(method, owner)):
+            return True
         if method is None:
             return not isinstance(base, (ClassType, ProtocolType, UnknownType)) and name not in MUTATING_METHODS
         return all(map(self.writes_nothing, self.program.implementations(owner, method)))
@@ -263,12 +266,17 @@ class CallScannerMixin:
         base = kind.base if isinstance(kind, GenericType) else kind
         owner = self.program.type_symbol(base, self.home)
         text = f"{text} with {kind}"
-        if fact[2] == TO_STRING:
-            for part, _ in self.text_objects(kind):
+        if fact[2] in OPERATIONS:
+            for part, operation in self.operations(kind, fact[2]):
                 if isinstance(part, OPEN_TYPES):
-                    self.add((fact[0], part.name, TO_STRING), node, text, unit, fact)
-            self.bound_methods(self.bound_text_methods(kind), fact, kind, node, text, unit)
-            return
+                    self.add((fact[0], part.name, operation), node, text, unit, fact)
+            self.bound_methods(self.bound_core_methods(kind, fact[2]), fact, kind, node, text, unit)
+            declared = self.home._find_method(owner, fact[2]) if isinstance(owner, ClassSymbol) else None
+            if isinstance(owner, ProtocolSymbol):
+                declared = owner.methods.get(fact[2])
+            if declared is None or self.is_core_method(declared, owner):
+                return
+            # The method that the type parameter asks for only has the name of a core method.
         if isinstance(owner, ProtocolSymbol):
             method = owner.methods.get(fact[2])
             if method is None or not signature_of(method).pure:
@@ -288,10 +296,10 @@ class CallScannerMixin:
             found.append((target, types))
         self.bound_methods(found, fact, kind, node, text, unit)
 
-    def bound_text_methods(self: Any, kind: SemanticType) -> list[tuple[FunctionSymbol | None, dict]]:
-        """The methods that give the text of a type argument; None for one that is not known."""
-        objects = [part for part, _ in self.text_objects(kind) if not isinstance(part, OPEN_TYPES)]
-        return [found for part in objects for found in self.text_methods(part)]
+    def bound_core_methods(self: Any, kind: SemanticType, name: str) -> list[tuple[FunctionSymbol | None, dict]]:
+        """The methods that show, compare or hash a type argument; None for one that is not known."""
+        objects = [item for item in self.operations(kind, name) if not isinstance(item[0], OPEN_TYPES)]
+        return [found for part, operation in objects for found in self.core_methods(part, operation)]
 
     def bound_methods(
         self: Any, targets: Iterable[tuple[Any, dict]], fact: Fact, kind: Any, node: ASTNode, text: str, unit: Any
@@ -360,6 +368,8 @@ class CallScannerMixin:
             # The message of a failure shows the values.
             for child in children:
                 self.text(self.expression(child), self.type_of(child), child)
+            if "assert_comparison" in node.metadata:
+                self.compare_operands(*children, node)
             return None
         if "junction_callable_receiver_expression" in node.metadata:
             return self.call_indexed(node, children)
