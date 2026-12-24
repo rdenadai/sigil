@@ -34,6 +34,12 @@ def written(function: str) -> str:
     return checked_name(source_names(function))
 
 
+def effects_of(symbol: Any) -> str:
+    """The effects of a function in the words of a message, or nothing when it has none."""
+    names = sorted(source_names(name) for name in symbol.type.effects)
+    return f"the effect{'s' if len(names) > 1 else ''} {', '.join(names)}" if names else ""
+
+
 BEFORE = ("requires", "where", "invariant")
 
 
@@ -57,7 +63,9 @@ class CallsMixin:
             raise NotModelled(f"the call of '{name}'", node)
         declaration = symbol.declaration
         function = declaration.value
-        if function.is_async or function.type_parameters or function.effects:
+        if effects := effects_of(symbol):
+            raise NotModelled(f"the call of '{name}', which has {effects}", node)
+        if function.is_async or function.type_parameters:
             raise NotModelled(f"the call of '{name}'", node)
         arguments = []
         defaults = node.metadata["bound_argument_defaults"]

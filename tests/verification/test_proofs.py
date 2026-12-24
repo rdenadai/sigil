@@ -225,6 +225,11 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
             "fn twice[T: Addable & Equatable](a: T) -> T:\n    ensures result == a + a\n    return a + a\n",
             ("'twice' is not verified: it is generic", 1),
         ),
+        (  # Coverage: docs/examples/04-expert/20f-effect-places.sl
+            "effect Ask:\n    fn ask() -> int32:\n        ...\n\nfn asks(i: int32) -> int32 & {Ask}:\n"
+            "    ensures result > i\n    return perform Ask.ask()\n",
+            ("'asks' is not verified: it has the effect Ask", 5),
+        ),
     ],
 )
 def test_what_is_not_modelled_is_not_called_proven(tmp_path: Path, source: str, found: tuple[str, int]) -> None:

@@ -17,7 +17,7 @@ from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, OptionType,
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
-from src.verification.calls import BEFORE, CallShown, CallsMixin, is_contract, written
+from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
 from src.verification.loops import Loop, LoopsMixin
 from src.verification.program import NotModelled, Program, Subject
 from src.verification.script import (
@@ -199,6 +199,8 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
             self.frame = _Frame(self.program.main_types(module), NONE)
             self._statements(node.children)
             return
+        if effects := effects_of(subject.symbol):
+            raise NotModelled(f"it has {effects}", node)
         if self.program.calls_itself(node):
             raise NotModelled("it calls itself", node)
         kinds = subject.symbol.type.parameters  # type: ignore[attr-defined]
