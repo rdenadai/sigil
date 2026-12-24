@@ -23,6 +23,7 @@ UNREACHABLE_CODE = Rule("L0003", "unreachable-code")
 SHADOWED_VARIABLE = Rule("L0004", "shadowed-variable")
 DUPLICATE_MATCH_ARM = Rule("L0005", "duplicate-match-arm")
 PURE_CANDIDATE = Rule("L0201", "pure-candidate", default="allow")
+COMPTIME_CANDIDATE = Rule("L0401", "comptime-candidate")
 
 RULES = {
     rule.name: rule
@@ -33,6 +34,7 @@ RULES = {
         SHADOWED_VARIABLE,
         DUPLICATE_MATCH_ARM,
         PURE_CANDIDATE,
+        COMPTIME_CANDIDATE,
     )
 }
 
@@ -53,6 +55,7 @@ class LintDiagnostic(Exception):
         filename: str | None = None,
         severity: str = "warning",
         note: str | None = None,
+        help: str | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -66,6 +69,7 @@ class LintDiagnostic(Exception):
         self.filename = filename
         self.severity = severity
         self.note = note
+        self.help = help
         self.fix: object = None  # For an unused `from` import name: its import statement and its name node.
 
     def __str__(self) -> str:

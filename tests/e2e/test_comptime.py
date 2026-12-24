@@ -280,3 +280,133 @@ def test_a_large_table_is_data_of_the_program(tmp_path: Path, optimize: bool) ->
     """
     result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
     assert (result.returncode, result.stdout) == (0, "20000\n[]\n"), result.stderr
+
+
+def test_calls_evaluated_by_an_optimized_build(tmp_path: Path) -> None:
+    source = """
+    effect Ask:
+        fn ask(question: string) -> string:
+            ...
+
+    fn repeat(text: string, count: int32) -> string:
+        let result = ''
+        for _ in 0..count:
+            result := `{result}{text}`
+        return result
+
+    fn negative(value: int32) -> int32:
+        return -value
+
+    fn ratio(top: float64, bottom: float64) -> float64:
+        return top / bottom
+
+    fn zero() -> int32:
+        return negative(0)
+
+    fn fails(value: int32) -> int32:
+        assert value > 0
+        return value
+
+    fn generic[T](value: T) -> Option[T]:
+        if negative(2) == negative(3):
+            return None
+        return value
+
+    class Holder:
+        name: string = repeat('h', 2)
+
+        fn label(self, end: string = repeat('!', 2)) -> string:
+            return `{self.name}{end}`
+
+    class Child(Holder):
+        size: int64 = negative(3)
+
+    fn question() -> string & {Ask}:
+        return perform Ask.ask(repeat('q', 2))
+
+    fn sizes() -> Iterator[int32]:
+        yield negative(1)
+        yield negative(2)
+
+    fn shown() -> Result[int32, PipelineError]:
+        for size in sizes():
+            print(size)
+        return Ok(negative(8))
+
+    async fn later() -> string:
+        return repeat('z', 2)
+
+    fn checked() -> Result[string, int32]:
+        if negative(1) > 0:
+            return Err(negative(1))
+        return Ok(repeat('ok', 1))
+
+    async fn main() -> None:
+        let child = Child()
+        print(`{child.label()} {child.size}`)
+        let option: Option[string] = repeat('o', 2)
+        print(option)
+        let either: Union[int32, string] = negative(4)
+        print(either)
+        let wide: int64 = negative(5)
+        print(wide)
+        print(generic(repeat('g', 2)))
+        print(generic(negative(6)))
+        let found = handle question():
+            effect Ask.ask(q) => resume `{q}{repeat('a', 2)}`
+        print(found)
+        print(shown())
+        print(await later())
+        print(checked())
+        let items = [repeat('l', 1), repeat('m', 2)]
+        items.append(repeat('n', 3))
+        print(items)
+        let entry = {repeat('k', 1): negative(7)}
+        print(entry)
+        print([ratio(-1.0, 0.0), ratio(1.0, 3.0)])
+        repeat('dropped', 2)
+        match repeat('m', 2):
+            'mm' => print('matched')
+            _ => print('missed')
+        if len(items) == 0:
+            print(fails(zero()))
+    """
+    expected = """hh!! -3
+oo
+-4
+-5
+gg
+-6
+qqaa
+-1
+-2
+Ok(-8)
+zz
+Ok(ok)
+[l, mm, nnn]
+{k: -7}
+[-inf, 0.3333333333333333]
+matched
+"""
+    run_with_asan(tmp_path, source, expected, optimize=True)
+
+
+@pytest.mark.parametrize("last", ["print(1 // zero())", "print(positive(zero()))"])
+def test_a_call_that_fails_does_so_when_it_runs(tmp_path: Path, last: str) -> None:
+    source = f"""
+fn zero() -> int32:
+    return 0
+
+fn positive(value: int32) -> int32:
+    assert value > 0
+    return value
+
+fn main() -> None:
+    print('before')
+    {last}
+"""
+    normal = run_program(tmp_path, source, capture_native_output=True)
+    assert (tmp_path / "build/program.o").is_file(), normal.stderr
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=True)
+    assert result.returncode == normal.returncode != 0
+    assert (result.stdout, result.stderr) == (normal.stdout, normal.stderr)

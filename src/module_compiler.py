@@ -36,11 +36,14 @@ if TYPE_CHECKING:
     from src.comptime.runner import Runner
 
 
-def analyze_module_graph(graph: ModuleGraph, comptime: Runner | None = None, *, check: bool = False) -> dict[str, Any]:
+def analyze_module_graph(
+    graph: ModuleGraph, comptime: Runner | None = None, *, check: bool = False, optimize: bool = False
+) -> dict[str, Any]:
     """Analyze every module of a program.
 
     `comptime` runs the `comptime` expressions. Without it, or when a `check` cannot run one, they have no value: the
-    program is still analyzed, but it cannot be compiled.
+    program is still analyzed, but it cannot be compiled. `optimize` also evaluates the calls that could be `comptime`,
+    and lists them in "evaluated_calls" of the root module.
     """
     evaluator = None
     if any(unit.ast.get("uses_comptime") for unit in graph.modules.values()):
@@ -48,6 +51,11 @@ def analyze_module_graph(graph: ModuleGraph, comptime: Runner | None = None, *, 
 
         evaluator = Evaluator(graph, comptime, check=check)
         evaluator.evaluate()
+    known_calls = None
+    if optimize and comptime is not None:
+        from src.comptime.calls import KnownCalls
+
+        known_calls = KnownCalls(graph)
     modules: dict[str, ModuleSymbol] = {}
     analyses: dict[str, Any] = {}
     analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]] = []
@@ -161,6 +169,8 @@ def analyze_module_graph(graph: ModuleGraph, comptime: Runner | None = None, *, 
         from src.comptime.values import use_literals
 
         use_literals(analyses)
+    if known_calls is not None and comptime is not None:
+        analyses[graph.root_name]["evaluated_calls"] = known_calls.evaluate(analyses, comptime)
     propagate_module_specializations(graph, analyses)
     class_specializations = {
         symbol.codegen_name: analysis.get("module_class_specializations", {}).get(symbol.name, set())

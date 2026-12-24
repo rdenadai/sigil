@@ -113,7 +113,8 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
     if seconds <= 0:
         return {"failure": "budget", "steps": 0}
     trace = job["trace_memory"]
-    struct.pack_into("qii", trace, 0, job["steps"], 0, 0)
+    allowed = min(job["steps"], job["total_steps"])
+    struct.pack_into("qii", trace, 0, allowed, 0, 0)
     answer, text = os.pipe(), os.pipe()
     child = os.fork()
     if child == 0:
@@ -134,7 +135,8 @@ def _outcome(job: dict[str, Any], expression: dict[str, Any], functions: list[An
     value, written = _drained([answer[0], text[0]], [_MAX_ANSWER, _MAX_TEXT])
     status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
     left, open_calls, reason = struct.unpack_from("qii", trace, 0)
-    used = job["steps"] - max(left, 0)
+    used = allowed - max(left, 0)
+    job["total_steps"] -= used
     if status == 0:
         return {"value": json.loads(value), "steps": used}
     calls = list(struct.unpack_from(f"{min(max(open_calls, 0), TRACE_CALLS)}i", trace, 16))

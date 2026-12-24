@@ -146,7 +146,7 @@ def _build(
         key = cache_key(graph, optimize=optimize, test_mode=True)
         cached = build_cache.load(key)
         if cached is None:
-            analyses = analyze_module_graph(graph, Runner(build_dir, check=False))
+            analyses = analyze_module_graph(graph, Runner(build_dir, check=False), optimize=optimize)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
     if errors:

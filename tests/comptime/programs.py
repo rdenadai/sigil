@@ -28,11 +28,11 @@ def graph_of(folder: Path, source: str, **modules: str) -> ModuleGraph:
 
 
 def errors(
-    folder: Path, runner: Runner | None, source: str, *, check: bool = False, **modules: str
+    folder: Path, runner: Runner | None, source: str, *, check: bool = False, optimize: bool = False, **modules: str
 ) -> list[SemanticError]:
     """The errors of a program, in the order that they are reported."""
     try:
-        analyze_module_graph(graph_of(folder, source, **modules), runner, check=check)
+        analyze_module_graph(graph_of(folder, source, **modules), runner, check=check, optimize=optimize)
     except ExceptionGroup as group:
         assert all(isinstance(error, SemanticError) for error in group.exceptions)
         return list(group.exceptions)  # type: ignore[arg-type]

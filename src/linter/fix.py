@@ -1,15 +1,25 @@
-"""`--fix` for unused-import: drop unused names from a `from x import a, b` that keeps a used name."""
+"""`--fix`: drop unused names from a `from x import a, b` that keeps a used name, and mark calls with `comptime`."""
 
 from __future__ import annotations
 
 import re
 
 from src.lexer import Lexer
-from src.linter.rules import UNUSED_IMPORT, LintDiagnostic
+from src.lexer.token import Token, TokenDelimiter, TokenOperator
+from src.linter.rules import COMPTIME_CANDIDATE, UNUSED_IMPORT, LintDiagnostic
 from src.parser import Parser
 from src.parser.schema import ASTNode, ASTType
 
 _ALIAS = re.compile(r"\s+as\s+[A-Za-z_][A-Za-z0-9_]*")
+
+# What continues an operand after a call.
+_AFTER_CALL = {
+    TokenDelimiter.DOT,
+    TokenOperator.SAFE_DOT,
+    TokenDelimiter.LBRACKET,
+    TokenDelimiter.LPAREN,
+    TokenOperator.POWER,
+}
 
 
 def fix_imports(source: str, findings: list[LintDiagnostic]) -> tuple[str, list[LintDiagnostic]]:
@@ -45,6 +55,49 @@ def fix_imports(source: str, findings: list[LintDiagnostic]) -> tuple[str, list[
     if _from_imports(result) != expected:
         return source, []
     return result, fixed
+
+
+def fix_calls(source: str, findings: list[LintDiagnostic]) -> tuple[str, list[LintDiagnostic]]:
+    """Write `comptime` before the calls that can have it; the caller checks that the result compiles."""
+    places = {(item.line, item.column): item for item in findings if item.lint_rule is COMPTIME_CANDIDATE}
+    if not places:
+        return source, []
+    starts = _line_starts(source)
+    tokens = Lexer(filename="<fix>", lines=source.splitlines()).tokenize()
+    edits: list[tuple[int, str]] = []
+    fixed = []
+    for index, token in enumerate(tokens):
+        finding = places.pop((token.line, token.column), None)
+        if finding is None or (end := _call_end(tokens, index)) is None:
+            continue
+        start = starts[token.line - 1] + token.column - 1
+        close = tokens[end]
+        stop = starts[close.line - 1] + close.column
+        if not source.startswith(token.value, start) or source[stop - 1] != ")":
+            continue
+        fixed.append(finding)
+        # `comptime` applies to a whole operand, and only the call is known to have a value.
+        whole = end + 1 == len(tokens) or tokens[end + 1].type not in _AFTER_CALL
+        edits += [(start, "comptime ")] if whole else [(start, "(comptime "), (stop, ")")]
+    for position, text in sorted(edits, reverse=True):
+        source = source[:position] + text + source[position:]
+    return source, fixed
+
+
+def _call_end(tokens: list[Token], start: int) -> int | None:
+    """The index of the parenthesis that ends the call that starts at a token."""
+    depth = 0
+    for index in range(start, len(tokens)):
+        kind = tokens[index].type
+        if kind in {TokenDelimiter.LPAREN, TokenDelimiter.LBRACKET}:
+            depth += 1
+        elif kind in {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET}:
+            depth -= 1
+            if depth == 0 and kind == TokenDelimiter.RPAREN:
+                return index
+            if depth < 0:
+                return None
+    return None
 
 
 def _line_starts(source: str) -> list[int]:

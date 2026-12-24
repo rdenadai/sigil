@@ -60,7 +60,7 @@ def test_a_check_does_not_wait_for_a_long_evaluation(
 ) -> None:
     monkeypatch.setattr(evaluate, "CHECK_SECONDS", 0.5)
     endless = "fn endless() -> int64:\n    let n = 0\n    loop:\n        n := 1\n    return 1\n"
-    source = f"{endless}const A = comptime endless()\nconst B = comptime endless()\n{PROGRAM}"
+    source = f"{endless}const A = comptime endless()\nconst B = comptime endless()\n{PROGRAM.replace('[1, 2, 3]', '[1, 2, 3, 4]')}"
     started = time.monotonic()
     assert errors(tmp_path, Runner(comptime_folder, check=True), source, check=True) == []
     assert time.monotonic() - started < 5

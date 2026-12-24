@@ -781,7 +781,9 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             if module_graph is None:
                 raise RuntimeError("Module graph is missing after successful parsing")
             comptime = Runner(build_dir, check=args.check)
-            module_analyses = analyze_module_graph(module_graph, comptime, check=args.check)
+            module_analyses = analyze_module_graph(
+                module_graph, comptime, check=args.check, optimize=args.optimize and not args.check
+            )
             analysis = module_analyses[module_graph.root_name]
         except* (SemanticError, TypeMismatchError) as eg:
             errors.extend(eg.exceptions)
@@ -790,6 +792,8 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             print("\nSemantic Analysis:")
             print("-" * 20)
             print(_dump(analysis, pretty=True))
+            for line in (analysis or {}).get("evaluated_calls", ()):
+                print(f"Evaluated: {line}")
 
     if args.check:
         if args.format == "json":

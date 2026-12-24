@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -11,8 +12,8 @@ from src.cli.project import PROJECT_FILE, find_project
 from src.cli.sources import SourceError, read_source, replace_source, source_targets
 from src.lexer import Lexer
 from src.linter.config import LintConfig, parse_config, suppressions
-from src.linter.fix import fix_imports
-from src.linter.rules import PURE_CANDIDATE, LintDiagnostic
+from src.linter.fix import fix_calls, fix_imports
+from src.linter.rules import COMPTIME_CANDIDATE, PURE_CANDIDATE, LintDiagnostic
 from src.linter.scopes import mark_variants, name_findings
 from src.linter.structure import structure_findings
 from src.main import MAX_INPUT_BYTES
@@ -21,6 +22,9 @@ from src.module_compiler import analyze_module_graph
 from src.module_graph import load_module_graph
 from src.parser import Parser
 from src.parser.schema import ASTNode, ParserError
+
+if TYPE_CHECKING:
+    from src.comptime.calls import KnownCall
 
 _COMPILE_ERRORS = (SemanticError, TypeMismatchError, ParserError, SyntaxError)
 
@@ -44,6 +48,8 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
 
     The analyzer runs once, on its own parse, so the rules see the AST as written.
     """
+    from src.comptime.calls import KnownCalls  # It reads the names of a module with the code of this package.
+
     lines = source.splitlines()
     errors: list[BaseException] = []
     try:
@@ -59,6 +65,8 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
             entry_filename=display,
             packages=load_packages(source_path, project, source),
         )
+        # The analysis rewrites the tree that the rule reads again.
+        known_calls = KnownCalls(graph) if config.level(COMPTIME_CANDIDATE.name) != "allow" else None
         analyses = analyze_module_graph(graph)
         tree = Parser(tokens, lines).parse()
         mark_variants(tree, analyzed)
@@ -71,6 +79,9 @@ def lint_source(source: str, display: str, source_path: Path, config: LintConfig
     found = [*name_findings(program, lines), *structure_findings(program, lines)]
     if config.level(PURE_CANDIDATE.name) != "allow":
         found += [pure_candidate(node) for node in analyses[graph.root_name]["purity"].candidates()]
+    if known_calls is not None:
+        calls = known_calls.find(analyses)
+        found += [comptime_candidate(call) for call in calls if call.repeated and call.module == graph.root_name]
     findings: list[LintDiagnostic] = []
     for finding in found:
         level = config.level(finding.rule)
@@ -90,6 +101,19 @@ def pure_candidate(node: ASTNode) -> LintDiagnostic:
     end_column = token.end_column if token is not None else None
     return LintDiagnostic(
         f"'{function.name}' has no effects; declare it `pure fn`", PURE_CANDIDATE, line, column, end_column
+    )
+
+
+def comptime_candidate(call: KnownCall) -> LintDiagnostic:
+    token = call.node.token
+    line, column, end_column = (token.line, token.column, token.end_column) if token else (None, None, None)
+    return LintDiagnostic(
+        "this call can run at compile time",
+        COMPTIME_CANDIDATE,
+        line,
+        column,
+        end_column,
+        help=f"write `comptime {call.name}(...)`",
     )
 
 
@@ -161,7 +185,11 @@ class _Linter:
         self, path: Path, source: str, source_path: Path, config: LintConfig, problems: list[BaseException]
     ) -> tuple[str, list[BaseException]]:
         """Rewrite `path` with the fixes; return its source and the problems left to report."""
-        fixed_source, fixed = fix_imports(source, [p for p in problems if isinstance(p, LintDiagnostic)])
+        findings = [p for p in problems if isinstance(p, LintDiagnostic)]
+        # The calls first: a removed import name can move them.
+        fixed_source, fixed = fix_calls(source, findings)
+        fixed_source, fixed_imports = fix_imports(fixed_source, findings)
+        fixed += fixed_imports
         if not fixed:
             return source, problems
         # A fix that a false finding drove must not break the program: the result has to compile.

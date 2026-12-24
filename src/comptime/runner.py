@@ -38,9 +38,18 @@ class Runner:
         self._check = check
 
     def run(
-        self, ir_text: str, expressions: Sequence[dict[str, Any]], seconds: float, steps: int = _UNLIMITED
+        self,
+        ir_text: str,
+        expressions: Sequence[dict[str, Any]],
+        seconds: float,
+        *,
+        steps: int = _UNLIMITED,
+        total_steps: int = _UNLIMITED,
     ) -> list[dict[str, Any]] | None:
-        """Return the outcome of each expression; None when a check cannot, or does not wait to, evaluate them."""
+        """Return the outcome of each expression; None when a check cannot, or does not wait to, evaluate them.
+
+        `steps` limits each expression, and `total_steps` all of them.
+        """
         runtime = self.runtime()
         if runtime is None:
             return None
@@ -51,6 +60,7 @@ class Runner:
             "stack": STACK,
             "size": SIZE,
             "steps": steps,
+            "total_steps": total_steps,
             "sizes": {name: struct.calcsize(code) for name, code in FORMATS.items()},
             "expressions": list(expressions),
         }
