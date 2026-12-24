@@ -76,6 +76,7 @@ Designs without a guide page are in the
 | [`pure fn` and `& {}`](04-expert/12-pure-functions.md) | [046](../proposals/046-pure-functions.md) | [`29-pure-functions.sl`](../examples/04-expert/29-pure-functions.sl) | implemented |
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
 | [Linear and affine variables, `@finishes`](04-expert/13-linear-and-affine.md) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | implemented |
+| [`requires`, `ensures`, `invariant`](04-expert/14-contracts.md) | [047](../proposals/047-design-by-contract.md) | [`30-contracts.sl`](../examples/04-expert/30-contracts.sl) | implemented |
 
 ## Sequences and concurrency
 

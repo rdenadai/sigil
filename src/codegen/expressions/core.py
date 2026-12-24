@@ -747,6 +747,8 @@ class CoreCodegenMixin:
         }
         left_out = {name for name, default in zip(names, omitted, strict=False) if default}
         inherited = {name: value for name, value in self._constructor_values.items() if name not in left_out}
+        if "contract_call" in node.metadata:
+            self._emit_contract_call(node)  # type: ignore[attr-defined]
         self._emit_constructor_chain(self._current_class, next_index, {**inherited, **values})
         return receiver
 

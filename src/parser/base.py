@@ -458,7 +458,11 @@ class ParserBase:
             elif token.type == TokenDelimiter.COMMA:
                 help_text = "A tuple needs parentheses: `(first, second)`"
             elif last is not None and last.token is previous and last.type == ASTType.IDENTIFIER:
-                if getattr(self._previous_token(), "type", None) == TokenDelimiter.COLON:
+                if previous.value in {"requires", "ensures", "invariant"}:
+                    help_text = (
+                        "A contract goes before the other statements of a function, and after the fields of a record"
+                    )
+                elif getattr(self._previous_token(), "type", None) == TokenDelimiter.COLON:
                     help_text = f"'{previous.value}' does not start a block"
                 elif _starts_operand(token):
                     help_text = f"To call '{previous.value}', put its arguments in parentheses: `{previous.value}(...)`"

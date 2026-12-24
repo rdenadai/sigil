@@ -167,6 +167,8 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0395` | Wrong use of a `linear` or `affine` variable: after its end, by a second name, or where no path can be followed ([SEP-025](025-linear-types.md)) |
 | `E0396` | Test parameter without a builtin generator ([SEP-054](054-property-based-testing.md#generators)) |
 | `E0397` | Matrix literal with rows of different shapes, a spread, or too many dimensions ([SEP-059](059-numeric-matrices.md)) |
+| `E0400` | Contract clause in a place, or with a meaning, that is not allowed ([SEP-047](047-design-by-contract.md)) |
+| `E0401` | Call or record literal whose constant values break a contract ([SEP-047](047-design-by-contract.md)) |
 | `E0415` | Source nests too deeply ([SEP-034](034-structured-diagnostics.md#nesting-limit)) |
 
 The first mention of a type is fully printed. Repeated long types may be
@@ -261,6 +263,7 @@ Coded errors include:
 - E0394 and E0395 for `linear` and `affine` variables (SEP 025).
 - E0396 for a test parameter without a builtin generator (SEP 054).
 - E0397 for a matrix literal without one shape (SEP 059).
+- E0400 and E0401 for contracts (SEP 047).
 - E0415 for source that nests too deeply, from the parser.
 
 Every analyzer error now has a code, so text output always uses the

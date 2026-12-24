@@ -50,6 +50,7 @@ read.
 | `E0389` | indented lines where no block can start | [Layout](../01-basics/01-layout.md) |
 | `E0390` to `E0393` | a `pure` function that is not pure | [Pure functions](../04-expert/12-pure-functions.md) |
 | `E0397` | a matrix literal whose rows differ in shape | [Matrices](../02-intermediate/11-matrices.md) |
+| `E0400`, `E0401` | a contract that is not allowed, or a call that breaks one | [Contracts](../04-expert/14-contracts.md) |
 | `E0415` | code that nests too deeply, such as a sum of 2000 terms | give a part of it a name |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.
@@ -64,6 +65,7 @@ for editors and CI. It creates no build files.
 
 A program that hits an error at run time, such as an index out of range or a
 failed `assert`, prints a message to stderr and exits with a status other than 0.
+A broken [contract](../04-expert/14-contracts.md) also says who is wrong.
 For failures that a program should handle, functions return a
 [`Result`](../03-advanced/03-result.md) or an
 [`Option`](../01-basics/03-values.md#optional-values).

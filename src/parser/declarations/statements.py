@@ -115,6 +115,7 @@ class DeclarationStatementParserMixin(ParserBase):
                         ),
                         children=func.children,
                         token=func.token,
+                        metadata=func.metadata,
                     )
                 )
             else:
@@ -305,10 +306,17 @@ class DeclarationStatementParserMixin(ParserBase):
         depth = self._open_block()
 
         fields: list[ASTNode] = []
+        invariants: list[ASTNode] = []
         while self._next_block_line(depth):
+            if self._starts_contract_clause({"invariant"}):  # type: ignore[attr-defined]
+                invariants.append(self._contract_clause())  # type: ignore[attr-defined]
+                self._expect_line_end(invariants[-1])
+                continue
+            if invariants:
+                self._reject_field_after_invariant()  # type: ignore[attr-defined]
             fields.append(self._record_field())
             self._match({TokenIndentation.NEWLINE})
-        return ASTNode(
+        record = ASTNode(
             type=ASTType.RECORD_DECLARATION,
             value=name.value,
             children=fields,
@@ -318,6 +326,10 @@ class DeclarationStatementParserMixin(ParserBase):
                 "type_parameter_bounds": type_parameter_bounds,
             },
         )
+        if invariants:
+            record.metadata["contract"] = tuple(invariants)
+            self._ast.setdefault("contracts", []).append(record)
+        return record
 
     def _record_field(self) -> ASTNode:
         """Parse one field of a record or of an enum variant."""
