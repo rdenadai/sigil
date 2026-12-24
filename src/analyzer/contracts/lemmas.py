@@ -106,4 +106,28 @@ class LemmaAnalyzerMixin:
             )
 
 
-__all__ = ["LemmaAnalyzerMixin", "called_lemma", "is_lemma"]
+def erase_lemmas(analyses: dict[str, Any]) -> None:
+    """Take the lemmas and their calls out of an analyzed program, before the code generation."""
+    if not any(is_lemma(symbol) for analysis in analyses.values() for symbol in analysis["symbols"].values()):
+        return
+
+    def is_erased(node: ASTNode) -> bool:
+        call = _call_in(node)
+        return call is not None and is_lemma(call.metadata.get("resolved_symbol"))
+
+    for analysis in analyses.values():
+        symbols = analysis["symbols"]
+        lemmas = {name for name, symbol in symbols.items() if is_lemma(symbol)}
+        body = [
+            node
+            for node in analysis["body"]
+            if node.type != ASTType.FUNCTION_DECLARATION or checked_name(node.value.name) not in lemmas
+        ]
+        for name in [name for name in symbols if checked_name(name) in lemmas]:
+            del symbols[name]
+        for block in _blocks(body):
+            block[:] = [statement for statement in block if not is_erased(statement)]
+        analysis["body"][:] = body
+
+
+__all__ = ["LemmaAnalyzerMixin", "called_lemma", "erase_lemmas", "is_lemma"]
