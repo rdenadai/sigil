@@ -9,8 +9,7 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** partial. `--verify` proves integer code without recursion;
-> see [Status](#status) for what is modelled. An optional layer over
+> **Status:** partial. `--verify` proves integer code; see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
 
@@ -177,14 +176,53 @@ int32: return f(x) + 1` would yield `f(x) == f(x) + 1`. Therefore:
 
 - A function used in a verified specification must be proven total.
 - Recursive functions and loops prove termination with `decreases expr`,
-  where `expr` is a non-negative integer, or a tuple compared
-  lexicographically, that strictly decreases on each recursive call or
-  iteration.
+  where `expr` is a non-negative integer that strictly decreases on each recursive call or
+  iteration. A tuple compared lexicographically may follow later.
 - A non-recursive pure function without loops is total if its callees are.
 - `for` over a range or a collection terminates without a measure.
 
 Termination checking applies only to verified code. Runtime-checked
 contracts and refinements need only purity.
+
+`decreases` of a function is one more clause at its start, after which the function can call
+itself:
+
+```sigil
+pure fn is_even(n: int32) -> bool:
+    requires n >= 0
+    ensures result == (n % 2 == 0)
+    decreases n
+    return n == 0 or is_odd(n - 1)
+
+pure fn is_odd(n: int32) -> bool:
+    requires n >= 0
+    ensures result == (n % 2 == 1)
+    decreases n
+    return n > 0 and is_even(n - 1)
+```
+
+As in a loop, a program checks it also without `--verify`, and a failure ends with
+`blame: function`:
+
+- After `requires`, the value must be 0 or more. In a call from the same recursion it must
+  also be smaller than the value of the function that makes the call.
+- The value goes from call to call as an argument. So tasks, generators, handlers, and
+  threads that run other calls at the same time do not change it.
+- The recursion is the group of functions at the top of one file that call each other by
+  their names. Each of them needs a `decreases` (`E0432`), and their values are compared
+  with each other. In a function outside of a recursion the clause has no use, and is an
+  error (`E0433`).
+- A call through a value, a method, a pipe, a lambda, or a clause of the same contract is not in that
+  group. It is not compared at run time, and for a proof the function then may not end. The name
+  after a `.` is never the function, so `names.get(key, 0)` in a function `get` is no recursion.
+- A lambda can run after the function that made it returned, so a call in it has no value to
+  compare with, and starts a recursion of its own.
+- A method, a local function, and a function with a decorator take no `decreases` (`E0400`):
+  which code such a call runs, or what it can see, is not known at that place.
+
+For the solver a recursive call is a call like any other: only its contract is known. The
+proof that the value gets smaller is what makes that valid. A recursion without
+`decreases` is proven only partially, like a loop without one.
 
 ### Ghost code and lemmas (later phases)
 
@@ -224,23 +262,50 @@ define.
 
 ### Removal of proven checks
 
-`--verify=remove` leaves out the checks of integer overflow, division by zero, the overflow
-of a quotient, and shift counts. The rules are stricter than those of a warning:
+`--verify=remove` leaves out these checks when they are proven:
 
-- The proof uses only facts that are proven, or come from a check that always stays: the
-  `requires` of the function, the contract of a called function, and the conditions of
-  refined parameters. After a failed `assert` or overflow check the program does stop, but
-  no proof that removes a check may rest on that. So a function with something unproven
-  is followed again without those facts, until nothing else fails.
-- A check is removed from the function that has it, for all its callers. What is proven only
-  at one call of a function without a contract does not count.
-- A function whose assumptions contradict each other, or may do so, keeps all its checks.
+- integer overflow, division by zero, the overflow of a quotient, and shift counts;
+- `requires` and the condition of a refinement type, at each call or conversion where they
+  are proven;
+- `ensures`, `assert`, and the `invariant` and `decreases` of loops and functions.
+
+The rules are stricter than those of a warning:
+
+- **A proof rests only on what is proven or still checked.** The checks run in some order,
+  and each proof uses only facts from before its own check. So the first check that would
+  fail in the program is one that stays. After an unproven `assert` or overflow check the
+  program does stop, but no proof that removes a check may rest on that. A function
+  with something unproven is followed again without those facts, until nothing else fails.
+- **`requires` goes per call, not per function.** The function keeps its check, for
+  callers that are not verified: other functions, function values, exports to C, effects,
+  workers, and other packages. A call with a proof runs another entry of the same
+  function, which has everything but the `requires`. In a recursion this also leaves out the
+  test that the value of `decreases` gets smaller. A conversion such as `Port(n)` works in
+  the same way. The alternative, to drop the check when all callers are proven, would let one
+  distant call bring it back for all the others.
+- **All other checks belong to the function that has them**, and go for all its callers. What is
+  proven only at one call of a function without a contract does not count.
+- **A clause goes only when it could do nothing but hold.** An operation in it that may
+  stop the program needs a proof too. Each function that it calls must have a complete
+  proof of its own, and so must the functions that those call. Otherwise the clause stays,
+  because without it a stop or an endless call would disappear.
+- **A clause that changes a value stays.** The analyzer accepts no such clause (`E0392`,
+  SEP-047), and the removal does not rely on that: it would keep the clause, and a `decreases`
+  with all its checks.
+- **An `assert` can call a function that prints, or change a variable.** Its condition then
+  still runs, and only the test of the result goes.
+- **A function that is proven only partially keeps every clause**, because a proof about a
+  function that may not end says little. That is one with a `loop` or a recursion without
+  `decreases`, or one that calls such a function. Its proven arithmetic checks do go: they
+  hold whenever the program gets there.
+- **A contradiction removes nothing.** A function whose assumptions contradict each other
+  (`E0428`), or may do so, keeps all its checks, and so does one that is not verified.
 - The solver answers again. The file with saved answers is neither read nor written, because
   whoever can change it could then take a check out of the program.
 - Such a build is not cached, so no other build uses its result.
 
-All other checks stay, proven or not: contracts, `assert`, refinements, the invariant and
-measure of a loop, and the conversion to `byte`.
+These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, and the
+checks of records and of methods, which are not verified yet.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
@@ -253,13 +318,17 @@ counterexamples of property tests.
 The solver is an external program speaking SMT-LIB2 over stdin and stdout:
 `z3` or `cvc5`, found on `PATH`, like `cc`, `opt`, and `llc` today. There is
 no Python binding and no new Python dependency, so AGENTS.md rule 3 holds.
-`z3` is the reference: tests and documented results use it. `cvc5` works
-through the same protocol. If no solver is found, `--verify` and strict mode
-fail with a message that names the missing tool; the default mode never needs
-one.
+`z3` is the reference: tests and documented results use it. `solver = "cvc5"`
+under `[verify]` chooses the other one, also for `sigil test --verify`. It gets the
+same text, and only the command differs: `cvc5 --lang=smt2 -`. Sigil never
+takes another solver than the chosen one: if it is not found, `--verify` and strict mode
+fail with a message that names it. The default mode never needs one.
 
-Each obligation runs under a resource limit that the solver counts (`rlimit` in
-z3), not under a clock, so a slow machine proves the same facts as a fast one. A
+The tests send that text to a program that takes the place of cvc5. No proof was tried
+with a real cvc5 so far, so how much it proves within the limits is not known.
+
+Each obligation runs under a resource limit that the solver counts (`rlimit`), not
+under a clock, so a slow machine proves the same facts as a fast one. A
 wall-clock limit exists only as a safety net, and reaching it is reported as
 such.
 
@@ -330,7 +399,7 @@ No SEP depends on this one; every link to it is optional.
    `requires`, `ensures`, refinement entries, overflow and division
    obligations; SMT-LIB2 process; cache; warnings.
 3. Loops with `invariant` and `decreases`; recursion with `decreases`;
-   strict mode; removal of proven checks.
+   strict mode; removal of proven checks (done).
 4. Sequences (strings, arrays, lists), records, and sum-type facts.
 5. Ghost code, lemmas, specification-only functions.
 
@@ -372,7 +441,7 @@ Settled by the first version of `--verify` (2026-12-24):
   together, and the `ensures` of a called function that no result can keep. A
   branch that cannot run is not a contradiction.
 - **A failed check is a fact for what follows it**, because the program stops
-  there. This is sound only while the runtime checks stay, so the
+  there. That is sound only while the check stays, so the
   [removal of proven checks](#removal-of-proven-checks) does not use such a fact.
 - **A build removes proven checks only when asked**, with `--verify=remove`. There is no key
   in `sigil.toml` for it.
@@ -380,10 +449,13 @@ Settled by the first version of `--verify` (2026-12-24):
   obligation like the others.
 - **A build with `--verify` or strict code always verifies**: it does not use a cached
   build, only the saved answers.
+- **The solver is told what `%` gives.** The bounds of a remainder by an unknown number follow
+  from its definition, but z3 needs a long search to find them. A test proves the
+  statement itself.
 - **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
   that is about 1 and 10 seconds.
-- **A loop without `decreases` is only proven partially**: the summary counts such
-  functions apart, and a condition cannot call them. A function that calls one of them
+- **A loop or a recursion without `decreases` is only proven partially**: the summary counts
+  such functions apart, and a condition cannot call them. A function that calls one of them
   counts as one too.
 - **Dependencies are not verified**, with or without strict mode: only their authors
   can change them. Their contracts still count at each call.
@@ -393,7 +465,7 @@ Settled by the first version of `--verify` (2026-12-24):
 Partial. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
 `sigil build --verify` run z3 (tested with 4.8.12 and 5.5). It looks at functions
 that are `pure`, have a contract, or call a function that has one. With
-`--verify=remove` a build leaves out the proven checks of overflow, division, and shifts.
+`--verify=remove` a build leaves out the proven checks.
 
 Modelled, with the exact behaviour of the compiled program (a test compares each
 operation with native code, for all pairs of `int8` and `byte`, and at the edges of
@@ -411,6 +483,7 @@ the wider types):
 | values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
 | loops | `loop`, and `for` over a range like `a..b` or `a..=b`, with `break`, `continue`, `return`, `invariant`, and `decreases` |
 | calls | by contract when the function has one; otherwise the body is followed |
+| recursion | by contract, and `decreases`, also of functions that call each other |
 
 A value with cases is a tag and the fields of each case. A field whose type has no
 translation, and what lies more than three levels inside an unknown value, is hidden: a
@@ -420,7 +493,7 @@ that one of them does match is an obligation too, so nothing rests on the check 
 analyzer.
 
 Not modelled, and so `E0427`: `for` over anything else, such as `range(0, 9, 2)` or a
-list, recursion, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
+list, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
 collections, records, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
@@ -428,8 +501,8 @@ assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven contracts, `assert`, and refinements, cvc5, recursion with `decreases`, and phases 4 and 5,
-except for the facts of enums, `Option`, and `Result`. The default mode, runtime checking, is
+Phases 1 to 3 are complete. Missing: phases 4 and 5, except for the facts of enums, `Option`,
+and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

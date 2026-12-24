@@ -794,7 +794,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
-                return not node.metadata["loop_can_break"] and self._block_guarantees_return(node.children)
+                return not node.metadata["loop_can_break"]
             return False
         branches = node.children
         if not branches or branches[-1].type != ASTType.ELSE_STATEMENT:
@@ -1140,6 +1140,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._node_type(condition) == BOOL or self._junction_contains_only_bools(self._node_type(condition))  # type: ignore[attr-defined]
             ):
                 self._raise_error("Loop condition requires bool", node, TypeMismatchError, code="E0300")
+            if node.value.type == ASTType.BOOLEAN_LITERAL and str(node.value.value).lower() == "true":
+                node.value = None  # `loop true:` is `loop:`, also for the code after it.
         symbols = self._written_constant_symbols(  # type: ignore[attr-defined]
             [*node.children, *([node.value] if node.value is not None else [])]
         )
@@ -1197,7 +1199,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         elif isinstance(iterable_type, JunctionType):
             if len(iterators) != 1:
                 self._raise_error("Junction iteration requires one binding", node, TypeMismatchError, code="E0376")
-            bindings = (JunctionType(iterable_type.mode, iterable_type.members),)
+            bindings = (self._value_type(iterable_node),)
         elif isinstance(iterable_type, MapType):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError, code="E0381")
         elif isinstance(iterable_type, TupleType) and not iterable_type.variadic:

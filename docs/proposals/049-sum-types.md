@@ -188,9 +188,10 @@ Coverage is per variant and reuses the SEP-043 checker:
 - A final `_` covers the rest.
 - In a match on an `Option` or a `Union` with an enum member, the variants count
   as members: `None`, `Circle`, `Rect`, and `Empty` cover `Option[Shape]`.
-- Coverage does not look inside fields, tuples, or `Result`:
-  `Ok(Circle), Ok(Rect), Ok(Empty), Err(_)` still needs a final `_`, as in
-  SEP-043.
+- Coverage looks inside fields, tuples, and `Result`, at any depth:
+  `Ok(Circle), Ok(Rect), Ok(Empty), Err(_)` needs no final `_`, and
+  accepts one. See
+  [Coverage of parts](043-union-type-patterns.md#coverage-of-parts).
 
 An enum declared in another module is closed: adding a variant is a breaking
 change for every exhaustive `match`, which is the point.

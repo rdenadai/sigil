@@ -55,6 +55,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             for member in methods:
                 if id(member) not in self._declared_methods:
                     self._declare_method(member, class_symbol)
+            for member in methods:
+                if member.value.fn.name == "new":
+                    self._check_constructor(member, class_symbol)
             self._check_hash_method(class_symbol)  # type: ignore[attr-defined]
             self._check_clone_method(class_symbol, node)  # type: ignore[attr-defined]
             self._check_derived_fields(node, class_symbol)  # type: ignore[attr-defined]
@@ -493,6 +496,30 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         )
         self._record_type(node, attr_type)
 
+    def _check_constructor(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Check the parameters of `new` against the fields, once other code can see every method of the class."""
+        signature = class_symbol.methods["new"].type
+        assert isinstance(signature, FunctionType)
+        parameters = signature.parameters
+        parameters_by_name = {
+            param.name: parameter_type for param, parameter_type in zip(node.value.fn.params, parameters, strict=True)
+        }
+        for field_name, field in class_symbol.attributes.items():
+            if isinstance(field.type, OptionType) or field.is_initialized:
+                continue
+            parameter_type = parameters_by_name.get(field_name)
+            if parameter_type is None:
+                self._raise_error(f"Constructor 'new' requires parameter '{field_name}'", node, code="E0378")
+            if parameter_type != field.type:
+                self._raise_error(
+                    f"Constructor parameter '{field_name}' expects {field.type}, got {parameter_type}",
+                    node,
+                    TypeMismatchError,
+                    code="E0300",
+                )
+        if any(self._contains_unknown(parameter_type) for parameter_type in parameters):
+            self._raise_error("Constructor 'new' has an unknown parameter type", node, code="E0361")
+
     def _declare_method(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """Check a method signature and register it in its class."""
         function = node.value.fn
@@ -539,25 +566,6 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 returns = class_self_type
             elif returns != class_self_type:
                 self._raise_error("Constructor 'new' must return its class type", node, code="E0378")
-        if function.name == "new":
-            parameters_by_name = {
-                param.name: parameter_type for param, parameter_type in zip(function.params, parameters, strict=True)
-            }
-            for field_name, field in class_symbol.attributes.items():
-                if isinstance(field.type, OptionType) or field.is_initialized:
-                    continue
-                parameter_type = parameters_by_name.get(field_name)
-                if parameter_type is None:
-                    self._raise_error(f"Constructor 'new' requires parameter '{field_name}'", node, code="E0378")
-                if parameter_type != field.type:
-                    self._raise_error(
-                        f"Constructor parameter '{field_name}' expects {field.type}, got {parameter_type}",
-                        node,
-                        TypeMismatchError,
-                        code="E0300",
-                    )
-            if any(self._contains_unknown(parameter_type) for parameter_type in parameters):
-                self._raise_error("Constructor 'new' has an unknown parameter type", node, code="E0361")
         inferred, default_effects = self._method_effects.get(id(function), (frozenset(), ()))
         symbol = FunctionSymbol(
             function.name,

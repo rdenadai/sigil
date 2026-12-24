@@ -2,7 +2,16 @@
 
 from collections.abc import Iterator
 
-from src.analyzer.types import NONE, TO_BASE, OptionType, SemanticType, TypeParameterType, UnionType, substitute_type
+from src.analyzer.types import (
+    NONE,
+    TO_BASE,
+    JunctionType,
+    OptionType,
+    SemanticType,
+    TypeParameterType,
+    UnionType,
+    substitute_type,
+)
 from src.parser.schema import ASTNode, ASTType
 
 _PARTS = (
@@ -78,6 +87,16 @@ def live_arms(node: ASTNode, bindings: dict[str, SemanticType]) -> list[ASTNode]
 def holds_refinement(kind: SemanticType) -> bool:
     """Tell whether a type is a refinement type, or has one inside it."""
     return any(getattr(part, "wide", None) is not None for part in component_types(kind))
+
+
+def without_member_refinements(junction: JunctionType) -> JunctionType:
+    """Return the junction whose members an operation reads: a `Port` is an `int32` there."""
+    members = tuple(
+        without_member_refinements(member) if isinstance(member, JunctionType) else member.wide or member
+        for member in junction.members
+    )
+    same = all(new is old for new, old in zip(members, junction.members, strict=True))
+    return junction if same else JunctionType(junction.mode, members)
 
 
 def too_deep_to_specialize(semantic_type: SemanticType) -> bool:

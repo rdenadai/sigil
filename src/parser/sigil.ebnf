@@ -165,8 +165,8 @@ finishes_method = "@", "finishes", newline;
    member into the public interface; there is no `private` modifier. *)
 member_modifier = "override" | "static" | "pub" | "const";
 class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_end;
-(* `set` is a type name, and also the name of a method, as in `values.set(0, 1)`. *)
-method_name = identifier | "set";
+(* These are type names, and also names of methods, as in `values.set(0, 1)` and `rng.float()`. *)
+method_name = identifier | "set" | "bool" | "float" | "float32";
 (* `from` follows a dot in `Port.from(x)`, a conversion of a refinement type. *)
 (* After a dot no junction or declaration can start, so `mask.all()` and `m.var()` are calls of methods. *)
 member_name = method_name | "from" | "all" | "any" | "var";
@@ -624,7 +624,8 @@ block = newline, indent, { statement, statement_end }, dedent;
    clause. *)
 function_block = newline, indent, { contract_clause }, statement, statement_end,
                  { statement, statement_end }, dedent;
-contract_clause = ( "requires" | "ensures" ), expression, [ comma, string_literal ], newline;
+contract_clause = ( "requires" | "ensures" ), expression, [ comma, string_literal ], newline
+                | decreases_clause;
 invariant_clause = "invariant", expression, [ comma, string_literal ], newline;
 loop_block = newline, indent, { invariant_clause | decreases_clause }, statement, statement_end,
              { statement, statement_end }, dedent;

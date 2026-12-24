@@ -12,6 +12,8 @@ with their signatures, their errors, and a small program.
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
 | [`std.env`](env.md) | read program arguments and environment variables | |
+| [`std.time`](time.md) | measure time, read the clock, and wait | |
+| [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -51,13 +53,14 @@ is a record with a `code` for the program and a `message` for people. Compare th
 | `SharedError` | `std.shared` |
 | `WorkerError` | `std.worker` |
 | `MatrixError` | `std.matrix` |
+| `RandomError` | `std.random` |
 | `RefinementError` | `std.refinement` |
 
 When `main` returns an `IoError`, the program prints `io error [code]: message`
 to stderr and exits with status 1. It can also return a `SharedError`, a
-`WorkerError`, or a `MatrixError`, and an `async main` a `NetError` or a
-`ProcessError`; the message then starts with `shared`, `worker`, `matrix`, `net`,
-or `process`.
+`WorkerError`, a `MatrixError`, or a `RandomError`, and an `async main` a `NetError`
+or a `ProcessError`; the message then starts with `shared`, `worker`, `matrix`,
+`random`, `net`, or `process`.
 
 ## Reading a signature
 

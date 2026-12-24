@@ -149,12 +149,12 @@ def link_program(
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env;
-    `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties` adds those of property
-    tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
+    libuv; `files`, like `event_loop`, adds the natives of std.fs; `environment` adds those of std.env,
+    std.time and std.random; `shared_memory` adds those of std.shared; `matrices` adds those of Matrix; `properties`
+    adds those of property tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
     Other programs link as before.
     """
-    from src.runtime_build import cached_runtime_inputs
+    from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
     inputs, cflags, libraries = _runtime_sources(
@@ -176,7 +176,8 @@ def link_program(
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return False
-    run_command(link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags))
+    command = link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags)
+    link_with_runtime(command, runtime_objects, run_command)
     return True
 
 
@@ -249,7 +250,7 @@ def archive_library(
     The runtime flags match `link_program`. A library with the event loop holds the libuv wait backend but not
     libuv itself: the C program links libuv.
     """
-    from src.runtime_build import cached_runtime_inputs
+    from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
     inputs, cflags, _ = _runtime_sources(
@@ -276,7 +277,8 @@ def archive_library(
         runtime_objects = [str(build_dir / Path(path).with_suffix(".obj").name) for path in runtime_objects]
     if library_path.exists():
         library_path.unlink()
-    run_command(archive_command(compiler, [str(obj_path), *runtime_objects], str(library_path)))
+    command = archive_command(compiler, [str(obj_path), *runtime_objects], str(library_path))
+    link_with_runtime(command, runtime_objects, run_command)
     return True
 
 
@@ -302,7 +304,7 @@ def shared_library(
 
     Unlike a static library, it links its own dependencies, libuv included, and only the C exports stay visible.
     """
-    from src.runtime_build import cached_runtime_inputs
+    from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
     if is_msvc(compiler):
@@ -329,9 +331,10 @@ def shared_library(
         return False
     exports_file = library_path.parent / f"{library_path.name}.exports"
     exports_file.write_text(export_list(exports))
-    run_command(
-        shared_library_command(compiler, [str(obj_path), *runtime_objects], str(library_path), link, str(exports_file))
+    command = shared_library_command(
+        compiler, [str(obj_path), *runtime_objects], str(library_path), link, str(exports_file)
     )
+    link_with_runtime(command, runtime_objects, run_command)
     return True
 
 
@@ -348,7 +351,9 @@ def build_parser() -> ArgumentParser:
         help="Optimize the generated LLVM IR",
     )
     parser.add_argument("--check", action="store_true", help="Stop after semantic analysis; do not codegen")
-    parser.add_argument("--verify", action="store_true", help="Prove contracts and refinements with z3; warn otherwise")
+    parser.add_argument(
+        "--verify", action="store_true", help="Prove contracts and refinements with a solver; warn otherwise"
+    )
     add_removal_argument(parser)
     parser.add_argument(
         "--format",
@@ -568,6 +573,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     # bailing at the first failure. --check emits all of them in one
     # envelope; the legacy code path prints to stderr and exits non-zero.
     errors: list[BaseException] = []
+    module_paths: dict[str, Path] = {}
 
     # Text output in a project names every file by its path from the working directory, like `sigil test`. The
     # `--check --format=json` envelope is the editor contract, spawned from any directory: it keeps the bare entry
@@ -625,6 +631,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
                 packages=packages,
+                paths_by_name=module_paths,
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
@@ -690,11 +697,11 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             # The editor reads the result from the envelope, so a completed check exits 0.
             diagnostics.emit(errors, file=filename, out=sys.stdout)
             return 0
-        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code, paths=module_paths))
         return 1 if failed else 0
 
     if errors:
-        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code, paths=module_paths))
     if failed:
         return 1
 

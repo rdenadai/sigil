@@ -86,6 +86,7 @@ Designs without a guide page are in the
 | [Linear and affine variables, `@finishes`](04-expert/13-linear-and-affine.md) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | implemented |
 | [`requires`, `ensures`, `invariant`](04-expert/14-contracts.md) | [047](../proposals/047-design-by-contract.md) | [`30-contracts.sl`](../examples/04-expert/30-contracts.sl) | implemented |
 | [`invariant` and `decreases` of a loop](04-expert/14-contracts.md#loops) | [055](../proposals/055-static-verification.md) | [`30b-loop-contracts.sl`](../examples/04-expert/30b-loop-contracts.sl) | partial |
+| [`decreases` of a recursive function](04-expert/14-contracts.md#recursion) | [055](../proposals/055-static-verification.md) | [`30c-recursion-contracts.sl`](../examples/04-expert/30c-recursion-contracts.sl) | partial |
 | [`type Name = Base where ...`](04-expert/15-refinement-types.md) | [048](../proposals/048-refinement-types.md) | [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl) | implemented |
 | [Proofs of contracts, `--verify`](04-expert/17-static-verification.md) | [055](../proposals/055-static-verification.md) | [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl) | partial |
 | [`comptime`](04-expert/18-comptime.md) | [051](../proposals/051-compile-time-execution.md) | [`33-comptime.sl`](../examples/04-expert/33-comptime.sl) | implemented |
@@ -115,6 +116,8 @@ Designs without a guide page are in the
 | [Open files, buffers, standard streams](02-intermediate/08-files.md#open-files) | [056](../proposals/056-files-and-io-buffers.md) | [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl) | implemented |
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
+| [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
+| [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |

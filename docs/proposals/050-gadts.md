@@ -204,6 +204,9 @@ the variant builds and which type the subject has:
 error[E0321]: BoolLit builds Expr[bool], so it never matches a value of Expr[int64]
 ```
 
+Both rules also hold for an `Expr` inside a `Result`, an `Option`, a tuple, a record, or
+another variant: see [Coverage of parts](043-union-type-patterns.md#coverage-of-parts).
+
 ### Monomorphization
 
 Generics are specialized at compile time ([SEP-021](021-generics.md)). For

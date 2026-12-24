@@ -196,6 +196,22 @@ def test_a_junction_in_a_written_type_argument_does_not_cross(tmp_path: Path, en
     assert "E0329" in message and "E0307" not in message
 
 
+@pytest.mark.parametrize(
+    ("entry", "call", "kind"),
+    [
+        ("fn work(x: any[int32]) -> int32:\n    return 1", "spawn(work, any(1, 2))", "any[int32]"),
+        ("fn work(x: Option[all[int32]]) -> int32:\n    return 1", "spawn(work, None)", "all[int32]"),
+        ("fn work(x: int32) -> any[int32]:\n    return any(1, x)", "spawn(work, 1)", "any[int32]"),
+        ("async fn work(x: int32) -> any[int32]:\n    return any(1, x)", "spawn(work, 1)", "any[int32]"),
+        ("fn work[T](x: any[T]) -> int32:\n    return 1", "spawn(work[int32], any(1, 2))", "any[T]"),
+    ],
+)
+def test_an_entry_with_a_junction_names_the_junction(tmp_path: Path, entry: str, call: str, kind: str) -> None:
+    message = errors(tmp_path, program(f"let _ = worker.{call}", declarations=f"{entry}\n\n"))
+    assert message.startswith("E0329") and f"'{kind}'" in message
+    assert "E0307" not in message
+
+
 def test_an_async_result_must_be_sendable_too(tmp_path: Path) -> None:
     entry = "async fn open(x: int32) -> Account:\n    return Account(x)\n\n"
     assert "E0329" in errors(tmp_path, program("let _ = worker.spawn(open, 1)", declarations=entry))

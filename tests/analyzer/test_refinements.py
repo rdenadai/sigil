@@ -28,9 +28,15 @@ type Full = Box[int32] where value.v > 0
 pure fn first(pair: tuple[int32, int32]) -> int32:
     let (x, _) = pair
     return x
+fn take(port: Port) -> None:
+    print(port)
+fn maybe_take(port: Option[Port]) -> None:
+    print(port ?? 0)
+fn take_list(ports: list[Port]) -> None:
+    print(ports)
 """
 LINE = HEAD.count("\n") + 2
-PARAMETERS = "n: int32, p: Port, s: Small, ps: list[Port], ns: list[int32], maybe: Option[Port]"
+PARAMETERS = "n: int32, p: Port, s: Small, ps: list[Port], ns: list[int32], maybe: Option[Port], several: any[int32], ports: any[Port]"
 NO_CHECK = "Cannot use int32 as Port without a check"
 BAD_PORT = "0 is not a valid Port: requires 1 <= value <= 65535"
 
@@ -73,6 +79,14 @@ def of_declaration(tmp_path: Path, source: str) -> list[tuple[str | None, int | 
         "for q in ps:\n    let a: Port = q",
         "let a = lambda q: Port -> Port => q\nlet b: Port = a(5)",
         "let a: Name = 'eight...'",
+        "let a: any[Port] = any(p, s, 5)\nlet b: any[Port] = a\nlet c: any[int32] = any(p, n)",
+        "let a: any[Port, string] = any('x', 5, p)",
+        "let a: Option[all[Port]] = all(p, 5)",
+        "let a: any[any[Port], list[Port]] = any(any(p, 5), [p, 6])",
+        "let a: any[tuple[Port, string]] = any((p, 'a'), (3, 'b'))",
+        "let a: any[Port] = ports[0]\nfor q in ports:\n    let b: any[Port] = q\nlet c = ports > 1",
+        "let a = any(p, n)\nlet b: any[int32] = a",
+        "take(any(p, s, 5))\nlet a: all[Port] = all(1, 2)\ntake(a)\nmaybe_take(any(p, 5))\ntake_list(any([p], [5]))",
         "let a = p + 1 == 5 and p > n and ps == ns and p in ns",
     ],
 )
@@ -111,6 +125,17 @@ def test_values_that_fit(tmp_path: Path, body: str) -> None:
         ("let a: Port = maybe ?? n", "E0300", NO_CHECK),
         ("let a: Port = n > 1 ? p : n", "E0300", NO_CHECK),
         ("let a: list[Port] = [p, n]", "E0300", NO_CHECK),
+        ("let a: any[Port] = any(p, n)", "E0300", NO_CHECK),
+        ("let a: any[Port] = any(p, 0)", "E0401", BAD_PORT),
+        ("let a: any[Port, string] = any('x', 0)", "E0401", BAD_PORT),
+        ("let a: any[Port] = any('x')", "E0382", "Junction member type string is not allowed by any[Port]"),
+        ("let a: any[Port] = several", "E0300", "Cannot assign any[int32] to any[Port]"),
+        ("take(any(p, 0))", "E0401", BAD_PORT),
+        ("take(any(p, n))", "E0300", NO_CHECK),
+        ("ports++", "E0300", "Cannot assign any[int32] to any[Port]"),
+        ("let a: any[Port] = ports + 1", "E0300", "Cannot assign any[int32] to any[Port]"),
+        ("take(several)", "E0300", NO_CHECK),
+        ("take_list(any([p], [0]))", "E0401", BAD_PORT),
         ("let a: list[Port] = ns", "E0300", "Cannot assign list[int32] to list[Port]"),
         ("let a: list[int32] = ps", "E0300", "Cannot assign list[Port] to list[int32]"),
         ("let a: list[Port] = [...ns, 5]", "E0300", "Cannot assign list[int32] to list[Port]"),
@@ -221,6 +246,11 @@ fn work(p: Port, n: int32) -> None:
     let d = same[Port](n)
 """
     assert errors(tmp_path, source) == [("E0300", 7, NO_CHECK), ("E0300", 8, NO_CHECK)]
+
+
+def test_a_condition_can_list_literals_of_another_width(tmp_path: Path) -> None:
+    source = "type Side = int64 where value == any(4, 6, 8)\nfn use(side: Side) -> None:\n    print(side)\n"
+    assert errors(tmp_path, f"{source}\nfn main() -> None:\n    use(6)\n") == []
 
 
 def test_a_type_of_another_module_keeps_its_check(tmp_path: Path) -> None:

@@ -1,0 +1,164 @@
+# `std.time`: Durations and Clocks
+
+**Status: implemented.**
+
+`std.time` measures how long something takes, reads the clock of the system, and waits:
+
+```sigil
+import std.time as time
+
+async fn main() -> None:
+    let start = time.monotonic()
+    await time.sleep(time.milliseconds(250))
+    print(start.elapsed() >= time.seconds(0.25))   # true
+```
+
+| Type | It is |
+|---|---|
+| `Duration` | a length of time, such as `1.5s` |
+| `Instant` | a moment to measure from |
+| `Timestamp` | a moment in the history of the world: seconds since 1970, in UTC |
+
+Run [`25-time.sl`](../../examples/02-intermediate/25-time.sl) for a complete program.
+
+## `Duration`
+
+```text
+fn hours(count: float64) -> Duration
+fn minutes(count: float64) -> Duration
+fn seconds(count: float64) -> Duration
+fn milliseconds(count: float64) -> Duration
+fn microseconds(count: float64) -> Duration
+fn nanoseconds(count: int64) -> Duration
+```
+
+These functions of the module make a duration. Its methods with the same names read it
+in the unit you want:
+
+```text
+static fn default() -> Duration
+fn hours() -> float64
+fn minutes() -> float64
+fn seconds() -> float64
+fn milliseconds() -> float64
+fn microseconds() -> float64
+fn nanoseconds() -> int64
+fn times(count: int64) -> Duration
+fn to_string() -> string
+```
+
+```sigil
+let pause = time.minutes(1) + time.seconds(30)
+print(pause)                          # 90s
+print(pause.minutes())                # 1.5
+print(pause.times(2))                 # 180s
+print(time.seconds(1) - pause)        # -89s
+print(time.milliseconds(1.5) < pause) # true
+```
+
+- Durations add, subtract, compare, and work as the key of a map. They can be negative.
+- A duration holds whole nanoseconds, so `nanoseconds()` is exact, and the functions
+  that take a fraction round to the nearest one.
+- The longest one is 292 years. A longer result stops the program, like an integer that
+  overflows.
+- The text has every digit, in `s`, `ms`, `us`, or `ns`. `default()` is `0ns`.
+
+## Measuring: `Instant`
+
+```text
+fn monotonic() -> Instant
+```
+
+```text
+fn elapsed() -> Duration
+fn since(earlier: Instant) -> Duration
+fn plus(duration: Duration) -> Instant
+```
+
+`monotonic()` reads a clock that only moves forward, so `elapsed()` is right even when
+someone sets the clock of the computer. For a time limit, compare two instants:
+
+```sigil
+let limit = time.monotonic().plus(time.seconds(5))
+loop time.monotonic() < limit:
+    step()
+```
+
+An `Instant` has no date, and means nothing in another program. The clock stops while
+the computer is suspended.
+
+## The date: `Timestamp`
+
+```text
+fn now() -> Timestamp
+fn at(since_epoch: Duration) -> Timestamp
+```
+
+```text
+fn since_epoch() -> Duration
+fn since(earlier: Timestamp) -> Duration
+fn plus(duration: Duration) -> Timestamp
+```
+
+`now()` reads the clock of the system. To store a moment, write
+`now().since_epoch().nanoseconds()`, and read it back with
+`time.at(time.nanoseconds(stored))`. Calendar dates and time zones are not available
+yet.
+
+Someone can set this clock, also backwards, so use an `Instant` to measure. The two
+types do not mix:
+
+```sigil
+time.now().since(time.monotonic())
+# error[E0307]: Argument 1 expects Timestamp, got Instant
+```
+
+A function that needs the date is easy to test when it takes the date as a parameter:
+
+```sigil
+fn expired(created: time.Timestamp, now: time.Timestamp) -> bool:
+    return now.since(created) > time.hours(24)
+
+test 'a day is enough':
+    let created = time.at(time.seconds(0))
+    assert not expired(created, created.plus(time.hours(24)))
+    assert expired(created, created.plus(time.hours(25)))
+```
+
+## Waiting
+
+```text
+async fn sleep(duration: Duration) -> None
+```
+
+Other Tasks run while one sleeps. The wait is never shorter than the duration, and one
+of zero or less only lets the other ready Tasks run first. `io.sleep(milliseconds)` of
+[`std.io`](io.md) does the same with a number.
+
+Only `sleep` needs `await`. The clocks answer at once, in an `async fn` and in any other
+function. `elapsed` includes the time in which the Task waited:
+
+```sigil
+async fn measured(pause: time.Duration) -> time.Duration:
+    let start = time.monotonic()
+    await time.sleep(pause)
+    return start.elapsed()
+
+async fn main() -> None:
+    let start = time.monotonic()
+    let first = spawn(measured(time.milliseconds(50)))
+    let second = spawn(measured(time.milliseconds(50)))
+    print((await first) + (await second))   # a little over 100ms
+    print(start.elapsed())                  # a little over 50ms
+```
+
+## Where the clocks do not work
+
+A [`pure`](../04-expert/12-pure-functions.md) function and
+[`comptime`](../04-expert/18-comptime.md) cannot read a clock or sleep; durations work in
+both. An object of these types does not go to another [worker](worker.md): send its
+`nanoseconds()`.
+
+[Standard library](README.md)
+
+Designed in: [SEP-060: Time and Random Numbers](../../proposals/060-time-and-random.md).

@@ -26,6 +26,7 @@ from src.build_files import BuildFiles
 from src.build_cache import BuildCache, CachedBuild, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project, source_files
+from src.cli.proofs import chosen_solver
 from src.cli.toolchain import LinkOptions
 from src.comptime.runner import Runner
 from src.lexer import Lexer
@@ -129,6 +130,7 @@ def _build(
     build_dir = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
     build_cache = BuildCache(build_dir)
     errors: list[BaseException] = []
+    paths: dict[str, Path] = {}
     cached: CachedBuild | None = None
     try:
         lines = source.splitlines()
@@ -146,6 +148,7 @@ def _build(
             entry_filename=display,
             display=display_path,
             packages=packages,
+            paths_by_name=paths,
         )
         key = cache_key(graph, optimize=optimize, test_mode=True)
         cached = None if verify else build_cache.load(key)
@@ -158,14 +161,14 @@ def _build(
         from src.verification import SolverError, refuted_tests, solver_finding
 
         try:
-            suggested = refuted_tests(graph, analyses)
+            suggested = refuted_tests(graph, analyses, chosen_solver(project))
         except SolverError as error:
             errors.append(solver_finding(error))
     if errors:
         if found is not None:
             found.extend(diagnostics.build_diagnostics(errors, display))
         else:
-            sys.stderr.write(diagnostics.render_text(errors, file=display, source=source))
+            sys.stderr.write(diagnostics.render_text(errors, file=display, source=source, paths=paths))
         return None
     tests = [node for node in graph.modules[graph.root_name].ast["body"] if node.type == ASTType.TEST_DECLARATION]
     names = [str(node.value) for node in tests]

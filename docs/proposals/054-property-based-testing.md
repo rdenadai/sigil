@@ -259,8 +259,9 @@ loop, or of the shrunk case:
 The runtime has a small seeded PRNG (SplitMix64 to seed and xoshiro256** to
 draw) in `src/runtime/testing/choices.c`, linked only into test binaries with a
 property. It uses integer arithmetic alone, so a seed gives the same cases on every
-machine. It is not a general random-number API. A future `std.random` should use
-the same generator, so that a seed means one thing in Sigil.
+machine. It is not a general random-number API: that is `std.random`
+([SEP-060](060-time-and-random.md)), which uses the same generator. A case makes a seed of
+its own from `S` and its number, so `random.seeded(S)` gives other values.
 
 ### Refinements, contracts, purity
 
