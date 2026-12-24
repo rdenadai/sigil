@@ -33,7 +33,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
-from src.codegen.statements.shared_ownership import memoized_by_type
+from src.codegen.statements.ownership.shared import memoized_by_type
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
 from src.codegen.typeops.arithmetic import ArithmeticTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
