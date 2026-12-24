@@ -89,6 +89,45 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize("optimize", [False, True], ids=["plain", "optimized"])
+def test_a_length_in_a_loop_condition_is_read_again(tmp_path: Path, optimize: bool) -> None:
+    source = """
+fn grow(values: list[string]) -> int64:
+    values.append('more')
+    return values.len()
+
+fn main() -> None:
+    let words: list[string] = ['one']
+    let same = words
+    let i: int64 = 0
+    # The length changes through a function, through another name, and when the name takes another list.
+    loop i < words.len():
+        if i < 3:
+            grow(words)
+        else if i == 3:
+            same.pop()
+        i += 1
+    print(`{i} {words.len()} {len(same)}`)
+    words := []
+    print(`{words.len()} {len(words)} {same.len()}`)
+
+    let steps = 0
+    let queue: list[int32] = [3]
+    loop queue.len() > 0:
+        let next = queue.pop() ?? 0
+        steps += 1
+        if next > 0:
+            queue.append(next - 1)
+            queue.append(next - 1)
+    print(steps)
+
+    let fixed: array[string, 2] = !['a', 'b']
+    let nothing: list[bool] = []
+    print(`{fixed.len()} {len(fixed)} {nothing.len()}`)
+"""
+    run_with_asan(tmp_path, source, "4 3 3\n0 0 3\n15\n2 2 0\n", optimize=optimize)
+
+
+@pytest.mark.parametrize("optimize", [False, True], ids=["plain", "optimized"])
 def test_a_computation_that_resumes_twice(tmp_path: Path, optimize: bool) -> None:
     source = """
 effect Pick:

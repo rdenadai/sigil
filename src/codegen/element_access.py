@@ -53,7 +53,7 @@ def access_function(codegen: Any, owner: str, operation: str, element: SemanticT
 
 
 def length_function(module: ir.Module, owner: str) -> ir.Function:
-    """The function that returns the length of a "list" or a "set"."""
+    """The function that returns the length of an "array", a "list" or a "set"."""
     if owner not in HEADERS:
         return _declared(module, f"sigil_{owner}_len", _LENGTH, (_POINTER,))
     name = f".sigil.{owner}.len"
