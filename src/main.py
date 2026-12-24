@@ -24,11 +24,8 @@ import subprocess
 import sys
 import traceback
 from argparse import ArgumentParser, Namespace
-from dataclasses import fields, is_dataclass
 from hashlib import sha256
 from pathlib import Path
-from pprint import pformat, pprint
-from reprlib import Repr
 
 from src import diagnostics
 from src.build_cache import BuildCache, cache_key
@@ -50,6 +47,7 @@ from src.cli.toolchain import (
     shared_library_command,
     shared_library_suffix,
 )
+from src.dump import dump
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
@@ -475,30 +473,6 @@ def shared_library(
     return True
 
 
-class _BoundedDump(Repr):
-    def repr1(self, value: object, level: int) -> str:
-        if isinstance(value, dict):
-            # AnalysisResult is a dict subclass.
-            return self.repr_dict(value, level)
-        if is_dataclass(value) and not isinstance(value, type):
-            if level <= 0:
-                return self.fillvalue
-            contents = ", ".join(
-                f"{field.name}={self.repr1(getattr(value, field.name), level - 1)}"
-                for field in fields(value)
-                if field.repr
-            )
-            return f"{type(value).__name__}({contents})"
-        return super().repr1(value, level)
-
-
-def _dump(value: object, *, pretty: bool = False) -> str:
-    try:
-        return pformat(value) if pretty else repr(value)
-    except RecursionError:
-        return _BoundedDump(maxlevel=16).repr(value)
-
-
 def build_parser() -> ArgumentParser:
     """Return the `sigilc` argument parser. Its flags are the VS Code extension contract."""
     parser = ArgumentParser(prog="sigilc")
@@ -749,7 +723,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         if args.verbose:
             print("Tokens:")
             print("-" * 20)
-            pprint(tokens)
+            print(dump(tokens, pretty=True))
         token_path.write_text("\n".join(map(str, tokens)))
 
     ast = None
@@ -766,8 +740,8 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         if args.verbose:
             print("\nAST:")
             print("-" * 20)
-            print(_dump(ast, pretty=True))
-        ast_path.write_text(_dump(ast))
+            print(dump(ast, pretty=True))
+        ast_path.write_text(dump(ast))
 
     module_graph = None
     if not errors and ast is not None:
@@ -818,7 +792,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         if args.verbose:
             print("\nSemantic Analysis:")
             print("-" * 20)
-            print(_dump(analysis, pretty=True))
+            print(dump(analysis, pretty=True))
 
     if args.check:
         if args.format == "json":
@@ -864,7 +838,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     if args.verbose:
         print("\nLLVM IR:")
         print("-" * 20)
-        pprint(llvm_ir)
+        print(llvm_ir)
 
     if not llvm_ir:
         print("Error: LLVM IR generation failed.", file=sys.stderr)
