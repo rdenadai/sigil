@@ -74,7 +74,7 @@ Control over when and how a program runs.
 - [Contracts](04-expert/14-contracts.md)
 - [Refinement types](04-expert/15-refinement-types.md)
 - [Workers](04-expert/16-workers.md)
-- [Compile-time values](04-expert/17-comptime.md)
+- [Compile-time values](04-expert/18-comptime.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up

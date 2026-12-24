@@ -118,7 +118,7 @@ and `--fix` writes it. See [`comptime-candidate`](../tools/linting.md#rules).
 - It does not run on Windows yet.
 - Async code and C functions cannot run at compile time.
 
-Run [`32-comptime.sl`](../../examples/04-expert/32-comptime.sl) for a complete program.
+Run [`33-comptime.sl`](../../examples/04-expert/33-comptime.sl) for a complete program.
 
 [Previous: Workers](16-workers.md) | [Expert](README.md) | Next: [Planned features](planned.md)
 

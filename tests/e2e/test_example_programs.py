@@ -262,7 +262,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/28-c-ffi.sl": "5\n42\nSigil has 5 letters; pi is 3.14\n31\ntrue\ntrue\n70\n65\n",
     "04-expert/28b-c-callbacks.sl": "aabcckll\nllkccbaa\n",
     "04-expert/28c-c-structs.sl": "player 2: 9.25\nplayer 1: 7.5\nplayer 3: 3\ntrue\n",
-    "04-expert/32-comptime.sl": "[1, 2, 4, 8, 16, 32, 64, 128]\n[0, 0.3826834323650898, 0.7071067811865475, 0.9238795325112867, 1]\n"
+    "04-expert/33-comptime.sl": "[1, 2, 4, 8, 16, 32, 64, 128]\n[0, 0.3826834323650898, 0.7071067811865475, 0.9238795325112867, 1]\n"
     "2 3 5 7 11 13 17 19 23 29 31 37\ntrue\n1000001\n81\n",
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
     "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"

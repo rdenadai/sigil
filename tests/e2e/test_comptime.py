@@ -1,4 +1,4 @@
-"""Programs with values that the compiler computes, as in docs/examples/04-expert/32-comptime.sl."""
+"""Programs with values that the compiler computes, as in docs/examples/04-expert/33-comptime.sl."""
 
 from __future__ import annotations
 

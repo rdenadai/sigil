@@ -1,4 +1,4 @@
-"""Lint of programs with `comptime`, as docs/examples/04-expert/32-comptime.sl."""
+"""Lint of programs with `comptime`, as docs/examples/04-expert/33-comptime.sl."""
 
 from __future__ import annotations
 

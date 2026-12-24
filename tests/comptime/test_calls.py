@@ -1,4 +1,4 @@
-"""Calls that an optimized build evaluates without `comptime`, as in docs/examples/04-expert/32-comptime.sl."""
+"""Calls that an optimized build evaluates without `comptime`, as in docs/examples/04-expert/33-comptime.sl."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The `comptime` operator, for docs/examples/04-expert/32-comptime.sl."""
+"""The `comptime` operator, for docs/examples/04-expert/33-comptime.sl."""
 
 from __future__ import annotations
 

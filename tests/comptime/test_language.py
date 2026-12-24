@@ -1,4 +1,4 @@
-"""Contracts, refinement types, `compare` and matrices inside an evaluation, as in docs/examples/04-expert/32-comptime.sl."""
+"""Contracts, refinement types, `compare` and matrices inside an evaluation, as in docs/examples/04-expert/33-comptime.sl."""
 
 from __future__ import annotations
 

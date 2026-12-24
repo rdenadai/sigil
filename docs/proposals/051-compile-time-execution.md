@@ -14,7 +14,7 @@ superseded-by:
 > as results are left.
 > Builds on [SEP-046](046-pure-functions.md).
 
-**Guide:** [Compile-Time Values](../lang/04-expert/17-comptime.md). **Example:** [`32-comptime.sl`](../examples/04-expert/32-comptime.sl).
+**Guide:** [Compile-Time Values](../lang/04-expert/18-comptime.md). **Example:** [`33-comptime.sl`](../examples/04-expert/33-comptime.sl).
 
 ## Motivation
 
