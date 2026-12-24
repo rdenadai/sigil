@@ -63,6 +63,11 @@ def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
         pytest.param("let x = 1", "let x = 1\n", id="final-newline"),
         pytest.param("let x = 1\r\nlet y = 2\r\n", "let x = 1\nlet y = 2\n", id="line-endings"),
         pytest.param("", "", id="empty-file"),
+        pytest.param(
+            "pure  fn f(g:Callable[int32,int32]&{})->int32 :\n  return g(1)\n",
+            "pure fn f(g: Callable[int32, int32] & {}) -> int32:\n    return g(1)\n",
+            id="pure-function",
+        ),
     ],
 )
 def test_spacing_and_layout_rules(source: str, expected: str) -> None:

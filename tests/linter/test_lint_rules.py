@@ -296,6 +296,26 @@ def test_a_file_that_does_not_compile_gets_no_lint_findings(tmp_path: Path) -> N
     assert problems and not any(isinstance(problem, LintDiagnostic) for problem in problems)
 
 
+def test_a_function_with_no_effect_is_reported_only_when_the_project_asks(tmp_path: Path) -> None:
+    # docs/examples/04-expert/29-pure-functions.sl
+    source = (
+        "fn square(x: int32) -> int32:\n    return x * x\n"
+        "fn shout(x: int32) -> int32:\n    print(x)\n    return x\n"
+        "pure fn cube(x: int32) -> int32:\n    return square(x) * x\n"
+        "class Cell:\n"
+        "    pub n: int32 = 0\n"
+        "    pub fn read(self) -> int32:\n        return self.n\n"
+        "    pub fn write(self) -> None:\n        self.n += 1\n"
+        "fn main() -> None:\n    let cell = Cell()\n    cell.write()\n    print(shout(cube(cell.read())))\n"
+    )
+    assert lint(tmp_path, source) == []
+    findings = lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig({"pure-candidate": "warn"}))
+    assert [(str(finding), finding.code, finding.line) for finding in findings] == [  # type: ignore[attr-defined]
+        ("'square' has no effects; declare it `pure fn`", "L0201", 1),
+        ("'read' has no effects; declare it `pure fn`", "L0201", 10),
+    ]
+
+
 def test_a_bare_variant_is_not_an_unused_name(tmp_path: Path) -> None:
     # docs/examples/03-advanced/15g-enums.sl
     source = (

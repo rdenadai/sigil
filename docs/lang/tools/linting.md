@@ -26,6 +26,7 @@ compiler errors instead and exits 1.
 | `L0003` | `unreachable-code` | the first statement after `return`, `break`, or `continue` |
 | `L0004` | `shadowed-variable` | a local that hides a local or parameter of an enclosing scope |
 | `L0005` | `duplicate-match-arm` | an arm an earlier unguarded arm already matches |
+| `L0201` | `pure-candidate` | a function or method that could be declared [`pure`](../04-expert/12-pure-functions.md); off by default |
 
 ```sigil
 fn total(values: list[int32]) -> int32:
@@ -43,8 +44,8 @@ value you mean to ignore. Parameters and exported names are not checked.
 
 ## Choosing levels
 
-Each rule is a warning unless the `[lint]` table of `sigil.toml` says
-otherwise:
+Each rule is a warning, except `pure-candidate`, which is off. The `[lint]`
+table of `sigil.toml` changes the level:
 
 ```toml
 [package]
@@ -52,6 +53,7 @@ name = "demo"
 
 [lint]
 allow = ["shadowed-variable"]   # never report
+warn = ["pure-candidate"]       # turn on
 deny = ["unused-import"]        # report as an error
 ```
 
