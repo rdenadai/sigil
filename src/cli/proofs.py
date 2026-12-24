@@ -1,0 +1,50 @@
+"""Which proofs a command asks for: `--verify`, `@verify(strict)`, and `[verify]` in `sigil.toml` (SEP-055)."""
+
+from __future__ import annotations
+
+from argparse import Namespace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from src.cli.project import Project
+from src.module_graph import ModuleGraph
+from src.packages.model import Resolution
+from src.parser.decorators import VERIFY_STRICT
+from src.parser.schema import ASTNode, ASTType
+
+if TYPE_CHECKING:
+    from src.verification import Request
+
+
+def _is_strict(node: ASTNode) -> bool:
+    while node.type in {ASTType.DECORATOR, ASTType.EXPORT_DECLARATION} and node.children:
+        node = node.children[0]
+    return VERIFY_STRICT in node.metadata
+
+
+def proof_request(
+    args: Namespace, project: Project | None, graph: ModuleGraph, packages: Resolution | None, build_dir: Path
+) -> Request | None:
+    """Return what to verify, or None. A check verifies only with `--verify`, so an editor never waits for it."""
+    settings = project.manifest.verify if project is not None and project.manifest is not None else None
+    is_strict = settings is not None and settings.strict
+    names = packages.packages if packages is not None else {}
+    dependencies = frozenset(name for name in names if packages is not None and name != packages.program)
+    if not getattr(args, "verify", False):
+        own = (unit.ast["body"] for name, unit in graph.modules.items() if name.split(".")[0] not in dependencies)
+        if args.check or not is_strict and not any(_is_strict(node) for body in own for node in body):
+            return None
+    from src.verification import BUILD_RESOURCES, CHECK_RESOURCES, Request
+
+    return Request(
+        strict=is_strict,
+        only_strict=not getattr(args, "verify", False),
+        solver=settings.solver if settings is not None else None,
+        dependencies=dependencies,
+        answers=build_dir / f".{args.file.stem}.proofs.json",
+        saves_answers=not args.check,
+        resources=CHECK_RESOURCES if args.check else BUILD_RESOURCES,
+    )
+
+
+__all__ = ["proof_request"]

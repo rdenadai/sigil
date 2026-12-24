@@ -49,8 +49,9 @@ An integer literal, including its sign, is an `int32` when the value fits and
 an `int64` otherwise. A value outside `int64` is an error. Where a wider or
 narrower numeric type is declared, the literal takes that type directly, and so
 does a constant expression that fits. A type is declared by a binding, a
-parameter, a returned value, a default, a field, or a collection element. A
-`byte` takes only byte literals. A variable keeps its own type: assigning
+parameter, a returned value, a default, a field, or a collection element. This
+also holds beside other values, as in `let sizes: list[int8] = [size(), 9]`, and
+in the branches of `? :` and `match`. A `byte` takes only byte literals. A variable keeps its own type: assigning
 an `int64` variable to an `int32` binding is an error, even when its current
 value would fit.
 

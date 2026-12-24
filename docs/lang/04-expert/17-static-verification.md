@@ -1,7 +1,7 @@
 # Static Verification
 
-**Status: partial.** Works for functions over `bool`, `byte`, and the integers, without
-loops and recursion.
+**Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
+`Result`, and enums, without loops and recursion.
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -71,12 +71,54 @@ because of that, make its `ensures` say more.
 | `E0428` | clauses that contradict each other, such as `requires false`: everything follows from them, so nothing is proven |
 | `E0429` | z3 is missing or failed; this one is an error |
 
+## Code that needs a proof
+
+`@verify(strict)` before a function makes each of these an error, so the program does not
+compile without a proof:
+
+```sigil
+@verify(strict)
+pure fn middle(low: int32, high: int32) -> int32:
+    requires 0 <= low <= high
+    ensures low <= result <= high
+    return low + (high - low) // 2
+```
+
+A build or a run verifies strict functions also without `--verify`, so it needs z3.
+`sigil check` and your editor do so only with `--verify`. `sigil test` never needs a proof: there
+`--verify` looks for arguments that make [property tests](../02-intermediate/09-testing.md#property-tests) fail.
+
+For a whole project, use `sigil.toml`:
+
+```toml
+[verify]
+mode = "strict"
+solver = "z3 4.13"
+```
+
+Both lines are optional. `mode` makes every function of your project strict, but not
+those of its dependencies. `solver` makes strict code refuse other versions of z3, because
+another version may fail to prove the same thing.
+
+A build saves the answers of z3 in its `build` folder, so code that did not change is not
+proven again. `sigil check --verify` uses them, and gives up sooner than a build on
+what is new.
+
 ## What it can follow
 
-Types `bool`, `byte`, `int8`, `int32`, `int64`, and refinements of them. Local variables,
-assignments, `if`, `return`, `assert`, calls, `? :`, `min`, `max`, `abs`, conversions, `print`, and all
-operators except `**` and `/`. Everything else gives `E0427`: loops, recursion, `match`,
-floats, strings, records, classes, methods, and generic functions.
+Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
+`Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
+calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
+except `**` and `/`. Everything else gives `E0427`: loops, recursion, floats, strings,
+records, tuples, classes, methods, and generic functions.
+
+An enum may still have a field of another type, such as a `string`. A function can test
+which variant it has, and only the use of that field gives `E0427`. A counterexample shows
+it as `...`:
+
+```text
+   = note: counterexample: shape = Shape.Named { name: ... }
+```
 
 Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl) for a complete program.
 
