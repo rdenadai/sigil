@@ -247,6 +247,9 @@ EXPECTED_OUTPUTS = {
         "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
     ),
     "04-expert/20e-effect-values.sl": "Ana: [12]\nBia: []\ntea costs 12, gift free\n",
+    "04-expert/20f-effect-places.sl": (
+        "any(5) buys all(3, 4), total 3, no basket\ntoo small: any(1), total 3, no basket\nno budget\n"
+    ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",

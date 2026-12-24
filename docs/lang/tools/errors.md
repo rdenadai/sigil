@@ -53,6 +53,8 @@ read.
 | `E0398` | matrix shapes that do not fit together | [Matrices](../02-intermediate/11-matrices.md#arithmetic) |
 | `E0400`, `E0401` | a contract or refinement type that is not allowed, or a constant value that breaks one | [Contracts](../04-expert/14-contracts.md), [Refinement types](../04-expert/15-refinement-types.md) |
 | `E0415` | code that nests too deeply, such as a sum of 2000 terms | give a part of it a name |
+| `E0430` | `try` or `resume` in the expression that a `handle` runs | [Effects](../04-expert/01-effects.md#where-an-operation-can-stand) |
+| `E0431` | a function with effects called for each member of a junction | [Junctions](../03-advanced/04-junctions.md#supported-operations-and-limits) |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.
 Codes that start with `L` come from [`sigil lint`](linting.md).
