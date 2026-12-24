@@ -27,6 +27,7 @@ fn show_quantity(result: Result[int32, string]) -> None:
     match result:
         Ok(value) => print(`quantity: {value}`)
         Err(error) => print(`error: {error}`)
+        _ => print('Unexpected quantity result')
     return None
 
 fn main() -> None:

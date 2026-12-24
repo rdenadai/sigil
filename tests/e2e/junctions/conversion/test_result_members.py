@@ -367,6 +367,7 @@ fn read(item: Result[HasValue, int32]) -> int32:
     return match item:
         Ok(value) => value.value()
         Err(error) => error
+        _ => 0
 
 fn main() -> None:
     let present: Result[Box, int32] = Ok(Box())

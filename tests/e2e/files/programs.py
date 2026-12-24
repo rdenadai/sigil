@@ -23,6 +23,7 @@ fn read(path: string) -> None:
     match fs.read_text(path):
         Ok(text) => print(`[{text}]`)
         Err(error) => print(`{error.code}: {error.message}`)
+        _ => print('never')
 
 """
 

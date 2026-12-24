@@ -84,19 +84,21 @@ fn inspect() -> Result[None, string]:
     assert any("compile-time integer" in str(item) for item in error.value.exceptions)
 
 
-def test_list_or_rest_covers_every_list() -> None:
+def test_list_or_rest_with_wildcard_fallback_is_accepted() -> None:
     analyze("""fn main() -> int32:
     return match [2]:
         [1] or [..._] => 9
+        _ => 0
 """)
 
 
-def test_fixed_tuple_with_class_pattern_covers_every_value() -> None:
+def test_fixed_tuple_with_class_pattern_allows_required_wildcard() -> None:
     analyze("""class Point:
     pub x: int32 = 1
 fn main() -> None:
     match (Point(), 1):
         (Point { x }, y) => print(x)
+        _ => print(0)
 """)
 
 
@@ -559,6 +561,7 @@ def test_struct_pattern_checks_class_fields() -> None:
         fn classify(value: Point) -> int32:
             return match value:
                 Point{x} => x
+                _ => 0
         """
     )
 

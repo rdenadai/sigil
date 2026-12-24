@@ -138,9 +138,11 @@ fn main() -> Result[None, PipelineError]:
     match next(cursor):
         Ok(value) => print('unexpected')
         Err(error) => print('changed')
+        _ => print('unexpected')
     match next(cursor):
         Ok(value) => print('unexpected')
         Err(error) => print('still changed')
+        _ => print('unexpected')
     for value in cursor:
         print(value)
     return Ok(None)

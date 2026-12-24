@@ -223,6 +223,7 @@ def test_native_loop_exits_run_each_finally_once(tmp_path: Path) -> None:
             match direct():
                 Ok(v) => print(v)
                 Err(e) => print(e)
+                _ => print('x')
             """,
             "ok 0\nF 0\nG 0\nF 1\nG 1\n7\n",
             id="error_with_break_in_finally",
@@ -255,6 +256,7 @@ def test_native_loop_exits_run_each_finally_once(tmp_path: Path) -> None:
             match walked():
                 Ok(v) => print(v)
                 Err(e) => print(e)
+                _ => print('x')
             """,
             "ok 0\nF 0\nw 0\nG 0\nF 1\nG 1\n7\n",
             id="error_with_break_from_catch_in_finally",
@@ -286,6 +288,7 @@ def test_native_loop_exits_run_each_finally_once(tmp_path: Path) -> None:
             match walked():
                 Ok(v) => print(v)
                 Err(e) => print(e)
+                _ => print('x')
             """,
             "F 0\nG 0\n[end1]\n",
             id="return_with_break_from_catch_in_finally",
@@ -1333,6 +1336,7 @@ def test_native_result_match_selects_tag_and_payload(tmp_path: Path, constructor
             return match value:
                 Ok(number) => number
                 Err(error) => -1
+                _ => -2
 
         fn main() -> None:
             print(classify({constructor}))

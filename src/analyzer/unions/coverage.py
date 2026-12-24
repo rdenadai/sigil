@@ -31,11 +31,10 @@ class TooManySteps(Exception):
 
 @dataclass(slots=True)
 class PatternCoverage:
-    """What the arms of a match leave out, for each choice of the subject, and which arms can run."""
+    """What the arms of a match leave out, for each choice of the subject."""
 
     guarded: frozenset[int]
     missing: dict[Choice, str] = field(default_factory=dict)
-    reached: set[int] = field(default_factory=set)
     _known: dict[tuple, list[str] | None] = field(default_factory=dict)
     _choices: dict[SemanticType, dict[Choice, str]] = field(default_factory=dict)
     _steps: int = 0
@@ -68,7 +67,6 @@ class PatternCoverage:
     def _explored(self, live: list[Row], columns: tuple[SemanticType, ...]) -> list[str] | None:
         column = next((index for index, pattern in enumerate(live[0][1]) if pattern is not None), None)
         if column is None:
-            self.reached.add(live[0][0])
             return self._left_out(live[1:], columns) if live[0][0] in self.guarded else None
         example = None
         for _, inner, chosen, written in self._split(live, column, columns):
@@ -88,16 +86,14 @@ class PatternCoverage:
             choices = self._choices[kind] = _choices(kind)
         named: dict[Choice, list[tuple[int, ASTNode | None]]] = {}
         everywhere: list[int] = []
-        for position, (arm, patterns) in enumerate(rows):
+        for position, (_, patterns) in enumerate(rows):
             pattern = patterns[column]
             if pattern is None:
                 everywhere.append(position)
                 continue
             for choice, part in _selected(pattern, kind):
-                if choice in choices:
+                if choice in choices:  # An arm can also name a value that this type does not have.
                     named.setdefault(choice, []).append((position, part))
-                else:
-                    self.reached.add(arm)  # An arm for a value that this type does not describe.
         others = (choice for choice in choices if choice not in named)
         for choice in [*named, *(others if every else islice(others, 1))]:
             written = named.get(choice, [])
@@ -242,14 +238,17 @@ def _fields(pattern: ASTNode | None, names: dict[str, SemanticType]) -> tuple[AS
     return tuple(given.get(name) for name in names)
 
 
-def pattern_coverage(arms: list[ASTNode], kind: SemanticType) -> PatternCoverage | None:
-    """Return the coverage of the arms of a match on a `kind`, or None when it needs too many steps."""
+def missing_parts(arms: list[ASTNode], kind: SemanticType) -> dict[Choice, str] | None:
+    """Return a pattern for each choice of a `kind` that the arms leave out, or None when it needs too many steps."""
     coverage = PatternCoverage(frozenset(index for index, arm in enumerate(arms) if len(arm.children) == 3))
+    rows: list[Row] = [(index, (_open(arm.children[0]),)) for index, arm in enumerate(arms)]
+    if any(pattern is None and index not in coverage.guarded for index, (pattern,) in rows):
+        return {}
     try:
-        coverage.find([(index, (_open(arm.children[0]),)) for index, arm in enumerate(arms)], kind)
+        coverage.find(rows, kind)
     except TooManySteps:
         return None
-    return coverage
+    return coverage.missing
 
 
-__all__ = ["pattern_coverage"]
+__all__ = ["missing_parts"]

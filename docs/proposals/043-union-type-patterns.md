@@ -389,9 +389,11 @@ match (light, waiting):                          # tuple[Light, bool]
     (Green, _) => 'nobody waits'
 ```
 
-- Such a match needs no final `_`, and an arm that can never match after the arms
-  before it is error `E0321`, also inside a part: a second `Ok(text)`, a `(Red, true)`
-  after `(Red, _)`, and a final `_` after the arms above.
+- Such a match may leave out the final `_`, and may also keep it: `_` stays the usual
+  end of a match on a `Result`, a tuple, a record, or a class. `E0321` keeps its rule,
+  which is per member: an arm is dead after an arm that matches everything, or when
+  earlier arms each cover the whole member or variant that it selects. Coverage of
+  parts reports no dead arm.
 - Literals, ranges, guards, and list patterns other than `[...rest]` cover nothing,
   at any depth. Two equal literals are the matter of the
   [linter](036-linter.md), not of this rule.

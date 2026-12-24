@@ -331,6 +331,7 @@ fn main() -> None:
     match result ?? Err(0):
         Ok(value) => print(value.length)
         Err(error) => print(error)
+        _ => print(0)
 """,
         expected,
     )

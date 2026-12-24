@@ -63,9 +63,9 @@ error[E0320]: match does not cover every variant of Shape
 
 This is the reason to prefer an arm for each variant over `_`: when somebody adds a
 variant, each `match` that must change becomes an error. An arm that can never run,
-such as a `_` after all the variants, is the error `E0321`. The rule also looks inside
-other values: `Ok(shape)`, `Err(Missing)`, and `Err(Broke)` cover a `Result` whose error
-is an enum with these two variants.
+such as a `_` after all the variants, is the error `E0321`. Arms also cover
+the parts of other values: `Ok(shape)`, `Err(Missing)`, and `Err(Broke)` cover a `Result`
+whose error is an enum with these two variants. A match on a `Result` can still end with `_`.
 
 These forms work in a pattern:
 

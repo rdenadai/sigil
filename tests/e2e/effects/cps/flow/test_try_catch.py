@@ -227,6 +227,7 @@ fn main() -> None:
     match result:
         Ok(value) => print(value)
         Err(error) => print(error)
+        _ => print('unexpected')
 """,
         expected,
     )
@@ -254,6 +255,7 @@ fn main() -> None:
     match result:
         Ok(value) => print(value)
         Err(error) => print(error)
+        _ => print('unexpected')
 """,
         expected,
     )
@@ -848,6 +850,7 @@ fn main() -> None:
     match result:
         Ok(value) => print(value)
         Err(error) => print(error)
+        _ => print('unexpected')
 """.replace("INITIAL", initial),
         expected,
     )

@@ -56,7 +56,7 @@ fn main() -> None:
             "a1\nempty\ndone|done\n",
         ),
         (
-            "return match perform Source.pair():\n        Pair { label, ...rest: Count } => label",
+            "return match perform Source.pair():\n        Pair { label, ...rest: Count } => label\n        _ => 'none'",
             "p1|q2\n",
         ),
         ("return match perform Source.many():\n        (head, ...tail) => head", "m1|o2\n"),

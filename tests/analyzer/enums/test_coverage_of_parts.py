@@ -63,7 +63,6 @@ COMPLETE = [
     ("Pair", ["Pair { left, right }"]),
     ("Pair", ["Pair { left: Red } or Pair { left: Green }", "Pair { left: Amber }"]),
     ("Holder", ["Holder { light: Red }", "Holder { light: Amber }", "Holder { light: Green }"]),
-    ("list[int32]", ["[]", "[...rest]"]),
 ]
 
 
@@ -73,8 +72,8 @@ def test_arms_cover_a_value_together(subject: str, arms: list[str]) -> None:
 
 
 @pytest.mark.parametrize(("subject", "arms"), COMPLETE)
-def test_a_wildcard_after_them_can_never_match(subject: str, arms: list[str]) -> None:
-    assert [(code, line) for code, line, _ in _errors(subject, [*arms, "_"])] == [("E0321", len(arms) + 1)]
+def test_a_wildcard_after_them_is_accepted(subject: str, arms: list[str]) -> None:
+    assert _errors(subject, [*arms, "_"]) == []
 
 
 @pytest.mark.parametrize(
@@ -106,13 +105,13 @@ def test_the_error_names_what_the_arms_leave_out(subject: str, arms: list[str], 
 @pytest.mark.parametrize(
     ("subject", "arms", "dead"),
     [
-        ("Result[Light, string]", ["Ok(Red)", "Ok(Amber)", "Ok(Green)", "Ok(light)", "Err(_)"], 4),
-        ("Result[Light, string]", ["Ok(Red)", "Ok(Red)", "_"], 2),
-        ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(Red, Red)", "_"], 3),
+        ("Light", ["Red", "Amber", "Green", "_"], 4),
+        ("Option[Light]", ["None", "light: Light", "_"], 3),
         ("Job", ["Ended", "Ended { result: Err(_) }", "Waiting"], 2),
+        ("list[int32]", ["[]", "[...rest]", "_"], 3),
     ],
 )
-def test_an_arm_that_can_never_match(subject: str, arms: list[str], dead: int) -> None:
+def test_an_arm_after_whole_members_can_never_match(subject: str, arms: list[str], dead: int) -> None:
     assert [(code, line) for code, line, _ in _errors(subject, arms)] == [("E0321", dead)]
 
 
@@ -122,9 +121,11 @@ def test_an_arm_that_can_never_match(subject: str, arms: list[str], dead: int) -
         ("Result[int32, string]", ["Ok(1)", "Ok(1)", "Ok(1..=4)", "Ok(2)", "_"]),
         ("Result[Light, string]", ["Ok(Red) if 1 > 2", "Ok(Red)", "_"]),
         ("tuple[list[int32], Light]", ["([a], Red)", "([a], _)", "([], Red)", "_"]),
+        ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(Red, Red)", "_"]),
+        ("Result[Light, string]", ["Ok(Red)", "Ok(Red)", "Ok(Amber)", "Ok(Green)", "Ok(light)", "Err(_)"]),
     ],
 )
-def test_literals_guards_and_lists_hide_no_other_arm(subject: str, arms: list[str]) -> None:
+def test_arms_that_look_inside_a_value_can_repeat(subject: str, arms: list[str]) -> None:
     assert _errors(subject, arms) == []
 
 

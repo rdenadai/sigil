@@ -44,6 +44,7 @@ def test_result_spread_preserves_wide_positional_literal(tmp_path):
     match result:
         Ok(value) => print(value)
         Err(error) => print(error)
+        _ => print(0)
 """,
         "2147483648\n",
     )

@@ -22,6 +22,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import signed_integer_literal
+from src.analyzer.unions.coverage import missing_parts
 from src.parser.matching import has_bare_wildcard
 from src.parser.schema import ASTNode, ASTType
 
@@ -96,7 +97,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if coverage is not None:
             self._finish_member_coverage(coverage, node, subject_type)  # type: ignore[attr-defined]
         elif not isinstance(subject_type, UnknownType):
-            missing = self._cover_parts(node, subject_type)  # type: ignore[attr-defined]
+            missing = missing_parts(node.children, subject_type)
             result_arms = {
                 arm.children[0].value
                 for arm in node.children

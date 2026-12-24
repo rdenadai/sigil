@@ -46,6 +46,7 @@ fn main() -> None:
     match result:
         Ok(value) => print(value)
         Err(error) => print(error)
+        _ => print(0)
 """,
         "failed 9\n0+2i\n" if handled else "try in finally requires an exhaustive catch",
     )

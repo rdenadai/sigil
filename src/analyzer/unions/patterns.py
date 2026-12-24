@@ -22,7 +22,7 @@ from src.analyzer.types import (
     union_member_for_value,
 )
 from src.analyzer.unary_ternary import signed_integer_literal
-from src.analyzer.unions.coverage import pattern_coverage
+from src.analyzer.unions.coverage import missing_parts
 from src.analyzer.unions.examples import PatternExampleMixin
 from src.analyzer.unions.members import (
     display_member,
@@ -256,29 +256,8 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
             if pattern.type == ASTType.IDENTIFIER_PATTERN:
                 coverage["name"] = pattern.value
 
-    def _cover_parts(self, node: ASTNode, subject_type: SemanticType) -> dict | None:
-        """Reject the arms that never run, and return a pattern for each member that the arms do not cover together."""
-        found = pattern_coverage(node.children, subject_type)
-        if found is None:
-            return None
-        for index, arm in enumerate(node.children):
-            pattern = arm.children[0]
-            if index in found.reached or id(pattern) in self._error_nodes:
-                continue
-            try:
-                self._raise_error(
-                    "Match arm can never match: earlier arms cover every value it selects",
-                    pattern,
-                    TypeMismatchError,
-                    code="E0321",
-                    help="Remove the arm, or move it before the arms that cover its values",
-                )
-            except SemanticError as error:
-                self._record_semantic_error(pattern, error)
-        return found.missing
-
     def _finish_member_coverage(self, coverage: dict, node: ASTNode, subject_type: SemanticType) -> None:
-        parts = self._cover_parts(node, subject_type)
+        parts = missing_parts(node.children, subject_type)
         missing = [
             member
             for member in coverage["members"]

@@ -116,6 +116,7 @@ def test_result_constructor_in_assignment_rest(tmp_path, value):
     match result:
         Ok(number) => print(number)
         Err(message) => print(message)
+        _ => print('unexpected')
 """,
         "2\n" if value == "Ok(2)" else "error\n",
     )
@@ -146,6 +147,7 @@ def test_assignment_contextualizes_result_constructor(tmp_path, value, target, s
     match result:
         Ok(number) => print(number)
         Err(message) => print(message)
+        _ => print('unexpected')
 """,
         "2\n" if value == "Ok(2)" else "error\n",
     )

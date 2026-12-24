@@ -114,6 +114,7 @@ fn show(result: Result[string, Union[Missing, Late]]) -> None:
         Ok(text) => print(text)
         Err(error: Missing) => print(`missing {error.name}`)
         Err(error: Late) => print(`late {error.days.len()}`)
+        _ => print('never')
 
 fn main() -> None:
     let name: string = input()

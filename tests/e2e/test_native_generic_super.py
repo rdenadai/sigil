@@ -582,6 +582,7 @@ fn main() -> None:
     b.a := [3]
     let r = match b:
         B { a: x, b: y } => f(x)
+        _ => f([1])
     print(r)
     let j: all[B] = all(B(), B())
     j.a := [7]

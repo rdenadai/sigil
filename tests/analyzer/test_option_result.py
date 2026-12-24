@@ -128,6 +128,7 @@ def test_result_patterns_select_the_result_member_of_an_option() -> None:
                 None => 0
                 Ok(number) => number
                 Err(text) => len(text)
+                _ => -1
         """
     )
 

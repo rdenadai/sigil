@@ -170,6 +170,7 @@ fn point_classify(value: Point) -> int32:
 fn point_value(value: Point) -> int32:
     return match value:
         Point{x} => x
+        _ => 0
 
 fn main() -> None:
     print(tuple_classify((1, 7)))
@@ -404,6 +405,7 @@ fn main() -> None:
             (_, Err(_)) => print('tuple err')
             (1, _) => print('tuple one')
             (_, Ok(s)) => print(s)
+            _ => print('none')
         match Reading { value: read(n), level: n }:
             Reading { value: Err(_), level: _ } => print('record err')
             Reading { value: _, level: 2 } => print('record two')

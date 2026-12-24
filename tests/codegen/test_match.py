@@ -120,6 +120,7 @@ def test_match_struct_pattern_reads_bound_fields() -> None:
         fn classify(value: Point) -> int32:
             return match value:
                 Point{x} => x
+                _ => 0
 
         fn main() -> None:
             print(classify(Point()))
@@ -136,6 +137,7 @@ def test_match_result_patterns_checks_tag_and_extracts_payload() -> None:
             return match value:
                 Ok(number) => number
                 Err(error) => 0
+                _ => 0
 
         fn main() -> None:
             print(classify(Ok(7)))

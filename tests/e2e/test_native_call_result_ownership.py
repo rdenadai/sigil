@@ -70,12 +70,15 @@ for letter in item.key():
             """let a = match success(item):
     Ok(v) => v
     Err(e) => e
+    _ => 'none'
 let b = match failure(item):
     Ok(v) => v
     Err(e) => e
+    _ => 'none'
 let c = match chained(item):
     Ok(v) => v
     Err(e) => e
+    _ => 'none'
 let d = match item.key():
     'k1x' => 1
     _ => 2

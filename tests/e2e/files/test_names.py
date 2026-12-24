@@ -23,6 +23,7 @@ NAMES = """fn names(found: Result[list[string], IoError]) -> None:
     match found:
         Ok(paths) => print(' '.join(paths))
         Err(error) => print(`{error.code}: {error.message}`)
+        _ => print('never')
 
 """
 

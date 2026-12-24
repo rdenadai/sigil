@@ -309,6 +309,7 @@ fn route(callback: Callable[int32] & {Choice}, box: Box) -> int32 & {Choice}:
         effect Choice.first():
             match box:
                 Box { value } => abort 7
+                _ => perform Choice.next()
             return resume 1
 fn main() -> None:
     let box = Box { value: complex(1.0, 2.0) }
@@ -340,6 +341,7 @@ fn route(callback: Callable[int32] & {Choice}, box: Box) -> int32 & {Choice}:
         effect Choice.first():
             match box:
                 Box { value } => read()
+                _ => print('fallback')
             return resume 1
 fn main() -> None:
     let box = Box { value: complex(1.0, 2.0) }

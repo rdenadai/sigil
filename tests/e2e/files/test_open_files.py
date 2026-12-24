@@ -514,7 +514,7 @@ def test_the_end_of_terminal_input_stays_the_end(tmp_path: Path) -> None:
     source = (
         f"{HEADER}fn main() -> None:\n    print(`[{{input()}}]`)\n    print(`[{{input()}}]`)\n"
         "    match io.stdin().read_line():\n        Ok(line) => print(line ?? 'none')\n"
-        "        Err(error) => print(error.message)\n"
+        "        Err(error) => print(error.message)\n        _ => print('never')\n"
     )
     for binary in binaries(tmp_path, source):
         master, slave = pty.openpty()

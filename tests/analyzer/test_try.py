@@ -47,6 +47,7 @@ def test_result_match_patterns_bind_success_and_error_payloads() -> None:
             return match value:
                 Ok(number) => number
                 Err(error) => 0
+                _ => 0
         """
     )
     ast = Parser(Lexer("result-match.sl", source.splitlines()).tokenize()).parse()
