@@ -312,18 +312,14 @@ def without_unused(code: str, kept: Iterable[str]) -> str:
     """Drop what the expressions do not reach: it may need parts of the runtime that are not there."""
     from llvmlite import binding  # type: ignore[import-untyped]
 
+    from src.module_compiler import drop_unused
+
     module = binding.parse_assembly(code)
     names = set(kept)
     for value in [*module.functions, *module.global_variables]:
         if not value.is_declaration and value.name not in names and not value.name.startswith("llvm."):
             value.linkage = binding.Linkage.internal
-    binding.initialize_native_target()
-    passes = binding.create_new_module_pass_manager()
-    passes.add_global_dead_code_eliminate_pass()
-    target = binding.Target.from_default_triple().create_target_machine()
-    tuning = binding.create_pipeline_tuning_options()
-    builder = binding.create_pass_builder(target, tuning)
-    passes.run(module, builder)
+    drop_unused(module)
     return str(module)
 
 
