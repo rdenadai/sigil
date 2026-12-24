@@ -232,6 +232,8 @@ class AnalyzerBase(
         self._shown_protocols: set[str] = set()
         self._comparable_types: set[SemanticType] = set()
         self._derived_checks: set[tuple[SemanticType, str]] = set()
+        # The types whose `@derive` is an error, by the id() of the symbol: their uses are not reported again.
+        self._failed_derives: set[int] = set()
         # A derived method uses the fields of a base class of another module, and any type argument.
         self._writing_derived = False
         self._class_keys: dict[SemanticType, tuple[ClassSymbol, ASTNode | None, str]] = {}
@@ -667,6 +669,8 @@ class AnalyzerBase(
         self._assumed_effects = self._effect_facts()
         for node in record_dependency_order(body):
             self._safe_visit(node)
+            # Before the code that uses the type. A part that comes later leaves the answer to the check at the end.
+            self._check_derived_layouts((node,))  # type: ignore[attr-defined]
         self._check_large_literals()
         for check, type_parameters in self._deferred_bound_checks:
             self._type_parameters = type_parameters

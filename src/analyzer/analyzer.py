@@ -623,7 +623,7 @@ class SemanticAnalyzer(
         if self.diagnostics:
             return self._finish()
         self._analyze_bodies()
-        self._check_derived_layouts()
+        self._check_derived_layouts(self._ast.get("body", []))
         self._report_class_keys()
         self._validate_numeric_literal_templates()
         self._check_static_field_order()

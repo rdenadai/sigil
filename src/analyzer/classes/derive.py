@@ -6,7 +6,7 @@ have the position of the protocol in the attribute, where an error about the met
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from src.analyzer.core_methods import NEW_FROM_FIELDS
@@ -179,6 +179,7 @@ class DeriveAnalyzerMixin:
         self: Any, symbol: object, field: ASTNode, problem: tuple, protocol: str, position: ASTNode | None
     ) -> None:
         note, help_text = problem
+        self._failed_derives.add(id(symbol))
         self._raise_error(
             f"'{getattr(symbol, 'name', '')}' cannot derive {protocol}: the field '{field.value.name}' does not have it",
             position or field,
@@ -210,7 +211,7 @@ class DeriveAnalyzerMixin:
         # The specialization of a class checks the text of its fields. A class without its type arguments is open.
         if not isinstance(symbol, ClassSymbol) or method == "to_string" or (kind, method) in self._derived_checks:
             return None
-        if symbol.type_parameters and not isinstance(kind, GenericType):
+        if symbol.type_parameters and not isinstance(kind, GenericType) or id(symbol) in self._failed_derives:
             return None
         owner_name = self._method_owner(symbol, method)
         owner = symbol.owner(owner_name) if owner_name is not None else None
@@ -254,12 +255,15 @@ class DeriveAnalyzerMixin:
         else:
             yield from self._record_field_types(kind)
 
-    def _check_derived_layouts(self: Any) -> None:
-        for node in self._ast.get("body", []):
+    def _check_derived_layouts(self: Any, nodes: Iterable[ASTNode]) -> None:
+        for node in nodes:
             if DERIVE not in node.metadata or node.type not in {ASTType.RECORD_DECLARATION, ASTType.ENUM_DECLARATION}:
                 continue
+            symbol = self.current_scope.lookup(node.value)
+            if id(symbol) in self._failed_derives:
+                continue
             try:
-                self._check_derived_layout(node, self.current_scope.lookup(node.value))
+                self._check_derived_layout(node, symbol)
             except SemanticError as error:
                 self.diagnostics.append(error)
 
@@ -281,7 +285,9 @@ class DeriveAnalyzerMixin:
         try:
             for record in records:
                 for field in record.declaration.children:
-                    declared: VariableSymbol = record.fields[field.value.name]
+                    declared: VariableSymbol | None = record.fields.get(field.value.name)
+                    if declared is None:
+                        continue  # The type of the field is an error itself.
                     if problem := self._field_problem("Comparable", declared.type):
                         self._report_field(symbol, field, problem, "Comparable", None)
         finally:
