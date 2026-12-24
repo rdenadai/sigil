@@ -7,6 +7,7 @@ from dataclasses import replace
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.lexer.scanners import decode_integer_literal
+from src.analyzer.contracts.folding import constant
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import (
@@ -272,6 +273,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             type=declared,
             value=value.value,
             compile_time_integer=compile_time_integer,
+            compile_time_value=None if is_mutable else constant(value, {}),
             is_mutable=is_mutable,
             is_const=not is_mutable,
             is_initialized=True,

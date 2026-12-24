@@ -135,7 +135,7 @@ every type.
    error[E0401]: 70000 is not a valid Port: requires 1 <= value <= 65535
    ```
 
-   The folder also knows the constants of the module, and imported integers. When the
+   The folder also knows the constants of the module, and the imported ones. When the
    predicate calls a function or computes, it cannot decide it, and the compiler
    evaluates the predicate for the literal as
    [SEP-051](051-compile-time-execution.md) describes. A literal that satisfies it needs no
