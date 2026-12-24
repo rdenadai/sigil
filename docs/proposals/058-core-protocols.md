@@ -487,7 +487,8 @@ compare values.
   the operation keeps the value alive until it ends.
 - **The same rule holds for `equals` and `hash`.** They run inside `contains`, `in`,
   `==`, `add`, `get`, and the rest, and a change to a collection that the operation
-  reads traps with the same message.
+  reads traps with the same message. A tuple holds a frozen copy of a set, and the
+  copy hashes its elements again, so `(keys, 1)` follows the rule too.
 - **Equality is decided by the class that declares `equals` first.** Letting the
   left operand decide alone would make `a == b` and `b == a` differ for a base
   class without `equals` and its subclass with it. An override can still break

@@ -141,7 +141,8 @@ fn main() -> None:
   as `equals(self, other: Self, exact: bool)`, is an ordinary method that `==` does
   not use.
 - `equals` and `hash` cannot change the collection that is calling them. The program
-  stops with `cannot change a list while a method of its elements runs`.
+  stops with `cannot change a list while a method of its elements runs`. Copying a set
+  or a map into a tuple or a record runs them too.
 
 [`16f-equality-and-hashing.sl`](../../examples/03-advanced/16f-equality-and-hashing.sl)
 shows them with sets, maps, and generic code.

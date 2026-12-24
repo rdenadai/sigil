@@ -194,7 +194,13 @@ class TypeOpsCodegenMixin(
                 content_equal = self._new_type_ops_function(
                     f".sigil.typeops.{suffix}.content_equal", ir.IntType(1), (pointer, pointer)
                 )
-        self._type_ops_callbacks_cache[semantic_type] = (*declared, content_equal)
+        held_copy = None
+        if self._copy_runs_methods(semantic_type):
+            held_copy = self._new_type_ops_function(
+                f".sigil.typeops.{suffix}.held_copy", ir.VoidType(), (pointer, pointer)
+            )
+        # A value that contains its own type calls these while they have no body.
+        self._type_ops_callbacks_cache[semantic_type] = (held_copy or declared[0], *declared[1:], content_equal)
         if semantic_type == COMPLEX:
             callbacks = self._emit_complex_type_ops()
         elif self._protocol_value_type(semantic_type):
@@ -240,6 +246,9 @@ class TypeOpsCodegenMixin(
         else:
             raise self._error(f"TypeOps does not support '{semantic_type}' yet")
         content_equal = self._emit_content_equal(semantic_type, callbacks)
+        if held_copy is not None:
+            self._emit_held_copy(held_copy, semantic_type, callbacks)
+            callbacks = (held_copy, *callbacks[1:])
         callbacks = (*callbacks, content_equal)
         self._type_ops_callbacks_cache[semantic_type] = callbacks
         return callbacks

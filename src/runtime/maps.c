@@ -163,14 +163,16 @@ sigil_map *sigil_map_copy_frozen(const sigil_map *source) {
     /* Keys and values get frozen copies, as in sigil_list_new_frozen. */
     sigil_type_ops key_ops = source->key_ops;
     sigil_type_ops value_ops = source->value_ops;
+    uint8_t shared_keys = key_ops.shared;
+    uint8_t shared_values = value_ops.shared;
     key_ops.shared = 0;
     value_ops.shared = 0;
     sigil_map_hold(source);
     sigil_map *copy = sigil_map_new(&key_ops, &value_ops, source->keys, source->values, source->length);
     sigil_map_drop(source);
     if (copy == NULL) return NULL;
-    copy->key_ops.shared = source->key_ops.shared;
-    copy->value_ops.shared = source->value_ops.shared;
+    copy->key_ops.shared = shared_keys;
+    copy->value_ops.shared = shared_values;
     if (sigil_map_freeze(copy)) return copy;
     sigil_map_release(copy);
     return NULL;

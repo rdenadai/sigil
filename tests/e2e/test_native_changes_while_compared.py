@@ -189,3 +189,112 @@ fn main() -> None:
 """
     source += "".join(f"    set_up()\n    print({operation})\n" for operation, _ in operations)
     run_with_asan(tmp_path, source, "".join(f"{value}\n" for _, value in operations))
+
+
+# A frozen copy and a conversion hash the keys of each set and map in a value again.
+COPIES = """let armed: bool = false
+class Key:
+    pub id: int32
+    pub name: string
+    pub fn new(id: int32, name: string = `key {1}`):
+        self.id = id
+        self.name = name
+    pub fn equals(self, other: Self) -> bool:
+        return self.id == other.id
+    pub fn hash(self) -> int64:
+        if armed:
+            change()
+        return int64(self.id)
+protocol Named:
+    name: string
+class Inner:
+    pub left: set[Key]
+    pub right: set[Key]
+    pub fn new(left: set[Key], right: set[Key]):
+        self.left = left
+        self.right = right
+class Box:
+    pub left: set[Key]
+    pub next: Inner
+    pub right: set[Key]
+    pub fn new(left: set[Key], next: Inner, right: set[Key]):
+        self.left = left
+        self.next = next
+        self.right = right
+fn one(id: int32) -> set[Key]:
+    return {Key(id)}
+fn pair[T](value: T) -> tuple[T, int32]:
+    return (value, 1)
+let keys: set[Key] = {}
+let table: map[Key, set[Key]] = {}
+let rows: list[set[Key]] = []
+let fixed: array[set[Key], 2] = ![one(8), one(9)]
+let both: tuple[set[Key], set[Key], string] = (one(8), one(9), 'none')
+let deep: list[tuple[set[Key], string]] = []
+let box: Box = Box({}, Inner({}, {}), {})
+fn change() -> None:
+    armed := false
+    CHANGE
+fn set_up() -> None:
+    armed := false
+    keys := {Key(1), Key(2)}
+    table := {Key(1): one(1), Key(2): one(2)}
+    rows := [one(1), one(2)]
+    fixed := ![one(1), one(2)]
+    both := (one(1), one(2), `text {1}`)
+    deep := [(one(1), `text {1}`), (one(2), `text {2}`)]
+    box := Box(one(1), Inner(one(2), one(3)), one(4))
+    armed := true
+fn main() -> None:
+"""
+DROP_ALL = """keys := {}
+    table := {}
+    rows := []
+    fixed := ![one(8), one(9)]
+    both := (one(8), one(9), 'none')
+    deep := []
+    box := Box({}, Inner({}, {}), {})"""
+
+
+def test_a_method_can_replace_a_value_while_it_is_copied(tmp_path: Path) -> None:
+    kinds = {
+        "keys": "set[Named]",
+        "table": "map[Key, set[Named]]",
+        "rows": "list[set[Named]]",
+        "fixed": "array[set[Named], 2]",
+        "both": "tuple[set[Named], set[Named], string]",
+        "deep": "list[tuple[set[Named], string]]",
+    }
+    lines = [f"let copy_{name} = ({name}, 1)" for name in (*kinds, "box")]
+    lines += [f"let call_{name} = pair({name})" for name in (*kinds, "box")]
+    lines += [f"let any_{name} = (any({name}, {name}), 1)" for name in (*kinds, "box")]
+    lines += [f"let named_{name}: {kind} = {name}" for name, kind in kinds.items()]
+    lines += [f"let inside_{name}: tuple[{kind}, int32] = ({name}, 1)" for name, kind in kinds.items()]
+    body = "".join(f"    set_up()\n    {line}\n    print(armed)\n" for line in lines)
+    checks = """    let (kept, _) = copy_box
+    print(kept.right.contains(Key(4)) and kept.next.right.contains(Key(3)))
+    print(named_rows.len() + inside_deep.len())
+    let (_, second, text) = named_both
+    print(`{second.len()} {text}`)
+"""
+    expected = "false\n" * len(lines) + "true\n4\n1 text 1\n"
+    run_with_asan(tmp_path, COPIES.replace("CHANGE", DROP_ALL) + body + checks, expected)
+
+
+@pytest.mark.parametrize(
+    ("change", "kind", "statement"),
+    [
+        ("rows.clear()", "list", "let copy = (rows, 1)"),
+        ("rows.append(one(3))", "list", "let copy = (rows, 1)"),
+        ("rows.append(one(3))", "list", "let copy: list[set[Named]] = rows"),
+        ("fixed.set(1, one(3))", "array", "let copy = (fixed, 1)"),
+        ("fixed.set(1, one(3))", "array", "let copy: array[set[Named], 2] = fixed"),
+        ("keys.clear()", "set", "let copy = (keys, 1)"),
+        ("table.clear()", "map", "let copy = (table, 1)"),
+    ],
+)
+def test_a_collection_cannot_change_while_it_is_copied(tmp_path: Path, change: str, kind: str, statement: str) -> None:
+    source = f"{COPIES.replace('CHANGE', change)}    set_up()\n    {statement}\n    print('copied')\n"
+    checked = run_asan_binary(binaries(tmp_path, source)[1])
+    assert checked.returncode < 0, (checked.stdout, checked.stderr)
+    assert checked.stderr == f"cannot change a {kind} while a method of its elements runs\n"

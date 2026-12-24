@@ -115,11 +115,12 @@ sigil_set *sigil_set_copy_frozen(const sigil_set *source) {
     /* Elements get frozen copies, as in sigil_list_new_frozen. */
     sigil_type_ops ops = source->list->ops;
     ops.shared = 0;
+    uint8_t shared = source->list->ops.shared;
     sigil_set_hold(source);
     sigil_set *copy = sigil_set_new(&ops, source->list->data, source->list->length);
     sigil_set_drop(source);
     if (copy == NULL) return NULL;
-    copy->list->ops.shared = source->list->ops.shared;
+    copy->list->ops.shared = shared;
     if (sigil_set_freeze(copy)) return copy;
     sigil_set_release(copy);
     return NULL;

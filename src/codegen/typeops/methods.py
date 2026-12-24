@@ -16,6 +16,7 @@ from src.analyzer.types import (
     MapType,
     ProtocolType,
     SemanticType,
+    TupleType,
     UnionType,
 )
 
@@ -103,6 +104,38 @@ class MethodTypeOpsCodegenMixin:
         for slot in slots:
             self._hold_value(self._builder, kind, slot, release=True)
         return result
+
+    # A frozen copy hashes the keys of every set and map in the value again.
+
+    def _copy_runs_methods(self: Any, kind: SemanticType) -> bool:
+        """Report whether a method can drop a value of several parts from its variable while it is copied.
+
+        A collection holds itself while the runtime copies it.
+        """
+        if not self._program_calls("equals"):
+            return False
+        if isinstance(base := base_type(kind), ClassType):
+            return base.name != "PipelineError"
+        if isinstance(kind, JunctionType) or isinstance(kind, TupleType) and not kind.variadic:
+            parts = list(kind.members if isinstance(kind, JunctionType) else kind.elements)
+            while parts:
+                part = parts.pop()
+                if isinstance(base_type(part), (ClassType, ProtocolType)):
+                    return True
+                parts.extend(part.members if isinstance(part, JunctionType) else text_parts(part) or ())
+        return False
+
+    def _emit_held_copy(self: Any, function: ir.Function, kind: SemanticType, callbacks: Any) -> None:
+        """Wrap the copy of a value, so that it reads a value that nothing else can release."""
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        layout = self._type_ops_llvm_type(kind)
+        slot = builder.alloca(layout)
+        builder.store(builder.load(builder.bitcast(function.args[1], layout.as_pointer())), slot)
+        source = builder.bitcast(slot, _POINTER)
+        builder.call(callbacks[1], (source,))
+        builder.call(callbacks[0], (function.args[0], source))
+        builder.call(callbacks[2], (source,))
+        builder.ret_void()
 
     def _emit_provided_equality(
         self: Any, node: ASTNode, value: ir.Value, kind: SemanticType, *, provided: bool

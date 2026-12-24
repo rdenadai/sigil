@@ -49,9 +49,12 @@ sigil_array *sigil_array_copy_frozen(const sigil_array *source) {
     /* Elements get frozen copies, as in sigil_list_new_frozen. */
     sigil_type_ops ops = source->ops;
     ops.shared = 0;
+    uint8_t shared = source->ops.shared;
+    sigil_array_hold(source);
     sigil_array *copy = sigil_array_new(&ops, source->data, source->length);
+    sigil_array_drop(source);
     if (copy == NULL) return NULL;
-    copy->ops.shared = source->ops.shared;
+    copy->ops.shared = shared;
     if (sigil_array_freeze(copy)) return copy;
     sigil_array_release(copy);
     return NULL;
@@ -62,6 +65,7 @@ static sigil_array *sigil_array_retype_impl(const sigil_array *source, const sig
     if (source == NULL || target_ops == NULL || convert == NULL) abort();
     sigil_array *result = sigil_array_new(target_ops, NULL, 0);
     if (result == NULL) sigil_abort_oom();
+    sigil_array_hold(source);
     if (source->length != 0) {
         result->data = sigil_alloc_payload(source->length, (size_t)target_ops->size, target_ops->alignment);
         if (result->data == NULL) {
@@ -73,7 +77,9 @@ static sigil_array *sigil_array_retype_impl(const sigil_array *source, const sig
             result->length = index + 1;
         }
     }
-    if ((!preserve_frozen || source->frozen) && !sigil_array_freeze(result)) {
+    uint8_t freezes = !preserve_frozen || source->frozen;
+    sigil_array_drop(source);
+    if (freezes && !sigil_array_freeze(result)) {
         sigil_array_release(result);
         abort();
     }

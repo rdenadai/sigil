@@ -147,7 +147,11 @@ sigil_list *sigil_list_new_frozen(const sigil_type_ops *ops, const void *values,
 }
 
 sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
-    return source == NULL ? NULL : sigil_list_new_frozen(&source->ops, source->data, source->length);
+    if (source == NULL) return NULL;
+    sigil_list_hold(source);
+    sigil_list *copy = sigil_list_new_frozen(&source->ops, source->data, source->length);
+    sigil_list_drop(source);
+    return copy;
 }
 
 sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start) {
@@ -188,6 +192,7 @@ static sigil_list *sigil_list_retype_impl(const sigil_list *source, const sigil_
     if (source == NULL || target_ops == NULL || convert == NULL) abort();
     sigil_list *result = sigil_list_new(target_ops, NULL, 0);
     if (result == NULL) sigil_abort_oom();
+    sigil_list_hold(source);
     if (source->length != 0) {
         result->data = sigil_payload_alloc(target_ops, source->length);
         if (result->data == NULL) {
@@ -200,7 +205,9 @@ static sigil_list *sigil_list_retype_impl(const sigil_list *source, const sigil_
             result->length = index + 1;
         }
     }
-    if ((!preserve_frozen || source->frozen) && !sigil_list_freeze(result)) {
+    uint8_t freezes = !preserve_frozen || source->frozen;
+    sigil_list_drop(source);
+    if (freezes && !sigil_list_freeze(result)) {
         sigil_list_release(result);
         abort();
     }
