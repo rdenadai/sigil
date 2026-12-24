@@ -248,6 +248,11 @@ fn work(p: Port, n: int32) -> None:
     assert errors(tmp_path, source) == [("E0300", 7, NO_CHECK), ("E0300", 8, NO_CHECK)]
 
 
+def test_a_condition_can_list_literals_of_another_width(tmp_path: Path) -> None:
+    source = "type Side = int64 where value == any(4, 6, 8)\nfn use(side: Side) -> None:\n    print(side)\n"
+    assert errors(tmp_path, f"{source}\nfn main() -> None:\n    use(6)\n") == []
+
+
 def test_a_type_of_another_module_keeps_its_check(tmp_path: Path) -> None:
     ports = "module ports\nexport type Port = int32 where 0 < value < 9\n"
     source = "from ports import Port\nlet a: Port = 5\nlet b: Port = 10\n"

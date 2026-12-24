@@ -39,6 +39,9 @@ Not every operation produces a single answer. The same program evaluates
 operand is added to each member of the right operand. `any[int32]` describes
 the allowed member type, regardless of how many results it holds.
 
+A number in `any(...)` takes the type that it would take alone. With an `int64` named
+`total`, `total == any(100, 200)` compares two `int64` numbers.
+
 A result can be absent. `Option[any[string]]` holds a whole junction or `None`,
 in a variable, a field, an argument or a return value:
 

@@ -53,8 +53,8 @@ class LiteralOperandAnalyzerMixin(AnalyzerBase):
         """Return the operand types of ``node`` after a literal operand takes the other operand's type.
 
         A compound assignment passes its target and value as the two children. A junction
-        operand, or a junction field written in place, is checked once per member with the
-        same literal, so that literal keeps its own type.
+        operand adapted its literals before, and a junction field written in place is checked
+        once per member with the same literal, so that literal keeps its own type.
         """
         if left == right or len(node.children) != 2:
             return left, right

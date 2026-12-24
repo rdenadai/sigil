@@ -65,6 +65,13 @@ An unannotated constructor infers allowed member types from its values. An
 empty `any()` or `all()` uses an expected junction type; without one, inference
 is an error. Empty `any` collapses to `false`; empty `all` collapses to `true`.
 
+A number literal in a constructor takes the type of its place or of the other
+operand, exactly as it does alone: `total == any(1, 2)` works for an `int64`,
+`any[float64]` holds the `float64` nearest to `0.1` for `any(0.1)`, and
+`any[int8]` rejects `any(300)` with the error for `300`. A literal beside a junction
+takes the type of the members when they all have one type. A member that is no
+literal keeps its type.
+
 ### Distributed operations
 
 Arithmetic, comparisons, unary operators, logical operators, member reads,

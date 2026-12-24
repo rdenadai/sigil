@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.expressions.comparisons import membership_targets
+from src.analyzer.expressions.literal_operands import literal_chain
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.type_parts import holds_refinement
@@ -39,6 +41,11 @@ from src.analyzer.types import (
     takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
+
+
+# The number types that cannot hold every `int32`, or every `int64`, and still take a literal that fits.
+_LITERAL_PLACES = {INT8, INT32, FLOAT32}
+_LITERAL_TYPES = _LITERAL_PLACES | {INT64, FLOAT64}
 
 
 class JunctionLiteralAnalyzerMixin:
@@ -131,6 +138,10 @@ class JunctionLiteralAnalyzerMixin:
                     ),
                     None,
                 )
+                if resolved_type is None and literal_chain(child) is not None:
+                    # A place gives its type to a bare literal too, or reports one that does not fit.
+                    places = (kind for kind in expected_junction.members if kind in _LITERAL_PLACES)
+                    resolved_type = next((kind for kind in places if self._adapt_literals(child, kind)), None)
                 if resolved_type is None:
                     self._raise_error(
                         f"Junction member type {member_type} is not allowed by {place}",
@@ -138,6 +149,7 @@ class JunctionLiteralAnalyzerMixin:
                         TypeMismatchError,
                         code="E0382",
                     )
+                self._adapt_literals(child, resolved_type)
                 if child.type == ASTType.JUNCTION_LITERAL and isinstance(resolved_type, JunctionType):
                     self._expected_expression_type = resolved_type
                     try:
@@ -156,6 +168,28 @@ class JunctionLiteralAnalyzerMixin:
         )
         node.metadata["junction_resolved_member_types"] = tuple(resolved_member_types)
         return self._record_type(node, result_type) and node
+
+    def _adapt_literals(self: Any, node: ASTNode, other: SemanticType) -> bool:
+        """Give the number literals in a value the type of the other operand, or of their place, as for one literal."""
+        kinds: set[Any] = {other}
+        while any(isinstance(kind, JunctionType) for kind in kinds):
+            kinds = {part for kind in kinds for part in (kind.members if isinstance(kind, JunctionType) else (kind,))}
+        if len(kinds) != 1:
+            return False
+        (other,) = kinds
+        other = other.wide or other
+        if node.type == ASTType.JUNCTION_LITERAL:
+            if not any([self._adapt_literals(child, other) for child in node.children]):
+                return False
+            members = tuple(self._node_type(child) for child in node.children)
+            node.metadata["junction_resolved_member_types"] = members
+            self._record_type(node, JunctionType(self._node_type(node).mode, members))
+            return True
+        if other in _LITERAL_TYPES:
+            return self._adopt_operand_type(node, other)
+        if self._node_type(node) == FLOAT32 and (targets := membership_targets(FLOAT32, other)):
+            other = targets[0][1]
+        return self._widen_literals(node, other)
 
     def _fit_junction(self: Any, node: ASTNode, expected: SemanticType, actual: JunctionType) -> None:
         """Check the members of a junction whose place has a refinement: each one of a literal, as in a list.
@@ -259,6 +293,10 @@ class JunctionLiteralAnalyzerMixin:
             and isinstance(value, JunctionType)
             and not takes_junction(target)
         ):
+            members = value.members
+            if node is not None and self._adapt_literals(node, target):
+                adapted: Any = self._node_type(node)
+                members = adapted.members
             if (
                 isinstance(target, ProtocolType)
                 or isinstance(target, GenericType)
@@ -267,7 +305,7 @@ class JunctionLiteralAnalyzerMixin:
                 isinstance(member, RecordType)
                 or isinstance(member, GenericType)
                 and isinstance(member.base, RecordType)
-                for member in value.members
+                for member in members
             ):
                 self._raise_error(
                     "Distributed record members cannot be converted to protocol parameters",
@@ -275,7 +313,7 @@ class JunctionLiteralAnalyzerMixin:
                     TypeMismatchError,
                     code="E0382",
                 )
-            return all(self._is_assignable(target, member, node) for member in value.members)
+            return all(self._is_assignable(target, member, node) for member in members)
         if target == BOOL and self._junction_contains_only_bools(value):
             return True
         return super()._is_assignable(target, value, node)  # type: ignore[misc]

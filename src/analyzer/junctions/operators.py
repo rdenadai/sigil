@@ -84,6 +84,10 @@ class JunctionOperatorAnalyzerMixin:
 
         operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
         operator = operator.lower()
+        if isinstance(left_type, JunctionType) or isinstance(right_type, JunctionType):
+            if not self._adapt_literals(right, left_type):
+                self._adapt_literals(left, right_type)
+            left_type, right_type = self._node_type(left), self._node_type(right)
         self._validate_literal_divisor(operator, right, node)  # type: ignore[attr-defined]
         result_type = self._distribute_binary_type(operator.lower(), left_type, right_type, node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
