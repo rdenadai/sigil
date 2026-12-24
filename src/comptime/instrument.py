@@ -87,8 +87,6 @@ entry:
 def _reason(label: str) -> str:
     """Read the reason of a trap from the name of its block, as `trap_integer_overflow.2`."""
     name = re.sub(r"[.\d]*$", "", label)
-    if name.endswith("_trap") or "allocation" in name:
-        return OUT_OF_MEMORY  # A function of the runtime failed without a message of its own.
     return name.removeprefix("trap_").replace("_", " ")
 
 
@@ -124,7 +122,8 @@ def instrument(ir_text: str, functions: Mapping[str, str]) -> tuple[str, list[st
             inside = False
         elif (match := _LABEL.match(line)) is not None:
             label = match[1].strip('"')
-            seen.add(label)
+            if not label.startswith("trap_"):  # The checks of a function share it, so a later one jumps back.
+                seen.add(label)
             lines.append(line)
             if starting:
                 starting = False
@@ -136,6 +135,8 @@ def instrument(ir_text: str, functions: Mapping[str, str]) -> tuple[str, list[st
             lines.append("  call void @sigil.comptime.step()")
         elif shown and line.startswith("  ret "):
             lines.append("  call void @sigil.comptime.leave()")
+        elif line.startswith("  call void @sigil_trap_report("):
+            continue  # The compiler reports the reason, and the position of the expression.
         elif line.startswith("  call void @llvm.trap()"):
             lines.append(f"  call void @sigil.comptime.trap(i32 {number(_reason(label))})")
         lines.append(line)

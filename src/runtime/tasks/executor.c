@@ -76,7 +76,7 @@ static void die(const char *message) {
 
 static sigil_task *task_alloc(void *env, sigil_task_release_fn release_env, sigil_task_release_fn release_result) {
     sigil_task *task = calloc(1, sizeof(*task));
-    if (task == NULL) abort();
+    if (task == NULL) sigil_abort_oom();
     task->refcount = 1;
     task->state = SIGIL_TASK_COLD;
     task->env = env;
@@ -362,7 +362,7 @@ static void cancel_members(sigil_task_scope *scope) {
 sigil_task_scope *sigil_task_scope_open(void) {
     sigil_task *self = running_task("join scope outside a running task");
     sigil_task_scope *scope = calloc(1, sizeof(*scope));
-    if (scope == NULL) abort();
+    if (scope == NULL) sigil_abort_oom();
     scope->parent = self->scope;
     self->scope = scope;
     return scope;

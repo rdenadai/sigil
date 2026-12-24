@@ -9,23 +9,11 @@ class OperatorsCodegenMixin:
     _builder: ir.IRBuilder
     module: ir.Module
 
-    def _trap_if(self, condition: ir.Value, reason: str) -> None:
-        trap_block = self._builder.function.append_basic_block(f"trap_{reason}")
-        continue_block = self._builder.function.append_basic_block(f"after_{reason}_guard")
-        self._builder.cbranch(condition, trap_block, continue_block)
-        trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
-        self._builder.position_at_end(continue_block)
-
     def _emit_integer_division(
         self, operator: str, left: ir.Value, right: ir.Value, *, signed: bool = True
     ) -> ir.Value:
         zero = ir.Constant(right.type, 0)
-        self._trap_if(self._builder.icmp_signed("==", right, zero), "division_by_zero")
+        self._trap_if(self._builder.icmp_signed("==", right, zero), "division_by_zero")  # type: ignore[attr-defined]
         if not signed:
             operation = self._builder.urem if operator == "%" else self._builder.udiv
             return operation(left, right, name="value")
@@ -39,7 +27,7 @@ class OperatorsCodegenMixin:
         else:
             minimum = ir.Constant(left.type, -(1 << (left.type.width - 1)))
             is_minimum = self._builder.icmp_signed("==", left, minimum)
-            self._trap_if(self._builder.and_(is_minimum, negative_one), "quotient_overflow")
+            self._trap_if(self._builder.and_(is_minimum, negative_one), "quotient_overflow")  # type: ignore[attr-defined]
             quotient = self._builder.sdiv(left, right, name="truncated_quotient")
             if operator == "/":
                 return quotient
@@ -57,7 +45,7 @@ class OperatorsCodegenMixin:
     def _emit_integer_shift(self, operator: str, left: ir.Value, right: ir.Value, *, width: int) -> ir.Value:
         # The unsigned comparison also rejects negative signed counts.
         invalid = self._builder.icmp_unsigned(">=", right, ir.Constant(right.type, width), name="invalid_shift")
-        self._trap_if(invalid, "invalid_shift")
+        self._trap_if(invalid, "invalid_shift")  # type: ignore[attr-defined]
         if left.type.width < width:
             # A byte destination supplies its unpromoted value.
             left = self._builder.zext(left, ir.IntType(width), name="promoted_byte")
@@ -104,7 +92,6 @@ class OperatorsCodegenMixin:
 
     def _emit_integer_power(self, base: ir.Value, exponent: ir.Value) -> ir.Value:
         function = self._builder.function
-        trap_block = function.append_basic_block("trap_negative_exponent")
         initial_block = function.append_basic_block("power_initial")
         loop_block = function.append_basic_block("power_loop")
         result_block = function.append_basic_block("power_result")
@@ -115,13 +102,7 @@ class OperatorsCodegenMixin:
         done_block = function.append_basic_block("power_done")
 
         negative = self._builder.icmp_signed("<", exponent, ir.Constant(exponent.type, 0), name="negative_exponent")
-        self._builder.cbranch(negative, trap_block, initial_block)
-        trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
+        self._builder.cbranch(negative, self._trap_target("negative_exponent"), initial_block)  # type: ignore[attr-defined]
 
         initial_builder = ir.IRBuilder(initial_block)
         initial_builder.branch(loop_block)
@@ -199,16 +180,7 @@ class OperatorsCodegenMixin:
         )
         result = self._builder.call(intrinsic, (left, right), name="checked_operation")
         overflowed = self._builder.extract_value(result, 1, name="overflowed")
-        trap_block = self._builder.function.append_basic_block("trap_integer_overflow")
-        continue_block = self._builder.function.append_basic_block("after_integer_overflow_guard")
-        self._builder.cbranch(overflowed, trap_block, continue_block)
-        trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
-        self._builder.position_at_end(continue_block)
+        self._trap_if(overflowed, "integer_overflow")  # type: ignore[attr-defined]
         return self._builder.extract_value(result, 0, name=result_name)
 
     def _is_complex_value(self, value):
@@ -277,14 +249,4 @@ class OperatorsCodegenMixin:
 
     def _guard_complex_nonzero(self, denom):
         zero = ir.Constant(denom.type, 0.0)
-        is_zero = self._builder.fcmp_ordered("==", denom, zero, name="c_divz")
-        trap_block = self._builder.function.append_basic_block("complex_div_zero")
-        continue_block = self._builder.function.append_basic_block("complex_div_continue")
-        self._builder.cbranch(is_zero, trap_block, continue_block)
-        self._builder.position_at_end(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
-        self._builder.position_at_end(continue_block)
+        self._trap_if(self._builder.fcmp_ordered("==", denom, zero, name="c_divz"), "complex_div_zero")  # type: ignore[attr-defined]

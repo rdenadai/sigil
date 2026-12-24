@@ -277,3 +277,9 @@ status. Identify the operation and explain the failure. For an invalid index,
 include both the index and the collection length. Keep internal invariant traps
 separate from user-facing errors. Cover the message, exit status, and normal
 behavior with native tests.
+
+Generated code stops through `_trap_if` or `_trap_target` (`src/codegen/traps.py`),
+which print the message and the position and share one cold block per function
+and reason. The runtime uses `sigil_report` or `sigil_report_at`, then
+`sigil_stop`. A bare `llvm.trap` or `abort` is only for a state that no program
+reaches.

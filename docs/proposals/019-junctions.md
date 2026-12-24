@@ -146,7 +146,8 @@ preserve its mode, and evaluate the scalar right-hand expression once. Compound
 writes return updated field values with the same nested shape.
 
 `junction[index]` requires an integer index and returns a one-member junction
-view preserving the source mode. Out-of-range indices fail at runtime.
+view preserving the source mode. An out-of-range index stops the program with
+the index, the length and the position.
 Iteration visits members in stored order and binds each loop variable to a
 one-member junction view. These views do not alter the original junction.
 Map iterator `Entry[K, V]` members expose distributed `.key` and `.value`

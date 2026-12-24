@@ -149,6 +149,9 @@ class CodegenBase:
         self.module.triple = binding.get_default_triple()
         self.module.data_layout = str(binding.Target.from_default_triple().create_target_machine().target_data)
         self._string_constants: dict[str, ir.GlobalVariable] = {}
+        # The file, the line and the column of the node that is lowered now, and the positions of the checks before it.
+        self._source_place = ("", 0, 0)
+        self._trap_places: dict[tuple[str, str, str], ir.PhiInstr] = {}
         self._class_types: dict[str, ir.IdentifiedStructType] = {}
         self._class_source_names: dict[str, str] = {}
         self._class_type_substitutions: dict[str, dict[str, SemanticType]] = {}

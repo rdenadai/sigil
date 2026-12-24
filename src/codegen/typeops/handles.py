@@ -453,9 +453,7 @@ class HandleTypeOpsCodegenMixin:
                 ready = copy.append_basic_block(f"class_snapshot_ready_{index}")
                 builder.cbranch(missing, failed_allocation, ready)
                 failure_builder = ir.IRBuilder(failed_allocation)
-                abort = compiler_c_function(self.module, "abort")
-                failure_builder.call(abort, ())
-                failure_builder.unreachable()
+                self._emit_out_of_memory(failure_builder)  # type: ignore[attr-defined]
                 builder.position_at_end(ready)
                 clone = builder.bitcast(allocation, candidate_type.as_pointer())
                 source_header = builder.load(
