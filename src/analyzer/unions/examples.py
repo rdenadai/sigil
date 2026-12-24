@@ -25,22 +25,28 @@ class PatternExampleMixin(UnionMemberMixin):
         if missing == NONE:
             return "None"
         for text in self._example_texts(missing, coverage["labels"]):
-            errors = len(self.diagnostics)
-            try:
-                lines = ["match value:", f"    {text} => 1"]
-                arm = Parser(Lexer("<example>", lines).tokenize()).parse()["body"][0].children[0]
-                pattern = arm.children[0]
-                # The analyzer keeps facts by the identity of a node, so the node must not be freed.
-                node.metadata.setdefault("examples", []).append(arm)
-                self._analyze_arm_pattern(arm, subject)  # type: ignore[attr-defined]
+            pattern = self._accepted_pattern(text, node, subject)
+            if pattern is not None:
                 covered = self._pattern_coverage(pattern, coverage["members"])[1]  # type: ignore[attr-defined]
-            except (SemanticError, ParserError, ExceptionGroup):
-                covered = frozenset()
-            fits = missing in covered and len(self.diagnostics) == errors
-            del self.diagnostics[errors:]
-            if fits:
-                return text
+                if missing in covered:
+                    return text
         return None
+
+    def _accepted_pattern(self, text: str, node: ASTNode, subject: SemanticType) -> ASTNode | None:
+        """Return the pattern that the text gives, or None when an arm of the match cannot have it."""
+        errors = len(self.diagnostics)
+        try:
+            lines = ["match value:", f"    {text} => 1"]
+            arm = Parser(Lexer("<example>", lines).tokenize()).parse()["body"][0].children[0]
+            # The analyzer keeps facts by the identity of a node, so the node must not be freed.
+            node.metadata.setdefault("examples", []).append(arm)
+            self._analyze_arm_pattern(arm, subject)  # type: ignore[attr-defined]
+        except (SemanticError, ParserError, ExceptionGroup):
+            return None
+        finally:
+            accepted = len(self.diagnostics) == errors
+            del self.diagnostics[errors:]
+        return arm.children[0] if accepted else None
 
     def _example_texts(self, missing: SemanticType, labels: dict) -> Iterator[str]:
         if missing not in labels:
