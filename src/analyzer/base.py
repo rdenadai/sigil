@@ -204,6 +204,12 @@ class AnalyzerBase(
         self._known_effects: dict[tuple, frozenset[str]] = {}
         # The method that each member call reaches, by the id() of the call, for the prepass of the next analysis.
         self._called_methods: dict[int, Any] = {}
+        # What the check of `pure` and `& {}` verifies after every module is analyzed; see src/analyzer/purity.
+        self._pure_functions: list[Any] = []
+        self._pure_values: list[Any] = []
+        self._pure_targets: list[Any] = []
+        self._pure_witnesses: list[Any] = []
+        self._declares_pure_methods = False
         # The outermost functions with a `linear` or `affine` variable, by id().
         self._owning_bodies: dict[int, ASTNode] = {}
         self._collecting_default_effects = False

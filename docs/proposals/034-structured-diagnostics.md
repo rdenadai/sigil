@@ -159,6 +159,10 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0387` | Module cannot be loaded or imported ([SEP-013](013-modules.md)) |
 | `E0388` | Text after the end of a statement on the same line ([SEP-001](001-comments-and-layout.md)) |
 | `E0389` | Indented lines where no block can start ([SEP-001](001-comments-and-layout.md)) |
+| `E0390` | A function declared `pure` has an effect ([SEP-046](046-pure-functions.md)) |
+| `E0391` | A function declared `pure` changes a value that its caller can see ([SEP-046](046-pure-functions.md)) |
+| `E0392` | A function declared `pure` reads a module variable that can change ([SEP-046](046-pure-functions.md)) |
+| `E0393` | A function, override or method is not pure where a pure one is required ([SEP-046](046-pure-functions.md)) |
 | `E0394` | A `linear` variable is not finished on a path ([SEP-025](025-linear-types.md)) |
 | `E0395` | Wrong use of a `linear` or `affine` variable: after its end, by a second name, or where no path can be followed ([SEP-025](025-linear-types.md)) |
 | `E0396` | Test parameter without a builtin generator ([SEP-054](054-property-based-testing.md#generators)) |
@@ -240,6 +244,7 @@ Coded errors include:
   and E0387 for modules that cannot be loaded or imported.
 - E0388 for text after the end of a statement, the first parser error with a code.
 - E0389 for indented lines where no block can start.
+- E0390-E0393 for `pure` functions and `& {}` types (SEP 046).
 - E0394 and E0395 for `linear` and `affine` variables (SEP 025).
 - E0396 for a test parameter without a builtin generator (SEP 054).
 - E0397 for a matrix literal without one shape (SEP 059).

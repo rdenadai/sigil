@@ -301,6 +301,27 @@ _PRIVATE_NATIVES = frozenset(
 # Natives that end the value of a `linear` or `affine` variable, which is their first argument.
 FINISHING_NATIVES = frozenset({"sigil_stream_close"})
 
+# Natives whose result depends only on their arguments. A buffer of std.io is memory, so it counts as a value.
+PURE_NATIVES = frozenset(
+    qualified_codegen_name(module_name, name)
+    for module_name, name in (
+        *(("std.math", name) for name in _NATIVE_FUNCTIONS["std.math"]),
+        *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
+        ("std.io", "decode_utf8"),
+        ("std.io", "encode_utf8"),
+        *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
+        *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
+    )
+)
+_READS_BUFFER = frozenset(
+    qualified_codegen_name("std.io", name) for name in ("buffer_text", "buffer_content", "buffer_size")
+)
+
+
+def changes_its_argument(native: str) -> bool:
+    """Whether a native of PURE_NATIVES moves or changes the buffer it is given."""
+    return native.startswith(qualified_codegen_name("std.io", "buffer_")) and native not in _READS_BUFFER
+
 
 def _blocks(module_name: str, name: str) -> bool:
     """Whether the native stops the calling thread, so async code cannot reach it."""

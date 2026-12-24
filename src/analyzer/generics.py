@@ -362,6 +362,7 @@ class GenericAnalyzerMixin:
             specialized.defaults,
             specialized.effects,
             specialized.default_effects,
+            specialized.pure,
         )
         if any(signature.defaults):
             node.metadata["default_type_substitutions"] = class_bindings
