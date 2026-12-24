@@ -1,17 +1,16 @@
 ---
 sep: 050
-status: partial
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # GADTs
 
-> **Status:** partial. Phase 1 is implemented: see [Phasing](#phasing).
-> Extends [SEP-049](049-sum-types.md). Lowest priority of the SEP-046 to
-> SEP-055 series.
+> **Status:** implemented: see [Phasing](#phasing).
+> Extends [SEP-049](049-sum-types.md).
 
 **Guide:** [Enums](../lang/03-advanced/08-enums.md#variants-that-fix-the-type). **Example:** [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl).
 
@@ -117,11 +116,13 @@ type `U[R]`, the arm is checked under the equality `S = R`:
   variants that contradict each other make the second one impossible.
 - An arm with alternatives, `IntLit or Add`, has the equalities that all of its
   alternatives give.
+- Only the arm of a `match` can have equalities. In a `catch`, a variant that needs one is
+  `E0435`; bind the whole error there, and match on it.
 - Two types are equal only when they are the same type. A refinement type is not
   its base: with `type Age = int32 where ...`, a variant `-> Expr[Age]` is
   impossible for an `Expr[int32]`, and an `Expr[Age]` does not convert to an
   `Expr[int32]` ([SEP-048](048-refinement-types.md)).
-- Only the type parameters of a function get equalities in v1. In a method of a
+- Only the type parameters of a function get equalities. In a method of a
   generic class, the parameters of the class stay unknown types in every arm. An
   arm that needs the equality is a type error there; write a function that the
   method calls.
@@ -161,7 +162,7 @@ something. That something is a part of `U`, and the arm calls it `U.element`:
 - No source can write it. Its specialization is the part of the type argument at that
   place, so it needs no value at run time, and no existential type exists.
 - It has a meaning only in the arm. A `match` or a variable around the `match` that would
-  get such a type is an error.
+  get such a type is error `E0373`.
 
 In a specialization, an arm is dead when an argument of its subject and the argument of
 the result type, both with the type arguments in place, are different types. A
@@ -174,6 +175,19 @@ other. Their common type says nothing, so a `match` with an equality in an arm d
 join its arms. Each arm is checked against the expected type of the `match`, under its
 own equality. Without an expected type the arms must have the same type; otherwise it is
 error `E0373`, which asks for one, as in `let value: T = match expr:`.
+
+The expected type reaches a `match` in any place that has a type: a `return`, a
+declaration, an assignment, a field, a branch of `?:`, an element of a literal, an
+argument, and the arm of another `match`. For a parameter of a generic function, that type
+comes from the arguments before the `match` and from the expected result of the call. When
+neither tells it, write the type argument: `same[T](match expr: ...)`.
+
+A type error in an arm names the equalities of the types in its message:
+
+```text
+error[E0300]: This arm gives bool, and the match has the type int64 here
+   = note: In this arm T is int64
+```
 
 ### Impossible variants
 
@@ -214,6 +228,11 @@ A GADT value has the layout of a SEP-049 enum specialized at its concrete
 arguments. A variant impossible for those arguments still has a tag value,
 but the specialization never stores it.
 
+So only the variants that are possible for the type arguments decide whether an enum has a
+text or a hash, or can cross to a worker. An `Expr[int64]` can be an element of a set even
+when a variant that builds an `Expr[list[string]]` holds a list. For an unknown `T` every
+variant counts.
+
 ### Static facts
 
 The local equalities are type-level facts proven by the type checker. With
@@ -247,23 +266,14 @@ Outside such an arm, a generic body is checked with opaque type parameters.
 
 ## Phasing
 
-1. **Implemented.** Per-variant result types with concrete arguments
-   (`-> Expr[int64]`), or the enum's own parameter unchanged, local equalities
-   for function type parameters,
-   impossible-variant coverage, dead-arm elimination.
+All phases are implemented.
+
+1. Per-variant result types with concrete arguments (`-> Expr[int64]`), or the enum's own
+   parameter unchanged, local equalities for function type parameters, impossible-variant
+   coverage, dead-arm elimination.
 2. Result types with other uses of variables (`-> Pair[B, A]`, `-> Expr[list[T]]`),
    by the rules of [Unification](#unification).
-3. Better diagnostics: show the equality in force in an arm.
-
-Phases 2 and 3 are not implemented. The first phase also leaves these limits:
-
-- Whether an enum has a text, a hash, or can cross to a worker depends on all of its
-  variants, also those that its type argument excludes.
-- An equality holds to the right of its variant in a pattern, not to the left:
-  `(5, IntLit)` on a `tuple[T, Expr[T]]` is a type error, and `(IntLit, 5)` on a
-  `tuple[Expr[T], T]` is not.
-- The expected type reaches a `match` from a `return`, a declaration with a type, an
-  assignment, a field, a parameter that is not generic, and the arm of another `match`.
+3. Diagnostics that show the equality in force in an arm.
 
 Existential variants are out of scope; see open questions.
 
@@ -300,8 +310,8 @@ Existential variants are out of scope; see open questions.
 
 ## Status
 
-Partial. The parser, the formatter, the analyzer, and code generation implement the first
-phase; [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl) covers it.
+Implemented in the parser, the formatter, the analyzer, and code generation;
+[`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl) covers it.
 
 ## See also
 

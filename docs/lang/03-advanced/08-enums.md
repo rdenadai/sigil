@@ -115,7 +115,7 @@ generic function. See [generics](06-generics.md).
 
 ## Variants That Fix the Type
 
-**Status: partial.** See [SEP-050](../../proposals/050-gadts.md).
+**Status: implemented.** See [SEP-050](../../proposals/050-gadts.md).
 
 A variant of a generic enum can say which type it builds, after `->`:
 
@@ -159,13 +159,39 @@ parameter, such as `extra: T` or `items: list[T]`. After the arm, `T` is unknown
 - Each arm is compared with the type that the `match` must have. Return the `match`, or
   give the variable a type: `let result: T = match expr:`. Without one, arms of different
   types are the error `E0373`.
-- An argument of the result type is a type without type parameters, or the parameter of
-  its place, as in `-> Pair[int64, B]`. Another form, such as `-> Expr[list[T]]`, is the
-  error `E0435`. So is a field that uses a parameter which the result type leaves out.
+- A field can only use the parameters that the result type names. Another one is the error
+  `E0435`, because the type of the value would not say what it is.
+- In a `catch`, `E0435` also marks a variant that would tell what a type parameter is. Bind
+  the whole error there, and match on it.
 - In a method, only the type parameters of the method itself get a type in an arm, not
   those of its class. Let the method call a function.
 - An `Expr[Age]` is not an `Expr[int32]`, even when `Age` is a
   [refinement](../04-expert/15-refinement-types.md) of `int32`.
+
+The result type can also hold a parameter inside another type, or name it twice:
+
+```sigil
+enum Shape[T]:
+    One { value: int64 } -> Shape[int64]
+    Many { items: list[Shape[T]] } -> Shape[list[T]]
+    Both { left: Shape[T], right: Shape[T] } -> Shape[tuple[T, T]]
+
+fn build[T](shape: Shape[T]) -> T:
+    return match shape:
+        One { value } => value
+        Many { items } => build_all(items)           # T is a list here
+        Both { left, right } => (build(left), build(right))
+
+fn build_all[T](items: list[Shape[T]]) -> list[T]:
+    let built: list[T] = []
+    for item in items:
+        built.append(build(item))
+    return built
+```
+
+In the `Many` arm, `T` is a list of something. Messages call that something `T.element`.
+Your code cannot write this name, and a value of this type cannot leave the arm, unless it
+is part of a `T`. Call a generic function, such as `build_all`, to give the type a name.
 
 Run [`15h-gadts.sl`](../../examples/03-advanced/15h-gadts.sl) to see rules for orders
 whose parts always fit together.
@@ -179,7 +205,8 @@ equal, so this is cheap even for a large tree.
 
 - `==` compares the variant, then the fields.
 - `print` and string interpolation show `Circle { radius: 2 }`, or `Empty`.
-- An enum can be a map key or a set element when all its fields can.
+- An enum can be a map key or a set element when all its fields can. For an `Expr[int64]`,
+  only the variants that can build it count.
 - A field cannot hold a class instance or a function, as in a record.
 
 `==`, `print`, and hashing visit a nested value recursively, so a chain of tens of

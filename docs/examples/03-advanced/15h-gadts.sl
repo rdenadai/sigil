@@ -9,6 +9,7 @@ enum Rule[T]:
     Same { left: Rule[string], right: Rule[string] } -> Rule[bool]
     Both { left: Rule[bool], right: Rule[bool] } -> Rule[bool]
     Pick { test: Rule[bool], then: Rule[T], other: Rule[T] }
+    Each { rules: list[Rule[T]] } -> Rule[list[T]]
 
 record Order:
     total: float64
@@ -25,6 +26,14 @@ pure fn eval[T](rule: Rule[T], order: Order) -> T:
         Same { left, right } => eval(left, order) == eval(right, order)
         Both { left, right } => eval(left, order) and eval(right, order)
         Pick { test, then, other } => eval(test, order) ? eval(then, order) : eval(other, order)
+        Each { rules } => eval_all(rules, order)
+
+# In the arm of `Each`, `T` is a list. Here its element has a name.
+pure fn eval_all[T](rules: list[Rule[T]], order: Order) -> list[T]:
+    let values: list[T] = []
+    for rule in rules:
+        values.append(eval(rule, order))
+    return values
 
 # The result keeps the type of the rule, so a rule for a number is still one after the change.
 pure fn simplify[T](rule: Rule[T]) -> Rule[T]:
@@ -61,6 +70,7 @@ fn main() -> None:
     for order in [Order { total: 250.0, country: 'BR' }, Order { total: 250.0, country: 'PT' }]:
         print(`{order.country}: {eval(shipping, order)}`)
         print(eval(domestic, order))
+        print(eval(Rule.Each { rules: [Rule.Total, shipping] }, order))
 
     print(explain(Rule.Both { left: large, right: domestic }))
     print(simplify(Rule.Over { left: Rule.Number { value: 2.0 }, right: Rule.Number { value: 1.0 } }))

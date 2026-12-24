@@ -160,5 +160,5 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0427", "Code that `--verify` does not model", "055-static-verification.md"),
     ("E0428", "Clauses that contradict each other", "055-static-verification.md"),
     ("E0429", "Solver for `--verify` missing or failed", "055-static-verification.md"),
-    ("E0435", "Variant with a result type that is not allowed", "050-gadts.md"),
+    ("E0435", "Variant with a result type that is not allowed, or in a place that cannot use it", "050-gadts.md"),
 )

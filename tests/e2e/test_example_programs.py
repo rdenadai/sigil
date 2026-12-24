@@ -116,7 +116,7 @@ EXPECTED_OUTPUTS = {
         "3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
     ),
     "03-advanced/15h-gadts.sl": (
-        "BR: 0\ntrue\nPT: 12.5\nfalse\ncompares two numbers and compares two texts\n"
+        "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\n"
         "Same { left: Country, right: Country }\n"
     ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",

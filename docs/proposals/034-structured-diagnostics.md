@@ -181,7 +181,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0427` | Code that `--verify` does not model ([SEP-055](055-static-verification.md)) |
 | `E0428` | Clauses that contradict each other ([SEP-055](055-static-verification.md)) |
 | `E0429` | Solver for `--verify` missing or failed ([SEP-055](055-static-verification.md)) |
-| `E0435` | Variant with a result type that is not allowed ([SEP-050](050-gadts.md)) |
+| `E0435` | Variant with a result type that is not allowed, or in a place that cannot use it ([SEP-050](050-gadts.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
