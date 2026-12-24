@@ -1,14 +1,10 @@
 name: Sigil
 on:
-  push:
-    branches: ["main"]
-    paths-ignore:
-      - "**/*.md"
   pull_request:
     branches: ["main"]
     paths-ignore:
       - "**/*.md"
-  # Native tests run on main, nightly and on demand; pull requests skip them.
+  # Native tests run nightly and on demand; pull requests skip them, and a merge starts nothing.
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
