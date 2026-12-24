@@ -1,15 +1,14 @@
 ---
 sep: 060
-status: proposed
+status: implemented
 proposed: 2026-12-24
-approved:
-implemented:
+approved: 2026-12-24
+implemented: 2026-12-24
 superseded-by:
 ---
 # Time and Random Numbers
 
-> **Status:** proposed. The code of `std.time` and `std.random` is in the compiler
-> and waits for the approval of this design.
+> **Status:** implemented.
 
 **Guide:** [`std.time`](../lang/std/time.md), [`std.random`](../lang/std/random.md). **Example:** [`25-time.sl`](../examples/02-intermediate/25-time.sl), [`26-random.sl`](../examples/02-intermediate/26-random.sl).
 

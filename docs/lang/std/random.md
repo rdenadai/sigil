@@ -1,6 +1,6 @@
 # `std.random`: Random Numbers
 
-**Status: implemented.** The design waits for approval in SEP-060.
+**Status: implemented.**
 
 `std.random` makes random numbers for games, simulations, and tests, and random bytes
 for secrets. The two are apart, because they need different things:

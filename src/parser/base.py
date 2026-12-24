@@ -186,6 +186,8 @@ class ParserBase:
         self._errors: list[ParserError] = []
         # Open `unsafe:` blocks, so a declaration C must see can say why it cannot sit there.
         self._unsafe_blocks = 0
+        # The name and the type parameters of the class whose body is read, which `Self` stands for.
+        self._own_class: tuple[str, tuple[str, ...]] | None = None
         # Depth before each token (and at end of input), even after a cursor jump.
         self._indentation_depths = [0]
         depth = 0

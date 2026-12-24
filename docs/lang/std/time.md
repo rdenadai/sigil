@@ -1,6 +1,6 @@
 # `std.time`: Durations and Clocks
 
-**Status: implemented.** The design waits for approval in SEP-060.
+**Status: implemented.**
 
 `std.time` measures how long something takes, reads the clock of the system, and waits:
 

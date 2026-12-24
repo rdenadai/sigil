@@ -5,6 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol, protocol_implementation
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     INT32,
     NONE,
@@ -250,18 +251,36 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             values.append(hash_function.bitcast(ir.IntType(8).as_pointer()))
             global_value.initializer = ir.Constant(global_value.value_type, values)
 
+    def _record_names_in_types(self) -> set[str]:
+        """Return the records in the types of this module, also those that it does not name."""
+        kinds = {id(kind): kind for kind in self._analysis["node_types"].values()}
+        parts = (part for kind in kinds.values() for part in component_types(kind))
+        return {part.name for part in parts if isinstance(part, RecordType)}
+
     def _emit_record_protocol_witnesses(self) -> None:
         extended = []
-        for record_name, symbol in self._analysis["symbols"].items():
-            if not isinstance(symbol, RecordSymbol):
-                continue
-            record_name = symbol.codegen_name or record_name
+        named = {
+            symbol.codegen_name or name: symbol
+            for name, symbol in self._analysis["symbols"].items()
+            if isinstance(symbol, RecordSymbol)
+        }
+        # A module can convert a record that it does not name, such as the error of a function of std.
+        others = {
+            name: symbol
+            for name, symbol in self._analysis.get("module_record_symbols", {}).items()
+            if symbol.protocol_implementations and name not in named
+        }
+        used = self._record_names_in_types() if others else set()
+        own = {getattr(symbol.type, "name", None) for symbol in self._analysis["symbols"].values()} if others else set()
+        for record_name, symbol in (named | others).items():
             layouts = [name for name in self._record_types if name == record_name or name.startswith(f"{record_name}.")]
             for layout_name in layouts:
                 arguments = self._record_arguments[layout_name]  # type: ignore[attr-defined]
                 bindings: dict[str, SemanticType] = dict(zip(symbol.type_parameters, arguments, strict=True))
                 for protocol_name in symbol.protocol_implementations:
                     protocol = self._protocols[protocol_name]
+                    if record_name in others and record_name not in used and protocol_name not in own:
+                        continue  # Another module makes that conversion.
                     implementation = protocol_implementation(symbol, protocol_name, arguments)
                     if implementation is None:
                         continue

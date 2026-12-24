@@ -46,6 +46,15 @@ export protocol Divisible:
 export protocol Negatable:
     fn negate(self) -> Self
 
+# What a function that can fail in several ways returns: Result[T, Error]. `try` converts the errors to it, and
+# `error is IoError` or a match finds the type again.
+export protocol Error:
+    message: string
+
+# A value that has to be closed, such as a File. The close can write what is left, so it can block and fail.
+export protocol Closeable[E]:
+    fn close(self) -> Result[None, E] & {Blocking}
+
 # T.default() gives the value that a type starts with: 0, '', an empty list.
 export protocol Default:
     static fn default() -> Self

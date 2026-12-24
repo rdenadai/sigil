@@ -100,7 +100,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0320` | `match` does not cover every member of a union or `Option` subject ([SEP-043](043-union-type-patterns.md)) |
 | `E0321` | Match arm can never match ([SEP-043](043-union-type-patterns.md)) |
 | `E0322` | Type is not a member of the subject ([SEP-043](043-union-type-patterns.md)) |
-| `E0323` | Type test on a subject that is not a union or `Option` ([SEP-043](043-union-type-patterns.md)) |
+| `E0323` | Type test on a subject that is not a union, `Option`, or protocol value ([SEP-043](043-union-type-patterns.md)) |
 | `E0324` | Ambiguous union member pattern ([SEP-043](043-union-type-patterns.md)) |
 | `E0325` | Union with members that a test cannot tell apart ([SEP-043](043-union-type-patterns.md)) |
 | `E0326` | `yield` outside a generator body (top level, lambda, `finally`, `async fn`), a generator without an `Iterator[T]` return type, or `Iterator[None]` ([SEP-041](041-generators-and-yield.md)) |

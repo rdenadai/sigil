@@ -684,3 +684,45 @@ fn main() -> None:
 """,
         "from 1 1 113\nfrom 1 1 123\n",
     )
+
+
+def test_self_names_the_class_before_a_static_member(tmp_path: Path) -> None:
+    source = """class A:
+    pub n: int32 = 1
+    pub static LIMIT: int32 = 7
+    pub static fn default() -> Self:
+        return A()
+    pub static fn two() -> tuple[int32, int32]:
+        return (Self.default().n, Self.LIMIT)
+    pub fn other(self) -> Self:
+        return Self.default()
+class B(A):
+    pub m: int32 = 2
+    pub static fn three() -> int32:
+        return Self.default().n + Self.LIMIT
+class Box[T: Default]:
+    pub v: T
+    pub fn new(v: T):
+        self.v = v
+    pub static fn make() -> Box[T]:
+        return Box[T](T.default())
+    pub static fn again() -> Box[T]:
+        return Self.make()
+    pub fn next(self) -> Self:
+        let f = lambda => Self.make().v
+        print(f())
+        return Self.make()
+    pub static fn of[U: Default]() -> U:
+        return U.default()
+    pub fn u(self) -> int32:
+        return Self.of[int32]()
+fn main() -> None:
+    let a = A.two()
+    print(a)
+    print(A().other().n)
+    print(B.three())
+    print(Box[string].again().v == '')
+    print(Box[int32].make().next().v)
+    print(Box[int32](4).u())
+"""
+    run_with_asan(tmp_path, source, "(1, 7)\n1\n8\ntrue\n0\n0\n0\n")
