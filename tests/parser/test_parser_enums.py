@@ -85,6 +85,8 @@ def test_variant_patterns(parse: Parse) -> None:
         ("enum A:\n    X(int32)\n", 2, "Expected a new line but got '('"),
         ("enum A:\n    X = 1\n", 2, "Expected a new line but got '='"),
         ("enum A:\n    ...\n", 2, "Expected a name but got '...'"),
+        ("enum A:\n    pass\n", 2, "'pass' cannot name a variant: enum 'A' needs at least one"),
+        ("enum A:\n    X\n    pass\n", 3, "'pass' cannot name a variant"),
         ("enum A:\nlet x = 1\n", 2, "Expected an indented block"),
         ("enum A:\n    X\n    fn f() -> int32:\n        return 1\n", 3, "Expected a name but got 'fn'"),
         ("let enum = 1\n", 1, "Expected a name but got 'enum'"),

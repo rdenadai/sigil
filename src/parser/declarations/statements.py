@@ -348,6 +348,15 @@ class DeclarationStatementParserMixin(ParserBase):
         variants: list[ASTNode] = []
         while self._next_block_line(depth):
             variant = self._match({TokenIdentifier.IDENTIFIER})
+            if variant.value == "pass":
+                raise ParserError(
+                    f"'pass' cannot name a variant: enum '{name.value}' needs at least one",
+                    variant.type,
+                    variant.value,
+                    variant.line,
+                    variant.column,
+                    help="Write each variant by its name: an enum without variants has no values",
+                )
             fields: list[ASTNode] = []
             if brace := self._accept({TokenDelimiter.LBRACE}):
                 while (current := self._current_token()) and current.type != TokenDelimiter.RBRACE:

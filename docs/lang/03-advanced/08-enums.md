@@ -33,7 +33,11 @@ let wide: Shape = Shape.Rect { width: 5.0 }   # height is 1.0
 
 The type of all these values is the enum. `Shape.Circle` is not a type of its own,
 so a parameter has the type `Shape`. Declare an enum at the top level of a file, with
-`export` to use it from [another module](../02-intermediate/05-modules.md).
+`export` to use it from [another module](../02-intermediate/05-modules.md). An enum
+needs at least one variant.
+
+The default of a field cannot build the same variant without that field, as in
+`Node { next: List = List.Node {} }`: it would never end (error `E0379`).
 
 ## Match Every Variant
 

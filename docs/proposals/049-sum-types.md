@@ -144,7 +144,8 @@ enum_variant = identifier, [ lbrace, record_field_inline,
 record_field_inline = identifier, [ colon, type ], [ equal, expression ];
 ```
 
-`struct_pattern` and `record_literal` accept a name with dots.
+`struct_pattern` and `record_literal` accept a name with dots. An enum needs at
+least one variant, and `pass` cannot name one.
 
 ## Semantics
 
