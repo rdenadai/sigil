@@ -252,6 +252,7 @@ class DestructuringAnalyzerMixin:
         self._check_constructor_pattern_reads(pattern, value)
         constants = self._destructuring_constant_values(pattern, value)
         sources = self._destructuring_sources(pattern, value)
+        self._reject_names_of_none(sources)
         for name, (binding_type, leaf) in bindings.items():
             if self.current_scope.contains_local(name):
                 existing = self.current_scope.lookup(name)
@@ -368,6 +369,7 @@ class DestructuringAnalyzerMixin:
         self._track_destructured_receivers(targets, pattern, value)
         for name, symbol in targets:
             symbol.reassigned = True
+            self._note_replaced(symbol)
             self._set_compile_time_integer(symbol, constants.get(name))
 
     def _contextualize_assignment_literals(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> None:  # type: ignore[misc]

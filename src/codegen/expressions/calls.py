@@ -5,6 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.expressions.builtin_members import has_builtin_methods
+from src.codegen.expressions.lifetimes import REPLACED_CALLEE, REPLACED_RECEIVER, keep_value
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -209,6 +210,8 @@ class CallsCodegenMixin:
                         self.module, self._callable_value_type(symbol.type), name=function_name
                     )
                 closure = self._builder.load(global_value, name="module_callable")
+                if REPLACED_CALLEE in member.metadata:
+                    closure = keep_value(self, closure, symbol.type)
                 function = self._builder.extract_value(closure, 0, name="module_callable_function")
                 environment = self._builder.extract_value(closure, 1, name="module_callable_environment")
                 arguments, temporaries = self._emit_call_arguments(
@@ -346,6 +349,8 @@ class CallsCodegenMixin:
                 receiver = self._builder.load(global_value, name=receiver_name)
             else:
                 raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
+        if REPLACED_RECEIVER in node.metadata:
+            receiver = keep_value(self, receiver, receiver_type)
         if (
             has_builtin_methods(receiver_type)
             and member.type == ASTType.CALL_EXPRESSION

@@ -15,6 +15,7 @@ from src.analyzer.types import (
     PrimitiveType,
     RecordType,
 )
+from src.codegen.expressions.lifetimes import REPLACED_READ, take_kept_value
 from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTNode, ASTType
 
@@ -488,11 +489,14 @@ class EffectsCodegenMixin(
         parameter_types = effect.operations[performed.value[1]][0]
         arguments = []
         for argument, parameter_type in zip(performed.children, parameter_types, strict=True):
+            start = len(self._expression_temporaries)  # type: ignore[attr-defined]
             value = self._emit_expression(argument, parameter_type)
             argument_type = self._node_semantic_type(argument)
             if value.type != self._llvm_type(parameter_type):
                 value = self._coerce_option_payload(value, parameter_type, source_type=argument_type)
             borrowed = self._effect_value_is_borrowed_as(argument, parameter_type)
+            if REPLACED_READ in argument.metadata:
+                borrowed = not take_kept_value(self, start) and borrowed
             arguments.append((value, parameter_type, borrowed))
         return arguments
 

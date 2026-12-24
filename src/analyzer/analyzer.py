@@ -303,6 +303,17 @@ class SemanticAnalyzer(
             }
         return {}
 
+    def _reject_names_of_none(self, sources):
+        """Reject a name that a pattern gives to a literal None, whose Option type nothing tells."""
+        for name, source in sources.items():
+            if source.type == ASTType.NONE_LITERAL and self._node_type(source) == NONE:
+                self._raise_error(
+                    f"Cannot infer the type of '{name}' from None",
+                    source,
+                    code="E0300",
+                    help=f"Declare it on its own, as in `let {name}: Option[int32] = None`, or write `_` for this part",
+                )
+
     def _destructuring_expected_type(self, target, value=None):
         if target.type == ASTType.IDENTIFIER_PATTERN:
             symbol = self.current_scope.lookup(str(target.value))
