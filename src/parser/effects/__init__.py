@@ -26,6 +26,16 @@ class EffectsParserMixin:
             and following in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}
         )
 
+    def _starts_lemma(self) -> bool:
+        """`lemma` is a keyword only directly before `fn`."""
+        token = self._current_token()
+        return (
+            token is not None
+            and token.type == TokenIdentifier.IDENTIFIER
+            and token.value == "lemma"
+            and getattr(self._next_token(), "type", None) in {TokenKeyword.FN, TokenKeyword.FUNCTION}  # type: ignore[attr-defined]
+        )
+
     def _accept_pure(self) -> bool:
         if not self._starts_pure_function():
             return False
