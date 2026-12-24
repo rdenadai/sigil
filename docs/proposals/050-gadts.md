@@ -1,6 +1,6 @@
 ---
 sep: 050
-status: accepted
+status: partial
 proposed: 2026-12-19
 approved: 2026-12-23
 implemented:
@@ -9,9 +9,12 @@ superseded-by:
 
 # GADTs
 
-> **Status:** accepted. The design is approved; nothing is implemented yet.
+> **Status:** partial. Phase 1 is implemented: see [Phasing](#phasing).
 > Extends [SEP-049](049-sum-types.md). Lowest priority of the SEP-046 to
 > SEP-055 series.
+
+**Guide:** [Enums](../lang/03-advanced/08-enums.md#variants-that-fix-the-type).
+**Example:** [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl).
 
 ## Motivation
 
@@ -118,6 +121,10 @@ type `U[R]`, the arm is checked under the equality `S = R`:
   arm that needs the equality is a type error there; write a function that the
   method calls.
 
+The analyzer solves these equalities with first-order unification over the
+existing type representation. No constraint solver and no type-level
+computation are involved.
+
 ### The type of the match
 
 Two arms can have different types that are both `T`: `int64` in one, `bool` in the
@@ -133,12 +140,8 @@ for it is `E0321`, as for a `_` that nothing can reach, and the message says whi
 the variant builds and which type the subject has:
 
 ```text
-error[E0321]: BoolLit builds Expr[bool], so it never matches an Expr[int64]
+error[E0321]: BoolLit builds Expr[bool], so it never matches a value of Expr[int64]
 ```
-
-The analyzer solves these equalities with first-order unification over the
-existing type representation. No constraint solver and no type-level
-computation are involved.
 
 ### Monomorphization
 
@@ -160,7 +163,8 @@ GADTs this means:
   recursion such as `Nest[T]` calling itself at `Nest[list[T]]`) is rejected
   with `E0379`, the rule that SEP-021 has for every generic: a type argument may
   be at most 32 types deep. The limit is on the type, so it is neither per
-  declaration nor per program. Dead arms request no specializations.
+  declaration nor per program. A dead arm adds nothing to
+  this growth.
 
 ### Layout
 
@@ -197,18 +201,26 @@ This is the most expensive analyzer work of the series. The analyzer must:
 - decide impossible variants during exhaustiveness;
 - detect unbounded specialization.
 
-None of this exists today; generic bodies are checked with opaque type
-parameters only. It touches the generic checker, the match checker, and the
-specializer, so it should land after SEP-049 is stable and widely used.
+Outside such an arm, a generic body is checked with opaque type parameters.
 
 ## Phasing
 
-1. **MVP:** per-variant result types with concrete arguments
+1. **Implemented.** Per-variant result types with concrete arguments
    (`-> Expr[int64]`), or the enum's own parameter unchanged, local equalities
    for function type parameters,
    impossible-variant coverage, dead-arm elimination.
-2. Result types with variables (`-> Pair[A, B]`).
+2. Result types with other uses of variables (`-> Pair[B, A]`, `-> Expr[list[T]]`).
 3. Better diagnostics: show the equality in force in an arm.
+
+Phases 2 and 3 are not implemented. The first phase also leaves these limits:
+
+- Whether an enum has a text, a hash, or can cross to a worker depends on all of its
+  variants, also those that its type argument excludes.
+- An equality holds to the right of its variant in a pattern, not to the left:
+  `(5, IntLit)` on a `tuple[T, Expr[T]]` is a type error, and `(IntLit, 5)` on a
+  `tuple[Expr[T], T]` is not.
+- The expected type reaches a `match` from a `return`, a declaration with a type, an
+  assignment, a field, a parameter that is not generic, and the arm of another `match`.
 
 Existential variants are out of scope; see open questions.
 
@@ -245,7 +257,8 @@ Existential variants are out of scope; see open questions.
 
 ## Status
 
-Accepted. No compiler stage implements per-variant result types.
+Partial. The parser, the formatter, the analyzer, and code generation implement the first
+phase; [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl) covers it.
 
 ## See also
 

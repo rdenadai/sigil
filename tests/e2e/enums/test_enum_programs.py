@@ -20,8 +20,9 @@ def test_program(tmp_path: Path, program: Path) -> None:
     run_with_asan(tmp_path, program.read_text(), program.with_suffix(".txt").read_text())
 
 
-def test_optimized_program(tmp_path: Path) -> None:
-    program = Path(__file__).parent / "programs/values.sl"
+@pytest.mark.parametrize("name", ["values", "gadts", "gadt_places"])
+def test_optimized_program(tmp_path: Path, name: str) -> None:
+    program = Path(__file__).parent / f"programs/{name}.sl"
     run_with_asan(tmp_path, program.read_text(), program.with_suffix(".txt").read_text(), optimize=True)
 
 
@@ -133,3 +134,53 @@ fn main() -> None:
     assert result.stdout == (
         "3\n2\nNode { left: Leaf, value: 1, right: Leaf }\nNode { left: Leaf, value: q, right: Leaf }\n0\ntrue\n"
     ), result.stderr
+
+
+def test_imported_enums_with_result_types(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    (tmp_path / "shapes.sl").write_text("""export record Point:
+    x: int32
+
+export enum Value[T]:
+    Num { value: int64 } -> Value[int64]
+    At { point: Point } -> Value[Point]
+    Nil -> Value[None]
+    Two { one: Value[T], two: Value[T] }
+
+export fn eval[T](value: Value[T], spare: T) -> T:
+    return match value:
+        Num { value: held } => held
+        At { point } => point
+        Nil => None
+        Two { two } => eval(two, spare)
+""")
+    result = run_program(
+        tmp_path,
+        """import shapes
+from shapes import Point, Value, eval as run
+
+enum Own[T]:
+    A { value: Value[Point] } -> Own[Point]
+    B { value: Value[T] }
+    C -> Own[Point]
+
+fn look[T](own: Own[T], spare: T) -> T:
+    return match own:
+        A { value: At { point } } => point
+        A { value } => run(value, spare)
+        B { value: Num } => spare
+        B { value } => run(value, spare)
+        C => Point { x: 9 }
+
+fn main() -> None:
+    let at = shapes.Value.At { point: Point { x: 3 } }
+    print(run(at, Point { x: 1 }))
+    print(look(Own.A { value: at }, Point { x: 1 }))
+    print(look(Own.B { value: Value.Num { value: 4 } }, int64(1)))
+    print(look(Own.C, Point { x: 1 }))
+    print(run(Value.Two { one: at, two: at }, Point { x: 1 }))
+""",
+        capture_native_output=True,
+    )
+    points = "Point { x: 3 }\nPoint { x: 3 }\n1\nPoint { x: 9 }\nPoint { x: 3 }\n"
+    assert result.stdout == points, result.stderr

@@ -113,6 +113,63 @@ a type from its place: `let empty: Tree[int32] = Tree.Leaf`, or `Tree[int32].Lea
 Any type can stand in the brackets: `Tree[Shape].Leaf`, or `Tree[T].Leaf` in a
 generic function. See [generics](06-generics.md).
 
+## Variants That Fix the Type
+
+**Status: partial.** See [SEP-050](../../proposals/050-gadts.md).
+
+A variant of a generic enum can say which type it builds, after `->`:
+
+```sigil
+enum Expr[T]:
+    IntLit { value: int64 } -> Expr[int64]
+    BoolLit { value: bool } -> Expr[bool]
+    Add { left: Expr[int64], right: Expr[int64] } -> Expr[int64]
+    Equal { left: Expr[int64], right: Expr[int64] } -> Expr[bool]
+    Cond { cond: Expr[bool], then: Expr[T], other: Expr[T] }
+```
+
+`Expr.IntLit { value: 1 }` is an `Expr[int64]`, always. So a tree that adds a boolean
+cannot be built:
+
+```text
+error[E0300]: Expr.BoolLit builds Expr[bool], expected Expr[int64]
+```
+
+A variant without `->`, such as `Cond`, builds the `Expr[T]` that its fields give.
+
+In a function over any `Expr[T]`, an arm knows what `T` is:
+
+```sigil
+pure fn eval[T](expr: Expr[T]) -> T:
+    return match expr:
+        IntLit { value } => value                    # T is int64 here
+        BoolLit { value } => value                   # T is bool here
+        Add { left, right } => eval(left) + eval(right)
+        Equal { left, right } => eval(left) == eval(right)
+        Cond { cond, then, other } => eval(cond) ? eval(then) : eval(other)
+```
+
+`eval` returns an `int64` for one tree and a `bool` for another, with no cast and no
+check at run time. In the `IntLit` arm, every `T` is `int64`: also in the type of another
+parameter, such as `extra: T` or `items: list[T]`. After the arm, `T` is unknown again.
+
+- When the type of the subject is known, only the variants that can build it need an arm.
+  A `match` on an `Expr[bool]` has none for `IntLit` and `Add`; an arm for one is the
+  error `E0321`.
+- Each arm is compared with the type that the `match` must have. Return the `match`, or
+  give the variable a type: `let result: T = match expr:`. Without one, arms of different
+  types are the error `E0373`.
+- An argument of the result type is a type without type parameters, or the parameter of
+  its place, as in `-> Pair[int64, B]`. Another form, such as `-> Expr[list[T]]`, is the
+  error `E0435`. So is a field that uses a parameter which the result type leaves out.
+- In a method, only the type parameters of the method itself get a type in an arm, not
+  those of its class. Let the method call a function.
+- An `Expr[Age]` is not an `Expr[int32]`, even when `Age` is a
+  [refinement](../04-expert/15-refinement-types.md) of `int32`.
+
+Run [`15h-gadts.sl`](../../examples/03-advanced/15h-gadts.sl) to see rules for orders
+whose parts always fit together.
+
 ## Values Never Change
 
 An enum value is immutable, as a record is. A list in a field is
@@ -144,4 +201,5 @@ tree, and an expression simplifier.
 
 [Previous: Row types](07-row-types.md) | [Advanced](README.md) | Next: [Expert](../04-expert/README.md)
 
-Designed in: [SEP-049: Sum Types](../../proposals/049-sum-types.md).
+Designed in: [SEP-049: Sum Types](../../proposals/049-sum-types.md) and
+[SEP-050: GADTs](../../proposals/050-gadts.md).

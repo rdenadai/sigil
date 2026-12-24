@@ -171,6 +171,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0400` | Contract clause or refinement type that is not allowed ([SEP-047](047-design-by-contract.md)) |
 | `E0401` | Constant value that breaks a contract or the condition of a refinement type ([SEP-047](047-design-by-contract.md)) |
 | `E0415` | Source nests too deeply ([SEP-034](034-structured-diagnostics.md#nesting-limit)) |
+| `E0435` | Variant with a result type that is not allowed ([SEP-050](050-gadts.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,

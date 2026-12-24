@@ -110,7 +110,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [047](047-design-by-contract.md) | Design by Contract | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [048](048-refinement-types.md) | Refinement Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
-| [050](050-gadts.md) | GADTs | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [050](050-gadts.md) | GADTs | partial | 2026-12-19 | 2026-12-23 |  | |
 | [051](051-compile-time-execution.md) | Compile-Time Execution | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
 | [053](053-persistent-collections.md) | Persistent Collections | partial | 2026-12-19 | 2026-12-23 |  | |
@@ -151,7 +151,7 @@ Recommended order:
 5. [054](054-property-based-testing.md) property-based testing; it needs no
    type-system change. Only the seeding from SEP-055 is left.
 6. [051](051-compile-time-execution.md) compile-time execution.
-7. [050](050-gadts.md) GADTs, the most expensive analyzer work.
+7. [050](050-gadts.md) GADTs: the first phase is implemented.
 8. [053](053-persistent-collections.md) persistent collections and
    [052](052-simd-vector-types.md) SIMD, in parallel.
 
