@@ -62,9 +62,7 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
             *staged, statement = self._cps_stage_assignment_target(statement)
             body.extend(staged)
             changed |= bool(staged)
-            replacement = self._cps_normalize_statement(statement, position)
-            if replacement is None and statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                replacement = self._cps_normalize_call_statement(statement, position)
+            replacement = self._cps_normalize_rest(statement, position)
             if replacement is not None:
                 body.extend(replacement)
                 changed = True

@@ -199,7 +199,10 @@ class SurfaceCPSCodegenMixin:
 
     def _cps_surface_statement(self, statement):
         """Bind what a statement evaluates first when the lowering needs it in a local."""
-        if statement.type in _DISCARDED:
+        optional = statement.type == ASTType.SAFE_MEMBER_EXPRESSION and not self._handle_computation_is_pure(statement)
+        if optional or statement.type in _DISCARDED:
+            if optional:
+                statement.metadata["cps_discarded"] = True
             prefix = []
             self._cps_surface_bind(statement, prefix)
             return prefix

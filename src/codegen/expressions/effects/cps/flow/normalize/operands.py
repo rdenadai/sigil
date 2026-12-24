@@ -38,24 +38,31 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             and self._cps_normalized_operands(operand) is not None
         )
 
+    def _cps_normalize_rest(self, statement, position):
+        """Normalize a statement, or what a stage before it left of one, including a call that is all of it."""
+        stages = self._cps_normalize_statement(statement, position)
+        if stages is None and statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
+            return self._cps_normalize_call_statement(statement, position)
+        return stages
+
     def _cps_normalize_call_statement(self, statement, position):
         """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`."""
         call = statement
         if call.type == ASTType.CLASS_MEMBER_ACCESS and len(call.children) == 1:
             call = call.children[0]
-        if call.type != ASTType.CALL_EXPRESSION or any(
-            argument.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for argument in call.children
-        ):
+        if call.type != ASTType.CALL_EXPRESSION:
             return None
         impure = [
             index for index, argument in enumerate(call.children) if not self._handle_computation_is_pure(argument)
         ]
         if not impure:
             return None
-        stages, arguments = [], []
-        for index, argument in enumerate(call.children):
+        stages, arguments, replacements = [], [], {}
+        for index, written in enumerate(call.children):
+            wrapped = written.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}
+            argument = written.children[0] if wrapped else written
             if index > impure[-1] or argument.type in {ASTType.INTEGER_LITERAL, ASTType.BOOLEAN_LITERAL}:
-                arguments.append(argument)
+                arguments.append(written)
                 continue
             kind = self._node_semantic_type(argument)
             if not self._cps_supported_operation_result(kind):
@@ -66,11 +73,11 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             for item in (identifier, binding):
                 self._cps_surface_type(item, kind)
             stages.extend(self._cps_stage_binding(binding, f"{position}.argument.{index}"))
-            arguments.append(identifier)
+            replacements[id(argument)] = identifier
+            arguments.append(self._cps_rebuild(written, children=[identifier]) if wrapped else identifier)
         rebuilt = self._cps_rebuild(call, children=arguments)
         bound = call.metadata.get("bound_arguments")
         if bound is not None:
-            replacements = dict(zip(map(id, call.children), arguments, strict=True))
             rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
         return [*stages, rebuilt if call is statement else self._cps_rebuild(statement, children=[rebuilt])]
 

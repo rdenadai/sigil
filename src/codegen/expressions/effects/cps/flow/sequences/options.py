@@ -2,9 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import (
-    OptionType,
-)
+from src.analyzer.types import NONE, OptionType
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
@@ -41,7 +39,11 @@ def _cps_safe_perform(self, expression):
         return None
     if (
         not isinstance(result_type, OptionType)
-        or not self._cps_supported_operation_result(result_type.inner)
+        or result_type.inner == NONE
+        and effectful_method
+        and "cps_discarded" not in expression.metadata
+        or result_type.inner != NONE
+        and not self._cps_supported_operation_result(result_type.inner)
         or not self._handle_computation_is_pure(receiver)
         or call.type != ASTType.CALL_EXPRESSION
         or not call.children
@@ -56,15 +58,7 @@ def _cps_safe_perform(self, expression):
         arg.children[0] if arg.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} else arg
         for arg in call.children
     ]
-    performed = [
-        arg
-        for arg in values
-        if arg.type == ASTType.PERFORM_EXPRESSION
-        or self._cps_effectful_call(arg) is not None
-        or self._cps_normalized_operands(arg) is not None
-        or not self._handle_computation_is_pure(arg)
-        and self._cps_staged_value_supported(arg)
-    ]
+    performed = [arg for arg in values if not self._handle_computation_is_pure(arg)]
     if (
         not performed
         and not effectful_default
@@ -102,18 +96,6 @@ def _cps_coalesce_option(self, left):
         self._analysis["node_types"][self._keep_synthetic_node(item)] = option_type
     self._emit_declaration(binding)
     return self._builder.load(self._locals[name])
-
-
-def _nests_operations(self, value):
-    """Report an operation in a string template, or in what an operation or a method call evaluates first."""
-    return (
-        self._cps_surface_spills(value)
-        or self._cps_holds_member(value)
-        or (
-            value.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}
-            and not all(self._handle_computation_is_pure(argument) for argument in value.children)
-        )
-    )
 
 
 def _cps_coalesce_fallback_supported(self, fallback):
@@ -481,6 +463,13 @@ def _emit_safe_member(
         method = ASTNode(access.type, self_name, [rewritten_call], access.token, dict(access.metadata))
         self._synthetic_node_types[self._keep_synthetic_node(method)] = self._node_semantic_type(access)
         self._analysis["node_types"][self._keep_synthetic_node(method)] = self._node_semantic_type(access)
+        if self._node_semantic_type(access) == NONE:
+            # Only a statement drops this result, so there is no value to store.
+            self._emit_cps_sequence([*prefix, method], function, after_safe, cleanup=cleanup, parent_frame=parent_frame)
+            if pending_tails is not None and pending_join_tails is None:
+                while pending_tails:
+                    pending_tails.pop()()
+            return
         result_name = f"{name}.result"
         result = ASTNode(ASTType.IDENTIFIER, result_name, token=expression.token)
         result_binding = ASTNode(

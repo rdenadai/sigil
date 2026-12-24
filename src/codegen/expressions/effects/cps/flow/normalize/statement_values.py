@@ -357,7 +357,12 @@ class StatementValueCPSCodegenMixin(
             self._cps_surface_type(binding, kind)
             staged = self._cps_stage_binding(binding, f"{position}.receiver")
             # A call whose effects are not known, such as one of a generic local function, may have none.
-            if len(staged) > 1 or receiver.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(receiver):
+            if (
+                len(staged) > 1
+                or receiver.type == ASTType.PERFORM_EXPRESSION
+                or self._cps_effectful_call(receiver)
+                or self._cps_embedded_conditional(receiver)
+            ):
                 metadata = dict(expression.metadata)
                 metadata.pop("junction_receiver_expression", None)
                 metadata.pop("resolved_receiver_symbol", None)

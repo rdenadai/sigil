@@ -30,6 +30,10 @@ class Item:
         return self
     fn speak(self, x: string) -> string:
         return `<{self.text}{x}>`
+    fn tell(self, x: string) -> None:
+        print(`tell {self.text}{x}`)
+    fn later(self, x: string) -> NoneEFFECTS:
+        print(`later {self.text}{OP(x)}`)
     fn found(self, x: string) -> Option[string]:
         return x == self.text ? None : x
 class Loud(Item):
@@ -45,6 +49,11 @@ let item: Item = Item('G')
 let box: Box = Box(Item('B'))
 let call: Callable[string, string] = lambda x: string => `f{x}`
 let turn: int32 = 0
+fn low(x: string) -> None:
+    print(`low {x}`)
+fn high(x: string) -> None:
+    print(`high {x}`)
+let tell: Callable[string, None] = low
 fn answer(k: string) -> string:
     print(k)
     turn := (turn + 1) % 7
@@ -54,6 +63,7 @@ fn answer(k: string) -> string:
         box.item := Item(`B{turn}`)
     else if turn == 3:
         call := lambda x: string => `F{x}`
+        tell := high
     else if turn == 4:
         box.item.items := []
         box.other := box.other is None ? Item('O') : None
@@ -63,6 +73,8 @@ fn say(k: string) -> string:
     return k
 fn join(a: string, b: string, c: string = '.') -> string:
     return `({a}{b}{c})`
+fn values(m: map[string, string]) -> string:
+    return `{m}`
 fn ask(a: string, b: string = OP('q')) -> stringEFFECTS:
     return `[{a}{b}]`
 fn loud(k: string) -> LoudEFFECTS:
@@ -81,6 +93,7 @@ class _Body:
     def __init__(self, seed):
         self.random = random.Random(seed)
         self.count = 0
+        self.in_template = False  # A template cannot hold braces.
 
     def _letter(self):
         return f"'{self.random.choice('abcd')}'"
@@ -95,12 +108,18 @@ class _Body:
     def item(self, names, depth):
         """An expression of the class `Item`."""
         forms = ["item", "box.item", "Item({})", "loud({})", "item.me()", "same(box.item, {})"]
-        return self.random.choice(forms).format(self.text(names, depth - 1))
+        chosen = self.random.choice(forms).format(self.text(names, depth - 1))
+        if depth > 1 and self.random.random() < 0.3:
+            other = self.item(names, depth - 1)
+            return self.random.choice([f"(box.other ?? {other})", f"({self.flag(names, 1)} ? {chosen} : {other})"])
+        return chosen
 
     def flag(self, names, depth):
         left, right = self.text(names, depth - 1), self.text(names, depth - 1)
         operator = self.random.choice(["==", "!=", "<"])
         flag = f"({left} {operator} {right})"
+        if self.random.random() < 0.2:
+            flag = f"({left} < {right} <= {self.text(names, depth - 1)})"
         if depth > 1 and self.random.random() < 0.3:
             flag = f"({flag} {self.random.choice(['and', 'or'])} {self.flag(names, depth - 1)})"
         return flag
@@ -115,7 +134,7 @@ class _Body:
         if depth <= 0 or self.random.random() < 0.15:
             return self.random.choice([*names, self._letter(), "item.text", "box.item.text"])
         a, b = self.text(names, depth - 1), self.text(names, depth - 1)
-        kind = self.random.randrange(17)
+        kind = self.random.randrange(19)
         if kind < 3:
             return self._op(names, depth)
         if kind == 3:
@@ -138,7 +157,11 @@ class _Body:
             return f"join({a}, c=say({b}), b='')"
         if kind == 12:
             return f"say({a})"
+        if kind == 13 and not self.in_template:
+            return f"values({{{a}: {b}}})"
         receiver = self.random.choice(["item", "box.item", "item.me()", f"Item({self._letter()})"])
+        if kind == 14:
+            receiver = self.item(names, 2)
         arguments = self.random.choice([a, a, f"y={a}, x={b}", f"{a}, {b}"])
         if self.random.random() < 0.3:
             return f"{receiver}.{self.random.choice(['speak', 'deep'])}({a})"
@@ -146,7 +169,9 @@ class _Body:
 
     def template(self, names):
         """A template, which cannot hold another one or a quote of its own kind."""
-        parts = (f"{{{self.text(names, 2)}}}" for _ in range(self.random.randint(1, 3)))
+        self.in_template = True
+        parts = [f"{{{self.text(names, 2)}}}" for _ in range(self.random.randint(1, 3))]
+        self.in_template = False
         return f"`{'-'.join(parts)}`"
 
     def value(self, names):
@@ -155,7 +180,7 @@ class _Body:
     def block(self, names, depth, indent):
         names, lines = list(names), []
         for _ in range(self.random.randint(2, 4)):
-            kind, name = self.random.randrange(16), self.name()
+            kind, name = self.random.randrange(21), self.name()
             value = self.value(names)
             if kind < 3:
                 lines.append(f"let {name}: string = {value}")
@@ -188,6 +213,21 @@ class _Body:
                 names += [name, f"{name}b"]
             elif kind == 12:
                 lines.append(f"box.other := {self.item(names, 2)}")
+            elif kind == 16:
+                call = self.random.choice(["tell", "low", "item.tell", "box.item.later", "call"])
+                lines.append(f"{call}({value})")
+            elif kind == 17:
+                lines.append(f"box.other?.{self.random.choice(['tell', 'later', 'deep', 'both'])}({value})")
+            elif kind == 18:
+                target = self.random.choice(["Option[string]", "Union[int32, string]"])
+                lines.append(f"let {name}: {target} = {self.option(names, 2)} ?? {value}")
+                lines.append(f"print({name})")
+            elif kind == 19:
+                lines.append(f"for {name} in 0..({self.text(names, 2)}.len() % 3):")
+                lines.append(f"    print({name})")
+            elif kind == 20:
+                lines.append(f"let {name}: Speaks = box.other ?? {self.item(names, 2)}")
+                lines.append(f"print({name}.speak({value}))")
             elif kind == 13 or depth == 0:
                 lines.append(f"print({value})")
             else:

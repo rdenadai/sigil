@@ -49,7 +49,7 @@ class CalleeCPSCodegenMixin:
             children = [*statement.children[:index], call, *statement.children[index + 1 :]]
             call = self._cps_rebuild(statement, children=children)
         stages = [*self._cps_stage_binding(binding, name), call]
-        return [*stages[:-1], *(self._cps_normalize_statement(call, f"{position}.called") or [call])]
+        return [*stages[:-1], *(self._cps_normalize_rest(call, f"{position}.called") or [call])]
 
     def _cps_suspends_in_arguments(self, call):
         metadata = call.metadata

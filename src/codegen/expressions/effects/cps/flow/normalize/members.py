@@ -23,6 +23,8 @@ _EAGER = {
 }
 # Expressions that always evaluate their first child, and perhaps not the other ones.
 _FIRST = {ASTType.COALESCE_EXPRESSION, ASTType.TERNARY_EXPRESSION}
+# Expressions that suspend only as the whole value of a statement.
+_STATEMENTS = {ASTType.CHAINED_COMPARISON_EXPRESSION, ASTType.MAP_LITERAL}
 _WRAPPERS = {ASTType.NAMED_ARGUMENT, ASTType.RECORD_FIELD, ASTType.SPREAD_EXPRESSION}
 _CONSTANTS = {
     ASTType.BOOLEAN_LITERAL,
@@ -62,6 +64,8 @@ class MemberCPSCodegenMixin:
         if node.type == ASTType.CALL_EXPRESSION:
             # A closure is read before the arguments, which may replace the variable that holds it.
             return self._cps_staged_default(node) or self._cps_closure_binding(node, None) is not None
+        if node.type in _STATEMENTS:
+            return not self._handle_computation_is_pure(node)
         if node.type != ASTType.CLASS_MEMBER_ACCESS or not node.children or self._handle_computation_is_pure(node):
             return False
         if isinstance(node.metadata.get("junction_receiver_expression"), ASTNode):
@@ -134,7 +138,11 @@ class MemberCPSCodegenMixin:
         if value is None:
             return None
         stages = []
-        if any(self._cps_holds_member(operand) for operand in _evaluated(value)):
+        if statement.type == ASTType.ASSIGNMENT_EXPRESSION and value.type in _STATEMENTS:
+            if self._handle_computation_is_pure(value):
+                return None
+            rebuilt = self._cps_bind_operand(value, stages, position)
+        elif any(self._cps_holds_member(operand) for operand in _evaluated(value)):
             rebuilt = self._cps_stage_operands(value, stages, position)
         else:
             return None
@@ -144,7 +152,7 @@ class MemberCPSCodegenMixin:
             statement = self._cps_rebuild(
                 statement, children=[*statement.children[:index], rebuilt, *statement.children[index + 1 :]]
             )
-        return [*stages, *(self._cps_normalize_statement(statement, f"{position}.members") or [statement])]
+        return [*stages, *(self._cps_normalize_rest(statement, f"{position}.members") or [statement])]
 
     def _cps_stage_operands(self, node, stages, position):
         """Return a copy of `node` whose operands do not hold such a call. `stages` gets the statements before it."""
