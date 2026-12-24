@@ -45,9 +45,14 @@ uint8_t sigil_tuple_freeze(sigil_tuple *tuple) {
 
 void sigil_print_tuple(const sigil_tuple *tuple, sigil_value_printer print) {
     const sigil_list *list = (const sigil_list *)tuple;
-    uint64_t length = list == NULL ? 0 : list->length;
+    if (list == NULL) {
+        sigil_put("()");
+        return;
+    }
+    uint64_t length = list->length;
+    sigil_list_hold(list);
     /* A one-element tuple keeps its trailing comma, as in `(1,)`. */
-    sigil_print_items('(', length == 1 ? ',' : ')', list == NULL ? NULL : list->data, length,
-                      list == NULL ? 0 : list->ops.size, print);
+    sigil_print_items('(', length == 1 ? ',' : ')', list->data, length, list->ops.size, print);
     if (length == 1) sigil_put_char(')');
+    sigil_list_drop(list);
 }

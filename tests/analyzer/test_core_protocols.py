@@ -125,17 +125,24 @@ def test_a_call_without_a_value_has_no_text() -> None:
     )
 
 
-def test_a_generic_body_is_checked_for_each_type() -> None:
-    source = """
+@pytest.mark.parametrize(
+    ("text", "code", "message"),
+    [
+        ("string([value])", "E0300", "Cannot cast list[done] to string"),
+        ("[value].to_string()", "E0307", "Type 'list[done]' has no text"),
+    ],
+)
+def test_a_generic_body_is_checked_for_each_type(text: str, code: str, message: str) -> None:
+    source = f"""
 fn text[T](value: T) -> string:
-    return string([value])
+    return {text}
 fn done() -> None:
     return
 fn main() -> None:
     text(1)
     text(done)
 """
-    check(source, "E0300", (7, 5), "Cannot cast list[done] to string", "A function has no text", None)
+    check(source, code, (7, 5), message, "A function has no text", None)
 
 
 @pytest.mark.parametrize(

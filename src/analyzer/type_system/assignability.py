@@ -224,7 +224,9 @@ class AssignabilityMixin:
             )
         for argument in persistent_arguments(semantic_type) or ():
             check(argument)
-        if isinstance(semantic_type, ArrayType):
+        if isinstance(semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type, ClassType):
+            self._check_class_key(semantic_type, node, use)
+        elif isinstance(semantic_type, ArrayType):
             check(semantic_type.element)
         elif isinstance(semantic_type, OptionType):
             check(semantic_type.inner)

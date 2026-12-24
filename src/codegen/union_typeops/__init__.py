@@ -134,7 +134,8 @@ class UnionTypeOpsCodegenMixin:
         tag = ir.Constant(ir.IntType(8), union.members.index(member))
         return self._union_with_member(self._builder, self._builder.insert_value(result, tag, 0), union, member, value)
 
-    def _emit_union_type_ops(self, semantic_type):
+    def _emit_union_type_ops(self, semantic_type, *, content=False):
+        """Return the callbacks of a union, or only the one that compares its content."""
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(64)
         union_type = self._llvm_type(semantic_type)
@@ -146,14 +147,17 @@ class UnionTypeOpsCodegenMixin:
         ):
             raise self._error(f"TypeOps does not support '{semantic_type}' yet")
         functions = []
-        for operation, result_type, arguments in (
+        operations = (
             ("copy", ir.VoidType(), (pointer, pointer)),
             ("retain", ir.VoidType(), (pointer,)),
             ("release", ir.VoidType(), (pointer,)),
             ("freeze", ir.IntType(1), (pointer,)),
             ("equal", ir.IntType(1), (pointer, pointer)),
             ("hash", integer, (pointer,)),
-        ):
+        )
+        if content:
+            operations = (("content_equal", ir.IntType(1), (pointer, pointer)),)
+        for operation, result_type, arguments in operations:
             function = self._new_type_ops_function(
                 f".sigil.typeops.{semantic_type}.{operation}", result_type, arguments
             )
@@ -207,7 +211,9 @@ class UnionTypeOpsCodegenMixin:
                     builder.position_at_end(compare)
                     other_slot = builder.alloca(member_type)
                     builder.store(self._union_member_value(builder, other, semantic_type, kind), other_slot)
-                    equal = builder.call(callbacks[4], (encoded_slot, builder.bitcast(other_slot, pointer)))
+                    equal = builder.call(
+                        callbacks[6 if content else 4], (encoded_slot, builder.bitcast(other_slot, pointer))
+                    )
                     builder.store(equal, result)
                 builder.branch(done)
             builder.position_at_end(done)

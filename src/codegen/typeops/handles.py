@@ -30,12 +30,9 @@ if TYPE_CHECKING:
 
 class HandleTypeOpsCodegenMixin:
     if TYPE_CHECKING:
-        _call_persistent_method: Callable[..., ir.Value]
         _emit_persistent_copy: Callable[[ir.IRBuilder, SemanticType, ir.Value, ir.Value], None]
         _emit_persistent_freeze: Callable[[ir.IRBuilder, SemanticType, ir.Value], None]
-        _emit_persistent_protocol_equality: Callable[[str], tuple[ir.Constant, ir.Constant, ir.Constant] | None]
         _emit_type_ops_callbacks: Callable[[SemanticType], tuple[ir.Function, ...]]
-        _persistent_method: Callable[[SemanticType, str], ir.Function | None]
         _new_type_ops_function: Callable[[str, ir.Type, tuple[ir.Type, ...]], ir.Function]
         _type_ops_llvm_type: Callable[[SemanticType], ir.Type]
         _class_field_types: dict[str, dict[str, Any]]
@@ -282,18 +279,6 @@ class HandleTypeOpsCodegenMixin:
             )
         )
         return function
-
-    def _emit_class_protocol_equality(self, class_name: str) -> tuple[ir.Constant, ir.Constant, ir.Constant]:
-        """Return the type tag, equal and hash witness slots of a class, which compares by identity by default."""
-        pointer = ir.IntType(8).as_pointer()
-        methods = self._emit_persistent_protocol_equality(class_name)
-        if methods is not None:
-            return methods
-        return (
-            ir.Constant(pointer, None),
-            self._emit_class_protocol_equal(class_name).bitcast(pointer),
-            self._emit_protocol_identity(class_name).bitcast(pointer),
-        )
 
     def _emit_record_protocol_equality(
         self, layout_name: str, record_type: SemanticType
@@ -602,16 +587,8 @@ class HandleTypeOpsCodegenMixin:
                 else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
             )
             hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
-            if (equals := self._persistent_method(semantic_type, "equals")) is not None and (
-                hashes := self._persistent_method(semantic_type, "hash")
-            ) is not None:
-                objects = tuple(
-                    builder.load(builder.bitcast(argument, value_type.as_pointer())) for argument in equal.args
-                )
-                builder.ret(self._call_persistent_method(builder, equals, "equals", objects))
-                hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
-                value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
-                hash_builder.ret(self._call_persistent_method(hash_builder, hashes, "hash", (value,)))
+            if self._calls_method(semantic_type, "equals"):  # type: ignore[attr-defined]
+                self._emit_method_equality(semantic_type, equal, hash_function)  # type: ignore[attr-defined]
                 return copy, retain, release, freeze, equal, hash_function
             class_type = self._class_types[class_name]
             left_value = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))

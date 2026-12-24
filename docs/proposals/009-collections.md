@@ -230,8 +230,10 @@ items, including the `value` of a map `Entry`. It also covers what is inside an
 class.
 
 - `==` between objects, `contains`, sets, and map keys compare objects by
-  identity. A stored object is the same object, so `items.contains(account)` is
-  true, and changing a key does not lose its entry.
+  identity, or with the method `equals` of their class
+  ([SEP-058](058-core-protocols.md#rules-for-a-class)). A stored object is the same
+  object, so `items.contains(account)` is true. Changing a key does not lose its
+  entry, unless the class has a `hash` that gives another number after the change.
 - Storing an object again, as in `items.set(0, items.get(0))`, changes nothing and
   does not invalidate an iterator.
 - An object can now be reached from itself, for example `node.kids.append(node)`.

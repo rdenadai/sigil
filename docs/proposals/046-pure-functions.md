@@ -378,8 +378,8 @@ holds a mutable collection or object, and for static fields.
 - **Protocols.** A protocol method can be `pure`. Every class that converts to
   that protocol must have a method without effects; it does not have to say
   `pure`. A pure function cannot call a method through a protocol that does not
-  declare it pure, except `to_string` (see the next point). A requirement can come
-  from several places ([SEP-058](058-core-protocols.md)): a parent protocol, the
+  declare it pure, except `to_string`, `equals` and `hash` (see the next points). A
+  requirement can come from several places ([SEP-058](058-core-protocols.md)): a parent protocol, the
   protocol itself, or the parts of a bound `A & B`. One `pure` among them is
   enough, since a type that fits all of them has a pure method. A child can
   add `pure` to what it inherits, and cannot remove it. A static requirement and a
@@ -394,6 +394,12 @@ holds a mutable collection or object, and for static fields.
   type parameter is decided by the call that gives the type. A class without
   `to_string` shows its name, which is pure. A record cannot hold an object, so its
   text is pure.
+- **Comparing and hashing.** `==`, `!=`, `in`, `contains`, `hash(x)`, `assert_eq`
+  and the keys of a set or a map run the `equals` and `hash` of the objects in the
+  values ([SEP-058](058-core-protocols.md#rules-for-a-class)). The rule is the one of
+  a text: each class that an object can have needs methods without effects, and a
+  class without them compares identity, which is pure. A tuple keeps a copy of a set
+  or a map in it, and the copy hashes the keys again.
 - **`@finishes`.** To finish a value ([SEP-025](025-linear-types.md)) is to change
   it, so a pure function can finish a value that it created, and cannot finish one
   that it received; a function with `@finishes` is never pure itself.

@@ -222,6 +222,10 @@ class SemanticAnalyzer(
             FunctionSymbol("abs", FunctionType("abs", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
         self.current_scope.define(
+            "hash",
+            FunctionSymbol("hash", FunctionType("hash", parameters=(CALLABLE,), returns=INT64), is_builtin=True),
+        )
+        self.current_scope.define(
             "min",
             FunctionSymbol(
                 "min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
@@ -593,6 +597,7 @@ class SemanticAnalyzer(
         if self.diagnostics:
             return self._finish()
         self._analyze_bodies()
+        self._report_class_keys()
         self._validate_numeric_literal_templates()
         self._check_static_field_order()
         if self.diagnostics:
