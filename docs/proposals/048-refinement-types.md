@@ -1,16 +1,18 @@
 ---
 sep: 048
-status: accepted
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Refinement Types
 
-> **Status:** accepted. The design is approved; nothing is implemented yet. Builds on [SEP-046](046-pure-functions.md) and
-> [SEP-047](047-design-by-contract.md).
+> **Status:** implemented, with checks at run time and for literals at compile time.
+> Builds on [SEP-046](046-pure-functions.md) and [SEP-047](047-design-by-contract.md).
+
+**Guide:** [Refinement types](../lang/04-expert/15-refinement-types.md). **Example:** [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl).
 
 ## Motivation
 
@@ -37,14 +39,13 @@ optional verification track ([SEP-055](055-static-verification.md)) makes
 them verified subtypes: it can prove that an arithmetic result stays in the
 refinement, so the check disappears.
 
-## Current state
+## Before this proposal
 
-Sigil has no `type Name = ...` declaration. `type` is already a lexer
-keyword, but the parser accepts it only inside a protocol, as an associated
-type (`type Item`, [SEP-021](021-generics.md)); a top-level `type` line is a
-parse error today. This SEP therefore introduces the declaration.
+Sigil had no `type Name = ...` declaration. `type` was a lexer keyword that the parser
+accepted only inside a protocol, as an associated type (`type Item`,
+[SEP-021](021-generics.md)).
 
-It adds no primitive type. A refinement narrows an existing one, such as
+This proposal adds no primitive type. A refinement narrows an existing one, such as
 `int32` with a range, and keeps its size, layout, and arithmetic
 ([SEP-003](003-primitive-types.md)).
 
@@ -62,12 +63,17 @@ A refinement declaration is module-level. `value` is a contextual name inside
 the `where` predicate only; it is the value being tested. Everywhere else
 `value` stays an ordinary identifier (the examples corpus uses it widely).
 `where` is a contextual keyword after the base type of a `type` declaration.
+The predicate is one expression, without a message after it: the name of the type
+already says what the value should be. The declaration takes no type parameters. A
+`type Name = B` without `where` is error `E0400`: an alias would look like a new type
+and check nothing.
 
 `export type` exports the refinement like any declaration
 ([SEP-013](013-modules.md)).
 
 ```ebnf
 type_declaration = "type", identifier, equal, type, "where", expression, newline;
+                 (* at module level, also after "export" *)
 ```
 
 Each refinement `R` has two compiler-provided conversions:
@@ -78,8 +84,8 @@ let port: Port = try Port.from(number)     # composes with try (SEP-018)
 let trusted: Port = Port(number)           # traps when the predicate fails
 ```
 
-`RefinementError` is a compiler-owned record, like `PipelineError`
-([SEP-018](018-result-and-try.md)):
+`RefinementError` is a record of the module `std.refinement`. A file that declares a
+refinement or names `RefinementError` imports it without writing so:
 
 ```sigil
 record RefinementError:
@@ -88,6 +94,10 @@ record RefinementError:
 ```
 
 ## Semantics
+
+The rule behind everything below: **a value whose type is a refinement satisfies its
+predicate, always.** So no operation, conversion, or alias makes such a value without the
+check, and no base has values that change after it.
 
 ### Subtyping
 
@@ -99,27 +109,40 @@ A refinement `R` of base `B` is a nominal subtype of `B`:
   compiler checks, `R.from(x)`, or `R(x)`.
 - Two refinements are distinct types even with the same predicate. `Port`
   does not convert to another refinement of `int32` without an entry point.
-- Collections are invariant, as today ([SEP-021](021-generics.md)):
-  `list[Port]` is not a `list[int32]`, and no conversion copies it.
+- Collections are invariant: `list[Port]` is not a `list[int32]`, since an `append` through
+  the second name could add a 0. No conversion copies it. A spread does:
+  `let numbers: list[int32] = [...ports]`.
+- Types whose values cannot change follow their parts: `Option[Port]`, `Result[Port, E]`,
+  `tuple[Port, string]`, `Iterator[Port]`, and a record `Box[Port]` convert to the same
+  type with `int32`.
+- `Callable` types convert only when parameters and results are the same types.
 
 The runtime representation of `R` is the representation of `B`. No tag and
-no wrapper exist at runtime.
+no wrapper exist at runtime: after the analysis, the compiler replaces `R` with `B` in
+every type.
 
 ### Entry points
 
 1. **Literals and constant expressions.** When the expected type is `R`, the
    literal adopts the base type as today ([SEP-003](003-primitive-types.md)),
-   then the analyzer evaluates the predicate. A predicate that the constant
-   folder decides to `false` is a compile error:
+   then the analyzer evaluates the predicate, with the constant folder of SEP-047 and
+   `len` of a string literal. This applies wherever a value enters `R`: a variable, an
+   assignment, an argument, a default, a field, a `return`, a `yield`, a `resume`, an
+   element of a collection literal, and each arm of `?:`, `match`, and `??`. A predicate
+   that is `false` is a compile error:
 
    ```text
-   error: 70000 is not a valid Port: requires 1 <= value <= 65535
+   error[E0401]: 70000 is not a valid Port: requires 1 <= value <= 65535
    ```
 
-   When the predicate calls a function, the constant folder cannot decide it.
+   When the predicate calls a function or reads a constant of the module, the constant
+   folder cannot decide it.
    Until [SEP-051](051-compile-time-execution.md) exists, such a literal
    becomes a checked conversion at runtime, with the same trap as `R(x)`.
    With SEP-051, the analyzer evaluates the predicate at compile time.
+
+   A tuple or record literal always needs `R(...)` or `R.from(...)`: the check is a call,
+   and the program should show it.
 
 2. **`R.from(x)`** returns `Ok(x)` when the predicate holds, else
    `Err(RefinementError)`.
@@ -127,7 +150,18 @@ no wrapper exist at runtime.
 3. **`R(x)`** returns `x` when the predicate holds and traps otherwise, the
    same way `byte(x)` traps on a value out of range
    ([SEP-003](003-primitive-types.md)). The message names the type and the
-   predicate, as a contract violation does in SEP-047.
+   predicate, as a contract violation does in SEP-047:
+
+   ```text
+   contract violated: Port requires 1 <= value <= 65535
+     --> net.sl:1:19
+     value: main.sl:12:16
+     blame: conversion
+   ```
+
+Both conversions take one value of type `B`. They work in a pipe (`number |> Port`) and
+through a module (`net.Port(number)`). A value of `B` anywhere else is error `E0300`, whose
+help names the two conversions.
 
 The predicate must be pure (SEP-046) and its type `bool`.
 
@@ -142,6 +176,16 @@ let b: int32 = a + 1            # int32
 let c: Port = Port(a + 1)       # checked entry
 ```
 
+This includes `==`, `<`, `in`, hashing, and text: a `Port` equals the `int32` with its
+value, `Port` keys and `int32` keys hash alike, and `print` shows the base value. A place of
+type `R` takes no `+=`, `-=`, `++`, or `--`, because their result has type `B`.
+
+A name, a field, an element, or a result of type `R` keeps it: `let p = port` declares a
+`Port`. Where a type is built from values, it gets the base type, unless the place asks for
+the refinement: `[port]` is a `list[int32]`, and `let ports: list[Port] = [port]` works. `a ?? b`
+has type `B`, since `b` need not satisfy the predicate, and fits a place of type `R` when `b`
+does. The rest of a destructured tuple (`...rest`) has the base type too.
+
 Without SEP-055 this is the whole rule: arithmetic never preserves a
 refinement implicitly, because `8080 + 60000` leaves the range. With SEP-055,
 an assignment `let c: Port = a + 1` is accepted when the solver proves the
@@ -154,27 +198,47 @@ or `Port.from(...)`.
 v1 allows bases whose values cannot change after the check:
 
 - scalars (`byte`, `char`, `int8`, `int32`, `int64`, `float32`, `float64`,
-  `bool`);
+  `bool`), but not `complex`, which has no order;
 - `string`;
 - records, which are deep-frozen at construction ([SEP-016](016-records.md));
 - tuples of the above;
 - another refinement (`type SmallPort = Port where value < 1024`), whose
-  predicate is the conjunction of both.
+  predicate is the conjunction of both. The conditions of the base run first, and the
+  report names the type whose condition failed.
 
-Mutable collections and classes are rejected as bases. `type Sorted =
+Everything else is error `E0400`. Mutable collections and classes are rejected as bases. `type Sorted =
 list[int32] where ...` would be broken by the next `append` through any
-alias. Rules for preserving a predicate under mutation belong to a later SEP.
+alias. Rules for preserving a predicate under mutation belong to a later SEP. `Option`,
+`Result`, `Union`, and enums are rejected too: put the refinement inside them.
+
+NaN has no special rule. It fails every comparison, so a `float64` with a range excludes it.
 
 `Option[R]`, `list[R]`, `map[K, R]`, record fields of type `R`, and union
 members of type `R` are allowed: each element entered the type through an
 entry point.
+
+A union cannot hold `R` beside another member that converts to or from `B`, such as
+`Union[Port, int32]` (`E0325`): both have the same values at run time, and the literal `80`
+would fit both. In other unions, and in an `Option`, `is Port` and `port: Port =>` select the
+member ([SEP-043](043-union-type-patterns.md)). They do not test the predicate of an
+`int32`; that is what `Port.from` does.
+
+C functions, callbacks, `@repr(C)` records ([SEP-038](038-ffi.md)), and `Matrix` elements
+([SEP-059](059-numeric-matrices.md)) take the base type only: C can write any value, and a matrix operation
+writes new elements. Shared memory holds plain numbers, which need a conversion like any other.
+A refined value goes to a worker ([SEP-045](045-workers-and-isolates.md)) as a value of its base type does.
 
 ### Generics and protocols
 
 `R` is a type argument like any other. A generic function specialized at `R`
 sees a value of type `R`. Builtins and methods that accept the base, such as
 `len(value)` on a refined string, accept `R` and return base types. Protocol
-conformance follows the base.
+conformance follows the base. An override and a method of a protocol have exactly the types of
+the declaration, as for other types: `fn open(self, port: int32)` does not override one that
+takes a `Port`.
+
+`T` is inferred as the base type unless the expected type, a written type argument, or another
+argument such as a `list[Port]` asks for `Port`.
 
 ### Relation to record invariants
 
@@ -188,7 +252,7 @@ right tool when no unrestricted value of the record should ever exist.
 A refinement is generated by generating the base and keeping values that
 satisfy the predicate, or by an explicit generator. See
 [SEP-054](054-property-based-testing.md); refinement generators are a later
-step there.
+step there. Until then a parameter of type `R` without `from` is error `E0396`.
 
 ## Dependencies
 
@@ -207,12 +271,12 @@ prerequisite of this SEP.
 
 ## Phasing
 
-1. **MVP:** `type R = B where p` for scalar and string bases, implicit
-   widening to the base, `R.from`, `R(x)`, `RefinementError`, constant-folded
-   literal checks.
-2. Record and tuple bases; refinements of refinements.
-3. Compile-time predicate evaluation through SEP-051.
-4. With SEP-055: proven entries without an explicit conversion.
+1. `type R = B where p` for scalar and string bases, implicit widening to the base,
+   `R.from`, `R(x)`, `RefinementError`, constant-folded literal checks. Done.
+2. Record and tuple bases; refinements of refinements. Done.
+3. Compile-time predicate evaluation: part of [SEP-051](051-compile-time-execution.md).
+4. Proven entries without an explicit conversion: part of
+   [SEP-055](055-static-verification.md).
 
 ## Alternatives considered
 
@@ -220,8 +284,7 @@ prerequisite of this SEP.
   Works today with SEP-047 alone, but every use needs `.value`, and there is
   no zero-cost conversion to `int32`. Kept as the user-level fallback.
 - **Plain type aliases first** (`type Port = int32`). Useful, but they add a
-  name without adding a guarantee. Left as an open question so this SEP stays
-  focused.
+  name without adding a guarantee, and `type` would then mean two things. Rejected.
 - **Preserving refinements through arithmetic by default** (with runtime
   checks on every operation). Rejected: silent checks on ordinary `+` hide
   costs and traps; the conversion should be visible, or proven by SEP-055.
@@ -229,21 +292,23 @@ prerequisite of this SEP.
   Rejected: the fact is lost when the value is passed on, which is the
   problem this SEP solves.
 
-## Open questions
+## Decisions
 
-- Should `type Name = T` without `where` be a transparent alias in the same
-  change?
-- Naming: `R.from(x)` and `R(x)`, or `R.try_from(x)` and `R.unchecked(x)`?
-  `R(x)` trapping matches the casts of SEP-003.
-- Is `value` the right contextual name, or should the declaration name it
-  (`type Port = p: int32 where 1 <= p <= 65535`)?
-- Does a refinement of a float need special rules for NaN, which fails every
-  comparison?
-- Diagnostic codes for statically rejected literals.
+- `R.from(x)` and `R(x)` keep their names: `R(x)` stops the program like the casts of SEP-003.
+- `value` keeps its name. In the predicate it hides a constant with that name.
+- A literal that is not valid is `E0401`, the code of a constant that breaks a contract. A
+  declaration that is not allowed is `E0400`, and a missing check is `E0300`.
 
-## Status
+## Implementation
 
-Accepted. No compiler stage implements refinement declarations.
+A declaration becomes functions, as a contract does (`src/analyzer/refinements/`): one pure
+function for the predicate, one behind `R(x)`, and one behind `R.from(x)`. Generics, imports,
+and purity need no rule of their own. The type is a subclass of its base type, with its own
+name. After the analysis, `erasure.py` gives it the name of its base, so code generation does
+not know refinements.
+
+Tests: `tests/analyzer/test_refinements.py`, `tests/e2e/test_native_refinements.py`, and
+`tests/parser/test_parser_refinements.py`.
 
 ## See also
 

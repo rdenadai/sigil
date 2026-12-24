@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
 from src.parser.properties import DRAW_EFFECT
+from src.analyzer.contracts.names import REFINEMENT_ERROR
+from src.analyzer.core_protocols import named_by_module
 from src.analyzer.schema import SemanticError
 
 if TYPE_CHECKING:
@@ -50,6 +52,7 @@ MODULE_INITIALIZER_STATEMENTS = {
     ASTType.MODULE_DECLARATION,
     ASTType.PROTOCOL_DECLARATION,
     ASTType.RECORD_DECLARATION,
+    ASTType.REFINEMENT_DECLARATION,
     ASTType.ENUM_DECLARATION,
     ASTType.SAFE_MEMBER_EXPRESSION,
     ASTType.TERNARY_EXPRESSION,
@@ -115,6 +118,20 @@ def _import_matrix_error(ast: dict[str, Any]) -> None:
         name = ASTNode(type=ASTType.IDENTIFIER, value=("MatrixError", ".MatrixError"), token=body[0].token)
         start = 1 if body[0].type == ASTType.MODULE_DECLARATION else 0
         body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.matrix", [name], body[0].token))
+
+
+def _import_refinement_error(ast: dict[str, Any]) -> None:
+    """Import the error of `Port.from(x)` into a file that declares a refinement type or names the error."""
+    body = ast.get("body", [])
+    nodes = [node.children[0] if node.type == ASTType.EXPORT_DECLARATION else node for node in body]
+    names_it = ast.get("names_refinement_error") and "RefinementError" not in named_by_module(body)
+    if names_it or any(node.type == ASTType.REFINEMENT_DECLARATION for node in nodes):
+        names = [REFINEMENT_ERROR, *(["RefinementError"] if names_it else [])]
+        start = 1 if body[0].type == ASTType.MODULE_DECLARATION else 0
+        found = [
+            ASTNode(type=ASTType.IDENTIFIER, value=("RefinementError", name), token=body[0].token) for name in names
+        ]
+        body.insert(start, ASTNode(ASTType.IMPORT_STATEMENT, "std.refinement", found, body[0].token))
 
 
 def _is_hint_file(path: Path, *, follow_symlinks: bool = True) -> bool:
@@ -559,6 +576,7 @@ def load_module_graph(
                 )
         if not name.startswith("std."):
             _import_matrix_error(ast)
+            _import_refinement_error(ast)
         dependencies = imports_in(ast, filename)
         unit = ModuleUnit(name, path, ast, dependencies, filename, digest)
         modules[name] = unit

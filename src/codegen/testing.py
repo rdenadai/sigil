@@ -8,7 +8,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import module_initializer_name
 from src.analyzer.types import BOOL
-from src.codegen.expressions.comparisons import _emit_owned_operands
+from src.codegen.expressions.comparisons import emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.ffi import compiler_c_function
 
@@ -34,7 +34,7 @@ class TestingCodegenMixin:
         # Effect lowering may rebuild the call with bound operands, so they come from the call itself.
         source = node.metadata["assert_comparison"]
         comparison = ASTNode(source.type, source.value, node.children, source.token)
-        values, types, temporaries = _emit_owned_operands(self, comparison)
+        values, types, temporaries = emit_owned_operands(self, comparison)
         operands = []
         for index, (value, kind) in enumerate(zip(values, types, strict=True)):
             # The comparison and the report read each operand through a hidden local.
@@ -72,7 +72,7 @@ class TestingCodegenMixin:
 
     def _emit_assert_matches(self: Any, node: ASTNode) -> ir.Value:
         """Lower assert_matches: evaluate the value once, test the pattern, and report the value on failure."""
-        (value,), (kind,), temporaries = _emit_owned_operands(self, node)
+        (value,), (kind,), temporaries = emit_owned_operands(self, node)
         matched = self._emit_match_pattern(node.metadata["assert_pattern"], value, kind)
         fail_block = self._builder.function.append_basic_block("assert_matches_fail")
         continue_block = self._builder.function.append_basic_block("assert_matches_continue")

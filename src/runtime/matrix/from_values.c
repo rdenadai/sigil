@@ -17,8 +17,6 @@ typedef struct {
     sigil_matrix_result *result;
 } reader;
 
-static const char *const NAMES[] = {"bool", "int8", "int32", "int64", "float32", "float64"};
-
 static int64_t level_length(const reader *state, const void *values, int64_t level) {
     return (int64_t)(state->arrays >> level & 1 ? sigil_array_len(values) : ((const sigil_list *)values)->length);
 }
@@ -49,42 +47,6 @@ static int check_lengths(reader *state, const void *values, int64_t level) {
     return 1;
 }
 
-/* Whether a float with `bits` bits of precision holds the integer. */
-static int is_exact(int64_t value, int bits) {
-    uint64_t magnitude = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
-    while (magnitude != 0 && (magnitude & 1) == 0) magnitude >>= 1;
-    return magnitude >> bits == 0;
-}
-
-static int64_t read_integer(const uint8_t *data, int64_t index, sigil_matrix_dtype kind) {
-    switch (kind) {
-        case SIGIL_MATRIX_INT8: return ((const int8_t *)data)[index];
-        case SIGIL_MATRIX_INT32: return ((const int32_t *)(const void *)data)[index];
-        case SIGIL_MATRIX_INT64: return ((const int64_t *)(const void *)data)[index];
-        default: return data[index];
-    }
-}
-
-static int store_integer(uint8_t *place, sigil_matrix_dtype kind, int64_t value) {
-    switch (kind) {
-        case SIGIL_MATRIX_INT8:
-            *(int8_t *)place = (int8_t)value;
-            return value >= INT8_MIN && value <= INT8_MAX;
-        case SIGIL_MATRIX_INT32:
-            *(int32_t *)place = (int32_t)value;
-            return value >= INT32_MIN && value <= INT32_MAX;
-        case SIGIL_MATRIX_FLOAT32:
-            *(float *)place = (float)value;
-            return is_exact(value, 24);
-        case SIGIL_MATRIX_FLOAT64:
-            *(double *)place = (double)value;
-            return is_exact(value, 53);
-        default:
-            *(int64_t *)place = value;
-            return 1;
-    }
-}
-
 static int store_values(reader *state, const uint8_t *data, int64_t length) {
     size_t step = sigil_matrix_element_sizes[state->target];
     if (state->source == state->target) {
@@ -97,13 +59,13 @@ static int store_values(reader *state, const uint8_t *data, int64_t length) {
             *(double *)state->next = ((const float *)(const void *)data)[index];
             continue;
         }
-        int64_t value = read_integer(data, index, state->source);
-        if (!store_integer(state->next, state->target, value)) {
+        int64_t value = sigil_matrix_read_integer(data, index, state->source);
+        if (!sigil_matrix_store_integer(state->next, state->target, value)) {
             sigil_matrix_note note = {0};
             state->path[state->depth - 1] = index;
             sigil_matrix_write(&note, "the value %" PRId64 " at ", value);
             sigil_matrix_write_shape(&note, state->depth, state->path);
-            sigil_matrix_write(&note, " has no exact %s", NAMES[state->target]);
+            sigil_matrix_write(&note, " has no exact %s", sigil_matrix_dtype_names[state->target]);
             return sigil_matrix_fail(state->result, state->operation, "conversion", &note);
         }
     }
@@ -124,9 +86,7 @@ static void read_matrix(reader *state, const void *values, int64_t rank, const i
     sigil_matrix *matrix = sigil_matrix_try_allocate(state->target, rank, shape, size);
     if (matrix == NULL) {
         sigil_matrix_note note = {0};
-        sigil_matrix_write(&note, "not enough memory for the shape ");
-        sigil_matrix_write_shape(&note, rank, shape);
-        sigil_matrix_fail(state->result, state->operation, "memory", &note);
+        sigil_matrix_fail(state->result, state->operation, sigil_matrix_no_memory(rank, shape, &note), &note);
         return;
     }
     state->next = matrix->data;

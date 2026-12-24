@@ -171,6 +171,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     help=self._spelling_help(pattern.children),  # type: ignore[attr-defined]
                 )
             return first
+        # The rest of a refined tuple or record did not pass the check, and a literal has the base type.
+        subject_type = subject_type.wide or subject_type
         if pattern.type == ASTType.LIST_PATTERN:
             if not isinstance(subject_type, CollectionType) or not subject_type.name.startswith("list["):
                 self._raise_error("List pattern requires a list subject", pattern, TypeMismatchError, code="E0300")

@@ -477,6 +477,21 @@ fn main() -> None:
             "true\n",
         ),
         (
+            """effect Ask:
+    fn number() -> int32:
+        ...
+fn work() -> string & {Ask}:
+    let codes = [hash(perform Ask.number()), hash(5)]
+    let same = hash(perform Ask.number()) + int64(1) == max(hash(perform Ask.number()), hash(5)) + int64(1)
+    return `{hash(perform Ask.number()) == hash(5)} {codes.get(0) == codes.get(1)} {same}`
+fn main() -> None:
+    let result = handle work():
+        effect Ask.number() => resume 5
+    print(result)
+""",
+            "true true true\n",
+        ),
+        (
             """async fn load(id: int32) -> Key:
     return key(id)
 async fn main() -> None:

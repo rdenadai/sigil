@@ -69,6 +69,7 @@ def test_std_env_links_only_its_own_natives(tmp_path: Path, body: str) -> None:
         "files": False,
         "environment": True,
         "shared_memory": False,
+        "workers": False,
         "matrices": False,
         "properties": False,
         "generators": False,

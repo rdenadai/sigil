@@ -1,23 +1,9 @@
+#include "containers_internal.h"
 #include "hash_index.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
-
-struct sigil_map {
-    uint64_t refcount;
-    uint64_t length;
-    uint64_t capacity;
-    uint64_t mutation_version;
-    uint8_t frozen;
-    uint32_t held; /* See sigil_list_hold. */
-    sigil_type_ops key_ops;
-    sigil_type_ops value_ops;
-    uint8_t *keys;
-    uint8_t *values;
-    uint64_t *index;
-    uint64_t index_capacity;
-};
 
 static uint8_t *sigil_map_at(uint8_t *data, uint64_t index, const sigil_type_ops *ops) {
     return data + index * ops->size;
@@ -202,8 +188,8 @@ static sigil_map *sigil_map_retype_impl(const sigil_map *source, const sigil_typ
             if (sigil_map_find(result, key) >= 0) {
                 if (key_ops->release != NULL) key_ops->release(key_buffer);
                 free(key_buffer); free(value_buffer); sigil_map_release(result);
-                fputs("Map retype produced duplicate key\n", stderr);
-                abort();
+                sigil_report("Map retype produced duplicate key");
+                sigil_stop(SIGIL_ABORT);
             }
         }
         if (convert_value != NULL) { convert_value(value, value_buffer); value = value_buffer; }

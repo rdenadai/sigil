@@ -22,6 +22,35 @@ static inline void sigil_abort_oom(void) {
     abort();
 }
 
+/* What a program with workers adds to the runtime (src/runtime/workers). NULL in every other program, and
+ * until the first worker starts. */
+typedef struct {
+    uint8_t (*in_worker)(void);
+    /* Keep the message of a trap for `join`. */
+    void (*report)(const char *message);
+    /* End the worker that runs on this thread. */
+    void (*trap)(void);
+    /* `async main` was cancelled: cancel its workers too. */
+    void (*cancel)(void);
+    /* The process ends now, without waiting for the workers. */
+    void (*leave)(void);
+    /* A cancellation of the worker that runs on this thread waits in its event loop. */
+    uint8_t (*cancel_waits)(void);
+} sigil_worker_hooks;
+extern const sigil_worker_hooks *sigil_workers;
+
+static inline int sigil_in_worker(void) {
+    return sigil_workers != NULL && sigil_workers->in_worker();
+}
+
+/* A failure of the program. Both run on the thread that failed: `sigil_report` prints a line that explains it,
+ * and `sigil_stop` ends the process with an exit status, or like abort. In a worker they end only the worker. */
+enum { SIGIL_ABORT = -1 };
+void sigil_report(const char *format, ...);
+_Noreturn void sigil_stop(int status);
+/* End the report of a failed assertion of this thread, if it has one. */
+void sigil_assert_return_stdout(void);
+
 uint64_t sigil_hash_string(const char *value);
 
 static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t alignment) {
@@ -39,8 +68,6 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
     return aligned_alloc((size_t)alignment, aligned_bytes);
 }
 
-char *sigil_string_alloc(size_t size);
-char *sigil_string_realloc(char *value, size_t size);
 extern const uint8_t sigil_vtable_marker;
 void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index);
 /* Where the class of `object` keeps a field that its static base class has at `base_offset`. */
@@ -449,12 +476,17 @@ void sigil_class_release_restore(sigil_release_state state);
 void sigil_class_refuse_frozen(void);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);
+/* The printers called between the two write to the string that the second one returns. */
+void sigil_text_begin(void);
+sigil_string *sigil_text_end(void);
 void sigil_print_string_value(const sigil_string *value);
 void sigil_put_bytes(const void *bytes, uint64_t length);
 void sigil_put(const char *text);
 void sigil_put_char(char character);
 void sigil_put_format(const char *format, ...);
 typedef void (*sigil_value_printer)(const void *value);
+/* A negative number, zero or a positive number: the first value comes before, with or after the second. */
+typedef int32_t (*sigil_compare)(const void *left, const void *right);
 void sigil_print_items(char open, char close, const void *values, uint64_t length, uint64_t size,
                        sigil_value_printer print);
 void sigil_print_char_item(const void *item);

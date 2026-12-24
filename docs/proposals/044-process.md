@@ -562,8 +562,8 @@ E0307 signature mismatch.
   native buffers.
 - The child record outlives every user alias until its exit callback, so a
   callback never sees freed memory, and a reaped pid is never signalled.
-- `process.exit` reads the list of running children without a lock; SEP-045
-  workers that start children must coordinate exit with their parent.
+- The list of running children has a lock, since SEP-045 workers can start
+  children too. `process.exit` ends the children of every worker.
 - `SharedBuffer` handles have non-atomic refcounts like every Sigil value;
   only the native block's cross-runtime count is atomic.
 

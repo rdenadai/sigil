@@ -36,14 +36,14 @@ RESULT = ".contract.result"
 RECORD = ".contract.record"
 
 
-def _identifier(name: object, token: Any) -> ASTNode:
+def identifier_node(name: object, token: Any) -> ASTNode:
     return ASTNode(ASTType.IDENTIFIER, name, token=token)
 
 
-def _call(name: str, arguments: list[ASTNode], type_parameters: tuple[str, ...], token: Any) -> ASTNode:
+def call_node(name: str, arguments: list[ASTNode], type_parameters: tuple[str, ...], token: Any) -> ASTNode:
     node = ASTNode(ASTType.CALL_EXPRESSION, name, arguments, token)
     if type_parameters:
-        node.metadata["type_arguments"] = tuple(_identifier(name, token) for name in type_parameters)
+        node.metadata["type_arguments"] = tuple(identifier_node(name, token) for name in type_parameters)
     return node
 
 
@@ -51,8 +51,8 @@ def _return_type(function: ASTFunctionDeclaration, token: Any) -> ASTNode:
     if function.return_type_node is not None:
         return function.return_type_node
     if function.return_type == TokenAnnotationTypes.NONE:
-        return _identifier(TokenLiteral.NONE, token)
-    return _identifier(function.return_type_name or function.return_type, token)
+        return identifier_node(TokenLiteral.NONE, token)
+    return identifier_node(function.return_type_name or function.return_type, token)
 
 
 def _names_in(value: Any) -> set[str]:
@@ -254,7 +254,11 @@ class ContractLoweringMixin:
             ASTNode(ASTType.FUNCTION_DECLARATION, self._body_function(function, body), node.children, node.token, moved)
         )
         node.children = self._checked_body(
-            node, function, entries, body, lambda name, items: _call(name, items, function.type_parameters, node.token)
+            node,
+            function,
+            entries,
+            body,
+            lambda name, items: call_node(name, items, function.type_parameters, node.token),
         )
         node.metadata["requires"] = tuple(entry for entry in entries if entry.value == "requires")
         return helpers
@@ -267,13 +271,13 @@ class ContractLoweringMixin:
         names = [parameter.name for parameter in function.params if parameter.name != "self"]
 
         def check(entry: ASTNode) -> ASTNode:
-            arguments = [_identifier(name, entry.token) for name in names]
+            arguments = [identifier_node(name, entry.token) for name in names]
             if entry.metadata["takes_result"]:
-                arguments.insert(0, _identifier(RESULT, entry.token))
+                arguments.insert(0, identifier_node(RESULT, entry.token))
             target = call(entry.metadata["check"], arguments)
             return ASTNode(ASTType.ASSERT_STATEMENT, "assert", [target], entry.token, {"contract": entry})
 
-        run = call(body, [_identifier(name, token) for name in names])
+        run = call(body, [identifier_node(name, token) for name in names])
         before = [check(entry) for entry in entries if entry.value == "requires"]
         if before:
             before[0].metadata["takes_call"] = True
@@ -292,7 +296,7 @@ class ContractLoweringMixin:
             *before,
             ASTNode(ASTType.VARIABLE_DECLARATION, declared, [run], token),
             *after,
-            ASTNode(ASTType.RETURN_STATEMENT, "return", [_identifier(RESULT, token)], token),
+            ASTNode(ASTType.RETURN_STATEMENT, "return", [identifier_node(RESULT, token)], token),
         ]
 
     def _lower_class(self: Any, symbol: ClassSymbol) -> None:
@@ -358,13 +362,13 @@ class ContractLoweringMixin:
         constructor = function.name == "new"
 
         def call(name: str, arguments: list[ASTNode]) -> ASTNode:
-            called = _call(name, arguments, function.type_parameters, member.token)
+            called = call_node(name, arguments, function.type_parameters, member.token)
             if not (member.value.is_static or constructor):
                 return ASTNode(ASTType.CLASS_MEMBER_ACCESS, "self", [called], member.token)
             access = ASTNode(ASTType.CLASS_MEMBER_ACCESS, symbol.name, [called], member.token)
             if symbol.type_parameters:
                 access.metadata["type_arguments"] = tuple(
-                    _identifier(name, member.token) for name in symbol.type_parameters
+                    identifier_node(name, member.token) for name in symbol.type_parameters
                 )
             return access
 
@@ -451,9 +455,11 @@ class ContractLoweringMixin:
             self._contract_error("C code can build a value of a @repr(C) record, so it has no invariant", invariants[0])
         token = node.token
         type_parameters = node.metadata["type_parameters"]
-        kind = _identifier(name, token)
+        kind = identifier_node(name, token)
         if type_parameters:
-            kind = ASTNode(ASTType.GENERIC_TYPE, name, [_identifier(item, token) for item in type_parameters], token)
+            kind = ASTNode(
+                ASTType.GENERIC_TYPE, name, [identifier_node(item, token) for item in type_parameters], token
+            )
         parameter = ASTTypeValue(
             RECORD, TokenAnnotationTypes.OBJECT, name, kind if type_parameters else None, has_annotation=True
         )
@@ -486,7 +492,7 @@ class ContractLoweringMixin:
             entries.append(
                 self._entry(clause, check, {field.value.name: field.value.attr_type for field in node.children})
             )
-            call = _call(check, [_identifier(RECORD, clause.token)], type_parameters, clause.token)
+            call = call_node(check, [identifier_node(RECORD, clause.token)], type_parameters, clause.token)
             checks.append(ASTNode(ASTType.ASSERT_STATEMENT, "assert", [call], clause.token, {"contract": entries[-1]}))
         if not checks:
             return []
@@ -500,7 +506,7 @@ class ContractLoweringMixin:
             type_parameters,
             node.metadata["type_parameter_bounds"],
         )
-        checks.append(ASTNode(ASTType.RETURN_STATEMENT, "return", [_identifier(RECORD, token)], token))
+        checks.append(ASTNode(ASTType.RETURN_STATEMENT, "return", [identifier_node(RECORD, token)], token))
         node.metadata["contract_check"] = function.name
         helpers.append(ASTNode(ASTType.FUNCTION_DECLARATION, function, checks, token, {"requires": tuple(entries)}))
         return helpers
@@ -531,8 +537,12 @@ class ContractLoweringMixin:
             return
         node.metadata["contract_call"] = True
         for clause in clauses:
-            values = self._given_values(node, clause)
-            if constant(clause.metadata["condition"], values) is False:
+            values = {**self._given_values(node, clause), **self._known_lengths()}
+            if constant(clause.metadata["condition"], values) is not False:
+                continue
+            if clause.value == "where":
+                self._reject_refined_value(node, clause, values.get("value"), shown(symbol.name))
+            else:
                 self._raise_error(
                     f"This {'value' if clause.value == 'invariant' else 'call'} breaks the contract of "
                     f"'{shown(symbol.name)}': {clause.metadata['source_text']}",

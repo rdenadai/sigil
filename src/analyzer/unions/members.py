@@ -23,6 +23,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     UnknownType,
+    can_assign,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.rows import is_row_type
@@ -167,6 +168,11 @@ class UnionMemberMixin(AnalyzerBase):
             for second in classes[index + 1 :]:
                 if self._is_assignable(first, second) or self._is_assignable(second, first):
                     return first, second
+        for refined in union.members:
+            for other in union.members if refined.wide is not None else ():
+                base, wide = refined.wide or refined, other.wide or other
+                if other is not refined and (can_assign(base, wide) or can_assign(wide, base)):
+                    return other, refined
         return None
 
     def _contained_union(self, semantic_type: SemanticType, kind: str, find) -> tuple | None:
@@ -243,6 +249,21 @@ class UnionMemberMixin(AnalyzerBase):
         except SemanticError as error:
             self.diagnostics.append(error)
 
+    def _report_refined_member(
+        self, union: UnionType, other: SemanticType, refined: SemanticType, node: ASTNode | None
+    ) -> None:
+        try:
+            self._raise_error(
+                f"{union} cannot tell {refined} from {other}",
+                node,
+                TypeMismatchError,
+                code="E0325",
+                note=f"A value of {refined} has the representation of {refined.wide}, so nothing in it says which one it is",
+                help=f"Use {refined} with members that no {refined.wide} converts to, or a record for each meaning",
+            )
+        except SemanticError as error:
+            self.diagnostics.append(error)
+
     def _conforms(self, protocol: SemanticType, value: SemanticType, node: ASTNode | None) -> bool:
         try:
             return self._is_assignable(protocol, value, node)
@@ -258,6 +279,9 @@ class UnionMemberMixin(AnalyzerBase):
         if found is None or not self._first_report("related", found[0]):
             return
         union, first, second = found
+        if second.wide is not None:
+            self._report_refined_member(union, first, second, node)
+            return
         base, derived = (first, second) if self._is_assignable(first, second) else (second, first)
         try:
             self._raise_error(

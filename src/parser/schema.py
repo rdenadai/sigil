@@ -156,6 +156,7 @@ class ASTType(StrEnum):
     CLASS_METHOD = "ClassMethod"
     RECORD_DECLARATION = "RecordDeclaration"
     RECORD_FIELD = "RecordField"
+    REFINEMENT_DECLARATION = "RefinementDeclaration"
     ENUM_DECLARATION = "EnumDeclaration"
     RECORD_LITERAL = "RecordLiteral"
     PROTOCOL_DECLARATION = "ProtocolDeclaration"

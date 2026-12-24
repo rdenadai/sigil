@@ -19,13 +19,17 @@ from src.analyzer.types import (
     MatrixType,
     OptionType,
     PipeType,
+    ReceiverType,
     RecordType,
     ResultType,
     SemanticType,
+    SenderType,
     SharedBufferType,
     TaskType,
     TcpStreamType,
+    TupleType,
     TypeParameterType,
+    WorkerType,
 )
 
 # The records that the std modules declare and natives return. Their C layout is in src/runtime/std/.
@@ -34,6 +38,7 @@ NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
 FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
 SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
+WORKER_ERROR = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
 MATRIX_ERROR = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
@@ -42,6 +47,7 @@ STD_ERRORS: dict[SemanticType, str] = {
     NET_ERROR: "net",
     PROCESS_ERROR: "process",
     SHARED_ERROR: "shared",
+    WORKER_ERROR: "worker",
     MATRIX_ERROR: "matrix",
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
@@ -122,6 +128,25 @@ def _shared_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
     return {name: (*signature, f"sigil_shared_{name}") for name, signature in functions.items()}
 
 
+def _worker_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
+    """The natives of std.worker. The analyzer adds the rules of what can cross between workers."""
+    argument, returned = TypeParameterType("A"), TypeParameterType("R")
+    functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
+        "spawn": (
+            {"entry": FunctionType("callable", (argument,), returned), "argument": argument},
+            ResultType(WorkerType(returned), WORKER_ERROR),
+        ),
+        "join": ({"worker": WorkerType(returned)}, TaskType(ResultType(returned, WORKER_ERROR))),
+        "cancel": ({"worker": WorkerType(returned)}, NONE),
+        "channel": ({"capacity": INT32}, ResultType(TupleType((SenderType(_T), ReceiverType(_T))), WORKER_ERROR)),
+        "send": ({"sender": SenderType(_T), "value": _T}, TaskType(ResultType(NONE, WORKER_ERROR))),
+        "recv": ({"receiver": ReceiverType(_T)}, TaskType(ResultType(OptionType(_T), WORKER_ERROR))),
+        "close": ({"sender": SenderType(_T)}, NONE),
+        "cpu_count": ({}, INT32),
+    }
+    return {name: (*signature, f"sigil_worker_{name}") for name, signature in functions.items()}
+
+
 # Each entry maps a name to its parameters, its return type, and its lowering: an LLVM intrinsic, or a C symbol.
 # Every std.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
@@ -186,12 +211,39 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
     },
     "std.shared": _shared_functions(),
+    "std.worker": _worker_functions(),
     # The matrix kernels take the numbers of their types; see src/codegen/matrix/natives.py.
     "std.matrix": {
         "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
         "fill": ({"operation": STRING, "shape": _INDICES, "value": _T}, MatrixType(_T), "sigil_matrix_fill"),
         "nest": ({"operation": STRING, "values": _V}, _MATRIX_RESULT, "sigil_matrix_nest"),
         "flat": ({"operation": STRING, "values": _V, "shape": _INDICES}, _MATRIX_RESULT, "sigil_matrix_flat"),
+        "combine": (
+            {"operation": STRING, "kind": INT32, "left": MatrixType(_V), "right": MatrixType(_V)},
+            _MATRIX_RESULT,
+            "sigil_matrix_combine",
+        ),
+        "product": (
+            {"operation": STRING, "left": MatrixType(_T), "right": MatrixType(_T)},
+            _MATRIX_RESULT,
+            "sigil_matrix_product",
+        ),
+        "pair": (
+            {"operation": STRING, "kind": INT32, "left": MatrixType(_T), "right": MatrixType(_T)},
+            MatrixType(_T),
+            "sigil_matrix_pair",
+        ),
+        "compare": (
+            {"operation": STRING, "kind": INT32, "left": MatrixType(_T), "right": MatrixType(_T)},
+            MatrixType(BOOL),
+            "sigil_matrix_pair",
+        ),
+        "choose": (
+            {"mask": MatrixType(BOOL), "when_true": MatrixType(_T), "when_false": MatrixType(_T)},
+            MatrixType(_T),
+            "sigil_matrix_where",
+        ),
+        "test": ({"operation": STRING, "finite": BOOL, "m": MatrixType(_T)}, MatrixType(BOOL), "sigil_matrix_test"),
     },
     "std.collections": {
         # Stops the program like an invalid list index does.
@@ -331,10 +383,8 @@ def _blocks(module_name: str, name: str) -> bool:
 
 
 def _type_parameters(signature: FunctionType) -> tuple[str, ...]:
-    """Name the type parameters of a native in the order of their first use, the result before the parameters."""
-    kinds = (signature.returns, *signature.parameters)
-    names = (part.name for kind in kinds for part in component_types(kind) if isinstance(part, TypeParameterType))
-    return tuple(dict.fromkeys(names))
+    parts = component_types(signature)
+    return tuple(sorted({part.name for part in parts if isinstance(part, TypeParameterType)}))
 
 
 def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
@@ -363,6 +413,17 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
         return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
     if module_name == "std.process":
         return tuple(HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (CHILD, PIPE))
+    if module_name == "std.worker":
+        handles = (WorkerType(TypeParameterType("R")), SenderType(_T), ReceiverType(_T))
+        return tuple(
+            HandleSymbol(
+                handle.kind,
+                handle,
+                codegen_name=qualified_codegen_name(module_name, handle.kind),
+                type_parameters=_type_parameters(FunctionType("handle", (handle,))),
+            )
+            for handle in handles
+        )
     if module_name == "std.shared":
         return (HandleSymbol(SHARED_BUFFER.kind, SHARED_BUFFER, codegen_name=SHARED_BUFFER.name),)
     return ()

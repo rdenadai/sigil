@@ -270,7 +270,7 @@ void sigil_stream_release(sigil_stream *stream) {
 /* read */
 
 /* The buffer of every read: libuv fills it right before `bytes_arrived`, which copies it out. */
-static char chunk_buffer[CHUNK];
+static _Thread_local char chunk_buffer[CHUNK];
 
 static void offer_buffer(uv_handle_t *handle, size_t suggested, uv_buf_t *buffer) {
     (void)suggested;

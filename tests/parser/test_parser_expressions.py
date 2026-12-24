@@ -959,3 +959,10 @@ def test_pipe_rejects_other_brackets(parse: Callable[[str], dict[str, Any]], sta
     with pytest.raises(ExceptionGroup, match="Parsing errors") as excinfo:
         parse(f"fn main() -> None:\n    let y = 9 |> {stage}\n")
     assert "Brackets in a pipe stage hold" in str(excinfo.value.exceptions[0])
+
+
+@pytest.mark.parametrize("call", ["mask.all()", "mask.any(0)", "o?.all()", "(a).any()", "masks.get(0).all(axis=1)", "m.var()"])
+def test_keywords_are_names_after_a_dot(parse: Callable[[str], dict[str, Any]], call: str) -> None:
+    calls = find_all(parse(f"fn main() -> None:\n    let x = {call}\n"), ASTType.CALL_EXPRESSION)
+
+    assert {"all", "any", "var"} & {node.value for node in calls}

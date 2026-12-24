@@ -249,6 +249,9 @@ class CallsCodegenMixin:
                 default_type_substitutions=member.metadata.get("default_type_substitutions"),
                 call=member,
             )
+            if native_intrinsic is not None and native_intrinsic.startswith("sigil_worker_"):
+                result = self._emit_worker_native(symbol, arguments, temporaries, type_arguments)  # type: ignore[attr-defined]
+                return self._mark_owned_typeops_result(node, result)  # type: ignore[attr-defined]
             if native_intrinsic is not None:
                 result = emit_native_intrinsic(self, self._builder, symbol, arguments)
             elif isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and symbol.c_function.variadic:

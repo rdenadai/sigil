@@ -13,7 +13,7 @@ position: `min(a=1, b=2)` is an error.
 | `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
 | `hash(value)` | `(T) -> int64` | The number that sets and maps use to find a value. Equal values have equal hashes. The number can change between versions, so do not store it. See [Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
-| `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two numbers, strings, or characters of one type. |
+| `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two values of one type: numbers, strings, characters, tuples of them, or objects [with `compare`](../03-advanced/02-protocols.md#order). The first when they have the same place. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
 | `assert(condition)` | `(bool) -> None` | Aborts when the condition is false, after printing the assertion's source text and location to stderr. |
 | `assert_eq(actual, expected)` / `assert_ne(actual, expected)` | `(T, T) -> None` | Compares like `==` or `!=`; on failure prints the source text, location, and both values, then aborts. See [Testing](../02-intermediate/09-testing.md). |

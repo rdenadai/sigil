@@ -65,7 +65,7 @@ shows all three.
 
 ## Protocols that every program has
 
-Four protocols need no declaration and no import:
+Five protocols need no declaration and no import:
 
 | Protocol | Requires | Used by |
 |---|---|---|
@@ -73,6 +73,7 @@ Four protocols need no declaration and no import:
 | `Sized` | `len(self) -> int64` | `len(x)` |
 | `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `in`, `contains`, `assert_eq` |
 | `Hashable` | `hash(self) -> int64`, and `equals` | `hash(x)`, set elements, map keys |
+| `Comparable` | `compare(self, other: Self) -> int32` | `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` |
 
 The built-in types conform to them, so one generic function takes numbers,
 collections, records, and classes:
@@ -88,15 +89,16 @@ fn main() -> None:
 
 Every type with a text is `Stringable`. Strings, arrays, lists, sets, maps, and
 tuples are `Sized`. Every type with `==` is `Equatable`, except functions, and every
-type that can be a map key is `Hashable`. In a bound, the built-in types also satisfy
+type that can be a map key is `Hashable`. Numbers except `complex`, characters,
+strings, and tuples of them are `Comparable`. In a bound, the built-in types also satisfy
 a protocol of your own that asks only for these methods.
 
 A parameter of the protocol itself, `value: Stringable`, takes an object or a
 record. A number or a collection is only accepted through a bound:
 `[T: Stringable]`.
 
-A program can declare its own `Stringable`, `Sized`, `Equatable`, or `Hashable`, which
-then hides this one.
+A program can declare its own protocol with one of these names, which then hides
+this one.
 
 [`16e-text-of-values.sl`](../../examples/03-advanced/16e-text-of-values.sl) uses
 both.
@@ -147,6 +149,53 @@ fn main() -> None:
 
 [`16f-equality-and-hashing.sl`](../../examples/03-advanced/16f-equality-and-hashing.sl)
 shows them with sets, maps, and generic code.
+
+## Order
+
+A class gives its objects an order with `compare`. The result is negative when
+`self` comes before `other`, zero when they have the same place, and positive when
+`self` comes after:
+
+```sigil
+class Version:
+    pub major: int32
+    pub minor: int32
+
+    pub fn new(major: int32, minor: int32):
+        self.major = major
+        self.minor = minor
+
+    pub fn compare(self, other: Self) -> int32:
+        if self.major != other.major:
+            return self.major.compare(other.major)
+        return self.minor.compare(other.minor)
+
+fn main() -> None:
+    let versions = [Version(1, 10), Version(1, 2)]
+    versions.sort()
+    print(versions.get(0).minor)                       # 2
+    print(Version(1, 2) < Version(1, 10))              # true
+    print(max(Version(1, 2), Version(1, 5)).minor)     # 5
+```
+
+- `<`, `<=`, `>`, `>=`, `min`, `max`, and `list.sort` use it. `==` does not: declare
+  `equals` too, so that it is true exactly when `compare` gives zero.
+- Numbers, characters, and strings have the method too. Prefer `a.compare(b)` to
+  `a - b`, which can overflow.
+- Two tuples compare part by part, and the first parts that differ decide:
+  `(1, 'b') < (1, 'c')`. A longer variadic tuple comes after its own beginning.
+- `sort` keeps elements with the same place in the order they had, and `min` and `max`
+  give the first of two such values.
+- A floating-point NaN is not less than, equal to, or greater than any number. In
+  `compare`, in `sort`, and inside a tuple it comes after all numbers.
+- Both operands have one type. Two values of a protocol can have different types, so
+  `<` does not compare them; use a bound, `[T: Comparable]`.
+- A subclass keeps the method, and the left object decides. To replace it, name the
+  base class: `pub override fn compare(self, other: Version) -> int32`.
+- `compare` cannot perform an effect, block, or change the list that `sort` is sorting.
+
+[`16g-comparable.sl`](../../examples/03-advanced/16g-comparable.sl) sorts objects and
+tuples, and finds the largest value of any type with an order.
 
 ## Writing a requirement
 

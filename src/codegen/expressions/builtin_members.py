@@ -90,7 +90,11 @@ class BuiltinMemberCodegenMixin:
             status = self._emit_checked_member("list_pop_last", receiver, self._void_pointer(slot))
             return self._emit_member_option(node, status, slot, element)
         elif member.value == "sort":
-            self._emit_checked_member("list_sort", receiver, ir.Constant(_FLAG, ORDERED_TYPES.index(element)))
+            if element in ORDERED_TYPES:
+                order = ir.Constant(_FLAG, ORDERED_TYPES.index(element))
+                self._emit_checked_member("list_sort", receiver, order)
+            else:
+                self._emit_checked_member("list_sort_by", receiver, self._order_function(element))
         elif member.value in {"reverse", "clear"}:
             self._emit_checked_member(f"{owner}_{member.value}", receiver)
         else:

@@ -34,7 +34,8 @@ from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
-from src.codegen.expressions.comparisons import compare_strings
+from src.codegen.expressions.comparisons import compare_order
+from src.codegen.typeops.ordering import orders_by_call
 from src.codegen.expressions.lifetimes import REPLACED_READ, keep_value
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
 from src.codegen.expressions.lowering.effects import emit_handle
@@ -65,6 +66,11 @@ class CoreCodegenMixin:
 
     def _node_semantic_type(self, node: ASTNode):
         return self._synthetic_node_types.get(id(node), self._analysis["node_types"].get(id(node)))
+
+    def _operand_kind(self, node: ASTNode):
+        """Return the type of a node, which a generic body gives through its type arguments."""
+        kind = self._node_semantic_type(node)
+        return self._substitute_type(kind, self._type_substitutions) if self._type_substitutions else kind  # type: ignore[attr-defined]
 
     def _widen_scalar(self, node: ASTNode, value: ir.Value, target_type: object | None) -> ir.Value:
         """Widen a number whose own type is narrower than the type that receives it."""
@@ -364,11 +370,12 @@ class CoreCodegenMixin:
         return result
 
     def _emit_compared_operand(self, node: ASTNode) -> ir.Value:
-        """Emit an operand; a string keeps a reference of its own until its last comparison."""
+        """Emit an operand; one that a call puts in order keeps a reference of its own until its last comparison."""
         value = self._emit_expression(node)
-        if self._node_semantic_type(node) == STRING:
-            value = self._own_expression_result(node, value, STRING)  # type: ignore[attr-defined]
-            self._track_expression_temporary(value, STRING)  # type: ignore[attr-defined]
+        kind = self._operand_kind(node)
+        if orders_by_call(kind) and self._is_counted(kind):  # type: ignore[attr-defined]
+            value = self._own_expression_result(node, value, kind)  # type: ignore[attr-defined]
+            self._track_expression_temporary(value, kind)  # type: ignore[attr-defined]
         return value
 
     def _emit_comparison(self, node: ASTNode, left: ir.Value, right: ir.Value, operator: str) -> ir.Value:
@@ -381,8 +388,8 @@ class CoreCodegenMixin:
             left = ir.Constant(ir.IntType(8), 0)
         if isinstance(right.type, ir.VoidType):
             right = ir.Constant(ir.IntType(8), 0)
-        left_semantic_type = self._node_semantic_type(node.children[0])
-        right_semantic_type = self._node_semantic_type(node.children[1])
+        left_semantic_type = self._operand_kind(node.children[0])
+        right_semantic_type = self._operand_kind(node.children[1])
         if operator in {"==", "!="} and COMPLEX in {left_semantic_type, right_semantic_type}:
             if not self._is_complex_value(left):
                 left = self._promote_to_complex(left, node.children[0])
@@ -413,8 +420,8 @@ class CoreCodegenMixin:
                     if operator == "!="
                     else result
                 )
-        if operator not in {"==", "!="} and left_semantic_type == STRING:
-            return compare_strings(self, left, right, predicate)  # type: ignore[arg-type]
+        if operator not in {"==", "!="} and orders_by_call(left_semantic_type):
+            return compare_order(self, left, right, left_semantic_type, predicate)  # type: ignore[arg-type]
         if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
             return self._emit_complex_compare(operator, left, right)
         if left_semantic_type == BYTE and right_semantic_type == BYTE:

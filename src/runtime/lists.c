@@ -305,12 +305,12 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
 }
 
 uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind) {
-    if (frozen) fprintf(stderr, "cannot change a frozen %s\n", kind);
+    if (frozen) sigil_report("cannot change a frozen %s", kind);
     return frozen;
 }
 
 uint8_t sigil_refuse_change(uint8_t frozen, uint32_t held, const char *kind) {
-    if (held != 0) fprintf(stderr, "cannot change a %s while a method of its elements runs\n", kind);
+    if (held != 0) sigil_report("cannot change a %s while a method of its elements runs", kind);
     return held != 0 || sigil_refuse_frozen(frozen, kind);
 }
 
@@ -406,10 +406,8 @@ uint8_t sigil_list_reverse(sigil_list *list) {
     return 1;
 }
 
-typedef int (*sigil_compare)(const void *left, const void *right);
-
 #define SIGIL_COMPARE_INTEGER(name, type)                          \
-    static int name(const void *left, const void *right) {         \
+    static int32_t name(const void *left, const void *right) {     \
         type first = *(const type *)left;                          \
         type second = *(const type *)right;                        \
         return (first > second) - (first < second);                \
@@ -417,7 +415,7 @@ typedef int (*sigil_compare)(const void *left, const void *right);
 
 /* NaN follows every number, and two NaN values keep their order. */
 #define SIGIL_COMPARE_FLOAT(name, type)                            \
-    static int name(const void *left, const void *right) {         \
+    static int32_t name(const void *left, const void *right) {     \
         type first = *(const type *)left;                          \
         type second = *(const type *)right;                        \
         int first_nan = first != first;                            \
@@ -434,7 +432,7 @@ SIGIL_COMPARE_INTEGER(sigil_compare_char, uint32_t)
 SIGIL_COMPARE_FLOAT(sigil_compare_float32, float)
 SIGIL_COMPARE_FLOAT(sigil_compare_float64, double)
 
-static int sigil_compare_string(const void *left, const void *right) {
+static int32_t sigil_compare_string(const void *left, const void *right) {
     return sigil_string_compare(*(sigil_string *const *)left, *(sigil_string *const *)right);
 }
 
@@ -444,9 +442,9 @@ static const sigil_compare sigil_comparisons[] = {
     sigil_compare_float32, sigil_compare_float64, sigil_compare_char,  sigil_compare_string,
 };
 
-uint8_t sigil_list_sort(sigil_list *list, uint8_t element) {
-    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list") || element >= sizeof(sigil_comparisons) / sizeof(*sigil_comparisons)) return 0;
-    sigil_compare compare = sigil_comparisons[element];
+/* Elements that are equal in order keep theirs. `compare` can run a method of the program: the list is held, and its
+ * data has every element, in some order, whenever the method runs. */
+static uint8_t sigil_list_merge(sigil_list *list, sigil_compare compare) {
     uint64_t length = list->length;
     size_t size = (size_t)list->ops.size;
     uint64_t ordered = 1;
@@ -475,4 +473,17 @@ uint8_t sigil_list_sort(sigil_list *list, uint8_t element) {
     free(merged);
     ++list->mutation_version;
     return 1;
+}
+
+uint8_t sigil_list_sort_by(sigil_list *list, sigil_compare compare) {
+    if (list == NULL || sigil_refuse_change(list->frozen, list->held, "list")) return 0;
+    sigil_list_hold(list);
+    uint8_t sorted = sigil_list_merge(list, compare);
+    sigil_list_drop(list);
+    return sorted;
+}
+
+uint8_t sigil_list_sort(sigil_list *list, uint8_t element) {
+    if (element >= sizeof(sigil_comparisons) / sizeof(*sigil_comparisons)) return 0;
+    return sigil_list_sort_by(list, sigil_comparisons[element]);
 }

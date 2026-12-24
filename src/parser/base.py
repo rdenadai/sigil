@@ -7,6 +7,7 @@ all three.
 """
 
 import sys
+from dataclasses import is_dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.lexer import (
@@ -19,6 +20,7 @@ from src.lexer import (
     TokenLiteral,
 )
 from src.lexer.layout import CLOSING_BRACKETS, OPENING_BRACKETS
+from src.parser import schema
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
@@ -40,12 +42,17 @@ _LAYOUT_TOKENS = frozenset(TokenIndentation)
 _MAX_DEPTH = 2_000
 _RECURSION_LIMIT = 50_000
 
+# The values of nodes that are not nodes, but hold types and defaults.
+_NODE_HOLDERS = frozenset(kind for name, kind in vars(schema).items() if name.startswith("AST") and is_dataclass(kind))
+_LEAVES = frozenset({str, bool, int, type(None)})
+
 
 def _too_deep(token: Token | None) -> ParserError:
     return ParserError(
         "Source nests too deeply",
         line=token.line if token else None,
         column=token.column if token else None,
+        code="E0415",
         help="Give a part of the expression a name, or move a part of the code to a function",
     )
 
@@ -53,18 +60,27 @@ def _too_deep(token: Token | None) -> ParserError:
 def _reject_deep_tree(body: list[ASTNode]) -> None:
     """Raise a ParserError at the first node that is more than `_MAX_DEPTH` levels below a statement."""
     pending: list[tuple[Any, int, Token | None]] = [(node, 1, None) for node in reversed(body)]
+    visited: dict[int, int] = {}  # Metadata can name a node that is also a child.
     while pending:
         value, depth, token = pending.pop()
         if isinstance(value, ASTNode):
+            if visited.get(id(value), 0) >= depth:
+                continue
+            visited[id(value)] = depth
             token = value.token or token
             if depth > _MAX_DEPTH:
                 raise _too_deep(token)
-            pending.append((value.value, depth + 1, token))
+            if type(value.value) not in _LEAVES:
+                pending.append((value.value, depth + 1, token))
+            if value.metadata:
+                pending += [(item, depth + 1, token) for item in value.metadata.values() if type(item) not in _LEAVES]
             value = value.children
         elif isinstance(value, dict):
             value = value.values()
-        if isinstance(value, (list, tuple, type({}.values()))):
-            pending.extend((item, depth + 1, token) for item in value)
+        elif type(value) in _NODE_HOLDERS:
+            value = [getattr(value, name) for name in type(value).__slots__]
+        if value and isinstance(value, (list, tuple, type({}.values()))):
+            pending += [(item, depth + 1, token) for item in value if type(item) not in _LEAVES]
 
 
 def _describe_expected(expected: set[Any]) -> str:
@@ -586,6 +602,8 @@ class ParserBase:
             raise ExceptionGroup("Parsing errors occurred", self._errors)
         if any(token.value == "Matrix" and token.type == TokenIdentifier.IDENTIFIER for token in self.tokens):
             self._ast["uses_matrix"] = True
+        if any(token.value == "RefinementError" for token in self.tokens):
+            self._ast["names_refinement_error"] = True
         return self._ast
 
     def _locate_error_ends(self) -> None:

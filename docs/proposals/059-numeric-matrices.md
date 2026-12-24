@@ -10,11 +10,12 @@ superseded-by:
 # Numeric Arrays and Matrices
 
 > **Status:** partial. The type, the literal, storage, element access, text, `==`,
-> the constructors with a shape, and the conversions with lists and arrays are
-> implemented (stages 1 and 2). Operators, broadcasting, `matmul`, reductions,
-> masks, and the other functions below are not.
+> the constructors with a shape, the conversions with lists and arrays, arithmetic
+> with broadcasting, `matmul`, `transpose`, the reductions, comparisons, masks,
+> `where`, mathematical functions, running totals, sorting, and `convert` are
+> implemented. [Implementation stages](#implementation-stages) names what is left.
 
-**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl).
+**Guide:** [Matrices](../lang/02-intermediate/11-matrices.md), [`std.matrix`](../lang/std/matrix.md). **Example:** [`24-matrices.sl`](../examples/02-intermediate/24-matrices.sl), [`24b-matrix-arithmetic.sl`](../examples/02-intermediate/24b-matrix-arithmetic.sl), [`24c-matrix-products.sl`](../examples/02-intermediate/24c-matrix-products.sl), [`24d-matrix-masks.sl`](../examples/02-intermediate/24d-matrix-masks.sl).
 
 ## Motivation
 
@@ -196,16 +197,22 @@ rounding and length behavior; use `linspace` when an exact count matters.
   with an explicitly known target depth; see the conversion contract below.
 - `m.to_flat_list()` and `matrix.from_flat(values, shape)` provide a lossless
   shape-aware path for arrays of any rank.
-- `m.copy()` returns independent storage. `m.convert[T](policy)` explicitly
-  converts element type and returns an error on values the selected policy
-  cannot represent.
+- `m.copy()` returns independent storage. `m.convert[T]()` converts the element
+  type and returns a `Result`.
 
 A shape and an index sequence are a `list[int64]`, and every count is an `int64`:
 `matrix.zeros([2, 3])`, `m.get([i, j])`. `m.shape()` returns a new list. An index
 list written in the call never becomes a list: the program checks and uses its values
 in place, so a loop over elements does not allocate. `dtype()` returns the name of
-the type, such as `'float64'`. There is no `m[i, j]` in v1, and `convert` with its
-policies is a later stage.
+the type, such as `'float64'`. There is no `m[i, j]` in v1.
+
+`convert` has no rounding policy, because the functions `round`, `floor`, `ceil`, and
+`trunc` already choose one: `try m.round().convert[int32]()`. A value that the new type
+cannot hold gives an `Err` with the code `conversion`: a fraction, NaN, or a number out
+of range for an integer type, and an integer that a float type cannot hold exactly.
+Between floats the result is the nearest value, as for `float32(x)`; only a finite
+number that is too large for `float32` is an error. A mask converts to 0 and 1. A
+number does not convert to `bool` (`E0307`): `matrix.not_equal(m, 0)` says what is true.
 
 `m.len()` and `len(m)` are errors that name `size()` and `shape()`: NumPy's `len` is
 the first dimension, while `len` of every Sigil collection counts its elements, so
@@ -292,7 +299,7 @@ the element type.
 
 `MatrixError` is a record with `code` and `message`, like `IoError`, and `main` can
 return it. The codes are `ragged`, `conversion`, `rank`, `length`, `shape`, `size`,
-and `memory`. The message names the function, the index, and the shapes:
+`memory`, and `overflow`. The message names the function, the index, and the shapes:
 `matrix.from_rows: the row at [1] has length 1, but the first row has length 2`.
 A program that uses matrices knows the type without an import of `std.matrix`.
 
@@ -309,7 +316,8 @@ accessor or explicitly flatten when that is intended.
 
 ### Shape and arrangement
 
-- `m.reshape(shape)` returns a copy with the same elements and a new shape.
+- `m.reshape(shape)` returns a copy with the same elements and a new shape. The shape
+  must have the same number of elements, and no length is computed from the others.
 - `m.transpose()` returns a copy with axes reversed; `m.permute_axes(axes)`
   returns a copy with an explicitly specified axis permutation.
 - `matrix.concatenate(arrays, axis)` joins along an existing axis, while
@@ -331,28 +339,43 @@ Advanced slicing and mutable views remain separate decisions.
 ### Element-wise arithmetic and mathematics
 
 - `+`, `-`, `*`, and `/` apply element by element, as do their named checked
-  counterparts. `m.negate()` and `m.abs()` operate element-wise.
+  counterparts `matrix.add(a, b)`, `subtract`, `multiply`, and `divide`, which
+  return a `Result`. `m.negate()` and `m.abs()` operate
+  element-wise.
 - `matrix.minimum(a, b)`, `matrix.maximum(a, b)`, and
   `m.clip(lower, upper)` select or bound values element by element.
 - `m.sqrt()`, `m.exp()`, `m.expm1()`, `m.log()`, `m.log1p()`, `m.log2()`,
   and `m.log10()` provide common numerical functions; `m.pow(exponent)` is an
   element-wise power.
 - `m.sin()`, `m.cos()`, `m.tan()`, `m.asin()`, `m.acos()`, and `m.atan()`
-  operate in radians. Evaluate `atan2` with two broadcast-compatible inputs.
-- `m.floor()`, `m.ceil()`, `m.trunc()`, and `m.round()` apply documented
-  rounding semantics. Coordinate scalar numeric conversions with #216.
+  operate in radians. `matrix.atan2(y, x)` takes two operands that broadcast.
+- `m.floor()`, `m.ceil()`, `m.trunc()`, and `m.round()` round to an integer and keep
+  the element type; `round` sends ties to the even integer.
 
 Element-wise binary operations use the broadcasting and element-type rules
 below. Integer overflow follows Sigil's checked semantics. Floating-point
-operations follow documented scalar behavior; domains and NaN handling must
-be specified for each function before acceptance. In particular, this list
-does not silently define a real-valued square root of a negative number.
+operations follow documented scalar behavior.
+
+The mathematical functions take a matrix of `float32` or `float64`; an integer matrix is
+an error (`E0300`) that names `convert`. Each element is the result of the function with
+the same name in [`std.math`](../lang/std/math.md): NaN gives NaN, `sqrt(-1)` and `log(-1)`
+are NaN, and `log(0)` is negative infinity. A `float32` goes through `float64` and is
+rounded once. `clip` keeps NaN, and stops the program when `lower` is above `upper` or
+one of them is NaN.
+
+The functions of `std.matrix` with two operands take a number in place of a matrix, as
+the operators do: `matrix.maximum(m, 0)`. The number stands for `matrix.scalar(0)`, and a
+literal takes the element type of the matrix. `matmul` takes two matrices.
 
 ### Comparisons, masks, and selection
 
 - `matrix.equal`, `not_equal`, `less`, `less_equal`, `greater`, and
   `greater_equal` compare broadcast-compatible arrays element by element.
-- Comparisons return `Matrix[bool]`, using the same shaped array type. The methods
+- Comparisons return `Matrix[bool]`, using the same shaped array type. They have no
+  operator to stand beside, so they return the matrix and not a `Result`, and stop the
+  program when the shapes do not fit. `minimum`, `maximum`, `atan2`, and `where` do the
+  same. `equal` and `not_equal` also compare masks. NaN is not equal to, less than, or
+  greater than anything. The methods
   `mask.both(other)`, `mask.either(other)`, and `mask.negated()` combine masks, and
   the reductions `all()` and `any()` read them.
 - `a == b` is not one of these: it is one `bool`, as for a list. It is true when the
@@ -361,17 +384,17 @@ does not silently define a real-valued square root of a negative number.
   `a is b` asks whether both names hold the same matrix.
 - `matrix.where(mask, when_true, when_false)` selects between explicitly
   supplied values using broadcasting. Both value operands follow the element
-  type rules below.
-- `matrix.is_nan(m)`, `is_finite(m)`, and `is_infinite(m)` return boolean
-  matrices for supported floating-point arrays.
-- `matrix.array_equal(a, b)` compares shape and values exactly;
-  `matrix.isclose(a, b, rtol, atol)` returns a mask and
-  `matrix.allclose(a, b, rtol, atol)` reduces that comparison to a boolean.
-  Tolerance and broadcasting semantics are explicitly documented.
+  type rules below. The mask broadcasts too. With two literals the element type is the
+  expected one, or `float64`.
+- `matrix.is_nan(m)` and `matrix.is_finite(m)` return a mask for a matrix of floats,
+  as the functions of `std.math` do for a number.
+- `matrix.isclose(a, b, rtol, atol)` returns a mask with documented tolerance and
+  broadcasting semantics, and `all()` reduces it to one `bool`. An exact comparison of
+  two matrices is `a == b`.
 
 `Matrix[bool]` uses the same storage, ownership, shape, and broadcasting
-contracts. Numeric arithmetic on booleans is not defined. Exact equality and
-`allclose` need explicit NaN, infinity, signed-zero and empty-shape policies.
+contracts. Numeric arithmetic on booleans is not defined. `isclose` needs explicit
+NaN, infinity, and signed-zero policies.
 Mask-based indexing is not part of v1; `where` constructs a new result.
 
 ### Reductions and cumulative operations
@@ -381,18 +404,23 @@ Mask-based indexing is not part of v1; `where` constructs a new result.
   Axis reductions keep that axis with size `1` and return a `Matrix`.
 - `m.argmin(axis)` and `m.argmax(axis)` return indices of extrema with a
   documented tie rule and index type.
-- `m.cumsum(axis)` and `m.cumprod(axis)` return arrays of the same shape.
+- `m.cumsum(axis)` and `m.cumprod(axis)` return arrays of the same shape. The axis is
+  required, also for a vector.
 - `m.var(axis, ddof)` and `m.std(axis, ddof)` provide variance and standard
-  deviation, coordinated with the statistics design in #372.
+  deviation. Both arguments are optional.
 
 Shape and axis rules are defined below, and the rules for NaN, empty input, and
-accumulation under [Element types and results](#element-types-and-results). `ddof` is an
-explicit degrees-of-freedom adjustment; its default must be documented.
+accumulation under [Element types and results](#element-types-and-results). The variance
+is the sum of the squared distances from the mean, divided by the number of elements less
+`ddof`. `ddof` is 0 without an argument, and 1 gives the variance of a sample. The program
+stops when there are not more than `ddof` elements. The result has the type of the mean.
+The work is done in `float64`, and rounded once for a `float32` matrix.
 
 ### Searching and ordering
 
 - `m.sort(axis)` returns a sorted copy; `m.argsort(axis)` returns indices for
-  the chosen axis as `int64`. Both are stable, and put NaN last.
+  the chosen axis as `int64`. Both are stable, and put NaN last. The axis is
+  required. Unlike `sort` of a list, neither changes the matrix.
 - `m.unique()` returns distinct values in a documented order.
 - `m.nonzero()` returns coordinates of nonzero elements in a documented shape.
 - `m.searchsorted(values)` finds insertion positions in a sorted rank-one
@@ -405,8 +433,7 @@ iterator and collection APIs suffice; coordinate with #346.
 ### Linear algebra
 
 - `a.matmul(b)` is matrix multiplication over the last axes, with batched and
-  vector rules below. `matrix.dot(a, b)` may be supplied only with a precisely
-  documented contract that is not ambiguous with element-wise multiplication.
+  vector rules below. `matrix.matmul(a, b)` returns a `Result`.
 - `matrix.outer(a, b)` constructs an outer product of rank-one arrays. A
   cross product can be evaluated separately with explicit dimension rules.
 - `m.trace()` sums the diagonal of a two-dimensional matrix. Generalized
@@ -526,6 +553,27 @@ the same result-type and ownership rules as higher-rank arrays.
 (2, 3) + (2, 2)     -> error
 ```
 
+A numeric literal takes the element type of the matrix and must fit it exactly, as an
+element of `m![...]` must. A literal `m![...]` next to a matrix takes its element type
+too, and two literals take the one of the expected type. Everything else needs the same
+element type on both sides, also a scalar: `m * n` with a `Matrix[float64]` and an
+`int32` is an error (`E0300`). A mask, a junction of matrices, and a `Matrix[T]` whose
+`T` is a type parameter have no arithmetic. The other operators, such as `//`, `**`,
+`<`, and the prefix `-`, do not take a matrix.
+
+The compiler reports two shapes that are written in the expression and do not fit
+(`E0398`), also in `matmul` and in the functions of `std.matrix`. For all others the program checks, and stops with a message such as
+`matrix +: the shapes [2, 2] and [3] do not fit together: axis 1 of the result would
+need length 2 and 3`. An integer overflow names the element and both values:
+`matrix +: integer overflow at [0, 1]: 100 + 28 does not fit in int8`. `matrix.add` and
+the others return the same message in an `Err`. Division by zero follows the scalar
+rules: an infinity or NaN while the program runs, and an error for a literal zero.
+
+`m += x` means `m := m + x`. It gives the variable or the field a new matrix, which can
+have a larger shape, and every other name keeps the old one. It must keep the element
+type, so `/=` on an integer matrix is an error. An operator writes its result into an
+operand only when that operand is a temporary value that nothing else holds.
+
 Broadcasting must not copy expanded operands merely to repeat them. The
 result still requires storage unless the language later offers an explicit
 output operation. Ordinary lists and arrays are not implicitly converted into
@@ -535,7 +583,9 @@ output operation. Ordinary lists and arrays are not implicitly converted into
 
 `matmul` follows the shape rules below. Rank-zero operands are errors.
 
-- `(k,)` with `(k,)` returns a scalar numeric value of the result element type.
+- `(k,)` with `(k,)` returns a matrix of rank zero, whose only element is
+  `a.matmul(b).get([])`. The number of axes is known only while the program runs, so
+  the type of the result cannot depend on it.
 - `(m, k)` with `(k,)` returns shape `(m,)`.
 - `(k,)` with `(k, n)` returns shape `(n,)`.
 - `(m, k)` with `(k, n)` returns shape `(m, n)`.
@@ -549,6 +599,12 @@ the additive identity. Both operands use the same element type unless
 converted explicitly. Integer overflow and floating-point rules above apply
 to products and accumulation. For example, `(2, 2, 3).matmul((1, 3, 4))`
 returns shape `(2, 2, 4)`.
+
+`a.matmul(b)` stops the program when there is no result, and `matrix.matmul(a, b)`
+returns a `Result`. Each element starts at zero and adds its products from the first to
+the last; an integer sum is checked after each of them. A product and the addition
+after it are rounded separately on every processor. There is no `matrix.dot`: `matmul`
+of two vectors is that product.
 
 ### Ownership and mutation
 
@@ -567,7 +623,8 @@ A matrix in a list, map, class field, module variable, closure, generator, `Task
 junction is the same matrix, and a change is visible everywhere. A record and a tuple
 keep a frozen copy, as for a list, and `set` on it stops the program. A matrix can
 change, so it cannot be a map key or a set element (`E0305`). An `extern 'C'` function
-cannot take or return one in v1.
+cannot take or return one in v1. Another worker gets a copy, as of a list
+([SEP-045](045-workers-and-isolates.md)).
 
 ### Reductions and axes
 
@@ -591,7 +648,16 @@ row_means = m.mean(axis=1)     # Matrix with shape (2, 1)
 Axis-based mask reductions follow the same shape rule and return `Matrix[bool]`;
 without an axis they return a scalar `bool`. Axis-based `argmin` and `argmax`
 return a `Matrix` of the selected index type with the same kept-axis shape;
-without an axis they return a scalar index. An index is an `int64`.
+without an axis they return a scalar index. An index is an `int64`: with an axis it is a
+position along that axis, and without one a position in row-major order.
+
+The call decides the type: `m.sum()` is a number and `m.sum(0)` a matrix. An axis can be
+any `int64`; one that the matrix does not have stops the program. `min`, `max`, `mean`,
+`argmin`, and `argmax` also stop it when an element of the result would have nothing to
+reduce, so `max(1)` of the shape `[0, 3]` is an empty matrix and `max(0)` an error. The
+mean of integers adds them as `float64`. The sum of an `int8` matrix is an `int8`, and an
+overflow stops the program. Reductions have no form that returns a `Result`. `all` and `any` are
+keywords for junctions, and after a dot they are names.
 
 ## Errors and diagnostics
 
@@ -612,8 +678,13 @@ storage.
 
 ## Implementation stages
 
-Each stage has tests and can be reviewed independently. Stages 1 and 2, and the
-conversions with lists and arrays, are implemented.
+Each stage has tests and can be reviewed independently. Stages 1 to 4 are
+implemented, and of stage 5 the groups that the status above names.
+
+Still to do: `arange`, `linspace`, `eye`, `diag`, and `meshgrid`; `concatenate`, `stack`,
+`squeeze`, `expand_dims`, `flatten`, `flip`, `broadcast_to`, `repeat`, and `tile`;
+`isclose`; `unique`, `nonzero`, and `searchsorted`; `outer`, `trace`, `diagonal`, and
+`linalg`.
 
 1. Specify type resolution and the contextual `m![` prefix without changing
    existing `array` behavior. Cover adjacency, variables named `m`, ragged
@@ -640,7 +711,10 @@ collections on fixed workloads. Filling and adding a 1000 x 1000
 `Matrix[float64]` twenty times with `set` and `get`, 40 million accesses, took 0.26
 seconds, and 0.11 seconds with `--optimize`. The same loops over a
 `list[list[float64]]`, which call the runtime for each element, took 2.7 and 1.5
-seconds. BLAS, SIMD, parallel execution, and GPU
+seconds. The operators run in compiled loops over whole rows: `(a + b) * row - 1` over
+the same shape, a hundred times, took 0.4 seconds, and the same sums written with `get`
+and `set` 2.0, or 0.45 and 0.85 with `--optimize`. Memory is the limit there. `matmul` of two matrices with 400 rows and columns takes 0.06 seconds, and
+three loops with `get` 0.7. BLAS, SIMD, parallel execution, and GPU
 backends are optional future work. An optimized backend must preserve the
 specified arithmetic, error, and ownership behavior.
 
@@ -659,7 +733,6 @@ specified arithmetic, error, and ownership behavior.
 ## Open questions
 
 - What are the defaults of `eye` and `arange`, and the rounding of `arange`?
-- Which rounding policies does `m.convert[T](policy)` offer?
 - What are the axis and offset parameters of `diagonal`, and the shape that
   `nonzero` returns?
 
