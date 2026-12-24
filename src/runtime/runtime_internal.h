@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,7 +19,11 @@ static inline int sigil_next_capacity(uint64_t capacity, uint64_t *next) {
     return 1;
 }
 
-static inline void sigil_abort_oom(void) {
+/* End the process, also from a worker: no memory is left to report the end of one. */
+static inline _Noreturn void sigil_abort_oom(void) {
+    fflush(stdout);
+    fputs("Runtime error: out of memory\n", stderr);
+    fflush(stderr);
     abort();
 }
 
@@ -45,9 +50,22 @@ static inline int sigil_in_worker(void) {
 
 /* A failure of the program. Both run on the thread that failed: `sigil_report` prints a line that explains it,
  * and `sigil_stop` ends the process with an exit status, or like abort. In a worker they end only the worker. */
-enum { SIGIL_ABORT = -1 };
+enum { SIGIL_ABORT = -1, SIGIL_TRAP = -2 };
 void sigil_report(const char *format, ...);
 _Noreturn void sigil_stop(int status);
+/* A position in the source: the name of the file, and the line and the column in the halves of a number. */
+typedef uint64_t sigil_place;
+void sigil_report_at(const char *file, sigil_place place, const char *format, ...);
+/* A change of a frozen or a held value on this thread has printed its reason. */
+extern _Thread_local uint8_t sigil_change_refused;
+/* The clause of a contract that runs on this thread, for the report of a stop inside of it. Safe in a signal handler. */
+void sigil_contract_report_clause(void);
+/* The report of a stack overflow (stack.c): `main` starts it, and so does each thread that runs a fiber. */
+void sigil_stack_watch(void);
+void sigil_stack_watch_thread(void);
+void sigil_stack_leave_thread(void);
+/* Whether the fiber that runs overflowed its stack at an address; fiber.c sets it. */
+extern uint8_t (*_Atomic sigil_fiber_overflowed)(uintptr_t address);
 /* End the report of a failed assertion of this thread, if it has one. */
 void sigil_assert_return_stdout(void);
 
@@ -259,7 +277,7 @@ uint8_t sigil_junction_mode(const sigil_junction *junction);
 const sigil_type_ops *sigil_junction_member_ops(const sigil_junction *junction, uint64_t index);
 const char *sigil_junction_member_type(const sigil_junction *junction, uint64_t index);
 const void *sigil_junction_member_value(const sigil_junction *junction, uint64_t index);
-sigil_junction *sigil_junction_single(const sigil_junction *junction, int64_t index);
+sigil_junction *sigil_junction_single(const sigil_junction *junction, int64_t index, const char *file, sigil_place place);
 sigil_junction *sigil_junction_filter(const sigil_junction *source, const sigil_junction *mask, uint8_t keep_true);
 sigil_junction *sigil_junction_map_binary(const sigil_junction *left, const sigil_junction *right, uint8_t mode,
                                           const sigil_junction_binary_case *cases, uint64_t case_count);
@@ -313,7 +331,6 @@ uint8_t sigil_list_append(sigil_list *list, const void *value);
 uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source);
 uint8_t sigil_list_freeze(sigil_list *list);
 /* Returns `frozen`; when it is set, explains on stderr why the program is about to trap. */
-uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind);
 /* The same for a collection that the runtime is reading while a method of an element runs; see sigil_list_hold. */
 uint8_t sigil_refuse_change(uint8_t frozen, uint32_t held, const char *kind);
 
@@ -360,6 +377,10 @@ void *sigil_range_iterator_new_i8(int32_t start, int32_t stop, int32_t step, uin
 void *sigil_range_iterator_new_byte(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
 void sigil_range_retain(void *value);
 void sigil_range_release(void *value);
+uint8_t sigil_range_equals(const void *left, const void *right);
+uint8_t sigil_range_equals_i64(const void *left, const void *right);
+uint64_t sigil_range_hash(const void *value);
+uint64_t sigil_range_hash_i64(const void *value);
 uint8_t sigil_iterator_next(void *value, void *output);
 /* Turn a new iterator over a list, tuple, array, string or range, so that it starts at the last element. */
 void sigil_iterator_reverse(void *value);
@@ -439,6 +460,9 @@ sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops 
                                 void (*convert)(const void *source, void *target));
 sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigil_type_ops *target_ops,
                                            void (*convert)(const void *source, void *target));
+/* An array whose elements `sigil_array_put` gives before any other use. */
+sigil_array *sigil_array_new_unset(const sigil_type_ops *ops, uint64_t length);
+void sigil_array_put(sigil_array *array, uint64_t index, const void *value);
 void sigil_array_retain(sigil_array *array);
 void sigil_array_release(sigil_array *array);
 uint64_t sigil_array_len(const sigil_array *array);
@@ -479,7 +503,7 @@ void sigil_class_retain(void *object);
 void sigil_class_release(void *object);
 sigil_release_state sigil_class_release_suspend(void);
 void sigil_class_release_restore(sigil_release_state state);
-void sigil_class_refuse_frozen(void);
+void sigil_class_refuse_frozen(const char *file, sigil_place place);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);
 /* The printers called between the two write to the string that the second one returns. */

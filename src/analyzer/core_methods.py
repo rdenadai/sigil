@@ -14,13 +14,30 @@ SIGNATURES = {
     "compare": "fn compare(self, other: Self) -> int32",
     "clone": "fn clone(self) -> Self",
 }
-# `clone` returns the class that declares it.
-RETURNS = {"equals": BOOL, "hash": INT64, "compare": INT32, "clone": TypeParameterType("Self")}
+# The protocol of each arithmetic method, and the operator that calls it.
+ARITHMETIC = {
+    "add": ("Addable", "a + b"),
+    "subtract": ("Subtractable", "a - b"),
+    "multiply": ("Multipliable", "a * b"),
+    "divide": ("Divisible", "a / b"),
+    "negate": ("Negatable", "-a"),
+}
+for _name in ARITHMETIC:
+    SIGNATURES[_name] = f"fn {_name}(self{'' if _name == 'negate' else ', other: Self'}) -> Self"
+_ITSELF = TypeParameterType("Self")
+# `clone` and the arithmetic methods return the class that declares them.
+RETURNS = {"equals": BOOL, "hash": INT64, "compare": INT32, "clone": _ITSELF, **dict.fromkeys(ARITHMETIC, _ITSELF)}
 # The methods that take a second value.
-TAKE_TWO = {"equals", "compare"}
-_RUN_BY = {"equals": "a == b", "hash": "hash(x)", "compare": "a < b", "clone": "clone(x)"}
+TAKE_TWO = {"equals", "compare", *ARITHMETIC} - {"negate"}
+_RUN_BY = {
+    "equals": "a == b",
+    "hash": "hash(x)",
+    "compare": "a < b",
+    "clone": "clone(x)",
+    **{name: code for name, (_, code) in ARITHMETIC.items()},
+}
 # The methods that `@derive` can write.
-DERIVED = {"to_string", "equals", "hash", "compare", "clone"}
+DERIVED = {"to_string", "equals", "hash", "compare", "clone", "add", "subtract", "negate", "default"}
 # A derived `clone` calls it to make an object from the copies of the fields. A program cannot write this name.
 NEW_FROM_FIELDS = "$from_fields"
 
@@ -47,7 +64,9 @@ def equality_root(symbol: ClassSymbol) -> ClassSymbol | None:
 
 def is_core_method(owner: ClassSymbol, method: FunctionSymbol) -> bool:
     signature = method.type
-    if method.is_static or method.type_parameters or not isinstance(signature, FunctionType) or signature.effects:
+    if method.is_static or method.type_parameters or not isinstance(signature, FunctionType):
+        return False
+    if signature.effects and method.name not in ARITHMETIC:  # Only the code of a program calls those.
         return False
     # An instance method may leave `self` implicit.
     explicit = 1 if signature.parameter_names[:1] == ("self",) else 0
@@ -57,7 +76,7 @@ def is_core_method(owner: ClassSymbol, method: FunctionSymbol) -> bool:
     operands = (itself,) if method.name in TAKE_TWO else ()
     return (
         signature.parameters[explicit:] == operands
-        and signature.returns == (itself if method.name == "clone" else RETURNS[method.name])
+        and signature.returns == (itself if RETURNS[method.name] == _ITSELF else RETURNS[method.name])
         and not any(default is not None for default in signature.defaults)
     )
 
@@ -91,7 +110,7 @@ def clones_as(symbol: ClassSymbol) -> ClassSymbol | None:
 def core_signature(method: FunctionSymbol | None) -> bool:
     """Tell whether a protocol requires a core method as the core protocol does."""
     signature = method.type if method is not None else None
-    given = (TypeParameterType("Self"),) if method is not None and method.name in TAKE_TWO else ()
+    given = (_ITSELF,) if method is not None and method.name in TAKE_TWO else ()
     return (
         isinstance(signature, FunctionType)
         and signature.parameters[1:] == given

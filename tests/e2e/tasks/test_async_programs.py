@@ -548,7 +548,7 @@ def test_stack_overflow_is_explained_before_the_process_dies(tmp_path: Path, bod
     result = run_program(tmp_path, "fn deep(n: int32) -> int32:\n    return 1 + deep(n + 1)\n" + body)
 
     assert result.returncode != 0
-    assert "stack overflow in a Task, a generator or a worker" in result.stderr
+    assert result.stderr == "Runtime error: stack overflow in a Task, a generator or a worker\n"
 
 
 def test_a_template_interpolation_awaits(tmp_path: Path) -> None:

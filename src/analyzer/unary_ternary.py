@@ -15,7 +15,6 @@ from src.analyzer.types import (
     INT32,
     INT64,
     GenericType,
-    MatrixType,
     ProtocolType,
     RecordType,
     UnknownType,
@@ -100,6 +99,8 @@ class UnaryTernaryAnalyzerMixin:
         operand_type = self._node_type(operand) if isinstance(operand, ASTNode) else UnknownType()
         if isinstance(operand_type, UnknownType):
             return self._record_type(node, operand_type) and node
+        if (call := self._visit_negation_call(node, operand)) is not None:  # type: ignore[attr-defined]
+            return call
         if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
             target = node.children[0]
             if target.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
@@ -181,7 +182,7 @@ class UnaryTernaryAnalyzerMixin:
                 node,
                 TypeMismatchError,
                 code="E0300",
-                help="Use `m.negate()`" if isinstance(operand_type, MatrixType) else None,
+                **self._negation_advice(node, operand_type),  # type: ignore[attr-defined]
             )
         else:
             result_type = operand_type

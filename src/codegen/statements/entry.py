@@ -53,9 +53,15 @@ class EntryPointCodegenMixin:
         parameters = (int32, ir.IntType(8).as_pointer().as_pointer()) if "std.env" in self._module_initializers else ()
         function = ir.Function(self.module, ir.FunctionType(int32, parameters), name="main")
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._emit_stack_watch()
         if parameters:
             self._emit_environment_start(*function.args)
         return self._builder
+
+    def _emit_stack_watch(self: Any) -> None:
+        """Let the runtime explain a stack overflow. Only the start of a program does, not a library or an evaluation."""
+        watch = ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name="sigil_stack_watch")
+        self._builder.call(watch, ())
 
     def _emit_environment_start(self: Any, count: ir.Value, values: ir.Value) -> None:
         """Hand the program arguments to std.env, before any module initializer can read them."""

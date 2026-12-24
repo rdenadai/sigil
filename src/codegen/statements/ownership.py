@@ -607,7 +607,7 @@ class OwnershipCodegenMixin(SharedOwnershipCodegenMixin):
                 builder.call(runtime, (payload_data, payload_witness))
             elif isinstance(semantic_type.inner, FunctionType):
                 payload = builder.extract_value(payload, 1, name="option_callable_environment_to_retain")
-            elif isinstance(semantic_type.inner, (ClassType, GenericType)):
+            elif isinstance(semantic_type.inner, (ClassType, GenericType, RangeType)):
                 payload = builder.bitcast(payload, ir.IntType(8).as_pointer())
             if not self._protocol_value_type(semantic_type.inner):
                 builder.call(runtime, (payload,))
@@ -697,7 +697,7 @@ class OwnershipCodegenMixin(SharedOwnershipCodegenMixin):
                 self._builder.call(runtime, (payload_data, payload_witness))
             elif isinstance(semantic_type.inner, FunctionType):
                 payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_release")
-            elif isinstance(semantic_type.inner, (ClassType, GenericType)):
+            elif isinstance(semantic_type.inner, (ClassType, GenericType, RangeType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
             if not self._protocol_value_type(semantic_type.inner):
                 self._builder.call(runtime, (payload,))

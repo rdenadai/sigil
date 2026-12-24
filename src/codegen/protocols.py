@@ -348,11 +348,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
         if isinstance(stored, RecordCellType):
             pointer = self._cell_content_at(builder, pointer, stored)
         if write:
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            builder.call(trap, ())
-            builder.unreachable()
+            builder.branch(self._trap_target("protocol_field_write", builder))
         else:
             builder.ret(builder.load(pointer, name="record_protocol_field"))
         return adapter.bitcast(ir.IntType(8).as_pointer())
@@ -529,15 +525,8 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             if isinstance(parameter, TypeParameterType):
                 other_witness = builder.extract_value(argument, 1, name="self_witness")
                 mismatch = builder.icmp_unsigned("!=", other_witness, expected_witness, name="self_mismatch")
-                trap_block = adapter.append_basic_block(f"trap_self_mismatch_{index}")
                 continue_block = adapter.append_basic_block(f"after_self_check_{index}")
-                builder.cbranch(mismatch, trap_block, continue_block)
-                trap_builder = ir.IRBuilder(trap_block)
-                trap = self.module.globals.get("llvm.trap") or ir.Function(
-                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-                )
-                trap_builder.call(trap, ())
-                trap_builder.unreachable()
+                builder.cbranch(mismatch, self._trap_target("self_mismatch", builder), continue_block)
                 builder.position_at_end(continue_block)
                 call_arguments.append(
                     # An inherited method takes its own class here.
@@ -655,7 +644,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             previous_builder = getattr(self, "_builder", missing_builder)
             self._builder = builder
             try:
-                self._refuse_frozen_object(adapter.args[0], builder)
+                self._refuse_frozen_object(adapter.args[0], builder, adapter=True)
                 if self._type_ops_contains_complex(field_type):
                     value = self._acquire_value(adapter.args[1], field_type)
                     self._release_typeops_value(

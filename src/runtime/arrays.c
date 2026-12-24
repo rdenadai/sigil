@@ -34,6 +34,21 @@ sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint
     return array;
 }
 
+sigil_array *sigil_array_new_unset(const sigil_type_ops *ops, uint64_t length) {
+    sigil_array *array = calloc(1, sizeof(*array));
+    if (array == NULL) sigil_abort_oom();
+    array->ops = *ops;
+    array->refcount = 1;
+    array->length = length;
+    array->data = sigil_alloc_payload(length, (size_t)ops->size, ops->alignment);
+    if (length != 0 && array->data == NULL) sigil_abort_oom();
+    return array;
+}
+
+void sigil_array_put(sigil_array *array, uint64_t index, const void *value) {
+    sigil_value_copy(&array->ops, array_at(array, index), value);
+}
+
 sigil_array *sigil_array_copy_frozen(const sigil_array *source) {
     if (source == NULL) return NULL;
     /* Elements get frozen copies, as in sigil_list_new_frozen. */

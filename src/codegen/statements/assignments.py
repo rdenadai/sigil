@@ -147,18 +147,21 @@ class AssignmentsCodegenMixin:
             self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
         self._builder.store(value, field_pointer)
 
-    def _refuse_frozen_object(self, receiver, builder) -> None:
+    def _refuse_frozen_object(self, receiver, builder, *, adapter: bool = False) -> None:
         """Stop the program when the object belongs to a tuple, a record or a junction.
 
-        The top bit of the reference count marks a frozen object.
+        The top bit of the reference count marks a frozen object. A write through a protocol or a junction runs in an
+        adapter, which belongs to no position.
         """
         header = builder.load(builder.bitcast(receiver, ir.IntType(64).as_pointer()), name="object_header")
         frozen = builder.icmp_signed("<", header, ir.Constant(ir.IntType(64), 0), name="object_is_frozen")
+        pointer, number = ir.IntType(8).as_pointer(), ir.IntType(64)
+        place = (pointer(None), number(0)) if adapter else self._source_place_arguments()  # type: ignore[attr-defined]
         with builder.if_then(frozen, likely=False):
             refuse = self.module.globals.get("sigil_class_refuse_frozen") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="sigil_class_refuse_frozen"
+                self.module, ir.FunctionType(ir.VoidType(), (pointer, number)), name="sigil_class_refuse_frozen"
             )
-            builder.call(refuse, ())
+            builder.call(refuse, place)
 
     def _emit_none_declaration(self, node):
         """Run a None initializer for its effects; the binding holds the i8 placeholder a None literal lowers to."""
@@ -645,9 +648,8 @@ class AssignmentsCodegenMixin:
             present = self._builder.extract_value(left, 0, name="compound_option_present")
             payload = self._builder.extract_value(left, 1, name="compound_option_payload")
             present_block = self._builder.function.append_basic_block("compound_option_present")
-            none_block = self._builder.function.append_basic_block("compound_option_none")
             merge_block = self._builder.function.append_basic_block("compound_option_merge")
-            self._builder.cbranch(present, present_block, none_block)
+            self._builder.cbranch(present, present_block, self._trap_target("compound_option_none"))
 
             self._builder.position_at_end(present_block)
             payload_result = self._emit_scalar_compound_value(operator, payload, right, semantic_type.inner, right_type)
@@ -659,13 +661,6 @@ class AssignmentsCodegenMixin:
             present_value = self._builder.insert_value(present_value, payload_result, 1)
             present_exit = self._builder.block
             self._builder.branch(merge_block)
-
-            self._builder.position_at_end(none_block)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
-            self._builder.unreachable()
 
             self._builder.position_at_end(merge_block)
             result = self._builder.phi(self._llvm_type(semantic_type), name="compound_option_value")

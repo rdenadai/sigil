@@ -389,6 +389,7 @@ def emit_named_call(
         elif symbol.c_function is not None and symbol.c_function.variadic:
             result = codegen._emit_c_call(symbol, arguments, node.metadata["bound_argument_types"])  # type: ignore[attr-defined]
         else:
+            codegen._mark_matrix_call(function_name)  # type: ignore[attr-defined]
             result = builder.call(function, [codegen._null_environment(), *arguments], name="call")
         codegen._release_call_temporaries(temporaries)
         return codegen._mark_owned_typeops_result(node, result)

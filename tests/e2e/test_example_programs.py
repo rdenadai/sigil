@@ -97,7 +97,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
-    "a\nb\n",
+    "a\nb\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
@@ -114,6 +114,10 @@ EXPECTED_OUTPUTS = {
     "03-advanced/15g-enums.sl": (
         "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
         "3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
+    ),
+    "03-advanced/15h-gadts.sl": (
+        "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\n"
+        "Same { left: Country, right: Country }\n"
     ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/16d-protocol-parents.sl": "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",
@@ -150,6 +154,27 @@ EXPECTED_OUTPUTS = {
         "Box { value: [1, 2] }\n"
         "[Release { year: 2026, name: c }, Release { year: 2027, name: b }]\n"
         "[Low, Normal { weight: 1 }, Normal { weight: 2 }, High]\n"
+    ),
+    "03-advanced/16j-arithmetic-protocols.sl": (
+        "950 cents\n"
+        "-250 cents\n"
+        "250 cents, 251 cents\n"
+        "251 cents\n"
+        "Vector { x: 3, y: -4 }\n"
+        "Vector { x: -1, y: 2 }\n"
+        "Progress { done: 65 }\n"
+        "260 cents\n"
+        "Vector { x: 4.5, y: -6 }\n"
+        "6\n"
+        "[2, 4]\n"
+        "5\n"
+        "10\n"
+        "255\n"
+    ),
+    "03-advanced/16k-default-parse-bounds.sl": (
+        "6\n0\n5\n9\n-inf\nOk([4, 5])\n"
+        "Err(cannot parse 'yes' as bool)\n250\nOk(8080)\nErr(Port requires value > 0)\n255\nSettings { host: localhost, retries: 0, tags: [] }\n"
+        "[first]\n80\n[]\n"
     ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"

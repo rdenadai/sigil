@@ -191,6 +191,7 @@ class FunctionsCodegenMixin:
     def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
         """Emit statements until a terminator is produced."""
         for statement in statements:
+            self._enter_source_place(statement)  # type: ignore[attr-defined]
             if statement.type == ASTType.FUNCTION_DECLARATION:
                 self._emit_local_function_declaration(statement)
             elif statement.type == ASTType.DECORATOR:

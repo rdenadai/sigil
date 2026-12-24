@@ -162,7 +162,7 @@ def test_codegen_lowers_static_array_set() -> None:
 
     binding.parse_assembly(ir_text).verify()
     assert "array_set_continue" in ir_text
-    assert "array_set_trap" in ir_text
+    assert "array_set_invalid_index" in ir_text
 
 
 def test_codegen_lowers_static_array_contains() -> None:

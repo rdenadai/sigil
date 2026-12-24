@@ -79,12 +79,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         binding = iterators[0]
         if binding.value != "_":
-            view_runtime = self.module.globals.get("sigil_junction_single") or ir.Function(
-                self.module, ir.FunctionType(pointer, (pointer, ir.IntType(64))), name="sigil_junction_single"
-            )
-            view = self._builder.call(
-                view_runtime, (self._builder.load(source_slot), current_index), name="for_junction_view"
-            )
+            view = self._emit_junction_single(self._builder.load(source_slot), current_index, "for_junction_view")  # type: ignore[attr-defined]
             view_type = JunctionType(junction_type.mode, junction_type.members)
             binding_slot = self._entry_alloca(self._llvm_type(view_type), str(binding.value))
             self._builder.store(view, binding_slot)
@@ -304,14 +299,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.position_at_end(cond_block)
         step_zero = self._builder.icmp_signed("==", step, ir.Constant(step.type, 0), name="step_zero")
         cond_eval_block = self._builder.function.append_basic_block("for_cond_eval")
-        zero_step_block = self._builder.function.append_basic_block("trap_zero_step")
-        self._builder.cbranch(step_zero, zero_step_block, cond_eval_block)
-        trap_builder = ir.IRBuilder(zero_step_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
+        self._builder.cbranch(step_zero, self._trap_target("zero_step"), cond_eval_block)  # type: ignore[attr-defined]
         self._builder.position_at_end(cond_eval_block)
         current = self._builder.load(induction_slot, name="for_current")
         step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")

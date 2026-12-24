@@ -25,7 +25,9 @@ from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.pipes import keep_call, outer_pipes
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
+from src.analyzer.expressions.arithmetic import ArithmeticAnalyzerMixin
 from src.analyzer.expressions.cloning import CloneAnalyzerMixin
+from src.analyzer.expressions.static_values import StaticValueAnalyzerMixin
 from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.iteration import IterationAnalyzerMixin
 from src.analyzer.expressions.ordering import ORDER_OPERATORS, OrderAnalyzerMixin
@@ -76,6 +78,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnionType,
     UnknownType,
     can_assign,
     substitute_type,
@@ -100,6 +103,8 @@ class ExpressionAnalyzerMixin(
     StringTemplateAnalyzerMixin,
     EqualityAnalyzerMixin,
     CloneAnalyzerMixin,
+    StaticValueAnalyzerMixin,
+    ArithmeticAnalyzerMixin,
     OrderAnalyzerMixin,
     IterationAnalyzerMixin,
     TextAnalyzerMixin,
@@ -485,6 +490,7 @@ class ExpressionAnalyzerMixin(
                 node,
                 TypeMismatchError,
                 code="E0300",
+                **self._arithmetic_advice(operator, left),
             )
         if operator in {"&", "|", "^", "<<", ">>", "~"} and left not in integers:
             self._raise_error(f"Operator '{operator}' requires integer operands", node, TypeMismatchError, code="E0300")
@@ -524,10 +530,19 @@ class ExpressionAnalyzerMixin(
         """Analyze an assignment and validate its target and value types."""
         left = node.children[0]
         target = self.current_scope.lookup(left.value) if left.type == ASTType.IDENTIFIER else None
-        if isinstance(target, VariableSymbol):
-            right = self._visit_expecting(node.children[1], target.type)
+        kind = target.type if isinstance(target, VariableSymbol) else self._assigned_attribute_type(left)
+        if node.token is not None and node.token.value not in {"=", ":="}:
+            previous_expected = self._expected_expression_type
+            self._declare_wide_literal(node.children[1], kind, operand=True)  # type: ignore[call-arg]
+            self._expected_expression_type = kind
+            try:
+                right = self._safe_visit(node.children[1])
+            finally:
+                self._expected_expression_type = previous_expected
+        elif isinstance(target, VariableSymbol):
+            right = self._visit_expecting(node.children[1], kind)
         else:
-            right = self._visit_declared(node.children[1], self._assigned_attribute_type(left))
+            right = self._visit_declared(node.children[1], kind)
         right_type = self._node_type(right)
         if isinstance(right_type, UnknownType):
             return self._record_type(node, right_type) and node
@@ -775,6 +790,8 @@ class ExpressionAnalyzerMixin(
         if operator in {"=", ":="}:
             return value_type
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+        if isinstance(payload_type, (ClassType, GenericType, RecordType, TypeParameterType)):
+            payload_type = target_type  # Only a number in an Option can be computed in place.
         for operand_type in (payload_type, value_type):
             self._require_known(operand_type)
         refined = payload_type.wide
@@ -794,7 +811,7 @@ class ExpressionAnalyzerMixin(
         for child in node.children:
             # Integer arithmetic keeps its own width, and the cast converts its result.
             if child.type != ASTType.BINARY_EXPRESSION or is_floating(child):
-                self._declare_wide_literal(child, target)
+                self._declare_wide_literal(child, target, operand=True)  # type: ignore[call-arg]
             self._safe_visit(child)
         operands = [self._node_type(child) for child in node.children]
         if target == STRING and self._visit_text_cast(node):  # type: ignore[attr-defined]
@@ -813,12 +830,18 @@ class ExpressionAnalyzerMixin(
             self._raise_error("try in finally requires an exhaustive catch", node, TypeMismatchError, code="E0300")
         previous_expected = self._expected_expression_type
         expected_return = self._function_return_types[-1] if self._function_return_types else None
-        if isinstance(expected_return, ResultType) and previous_expected is not None:
+        declared = node.metadata.get("declared_type")
+        if isinstance(expected_return, ResultType) and (place := declared or previous_expected) is not None:
             self._expected_expression_type = (
-                previous_expected
-                if isinstance(previous_expected, ResultType)
-                else ResultType(previous_expected, expected_return.error)
+                place if isinstance(place, ResultType) else ResultType(place, expected_return.error)
             )
+            # The value can still become an Option, a member of a union or a wider number. A type parameter stays exact.
+            if (
+                declared is not None
+                and not isinstance(declared, (OptionType, UnionType))
+                and self._contains_type_parameter(declared)  # type: ignore[attr-defined]
+            ):
+                self._declare_wide_literal(node.children[0], self._expected_expression_type)
         try:
             value = self._safe_visit(node.children[0])
         finally:
@@ -867,7 +890,17 @@ class ExpressionAnalyzerMixin(
         self._validate_effect_names(node)
         self._reject_receiver_capture(node)  # type: ignore[attr-defined]
         expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
         expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
+        for param in declaration.params:
+            if not param.has_annotation and not isinstance(expected, FunctionType):
+                self._raise_error(
+                    f"Cannot infer the type of parameter '{param.name}'",
+                    node,
+                    code="E0373",
+                    help=f"Write it, such as `lambda {param.name}: int32 => ...`",
+                )
         parameters = tuple(
             self._type_from_ast(param.declared_type)
             if param.declared_type is not None
@@ -922,6 +955,8 @@ class ExpressionAnalyzerMixin(
         previous_finally = self._in_finally
         self._in_finally = False
         self._async_contexts.append(False)
+        if node.children[0].type == ASTType.MATCH_EXPRESSION and not infers_return and return_type != NONE:
+            self._declare_wide_literal(node.children[0], return_type)
         try:
             self._safe_visit(node.children[0])
             if infers_return:

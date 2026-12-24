@@ -485,6 +485,8 @@ class BuiltinsCodegenMixin(
         return self._emit_range_value(start, stop, step, ir.Constant(ir.IntType(8), 0))
 
     def _emit_range_value(self, start: ir.Value, stop: ir.Value, step: ir.Value, inclusive: ir.Value) -> ir.Value:
+        if not isinstance(step, ir.Constant) or step.constant == 0:
+            self._trap_if(self._builder.icmp_signed("==", step, ir.Constant(step.type, 0)), "zero_step")  # type: ignore[attr-defined]
         pointer = ir.IntType(8).as_pointer()
         wide_range = start.type == ir.IntType(64)
         runtime_name = "sigil_range_new_i64" if wide_range else "sigil_range_new"

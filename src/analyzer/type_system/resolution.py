@@ -53,6 +53,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes
+from src.parser.generics import type_text
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -171,10 +172,14 @@ class TypeResolutionMixin:
 
     def _type_parameter_bound(self: Any, name: str) -> ProtocolSymbol | None:
         """Find protocol bound declared by the active function or class."""
+        if self._derived_bound is not None:
+            return self._derived_bound
         return self._bound_symbol(self._declared_bound(name))
 
     def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
         """Resolve the full protocol bound, including its type arguments."""
+        if self._derived_bound is not None:
+            return self._derived_bound.type
         found = self._bound_declaration(name)
         bound = found[0] if found is not None else None
         if bound is None:
@@ -299,6 +304,14 @@ class TypeResolutionMixin:
                 )
             self._reject_static_protocol_value(symbol, node)
             return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
+        if node.type == ASTType.NAMED_ARGUMENT:
+            # Only a protocol has associated types to bind; its generic type reads the names itself.
+            self._raise_error(
+                f"Type argument '{type_text(node)}' has a name, but only the associated types of a protocol have names",
+                node,
+                code="E0372",
+                help=f"Write '{type_text(node.children[0])}'",
+            )
         if node.type != ASTType.GENERIC_TYPE:
             return UnknownType(f"invalid type node: {node.type}")
         name = value.name.lower() if hasattr(value, "name") else str(value).lower()
@@ -312,6 +325,8 @@ class TypeResolutionMixin:
                 name for index, (name, _) in enumerate(named_associated) if name in dict(named_associated[:index])
             )
             self._raise_error(f"Duplicate associated type binding '{duplicate}'", node, code="E0360")
+        if named_associated and not isinstance(self.current_scope.lookup(str(value)), (ClassSymbol, ProtocolSymbol)):
+            self._type_from_ast(next(child for child in node.children if child.type == ASTType.NAMED_ARGUMENT))
         args = tuple(self._type_from_ast(child) for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         positional_nodes = tuple(child for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         if name == "array":

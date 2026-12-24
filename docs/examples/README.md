@@ -84,6 +84,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/15e-union-members.sl`](03-advanced/15e-union-members.sl) | Unions with record, tuple, option, and class members, member comparisons, and widening | passing |
 | [`03-advanced/15f-union-patterns.sl`](03-advanced/15f-union-patterns.sl) | Match a union by member type, `is` type tests, and narrowing | passing |
 | [`03-advanced/15g-enums.sl`](03-advanced/15g-enums.sl) | Enums with fields, exhaustive matches, map keys, and recursive trees | passing |
+| [`03-advanced/15h-gadts.sl`](03-advanced/15h-gadts.sl) | Variants with a result type, and functions that return the type of the value they match | passing |
 | [`03-advanced/16-protocols.sl`](03-advanced/16-protocols.sl) | Protocols | passing |
 | [`03-advanced/16b-generic-protocol-specializations.sl`](03-advanced/16b-generic-protocol-specializations.sl) | Generic protocol with distinct witness specializations | passing |
 | [`03-advanced/16c-row-types.sl`](03-advanced/16c-row-types.sl) | Row types, closed rows and row tails | passing |
@@ -93,6 +94,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16g-comparable.sl`](03-advanced/16g-comparable.sl) | `compare` of a class in `<`, `min`, `max`, and `sort`; tuples in order; `Comparable` bounds | passing |
 | [`03-advanced/16h-iterable.sl`](03-advanced/16h-iterable.sl) | `iter`, `reversed`, and `contains` of a class in `for`, pipelines, `[...x]`, and `in`; `Iterable` and `Collection` bounds | passing |
 | [`03-advanced/16i-clone-and-derive.sl`](03-advanced/16i-clone-and-derive.sl) | `clone` of objects and collections, `@derive` for classes, records, and enums; `Cloneable` bounds | passing |
+| [`03-advanced/16j-arithmetic-protocols.sl`](03-advanced/16j-arithmetic-protocols.sl) | `add`, `subtract`, and `negate` of a class in `+`, `-`, and `+=`; derived arithmetic of records; `Addable` bounds | passing |
+| [`03-advanced/16k-default-parse-bounds.sl`](03-advanced/16k-default-parse-bounds.sl) | `default`, `parse`, `lowest`, and `highest` on types and type parameters; derived `Default` | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |

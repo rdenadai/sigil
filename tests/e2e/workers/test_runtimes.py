@@ -13,7 +13,7 @@ SOURCE = """
 #include <stdio.h>
 #include <stdlib.h>
 
-double sigil_parse_f64_value(const sigil_string *input);
+double sigil_parse_f64_value(const sigil_string *input, const char *file, uint64_t place);
 
 enum { THREADS = 4, CHILDREN = 20 };
 
@@ -43,7 +43,7 @@ static void *root(void *env) {
     }
     for (int index = 0; index < 200; ++index) {
         sigil_string *text = sigil_string_new((const uint8_t *)"12.5", 4, 4);
-        if (sigil_parse_f64_value(text) != 12.5) abort();
+        if (sigil_parse_f64_value(text, NULL, 0) != 12.5) abort();
         sigil_string_release(text);
     }
     return (void *)(total * (long)env);

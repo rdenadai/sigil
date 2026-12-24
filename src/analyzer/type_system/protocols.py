@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.core_methods import DERIVED, SIGNATURES, core_signature
+from src.analyzer.core_methods import ARITHMETIC, DERIVED, SIGNATURES, core_signature
+from src.analyzer.static_values import STATIC_METHODS
 from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, persistent_arguments
@@ -341,7 +342,11 @@ class ProtocolConformanceMixin:
             f"Protocol '{protocol_type.name}' requires {kind} '{name}'",
             node,
             code=error_code,
-            help=f"Declare `{SIGNATURES[name]}` in '{class_symbol.name}'" if core else None,
+            help=f"Declare `{SIGNATURES[name]}` in '{class_symbol.name}'"
+            if core
+            else f"Declare `{STATIC_METHODS[name][1]}` in '{class_symbol.name}'"
+            if kind == "method" and name in STATIC_METHODS and protocol.methods[name].is_static
+            else None,
         )
 
     def _validate_protocol_fields(
@@ -478,10 +483,25 @@ class ProtocolConformanceMixin:
         if not all(
             self._provides_requirement(value_type, name, method) for name, method in protocol_symbol.methods.items()
         ):
+            note, advice = ("default" in protocol_symbol.methods and self._static_problem(value_type, "default")) or (
+                None,
+                None,
+            )
             self._raise_error(
                 f"Record '{record_type.name}' cannot conform to protocol '{protocol_type.name}' with methods",
                 node,
                 code=error_code,
+                note=note,
+                help=advice,
+            )
+        arithmetic = protocol_symbol.methods.keys() & ARITHMETIC
+        if arithmetic and error_code != "E0304":
+            self._raise_error(
+                f"A value of type {value_type} cannot become a value of protocol '{protocol_type.name}'",
+                node,
+                code=error_code,
+                note="Two protocol values can have different types, so their protocol gives no arithmetic",
+                help=f"Take the value with a type parameter: [T: {protocol_type.name}]",
             )
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
         bindings.update(associated_bindings)
@@ -521,7 +541,10 @@ class ProtocolConformanceMixin:
             if protocol_arguments or implementation_bindings
             else protocol_symbol.type
         )
-        self._record_implementation(record_symbol, protocol_symbol.type.name, value_type, implementation)
+        if (
+            not arithmetic and not protocol_symbol.is_bound_only
+        ):  # No value of the record has such a type, so nothing needs a witness.
+            self._record_implementation(record_symbol, protocol_symbol.type.name, value_type, implementation)
         if isinstance(value_type, GenericType):
             record_symbol.protocol_specializations.setdefault(protocol_symbol.type.name, {})[value_type.arguments] = (
                 implementation

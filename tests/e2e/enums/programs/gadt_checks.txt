@@ -1,0 +1,5 @@
+2
+four
+true
+Two { one: Num { value: 4 }, two: Num { value: 4 } }
+Ok(None)

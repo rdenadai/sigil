@@ -491,4 +491,8 @@ def test_an_object_in_a_tuple_cannot_change(tmp_path: Path, name: str) -> None:
         f"{BOX}fn main() -> None:\n    let box = Box(1)\n{body}    print('changed')\n",
         capture_native_output=True,
     )
-    assert (result.returncode, result.stdout, result.stderr) == (1, "", "cannot change a frozen object\n")
+    # A write through a junction runs in an adapter, which has no position.
+    line = {"field": "42:20", "junction-field": ""}.get(name, "10:16")
+    place = f"  --> program.sl:{line}\n" if line else ""
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == f"cannot change a frozen object\n{place}"

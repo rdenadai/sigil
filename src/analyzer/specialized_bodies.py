@@ -6,7 +6,7 @@ from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import FunctionSymbol
-from src.analyzer.type_parts import too_deep_to_specialize
+from src.analyzer.type_parts import live_arms, too_deep_to_specialize
 from src.analyzer.types import FunctionType, SemanticType, TypeParameterType
 from src.parser.schema import ASTNode, ASTType
 
@@ -106,7 +106,7 @@ class SpecializedBodyMixin:
                             self._validate_complex_collection_types(parameter, call_node)
                         self._validate_complex_collection_types(specialized_signature.returns, call_node)
                     called.append((target_declaration, nested_bindings))
-            pending_nodes.extend(body_node.children)
+            pending_nodes.extend(live_arms(body_node, bindings))
             if isinstance(body_node.value, ASTNode):
                 pending_nodes.append(body_node.value)
             for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):

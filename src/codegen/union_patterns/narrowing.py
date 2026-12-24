@@ -70,12 +70,14 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
                 self._locals[name], self._local_semantic_types[name] = origins[id(slot)]
 
     def _emit_expression(self: Any, node: ASTNode, expected_type: object | None = None) -> ir.Value:
-        if KEEPS_VALUES in node.metadata:
-            start = len(self._expression_temporaries)
-            value = self._emit_narrowed_expression(node, expected_type)
+        place = self._enter_source_place(node)
+        keeps_values = KEEPS_VALUES in node.metadata
+        start = len(self._expression_temporaries)
+        value = self._emit_narrowed_expression(node, expected_type)
+        if keeps_values:
             release_kept_values(self, start)
-            return value
-        return self._emit_narrowed_expression(node, expected_type)
+        self._source_place = place
+        return value
 
     def _emit_narrowed_expression(self: Any, node: ASTNode, expected_type: object | None) -> ir.Value:
         entries = node.metadata.get("narrow_expr")
@@ -156,6 +158,13 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
         return super()._emit_member_access(node, receiver_override, receiver_type_override, *args, **kwargs)  # type: ignore[misc]
 
     def _emit_function_block(self: Any, statements, function_name: str, is_main: bool = False) -> bool:
+        place = self._source_place
+        try:
+            return self._emit_narrowed_block(statements, function_name, is_main)
+        finally:
+            self._source_place = place
+
+    def _emit_narrowed_block(self: Any, statements, function_name: str, is_main: bool) -> bool:
         if not any("narrow_before" in item.metadata or "narrow_after" in item.metadata for item in statements):
             return super()._emit_function_block(statements, function_name, is_main)  # type: ignore[misc]
         for statement in statements:

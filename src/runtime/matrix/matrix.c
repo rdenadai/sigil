@@ -29,8 +29,29 @@ void sigil_matrix_write_shape(sigil_matrix_note *note, int64_t rank, const int64
     sigil_matrix_write(note, "]");
 }
 
+/* The position of the call that runs, for its report. A method and an operator say theirs. A function of std.matrix is
+ * Sigil code around one native, so the program says the position of the call, and the native takes it: a call through a
+ * function value has none. */
+static _Thread_local const char *running_file, *called_file;
+static _Thread_local sigil_place running_place, called_place;
+
+void sigil_matrix_at(const char *file, sigil_place place) {
+    running_file = file;
+    running_place = place;
+}
+
+void sigil_matrix_call_at(const char *file, sigil_place place) {
+    called_file = file;
+    called_place = place;
+}
+
+void sigil_matrix_take_call(void) {
+    sigil_matrix_at(called_file, called_place);
+    called_place = 0;
+}
+
 void sigil_matrix_stop(const char *operation, const sigil_matrix_note *note) {
-    sigil_report("Runtime error: %s: %s", operation, note->text);
+    sigil_report_at(running_file, running_place, "Runtime error: %s: %s", operation, note->text);
     sigil_stop(1);
 }
 
@@ -263,7 +284,10 @@ sigil_matrix *sigil_matrix_copy_frozen(sigil_matrix *source) {
  * place and only calls this when one of them is wrong. */
 void sigil_matrix_access_error(const sigil_matrix *matrix, const int64_t *indices, int64_t count, uint8_t write) {
     const char *operation = write ? "matrix.set" : "matrix.get";
-    if (write && sigil_refuse_frozen(matrix->frozen, "matrix")) sigil_stop(1);
+    if (write && matrix->frozen) {
+        sigil_report_at(running_file, running_place, "cannot change a frozen matrix");
+        sigil_stop(1);
+    }
     sigil_matrix_note note = {0};
     if (count != matrix->rank) {
         sigil_matrix_write(&note, "got %" PRId64 " %s for the shape ", count, count == 1 ? "index" : "indices");

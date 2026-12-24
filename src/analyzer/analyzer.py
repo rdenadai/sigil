@@ -69,7 +69,12 @@ from src.analyzer.comptime import ComptimeAnalyzerMixin
 from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.contracts import ContractLoweringMixin
 from src.analyzer.refinements.analysis import RefinementAnalyzerMixin
-from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
+from src.analyzer.enums import (
+    EnumAnalyzerMixin,
+    EnumPatternAnalyzerMixin,
+    EqualityAnalyzerMixin,
+    hoist_variants,
+)
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
@@ -111,6 +116,7 @@ class SemanticAnalyzer(
     WorkerAnalyzerMixin,
     ComptimeAnalyzerMixin,
     TaskAnalyzerMixin,
+    EqualityAnalyzerMixin,
     EnumPatternAnalyzerMixin,
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,
@@ -611,6 +617,7 @@ class SemanticAnalyzer(
         self._predeclare_enums()
         self._declare_refinements()
         self._predeclare_classes()
+        self._resolve_result_types()
         self._add_derived_methods()
         self._lower_contracts()
         self._lower_row_tails()
@@ -623,7 +630,7 @@ class SemanticAnalyzer(
         if self.diagnostics:
             return self._finish()
         self._analyze_bodies()
-        self._check_derived_layouts()
+        self._check_derived_layouts(self._ast.get("body", []))
         self._report_class_keys()
         self._validate_numeric_literal_templates()
         self._check_static_field_order()

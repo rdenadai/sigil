@@ -64,7 +64,7 @@ class CloneAnalyzerMixin:
         if parts is None and isinstance(base, (ClassType, ProtocolType, TypeParameterType)):
             return None if frozen else self._method_clone_problem(kind)
         if isinstance(kind, EnumType):
-            parts = [field for name in kind.symbol.variants for field in kind.fields(name).values()]
+            parts = [field for name in kind.variants() for field in kind.fields(name).values()]
         elif isinstance(base, RecordType):
             parts = self._record_field_types(kind)
         parts = text_parts(kind) if parts is None else parts
@@ -82,18 +82,14 @@ class CloneAnalyzerMixin:
         protocol = self._type_symbol(base)
         if isinstance(protocol, ProtocolSymbol) and core_signature(protocol.methods.get("clone")):
             return None
-        return f"'{kind}' does not require 'clone'", "Extend `Cloneable` in the protocol"
+        return f"'{kind}' does not require 'clone'", "Extend `Cloneable` in the protocol" if self._names_core_protocol(
+            "Cloneable"
+        ) else None
 
     def _parameter_clone_problem(self: Any, kind: TypeParameterType) -> _Problem | None:
-        bound = self._type_parameter_bound_type(kind.name)
-        protocol = self._type_symbol(base_type(bound)) if bound is not None else None
-        if (
-            self._writing_derived
-            or isinstance(protocol, ProtocolSymbol)
-            and core_signature(protocol.methods.get("clone"))
-        ):
+        if self._writing_derived or core_signature(self._bound_method(kind, "clone")):
             return None
-        return f"'{kind}' can be a type without a copy", f"Declare it as [{kind}: Cloneable]"
+        return f"'{kind}' can be a type without a copy", self._bound_advice(kind, "Cloneable")
 
     def _class_clone_problem(self: Any, kind: SemanticType) -> _Problem | None:
         symbol = self._type_symbol(base_type(kind))

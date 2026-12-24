@@ -18,11 +18,52 @@ from src.parser.matrices import MatrixLiteralParserMixin
 from src.parser.numeric_literals import NumericLiteralParserMixin
 from src.parser.schema import ASTNode, ASTType, ParserError
 
+_CAST_TYPES = {
+    TokenAnnotationTypes.BYTE,
+    TokenAnnotationTypes.INT8,
+    TokenAnnotationTypes.INT32,
+    TokenAnnotationTypes.INT64,
+    TokenAnnotationTypes.FLOAT32,
+    TokenAnnotationTypes.FLOAT64,
+    TokenAnnotationTypes.STRING,
+    TokenAnnotationTypes.CHAR,
+    TokenAnnotationTypes.BOOL,
+}
+_SCALAR_TYPES = _CAST_TYPES | {TokenAnnotationTypes.COMPLEX}
+_GENERIC_TYPES = {
+    TokenAnnotationTypes.ARRAY,
+    TokenAnnotationTypes.LIST,
+    TokenAnnotationTypes.SET,
+    TokenAnnotationTypes.MAP,
+    TokenAnnotationTypes.TUPLE,
+}
+
 
 class PrimaryExpressionParserMixin(
     CallableParserMixin, NumericLiteralParserMixin, MatrixLiteralParserMixin, ParserBase
 ):
     """Parse factors and their literal forms."""
+
+    def _names_type_member(self, token: Token) -> bool:
+        """Tell whether a type of the language starts a member access, as in `int32.default()` or `list[T].default()`."""
+        following = getattr(self._next_token(), "type", None)
+        return type(token.type) is TokenAnnotationTypes and (
+            following == TokenDelimiter.DOT
+            and token.type in _SCALAR_TYPES
+            or following == TokenDelimiter.LBRACKET
+            and token.type in _GENERIC_TYPES
+        )
+
+    def _type_before_member(self, token: Token) -> ASTNode:
+        """Parse the type before a member. Its name is that of the node, and its type arguments are in the metadata."""
+        arguments = tuple(self._parse_type().children)  # type: ignore[attr-defined]
+        if (current := self._current_token()) is None or current.type != TokenDelimiter.DOT:
+            raise ParserError(
+                f"Expected a member after the type '{token.value}'", token.type, token.value, token.line, token.column
+            )
+        return ASTNode(
+            ASTType.IDENTIFIER, token.value, token=token, metadata={"type_arguments": arguments} if arguments else {}
+        )
 
     def _factor(self) -> ASTNode:
         """Parses the highest-precedence expressions (factors)."""
@@ -81,18 +122,7 @@ class PrimaryExpressionParserMixin(
             return self._complex_constructor(token)
 
         # Explicit numeric cast. The target is a type token, not a callable.
-        cast_types = {
-            TokenAnnotationTypes.BYTE,
-            TokenAnnotationTypes.INT8,
-            TokenAnnotationTypes.INT32,
-            TokenAnnotationTypes.INT64,
-            TokenAnnotationTypes.FLOAT32,
-            TokenAnnotationTypes.FLOAT64,
-            TokenAnnotationTypes.STRING,
-            TokenAnnotationTypes.CHAR,
-            TokenAnnotationTypes.BOOL,
-        }
-        if token.type in cast_types and followed_by_parenthesis:
+        if token.type in _CAST_TYPES and followed_by_parenthesis:
             self._advance()
             self._match({TokenDelimiter.LPAREN})
             operand = self._expression()
@@ -169,26 +199,28 @@ class PrimaryExpressionParserMixin(
             return self._parse_numeric_value_placeholder(token)
 
         # Identifier / member access
-        if token.type in {
+        names_type = self._names_type_member(token)
+        if names_type or token.type in {
             TokenIdentifier.IDENTIFIER,
             TokenIdentifier.PLACEHOLDER,
             TokenKeyword.SELF,
             TokenKeyword.SUPER,
         }:
-            explicit_application = self._looks_like_direct_type_application()
-            self._advance()
-            node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
+            explicit_application = not names_type and self._looks_like_direct_type_application()
+            if names_type:
+                node = self._type_before_member(token)
+            else:
+                self._advance()
+                node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
             if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
                 argument = self._next_token()
-                argument_is_call = (
-                    self.pos + 2 < len(self.tokens) and self.tokens[self.pos + 2].type == TokenDelimiter.LPAREN
-                )
-                if self._looks_like_type_arguments() and (
-                    explicit_application
-                    or argument is not None
-                    and argument.type != TokenIdentifier.IDENTIFIER
-                    and not argument_is_call
-                    or self._looks_like_multiple_type_arguments()
+                if explicit_application or (
+                    (
+                        argument is not None
+                        and argument.type != TokenIdentifier.IDENTIFIER
+                        or self._looks_like_multiple_type_arguments()
+                    )
+                    and self._holds_type_arguments()  # type: ignore[attr-defined]
                 ):
                     node.metadata["type_arguments"] = self._parse_type_arguments()
             # Chain member access (a.b.c)
@@ -200,11 +232,11 @@ class PrimaryExpressionParserMixin(
                     type_argument = self._next_token()
                     if self._looks_like_valid_type_application() or (
                         not self._looks_like_explicit_application()
-                        and self._looks_like_type_arguments()
                         and (
                             (type_argument is not None and type_argument.type != TokenIdentifier.IDENTIFIER)
                             or self._looks_like_multiple_type_arguments()
                         )
+                        and self._holds_type_arguments()  # type: ignore[attr-defined]
                     ):
                         type_arguments = self._parse_type_arguments()
                 if (token_n := self._current_token()) and token_n.type == TokenDelimiter.LPAREN:

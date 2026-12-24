@@ -22,8 +22,9 @@ RUNTIME_C_SYMBOLS = frozenset(
     {
         "abort", "aligned_alloc", "atexit", "exit", "calloc", "chmod", "clearerr", "clock_gettime", "close", "closedir", "dup2",
         "environ", "fchmod", "fchown", "fclose", "fcntl", "fdopen", "fdopendir", "feof", "ferror", "fflush", "fileno",
-        "fprintf", "fputc", "fputs", "fread", "free", "fseeko", "fstat", "fsync", "ftello", "ftruncate", "fwrite",
-        "getcwd", "getdelim", "getenv", "getpid", "htons", "lstat", "malloc", "memchr", "memcmp", "memcpy", "memmove",
+        "fprintf", "fputc", "fputs", "fread", "free", "fseeko", "fstat", "fsync", "ftello", "ftruncate",
+        "ftrylockfile", "fwrite",
+        "getauxval", "getcwd", "getdelim", "getenv", "getpid", "getrlimit", "htons", "lstat", "malloc", "memchr", "memcmp", "memcpy", "memmove",
         "memset", "mkdir", "mkdtemp", "mmap", "mprotect", "munmap", "nanosleep", "open", "openat", "opendir", "poll",
         "printf", "puts", "qsort", "raise", "read", "readdir", "readlink", "realloc", "realpath", "rename",
         "rewinddir", "rmdir", "sigaction", "sigaltstack", "sigemptyset", "signal", "snprintf", "stat", "stderr",

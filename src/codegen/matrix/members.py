@@ -8,12 +8,14 @@ from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.matrix.elements import split_nested
 from src.analyzer.matrix.methods import MATRIX_FUNCTIONS, MATRIX_REDUCTIONS, MATRIX_SPREADS, matrix_reduction_element
+from src.analyzer.symbols import module_codegen_prefix
 from src.analyzer.types import BOOL, FLOAT32, INT64, ArrayType, CollectionType, MatrixType, SemanticType
 from src.codegen.matrix.layout import DATA, FLAG, FROZEN, INDEX, KIND, POINTER, RANK, SIZE
-from src.codegen.matrix.layout import call_runtime, dtype_code, load_dimension, load_field
+from src.codegen.matrix.layout import call_runtime, dtype_code, load_dimension, load_field, mark_position
 from src.parser.schema import ASTNode, ASTType
 
 _INDICES = CollectionType("list", INT64)
+_FUNCTIONS = module_codegen_prefix("std.matrix") + "__"
 _OPERAND_METHODS = {"matmul", "both", "either", "reshape", "permute_axes", "searchsorted"}
 
 
@@ -25,6 +27,11 @@ def _written_indices(argument: ASTNode) -> bool:
 
 
 class MatrixMemberCodegenMixin:
+    def _mark_matrix_call(self: Any, function: str) -> None:
+        """Hand the position of a call of a `std.matrix` function to the native that it runs."""
+        if function.startswith(_FUNCTIONS) and self._module_name != "std.matrix":
+            mark_position(self, "sigil_matrix_call_at")
+
     def _emit_matrix_member(
         self: Any, node: ASTNode, member: ASTNode, matrix: ir.Value, kind: MatrixType, arguments: list[ASTNode]
     ) -> ir.Value:
@@ -65,6 +72,8 @@ class MatrixMemberCodegenMixin:
             operands.append(self._builder.fpext(exponent, ir.DoubleType()) if element == FLOAT32 else exponent)
         else:  # an axis, or a count
             operands.extend(self._emit_member_index(argument) for argument in arguments)
+        if name != "shape":  # Reading the shape cannot fail.
+            mark_position(self)
         result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, operands)
         return self._mark_owned_typeops_result(node, result)
 
@@ -75,11 +84,13 @@ class MatrixMemberCodegenMixin:
         reduction = KIND(MATRIX_REDUCTIONS.index(name))
         if arguments:
             operands = (reduction, matrix, self._emit_member_index(arguments[0]))
+            mark_position(self)
             result = call_runtime(self.module, self._builder, "sigil_matrix_reduce_axis", POINTER, operands)
             return self._mark_owned_typeops_result(node, result)
         element = matrix_reduction_element(name, element)
         slot = self._entry_alloca(self._collection_element_llvm_type(element), "matrix_reduced")
         operands = (reduction, matrix, self._builder.bitcast(slot, POINTER))
+        mark_position(self)
         call_runtime(self.module, self._builder, "sigil_matrix_reduce", ir.VoidType(), operands)
         return self._load_member_element(slot, element)
 
@@ -89,6 +100,7 @@ class MatrixMemberCodegenMixin:
         """Call a method whose argument is another matrix, or a list of axes or lengths."""
         expected = _INDICES if name in {"reshape", "permute_axes"} else kind
         other = self._emit_expression(argument, expected)
+        mark_position(self)
         result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, (matrix, other))
         self._release_collection_operand(argument, other, expected)
         return self._mark_owned_typeops_result(node, result)
@@ -109,6 +121,7 @@ class MatrixMemberCodegenMixin:
             FLAG(int(member.value == "std")),
             self._builder.bitcast(slot, POINTER),
         )
+        mark_position(self)
         result = call_runtime(self.module, self._builder, "sigil_matrix_spread", POINTER, operands)
         if "axis" in given:
             return self._mark_owned_typeops_result(node, result)
@@ -151,6 +164,7 @@ class MatrixMemberCodegenMixin:
             data, offset = self._emit_matrix_offset(matrix, positions, write=bool(values))
         else:
             operands = (matrix, positions, FLAG(len(values)))
+            mark_position(self)
             data = call_runtime(self.module, self._builder, "sigil_matrix_element", POINTER, operands)
             offset = INDEX(0)
         place = self._builder.bitcast(data, self._collection_element_llvm_type(element).as_pointer())
@@ -191,6 +205,7 @@ class MatrixMemberCodegenMixin:
         for axis, position in enumerate(positions):
             builder.store(position, builder.gep(slot, (KIND(0), KIND(axis)), inbounds=True))
         arguments = (matrix, builder.bitcast(slot, POINTER), count, FLAG(int(write)))
+        mark_position(self)
         call_runtime(self.module, builder, "sigil_matrix_access_error", ir.VoidType(), arguments)
         builder.unreachable()
         builder.position_at_end(found)

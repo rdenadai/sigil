@@ -22,18 +22,18 @@ sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *ite
         abort();
     }
     sigil_junction *junction = malloc(sizeof(*junction));
-    if (junction == NULL) abort();
+    if (junction == NULL) sigil_abort_oom();
     junction->refcount = 1;
     junction->mode = mode;
     junction->length = length;
     junction->members = length == 0 ? NULL : calloc((size_t)length, sizeof(*junction->members));
-    if (length != 0 && junction->members == NULL) abort();
+    if (length != 0 && junction->members == NULL) sigil_abort_oom();
 
     for (uint64_t index = 0; index < length; ++index) {
         const sigil_junction_input *input = &items[index];
         if (input->ops == NULL || input->type_name == NULL || input->value == NULL) abort();
         void *value = sigil_alloc_payload(1, (size_t)input->ops->size, input->ops->alignment);
-        if (value == NULL) abort();
+        if (value == NULL) sigil_abort_oom();
         sigil_value_snapshot(input->ops, value, input->value);
         junction->members[index] = (sigil_junction_member){input->ops, input->type_name, value, input->print};
     }
@@ -177,8 +177,13 @@ const void *sigil_junction_member_value(const sigil_junction *junction, uint64_t
     return member == NULL ? NULL : member->value;
 }
 
-sigil_junction *sigil_junction_single(const sigil_junction *junction, int64_t index) {
-    if (junction == NULL || index < 0 || (uint64_t)index >= junction->length) abort();
+sigil_junction *sigil_junction_single(const sigil_junction *junction, int64_t index, const char *file,
+                                      sigil_place place) {
+    if (index < 0 || (uint64_t)index >= sigil_junction_length(junction)) {
+        sigil_report_at(file, place, "Runtime error: junction index %lld out of range for length %llu",
+                        (long long)index, (unsigned long long)sigil_junction_length(junction));
+        sigil_stop(1);
+    }
     const sigil_junction_member *member = sigil_junction_get(junction, index);
     sigil_junction_input input = {member->ops, member->type_name, member->value, member->print};
     return sigil_junction_new(junction->mode, &input, 1);

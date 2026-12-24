@@ -22,7 +22,6 @@ from src.analyzer.types import (
     FunctionType,
     IteratorType,
     JunctionType,
-    RangeType,
     SemanticType,
     TypeParameterType,
     UnknownType,
@@ -126,7 +125,7 @@ class EqualityAnalyzerMixin:
 
     def _has_equality(self: Any, kind: SemanticType, *, hashed: bool) -> bool:
         """Report whether the operation of a built-in type, record or class is `equals`, and also `hash`."""
-        if isinstance(kind, (FunctionType, IteratorType, JunctionType, RangeType)) or self._held_handle(kind):
+        if isinstance(kind, (FunctionType, IteratorType, JunctionType)) or self._held_handle(kind):
             return False
         if hashed:
             pending = [kind]

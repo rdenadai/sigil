@@ -13,6 +13,8 @@ comparison with NaN is false. `<`, `<=`, `>`, and `>=` take two numbers of one t
 two strings, or two characters; see [the order of strings](04-strings.md#order). They
 also take two tuples of such values, and two objects of a class
 [with `compare`](../03-advanced/02-protocols.md#order).
+`+`, `-`, `*`, and `/` also take two objects of a class with
+[the method](../03-advanced/02-protocols.md#arithmetic), such as `add`.
 Strings have no `+`: put them together with a template, as in `` `{a}{b}` ``, or with
 `join`.
 
@@ -33,7 +35,7 @@ narrows `value` in the code the test guards. See
 [Test a Member With `is`](../02-intermediate/07-match.md#test-a-member-with-is).
 
 `==` and `!=` compare tuples element by element, and records, options and
-union values by content. Lists, arrays, sets and maps also compare by content:
+union values by content. Lists, arrays, sets, maps and [ranges](../02-intermediate/02-ranges.md) also compare by content:
 `[1, 2] == [1, 2]` and `{1, 2} == {2, 1}` are true. Lists and arrays compare in
 order; sets and maps ignore order. Use `is` to test whether two names refer to
 the same collection. Two objects of a class are equal when they are the same object,
@@ -76,6 +78,34 @@ for an `int8`. A float literal next to an integer still needs a cast. A `byte`
 does not take integer literals: `b + 1` works because byte arithmetic promotes
 to `int32` (see [casts](09-casts.md)), but a comparison needs a byte literal or a
 cast, as in `b == b'\x05'` or `int32(b) == 5`.
+
+## When an operation has no result
+
+An integer overflow, a division by zero, a wrong shift count or a cast of a value
+that does not fit stops the program. It keeps the output printed before, and says
+what failed and where:
+
+```sigil
+fn share(total: int32, people: int32) -> int32:
+    return total // people
+
+fn main() -> None:
+    print(share(10, 5))
+    print(share(10, 0))
+```
+
+This prints `2`, and then on standard error:
+
+```text
+Runtime error: division by zero
+  --> share.sl:2:18
+```
+
+The exit status is not zero. A float division by zero does not stop the program: it
+gives `inf`, `-inf` or `nan`.
+
+Calls that go too deep, such as a function that always calls itself, end the program
+with `Runtime error: stack overflow`, without a position.
 
 ## Choose between two values
 

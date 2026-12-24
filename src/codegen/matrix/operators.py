@@ -9,7 +9,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 from src.analyzer.matrix.operators import MATRIX_OPERATIONS
 from src.analyzer.types import MatrixType, SemanticType
 from src.codegen.expressions.comparisons import emit_owned_operands
-from src.codegen.matrix.layout import KIND, POINTER, call_runtime
+from src.codegen.matrix.layout import KIND, POINTER, call_runtime, mark_position
 from src.parser.schema import ASTNode
 
 
@@ -32,6 +32,7 @@ class MatrixOperatorCodegenMixin:
                 value = ir.Constant(POINTER, None)
             operands.append(value)
         arguments = (KIND(MATRIX_OPERATIONS.index(operator)), *operands, scalar)
+        mark_position(self)
         return call_runtime(self.module, self._builder, "sigil_matrix_operate", POINTER, arguments)
 
     def _emit_matrix_compound(

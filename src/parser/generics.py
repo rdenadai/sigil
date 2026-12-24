@@ -11,7 +11,7 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
-from src.parser.constants import TYPE_ANNOTATIONS
+from src.parser.constants import LITERALS_EQUAL_TO_TYPES, TYPE_ANNOTATIONS
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
@@ -126,7 +126,7 @@ class GenericParserMixin:
         if not (
             first.type != TokenIdentifier.IDENTIFIER
             or str(self._current_token().value)[:1].isupper()
-            or following.type in {TokenDelimiter.LBRACKET, TokenDelimiter.COMMA}
+            or following.type in {TokenDelimiter.LBRACKET, TokenDelimiter.COMMA, TokenOperator.EQUAL}
         ):
             return False
         return self._looks_like_valid_type_application()
@@ -134,6 +134,10 @@ class GenericParserMixin:
     def _looks_like_valid_type_application(self) -> bool:
         if not self._looks_like_explicit_application():
             return False
+        return self._holds_type_arguments()
+
+    def _holds_type_arguments(self) -> bool:
+        """Return whether the brackets after a name hold types; `v['c'.len()]` and `v[{1, 2}.len()]` are indexes."""
         position = self.pos
         if self.tokens[position].type != TokenDelimiter.LBRACKET:
             self.pos += 1
@@ -145,19 +149,8 @@ class GenericParserMixin:
             self.pos = position
         return True
 
-    def _looks_like_type_arguments(self) -> bool:
-        """Return whether current tokens begin a non-empty type argument list."""
-        token = self._next_token()
-        return token is not None and token.type in TYPE_ANNOTATIONS | {
-            TokenDelimiter.LBRACE,
-            TokenIdentifier.IDENTIFIER,
-            TokenKeyword.UNION,
-            TokenKeyword.ANY,
-            TokenKeyword.ALL,
-            TokenKeyword.SELF_TYPE,
-        }
-
     def _looks_like_multiple_type_arguments(self) -> bool:
+        """Return whether the brackets have a comma, or the `=` of a named argument; an index has neither."""
         depth = 0
         parentheses = 0
         for token in self.tokens[self.pos :]:
@@ -171,7 +164,7 @@ class GenericParserMixin:
                 parentheses += 1
             elif token.type == TokenDelimiter.RPAREN:
                 parentheses -= 1
-            elif token.type == TokenDelimiter.COMMA and depth == 1 and parentheses == 0:
+            elif token.type in {TokenDelimiter.COMMA, TokenOperator.EQUAL} and depth == 1 and parentheses == 0:
                 return True
         return False
 
@@ -196,6 +189,14 @@ class GenericParserMixin:
         current = self._current_token()  # type: ignore[attr-defined]
         if current is not None and current.type == TokenDelimiter.LBRACE:
             return self._parse_row_type()
+        if current is not None and type(current.type) is TokenLiteral and current.type in LITERALS_EQUAL_TO_TYPES:
+            raise ParserError(
+                f"Expected a type but got the literal {current.value!r}",
+                current.type,
+                current.value,
+                current.line,
+                current.column,
+            )
         token = self._match(
             TYPE_ANNOTATIONS
             | {

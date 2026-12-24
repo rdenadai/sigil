@@ -34,6 +34,11 @@ def load_dimension(builder: ir.IRBuilder, matrix: ir.Value, axis: int) -> ir.Val
     return builder.load(builder.gep(header, (KIND(0), KIND(SHAPE), KIND(axis)), inbounds=True), name="dimension")
 
 
+def mark_position(codegen: Any, name: str = "sigil_matrix_at") -> None:
+    """Tell the runtime the position of the matrix call that comes next, for the report of a failure."""
+    call_runtime(codegen.module, codegen._builder, name, ir.VoidType(), codegen._source_place_arguments())
+
+
 def call_runtime(
     module: ir.Module, builder: ir.IRBuilder, name: str, returns: ir.Type, arguments: Sequence[ir.Value]
 ) -> Any:

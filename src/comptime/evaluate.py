@@ -20,7 +20,7 @@ from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol, module_initializer_name
 from src.codegen.base import CodegenError
 from src.comptime.instrument import LAYOUT, MAX_DEPTH, OUT_OF_MEMORY, TRACE_CALLS, instrument
-from src.comptime.names import ModuleNames, Site, declaration_of, read_module
+from src.comptime.names import ModuleNames, Site, declaration_of, read_module, variants_of
 from src.comptime.runner import MEMORY, SIZE, STACK, UNLIMITED, WALL_SECONDS, Runner
 from src.comptime.slices import PROBE, Slice, slice_of
 from src.comptime.shapes import Description, describe
@@ -119,8 +119,9 @@ class Evaluator:
                 unit.ast[UNKNOWN_VALUES] = True
 
     def read_modules(self, wanted: frozenset[int] = frozenset()) -> None:
+        variants = variants_of(self.graph.modules.values())
         for name, unit in self.graph.modules.items():
-            self.modules[name] = ModuleNames(unit) if name.startswith("std.") else read_module(unit, wanted)
+            self.modules[name] = ModuleNames(unit) if name.startswith("std.") else read_module(unit, wanted, variants)
 
     def reject(self, site: Site, problem: Problem) -> None:
         site.node.metadata[PROBLEM] = None if problem.doubt else problem.error(site.node)
@@ -328,8 +329,8 @@ def failure(outcome: dict[str, Any], texts: list[str]) -> Problem:
     text, _, details = outcome.get("text", "").partition("\n")
     if kind == "trap" and 0 < outcome["reason"] < len(texts):
         text = text or texts[outcome["reason"]]
-    if text == OUT_OF_MEMORY or kind == "stopped" and not text:
-        kind = "memory"  # The runtime aborts without a message when it gets no memory.
+    if text.removeprefix("Runtime error: ") == OUT_OF_MEMORY or kind == "stopped" and not text:
+        kind = "memory"  # The C library can abort without a message when it gets no memory.
     lines = [line.strip().replace("--> ", "at ") for line in details.splitlines()]
     note = ", ".join(filter(None, [*lines, call_chain(outcome, texts)])) or None
     limits = {

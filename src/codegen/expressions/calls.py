@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.core_methods import ARITHMETIC
 from src.analyzer.iterables import as_list
 from src.analyzer.expressions.builtin_members import has_builtin_methods
 from src.analyzer.expressions.text import PROVIDED_METHODS
@@ -124,7 +125,7 @@ class CallsCodegenMixin:
     ) -> ir.Value:
         """Emit LLVM for member access and method dispatch."""
         node.metadata.pop("owned_typeops_result", None)
-        if "static_type_parameter" in node.metadata:
+        if "static_type" in node.metadata:
             return self._emit_static_requirement(node)  # type: ignore[attr-defined]
         if node.metadata.get("module_value_access"):
             symbol = node.metadata["module_value_symbol"]
@@ -259,6 +260,7 @@ class CallsCodegenMixin:
                 result = self._emit_c_call(symbol, arguments, member.metadata["bound_argument_types"])  # type: ignore[attr-defined]
             else:
                 assert isinstance(function, ir.Function)
+                self._mark_matrix_call(function_name)  # type: ignore[attr-defined]
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
             self._release_call_temporaries(temporaries)
             return self._mark_owned_typeops_result(node, result)
@@ -409,7 +411,7 @@ class CallsCodegenMixin:
         if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:
-                if member.value == "clone":
+                if member.value == "clone" or member.value in ARITHMETIC:
                     self._mark_owned_typeops_result(node, provided)  # type: ignore[attr-defined]
                 return provided
         if receiver_type is not None and self._protocol_value_type(receiver_type):
@@ -745,35 +747,26 @@ class CallsCodegenMixin:
 
     def _trap_on_runtime_failure(self, result, name: str, error_args=None, error_condition=None) -> None:
         success = self._builder.icmp_unsigned("!=", result, ir.Constant(result.type, 0), name=f"{name}_ok")
-        trap_block = self._builder.function.append_basic_block(f"{name}_trap")
         continue_block = self._builder.function.append_basic_block(f"{name}_continue")
-        self._builder.cbranch(success, continue_block, trap_block)
-        self._builder.position_at_end(trap_block)
+        if error_args is None:
+            self._builder.cbranch(success, continue_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
+            self._builder.position_at_end(continue_block)
+            return
+        failure_block = self._builder.function.append_basic_block(f"{name}_failure")
+        self._builder.cbranch(success, continue_block, failure_block)
+        self._builder.position_at_end(failure_block)
         if error_condition is not None:
             message_block = self._builder.function.append_basic_block(f"{name}_invalid_index")
-            other_block = self._builder.function.append_basic_block(f"{name}_other_failure")
-            self._builder.cbranch(error_condition, message_block, other_block)
-            self._builder.position_at_end(other_block)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
-            self._builder.unreachable()
+            self._builder.cbranch(error_condition, message_block, self._trap_target("out_of_memory"))  # type: ignore[attr-defined]
             self._builder.position_at_end(message_block)
-        if error_args is not None:
-            pointer = ir.IntType(8).as_pointer()
-            i64 = ir.IntType(64)
-            runtime = self.module.globals.get("sigil_runtime_error") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (pointer, i64, i64, ir.IntType(32))),
-                name="sigil_runtime_error",
-            )
-            self._builder.call(runtime, error_args)
-        else:
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
+        pointer = ir.IntType(8).as_pointer()
+        i64 = ir.IntType(64)
+        runtime = self.module.globals.get("sigil_runtime_error") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (pointer, i64, i64, ir.IntType(32), pointer, i64)),
+            name="sigil_runtime_error",
+        )
+        self._builder.call(runtime, (*error_args, *self._source_place_arguments()))  # type: ignore[attr-defined]
         self._builder.unreachable()
         self._builder.position_at_end(continue_block)
 

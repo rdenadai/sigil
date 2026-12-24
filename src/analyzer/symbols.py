@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field, fields
 from typing import Any
 
+from src.analyzer.type_equations import Solution, solve
 from src.analyzer.types import (
     ClassType,
     EnumType,
@@ -185,6 +187,8 @@ class RecordSymbol(Symbol):
     declaration: Any = None
     # The enum whose variant this record holds.
     enum: EnumSymbol | None = field(default=None, compare=False, repr=False)
+    # The type arguments in the result type of a variant, if it builds more than the enum with its own parameters.
+    result_arguments: tuple[SemanticType, ...] | None = None
 
     @property
     def noun(self) -> str:
@@ -194,8 +198,30 @@ class RecordSymbol(Symbol):
         """The type of a literal: an enum for a variant, which is no type itself."""
         arguments = tuple(bindings[name] for name in self.type_parameters)
         if self.enum:
-            return self.enum.applied(arguments)
+            return self.enum.applied(tuple(substitute_type(kind, bindings) for kind in self.results()))
         return GenericType(self.type, arguments) if arguments else self.type
+
+    def results(self) -> tuple[SemanticType, ...]:
+        """Return the type arguments of the enum in a value of this variant."""
+        if self.result_arguments is not None:
+            return self.result_arguments
+        return tuple(TypeParameterType(name) for name in self.type_parameters)
+
+    def solve(self, arguments: tuple[SemanticType, ...], shared: Collection[str] = ()) -> Solution | None:
+        """Return what a value of the enum with these type arguments is when it has this variant; None: it has not."""
+        if self.result_arguments is None:
+            return Solution(dict(zip(self.type_parameters, arguments, strict=True)))
+        return solve(self.type_parameters, self.result_arguments, arguments, shared)
+
+    def arguments_in(self, arguments: tuple[SemanticType, ...]) -> tuple[SemanticType, ...]:
+        """Return the type of each type parameter of the variant in an enum with these type arguments.
+
+        A parameter that the variant does not use, and each one of a variant that the enum cannot have, get the type
+        at their place: every stage can then lay the variant out.
+        """
+        solution = self.solve(arguments)
+        known = solution.parameters if solution else {}
+        return tuple(known.get(name, kind) for name, kind in zip(self.type_parameters, arguments, strict=True))
 
 
 @dataclass(slots=True)

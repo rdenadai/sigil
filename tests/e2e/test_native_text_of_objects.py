@@ -394,3 +394,122 @@ fn main() -> None:
 """,
     )
     assert "left:  dog" in result.stderr
+
+
+def test_a_type_that_holds_a_stringable_type_parameter_is_stringable(tmp_path: Path) -> None:
+    # Also with an enum with result types, as in docs/examples/03-advanced/15h-gadts.sl.
+    run_with_asan(
+        tmp_path,
+        """record Rec[U]:
+    a: U
+
+enum En[U]:
+    One { a: U }
+    Many { items: list[U] } -> En[list[U]]
+    Nil
+
+@derive(Stringable)
+class Full[U]:
+    pub a: U
+    fn new(self, a: U) -> None:
+        self.a = a
+
+record Pair:
+    one: int32
+    two: string
+
+class Named[U: Stringable]:
+    x: U
+    fn new(self, x: U) -> None:
+        self.x = x
+    fn to_string(self) -> string:
+        return `named {self.x}`
+
+record Held[V: Stringable]:
+    v: V
+
+fn text_of[V: Stringable](v: V) -> string:
+    return v.to_string()
+
+fn hold[T: Stringable](x: T) -> Held[list[T]]:
+    return Held { v: [x, x] }
+
+fn show[T: Stringable](e: En[T]) -> string:
+    return text_of(e)
+
+fn all_of[T: Stringable & Hashable](x: T) -> None:
+    print(text_of([x]))
+    print(text_of({x}))
+    print(text_of({x: 1}))
+    print(text_of((x, 1)))
+    let some: Option[T] = x
+    print(text_of(some))
+    let done: Result[T, string] = Ok(x)
+    print(text_of(done))
+    let two: array[T, 2] = ![x, x]
+    print(text_of(two))
+    print(text_of(Rec { a: [x] }))
+    print(show(En.One { a: x }))
+    print(show(En.Many { items: [x] }))
+    print(text_of(Full(x)))
+    print(text_of(Named(x)))
+    print(text_of([Named(x)]))
+    print(hold(x))
+    print(hold(x).v)
+
+fn main() -> None:
+    all_of(1)
+    all_of('a')
+    all_of(Pair { one: 1, two: 'c' })
+""",
+        "\n".join(
+            [
+                "[1]",
+                "{1}",
+                "{1: 1}",
+                "(1, 1)",
+                "1",
+                "Ok(1)",
+                "[1, 1]",
+                "Rec { a: [1] }",
+                "One { a: 1 }",
+                "Many { items: [1] }",
+                "Full { a: 1 }",
+                "named 1",
+                "[named 1]",
+                "Held { v: [1, 1] }",
+                "[1, 1]",
+                "[a]",
+                "{a}",
+                "{a: 1}",
+                "(a, 1)",
+                "a",
+                "Ok(a)",
+                "[a, a]",
+                "Rec { a: [a] }",
+                "One { a: a }",
+                "Many { items: [a] }",
+                "Full { a: a }",
+                "named a",
+                "[named a]",
+                "Held { v: [a, a] }",
+                "[a, a]",
+                "[Pair { one: 1, two: c }]",
+                "{Pair { one: 1, two: c }}",
+                "{Pair { one: 1, two: c }: 1}",
+                "(Pair { one: 1, two: c }, 1)",
+                "Pair { one: 1, two: c }",
+                "Ok(Pair { one: 1, two: c })",
+                "[Pair { one: 1, two: c }, Pair { one: 1, two: c }]",
+                "Rec { a: [Pair { one: 1, two: c }] }",
+                "One { a: Pair { one: 1, two: c } }",
+                "Many { items: [Pair { one: 1, two: c }] }",
+                "Full { a: Pair { one: 1, two: c } }",
+                "named Pair { one: 1, two: c }",
+                "[named Pair { one: 1, two: c }]",
+                "Held { v: [Pair { one: 1, two: c }, Pair { one: 1, two: c }] }",
+                "[Pair { one: 1, two: c }, Pair { one: 1, two: c }]",
+                "",
+            ]
+        ),
+    )

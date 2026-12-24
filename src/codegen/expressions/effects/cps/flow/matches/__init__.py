@@ -2,6 +2,7 @@
 
 from llvmlite import ir
 
+from src.analyzer.type_parts import live_arms
 from src.analyzer.types import BOOL, OptionType, can_assign
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -41,6 +42,11 @@ class MatchCPSCodegenMixin:
         staged, changed = self._cps_normalize_block(statements, position)
         return staged if changed or len(statements) > 1 else None
 
+    def _cps_live_arms(self, node):
+        """Return the arms that this specialization can run, each with its place among all of them."""
+        live = {id(arm) for arm in live_arms(node, self._type_substitutions)}
+        return [(index, arm) for index, arm in enumerate(node.children) if id(arm) in live]
+
     def _cps_match_statement_body(self, result, position):
         if result.type == ASTType.ABORT_EXPRESSION:
             return self._cps_normalize_statement(result, position) or [result]
@@ -62,7 +68,7 @@ class MatchCPSCodegenMixin:
         expression = statement.children[0]
         kind = self._node_semantic_type(statement)
         arms = []
-        for index, arm in enumerate(expression.children):
+        for index, arm in enumerate(live_arms(expression, self._type_substitutions)):
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=arm.token)
             self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
             self._analysis["node_types"][self._keep_synthetic_node(identifier)] = kind
@@ -261,13 +267,10 @@ class MatchCPSCodegenMixin:
 
     def _cps_match_statement_supported(self, node, names, result_type, allow_fallthrough, allow_break, types):
         subject_type = self._node_semantic_type(node.value)
-        if (
-            not self._cps_supported_operation_result(subject_type)
-            or not self._handle_computation_is_pure(node.value)
-            or not node.children
-        ):
+        # Without an arm the specialization never has a value to match.
+        if not self._cps_supported_operation_result(subject_type) or not self._handle_computation_is_pure(node.value):
             return False
-        for index, arm in enumerate(node.children):
+        for index, arm in self._cps_live_arms(node):
             pattern = arm.children[0]
             if not self._handle_computation_is_pure(pattern):
                 return False
@@ -400,7 +403,7 @@ class MatchCPSCodegenMixin:
                 quiet=quiet,
             )
             suffix = [ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": (post_match, names, quiet)})]
-        for index, arm in enumerate(node.children):
+        for index, arm in self._cps_live_arms(node):
             pattern = arm.children[0]
             guarded = arm.metadata.get("cps_guarded") if arm.metadata.get("cps_arm") else len(arm.children) == 3
             effectful_guard = guarded and self._cps_effectful_match_guard(node, arm.children[1])
@@ -502,11 +505,7 @@ class MatchCPSCodegenMixin:
             self._builder.position_at_end(next_arm)
         if subject_owned:
             self._release_managed(subject, subject_type)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
+        self._emit_trap()
 
     def _cps_match_type_fits(self, node, expected):
         kind = self._node_semantic_type(node)
@@ -542,7 +541,7 @@ class MatchCPSCodegenMixin:
         )
 
     def _cps_match_arms_supported(self, node, names, result_type):
-        for index, arm in enumerate(node.children):
+        for index, arm in self._cps_live_arms(node):
             pattern = arm.children[0]
             if not self._handle_computation_is_pure(pattern):
                 return False
@@ -604,7 +603,7 @@ class MatchCPSCodegenMixin:
         subject_owned = self._match_subject_is_owned(node.value)
         saved_locals, saved_types = self._locals, self._local_semantic_types
         saved_options, saved_lists, saved_classes = self._option_locals, self._list_locals, self._class_locals
-        for index, arm in enumerate(node.children):
+        for index, arm in self._cps_live_arms(node):
             pattern = arm.children[0]
             effectful_guard = len(arm.children) == 3 and self._cps_effectful_match_guard(node, arm.children[1])
             tail = None
@@ -659,8 +658,4 @@ class MatchCPSCodegenMixin:
             self._builder.position_at_end(next_arm)
         if subject_owned:
             self._release_managed(subject, subject_type)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
+        self._emit_trap()

@@ -26,6 +26,39 @@ export protocol Hashable(Equatable):
 export protocol Comparable:
     fn compare(self, other: Self) -> int32
 
+# a + b and a += b. Both values and the result have one type.
+export protocol Addable:
+    fn add(self, other: Self) -> Self
+
+# a - b and a -= b.
+export protocol Subtractable:
+    fn subtract(self, other: Self) -> Self
+
+# a * b and a *= b. For two matrices, element by element.
+export protocol Multipliable:
+    fn multiply(self, other: Self) -> Self
+
+# a / b and a /= b. An integer does not have it, because 7 / 2 is a float.
+export protocol Divisible:
+    fn divide(self, other: Self) -> Self
+
+# -a
+export protocol Negatable:
+    fn negate(self) -> Self
+
+# T.default() gives the value that a type starts with: 0, '', an empty list.
+export protocol Default:
+    static fn default() -> Self
+
+# T.parse(text) gives the value that a text holds, or why it holds none.
+export protocol Parsable:
+    static fn parse(text: string) -> Result[Self, string]
+
+# The first and the last value of a type in its order. No value of the type is outside of them.
+export protocol Bounded:
+    static fn lowest() -> Self
+    static fn highest() -> Self
+
 # clone(x) gives a value that shares nothing that can change with x.
 export protocol Cloneable:
     fn clone(self) -> Self

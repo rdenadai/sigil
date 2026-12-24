@@ -10,21 +10,55 @@ static _Atomic uint64_t next_class_id = 1;
 const uint8_t sigil_vtable_marker = 0;
 const sigil_worker_hooks *sigil_workers;
 
-void sigil_report(const char *format, ...) {
-    va_list arguments;
-    va_start(arguments, format);
+_Thread_local uint8_t sigil_change_refused;
+
+static void print_place(const char *file, sigil_place place) {
+    if (place != 0) fprintf(stderr, "  --> %s:%u:%u\n", file, (unsigned)(place >> 32), (unsigned)place);
+}
+
+static void report(const char *file, sigil_place place, const char *format, va_list arguments) {
     if (sigil_in_worker()) {
         char message[512];
         vsnprintf(message, sizeof(message), format, arguments);
         sigil_workers->report(message);
-    } else {
-        /* Keep the output printed before the failure: abort does not flush stdio. */
-        fflush(stdout);
-        vfprintf(stderr, format, arguments);
-        fputc('\n', stderr);
-        fflush(stderr);
+        return;
     }
+    /* Keep the output printed before the failure: abort does not flush stdio. */
+    fflush(stdout);
+    vfprintf(stderr, format, arguments);
+    fputc('\n', stderr);
+    print_place(file, place);
+    fflush(stderr);
+}
+
+void sigil_report(const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    report(NULL, 0, format, arguments);
     va_end(arguments);
+}
+
+void sigil_report_at(const char *file, sigil_place place, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    report(file, place, format, arguments);
+    va_end(arguments);
+}
+
+/* Explain the trap that generated code runs next. The trap of a worker is an `invalid operation` for `join`. */
+void sigil_trap_report(const char *reason, const char *file, sigil_place place) {
+    if (sigil_in_worker()) return;
+    if (sigil_change_refused) {
+        print_place(file, place);
+        fflush(stderr);
+    } else {
+        sigil_report_at(file, place, "Runtime error: %s", reason);
+    }
+}
+
+/* An allocation of generated code failed. */
+_Noreturn void sigil_out_of_memory(void) {
+    sigil_abort_oom();
 }
 
 void sigil_stop(int status) {
@@ -33,6 +67,7 @@ void sigil_stop(int status) {
         sigil_workers->leave();
     }
     if (status == SIGIL_ABORT) abort();
+    if (status == SIGIL_TRAP) __builtin_trap();
     exit(status);
 }
 
@@ -148,8 +183,8 @@ void sigil_class_release_restore(sigil_release_state state) {
     destroying_object = state.destroying;
 }
 
-void sigil_class_refuse_frozen(void) {
-    sigil_refuse_frozen(1, "object");
+void sigil_class_refuse_frozen(const char *file, sigil_place place) {
+    sigil_report_at(file, place, "cannot change a frozen object");
     sigil_stop(1);
 }
 
@@ -172,11 +207,11 @@ typedef struct {
 
 void *sigil_closure_alloc(uint64_t payload_size, sigil_closure_destructor destructor) {
     if (payload_size > SIZE_MAX - sizeof(sigil_closure_header)) {
-        abort();
+        sigil_abort_oom();
     }
     sigil_closure_header *header = malloc(sizeof(sigil_closure_header) + payload_size);
     if (header == NULL) {
-        abort();
+        sigil_abort_oom();
     }
     header->refcount = 1;
     header->destructor = destructor;
@@ -205,17 +240,18 @@ void sigil_closure_release(void *environment) {
     }
 }
 
-void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int indexed) {
+void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int indexed, const char *file,
+                         sigil_place place) {
     if (indexed) {
-        sigil_report("Runtime error: %s: index %lld out of range for length %llu", operation, (long long)index,
-                     (unsigned long long)length);
+        sigil_report_at(file, place, "Runtime error: %s: index %lld out of range for length %llu", operation,
+                        (long long)index, (unsigned long long)length);
     } else {
-        sigil_report("Runtime error: %s: separator must not be empty", operation);
+        sigil_report_at(file, place, "Runtime error: %s: separator must not be empty", operation);
     }
     sigil_stop(1);
 }
 
-/* The same stop for the collections written in Sigil, in std.collections. */
+/* The same stop for the collections written in Sigil, in std.collections. Its position would be in std. */
 void sigil_index_error(const sigil_string *operation, int64_t index, int64_t length) {
-    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, 1);
+    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, 1, NULL, 0);
 }

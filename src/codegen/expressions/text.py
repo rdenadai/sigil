@@ -10,6 +10,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.core_methods import ARITHMETIC
 from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.expressions.text import base_type, text_parts
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, source_names
@@ -67,7 +68,7 @@ class TextCodegenMixin:
             return not self._has_text_method(kind) or STRINGABLE.name in symbol.protocol_implementations
         parts = text_parts(kind)
         if isinstance(kind, EnumType):
-            parts = tuple(part for name in kind.symbol.variants for part in kind.fields(name).values())
+            parts = tuple(part for name in kind.variants() for part in kind.fields(name).values())
         if isinstance(base, RecordType):
             parts = tuple(self._record_field_types[self._record_layout_name(kind)].values())
         if parts is None:
@@ -110,6 +111,8 @@ class TextCodegenMixin:
             return self._emit_text(value, kind)
         if node.value in {"equals", "hash", "compare"}:
             return self._emit_provided_equality(node, value, kind, provided=declared is not None)
+        if node.value in ARITHMETIC:
+            return self._emit_provided_arithmetic(node, value, kind, provided=declared is not None)
         if node.value == "clone":
             return self._emit_provided_clone(value, kind, provided=declared is not None)
         if node.value in {"iter", "reversed"} and iterated_element(kind, node.value) is not None:
