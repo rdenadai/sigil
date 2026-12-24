@@ -1,15 +1,15 @@
 ---
 sep: 064
-status: proposed
+status: accepted
 proposed: 2026-12-24
-approved:
+approved: 2026-12-24
 implemented:
 superseded-by:
 ---
 
 # TCP Servers
 
-> **Status:** proposed. Answers #202. It adds to `std.net` of
+> **Status:** accepted. Answers #202. It adds to `std.net` of
 > [SEP-040](040-concurrent-executor-and-async-io.md), which leaves servers out.
 
 ## Motivation
