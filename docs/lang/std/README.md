@@ -14,6 +14,7 @@ with their signatures, their errors, and a small program.
 | [`std.env`](env.md) | read program arguments and environment variables | |
 | [`std.time`](time.md) | measure time, read the clock, and wait | |
 | [`std.random`](random.md) | make random numbers, and secure bytes for secrets | |
+| [`std.encoding`](encoding.md) | write bytes as hex or base64, and text as bytes, and read them back | |
 | [`std.process`](process.md) | run other programs | [Child processes](../04-expert/10-processes.md) |
 | [`std.shared`](../04-expert/11-shared-memory.md) | share memory between processes | |
 | [`std.worker`](worker.md) | run functions in other threads | [Workers](../04-expert/16-workers.md) |
@@ -45,7 +46,7 @@ A call that can fail returns a [`Result`](../03-advanced/03-result.md). Its erro
 is a record with a `reason` for the program and a `message` for people. The `reason` is a value
 of an enum of the module: `IoReason` for an `IoError`, `NetReason` for a `NetError`, and so on.
 Test the `reason`; the text of a `message` can change. A `RefinementError` has the name of its
-type in place of a reason. [Errors of files](../02-intermediate/08-files.md#errors) has an
+type in place of a reason, and an `EncodingError` the position of what is wrong. [Errors of files](../02-intermediate/08-files.md#errors) has an
 example.
 
 | Error | Modules |
@@ -57,13 +58,15 @@ example.
 | `WorkerError` | `std.worker` |
 | `MatrixError` | `std.matrix` |
 | `RandomError` | `std.random` |
+| `EncodingError` | `std.encoding` |
 | `RefinementError` | `std.refinement` |
 
 When `main` returns an `IoError`, the program prints `io error [NotFound]: message`,
 with the name of the reason, to stderr and exits with status 1. It can also return a
 `SharedError`, a `WorkerError`, a `MatrixError`, or a `RandomError`, and an `async main` a
 `NetError` or a `ProcessError`; the message then starts with `shared`, `worker`, `matrix`,
-`random`, `net`, or `process`.
+`random`, `net`, or `process`. For any other error, such as an `EncodingError`, write
+`Result[None, Error]`.
 
 ## Reading a signature
 

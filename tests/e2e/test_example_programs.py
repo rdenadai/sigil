@@ -217,6 +217,12 @@ EXPECTED_OUTPUTS = {
         "[2, 2, 5, 1, 3, 6, 2, 6]\n0.8010242975288078\nfalse\nPlayer { name: Ana, strength: 16 }\nqueen\n[ten, ace]\n"
         "[ace, ten, jack, king, queen]\ntrue\ntrue\n16\nInvalidArgument\n"
     ),
+    "02-intermediate/27-encodings.sl": (
+        "6f6b\n[111, 108, 195, 161]\n6f6cc3a1\nb2zDoQ==\n-_8\nolá\n2 bytes\n"
+        "from_hex: expected a digit at position 3 but got the end\n"
+        "from_base64: expected a digit at position 4 but got ' '\n4 bytes\no\ufffdk\n"
+        "from_utf8: expected a character at position 1 but got the byte 0xff (position 1)\n"
+    ),
     "02-intermediate/22b-open-files.sl": "- milk\n- bread\n- coffee\ntrue\n- milk\n4\n- MILK\n- bread\n- coffee\n- tea\n\n",
     "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nno such file\n",
     "02-intermediate/23-persistent-collections.sl": (
