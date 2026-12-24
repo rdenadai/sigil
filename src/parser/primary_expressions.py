@@ -350,28 +350,42 @@ class PrimaryExpressionParserMixin(
         return ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None)
 
     def _looks_like_record_literal(self) -> bool:
-        """Return whether the current identifier starts a named record literal."""
-        next_token = self._next_token()
-        if next_token is not None and next_token.type == TokenDelimiter.LBRACE:
-            return True
-        if next_token is None or next_token.type != TokenDelimiter.LBRACKET:
-            return False
-        depth = 1
-        for offset, token in enumerate(self.tokens[self.pos + 2 :], start=self.pos + 2):
-            if token.type == TokenDelimiter.LBRACKET:
-                depth += 1
-            elif token.type == TokenDelimiter.RBRACKET:
-                depth -= 1
-                if depth == 0:
-                    return offset + 1 < len(self.tokens) and self.tokens[offset + 1].type == TokenDelimiter.LBRACE
-        return False
+        """Return whether the current identifier starts a named record literal, such as ``Enum[T].Variant { ... }``."""
+        position = self._after_member_names(self.pos + 1)
+        if self._type_at(position) == TokenDelimiter.LBRACKET:
+            depth = 0
+            while position < len(self.tokens):
+                kind = self.tokens[position].type
+                position += 1
+                if kind == TokenDelimiter.LBRACKET:
+                    depth += 1
+                elif kind == TokenDelimiter.RBRACKET:
+                    depth -= 1
+                    if depth == 0:
+                        break
+            position = self._after_member_names(position)
+        return self._type_at(position) == TokenDelimiter.LBRACE
+
+    def _after_member_names(self, position: int) -> int:
+        while (
+            self._type_at(position) == TokenDelimiter.DOT and self._type_at(position + 1) == TokenIdentifier.IDENTIFIER
+        ):
+            position += 2
+        return position
+
+    def _type_at(self, position: int) -> object:
+        return self.tokens[position].type if position < len(self.tokens) else None
 
     def _record_literal(self) -> ASTNode:
-        """Parse ``Name[T] { field: value }``."""
+        """Parse ``Name[T] { field: value }``, or ``module.Enum[T].Variant { field: value }``."""
         name = self._match({TokenIdentifier.IDENTIFIER})
+        path = [name.value]
         type_arguments: tuple[ASTNode, ...] = ()
-        if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
-            type_arguments = self._parse_type_arguments()
+        while self._type_at(self.pos) != TokenDelimiter.LBRACE:
+            if self._accept({TokenDelimiter.DOT}):
+                path.append(self._match({TokenIdentifier.IDENTIFIER}).value)
+            else:
+                type_arguments = self._parse_type_arguments()
         self._match({TokenDelimiter.LBRACE})
         fields: list[ASTNode] = []
         current = self._current_token()
@@ -393,7 +407,7 @@ class PrimaryExpressionParserMixin(
                 if current is not None and current.type == TokenDelimiter.RBRACE:
                     break
         self._match({TokenDelimiter.RBRACE})
-        node = ASTNode(type=ASTType.RECORD_LITERAL, value=name.value, children=fields, token=name)
+        node = ASTNode(type=ASTType.RECORD_LITERAL, value=".".join(path), children=fields, token=name)
         if type_arguments:
             node.metadata["type_arguments"] = type_arguments
         return node

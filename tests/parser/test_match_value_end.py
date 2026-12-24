@@ -58,3 +58,11 @@ def test_a_bracket_around_a_block_value_goes_on(parse) -> None:
 
     assert [node.type for node in body] == [ASTType.VARIABLE_DECLARATION, ASTType.CALL_EXPRESSION]
     assert body[0].children[0].type == ASTType.BINARY_EXPRESSION
+
+
+@pytest.mark.parametrize("header", ["loop", "if", "for x in"])
+@pytest.mark.parametrize("value", ["match c:\n        _ => d", "handle f():\n        effect E.op() => resume 1"])
+def test_a_colon_after_a_block_value_ends_the_header(parse, header: str, value: str) -> None:
+    body = parse(f"fn main() -> None:\n    {header} {value}\n    :\n        print(c)\n    print(d)\n")["body"][0].children
+
+    assert len(body) == 2

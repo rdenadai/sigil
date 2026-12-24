@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 from copy import deepcopy
+from typing import NoReturn
+
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.conversions import is_floating, stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
@@ -32,6 +34,7 @@ from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
     ProtocolSymbol,
+    EnumSymbol,
     RecordSymbol,
     VariableSymbol,
 )
@@ -52,6 +55,7 @@ from src.analyzer.types import (
     UNKNOWN,
     CollectionType,
     FunctionType,
+    EnumType,
     GenericType,
     AssociatedType,
     ClassType,
@@ -189,6 +193,18 @@ class ExpressionAnalyzerMixin(
     _visit_ObjectLiteral = _visit_literal
     _visit_CallableLiteral = _visit_literal
 
+    def _reject_type_value(self, symbol: object, name: str, node: ASTNode) -> NoReturn:
+        construction = {ClassSymbol: "(...)", RecordSymbol: " { ... }", EnumSymbol: ".Variant"}.get(type(symbol))
+        self._raise_error(
+            f"'{name}' names a type, not a value",
+            node,
+            TypeMismatchError,
+            code="E0300",
+            help=f"Write `{name}{construction}` for a value, or `value is {name}` to test one"
+            if construction
+            else None,
+        )
+
     def _visit_Identifier(self, node: ASTNode) -> ASTNode:
         symbol = self.current_scope.lookup(node.value)
         if symbol is None:
@@ -238,16 +254,7 @@ class ExpressionAnalyzerMixin(
             self._raise_error("Type arguments require a function", node, code="E0372")
         if not isinstance(symbol, VariableSymbol):
             self._reject_handle_type_value(symbol, node)  # type: ignore[attr-defined]
-            construction = {ClassSymbol: "(...)", RecordSymbol: " { ... }"}.get(type(symbol))
-            self._raise_error(
-                f"'{node.value}' names a type, not a value",
-                node,
-                TypeMismatchError,
-                code="E0300",
-                help=f"Write `{node.value}{construction}` for a value, or `value is {node.value}` to test one"
-                if construction
-                else None,
-            )
+            self._reject_type_value(symbol, str(node.value), node)
         if getattr(symbol, "codegen_name", None) is not None:
             node.metadata["codegen_name"] = symbol.codegen_name
             if getattr(self, "_literal_expansion_stack", ()) and not node.metadata.get("local_function"):
@@ -262,7 +269,7 @@ class ExpressionAnalyzerMixin(
         left = self._safe_visit(node.children[0])
         left_type = self._node_type(left) if isinstance(left, ASTNode) else UNKNOWN
         previous_expected = self._expected_expression_type
-        if isinstance(left_type, ResultType):
+        if isinstance(left_type, (EnumType, ResultType)):
             self._expected_expression_type = left_type
         try:
             right = self._safe_visit(node.children[1])
@@ -518,6 +525,7 @@ class ExpressionAnalyzerMixin(
                     what = "member" if isinstance(namespace, ClassSymbol) else "module member"
                     self._raise_error(f"Cannot assign to constant {what} '{member_name}'", left, code="E0366")
                 symbol.reassigned = True
+                self._note_replaced(symbol)
                 if assignment_operator == "=" and symbol.is_initialized:
                     self._raise_error("Cannot initialize an initialized variable with '='", node, code="E0367")
                 if assignment_operator == ":=" and not symbol.is_initialized:
@@ -534,6 +542,8 @@ class ExpressionAnalyzerMixin(
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
                 return node
+            if assignment_operator != "=" and left.children:
+                self._replaced_names.add(str(left.children[0].value))
             receiver = self._field_receiver(left)
             receiver_type = receiver.type if receiver is not None else None
             attribute = None
@@ -671,6 +681,7 @@ class ExpressionAnalyzerMixin(
         if not symbol.is_mutable:
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left, code="E0366")
         symbol.reassigned = True
+        self._note_replaced(symbol)
         self._reject_captured_assignment(str(left.value), left)
         if getattr(symbol, "codegen_name", None) is not None:
             left.metadata["codegen_name"] = symbol.codegen_name
@@ -817,6 +828,8 @@ class ExpressionAnalyzerMixin(
             else (
                 expected_parameters[index]
                 if index < len(expected_parameters) and not param.has_annotation
+                else self._validate_named_type(param.type_name, node)
+                if param.type_name
                 else self._annotation_type(param.value, param.type_name)
             )
             for index, param in enumerate(declaration.params)
@@ -836,6 +849,8 @@ class ExpressionAnalyzerMixin(
             return_type = self._type_from_ast(declaration.return_type_node)
         elif unannotated and isinstance(expected, FunctionType):
             return_type = expected.returns
+        elif declaration.return_type_name:
+            return_type = self._validate_named_type(declaration.return_type_name, node)
         else:
             return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
         previous_scope = self.current_scope

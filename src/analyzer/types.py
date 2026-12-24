@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, overload
 
 
@@ -121,7 +121,7 @@ class IteratorType(SemanticType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class HandleType(SemanticType):
-    """Compiler-owned opaque value that the runtime counts. It has no ==, print form or hash; `MatrixType` has all three."""
+    """Compiler-owned value that the runtime counts. Only an enum and a matrix have ==, a print form and a hash."""
 
     # The name that messages use, and the prefix of the C functions `<prefix>_retain` and `<prefix>_release`.
     kind: ClassVar[str]
@@ -152,6 +152,33 @@ class MatrixType(HandleType):
     def __init__(self, element: SemanticType) -> None:
         object.__setattr__(self, "name", f"Matrix[{element}]")
         object.__setattr__(self, "element", element)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class EnumType(HandleType):
+    """A value of an enum: a counted cell that holds the variant and its fields, which never change."""
+
+    kind: ClassVar[str] = "enum"
+    runtime: ClassVar[str] = "sigil_enum"
+    # The `EnumSymbol`, which lets every stage reach the variants without a lookup by name.
+    symbol: Any = field(repr=False)
+    arguments: tuple[SemanticType, ...]
+
+    def __init__(self, name: str, symbol: Any, arguments: tuple[SemanticType, ...] = ()) -> None:
+        object.__setattr__(self, "name", f"{name}[{', '.join(map(str, arguments))}]" if arguments else name)
+        object.__setattr__(self, "symbol", symbol)
+        object.__setattr__(self, "arguments", arguments)
+
+    def variant(self, name: str) -> SemanticType:
+        """The hidden record type that holds the fields of a variant."""
+        record = self.symbol.variants[name].type
+        return GenericType(record, self.arguments) if self.arguments else record
+
+    def fields(self, name: str) -> dict[str, SemanticType]:
+        """The fields of a variant, with the type arguments of this type."""
+        bindings = dict(zip(self.symbol.type_parameters, self.arguments, strict=True))
+        declared = self.symbol.variants[name].fields
+        return {field_name: substitute_type(field.type, bindings) for field_name, field in declared.items()}
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -450,6 +477,10 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
             semantic_type.effects,
             semantic_type.default_effects,
         )
+    if isinstance(semantic_type, EnumType) and semantic_type.arguments:
+        return semantic_type.symbol.applied(
+            tuple(substitute_type(argument, substitutions) for argument in semantic_type.arguments)
+        )
     if isinstance(semantic_type, GenericType):
         return GenericType(
             semantic_type.base,
@@ -743,6 +774,7 @@ __all__ = [
     "IteratorType",
     "ChildType",
     "FileHandleType",
+    "EnumType",
     "HandleType",
     "MatrixType",
     "TaskType",

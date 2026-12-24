@@ -18,6 +18,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     JunctionType,
@@ -90,8 +91,12 @@ class TextAnalyzerMixin:
     def _type_symbol(self: Any, base: SemanticType) -> object:
         return self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
 
-    def _text_problem(self: Any, kind: SemanticType, seen: frozenset[SemanticType] = frozenset()) -> str | None:
-        """Say why a value has no text, or return None when it has one."""
+    def _text_problem(self: Any, kind: SemanticType, seen: set[SemanticType] | None = None) -> str | None:
+        """Say why a value has no text, or return None when it has one.
+
+        The first problem ends the search, so a type that was seen has none, or its search continues above.
+        """
+        seen = set() if seen is None else seen
         if kind == NONE or is_printable(kind) or isinstance(kind, UnknownType) or kind in seen:
             return None
         base = base_type(kind)
@@ -109,14 +114,22 @@ class TextAnalyzerMixin:
                 return None
             advice = _ONLY_VARIABLE if isinstance(base, ClassType) else "call it and show its result"
             return f"'{base}.to_string' performs {effects}: {advice}"
+        if isinstance(base, RecordType) or isinstance(kind, EnumType):
+            seen.add(kind)
         if isinstance(base, RecordType):
             symbol = self._type_symbol(base)
             if not isinstance(symbol, RecordSymbol):
                 return f"{kind} values have no text"
             bindings = dict(zip(symbol.type_parameters, kind.arguments)) if isinstance(kind, GenericType) else {}
             for name, field in symbol.fields.items():
-                if problem := self._text_problem(self._substitute_type(field.type, bindings), seen | {kind}):
+                if problem := self._text_problem(self._substitute_type(field.type, bindings), seen):
                     return f"Field '{base}.{name}': {problem}"
+            return None
+        if isinstance(kind, EnumType):
+            for name, variant in kind.symbol.variants.items():
+                for field_name, field_type in kind.fields(name).items():
+                    if problem := self._text_problem(field_type, seen):
+                        return f"Field '{variant.name}.{field_name}': {problem}"
             return None
         parts = text_parts(kind)
         if isinstance(kind, JunctionType) and self._junction_printable(kind):

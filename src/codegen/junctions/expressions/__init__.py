@@ -55,7 +55,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("junction_member_plan"):
             if node.metadata.get("junction_receiver_expression") is not None:
                 return self._emit_temporary_junction_member_access(node)
-            return self._emit_junction_member_call(node)
+            return self._emit_junction_member_call(node)  # type: ignore[attr-defined]
         if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.metadata.get("junction_member_write_plan"):
             return self._emit_assignment(node)
         if (
@@ -171,6 +171,19 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         if not isinstance(source_type, JunctionType):
             raise self._error("Temporary member receiver has no junction type")
         source = self._emit_expression(source_node, source_type)
+        result = self._emit_junction_member_of(node, source, source_type)
+        if not self._junction_expression_is_borrowed(source_node):
+            self._release_managed(source, source_type)
+        return result
+
+    def _emit_member_access(self, node, receiver_override=None, receiver_type_override=None, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if receiver_override is None or not node.metadata.get("junction_member_plan"):
+            return super()._emit_member_access(node, receiver_override, receiver_type_override, *args, **kwargs)
+        # The receiver is a field that holds a junction, so each of its members gives a part of a new junction.
+        return self._emit_junction_member_of(node, receiver_override, receiver_type_override)
+
+    def _emit_junction_member_of(self, node: ASTNode, source: ir.Value, source_type: JunctionType) -> ir.Value:
+        """Read a member of a junction that no variable holds."""
         receiver_name = str(node.value)
         old_slot = self._locals.get(receiver_name)
         old_type = self._local_semantic_types.get(receiver_name)
@@ -179,7 +192,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
         self._locals[receiver_name] = slot
         self._local_semantic_types[receiver_name] = source_type
         try:
-            result = self._emit_junction_member_call(node)
+            return self._emit_junction_member_call(node)  # type: ignore[attr-defined]
         finally:
             if old_slot is None:
                 self._locals.pop(receiver_name, None)
@@ -187,9 +200,6 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
             else:
                 self._locals[receiver_name] = old_slot
                 self._local_semantic_types[receiver_name] = old_type
-        if not self._junction_expression_is_borrowed(source_node):
-            self._release_managed(source, source_type)
-        return result
 
     def _emit_junction_index(self, node: ASTNode) -> ir.Value:
         source_node, index_node = node.children

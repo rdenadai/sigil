@@ -38,6 +38,8 @@ lose information. See
   starts an `Option`. Write `let v: Option[int32] = None` for a value that is
   filled in later. `let v = None` takes its type from the
   first later assignment; with none, it has no type to compile and is rejected.
+  A name in a pattern has no later assignment, so `let (x, y) = (None, 1)` is
+  error `E0300`; use `_` for that part, or give it an `Option` variable.
 - A number widens without a cast where a wider type is declared, such as an
   `int32` variable assigned to an `int64` or `float64` binding. Use an explicit
   [cast](09-casts.md) for every narrower conversion.

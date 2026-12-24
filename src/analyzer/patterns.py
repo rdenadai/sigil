@@ -45,15 +45,21 @@ class PatternAnalyzerMixin(AnalyzerBase):
         fallthrough = before.copy()
         outcomes = []
         coverage = self._start_member_coverage(subject_type)  # type: ignore[attr-defined]
-        for arm in node.children:
+        for index, arm in enumerate(node.children):
             for symbol, value in zip(written, fallthrough, strict=True):
                 self._set_compile_time_integer(symbol, value)
             previous_scope = self.current_scope
             self._enter_scope()
             pattern = arm.children[0]
             if previous_irrefutable and coverage is None:
-                self._raise_error("Match arm is unreachable after an irrefutable pattern", pattern, code="E0321")
+                self._raise_error(
+                    "Match arm is unreachable after an irrefutable pattern",
+                    pattern,
+                    code="E0321",
+                    help=self._spelling_help([earlier.children[0] for earlier in node.children[:index]]),  # type: ignore[attr-defined]
+                )
             bindings = self._analyze_pattern(pattern, subject_type)
+            self._reject_names_of_none(self._destructuring_sources(pattern, subject))  # type: ignore[attr-defined]
             if coverage is not None:
                 self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
             for name, binding_type in bindings.items():
@@ -158,7 +164,12 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 alternatives.append(self._analyze_pattern(alternative, subject_type))
             first = alternatives[0]
             if any(candidate != first for candidate in alternatives[1:]):
-                self._raise_error("OR pattern alternatives must define the same bindings", pattern, code="E0376")
+                self._raise_error(
+                    "OR pattern alternatives must define the same bindings",
+                    pattern,
+                    code="E0376",
+                    help=self._spelling_help(pattern.children),  # type: ignore[attr-defined]
+                )
             return first
         if pattern.type == ASTType.LIST_PATTERN:
             if not isinstance(subject_type, CollectionType) or not subject_type.name.startswith("list["):
@@ -240,40 +251,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             base = subject_type.base if isinstance(subject_type, GenericType) else subject_type
             record = self.current_scope.lookup(str(pattern.value))
             if isinstance(record, RecordSymbol) and isinstance(base, RecordType) and record.type == base:
-                pattern.metadata["irrefutable_nominal"] = True
-                pattern.metadata["irrefutable_record"] = True
-                substitutions = (
-                    dict(zip(record.type_parameters, subject_type.arguments, strict=True))
-                    if isinstance(subject_type, GenericType)
-                    else {}
-                )
-                record_bindings: dict[str, SemanticType] = {}
-                seen = set()
-                for field in pattern.children:
-                    if field.type == ASTType.REST_PATTERN:
-                        continue
-                    name = str(field.value)
-                    if name in seen:
-                        self._raise_error(f"Record field '{name}' appears more than once", field, code="E0360")
-                    seen.add(name)
-                    attribute = record.fields.get(name)
-                    if attribute is None:
-                        self._raise_error(
-                            f"Unknown record field '{name}'",
-                            field,
-                            code="E0308",
-                            note=f"Record '{record.name}' does not declare a field named '{name}'",
-                            help="Use one of the record's declared fields",
-                        )
-                    field_type = self._substitute_type(attribute.type, substitutions)  # type: ignore[attr-defined]
-                    self._merge_pattern_bindings(
-                        record_bindings, self._analyze_pattern(field.children[0], field_type), field
-                    )
-                rest_type = self._record_rest_type(pattern, subject_type, record)  # type: ignore[attr-defined]
-                if rest_type is not None:
-                    rest = pattern.children[-1]
-                    self._add_pattern_binding(record_bindings, str(rest.value), rest_type, rest)
-                return record_bindings
+                return self._analyze_record_pattern(pattern, subject_type, record)
             if not isinstance(subject_type, ClassType):
                 self._raise_error("Struct pattern requires a class subject", pattern, TypeMismatchError, code="E0300")
             class_symbol = self.current_scope.lookup(subject_type.name) or self._lookup_symbol_by_codegen_name(
@@ -311,6 +289,42 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if literal_type != subject_type and subject_type not in {UnknownType()}:
             self._raise_error("Match pattern type does not match subject", pattern, TypeMismatchError, code="E0300")
         return {}
+
+    def _analyze_record_pattern(
+        self, pattern: ASTNode, subject_type: SemanticType, record: RecordSymbol
+    ) -> dict[str, SemanticType]:
+        pattern.metadata["irrefutable_nominal"] = True
+        pattern.metadata["irrefutable_record"] = True
+        substitutions = (
+            dict(zip(record.type_parameters, subject_type.arguments, strict=True))
+            if isinstance(subject_type, GenericType)
+            else {}
+        )
+        record_bindings: dict[str, SemanticType] = {}
+        seen = set()
+        for field in pattern.children:
+            if field.type == ASTType.REST_PATTERN:
+                continue
+            name = str(field.value)
+            if name in seen:
+                self._raise_error(f"{record.noun} field '{name}' appears more than once", field, code="E0360")
+            seen.add(name)
+            attribute = record.fields.get(name)
+            if attribute is None:
+                self._raise_error(
+                    f"Unknown {record.noun.lower()} field '{name}'",
+                    field,
+                    code="E0308",
+                    note=f"{record.noun} '{record.name}' does not declare a field named '{name}'",
+                    help=f"Use one of the {record.noun.lower()}'s declared fields",
+                )
+            field_type = self._substitute_type(attribute.type, substitutions)  # type: ignore[attr-defined]
+            self._merge_pattern_bindings(record_bindings, self._analyze_pattern(field.children[0], field_type), field)
+        rest_type = self._record_rest_type(pattern, subject_type, record)  # type: ignore[attr-defined]
+        if rest_type is not None:
+            rest = pattern.children[-1]
+            self._add_pattern_binding(record_bindings, str(rest.value), rest_type, rest)
+        return record_bindings
 
     def _pattern_literal_type(self, pattern: ASTNode, subject_type: SemanticType) -> SemanticType:
         """Visit a literal pattern; a numeric literal takes the subject's type as it would as an operand."""
@@ -355,6 +369,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 self._is_irrefutable_pattern(child, nested_record=allow_nominal or record_pattern(child))
                 for child in pattern.children
             )
+        if "enum_variant" in pattern.metadata:
+            return False
         if nested_record and pattern.type == ASTType.STRUCT_PATTERN and pattern.metadata.get("irrefutable_nominal"):
             return all(
                 field.type == ASTType.REST_PATTERN

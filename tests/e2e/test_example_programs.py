@@ -23,6 +23,7 @@ EXPECTED_EXIT_CODES = {
     "01-basics/07-functions.sl": 42,
     "01-basics/07b-named-and-default-arguments.sl": 52,
     "01-basics/07c-local-functions-captures-and-generics.sl": 13,
+    "01-basics/07d-evaluation-order.sl": 0,
     "01-basics/08-builtins-and-casts.sl": 0,
     "02-intermediate/08b-collection-iteration-and-control-flow.sl": 104,
     "02-intermediate/08a-collection-operations.sl": 42,
@@ -71,6 +72,10 @@ EXPECTED_OUTPUTS = {
     ),
     "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\n-128\n-1\n127\nHello\n",
     "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\nleft 2\nextra\nleft 1\nextra\n[5]\n6\n",
+    "01-basics/07d-evaluation-order.sl": (
+        "draft -> version 1\nversion 2 -> version 2\n[version 2, version 3, version 3]\n"
+        "version 3, version 4\nfalse\nAna -> Bia\n"
+    ),
     "01-basics/08-builtins-and-casts.sl": (
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n3\n2\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
         "0.3333333333333333\n0.1\n0.3333333333333333 0.1\n"
@@ -104,6 +109,10 @@ EXPECTED_OUTPUTS = {
     "03-advanced/15f-union-patterns.sl": (
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
         "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\ntrue\n"
+    ),
+    "03-advanced/15g-enums.sl": (
+        "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
+        "3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
     ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/16d-protocol-parents.sl": "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",

@@ -34,6 +34,7 @@ from src.analyzer.types import (
     UNKNOWN,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     MapType,
@@ -46,6 +47,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnionType,
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
@@ -120,6 +122,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
             or value_node.type == ASTType.TRY_EXPRESSION
+            or isinstance(declared_hint, EnumType)
+            or isinstance(declared_hint, UnionType)
+            and self._selects_generic_class(declared_hint)
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
         )
@@ -410,7 +415,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             node.value.type_parameters = type_parameters
             node.metadata["enclosing_type_parameters"] = enclosing
             self._local_generic_functions[id(node)] = node
-        self._push_type_parameters(type_parameters)
+        self._push_type_parameters(type_parameters, node.value.type_parameter_bounds)
         try:
             parameters = tuple(
                 self._type_from_ast(param.declared_type)

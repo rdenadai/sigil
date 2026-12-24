@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     MapType,
@@ -187,7 +188,7 @@ class BuiltinMemberAnalyzerMixin:
         supported = (
             element in ORDERED_TYPES
             if method == "list.sort"
-            else isinstance(element, (PrimitiveType, ClassType)) or record or is_protocol_value(element)
+            else isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)
         )
         if not supported:
             self._raise_error(

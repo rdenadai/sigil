@@ -300,3 +300,21 @@ def test_a_matrix_literal_uses_its_elements_and_not_a_variable_m(tmp_path: Path)
     # docs/examples/02-intermediate/24-matrices.sl: the `m` of `m![` is not a name.
     source = "fn main() -> None:\n    let m = 1\n    let x = 2.5\n    print(m![x])\n"
     assert lint(tmp_path, source) == [("unused-variable", 2)]
+
+
+def test_a_bare_variant_is_not_an_unused_name(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15g-enums.sl
+    source = (
+        "enum Shape:\n"
+        "    Circle { radius: int32 }\n"
+        "    Empty\n"
+        "fn first(shape: Shape) -> int32:\n"
+        "    return match shape:\n"
+        "        Circle => 1\n"
+        "        Empty => 2\n"
+        "fn second(shape: Shape) -> int32:\n"
+        "    return match shape:\n"
+        "        Circle { radius } => 1\n"
+        "        Emty => 2\n"
+    )
+    assert lint(tmp_path, source) == [("unused-variable", 10), ("unused-variable", 11)]

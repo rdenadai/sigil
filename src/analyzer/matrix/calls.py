@@ -34,7 +34,8 @@ _SOURCES = {
     "from_flat": "values",
 }
 _CONSTRUCTORS = {
-    qualified_codegen_name("std.matrix", name): name for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like")
+    qualified_codegen_name("std.matrix", name): name
+    for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like")
 }
 _LISTS = {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
 # The position of the argument that becomes an element.

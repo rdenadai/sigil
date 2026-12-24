@@ -56,6 +56,7 @@ Models of data and behavior, and errors as values.
 - [Custom numeric literals](03-advanced/05-custom-literals.md)
 - [Generics](03-advanced/06-generics.md)
 - [Row types](03-advanced/07-row-types.md)
+- [Enums](03-advanced/08-enums.md)
 
 ### [Expert](04-expert/README.md)
 

@@ -436,6 +436,8 @@ typedef struct {
 } sigil_release_state;
 
 /* Program code that runs inside a destructor releases its own objects at once. */
+void sigil_class_retain(void *object);
+void sigil_class_release(void *object);
 sigil_release_state sigil_class_release_suspend(void);
 void sigil_class_release_restore(sigil_release_state state);
 void sigil_class_refuse_frozen(void);

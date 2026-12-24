@@ -139,6 +139,15 @@ calls use the same syntax after member access. `...arguments` passes the element
 of a fixed tuple ([SEP-033](033-surface-ergonomics.md)). `**kwargs` and splats of
 lists are not supported.
 
+The callee or the receiver is read first, then the arguments run from left to
+right, then the defaults of the omitted ones. Each part gives the value that it
+read: when a later argument replaces the variable or the field, the call still
+uses the earlier value, which stays alive until the call ends. The other
+expressions with several parts follow the same rule. One exception remains: when
+an argument contains a `perform` or a call with user effects, the callee or a
+receiver that is only read is read after the arguments
+([SEP-022](022-effects.md)).
+
 `Callable[T1, T2, R]` describes a callable with parameters `T1`, `T2` and
 return type `R`; `Callable[R]` describes a zero-argument callable. Typed
 callables can be passed to functions and returned from functions:

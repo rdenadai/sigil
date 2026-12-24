@@ -35,6 +35,7 @@ from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
 from src.codegen.expressions.comparisons import compare_strings
+from src.codegen.expressions.lifetimes import REPLACED_READ, keep_value
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
 from src.codegen.expressions.lowering.effects import emit_handle
 from src.codegen.expressions.lowering.operators import emit_binary, emit_logical
@@ -267,6 +268,8 @@ class CoreCodegenMixin:
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
             value = emit_identifier(self, node, semantic_type)
+            if REPLACED_READ in node.metadata:
+                return keep_value(self, value, semantic_type)
             # An inherited generic method is emitted again for each subclass, where `self` is the subclass.
             return self._upcast_class(value, actual_type) if node.value == "self" else value
         if node.type == ASTType.CALL_EXPRESSION and "task_builtin" in node.metadata:
@@ -291,7 +294,8 @@ class CoreCodegenMixin:
         if node.type == ASTType.AWAIT_EXPRESSION:
             return self._emit_await(node)  # type: ignore[attr-defined]
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
-            return self._emit_member_access(node)
+            value = self._emit_member_access(node)
+            return value if REPLACED_READ not in node.metadata else keep_value(self, value, actual_type)
         if node.type == ASTType.ASSIGNMENT_EXPRESSION:
             return self._emit_assignment(node)
         if node.type == ASTType.CHAINED_COMPARISON_EXPRESSION:

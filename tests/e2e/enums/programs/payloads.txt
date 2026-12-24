@@ -1,0 +1,48 @@
+A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }
+3+0i
+s0
+true
+[A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }, C]
+R { e: A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }, n: x }
+false
+(A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }, R { e: A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }, n: s0 })
+A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }
+A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }
+1+0i
+{k: A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }, j: A { z: 1+0i, s: s0, l: [s0, s0], t: (1+0i, s0) }}
+B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }
+1+1i
+1+1i
+true
+[B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }, C]
+R { e: B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }, n: x }
+false
+(B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }, R { e: B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }, n: 1+1i })
+B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }
+B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }
+B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }
+{k: B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }, j: B { z: 1+1i, u: 1+1i, r: Ok(1+1i) }}
+B { z: None, u: s2, r: Err(s2) }
+0+0i
+s2
+true
+[B { z: None, u: s2, r: Err(s2) }, C]
+R { e: B { z: None, u: s2, r: Err(s2) }, n: x }
+false
+(B { z: None, u: s2, r: Err(s2) }, R { e: B { z: None, u: s2, r: Err(s2) }, n: s2 })
+B { z: None, u: s2, r: Err(s2) }
+B { z: None, u: s2, r: Err(s2) }
+B { z: None, u: s2, r: Err(s2) }
+{k: B { z: None, u: s2, r: Err(s2) }, j: B { z: None, u: s2, r: Err(s2) }}
+C
+0+0i
+C
+true
+[C, C]
+R { e: C, n: x }
+false
+(C, R { e: C, n: C })
+C
+C
+c
+{k: C, j: C}

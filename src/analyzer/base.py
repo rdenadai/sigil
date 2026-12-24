@@ -32,6 +32,7 @@ from src.analyzer.types import (
     STRING,
     SemanticType,
     CollectionType,
+    EnumType,
     ClassType,
     FunctionType,
     GenericType,
@@ -58,6 +59,7 @@ from src.analyzer.matrix.elements import matrix_element_context, matrix_element_
 from src.analyzer.matrix.methods import converts_to_expected
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.type_parts import too_deep_to_specialize
+from src.analyzer.type_system.resolution import TypeParameterScope
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -154,11 +156,13 @@ class AnalyzerBase(
         self._loop_depth = 0
         self._class_stack: list[Any] = []
         self._local_generic_functions: dict[int, ASTNode] = {}  # By id(), with their decorators.
+        # Each field that the module assigns, and the global name of each module variable that a function assigns.
+        self._replaced_names: set[str] = set()
         self._has_local_defaults = False  # Whether a function declared in a body has a default.
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
         self._predeclared_imports: set[int] = set()
-        self._type_parameters: list[dict[str, TypeParameterType]] = []
+        self._type_parameters: list[TypeParameterScope] = []
         self._expected_expression_type: SemanticType | None = None
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
@@ -192,7 +196,7 @@ class AnalyzerBase(
         self._declared_methods: set[int] = set()
         self._declared_protocols: set[int] = set()
         # Bounds that the declarations name, and the type parameters in scope there.
-        self._deferred_bound_checks: list[tuple[Callable[[], None], list[dict[str, TypeParameterType]]]] = []
+        self._deferred_bound_checks: list[tuple[Callable[[], None], list[TypeParameterScope]]] = []
         self._protocols_declared = False
         self._members_declared = False
         # The effects of the signatures before the first body, and those that an earlier analysis found in the bodies.
@@ -326,7 +330,9 @@ class AnalyzerBase(
                 return True
         return False
 
-    def _contains_complex_value(self, semantic_type: SemanticType, seen_records: set[str] | None = None) -> bool:
+    def _contains_complex_value(
+        self, semantic_type: SemanticType, seen_records: set[SemanticType] | None = None
+    ) -> bool:
         seen_records = set() if seen_records is None else seen_records
         if semantic_type == COMPLEX:
             return True
@@ -358,26 +364,23 @@ class AnalyzerBase(
             else semantic_type
         )
         if isinstance(record_type, RecordType):
-            if record_type.name in seen_records:
+            if semantic_type in seen_records or too_deep_to_specialize(semantic_type):
                 return False
             record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
                 record_type.name
             )
             if not isinstance(record, RecordSymbol):
                 return False
-            seen_records.add(record_type.name)
+            seen_records.add(semantic_type)  # The first complex value ends the search.
             bindings = (
                 dict(zip(record.type_parameters, semantic_type.arguments, strict=True))
                 if isinstance(semantic_type, GenericType)
                 else {}
             )
-            try:
-                return any(
-                    self._contains_complex_value(self._substitute_type(field.type, bindings), seen_records)
-                    for field in record.fields.values()
-                )
-            finally:
-                seen_records.remove(record_type.name)
+            return any(
+                self._contains_complex_value(self._substitute_type(field.type, bindings), seen_records)
+                for field in record.fields.values()
+            )
         return False
 
     def _reject_none_union_member(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
@@ -579,7 +582,11 @@ class AnalyzerBase(
         return None
 
     def _selects_generic_class(self, kind: object) -> bool:
-        """Report whether a declared type names a generic class specialization."""
+        """Report whether a declared type names a generic class specialization, or an enum with type arguments."""
+        if isinstance(kind, UnionType):
+            return any(isinstance(member, EnumType) and member.arguments for member in kind.members)
+        if isinstance(kind, EnumType):
+            return bool(kind.arguments)
         if isinstance(kind, GenericType):
             return isinstance(kind.base, ClassType)
         nested = [getattr(kind, name, None) for name in ("inner", "success", "error", "element", "key", "value")]
@@ -640,6 +647,11 @@ class AnalyzerBase(
         if self.current_scope.captures(name):
             self._raise_error(f"Cannot assign to captured variable '{name}'", node, code="E0366")
 
+    def _note_replaced(self, symbol: VariableSymbol) -> None:
+        """Record a module variable that a function assigns, which any call can then replace."""
+        if self._function_return_types and symbol.codegen_name is not None:
+            self._replaced_names.add(symbol.codegen_name)
+
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope
 
@@ -673,6 +685,7 @@ class AnalyzerBase(
         )
         result.local_generic_functions = self._local_generic_functions
         result.has_local_defaults = self._has_local_defaults
+        result["replaced_names"] = self._replaced_names
         result["uses_generators"] = self._uses_generators
         result["shown_protocols"] = self._shown_protocols
         result["shows_type_parameters"] = self._shows_type_parameters

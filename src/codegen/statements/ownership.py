@@ -26,6 +26,7 @@ from src.analyzer.types import (
     IteratorType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.expressions.lifetimes import KeptValue, release_kept_value
 from src.codegen.union_typeops import union_inline_index, union_member_inline
 
 # Expressions that a statement evaluates only to drop their value.
@@ -260,7 +261,9 @@ class OwnershipCodegenMixin:
             ),
             semantic_type,
         )
-        if self._type_ops_contains_complex(semantic_type):
+        if isinstance(semantic_type, KeptValue):
+            release_kept_value(self, value, semantic_type)
+        elif self._type_ops_contains_complex(semantic_type):
             self._release_typeops_value(value, semantic_type)
         else:
             self._release_managed(value, semantic_type)

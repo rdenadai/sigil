@@ -32,6 +32,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`01-basics/07-functions.sl`](01-basics/07-functions.sl) | `fn`, `function`, lambdas and the types they take from their context | passing |
 | [`01-basics/07b-named-and-default-arguments.sl`](01-basics/07b-named-and-default-arguments.sl) | Named and default parameters | passing |
 | [`01-basics/07c-local-functions-captures-and-generics.sl`](01-basics/07c-local-functions-captures-and-generics.sl) | Local functions: captures, recursion, generic local functions, and bounds | passing |
+| [`01-basics/07d-evaluation-order.sl`](01-basics/07d-evaluation-order.sl) | The order in which the parts of an expression run | passing |
 | [`01-basics/08-builtins-and-casts.sl`](01-basics/08-builtins-and-casts.sl) | Built-ins, primitive casts, and complex values | passing |
 | [`01-basics/09-chained-comparisons.sl`](01-basics/09-chained-comparisons.sl) | Ordered comparison chains with single evaluation and short-circuiting | passing |
 | [`01-basics/10-temperature-alert.sl`](01-basics/10-temperature-alert.sl) | Monitor stage 1: function, conditional, and interpolation | passing |
@@ -78,6 +79,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/15d-record-collection-immutability.sl`](03-advanced/15d-record-collection-immutability.sl) | Records deep-copy and freeze collection fields | passing |
 | [`03-advanced/15e-union-members.sl`](03-advanced/15e-union-members.sl) | Unions with record, tuple, option, and class members, member comparisons, and widening | passing |
 | [`03-advanced/15f-union-patterns.sl`](03-advanced/15f-union-patterns.sl) | Match a union by member type, `is` type tests, and narrowing | passing |
+| [`03-advanced/15g-enums.sl`](03-advanced/15g-enums.sl) | Enums with fields, exhaustive matches, map keys, and recursive trees | passing |
 | [`03-advanced/16-protocols.sl`](03-advanced/16-protocols.sl) | Protocols | passing |
 | [`03-advanced/16b-generic-protocol-specializations.sl`](03-advanced/16b-generic-protocol-specializations.sl) | Generic protocol with distinct witness specializations | passing |
 | [`03-advanced/16c-row-types.sl`](03-advanced/16c-row-types.sl) | Row types, closed rows and row tails | passing |
