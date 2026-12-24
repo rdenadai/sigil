@@ -51,6 +51,7 @@ from src.analyzer.types.composite import (
     FunctionType,
     GenericType,
     IteratorType,
+    JSON,
     JunctionType,
     MapType,
     OptionType,
@@ -62,6 +63,7 @@ from src.analyzer.types.composite import (
     TupleType,
     UnionType,
     is_c_pointer,
+    is_json,
 )
 from src.analyzer.types.handles import (
     ChildType,
@@ -109,6 +111,7 @@ __all__ = [
     "INT64",
     "INT8",
     "IteratorType",
+    "JSON",
     "JunctionType",
     "MATRIX_ELEMENTS",
     "MapType",
@@ -143,6 +146,7 @@ __all__ = [
     "can_assign",
     "can_cast",
     "is_c_pointer",
+    "is_json",
     "is_printable",
     "keeps_refinement",
     "narrows",

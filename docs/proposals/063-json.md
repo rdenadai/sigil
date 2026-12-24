@@ -1,6 +1,6 @@
 ---
 sep: 063
-status: accepted
+status: partial
 proposed: 2026-12-24
 approved: 2026-12-24
 implemented:
@@ -9,9 +9,11 @@ superseded-by:
 
 # JSON
 
-> **Status:** accepted. Answers #200 in two stages. The first gives maps and needs one small
+> **Status:** partial: the type `Json` works. Answers #200 in two stages. The first gives maps and needs one small
 > addition to the language: a union that contains itself. The second gives records and extends
 > `@derive` ([SEP-058](058-core-protocols.md)).
+
+**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`27-json-values.sl`](../examples/02-intermediate/27-json-values.sl).
 
 ## Motivation
 

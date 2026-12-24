@@ -15,6 +15,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
     substitute_type,
+    is_json,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import walk_protected_nodes
@@ -330,6 +331,8 @@ class SpecializationDiscovery:
     def _contains_unresolved_type(self, semantic_type: object) -> bool:
         if isinstance(semantic_type, (TypeParameterType, UnknownType)):
             return True
+        if is_json(semantic_type):
+            return False
         for attribute in (
             "instance",
             "parameters",

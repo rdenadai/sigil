@@ -32,6 +32,7 @@ from src.analyzer.types import (
     can_assign,
     keeps_refinement,
     same_type_argument,
+    is_json,
 )
 from src.parser.schema import ASTNode
 
@@ -45,6 +46,8 @@ class AssignabilityMixin:
     def _is_assignable(self: Any, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
         if target.wide is not None:
             return can_assign(target, value)
+        if is_json(target) and target == value:
+            return True
         if value.wide is not None and not isinstance(target, (OptionType, UnionType)):
             value = value.wide
         if isinstance(target, MapType):

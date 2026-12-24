@@ -19,6 +19,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     UnionType,
+    is_json,
 )
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
@@ -70,6 +71,8 @@ class TypeCycleMixin(AnalyzerBase):
             finite.add(record_type)
 
         def visit_type(semantic_type: SemanticType, path: tuple[SemanticType, ...], node: ASTNode) -> None:
+            if is_json(semantic_type):
+                return
             if record_name(semantic_type) is not None:
                 visit_record(semantic_type, path, node)
                 return
@@ -185,6 +188,8 @@ class TypeCycleMixin(AnalyzerBase):
             finite.add((record_type, True))
 
         def visit_type(semantic_type: SemanticType, path: tuple[tuple[SemanticType, bool], ...], frozen: bool) -> None:
+            if is_json(semantic_type):
+                return
             if isinstance(semantic_type, ClassType):
                 visit_class(semantic_type, path, frozen)
                 return
