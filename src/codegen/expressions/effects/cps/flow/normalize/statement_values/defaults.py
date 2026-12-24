@@ -46,7 +46,7 @@ class DefaultCPSCodegenMixin:
             for key in ("resolved_type_arguments", "bound_argument_types"):
                 if key in result.metadata:
                     result.metadata[key] = tuple(self._substitute_type(kind, bindings) for kind in result.metadata[key])
-            for key in ("specialized_signature", "receiver_type", "static_receiver"):
+            for key in ("specialized_signature", "receiver_type", "static_receiver", "static_type"):
                 if key in result.metadata:
                     result.metadata[key] = self._substitute_type(result.metadata[key], bindings)
             kind = self._node_semantic_type(value)

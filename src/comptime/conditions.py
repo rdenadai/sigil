@@ -77,12 +77,10 @@ class Conditions:
         module = clause.metadata["module"] or self._graph.root_name
         declaration = declaration_of(self._evaluator.modules[module].items[clause.metadata["owner"]].node)
         base = declaration.metadata["base"]
-        site = read_expression(module, _as_bool(declaration.metadata["where"].children[0]))
-        if "value" in site.bound:
-            return None  # A parameter has the same name, and the constant gets another one.
-        site.names = site.names - {"value"} | read_expression(module, base).names
         kind = ASTDeclaration("value", TokenAnnotationTypes.OBJECT, declared_type=base)
-        site.constants = [ASTNode(ASTType.CONSTANT_DECLARATION, kind, [_written(item)], clause.token)]
+        constant = ASTNode(ASTType.CONSTANT_DECLARATION, kind, [_written(item)], clause.token)
+        condition = _as_bool(declaration.metadata["where"].children[0])
+        site = read_expression(self._evaluator.modules[module], condition, constant)
         # The literal can be a `comptime` value of another module.
         self._graph.modules[module].ast["uses_comptime"] = True
         inner = [*site.inner, *(part.node for part in slice_of(self._evaluator.modules, [site]).sites())]

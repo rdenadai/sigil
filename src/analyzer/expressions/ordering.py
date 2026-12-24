@@ -49,7 +49,7 @@ class OrderAnalyzerMixin:
         if isinstance(kind, TypeParameterType):
             if core_signature(self._bound_method(kind, "compare")):
                 return None
-            return f"'{kind}' can be a type without an order", f"Declare it as [{kind}: Comparable]"
+            return f"'{kind}' can be a type without an order", self._bound_advice(kind, "Comparable")
         if is_protocol_value(kind):
             return (
                 f"Two values of '{kind}' can have different types, which have no order together",

@@ -35,7 +35,7 @@ narrows `value` in the code the test guards. See
 [Test a Member With `is`](../02-intermediate/07-match.md#test-a-member-with-is).
 
 `==` and `!=` compare tuples element by element, and records, options and
-union values by content. Lists, arrays, sets and maps also compare by content:
+union values by content. Lists, arrays, sets, maps and [ranges](../02-intermediate/02-ranges.md) also compare by content:
 `[1, 2] == [1, 2]` and `{1, 2} == {2, 1}` are true. Lists and arrays compare in
 order; sets and maps ignore order. Use `is` to test whether two names refer to
 the same collection. Two objects of a class are equal when they are the same object,
@@ -103,6 +103,9 @@ Runtime error: division by zero
 
 The exit status is not zero. A float division by zero does not stop the program: it
 gives `inf`, `-inf` or `nan`.
+
+Calls that go too deep, such as a function that always calls itself, end the program
+with `Runtime error: stack overflow`, without a position.
 
 ## Choose between two values
 

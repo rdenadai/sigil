@@ -214,10 +214,12 @@ Tasks from progressing; this contract guarantees cooperative I/O for the
 
 Tasks are stackful. Each Task owns one C stack (reserved with `mmap` plus a
 guard area, 1 MiB reserved and committed lazily, not configurable). Running
-past it prints `stack overflow in a Task, a generator or a worker` and ends the process
-with the fault's signal. The report needs a `SIGSEGV`/`SIGBUS` handler, which
-the runtime installs with the first fiber and only where the program or its
-host left the default. The runtime in `src/runtime/` switches contexts on
+past it prints `Runtime error: stack overflow in a Task, a generator or a worker` after
+the output that waits in the buffer, and ends the process with the fault's signal.
+Past the stack of `main` the message is `Runtime error: stack overflow`. The report
+needs a `SIGSEGV`/`SIGBUS` handler, which `main` installs (in a library, the first
+fiber does), and only where the program or its host left the default. Any other fault
+keeps its default action. The runtime in `src/runtime/` switches contexts on
 x86-64 SysV and aarch64; Windows Fibers come later. Context switches carry the ASan fiber annotations
 (`__sanitizer_start_switch_fiber` / `__sanitizer_finish_switch_fiber`).
 `await` is a runtime call. Existing CPS effect handling runs unchanged inside

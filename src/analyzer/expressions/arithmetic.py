@@ -67,7 +67,7 @@ class ArithmeticAnalyzerMixin:
             symbol = self._type_symbol(base_type(bound)) if bound is not None else None
             if self._writing_derived or isinstance(symbol, ProtocolSymbol) and core_signature(symbol.methods.get(name)):
                 return None
-            return f"'{kind}' can be a type without '{name}'", f"Declare it as [{kind}: {protocol}]"
+            return f"'{kind}' can be a type without '{name}'", self._bound_advice(kind, protocol)
         if is_protocol_value(kind):
             return (
                 f"Two values of '{kind}' can have different types, which have no '{name}' together",
@@ -213,7 +213,10 @@ class ArithmeticAnalyzerMixin:
         if kind.wide is None:
             return
         protocol = self._type_symbol(bound)
-        if not isinstance(protocol, ProtocolSymbol) or not protocol.methods.keys() & ARITHMETIC:
+        if not isinstance(protocol, ProtocolSymbol):
+            return
+        self._reject_refined_static(kind, protocol, node)
+        if not protocol.methods.keys() & ARITHMETIC:
             return
         self._raise_error(
             f"Type '{kind}' does not conform to protocol '{protocol.name}'",

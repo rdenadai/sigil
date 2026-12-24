@@ -35,6 +35,7 @@ from src.analyzer.purity.facts import (
 from src.analyzer.purity.frames import Frame, FrameMixin, Specialized, ValueCall
 from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.purity.statements import StatementScannerMixin
+from src.analyzer.purity.static_values import StaticValueScannerMixin
 from src.analyzer.purity.texts import COMPARE, EQUALS, TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -161,7 +162,13 @@ def method_name(node: ASTNode) -> str:
 
 
 class BodyScanner(
-    CallScannerMixin, MemberScannerMixin, TextScannerMixin, BindingScannerMixin, StatementScannerMixin, FrameMixin
+    CallScannerMixin,
+    MemberScannerMixin,
+    TextScannerMixin,
+    BindingScannerMixin,
+    StatementScannerMixin,
+    StaticValueScannerMixin,
+    FrameMixin,
 ):
     def __init__(self, program: Any, home: Any) -> None:
         self.program = program

@@ -11,6 +11,7 @@ from src.analyzer.type_parts import arm_is_live, component_types, too_deep_to_sp
 from src.analyzer.types import ClassType, EnumType, FunctionType, GenericType, RecordType, SemanticType, substitute_type
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser import ASTNode, ASTType
+from src.parser.decorators.statements import DERIVE
 from src.specialization.nodes import _walk_ast_nodes, method_slot
 from src.specialization.types import _contains_type_parameter
 
@@ -152,6 +153,12 @@ class SpecializationClosure:
             arguments
         )
         bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
+        declaration = symbol.declaration
+        check = declaration.metadata.get("contract_check_symbol") if isinstance(declaration, ASTNode) else None
+        if check is not None and any(name.value == "Default" for name in declaration.metadata.get(DERIVE, ())):
+            # The derived `default` makes a record that no literal of the program shows.
+            signature = substitute_type(check.type, bindings)
+            self.request_function(module, check.codegen_name or check.name, arguments, signature, origin)
         for field in symbol.fields.values():
             self.request_type(module, substitute_type(field.type, bindings), origin)
 

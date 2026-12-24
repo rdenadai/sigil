@@ -97,7 +97,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
-    "a\nb\n",
+    "a\nb\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
@@ -170,6 +170,11 @@ EXPECTED_OUTPUTS = {
         "5\n"
         "10\n"
         "255\n"
+    ),
+    "03-advanced/16k-default-parse-bounds.sl": (
+        "6\n0\n5\n9\n-inf\nOk([4, 5])\n"
+        "Err(cannot parse 'yes' as bool)\n250\nOk(8080)\nErr(Port requires value > 0)\n255\nSettings { host: localhost, retries: 0, tags: [] }\n"
+        "[first]\n80\n[]\n"
     ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"

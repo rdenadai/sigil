@@ -9,6 +9,7 @@ from llvmlite import ir
 from src.codegen.ffi import compiler_c_function
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
+    INT64,
     ArrayType,
     ClassType,
     CollectionType,
@@ -608,30 +609,23 @@ class HandleTypeOpsCodegenMixin:
             )
             hash_builder.ret(hash_builder.load(identity_pointer))
             return copy, retain, release, freeze, equal, hash_function
-        if isinstance(semantic_type, (ArrayType, CollectionType, EnumType, MapType, MatrixType)) or (
+        if isinstance(semantic_type, (ArrayType, CollectionType, EnumType, MapType, MatrixType, RangeType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "equals")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(ir.IntType(1), (pointer, pointer)), name=runtime_name
             )
-            builder.ret(
-                builder.call(
-                    runtime,
-                    (
-                        builder.load(builder.bitcast(equal.args[0], value_type.as_pointer())),
-                        builder.load(builder.bitcast(equal.args[1], value_type.as_pointer())),
-                    ),
-                )
-            )
+            operands = [builder.load(builder.bitcast(item, value_type.as_pointer())) for item in equal.args]
+            builder.ret(builder.call(runtime, [builder.bitcast(operand, pointer) for operand in operands]))
             hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
             hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
             runtime_name = self._handle_runtime_name(semantic_type, "hash")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, ir.FunctionType(ir.IntType(64), (value_type,)), name=runtime_name
+                self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name=runtime_name
             )
             value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
-            hash_builder.ret(hash_builder.call(runtime, (value,)))
+            hash_builder.ret(hash_builder.call(runtime, (hash_builder.bitcast(value, pointer),)))
             return copy, retain, release, freeze, equal, hash_function
         left = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
         right = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
@@ -656,6 +650,8 @@ class HandleTypeOpsCodegenMixin:
             return f"{semantic_type.runtime}_{operation}"
         elif isinstance(semantic_type, RangeType):
             kind = "range"
+            if operation in {"equals", "hash"} and semantic_type.element == INT64:
+                operation += "_i64"  # These read the numbers, which have another size.
         elif isinstance(semantic_type, TupleType) and semantic_type.variadic:
             kind = "tuple"
         else:

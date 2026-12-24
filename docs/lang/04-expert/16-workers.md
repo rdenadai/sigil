@@ -154,7 +154,8 @@ match await worker.join(started):
 | `invalid_argument` | the capacity of the channel is not from 1 to 1048576, or a module variable of a worker calls `spawn` |
 | `worker_failure` | the system has no thread, memory or file descriptors for a worker |
 
-A stack overflow, no memory left, and `process.exit` still end the whole program.
+A stack overflow, no memory left, and `process.exit` still end the whole program. The first
+prints `Runtime error: stack overflow in a Task, a generator or a worker`.
 
 The program ends after its workers, even when `main` returns first. Two workers
 that wait for each other wait for ever: the compiler and the runtime do not

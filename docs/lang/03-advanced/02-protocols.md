@@ -80,6 +80,9 @@ These protocols need no declaration and no import:
 | `Multipliable` | `multiply(self, other: Self) -> Self` | `*`, `*=` |
 | `Divisible` | `divide(self, other: Self) -> Self` | `/`, `/=` |
 | `Negatable` | `negate(self) -> Self` | the prefix `-` |
+| `Default` | `static default() -> Self` | `T.default()` |
+| `Parsable` | `static parse(text: string) -> Result[Self, string]` | `T.parse(text)` |
+| `Bounded` | `static lowest() -> Self`, `static highest() -> Self` | `T.lowest()`, `T.highest()` |
 | `Iterable[T]` | `iter(self) -> Iterator[T]` | `for`, `iter(x)`, pipelines, `[...x]` |
 | `Reversible[T]` | `reversed(self) -> Iterator[T]` | `reversed(x)` |
 | `Container[T]` | `contains(self, value: T) -> bool` | `value in x` |
@@ -271,6 +274,60 @@ fn main() -> None:
 [`16j-arithmetic-protocols.sl`](../../examples/03-advanced/16j-arithmetic-protocols.sl) adds
 money, vectors, and matrices with one function.
 
+## Values that a type creates
+
+Three protocols have `static` methods, which you call on the type:
+
+```sigil
+type Port = int32 where value > 0
+
+fn sum[T: Addable & Default](values: list[T]) -> T:
+    let total = T.default()
+    for value in values:
+        total += value
+    return total
+
+fn main() -> None:
+    print(sum[int32]([]))              # 0
+    print(int32.parse('12'))           # Ok(12)
+    print(int32.parse('x1'))           # Err(cannot parse 'x1' as int32)
+    print(Port.parse('0'))             # Err(Port requires value > 0)
+    print(byte.highest())              # 255
+    print(list[string].default())      # []
+```
+
+`sum[int32]([])` names the type, because the arguments do not give it.
+
+| Type | `default()` | `parse(text)` | `lowest()`, `highest()` |
+|---|---|---|---|
+| integers, `byte` | `0` | yes | the ends of the range |
+| floats | `0` | yes | `-inf`, `inf` |
+| `complex` | `0` | | |
+| `bool` | `false` | `true` or `false` only | |
+| `char` | U+0000 | one character | U+0000, U+10FFFF |
+| `string` | `''` | the text itself | |
+| `list`, `set`, `map` | empty | | |
+| `Option` | `None` | | |
+| tuples, fixed arrays | the defaults of the elements | | |
+| refinements | that of the base, when it is valid | the base, then the condition | |
+| records, classes | with `@derive(Default)` | | |
+
+- `parse` accepts what the conversion accepts, `int32(text)` for example, and gives an `Err`
+  where the conversion stops the program. `bool.parse` is stricter: `bool('1')` is `true`,
+  and `bool.parse('1')` is an `Err`.
+- `Port` has no default, because `0` is not valid for it. `Result`, enums, unions, matrices,
+  and ranges have none.
+- `@derive(Default)` gives each field the default of its declaration, or else that of its
+  type. It does not call `new`. The invariants of a record are checked.
+- A class has the methods when it declares them, for example `static fn default() -> Self`.
+  A subclass inherits a method that makes an object of the base class, so the subclass is no
+  `Default`, and cannot derive it again.
+- A refinement can be the type argument for `Default` when it has a default. It cannot be
+  one for `Parsable` or `Bounded`: call `Port.parse(text)` where you know the type.
+
+[`16k-default-parse-bounds.sl`](../../examples/03-advanced/16k-default-parse-bounds.sl) reads
+prices and settings with these methods.
+
 ## Copies
 
 `clone(x)` gives a value that shares nothing that can change. A collection clones its
@@ -339,8 +396,9 @@ fn main() -> None:
 - `Box[T]` has a derived method for each `T` that has the protocol: `Box[int32]` has an
   order, and `Box[list[int32]]` has none.
 - `Addable`, `Subtractable`, and `Negatable` can be derived too; see [Arithmetic](#arithmetic).
+  So can `Default`; see [Values that a type creates](#values-that-a-type-creates).
 - A record and an enum have the other protocols already, and derive only `Comparable`. A
-  record also derives arithmetic. An enum orders its variants as it declares them, then
+  record also derives arithmetic and `Default`. An enum orders its variants as it declares them, then
   compares their fields.
 - `@derive` stands once before a class, record, or enum of a module, with any decorators.
 

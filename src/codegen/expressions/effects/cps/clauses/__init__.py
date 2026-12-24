@@ -223,6 +223,8 @@ class ClauseCPSCodegenMixin(ClauseFrameCPSCodegenMixin):
         argument = performed.children[0]
         value = self._cps_resume_value(argument, operation_type)
         self._cps_retain_resumed_argument(value, operation_type, argument)
+        # The resumed computation owns the value: release what the argument owned besides it.
+        self._drain_expression_temporaries()
         copied = self._cps_clone_request(self._builder.load(self._locals[request_name]))
         prefix = self._builder.bitcast(copied, ir.LiteralStructType((pointer, pointer)).as_pointer())
         callback = self._builder.load(self._cps_dispatch_field(prefix, 1))

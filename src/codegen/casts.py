@@ -272,9 +272,7 @@ class CastCodegenMixin:
     def _cast_string_to_int(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         runtime_name = "sigil_parse_i64_value" if target_type == INT64 else "sigil_parse_i32_value"
         result_type = ir.IntType(64) if target_type == INT64 else ir.IntType(32)
-        function_type = ir.FunctionType(result_type, [source.type])
-        runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
-        parsed = self._builder.call(runtime, (source,), name="cast_int_value")
+        parsed = self._parse_string(runtime_name, result_type, source, "cast_int_value")
         if target_type in (BYTE, INT8):
             self._guard_parsed_int(target_type, parsed)
         return (
@@ -291,9 +289,15 @@ class CastCodegenMixin:
     def _cast_string_to_float(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         runtime_name = "sigil_parse_f32_value" if target_type == FLOAT32 else "sigil_parse_f64_value"
         result_type = ir.FloatType() if target_type == FLOAT32 else ir.DoubleType()
-        function_type = ir.FunctionType(result_type, [source.type])
-        runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
-        return self._builder.call(runtime, (source,), name="cast_float_value")
+        return self._parse_string(runtime_name, result_type, source, "cast_float_value")
+
+    def _parse_string(self, runtime_name: str, result_type: ir.Type, source: ir.Value, name: str) -> ir.Value:
+        """Call a parser of the runtime, which stops the program with this position when the text is wrong."""
+        operands = (source, *self._source_place_arguments())  # type: ignore[attr-defined]
+        runtime = self.module.globals.get(runtime_name) or ir.Function(
+            self.module, ir.FunctionType(result_type, [operand.type for operand in operands]), name=runtime_name
+        )
+        return self._builder.call(runtime, operands, name=name)
 
     def _cast_to_bool(self, source: ir.Value) -> ir.Value:
         if source.type == ir.IntType(1):
@@ -303,12 +307,7 @@ class CastCodegenMixin:
         if isinstance(source.type, (ir.FloatType, ir.DoubleType)):
             return self._builder.fcmp_ordered("!=", source, ir.Constant(source.type, 0.0), name="cast_bool")
         if source.type == ir.IntType(8).as_pointer():
-            runtime_name = "sigil_parse_bool_value"
-            function_type = ir.FunctionType(ir.IntType(32), [source.type])
-            runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, function_type, name=runtime_name
-            )
-            raw = self._builder.call(runtime, (source,), name="cast_bool_parse")
+            raw = self._parse_string("sigil_parse_bool_value", ir.IntType(32), source, "cast_bool_parse")
             return self._builder.icmp_unsigned("!=", raw, ir.Constant(ir.IntType(32), 0), name="cast_bool")
         raise self._error(f"cannot cast {source.type} to bool")
 

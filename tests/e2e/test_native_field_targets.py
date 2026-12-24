@@ -434,4 +434,5 @@ fn main() -> None:
     print('changed')
 """
     result = run_program(tmp_path, source, capture_native_output=True)
-    assert (result.returncode, result.stdout, result.stderr) == (1, "2\n", "cannot change a frozen object\n")
+    message = "cannot change a frozen object\n  --> program.sl:12:16\n"
+    assert (result.returncode, result.stdout, result.stderr) == (1, "2\n", message)

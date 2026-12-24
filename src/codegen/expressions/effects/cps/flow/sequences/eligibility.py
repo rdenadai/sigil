@@ -22,6 +22,8 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTType
 
+from .cleanup import _module_variable
+
 
 def _cps_sequence_pure_expression(self, expression, types):
     if self._cps_cleanup_expression_is_synchronous(expression):
@@ -77,6 +79,8 @@ def _cps_sequence_supported(
     types = {} if types is None else types
     for index, statement in enumerate(statements):
         self._cps_checked_statement = statement
+        if statement.type == ASTType.ELLIPSIS_LITERAL:
+            continue
         if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             return allow_break
         aborted = self._cps_aborted_value(statement)
@@ -356,7 +360,7 @@ def _cps_sequence_supported(
         if statement.type == ASTType.DESTRUCTURING_ASSIGNMENT:
             source, pattern = statement.children
             if not self._handle_computation_is_pure(source) or any(
-                binding.value not in names
+                binding.value not in names and not _module_variable(binding)
                 for binding in self._nodes([pattern])
                 if binding.type == ASTType.IDENTIFIER_PATTERN and binding.value != "_"
             ):

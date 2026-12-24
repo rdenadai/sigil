@@ -210,3 +210,7 @@ The same protocol specializes differently for `Item=string` and
 `Item=int32`. A `Box[T]` class satisfies both specializations at
 different use sites, producing distinct witnesses and distinct code
 paths.
+
+A name in brackets always binds an associated type, so it belongs to a protocol. The
+type parameters of a function, a class, a record or an enum are given by position:
+`make[T=string](1)` parses, and is `E0372`.

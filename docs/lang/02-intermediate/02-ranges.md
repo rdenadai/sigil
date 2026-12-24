@@ -42,6 +42,10 @@ indexed `for index, value` syntax applies to concrete collections and strings,
 not ranges. The compiler infers ascending or descending direction for the
 infix forms from their bounds.
 
+Two ranges are equal when they have the same start, stop, and step, and both include the
+stop or both leave it out: `(0..3) == (0..3)` is true, and `(0..3) == (0..=2)` is false. A
+range can be a map key and an element of a set.
+
 [Previous: Collections](01-collections.md) | [Intermediate](README.md) | Next: [Pipes](03-pipes.md)
 
 Designed in: [SEP-010: Ranges](../../proposals/010-ranges.md).

@@ -22,12 +22,9 @@ class CallableParserMixin:
         identifier_token = self._match(
             {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX, TokenKeyword.SUPER}
         )
-        type_arguments = []
-        if self._accept({TokenDelimiter.LBRACKET}):
-            type_arguments.append(self._parse_type())
-            while self._accept({TokenDelimiter.COMMA}):
-                type_arguments.append(self._parse_type())
-            self._match({TokenDelimiter.RBRACKET})
+        type_arguments: tuple[ASTNode, ...] = ()
+        if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:  # type: ignore[attr-defined]
+            type_arguments = self._parse_type_arguments()  # type: ignore[attr-defined]
         self._match({TokenDelimiter.LPAREN})
         if identifier_token.value == "assert_matches" and not type_arguments:
             return self._assert_matches_call(start, identifier_token)
@@ -50,7 +47,7 @@ class CallableParserMixin:
             type=ASTType.CALL_EXPRESSION, value=identifier_token.value, children=args, token=identifier_token
         )
         if type_arguments:
-            node.metadata["type_arguments"] = tuple(type_arguments)
+            node.metadata["type_arguments"] = type_arguments
         if identifier_token.value in {"assert_eq", "assert_ne"}:
             text = self._source_text(start)  # type: ignore[attr-defined]
             if text is not None:

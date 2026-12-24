@@ -67,6 +67,14 @@ class CoreProtocolMixin:
         """Return a core protocol, also in a module that hides its name."""
         return self.current_scope.lookup(qualified_codegen_name(CORE_MODULE, name))
 
+    def _names_core_protocol(self: Any, name: str) -> bool:
+        """Tell whether a name means the core protocol here, so that an error can suggest it."""
+        found = self.current_scope.lookup(name)
+        return isinstance(found, ProtocolSymbol) and found.type.name == qualified_codegen_name(CORE_MODULE, name)
+
+    def _bound_advice(self: Any, kind: SemanticType, name: str) -> str | None:
+        return f"Declare it as [{kind}: {name}]" if self._names_core_protocol(name) else None
+
     def _declare_core_protocols(self: Any) -> None:
         self.current_scope.fallback = {}
         declared: dict[str, ProtocolSymbol] = {}
