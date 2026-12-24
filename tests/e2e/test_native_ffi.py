@@ -25,6 +25,7 @@ from src.main import (
     runtime_inputs,
     property_runtime_inputs,
     shared_memory_inputs,
+    worker_runtime_inputs,
 )
 from tests.e2e.native_harness import ROOT, E2E_SKIP, compile_program, run_program, run_with_asan
 
@@ -347,6 +348,7 @@ def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
         *property_runtime_inputs(),
         *async_runtime_inputs(),
         *event_loop_inputs(),
+        *worker_runtime_inputs(),
     ]
     compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
     if compiled.returncode != 0:
