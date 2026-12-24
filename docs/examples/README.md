@@ -77,6 +77,8 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/24c-matrix-products.sl`](02-intermediate/24c-matrix-products.sl) | `matmul`, `transpose`, and reductions such as `sum` and `mean` | passing |
 | [`02-intermediate/24d-matrix-masks.sl`](02-intermediate/24d-matrix-masks.sl) | comparisons, `where`, `convert`, `sort`, and `reshape` | passing |
 | [`02-intermediate/24e-matrix-shapes.sl`](02-intermediate/24e-matrix-shapes.sl) | `arange`, `concatenate`, `stack`, `diagonal`, `unique`, and `isclose` | passing |
+| [`02-intermediate/25-time.sl`](02-intermediate/25-time.sl) | `std.time`: durations, measuring, the date, and waiting | passing |
+| [`02-intermediate/26-random.sl`](02-intermediate/26-random.sl) | `std.random`: numbers that a seed repeats, and secure bytes | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -96,6 +98,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16i-clone-and-derive.sl`](03-advanced/16i-clone-and-derive.sl) | `clone` of objects and collections, `@derive` for classes, records, and enums; `Cloneable` bounds | passing |
 | [`03-advanced/16j-arithmetic-protocols.sl`](03-advanced/16j-arithmetic-protocols.sl) | `add`, `subtract`, and `negate` of a class in `+`, `-`, and `+=`; derived arithmetic of records; `Addable` bounds | passing |
 | [`03-advanced/16k-default-parse-bounds.sl`](03-advanced/16k-default-parse-bounds.sl) | `default`, `parse`, `lowest`, and `highest` on types and type parameters; derived `Default` | passing |
+| [`03-advanced/16l-errors-of-several-types.sl`](03-advanced/16l-errors-of-several-types.sl) | `Error` and `Closeable`; `try` to a protocol, type tests on a protocol value, `Self` before a static member | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |

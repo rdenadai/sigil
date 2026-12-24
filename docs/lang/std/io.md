@@ -34,6 +34,9 @@ fn stderr() -> File
 fn buffer(text: string = '') -> Buffer
 ```
 
+`Buffer.default()` is an empty buffer too, for generic code that asks for
+[`Default`](../03-advanced/02-protocols.md#values-that-a-type-creates).
+
 `stdin` and `stdout` share their buffers with `input()` and `print`. A program
 reads standard input in one of three ways; see
 [Reading standard input](../02-intermediate/08-files.md#reading-standard-input).
@@ -112,7 +115,8 @@ async fn write_file(path: string, data: list[byte]) -> Result[None, IoError]
 ```
 
 - `sleep` gives `invalid_argument` for a negative duration. `sleep(0)` lets the
-  other ready Tasks run first.
+  other ready Tasks run first. [`time.sleep`](time.md#waiting) takes a `Duration`
+  instead of a number, and needs no `try`.
 - `read_line` gives `None` at the end of the input. Tasks that wait at the same
   time get one line each, in order. A line that a cancelled Task was waiting for
   goes to the next reader; one that had already arrived is lost with the Task.

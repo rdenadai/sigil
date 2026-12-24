@@ -30,7 +30,8 @@ not change it. When only the last version matters, a
 
 `PersistentVector[T](items)` takes the elements of a list. Later changes to that
 list do not reach the vector. The type is always written, also for an empty one:
-`PersistentVector[string]([])`.
+`PersistentVector[string]([])`. The three collections have a `default()`, an empty one, for
+generic code that asks for `Default`.
 
 ```text
 fn len() -> int64

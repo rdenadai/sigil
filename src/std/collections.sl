@@ -89,6 +89,9 @@ export class PersistentVector[T]:
             self.depth := self.depth + 1
         self.root := Node[T](level, [])
 
+    pub static fn default() -> PersistentVector[T]:
+        return PersistentVector[T]([])
+
     fn version(self, size: int64, depth: int64, root: Node[T], tail: list[T]) -> PersistentVector[T]:
         let next = PersistentVector[T]([])
         next.size := size
@@ -467,6 +470,9 @@ export class PersistentMap[K, V]:
             self.root := map_node(0, keys, items.values(), hashes, [...range(keys.len())])
         self.size := keys.len()
 
+    pub static fn default() -> PersistentMap[K, V]:
+        return PersistentMap[K, V]({})
+
     fn version(self, size: int64, root: MapNode[K, V]) -> PersistentMap[K, V]:
         let next = PersistentMap[K, V]({})
         next.size := size
@@ -578,6 +584,9 @@ export class PersistentSet[T]:
         for item in items:
             entries.set(item, true)
         self.entries := PersistentMap[T, bool](entries)
+
+    pub static fn default() -> PersistentSet[T]:
+        return PersistentSet[T]({})
 
     fn version(self, entries: PersistentMap[T, bool]) -> PersistentSet[T]:
         let next = PersistentSet[T]({})

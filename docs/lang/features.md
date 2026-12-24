@@ -58,15 +58,16 @@ Designs without a guide page are in the
 | Feature | SEP | Example | Status |
 |---|---|---|---|
 | [Protocols](03-advanced/02-protocols.md) | [017](../proposals/017-protocols.md) | [`16-protocols.sl`](../examples/03-advanced/16-protocols.sl) | implemented |
-| [Protocol parents, `static` requirements, `T: A & B`](03-advanced/02-protocols.md#extending-protocols) | [058](../proposals/058-core-protocols.md) | [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl) | partial |
-| [Text of every value, `Stringable` and `Sized` as bounds](03-advanced/02-protocols.md#protocols-that-every-program-has) | [058](../proposals/058-core-protocols.md) | [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl) | partial |
-| [`equals`, `hash`, `Equatable` and `Hashable`](03-advanced/02-protocols.md#equality-and-hashing) | [058](../proposals/058-core-protocols.md) | [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl) | partial |
-| [`iter`, `reversed`, `contains`, `Iterable` and the other collection protocols](03-advanced/02-protocols.md#iteration) | [058](../proposals/058-core-protocols.md) | [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl) | partial |
-| [`compare` and `Comparable`](03-advanced/02-protocols.md#order) | [058](../proposals/058-core-protocols.md) | [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl) | partial |
-| [`clone` and `Cloneable`](03-advanced/02-protocols.md#copies) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
-| [`@derive` of the core protocols](03-advanced/02-protocols.md#derived-methods) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
-| [`+`, `-`, `*`, and `/` on objects and records, `Addable` and the other arithmetic protocols](03-advanced/02-protocols.md#arithmetic) | [058](../proposals/058-core-protocols.md) | [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl) | partial |
-| [`default`, `parse`, `lowest`, and `highest` of a type, `Default`, `Parsable`, and `Bounded`](03-advanced/02-protocols.md#values-that-a-type-creates) | [058](../proposals/058-core-protocols.md) | [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl) | partial |
+| [Protocol parents, `static` requirements, `T: A & B`](03-advanced/02-protocols.md#extending-protocols) | [058](../proposals/058-core-protocols.md) | [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl) | implemented |
+| [Text of every value, `Stringable` and `Sized` as bounds](03-advanced/02-protocols.md#protocols-that-every-program-has) | [058](../proposals/058-core-protocols.md) | [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl) | implemented |
+| [`equals`, `hash`, `Equatable` and `Hashable`](03-advanced/02-protocols.md#equality-and-hashing) | [058](../proposals/058-core-protocols.md) | [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl) | implemented |
+| [`iter`, `reversed`, `contains`, `Iterable` and the other collection protocols](03-advanced/02-protocols.md#iteration) | [058](../proposals/058-core-protocols.md) | [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl) | implemented |
+| [`compare` and `Comparable`](03-advanced/02-protocols.md#order) | [058](../proposals/058-core-protocols.md) | [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl) | implemented |
+| [`clone` and `Cloneable`](03-advanced/02-protocols.md#copies) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | implemented |
+| [`@derive` of the core protocols](03-advanced/02-protocols.md#derived-methods) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | implemented |
+| [`+`, `-`, `*`, and `/` on objects and records, `Addable` and the other arithmetic protocols](03-advanced/02-protocols.md#arithmetic) | [058](../proposals/058-core-protocols.md) | [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl) | implemented |
+| [`default`, `parse`, `lowest`, and `highest` of a type, `Default`, `Parsable`, and `Bounded`](03-advanced/02-protocols.md#values-that-a-type-creates) | [058](../proposals/058-core-protocols.md) | [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl) | implemented |
+| [`Error`, `Closeable`, and type tests on protocol values](03-advanced/02-protocols.md#errors-and-resources) | [058](../proposals/058-core-protocols.md) | [`16l-errors-of-several-types.sl`](../examples/03-advanced/16l-errors-of-several-types.sl) | implemented |
 | [Generics](03-advanced/06-generics.md) | [021](../proposals/021-generics.md) | [`20-generics.sl`](../examples/03-advanced/20-generics.sl) | implemented |
 | [Row types, `{ name: string, ... }`](03-advanced/07-row-types.md) | [030](../proposals/030-row-polymorphism.md) | [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl) | implemented |
 | [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |
@@ -114,6 +115,8 @@ Designs without a guide page are in the
 | [Open files, buffers, standard streams](02-intermediate/08-files.md#open-files) | [056](../proposals/056-files-and-io-buffers.md) | [`22b-open-files.sl`](../examples/02-intermediate/22b-open-files.sl) | implemented |
 | [Paths](std/path.md) | [056](../proposals/056-files-and-io-buffers.md) | [`22c-paths-and-names.sl`](../examples/02-intermediate/22c-paths-and-names.sl) | implemented |
 | [Program arguments and environment](std/env.md) | [057](../proposals/057-program-arguments-and-environment.md) | [`22d-program-arguments.sl`](../examples/02-intermediate/22d-program-arguments.sl) | implemented |
+| [Durations and clocks](std/time.md) | [060](../proposals/060-time-and-random.md) | [`25-time.sl`](../examples/02-intermediate/25-time.sl) | implemented |
+| [Random numbers and secure bytes](std/random.md) | [060](../proposals/060-time-and-random.md) | [`26-random.sl`](../examples/02-intermediate/26-random.sl) | implemented |
 | [Child processes](04-expert/10-processes.md) | [044](../proposals/044-process.md) | [`21d-child-processes.sl`](../examples/04-expert/21d-child-processes.sl) | implemented |
 | [Shared memory](04-expert/11-shared-memory.md) | [044](../proposals/044-process.md) | [`21e-shared-memory.sl`](../examples/04-expert/21e-shared-memory.sl) | implemented |
 | [Workers and channels](04-expert/16-workers.md) | [045](../proposals/045-workers-and-isolates.md) | [`21f-workers.sl`](../examples/04-expert/21f-workers.sl) | implemented |

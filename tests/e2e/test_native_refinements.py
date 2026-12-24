@@ -37,22 +37,22 @@ def test_a_failed_condition_of_the_base_names_the_type(tmp_path: Path) -> None:
 
 
 def test_a_literal_whose_condition_the_compiler_does_not_evaluate_is_checked_at_run_time(tmp_path: Path) -> None:
-    # The lambda has a parameter with the name of the value.
+    # The condition stops for 5, so it has no answer before the program runs.
     source = """\
-pure fn holds(n: int32, test: Callable[int32, bool] & {}) -> bool:
-    return test(n)
+pure fn holds(n: int32) -> bool:
+    return 100 // (5 - n) > 0
 
-type Even = int32 where holds(value, lambda value => value % 2 == 0)
+type Low = int32 where holds(value)
 
 fn main() -> None:
-    let a: Even = 4
+    let a: Low = 4
     print(a)
-    let b: list[Even] = [2, 5]
+    let b: list[Low] = [2, 5]
     print(b)
 """
     result = run_program(tmp_path, source, capture_native_output=True)
-    assert (result.returncode, result.stdout) == (-6, "4\n")
-    assert "Even requires holds(value, lambda value => value % 2 == 0)" in result.stderr
+    assert (result.returncode < 0, result.stdout) == (True, "4\n")
+    assert "division by zero" in result.stderr and "inside contract: Low requires holds(value)" in result.stderr
 
 
 VALUES = """\

@@ -117,7 +117,7 @@ class ResultCodegenMixin:
 
     def _widen_error(self, error: ir.Value, source: SemanticType, target: SemanticType) -> ir.Value:
         """Convert an owned error to the type of the `catch` or function that receives it, and own the result."""
-        if source == target or not isinstance(target, UnionType):
+        if source == target or not (isinstance(target, UnionType) or self._protocol_value_type(target)):  # type: ignore[attr-defined]
             return self._coerce_option_payload(error, target, source_type=source)
         widened = self._prepare_destructuring_assignment_value(error, source, target)  # type: ignore[attr-defined]
         if self._type_ops_contains_complex(source):  # type: ignore[attr-defined]
