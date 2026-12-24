@@ -5,12 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.expressions.literal_operands import literal_chain
-from src.analyzer.matrix.elements import matrix_element_context
+from src.analyzer.matrix.elements import matrix_element_context, matrix_quotient_element
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.types import (
     BOOL,
-    FLOAT32,
-    FLOAT64,
     MATRIX_ELEMENTS,
     JunctionType,
     MatrixType,
@@ -23,11 +21,6 @@ from src.parser.schema import ASTNode, ASTType
 MATRIX_OPERATIONS = ("+", "-", "*", "/")
 _NUMBERS = {element for element in MATRIX_ELEMENTS if element != BOOL}
 _SHAPE = "matrix_shape"
-
-
-def matrix_quotient_element(element: SemanticType) -> SemanticType:
-    """Return the element type of `/`: integers give `float64`."""
-    return element if element in {FLOAT32, FLOAT64} else FLOAT64
 
 
 def _known_shape(node: ASTNode) -> tuple[int, ...] | None:

@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.analyzer.matrix.elements import matrix_source_problem
-from src.analyzer.matrix.operators import matrix_quotient_element
+from src.analyzer.matrix.elements import matrix_quotient_element, matrix_source_problem
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import qualified_codegen_name
 from src.analyzer.types import (
@@ -40,7 +39,9 @@ _CONSTRUCTORS = {
     for name in (*_SOURCES, "scalar", "zeros", "ones", "full", "full_like")
 }
 # These take two matrices of numbers.
-_ARITHMETIC = {qualified_codegen_name("std.matrix", name): name for name in ("add", "subtract", "multiply", "divide")}
+_ARITHMETIC = {
+    qualified_codegen_name("std.matrix", name): name for name in ("add", "subtract", "multiply", "divide", "matmul")
+}
 _LISTS = {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
 # The position of the argument that becomes an element.
 _ELEMENT_ARGUMENTS = {"scalar": 0, "full": 1, "full_like": 1}

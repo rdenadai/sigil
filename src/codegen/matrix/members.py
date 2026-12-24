@@ -7,7 +7,8 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.matrix.elements import split_nested
-from src.analyzer.types import BOOL, INT64, ArrayType, CollectionType, MatrixType
+from src.analyzer.matrix.methods import MATRIX_REDUCTIONS, matrix_reduction_element
+from src.analyzer.types import BOOL, INT64, ArrayType, CollectionType, MatrixType, SemanticType
 from src.codegen.matrix.layout import DATA, FLAG, FROZEN, INDEX, KIND, POINTER, RANK, SIZE
 from src.codegen.matrix.layout import call_runtime, load_dimension, load_field
 from src.parser.schema import ASTNode, ASTType
@@ -34,12 +35,34 @@ class MatrixMemberCodegenMixin:
             return self._emit_string_value(str(element))
         if name in {"get", "set"}:
             return self._emit_matrix_access(matrix, kind, arguments)
-        if name not in {"shape", "copy", "negate", "abs"}:
+        if name in MATRIX_REDUCTIONS:
+            return self._emit_matrix_reduction(node, name, matrix, element, arguments)
+        if name == "matmul":
+            other = self._emit_expression(arguments[0], kind)
+            result = call_runtime(self.module, self._builder, "sigil_matrix_matmul", POINTER, (matrix, other))
+            self._release_collection_operand(arguments[0], other, kind)
+            return self._mark_owned_typeops_result(node, result)
+        if name not in {"shape", "copy", "negate", "abs", "transpose"}:
             return self._emit_matrix_conversion(node, name, matrix)
         descriptors = (self._void_pointer(self._type_ops_descriptor(INT64)),) if name == "shape" else ()
         operands = (matrix, *descriptors)
         result = call_runtime(self.module, self._builder, f"sigil_matrix_{name}", POINTER, operands)
         return self._mark_owned_typeops_result(node, result)
+
+    def _emit_matrix_reduction(
+        self: Any, node: ASTNode, name: str, matrix: ir.Value, element: SemanticType, arguments: list[ASTNode]
+    ) -> ir.Value:
+        """Reduce one axis to a matrix, or everything to one element."""
+        reduction = KIND(MATRIX_REDUCTIONS.index(name))
+        if arguments:
+            operands = (reduction, matrix, self._emit_member_index(arguments[0]))
+            result = call_runtime(self.module, self._builder, "sigil_matrix_reduce_axis", POINTER, operands)
+            return self._mark_owned_typeops_result(node, result)
+        element = matrix_reduction_element(name, element)
+        slot = self._entry_alloca(self._collection_element_llvm_type(element), "matrix_reduced")
+        operands = (reduction, matrix, self._builder.bitcast(slot, POINTER))
+        call_runtime(self.module, self._builder, "sigil_matrix_reduce", ir.VoidType(), operands)
+        return self._load_member_element(slot, element)
 
     def _emit_matrix_conversion(self: Any, node: ASTNode, name: str, matrix: ir.Value) -> ir.Value:
         """Copy the elements into the lists and arrays of the result type."""

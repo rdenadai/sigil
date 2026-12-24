@@ -52,3 +52,6 @@ export fn multiply[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixErr
 # Q is T for floats, and float64 for integers. The compiler fills it in.
 export fn divide[T, Q](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[Q], MatrixError]:
     return combine[Q, T]('matrix.divide', 3, a, b)
+
+export fn matmul[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
+    return product[T]('matrix.matmul', a, b)

@@ -23,7 +23,7 @@ def emit_matrix_native(
     if name == "sigil_matrix_fill":
         value = codegen._void_pointer(codegen._store_member_operand(arguments[-1], element, "matrix_value"))
         arguments = [*arguments[:-1], value]
-    if name == "sigil_matrix_combine":
+    if name in {"sigil_matrix_combine", "sigil_matrix_product"}:
         slot = codegen._entry_alloca(codegen._llvm_type(ResultType(MatrixType(element), MATRIX_ERROR)), "matrix_result")
         operands = (*arguments, builder.bitcast(slot, POINTER))
         call_runtime(codegen.module, builder, name, ir.VoidType(), operands)

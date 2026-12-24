@@ -105,3 +105,8 @@ def matrix_source_problem(name: str, element: SemanticType, source: SemanticType
     if matrix_element_problem(leaf) is not None:
         return f"cannot read values of type {leaf}", f"Convert them first, as in `{element}(value)`"
     return f"cannot convert {leaf} values to {element}", f"Convert them first, or ask for a matrix of {leaf}"
+
+
+def matrix_quotient_element(element: SemanticType) -> SemanticType:
+    """Return the element type of `/`: integers give `float64`."""
+    return element if element in {FLOAT32, FLOAT64} else FLOAT64

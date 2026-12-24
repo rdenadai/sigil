@@ -197,6 +197,11 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
             _MATRIX_RESULT,
             "sigil_matrix_combine",
         ),
+        "product": (
+            {"operation": STRING, "left": MatrixType(_T), "right": MatrixType(_T)},
+            _MATRIX_RESULT,
+            "sigil_matrix_product",
+        ),
     },
     "std.collections": {
         # Stops the program like an invalid list index does.
