@@ -248,7 +248,10 @@ PROVEN: dict[str, tuple[list[str], str, str, str, int]] = {
     ),
 }
 
-SOURCE = """enum Shape:
+SOURCE = """type Small = int8 where -50 <= value <= 50
+type Limited = int32 where -50 <= value <= 50
+
+enum Shape:
     Point
     Rect { width: int8, height: int8 }
     Held { inner: Shape }
@@ -504,3 +507,27 @@ def test_only_proven_checks_are_removed(tmp_path: Path, name: str) -> None:
     others = verify(*analyze(tmp_path, _program({})), Request(removes=True)).removed
     assert others is not None and report.removed is not None
     assert report.removed - others == removed
+
+
+@needs_z3
+def test_the_condition_of_a_type_keeps_its_checks_for_other_callers(tmp_path: Path) -> None:
+    # The name of the type ends as the name of the function that is proven.
+    source = """type a__f = int32 where 100 // value > 1
+
+pure fn f(x: int32) -> int32:
+    requires x > 0
+    return int32(a__f(x))
+
+fn main() -> None:
+    print(f(3))
+    let z = 0
+    let y = a__f(z)
+    print(y)
+"""
+    path = tmp_path / "names.sl"
+    path.write_text(source)
+    built = compile_program(path, tmp_path, "--verify=remove")
+    assert built.returncode == 0, built.stderr
+    done = subprocess.run([str(tmp_path / "names")], capture_output=True, text=True, check=False)
+    assert (done.returncode < 0, done.stdout) == (True, "")
+    assert done.stderr == "inside contract: a__f requires 100 // value > 1\n  --> names.sl:1:19\n"

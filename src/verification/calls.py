@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import reduce
 from typing import Any
 
-from src.analyzer.contracts.names import body_name, shown
+from src.analyzer.contracts.names import body_name, checked_name, is_clause
 from src.analyzer.symbols import source_names
 from src.analyzer.types import BOOL, BYTE, NONE
 from src.parser.schema import ASTNode, ASTType
@@ -29,6 +29,11 @@ def is_contract(node: ASTNode, *kinds: str) -> bool:
     return clause is not None and clause.value in kinds
 
 
+def written(function: str) -> str:
+    """The name of a function, or of the type that it checks, as the source has it."""
+    return checked_name(source_names(function))
+
+
 BEFORE = ("requires", "where", "invariant")
 
 
@@ -47,7 +52,7 @@ class CallsMixin:
             raise NotModelled("a call with a named or a spread argument", node)
         if getattr(symbol, "is_builtin", False):
             return self._builtin(node)
-        name = shown(source_names(str(node.value)))
+        name = written(str(node.value))
         if not self.program.follows(symbol):
             raise NotModelled(f"the call of '{name}'", node)
         declaration = symbol.declaration
@@ -83,7 +88,7 @@ class CallsMixin:
         own = self._open[0] if self._open else None
         return (
             own is not None
-            and shown(declaration.value.name) == own.value.name
+            and checked_name(declaration.value.name) == own.value.name
             and self.program.types(declaration) is self.program.types(own)
         )
 
@@ -120,7 +125,7 @@ class CallsMixin:
     def _inline(self: Any, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
         """Follow the body of a function in place of its call."""
         if any(declaration is item for item in self._open):
-            raise NotModelled(f"'{shown(declaration.value.name)}', which calls itself", self._site or declaration)
+            raise NotModelled(f"'{written(declaration.value.name)}', which calls itself", self._site or declaration)
         looped = self.loops
         frame, path = self.frame if hasattr(self, "frame") else None, self.path
         self._open.append(declaration)
@@ -145,7 +150,7 @@ class CallsMixin:
         if returns == NONE:
             return None
         if not results or results[0][1] is None:
-            raise NotModelled(f"'{shown(declaration.value.name)}', which does not return", self._site or declaration)
+            raise NotModelled(f"'{written(declaration.value.name)}', which does not return", self._site or declaration)
         *others, (_, value) = results
         for taken, other in reversed(others):
             assert value is not None and other is not None
@@ -154,10 +159,12 @@ class CallsMixin:
 
     def _by_contract(self: Any, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
         """Use the contract of a function in place of its body: the caller keeps `requires`, and gets `ensures`."""
-        name = shown(declaration.value.name)
-        in_clause = any(shown(item.value.name) != item.value.name for item in self._open) or self._trusting
-        if in_clause and self.program.may_not_end(declaration):
-            raise NotModelled(f"'{name}' in a condition, which may not end", node)
+        name = written(declaration.value.name)
+        in_clause = any(is_clause(item.value.name) for item in self._open) or self._trusting
+        if self.program.may_not_end(declaration):
+            if in_clause:
+                raise NotModelled(f"'{name}' in a condition, which may not end", node)
+            self.partial = True
         frame = self.frame
         site = self._site or node
         self._enter(declaration, symbol, arguments)
@@ -199,11 +206,11 @@ class CallsMixin:
             self._modelled(returns, declaration)
             result = self._declared(returns)
             self._results[key] = result
-            name = shown(source_names(declaration.value.name))
+            name = written(declaration.value.name)
             self.calls.append(CallShown(name, tuple(arguments), result, self.path))
         else:
             self._assume_refinement(returns, result)
         return result
 
 
-__all__ = ["BEFORE", "CallShown", "CallsMixin", "is_contract"]
+__all__ = ["BEFORE", "CallShown", "CallsMixin", "is_contract", "written"]

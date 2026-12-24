@@ -278,3 +278,35 @@ pure fn user(n: int32) -> int32:
         "E0427",
         "'user' is not verified: it uses 'up' in a condition, which may not end",
     )
+
+
+SPIN = """pure fn spin(n: int32) -> int32:
+    ensures result == 7
+    let i = n
+    loop i == 0:
+        i := i
+    return 7
+
+"""
+
+
+def test_the_body_of_a_function_with_a_contract_is_not_a_condition(tmp_path: Path) -> None:
+    source = (
+        SPIN
+        + """pure fn g(n: int32) -> int32:
+    requires n > 0
+    ensures result == 7
+    return spin(n)
+
+pure fn plain(n: int32) -> int32:
+    return spin(n)
+"""
+    )
+    report = _verify(tmp_path, source)
+    assert report.findings == []
+    # Whoever calls it does not end either when it does not.
+    assert report.summary == "verified 3 function(s) (3 only if the loops end), 0 not proven, 0 not verified"
+    (found,) = _verify(
+        tmp_path, SPIN + "pure fn g(n: int32) -> int32:\n    requires spin(n) == 7\n    return n\n"
+    ).findings
+    assert found.message == "'g' is not verified: it uses 'spin' in a condition, which may not end"

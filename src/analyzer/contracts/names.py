@@ -11,11 +11,22 @@ REFINEMENT_ERROR = "$RefinementError"
 _MARK = "$contract$"
 # The owner of a method also has the name of its module, which a message leaves out.
 _CLAUSE = re.compile(r"'(?:\w*__)?([\w$]+)\$contract\$(requires|ensures|invariant|decreases|where)\d+'")
+_CONDITION = re.compile(r"\$contract\$(?:requires|ensures|invariant|decreases|where)\d+$")
 _MADE = re.compile(r"(?:\w*__)?([\w$]+)\$contract\$\w+")
 
 
 def body_name(function: str) -> str:
     return f"{function}{_MARK}body"
+
+
+def checked_name(function: str) -> str:
+    """The name of the function, or the type, that a made function belongs to. Any other name is its own."""
+    return function.partition(_MARK)[0]
+
+
+def is_clause(function: str) -> bool:
+    """Whether a function is the condition of a clause."""
+    return _CONDITION.search(function) is not None
 
 
 def check_name(checked: str) -> str:

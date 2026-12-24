@@ -105,8 +105,8 @@ Such a counterexample can start in the middle of the loop, with values that the 
 never has. The loop is right then, but the invariant says too little.
 
 `decreases` proves that the loop ends. Without it the rest still counts, but only if the
-loop ends, and the summary says so: `verified 1 function(s) (1 only if the loops end)`. A
-`for` always ends.
+loop ends, and the summary says so: `verified 1 function(s) (1 only if the loops end)`. So
+does that of a function that calls it. A `for` always ends.
 
 ## Code that needs a proof
 

@@ -383,7 +383,8 @@ Settled by the first version of `--verify` (2026-12-24):
 - **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
   that is about 1 and 10 seconds.
 - **A loop without `decreases` is only proven partially**: the summary counts such
-  functions apart, and a condition cannot call them.
+  functions apart, and a condition cannot call them. A function that calls one of them
+  counts as one too.
 - **Dependencies are not verified**, with or without strict mode: only their authors
   can change them. Their contracts still count at each call.
 

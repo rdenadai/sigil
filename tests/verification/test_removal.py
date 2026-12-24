@@ -70,6 +70,17 @@ def _removed(tmp_path: Path, source: str) -> dict[int, set[str]]:
             "    return half(a, 2)\n",
             {},
         ),
+        # So has the condition of a type, also of one whose name ends as the name of the function.
+        (
+            "type a__f = int32 where 100 // value > 1\n\npure fn f(x: int32) -> int32:\n    requires x > 0\n"
+            "    return int32(a__f(x))\n",
+            {},
+        ),
+        (
+            "pure fn a__f(x: int32) -> int32:\n    return 9 // x\n\npure fn f(x: int32) -> int32:\n    requires x > 0\n"
+            "    return a__f(x)\n",
+            {2: {"quotient"}},
+        ),
         # Its contract is a fact, because its checks stay.
         (
             "pure fn up(a: int32) -> int32:\n    requires a < 9\n    ensures result > 0\n    return a - 9\n\n"

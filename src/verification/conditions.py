@@ -12,13 +12,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.analyzer.contracts.names import shown
 from src.analyzer.symbols import VariableSymbol, source_names
 from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, OptionType, SemanticType
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
-from src.verification.calls import BEFORE, CallShown, CallsMixin, is_contract
+from src.verification.calls import BEFORE, CallShown, CallsMixin, is_contract, written
 from src.verification.loops import Loop, LoopsMixin
 from src.verification.program import NotModelled, Program, Subject
 from src.verification.script import (
@@ -149,7 +148,7 @@ class _Follower(CallsMixin, LoopsMixin, SumsMixin):
         if not self._trusting and goal != "true":
             place = None
             if self._site is not None and node is not self._site:
-                name = shown(self._open[-1].value.name) if self._open else ""
+                name = written(self._open[-1].value.name) if self._open else ""
                 place = f"in '{name}', at {node.token.filename}:{node.token.line}" if node.token else None
                 node = self._site
             self.obligations.append(
