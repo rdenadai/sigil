@@ -1,6 +1,6 @@
 """The type `Json` of `std.json` in the analysis: what becomes one, what does not, and its name in messages.
 
-Coverage program: docs/examples/02-intermediate/27-json-values.sl.
+Coverage program: docs/examples/02-intermediate/28-json-values.sl.
 """
 
 from __future__ import annotations

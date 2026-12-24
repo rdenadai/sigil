@@ -163,8 +163,6 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "read_text": ({"path": STRING}, _io_task(STRING), "sigil_io_read_text"),
         "write_bytes": ({"path": STRING, "data": _BYTES, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_bytes"),
         "write_text": ({"path": STRING, "text": STRING, "atomic": BOOL}, _io_task(NONE), "sigil_io_write_text"),
-        "decode_utf8": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
-        "encode_utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
         **{f"file_{name}": entry for name, entry in _STREAM_FUNCTIONS.items()},
         "file_flush": (_FILE, _io_result(NONE), "sigil_file_flush"),
         "file_sync": (_FILE, _io_result(NONE), "sigil_file_sync"),
@@ -332,6 +330,16 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "system_seed": ({}, INT64, "sigil_entropy_seed"),
         "secure_bytes": ({"count": INT64}, ResultType(_BYTES, RANDOM_ERROR), "sigil_entropy_bytes"),
     },
+    # The Err of a native that reads a text is the position of what is wrong. encoding.sl writes the message.
+    "std.encoding": {
+        "utf8": ({"text": STRING}, _BYTES, "sigil_string_encode_utf8"),
+        "from_utf8_lossy": ({"data": _BYTES}, STRING, "sigil_string_decode_utf8"),
+        "hex": ({"data": _BYTES}, STRING, "sigil_encoding_hex"),
+        "hex_bytes": ({"text": STRING}, ResultType(_BYTES, INT64), "sigil_encoding_from_hex"),
+        "base64_text": ({"data": _BYTES, "url": BOOL}, STRING, "sigil_encoding_base64"),
+        "base64_bytes": ({"text": STRING, "url": BOOL}, ResultType(_BYTES, INT64), "sigil_encoding_from_base64"),
+        "utf8_text": ({"data": _BYTES}, ResultType(STRING, INT64), "sigil_encoding_from_utf8"),
+    },
     "std.env": {
         "args": ({}, CollectionType("list", STRING), "sigil_env_args"),
         "get": ({"name": STRING}, OptionType(STRING), "sigil_env_get"),
@@ -385,6 +393,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.path", "working_dir")}
     | {("std.time", name) for name in ("clock_monotonic", "clock_system")}
     | {("std.random", "system_seed")}
+    | {("std.encoding", name) for name in ("hex_bytes", "base64_text", "base64_bytes", "utf8_text")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
     | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
@@ -401,8 +410,7 @@ PURE_NATIVES = frozenset(
     for module_name, name in (
         *(("std.math", name) for name in _NATIVE_FUNCTIONS["std.math"]),
         *(("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith("buffer_")),
-        ("std.io", "decode_utf8"),
-        ("std.io", "encode_utf8"),
+        *(("std.encoding", name) for name in _NATIVE_FUNCTIONS["std.encoding"]),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
         *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
     )

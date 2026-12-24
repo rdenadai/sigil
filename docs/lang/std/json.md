@@ -19,8 +19,8 @@ fn main() -> Result[None, Error]:
 
 This prints `{"name":"Ana","age":42,"tags":["new","gift"]}`. For a file, use
 `json.parse(try fs.read_text(path))` with [`std.fs`](fs.md). Complete programs:
-[`27b-json-documents.sl`](../../examples/02-intermediate/27b-json-documents.sl) and
-[`27-json-values.sl`](../../examples/02-intermediate/27-json-values.sl).
+[`28b-json-documents.sl`](../../examples/02-intermediate/28b-json-documents.sl) and
+[`28-json-values.sl`](../../examples/02-intermediate/28-json-values.sl).
 
 ## Functions
 

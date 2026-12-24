@@ -1,6 +1,6 @@
 """Values of the type `Json` in native programs, under ASan.
 
-Coverage program: docs/examples/02-intermediate/27-json-values.sl.
+Coverage program: docs/examples/02-intermediate/28-json-values.sl.
 """
 
 from __future__ import annotations

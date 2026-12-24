@@ -122,7 +122,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [059](059-numeric-matrices.md) | Numeric Arrays and Matrices | implemented | 2026-12-23 | 2026-12-23 | 2026-12-24 | |
 | [060](060-time-and-random.md) | Time and Random Numbers | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [061](061-errors-of-the-standard-library.md) | Errors of the Standard Library | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
-| [062](062-binary-and-text-encodings.md) | Binary and Text Encodings | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [062](062-binary-and-text-encodings.md) | Binary and Text Encodings | implemented | 2026-12-24 | 2026-12-24 | 2026-12-24 | |
 | [063](063-json.md) | JSON | partial | 2026-12-24 | 2026-12-24 |  | |
 | [064](064-tcp-servers.md) | TCP Servers | accepted | 2026-12-24 | 2026-12-24 |  | |
 

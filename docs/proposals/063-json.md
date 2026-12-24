@@ -13,7 +13,7 @@ superseded-by:
 > gives maps and needs one small addition to the language: a union that contains itself. The second
 > gives records and extends `@derive` ([SEP-058](058-core-protocols.md)).
 
-**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`27-json-values.sl`](../examples/02-intermediate/27-json-values.sl), [`27b-json-documents.sl`](../examples/02-intermediate/27b-json-documents.sl).
+**Guide:** [`std.json`](../lang/std/json.md). **Example:** [`28-json-values.sl`](../examples/02-intermediate/28-json-values.sl), [`28b-json-documents.sl`](../examples/02-intermediate/28b-json-documents.sl).
 
 ## Motivation
 

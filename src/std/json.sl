@@ -1,6 +1,6 @@
 module std.json
 
-import std.io as io
+import std.encoding as encoding
 
 # Both start at 1, and the column counts characters. An error of `dump` has 0 in both.
 export record JsonError:
@@ -30,7 +30,7 @@ export pure fn parse_value(text: string) -> Result[Json, JsonError]:
     return Ok(value)
 
 fn read(text: string) -> Reader:
-    let data = io.encode_utf8(text)
+    let data = encoding.utf8(text)
     data.append(byte(0))
     return Reader(data)
 
@@ -157,7 +157,7 @@ class Reader:
             let next = data.get(at)
             if next == b'"':
                 self.at := at + 1
-                return Ok(io.decode_utf8(found))
+                return Ok(encoding.from_utf8_lossy(found))
             if next < b' ':
                 return Err(self.problem(at, `a text cannot have {self.described(at)}, only its escape`))
             if next == b'\\':
@@ -309,7 +309,7 @@ class Reader:
         written.clear()
         for place in start..at:
             written.append(data.get(place))
-        return match float64.parse(io.decode_utf8(written)):
+        return match float64.parse(encoding.from_utf8_lossy(written)):
             Ok(value) => Ok(value)
             Err(_) => self.beyond(start, point, power)
 
@@ -331,7 +331,7 @@ class Reader:
         loop is_letter(data.get(at)):
             found.append(data.get(at))
             at += 1
-        return io.decode_utf8(found)
+        return encoding.from_utf8_lossy(found)
 
     fn expected(self, wanted: string) -> JsonError:
         return self.expected_at(self.at, wanted)
@@ -372,11 +372,11 @@ class Reader:
         loop next >= b'\x80' and data.get(end) >= b'\x80' and data.get(end) < b'\xc0':
             shown.append(data.get(end))
             end += 1
-        let text = io.decode_utf8(shown)
+        let text = encoding.from_utf8_lossy(shown)
         if text == '\u{feff}':
             return 'a byte order mark'
         if next < b' ' or next == b'\x7f':
-            return `U+00{io.decode_utf8([hex_digit(next >> 4), hex_digit(next & 15)])}`
+            return `U+00{encoding.from_utf8_lossy([hex_digit(next >> 4), hex_digit(next & 15)])}`
         return next == b'\'' ? 'a single quote' : `'{text}'`
 
 fn is_digit(value: byte) -> bool:
@@ -471,7 +471,7 @@ fn float_text(value: float64) -> Result[string, JsonError]:
     return Ok(text.contains('.') or text.contains('e') ? text : `{text}.0`)
 
 fn quoted(text: string) -> string:
-    let data = io.encode_utf8(text)
+    let data = encoding.utf8(text)
     let plain = true
     for next in data:
         if next < b' ' or next == b'"' or next == b'\\':
@@ -494,11 +494,11 @@ fn quoted(text: string) -> string:
             found.append(b'\\')
             found.append(letter)
         else if next < b' ':
-            for part in io.encode_utf8('\\u00'):
+            for part in encoding.utf8('\\u00'):
                 found.append(part)
             found.append(hex_digit(next >> 4))
             found.append(hex_digit(next & 15))
         else:
             found.append(next)
     found.append(b'"')
-    return io.decode_utf8(found)
+    return encoding.from_utf8_lossy(found)

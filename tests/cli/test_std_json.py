@@ -1,6 +1,6 @@
 """Types, purity, and linking of the functions of `std.json`.
 
-Coverage program: docs/examples/02-intermediate/27b-json-documents.sl.
+Coverage program: docs/examples/02-intermediate/28b-json-documents.sl.
 """
 
 from __future__ import annotations

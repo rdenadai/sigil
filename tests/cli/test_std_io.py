@@ -5,7 +5,6 @@ Coverage program: docs/examples/04-expert/21-async-await.sl.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -25,8 +24,6 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
         "fn main() -> None:\n"
         "    let nap: Task[Result[None, IoError]] = io.sleep(milliseconds=-1)\n"
         "    let line: Task[Result[Option[string], IoError]] = io.read_line()\n"
-        "    let text: string = io.decode_utf8(data=[byte(65)])\n"
-        "    let data: list[byte] = io.encode_utf8(text=text)\n"
         "    let pause: Callable[int64, Task[Result[None, IoError]]] = io.sleep\n"
         "    let error = IoError { reason: io.IoReason.Closed, message: 'done' }\n"
         "    print(error.reason)\n",
@@ -47,7 +44,6 @@ def test_names_that_std_io_does_not_have_are_reported_like_any_other(tmp_path: P
         ("    await io.sleep('10')\n", "int64"),
         ("    io.sleep(10)\n", "Task is discarded without running"),
         ("    let line: string = await io.read_line()\n", "Cannot assign"),
-        ("    print(io.decode_utf8([1, 2]))\n", "list[byte]"),
     ],
 )
 def test_calls_follow_the_normal_type_rules(tmp_path: Path, statement: str, message: str) -> None:
@@ -99,22 +95,13 @@ def test_a_synchronous_main_reports_io_error_too(tmp_path: Path) -> None:
 def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
     graph, analyses = analyze(
         tmp_path,
-        "import std.io as io\n\n"
-        "fn main() -> None:\n"
-        "    cancel(io.sleep(5))\n"
-        "    cancel(io.read_line())\n"
-        "    print(io.decode_utf8(io.encode_utf8('a')))\n",
+        "import std.io as io\n\nfn main() -> None:\n    cancel(io.sleep(5))\n    cancel(io.read_line())\n",
     )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     entry = str(llvm_module.get_function("main"))
     assert "call i8* @sigil_io_sleep(i64 5)" in entry
     assert "call i8* @sigil_io_read_line()" in entry
-    assert "call i8* @sigil_string_decode_utf8(i8* " in entry
-    # A native that returns a list also gets the descriptor of its elements.
-    assert re.search(
-        r"(%\S+) = bitcast \S+ @\.sigil\.typeops\.byte\S* to i8\*\n.*@sigil_string_encode_utf8\(.*, i8\* \1\)", entry
-    )
 
 
 SYNC = "fn main() -> None:\n    print(1)\n"

@@ -60,8 +60,8 @@ Offsets are in bytes, from 0. Each number type has its own calls:
 | `float64` | 8 | `get_f64` | `set_f64` |
 | `list[byte]` | any | `read_bytes(buffer, offset, count)` | `write_bytes(buffer, offset, data)` |
 
-For text, use `io.encode_utf8` and `io.decode_utf8` with the last row. A buffer
-holds bytes only: lists, strings, and records of Sigil cannot live in it.
+For text, use `utf8` and `from_utf8` of [`std.encoding`](../std/encoding.md) with
+the last row. A buffer holds bytes only: lists, strings, and records of Sigil cannot live in it.
 
 An access that does not fit in the buffer is a mistake in the program and ends
 it, like an index outside a list:
