@@ -265,7 +265,10 @@ class ClassMethodMixin:
         owner_index: int,
         values: dict[str | tuple[str, str], ASTNode],
     ) -> None:
-        """Emit one owner constructor in a concrete class chain."""
+        """Emit one owner constructor in a concrete class chain; it takes the values of its parameters out of `values`.
+
+        A constructor further up with a parameter of the same name uses its default, as when no class calls this one.
+        """
         source_name = self._class_source_name(concrete_name)
         source_symbol = self._analysis["symbols"][source_name]
         mro = source_symbol.mro
@@ -316,7 +319,7 @@ class ClassMethodMixin:
         parameter_locals = self._locals
         parameter_slots = []
         for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
-            value = values.get((owner_name, parameter.name)) or values.get(parameter.name)
+            value = values.get((owner_name, parameter.name)) or values.pop(parameter.name, None)
             previous_substitutions = self._type_substitutions
             if value is None:
                 self._type_substitutions = owner_substitutions
