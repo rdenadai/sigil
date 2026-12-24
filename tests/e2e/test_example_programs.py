@@ -162,6 +162,9 @@ EXPECTED_OUTPUTS = {
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",
     "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nnot_found\n",
     "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nnot_found\n",
+    "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
+    "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
+    "trapped: Runtime error: list.get: index 2 out of range for length 2\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",

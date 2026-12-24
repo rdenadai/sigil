@@ -150,6 +150,40 @@ start
     run_everywhere(tmp_path, source, expected)
 
 
+def test_every_worker_has_its_own_static_fields_and_variables_of_other_modules(tmp_path: Path) -> None:
+    (tmp_path / "state.sl").write_text(
+        """export let names: list[string] = ['start']
+export let count: int32 = 1
+
+export fn bump(name: string) -> int32:
+    names.append(name)
+    count += 1
+    return count
+"""
+    )
+    source = """import state as state
+from state import bump
+
+class Shop:
+    pub static sold: int32 = 40
+
+fn look(value: None) -> string:
+    state.names.append('worker')
+    bump('again')
+    Shop.sold += 1
+    return `{state.names} {state.count} {Shop.sold}`
+
+async fn main() -> Result[None, WorkerError]:
+    bump('main')
+    Shop.sold += 10
+    print(try await worker.join(try worker.spawn(look, None)))
+    print(try await worker.join(try worker.spawn(bump, 'direct')))
+    print(`{state.names} {state.count} {Shop.sold}`)
+    return Ok(None)
+"""
+    run_everywhere(tmp_path, source, "[start, worker, again] 2 41\n2\n[start, main] 2 50\n")
+
+
 def test_entries_of_every_form(tmp_path: Path) -> None:
     source = """import std.io as io
 

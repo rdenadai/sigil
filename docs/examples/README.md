@@ -103,6 +103,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/26-iterators.sl`](04-expert/26-iterators.sl) | List and range iterators | passing |
 | [`04-expert/27-lazy-pipeline.sl`](04-expert/27-lazy-pipeline.sl) | Observe when a lazy pipeline runs and where `take` stops it | passing |
 | [`04-expert/27b-pipeline-stages.sl`](04-expert/27b-pipeline-stages.sl) | `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, `each`, and `next` | passing |
+| [`04-expert/21f-workers.sl`](04-expert/21f-workers.sl) | `std.worker`: threads that compute in parallel, a channel, shared memory, and a worker that fails | passing |
 | [`04-expert/28-c-ffi.sl`](04-expert/28-c-ffi.sl) | Call libc functions, name them with `as`, and export a Sigil function to C | passing |
 | [`04-expert/28b-c-callbacks.sl`](04-expert/28b-c-callbacks.sl) | Pass Sigil functions to `qsort` as C callbacks | passing |
 | [`04-expert/28c-c-structs.sl`](04-expert/28c-c-structs.sl) | `@repr(C)` structs, read and written through pointers in `unsafe:` | passing |

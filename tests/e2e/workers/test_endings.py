@@ -5,12 +5,16 @@ docs/examples/04-expert/21f-workers.sl
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, asan_binary, require_asan
 from tests.e2e.workers.programs import build, run, run_everywhere, run_with_tsan
+
+ROOT = Path(__file__).parents[3]
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -344,3 +348,35 @@ async fn main() -> Result[None, WorkerError]:
     message = "Runtime error: list.get: index 5 out of range for length 1"
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr == f"worker trapped: {message}\nworker error [trapped]: {message}\n"
+
+
+@pytest.mark.parametrize("kind", ["staticlib", "shared"])
+def test_a_library_starts_workers_in_a_c_program(tmp_path: Path, kind: str) -> None:
+    library = tmp_path / "jobs.sl"
+    library.write_text(
+        """import std.worker as worker
+
+let greeting: string = 'hello'
+
+fn show(name: string) -> None:
+    print(`{greeting} from {name}`)
+
+extern 'C' fn start(count: int32) -> int32:
+    match worker.spawn(show, `worker {count}`):
+        Ok(_) => print('started')
+        Err(error) => print(error.code)
+    return count
+"""
+    )
+    build_dir = tmp_path / "build"
+    # The harness has a runtime for programs only: a library needs position-independent code.
+    command = [sys.executable, "-m", "src.main", str(library), "--build-dir", str(build_dir), f"--emit={kind}"]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
+    assert result.returncode == 0, result.stderr
+    driver = tmp_path / "driver.c"
+    driver.write_text("int start(int);\nint main(void) { return start(3) - 3; }\n")
+    binary = tmp_path / "driver"
+    link = [f"-L{build_dir}", "-ljobs", f"-Wl,-rpath,{build_dir}", "-lm", "-luv", "-pthread"]
+    subprocess.run(["cc", str(driver), "-o", str(binary), *link], check=True, timeout=60)
+    finished = run(binary)
+    assert (finished.returncode, sorted(finished.stdout.splitlines())) == (0, ["hello from worker 3", "started"])

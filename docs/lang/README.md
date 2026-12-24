@@ -68,6 +68,7 @@ Control over when and how a program runs.
 - [Child processes](04-expert/10-processes.md)
 - [Shared memory](04-expert/11-shared-memory.md)
 - [Linear and affine variables](04-expert/13-linear-and-affine.md)
+- [Workers](04-expert/14-workers.md)
 - [Planned features](04-expert/planned.md)
 
 ## Look Things Up
@@ -82,6 +83,7 @@ Control over when and how a program runs.
 - [`std.env`](std/env.md): program arguments and environment variables
 - [`std.process`](std/process.md): other programs
 - [`std.shared`](04-expert/11-shared-memory.md): memory that several processes share
+- [`std.worker`](std/worker.md): threads, and channels between them
 - [`std.testing`](std/testing.md): generators for property tests
 - [`std.net`](std/net.md): names and TCP clients
 
