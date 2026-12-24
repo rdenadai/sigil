@@ -226,7 +226,8 @@ may hold a class), functions and `Callable` values, iterators, Tasks,
 `std.collections` are classes, so they are not sendable either: send
 the result of `to_list()`, `to_map()`, or `to_set()`. A class can be sent by converting it to a
 record first. The error names the part that cannot be sent, such as the field of
-a record. A kind of type that the compiler gets later is not sendable until
+a record. A type argument that is written counts too: `worker.spawn(work[any[int32]], value)`
+is the same error at the entry. A kind of type that the compiler gets later is not sendable until
 somebody describes how it crosses.
 
 ### Copy and move
