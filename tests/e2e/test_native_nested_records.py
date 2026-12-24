@@ -126,3 +126,234 @@ def test_large_records_keep_and_release_each_part(tmp_path: Path, extra: str, va
     source = RECORDS.replace("EXTRA", extra).replace("VALUE", value) + PROGRAM.replace("LISTED", listed)
     expected = "a! bx! bx!\ntrue\nv!\nbx!\ntrue\ntrue\ng0!\ng2!\nm1kept!\nbad!\na!\ne!\nbx!\n"
     run_with_asan(tmp_path, source, expected)
+
+
+# `Row`, `Page` and `Tower` are too large for a field, so a record stores them in cells that its copies share.
+TOWERS = """record Leaf:
+    name: string
+    tags: tuple[string, ...]
+    size: int64
+record Row[T]:
+    a: Leaf
+    b: Option[Leaf]
+    c: Result[Leaf, string]
+    mark: T
+record Page:
+    rows: Row[string]
+    size: int32 = 3
+    back: Option[Row[string]] = None
+    side: Union[string, Row[string]] = 'side'
+    pair: tuple[Row[string], int32]
+record Rest:
+    size: int32
+    back: Option[Row[string]]
+    pair: tuple[Row[string], int32]
+record Tower:
+    page: Page
+    top: Option[Page]
+    also: Result[Page, string]
+record Styled:
+    row: Row[string] = Row[string] { a: leaf('d'), b: None, c: Err('d'), mark: 'default' }
+    n: int32
+protocol HasRow:
+    row: Row[string]
+class Desk:
+    pub tower: Tower
+    fn new(tower: Tower):
+        self.tower = tower
+fn leaf(s: string) -> Leaf:
+    return Leaf { name: `{s}!`, tags: (`{s}1`, s), size: len(s) }
+fn row(s: string) -> Row[string]:
+    return Row[string] { a: leaf(s), b: leaf(`{s}b`), c: Err(`{s}e`), mark: `m{s}` }
+fn page(s: string) -> Page:
+    return Page { rows: row(s), pair: (row(`{s}p`), 1) }
+fn tower(s: string) -> Tower:
+    return Tower { page: page(s), top: page(`{s}t`), also: Ok(page(`{s}o`)) }
+fn wrap[T](value: T, base: Leaf) -> Row[T]:
+    return Row[T] { a: base, b: None, c: Ok(base), mark: value }
+fn pair_name(p: Page) -> string:
+    let (first, _) = p.pair
+    return first.a.name
+fn row_name(it: HasRow) -> string:
+    return it.row.mark
+fn describe(t: Tower) -> string:
+    return match t:
+        Tower { page: Page { rows: Row { mark: 'mx', a, ..._ }, ..._ }, ..._ } => `x {a.name}`
+        Tower { top: Page { pair: (Row { mark, ..._ }, n), ..._ }, ..._ } if n > 0 => `top {mark}`
+        _ => 'none'
+fn main() -> None:
+    let a = tower('a')
+    let b = Tower { ...a, top: None }
+    print(a == a and a != b and b == Tower { ...b })
+    let c = Tower { ...a, page: Page { ...a.page, size: 4 } }
+    print(`{c.page.size} {a.page.size} {c.page.rows.mark} {pair_name(c.page)}`)
+    print(describe(a))
+    print(describe(tower('x')))
+    print(describe(b))
+    let seen: map[Tower, int32] = {a: 1, b: 2, c: 3}
+    print(seen.get(tower('a'), 0))
+    print(seen.get(Tower { ...tower('a'), top: None }, 0))
+    print(a.page.rows)
+    let Tower { page: Page { rows, side, ...left: Rest }, top, ..._ } = tower('q')
+    print(`{rows.mark} {len(left.pair)} {left.size} {top?.rows?.mark ?? 'no'}`)
+    print(side)
+    let held = rows
+    Page { rows: held, ..._ } := page('z')
+    print(`{held.mark} {rows.mark}`)
+    print(row_name(Styled { n: 1 }))
+    print(row_name(Styled { row: held, n: 1 }))
+    let views: list[HasRow] = [Styled { n: 1 }, Styled { n: 2, row: rows }]
+    for view in views:
+        print(view.row.a.name)
+    let desk = Desk(a)
+    desk.tower := c
+    desk.tower := Tower { ...desk.tower, top: Page { ...page('w'), side: rows } }
+    match desk.tower.top?.side:
+        Row { mark } => print(mark)
+        _ => print('no')
+    print(wrap(wrap(5, leaf('g')), leaf('h')).mark.mark)
+    let pages = [a.page, b.page]
+    pages.append(c.page)
+    print(len(pages))
+    print(pages.get(2) == c.page)
+"""
+TOWERS_OUTPUT = """true
+4 3 ma ap!
+top matp
+x x!
+none
+1
+2
+Row { a: Leaf { name: a!, tags: (a1, a), size: 1 }, b: Leaf { name: ab!, tags: (ab1, ab), size: 2 }, c: Err(ae), mark: ma }
+mq 2 3 mqt
+side
+mz mq
+default
+mz
+d!
+q!
+mq
+5
+3
+true
+"""  # noqa: E501
+
+
+def test_records_that_share_the_cells_of_large_fields_stay_apart(tmp_path: Path) -> None:
+    run_with_asan(tmp_path, TOWERS, TOWERS_OUTPUT)
+
+
+def test_a_large_field_keeps_a_copy_of_a_list(tmp_path: Path) -> None:
+    source = """record Leaf:
+    names: list[string]
+    first: Option[string]
+    other: Result[string, string]
+record Row:
+    a: Leaf
+    b: Leaf
+    c: Leaf
+record Page:
+    row: Row
+    note: string
+fn main() -> None:
+    let names = [`a{1}`]
+    let leaf = Leaf { names: names, first: `f{1}`, other: Ok('o') }
+    let row = Row { a: leaf, b: leaf, c: Leaf { ...leaf, first: None } }
+    let page = Page { row: row, note: 'n' }
+    names.append('b')
+    let pages = [page, Page { ...page, note: 'm' }]
+    let second = Page { row: Row { ...row, c: Leaf { names: names, first: None, other: Err('e') } }, note: 'n' }
+    pages.append(second)
+    for one in pages:
+        print(`{one.note} {one.row.a.names} {one.row.c.names} {one.row.c.first ?? 'none'}`)
+    print(pages.get(0) == page and pages.get(0) != second)
+"""
+    run_with_asan(tmp_path, source, "n [a1] [a1] none\nm [a1] [a1] none\nn [a1] [a1, b] none\ntrue\n")
+
+
+def test_variants_of_an_enum_and_objects_hold_large_records(tmp_path: Path) -> None:
+    source = """enum Deep:
+    Leaf
+    One { row: Row, next: Deep }
+    Two { row: Row, more: Option[Row], n: int32 }
+record Small:
+    a: Option[string]
+    b: Result[string, string]
+    c: Option[int64]
+record Row:
+    x: Small
+    y: Small
+    z: Small
+protocol Named:
+    fn name(self) -> string:
+        ...
+class Cat:
+    pub row: Row
+    fn new(row: Row):
+        self.row = row
+    fn name(self) -> string:
+        return self.row.x.a ?? 'none'
+fn small(s: string) -> Small:
+    return Small { a: `{s}!`, b: Err(s), c: None }
+fn row(s: string) -> Row:
+    return Row { x: small(s), y: small(`{s}y`), z: small(`{s}z`) }
+fn text(d: Deep) -> string:
+    return match d:
+        Leaf => 'leaf'
+        One { row, next } => `{row.y.a ?? 'no'} {text(next)}`
+        Two { row, more, ..._ } => `{row.z.a ?? 'no'} {more?.x?.a ?? 'no'}`
+fn main() -> None:
+    let d = Deep.One { row: row('a'), next: Deep.Two { row: row('b'), more: row('c'), n: 1 } }
+    print(text(d))
+    print(d == Deep.One { row: row('a'), next: Deep.Two { row: row('b'), more: None, n: 1 } })
+    print(d)
+    let cat: Named = Cat(row('q'))
+    print(cat.name())
+"""
+
+    def row(name: str) -> str:
+        parts = (f"{key}: Small {{ a: {text}!, b: Err({text}), c: None }}" for key, text in zip("xyz", texts(name)))
+        return f"Row {{ {', '.join(parts)} }}"
+
+    def texts(name: str) -> tuple[str, ...]:
+        return name, f"{name}y", f"{name}z"
+
+    deep = f"One {{ row: {row('a')}, next: Two {{ row: {row('b')}, more: {row('c')}, n: 1 }} }}"
+    run_with_asan(tmp_path, source, f"ay! bz! c!\nfalse\n{deep}\nq!\n")
+
+
+def test_modules_and_tasks_agree_on_the_cells_of_a_record(tmp_path: Path) -> None:
+    (tmp_path / "shapes.sl").write_text(
+        """export record Small[T]:
+    a: Option[T]
+    b: Result[T, string]
+    c: Option[string]
+export record Row:
+    x: Small[string]
+    y: Small[int32]
+    z: Small[string]
+    w: Small[int32]
+export record Page:
+    row: Row
+    more: Option[Row]
+export fn row(s: string) -> Row:
+    let text = Small[string] { a: `{s}!`, b: Err(s), c: None }
+    let number = Small[int32] { a: 1, b: Ok(2), c: s }
+    return Row { x: text, y: number, z: text, w: number }
+export fn first(p: Page) -> string:
+    return `{p.row.x.a ?? 'no'} {p.more?.w?.c ?? 'no'}`
+"""
+    )
+    source = """import std.io as io
+from shapes import Page, Row, first, row
+async fn later(p: Page) -> Page:
+    let _ = await io.sleep(1)
+    return Page { ...p, more: row('later') }
+async fn main() -> None:
+    let p = Page { row: row('a'), more: None }
+    let q = await later(p)
+    print(first(p))
+    print(first(q))
+    print(q.row == p.row and q == Page { row: row('a'), more: row('later') })
+"""
+    run_with_asan(tmp_path, source, "a! no\na! later\ntrue\n")

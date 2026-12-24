@@ -238,14 +238,12 @@ class TypeOpsCodegenMixin(
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             layout_name = self._record_layout_name(semantic_type)
-            fields = self._record_field_types[layout_name]
             callbacks = self._emit_sequence_type_ops(
                 str(semantic_type),
                 self._record_types[layout_name],
                 [
-                    (self._emit_type_ops_callbacks(field_type), index)
-                    for field_name, index in self._record_fields[layout_name].items()
-                    for field_type in [fields[field_name]]
+                    (self._emit_type_ops_callbacks(stored), index)
+                    for _, index, stored in self._stored_fields(layout_name)  # type: ignore[attr-defined]
                 ],
             )
         elif isinstance(semantic_type, (CollectionType, MapType, ClassType)) or (
@@ -292,9 +290,8 @@ class TypeOpsCodegenMixin(
         ):
             layout_name = self._record_layout_name(semantic_type)
             fields = [
-                (self._emit_type_ops_callbacks(field_type), index)
-                for field_name, index in self._record_fields[layout_name].items()
-                for field_type in (self._record_field_types[layout_name][field_name],)
+                (self._emit_type_ops_callbacks(stored), index)
+                for _, index, stored in self._stored_fields(layout_name)  # type: ignore[attr-defined]
             ]
             return self._emit_sequence_content_equal(str(semantic_type), self._record_types[layout_name], fields)
         if self._compares_content_by_method(semantic_type):
@@ -385,7 +382,7 @@ class TypeOpsCodegenMixin(
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             offset = 0
-            for field_type in self._record_field_types[self._record_layout_name(semantic_type)].values():
+            for _, _, field_type in self._stored_fields(self._record_layout_name(semantic_type)):  # type: ignore[attr-defined]
                 offset = self._round_up(offset, self._type_ops_alignment(field_type)) + self._type_ops_size(field_type)
             return self._round_up(offset, self._type_ops_alignment(semantic_type))
         if semantic_type == STRING:
@@ -417,8 +414,8 @@ class TypeOpsCodegenMixin(
         ):
             return max(
                 (
-                    self._type_ops_alignment(field)
-                    for field in self._record_field_types[self._record_layout_name(semantic_type)].values()
+                    self._type_ops_alignment(stored)
+                    for _, _, stored in self._stored_fields(self._record_layout_name(semantic_type))  # type: ignore[attr-defined]
                 ),
                 default=1,
             )

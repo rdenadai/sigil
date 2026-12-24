@@ -317,7 +317,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                     if name in self._pattern_binding_names(field.children[0]):
                         field_name = str(field.value)
                         field_type = self._record_field_types[layout][field_name]
-                        field_value = self._builder.extract_value(value, self._record_fields[layout][field_name])
+                        field_value = self._record_field(value, layout, field_name)  # type: ignore[attr-defined]
                         return self._owned_match_binding(field.children[0], name, field_value, field_type)
                 raise self._error(f"Cannot determine match binding value for '{name}'")
             layout = semantic_type.name
@@ -444,7 +444,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                         continue
                     name = str(field.value)
                     field_type = self._record_field_types[layout_name][name]
-                    field_value = self._builder.extract_value(value, self._record_fields[layout_name][name])
+                    field_value = self._record_field(value, layout_name, name)  # type: ignore[attr-defined]
                     result = self._builder.and_(
                         result, self._emit_match_pattern(field.children[0], field_value, field_type)
                     )
@@ -597,7 +597,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                     continue
                 name = str(field.value)
                 field_type = self._record_field_types[layout_name][name]
-                field_value = self._builder.extract_value(value, self._record_fields[layout_name][name])
+                field_value = self._record_field(value, layout_name, name)  # type: ignore[attr-defined]
                 self._emit_match_bindings(field.children[0], field_value, field_type)
             return
         layout_name = semantic_type.name
@@ -665,7 +665,7 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                         continue
                     field_name = str(field.value)
                     field_type = self._record_field_types[layout][field_name]
-                    field_value = self._builder.extract_value(value, self._record_fields[layout][field_name])
+                    field_value = self._record_field(value, layout, field_name)  # type: ignore[attr-defined]
                     result = self._match_binding_value(field.children[0], name, field_value, field_type)
                     if result is not None:
                         return result
