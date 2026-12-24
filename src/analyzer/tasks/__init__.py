@@ -32,6 +32,7 @@ from src.analyzer.types import (
     TaskType,
     TypeParameterType,
     UnknownType,
+    JSON_NAME,
     is_json,
 )
 from src.analyzer.core_protocols import ERROR
@@ -404,7 +405,7 @@ def _tag_expression_statements(body: list[Any]) -> None:
 
 def all_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
     yield semantic_type
-    if not isinstance(semantic_type, FunctionType) and not is_json(semantic_type):
+    if not isinstance(semantic_type, FunctionType) and semantic_type.name != JSON_NAME:
         for part in _type_parts(semantic_type):
             yield from all_parts(part)
 

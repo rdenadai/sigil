@@ -21,7 +21,7 @@ from src.analyzer.types.composite import (
     ResultType,
     TupleType,
     UnionType,
-    is_json,
+    JSON_NAME,
 )
 from src.analyzer.types.handles import HandleType, MatrixType, TaskType, WorkerHandleType
 
@@ -111,7 +111,7 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
             tuple(substitute_type(member, substitutions) for member in semantic_type.members),
         )
     if isinstance(semantic_type, OptionType):
-        if is_json(semantic_type):
+        if semantic_type.name == JSON_NAME:
             return semantic_type
         return OptionType(substitute_type(semantic_type.inner, substitutions))
     if isinstance(semantic_type, ResultType):

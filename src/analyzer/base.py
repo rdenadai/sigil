@@ -50,6 +50,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     TypeParameterType,
+    JSON_NAME,
     is_json,
 )
 from src.analyzer.type_system import (
@@ -402,13 +403,11 @@ class AnalyzerBase(
     def _finds_unknown(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnknownType):
             return True
-        if is_json(semantic_type):
-            return False
         for attribute in ("inner", "success", "error", "element", "key", "value", "members", "elements", "arguments"):
             value = getattr(semantic_type, attribute, None)
             if isinstance(value, tuple) and any(self._contains_unknown(item) for item in value):
                 return True
-            if isinstance(value, SemanticType) and self._contains_unknown(value):
+            if isinstance(value, SemanticType) and semantic_type.name != JSON_NAME and self._contains_unknown(value):
                 return True
         return False
 
@@ -418,10 +417,8 @@ class AnalyzerBase(
         seen_records = set() if seen_records is None else seen_records
         if semantic_type == COMPLEX:
             return True
-        if is_json(semantic_type):
-            return False
         if isinstance(semantic_type, OptionType):
-            return self._contains_complex_value(semantic_type.inner, seen_records)
+            return semantic_type.name != JSON_NAME and self._contains_complex_value(semantic_type.inner, seen_records)
         if isinstance(semantic_type, ResultType):
             return self._contains_complex_value(semantic_type.success, seen_records) or self._contains_complex_value(
                 semantic_type.error, seen_records
@@ -516,7 +513,7 @@ class AnalyzerBase(
             self._validate_complex_collection_types(semantic_type.key, node, checked=True)
             self._validate_complex_collection_types(semantic_type.value, node, checked=True)
         elif isinstance(semantic_type, OptionType):
-            if not is_json(semantic_type):
+            if semantic_type.name != JSON_NAME:
                 self._validate_complex_collection_types(semantic_type.inner, node, checked=checked)
         elif isinstance(semantic_type, ResultType):
             self._validate_complex_collection_types(semantic_type.success, node, checked=checked)
@@ -536,8 +533,6 @@ class AnalyzerBase(
     def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, TypeParameterType):
             return True
-        if is_json(semantic_type):
-            return False
         for attribute in (
             "inner",
             "success",
@@ -554,7 +549,11 @@ class AnalyzerBase(
             value = getattr(semantic_type, attribute, None)
             if isinstance(value, tuple) and any(self._contains_type_parameter(item) for item in value):
                 return True
-            if isinstance(value, SemanticType) and self._contains_type_parameter(value):
+            if (
+                isinstance(value, SemanticType)
+                and semantic_type.name != JSON_NAME
+                and self._contains_type_parameter(value)
+            ):
                 return True
         return False
 
