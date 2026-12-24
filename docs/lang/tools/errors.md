@@ -49,6 +49,7 @@ read.
 | `E0388` | text after the end of a statement | [Layout](../01-basics/01-layout.md) |
 | `E0389` | indented lines where no block can start | [Layout](../01-basics/01-layout.md) |
 | `E0390` to `E0393` | a `pure` function that is not pure | [Pure functions](../04-expert/12-pure-functions.md) |
+| `E0400`, `E0401` | a contract that is not allowed, or a call that breaks one | [Contracts](../04-expert/14-contracts.md) |
 
 [SEP-034](../../proposals/034-structured-diagnostics.md#semantics) lists every code.
 Codes that start with `L` come from [`sigil lint`](linting.md).
@@ -62,6 +63,7 @@ for editors and CI. It creates no build files.
 
 A program that hits an error at run time, such as an index out of range or a
 failed `assert`, prints a message to stderr and exits with a status other than 0.
+A broken [contract](../04-expert/14-contracts.md) also says who is wrong.
 For failures that a program should handle, functions return a
 [`Result`](../03-advanced/03-result.md) or an
 [`Option`](../01-basics/03-values.md#optional-values).
