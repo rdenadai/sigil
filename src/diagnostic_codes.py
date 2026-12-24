@@ -146,4 +146,6 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "047-design-by-contract.md",
     ),
     ("E0415", "Source nests too deeply", "034-structured-diagnostics.md#nesting-limit"),
+    ("E0430", "`try` or `resume` inside the computation of a `handle`", "022-effects.md#computations"),
+    ("E0431", "Function with effects called for each member of a junction", "019-junctions.md#effects"),
 )

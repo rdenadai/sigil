@@ -298,6 +298,27 @@ argument skips its default. Assignments, imports, and `Callable` values must
 preserve those immediate default effects so an indirect call cannot erase
 `Blocking`.
 
+### Computations
+
+The computation of a `handle` is an expression, which may have several calls and
+operations: `handle total(1) + perform Prices.of('tea'):`. It is suspended and
+resumed as a function of its own is. Two expressions leave the function around the
+`handle`, so they cannot stand there. The analyzer reports `E0430` at them:
+
+- `resume`, in a clause that has another `handle` inside.
+- `try`, when the computation suspends and is more than one call. In
+  `handle load(try parse(line)):` the `try` runs before the call, and in a
+  computation without effects it is an ordinary `try`: both are valid.
+
+A `let` before the statement avoids the error, as in
+[`20f-effect-places.sl`](../examples/04-expert/20f-effect-places.sl):
+
+```sigil
+let port: int32 = try parse(line)
+let used: int32 = handle open(port) + perform Ports.offset():
+    effect Ports.offset() => resume 100
+```
+
 ## Status
 
 The canonical [`20-effects.sl`](../examples/04-expert/20-effects.sl) runs
@@ -353,17 +374,14 @@ A `handle` may also be a statement of its own, which drops its value. A call
 may be one too, also of a variable that holds a closure or behind `?.`. A chained
 comparison, a map literal, the bounds of a range and both sides of `??` may
 perform, and the value of `??` converts to the type that its place expects.
+`let x = o?.m()` keeps an `Option[None]` when `m` returns `None`, which tells
+whether the method ran.
 
-Two forms are not lowered yet:
+The parts of a junction may perform too, in every place where a junction may stand.
+A function with effects does not run once for each member: see
+[SEP-019](019-junctions.md#effects).
 
-- `resume` or `try` inside a computation that is more than one call or
-  `perform`, such as `handle f(resume k):` or
-  `handle f(try parse(perform E.read())):`.
-- Keeping the result of `o?.m()` when `m` has effects and returns `None`, as in
-  `let x = o?.m()`. As a statement, `o?.m()` works.
-
-The compiler rejects them when it generates code, so `--check` does not report
-them. For the first form, a `let` before the statement avoids it. The compiler also checks that each effect
+The compiler also checks that each effect
 that leaves a function is one that the function declares, so a form that the
 lowering gets wrong is an error with a line, not a program that stops.
 
