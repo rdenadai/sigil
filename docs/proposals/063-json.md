@@ -1,15 +1,15 @@
 ---
 sep: 063
-status: proposed
+status: accepted
 proposed: 2026-12-24
-approved:
+approved: 2026-12-24
 implemented:
 superseded-by:
 ---
 
 # JSON
 
-> **Status:** proposed. Answers #200 in two stages. The first gives maps and needs one small
+> **Status:** accepted. Answers #200 in two stages. The first gives maps and needs one small
 > addition to the language: a union that contains itself. The second gives records and extends
 > `@derive` ([SEP-058](058-core-protocols.md)).
 
