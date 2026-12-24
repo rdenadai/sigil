@@ -11,6 +11,7 @@ from ast import literal_eval
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from src.analyzer.symbols import VariableSymbol, source_names
@@ -345,11 +346,23 @@ class _Follower(
     def _assume_checks(self, kind: SemanticType, value: Term) -> None:
         with self._trust():
             for check in kind.symbol.checks:  # type: ignore[attr-defined]
-                if not self.program.follows(check):
+                if not self.program.follows(check) or any(check.declaration is item for item in self._open):
                     raise NotModelled(f"the condition of {source_names(str(kind))}")
-                result = self._inline(check.declaration, check, [value])
-                assert isinstance(result, Value)
-                self._assume(result.term)
+                frame = getattr(self, "frame", None)
+                self._open.append(check.declaration)
+                self._enter(check.declaration, check, [value])
+                (returned,) = check.declaration.children
+                for part in _conjuncts(returned.children[0]):
+                    if kind.wide == STRING:
+                        self._attempt(partial(self._assume_true, part))
+                    else:
+                        self._assume_true(part)
+                self._open.pop()
+                if frame is not None:
+                    self.frame = frame
+
+    def _assume_true(self, condition: ASTNode) -> None:
+        self._assume(self._boolean(condition))
 
     # Names.
 
@@ -613,7 +626,7 @@ class _Follower(
         return result
 
     def _logical(self, node: ASTNode) -> Value:
-        operator = str(getattr(node.value, "value", node.value)).lower()
+        operator = _operator(node)
         left_node, right_node = node.children
         if operator in {"and", "or"}:
             left = self._boolean(left_node)
@@ -705,6 +718,17 @@ class _Follower(
             self._require(checks, node)
         self.cells[cell] = value
         return value
+
+
+def _operator(node: ASTNode) -> str:
+    return str(getattr(node.value, "value", node.value)).lower()
+
+
+def _conjuncts(condition: ASTNode) -> list[ASTNode]:
+    """The parts that all hold when a condition does."""
+    if condition.type == ASTType.LOGICAL_EXPRESSION and _operator(condition) == "and":
+        return [part for side in condition.children for part in _conjuncts(side)]
+    return [condition]
 
 
 def conditions(

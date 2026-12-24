@@ -214,7 +214,8 @@ question to the solver stays one about numbers and truth values.
   one with the length 0. A literal has a number of its own, so everything about it is known. The
   text of a template is unknown, but its values are followed, because they can stop the program.
   A part of a condition of a string type that has no translation, such as `value.trim() == value`,
-  gives no fact about a value of that type, and `E0427` where the program checks it.
+  gives no fact about a value of that type, and `E0427` where the program checks it. The other
+  parts, between the `and` at the top of the condition, are still facts.
 - **`all` and `any` over a list** are left out. The language has no such form: a junction takes only
   the members that are written in it. A contract would also need a quantifier, which the rule
   above excludes. A loop with an `invariant`, or a pure function with a contract, says the same for
