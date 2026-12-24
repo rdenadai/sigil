@@ -233,9 +233,12 @@ def test_writing_without_reading_survives_a_closed_peer(tmp_path: Path) -> None:
 
 
 def test_two_connections_wait_at_the_same_time(tmp_path: Path) -> None:
+    both = threading.Barrier(2)
+
     def handler(connection: socket.socket) -> None:
         name = connection.recv(1)
-        time.sleep(1)
+        # No connection gets its answer before the other one has asked.
+        both.wait(timeout=20)
         connection.sendall(name)
 
     source = IMPORTS + (
@@ -253,12 +256,8 @@ def test_two_connections_wait_at_the_same_time(tmp_path: Path) -> None:
     )
     with serve(handler) as server:
         for binary in binaries(tmp_path, source.replace("PORT", str(server.port))):
-            started = time.perf_counter()
             result = run_asan_binary(binary)
-            elapsed = time.perf_counter() - started
             assert (result.returncode, result.stdout) == (0, "a\nb\n"), result.stderr
-            # One after the other they would take 2 s.
-            assert 1 <= elapsed < 1.9
 
 
 def test_waiting_for_the_peer_uses_no_cpu(tmp_path: Path) -> None:

@@ -86,10 +86,10 @@ def _match_cost(matches: int) -> tuple[int, float]:
         for index in range(matches)
     )
     body += "\n            return resume int32(" + " + ".join(f"len(label{index})" for index in range(matches)) + ")"
-    started = time.perf_counter()
+    started = time.process_time()
     tokens = Lexer("clause.sl", MATCH_SOURCE.replace("BODY", body).splitlines()).tokenize()
     size = len(CodeGenerator(SemanticAnalyzer(Parser(tokens).parse()).analyze()).generate())
-    return size, time.perf_counter() - started
+    return size, time.process_time() - started
 
 
 def test_consecutive_match_values_grow_linearly() -> None:
@@ -146,9 +146,9 @@ def _sequence_ir_size(statement: str, count: int) -> int:
 @pytest.mark.parametrize("statement", STATEMENTS.values(), ids=STATEMENTS.keys())
 def test_consecutive_statements_grow_linearly(statement: str) -> None:
     # Each loop that performs multiplied the IR by 4.5: five of them took 17 MB and 30 seconds.
-    started = time.monotonic()
+    started = time.process_time()
     assert _sequence_ir_size(statement, 16) < 2.5 * _sequence_ir_size(statement, 8)
-    assert time.monotonic() - started < 10
+    assert time.process_time() - started < 10
 
 
 def _nested_ir_size(depth: int) -> int:

@@ -4,12 +4,12 @@ Coverage program: docs/examples/02-intermediate/23-persistent-collections.sl.
 """
 
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, compile_program
+from tests.performance.processor_time import cpu_seconds
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
@@ -72,11 +72,11 @@ def check_updates(tmp_path: Path, source: str) -> None:
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
 
-    started = time.perf_counter()
+    started = cpu_seconds()
     result = subprocess.run([str(tmp_path / "build/program")], capture_output=True, text=True, check=False, timeout=60)
-    elapsed = time.perf_counter() - started
+    elapsed = cpu_seconds() - started
 
     assert (result.returncode, result.stdout) == (0, "true\n"), result.stderr
-    # 20,000 copies of 100,000 elements take 40 s or more; path copies take about one second, and up to 5 s on a busy machine.
+    # 20,000 copies of 100,000 elements take 40 s or more; path copies take about one second.
     assert elapsed < 15.0, f"20,000 updates took {elapsed:.2f}s"
     print(f"20,000 updates: {elapsed:.2f}s")
