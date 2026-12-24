@@ -34,6 +34,11 @@ fn show(name: string, port: int32) -> None:
         Err(error) => `{error.type_name} {error.message}`
     )
 
+# `sigil test` calls this with many names and ports, all of them valid.
+test 'an address ends with its port'(name: Name, port: Port):
+    let shown = address(Server { name: name, port: port })
+    assert shown.ends_with(`:{port}`) and len(shown) > 2
+
 fn main() -> None:
     # The compiler checks a literal: `let port: Port = 0` does not compile.
     let port: Port = 8080

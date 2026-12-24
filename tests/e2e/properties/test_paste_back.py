@@ -58,6 +58,31 @@ TYPES = [
     "list[Option[int32]]",
     "Union[int32, list[float64]]",
 ]
+# Types with a condition; `Low`, `Pair` and `Trio` have no literal, so their text converts.
+REFINEMENTS = """type Port = int32 where 1 <= value <= 65535
+type Word = string where len(value) > 0
+type Rate = float64 where value > 0.0
+type Low = byte where value < byte(9)
+type Pair = tuple[Port, Word] where true
+type Trio = tuple[int8, ...] where len(value) == 3
+
+"""
+REFINED = [
+    "Port",
+    "Word",
+    "list[Option[Port]]",
+    "map[Word, Port]",
+    "Union[Port, string]",
+    "Union[Rate, bool]",
+    "Rate",
+    "Low",
+    "Pair",
+    "Trio",
+    "tuple[Pair, Low]",
+    "Result[Rate, Port]",
+    "set[Port]",
+    "array[Pair, 2]",
+]
 CASES = 40
 
 
@@ -73,26 +98,29 @@ def shown_values(tmp_path: Path, source: str, tests: int, cases: int) -> list[li
     return values
 
 
-def test_pasted_counterexamples_give_the_same_value(tmp_path: Path) -> None:
-    source = "".join(f"test '{index}'(value: {name}):\n    assert true\n\n" for index, name in enumerate(TYPES))
-    generated = shown_values(tmp_path, source, len(TYPES), CASES)
+@pytest.mark.parametrize(("head", "types"), [("", TYPES), (REFINEMENTS, REFINED)], ids=["builtin", "refined"])
+def test_pasted_counterexamples_give_the_same_value(tmp_path: Path, head: str, types: list[str]) -> None:
+    source = head + "".join(f"test '{index}'(value: {name}):\n    assert true\n\n" for index, name in enumerate(types))
+    generated = shown_values(tmp_path, source, len(types), CASES)
     # The numbers that need more than their digits, whether or not a case had them.
     special = {
         "float64": ["-0.0", "float64('inf')", "float64('-inf')", "float64('nan')", "1e+22", "5e-324"],
         "float32": ["-0.0", "float32('inf')", "float32('-inf')", "float32('nan')", "3.4028235e+38", "1e-45"],
         "Union[int64, float64]": ["int64(0)", "float64(0.0)", "float64(-0.0)", "float64('inf')"],
         "int64": ["-9223372036854775808"],
+        "Rate": ["Rate(float64('inf'))"],
+        "Union[Rate, bool]": ["Rate(1.5)", "Rate(float64('inf'))"],
     }
     pasted = [
         (name, text)
-        for name, values in zip(TYPES, generated, strict=True)
+        for name, values in zip(types, generated, strict=True)
         for text in dict.fromkeys(
             [*special.get(name, []), *sorted(set(values), key=lambda text: (len(text), text))[:12]]
         )
         # An empty list as a member of a union does not compile yet, in any program.
         if not (name.startswith("Union") and text == "[]")
     ]
-    source = "".join(
+    source = head + "".join(
         f"fn make_{index}() -> {name}:\n    let value: {name} = {text}\n    return value\n\n"
         f"test '{index}'(value: {name} from make_{index}()):\n    assert true\n\n"
         for index, (name, text) in enumerate(pasted)

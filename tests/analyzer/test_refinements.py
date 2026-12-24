@@ -229,11 +229,6 @@ def test_a_type_of_another_module_keeps_its_check(tmp_path: Path) -> None:
     assert errors(tmp_path, source, ports=ports) == [("E0401", 3, "10 is not a valid Port: requires 0 < value < 9")]
 
 
-def test_a_property_parameter_needs_a_generator(tmp_path: Path) -> None:
-    source = "type Port = int32 where value > 0\ntest 'x'(ports: list[Port]):\n    assert true\n"
-    assert errors(tmp_path, source) == [("E0396", 2, "Test parameter 'ports' has no builtin generator for 'Port'")]
-
-
 def test_the_compiled_program_has_the_base_type(tmp_path: Path) -> None:
     source = "type Port = int32 where value > 0\nlet ports: map[Port, list[Port]] = {5: [1]}\n"
     analyses = analyze(tmp_path, source)

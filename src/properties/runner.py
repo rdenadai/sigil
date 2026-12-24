@@ -45,6 +45,7 @@ class PropertyReport:
     flaky: bool = False
     saved: bool = False
     too_large: bool = False
+    no_value: bool = False
     choices: list[int] = field(default_factory=list)
 
     def as_json(self) -> dict[str, Any]:
@@ -64,6 +65,11 @@ class PropertyReport:
             found = [
                 f"flaky: case {self.cases} failed, and passed when it ran again alone",
                 "it may depend on the cases before it, or on something outside the test",
+            ]
+        elif self.no_value:
+            found = [
+                f"could not generate valid values for case {self.cases}",
+                "give the parameter a generator, as in `port: Port from ports()`",
             ]
         elif self.saved:
             found = ["property failed on the counterexample saved by an earlier run"]
@@ -109,7 +115,9 @@ def run_property(
         if ending.case is None or ending.case == PASSED:
             # It failed outside the cases: in the initializer of a module, or after the last one.
             return ending, PropertyReport(settings.seed, 0 if ending.case is None else settings.cases)
-        report = PropertyReport(settings.seed, ending.case + 1)
+        report = PropertyReport(settings.seed, ending.case + 1, no_value=not ending.has_value)
+        if report.no_value:
+            return ending, report
         alone = process.run_cases(settings.seed, ending.case, 1, CASE_SECONDS, show=True)
         if alone.passed:
             # A slow property that ran out of time is not a flaky one: the case is only where it stopped.
