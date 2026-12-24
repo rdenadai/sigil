@@ -466,3 +466,42 @@ fn main() -> None:
 """,
         "one 1\none 1\n2\n",
     )
+
+
+def test_the_statement_after_a_block_value_runs_on_its_own(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """effect Log:
+    fn write(message: string) -> None:
+        ...
+fn work() -> int32 & {Log}:
+    perform Log.write('a')
+    return 7
+fn main() -> None:
+    let c = 1
+    let (a, b) = (1, 2)
+    let xs: list[int32] = []
+    let v: int32 = match c:
+        1 => 2
+        _ => 3
+    [xs, xs].get(0).append(3)
+    let w: int32 = match c:
+        1 => 4
+        _ => 5
+    -w
+    let handled: int32 = handle work():
+        effect Log.write(message) => resume None
+    (a, b) := (b, a)
+    let last: int32 = match a:
+        1 => 0
+        _ => match b:
+            2 => 0
+            _ => 9
+    [last].append(1)
+    print(`{v} {w} {xs} {handled} {a} {b} {last}`)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2 4 [3] 7 2 1 9\n"
