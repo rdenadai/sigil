@@ -202,6 +202,35 @@ def test_accepted(source: str) -> None:
     analyze(source)
 
 
+SHARED_NAME = "enum S:\n    Rect { w: int32 }\n    Dot\n%s\nfn f(v: Union[S, %s]) -> int32:\n    return match v:\n%s        _ => 0\n"
+
+
+@pytest.mark.parametrize(
+    ("declaration", "member", "arm", "texts"),
+    [
+        (
+            "record Rect:\n    w: int32",
+            "Rect",
+            "Rect { w } => w",
+            ["S.Rect and Rect", "`S.Rect { w }` for the variant, or `Rect { w }: Rect`"],
+        ),
+        ("class Rect:\n    pub w: int32 = 0", "Rect", "Rect { w } => w", ["or `Rect { w }: Rect`"]),
+        ("record Rect[T]:\n    w: T", "Rect[string]", "Rect { w: 1 } => 1", ["or `Rect { w }: Rect[string]`"]),
+        ("record Rect:\n    w: int32", "Rect", "Rect { ..._ } => 1", ["`S.Rect { ..._ }`"]),
+        ("record Dot:\n    w: int32", "Dot", "Dot { w } => w", ["Write `Dot { w }: Dot`"]),
+    ],
+)
+def test_a_variant_and_a_member_with_one_name(declaration: str, member: str, arm: str, texts: list[str]) -> None:
+    source = SHARED_NAME % (declaration, member, f"        {arm}\n")
+    assert_error(source, "E0324", "could match more than one member of", *texts)
+
+
+def test_a_field_and_a_variant_with_one_name() -> None:
+    source = "enum E:\n    W { n: E }\n    n\nfn f(e: E) -> int32:\n    return match e:\n        W { n } => 1\n        _ => 0\n"
+    texts = ["'n' names the field and a variant of E", "Write `n: other` to bind the field, or `n: E.n`"]
+    assert_error(source, "E0324", *texts)
+
+
 @pytest.mark.parametrize("name", ["First", "Second", "Third"])
 def test_a_problem_is_found_from_every_enum_of_a_cycle(name: str) -> None:
     # Only the last field of the last enum has the problem, and every enum is reached on several paths.

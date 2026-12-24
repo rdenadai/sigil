@@ -81,7 +81,9 @@ class MatchParserMixin(ParserBase):
                     if self._accept({TokenDelimiter.COLON}):
                         value = self._match_pattern()
                     else:
-                        value = ASTNode(type=ASTType.IDENTIFIER_PATTERN, value=name.value, token=name)
+                        value = ASTNode(
+                            type=ASTType.IDENTIFIER_PATTERN, value=name.value, token=name, metadata={"shorthand": True}
+                        )
                     fields.append(ASTNode(type=ASTType.MAP_ENTRY, value=name.value, children=[value], token=name))
                     if not self._accept({TokenDelimiter.COMMA}):
                         break

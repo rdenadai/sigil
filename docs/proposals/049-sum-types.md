@@ -117,6 +117,16 @@ A bare name that equals a variant of the subject's enum is a variant
 pattern, not a binding. Binding such a name in that `match` is therefore
 impossible; use another name.
 
+Two names are ambiguous instead, and are the error `E0324`:
+
+- `Rect { w }` on `Union[Shape, Rect]`, where `Rect` is both a variant and a
+  record or class. Write `Shape.Rect { w }` or `Rect { w }: Rect`. The bare name
+  `Rect` has no such second reading, because a record or class pattern needs its
+  braces: it is the variant.
+- `Wrap { on }`, the short form of a field, where `on` is also a variant of the
+  enum in that field. Write `Wrap { on: other }` to bind the field, or
+  `Wrap { on: Switch.on }` to match the variant.
+
 A bare or qualified name also matches a variant that has fields, whatever they
 hold: `Circle => ...` is `Circle { ..._ } => ...`. A name that is no variant is
 a binding, as in every match, so a misspelled variant covers everything. When

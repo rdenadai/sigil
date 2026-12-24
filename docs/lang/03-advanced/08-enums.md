@@ -74,7 +74,15 @@ These forms work in a pattern:
 
 Inside a `match` on a `Shape`, the bare name `Empty` always means the variant. A name
 that is not a variant binds the whole value, so a misspelled variant matches everything.
-The compiler reports the arms after it, and `sigil lint` warns about the unused name.
+The compiler reports the arms after it, with the variant you may have meant, and
+`sigil lint` warns about the unused name.
+
+Two patterns could mean two things, so they are the error `E0324`:
+
+- `Rect { width }` on a `Union[Shape, Rect]`, when `Rect` is also a record or a class.
+  Write `Shape.Rect { width }` or `Rect { width }: Rect`.
+- `Wrap { on }`, when `on` is a field and also a variant of the enum in that field.
+  Write `Wrap { on: other }` to bind the field, or `Wrap { on: Switch.on }`.
 
 The fields can only be read in a `match`, because another variant may not have them.
 Use `==` to test for one value: `shape == Shape.Empty`.

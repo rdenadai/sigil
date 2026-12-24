@@ -5,8 +5,8 @@ from __future__ import annotations
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.enums.declarations import has_fields
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import EnumSymbol, RecordSymbol
-from src.analyzer.types import EnumType, SemanticType
+from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol
+from src.analyzer.types import EnumType, GenericType, SemanticType
 from src.analyzer.unions.members import subject_members
 from src.parser.schema import ASTNode, ASTType
 
@@ -92,6 +92,17 @@ class EnumPatternAnalyzerMixin(AnalyzerBase):
                 if enums == [subject_type] and pattern.type == ASTType.STRUCT_PATTERN:
                     self._reject_unknown_variant(enums[0].symbol, name, pattern)  # type: ignore[attr-defined]
                 return None
+            if pattern.type == ASTType.STRUCT_PATTERN:
+                self._reject_shared_name(pattern, candidates[0], subject_type)
+            elif pattern.metadata.get("shorthand"):
+                self._raise_error(
+                    f"'{name}' names the field and a variant of {candidates[0]}",
+                    pattern,
+                    TypeMismatchError,
+                    code="E0324",
+                    help=f"Write `{name}: other` to bind the field, "
+                    f"or `{name}: {candidates[0].symbol.name}.{name}` to match the variant",
+                )
         if len(candidates) > 1:
             self._raise_error(
                 f"{written} could match more than one member of {subject_type}",
@@ -104,6 +115,38 @@ class EnumPatternAnalyzerMixin(AnalyzerBase):
                 else f"Write `{candidates[0].symbol.name}.{name}`",
             )
         return candidates[0], name
+
+    def _reject_shared_name(self, pattern: ASTNode, enum: EnumType, subject_type: SemanticType) -> None:
+        """Reject `Rect { w }` when a union has both a variant `Rect` and a record or class `Rect`."""
+        name = str(pattern.value)
+        symbol = self.current_scope.lookup(name)
+        if not isinstance(symbol, (RecordSymbol, ClassSymbol)):
+            return
+        member = next(
+            (
+                member
+                for member in subject_members(subject_type) or ()
+                if symbol.type == (member.base if isinstance(member, GenericType) else member)
+            ),
+            None,
+        )
+        if member is None:
+            return
+        fields = ", ".join(
+            "..._" if field.type == ASTType.REST_PATTERN else str(field.value) for field in pattern.children
+        )
+        written = f"{name} {{ {fields} }}" if fields else f"{name} {{}}"
+        variant = enum.symbol.variants[name]
+        self._raise_error(
+            f"{name} could match more than one member of {subject_type}",
+            pattern,
+            TypeMismatchError,
+            code="E0324",
+            note=f"candidates are the variant {variant.name} and {member}",
+            help=f"Write `{enum.symbol.name}.{written}` for the variant, or `{written}: {member}`"
+            if has_fields(variant)
+            else f"Write `{written}: {member}`",
+        )
 
 
 __all__ = ["EnumPatternAnalyzerMixin", "coverage_units", "unit_labels"]
