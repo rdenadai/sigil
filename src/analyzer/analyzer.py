@@ -64,6 +64,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.comptime import ComptimeAnalyzerMixin
 from src.analyzer.core_protocols import CoreProtocolMixin
 from src.analyzer.contracts import ContractLoweringMixin
 from src.analyzer.refinements.analysis import RefinementAnalyzerMixin
@@ -107,6 +108,7 @@ class SemanticAnalyzer(
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
     WorkerAnalyzerMixin,
+    ComptimeAnalyzerMixin,
     TaskAnalyzerMixin,
     EnumPatternAnalyzerMixin,
     UnionAnalyzerMixin,
@@ -232,6 +234,12 @@ class SemanticAnalyzer(
         self.current_scope.define(
             "hash",
             FunctionSymbol("hash", FunctionType("hash", parameters=(CALLABLE,), returns=INT64), is_builtin=True),
+        )
+        self.current_scope.define(
+            "reversed",
+            FunctionSymbol(
+                "reversed", FunctionType("reversed", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True
+            ),
         )
         self.current_scope.define(
             "min",
@@ -616,20 +624,10 @@ class SemanticAnalyzer(
         self._validate_record_cycles()
         self._validate_default_cycles()
         pending = list(self._ast.get("body", []))
-        checked_types: set[SemanticType] = set()
         while pending:
             node = pending.pop()
             pending.extend(node.children)
-            semantic_type = self.node_types.get(id(node))
-            if isinstance(semantic_type, TupleType) and (direct := node.metadata.get("direct_elements")):
-                # No tuple keeps these elements, so nothing copies them.
-                semantic_type = TupleType(semantic_type.elements[direct:])
-            if (
-                isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType))
-                and semantic_type not in checked_types
-            ):
-                checked_types.add(semantic_type)
-                self._validate_class_field_cycles((semantic_type,), node)
+            self._check_copies_end(self.node_types.get(id(node)), node, node)
         for node in self._ast.get("body", []):
             node = self._decorated_declaration(node)
             if node.type != ASTType.CLASS_DECLARATION:
@@ -885,6 +883,18 @@ class SemanticAnalyzer(
         for symbol in unique_records.values():
             node = symbol.declaration or nodes[symbol.name]
             visit_record(symbol.type, (), node)
+
+    def _check_copies_end(self, semantic_type: SemanticType | None, value: ASTNode, node: ASTNode) -> None:
+        """Reject a collection whose frozen copies could have no end; ``node`` gets the error."""
+        if isinstance(semantic_type, TupleType) and (direct := value.metadata.get("direct_elements")):
+            # No tuple keeps these elements, so nothing copies them.
+            semantic_type = TupleType(semantic_type.elements[direct:])
+        if (
+            isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType))
+            and semantic_type not in self._finite_copies
+        ):
+            self._validate_class_field_cycles((semantic_type,), node)
+            self._finite_copies.add(semantic_type)
 
     def _validate_class_field_cycles(self, roots: tuple[SemanticType, ...], node: ASTNode) -> None:
         """Reject class graphs without a finite snapshot.

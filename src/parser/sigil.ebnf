@@ -226,11 +226,15 @@ exportable_declaration = variable_declaration | function_declaration
                        | type_declaration
                        | extern_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration
-                    | finishing_function;
+                    | finishing_function | strict_function;
 (* `@finishes(name)` is a compiler attribute that names a parameter of the
    function (SEP-025). It is the only `@` of the function. *)
 finishing_function = "@", "finishes", lparen, identifier, rparen, newline,
                      [ "export" ], ( function_declaration | extern_declaration );
+(* `@verify(strict)` before a top-level function is a compiler attribute: a
+   build needs a proof of its checks (SEP-055). *)
+strict_function = "@", "verify", lparen, "strict", rparen, newline,
+                  [ "export" ], ( function_declaration | main_declaration | finishing_function );
 (* A record takes no decorator. `@repr(C)` before a top-level record is a
    compiler attribute that gives it C struct layout (SEP-038). *)
 c_record_declaration = "@", "repr", lparen, "C", rparen, newline,
@@ -363,7 +367,9 @@ bitwise_and_expression = shift_expression, { ampersand, shift_expression };
 shift_expression = additive_expression, { ( left_shift | right_shift ), additive_expression };
 additive_expression = term, { ( plus | minus ), term };
 term = unary_expression, { ( multiply | divide | floor_div | mod ), unary_expression };
-unary_expression = ( ( "not" | "¬" | minus | tilde ), unary_expression ) | power_expression;
+unary_expression = ( ( "not" | "¬" | minus | tilde ), unary_expression ) | comptime_expression | power_expression;
+(* The compiler evaluates the operand and embeds its value (SEP-051): `comptime f(8) + 1` is `(comptime f(8)) + 1`. *)
+comptime_expression = "comptime", unary_expression;
 power_expression = postfix_expression, [ power, unary_expression ];
 postfix_expression = factor, { index_access, [ indexed_junction_call ] | junction_member_access | safe_member_access },
                      [ increment | decrement ];

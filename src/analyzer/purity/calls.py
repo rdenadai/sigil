@@ -604,7 +604,7 @@ class CallScannerMixin:
             self.add((BLOCKING,), node, "calls 'input', which reads the keyboard")
             return None
         first = values[0] if values else None
-        element = self.element(first, children[0]) if children else None
+        element = self.element(first, self.type_of(children[0])) if children else None
         if name in _CALLBACKS:
             return self.call_stage(node, name, children, values)
         if name in _ITERATORS:
@@ -635,7 +635,7 @@ class CallScannerMixin:
         source, callback = values[0], values[-1]
         kind = self.type_of(children[-1])
         self.consume(source, children[0], node)
-        element = self.element(source, children[0])
+        element = self.element(source, self.type_of(children[0]))
         seed = values[1] if name == "reduce" else None
         given = {"0": element} if name != "reduce" else {"0": seed, "1": element}
         late = name in {"transform", "filter"}

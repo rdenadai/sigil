@@ -19,7 +19,6 @@ Two non-codegen modes are also supported:
                   src/test_runner.py.
 """
 
-import re
 import subprocess
 import sys
 import traceback
@@ -33,6 +32,7 @@ from src.build_files import BuildFiles, link_or_copy
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
+from src.cli.proofs import proof_request
 from src.cli.entry import complete_entry, has_c_exports
 from src.cli.toolchain import (
     LinkOptions,
@@ -50,187 +50,44 @@ from src.cli.toolchain import (
 from src.dump import dump
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
+from src.comptime.runner import Runner
 from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
 from src.packages import load_packages
 from src.parser import Parser
 from src.parser.schema import ASTType, ParserError
 from src.properties import add_property_arguments, property_settings
 
+# Tests and other modules read the names of the runtime from here.
+from src.runtime_sources import (
+    ASYNC_RUNTIME_SOURCES as ASYNC_RUNTIME_SOURCES,
+    ENV_RUNTIME_SOURCES as ENV_RUNTIME_SOURCES,
+    EVENT_LOOP_SOURCES as EVENT_LOOP_SOURCES,
+    FIBER_RUNTIME_SOURCES as FIBER_RUNTIME_SOURCES,
+    FILE_RUNTIME_SOURCES as FILE_RUNTIME_SOURCES,
+    GENERATOR_RUNTIME_SOURCES as GENERATOR_RUNTIME_SOURCES,
+    MATRIX_RUNTIME_SOURCES as MATRIX_RUNTIME_SOURCES,
+    PROPERTY_RUNTIME_SOURCES as PROPERTY_RUNTIME_SOURCES,
+    RUNTIME_SOURCES as RUNTIME_SOURCES,
+    SHARED_MEMORY_SOURCES as SHARED_MEMORY_SOURCES,
+    WORKER_RUNTIME_SOURCES as WORKER_RUNTIME_SOURCES,
+    async_runtime_inputs as async_runtime_inputs,
+    env_runtime_inputs as env_runtime_inputs,
+    event_loop_inputs as event_loop_inputs,
+    file_runtime_inputs as file_runtime_inputs,
+    generator_runtime_inputs as generator_runtime_inputs,
+    matrix_runtime_inputs as matrix_runtime_inputs,
+    property_runtime_inputs as property_runtime_inputs,
+    runtime_inputs as runtime_inputs,
+    runtime_link_options as runtime_link_options,
+    shared_memory_inputs as shared_memory_inputs,
+    worker_runtime_inputs as worker_runtime_inputs,
+)
+
 # Maximum accepted input file size (10 MiB)
 MAX_INPUT_BYTES = 10 * 1024 * 1024
 
-# C runtime files linked into every program
-RUNTIME_SOURCES = (
-    "ownership.c",
-    "contracts.c",
-    "enums.c",
-    "junctions.c",
-    "effects.c",
-    "arrays.c",
-    "lists.c",
-    "sets.c",
-    "tuples.c",
-    "maps.c",
-    "iterator.c",
-    "print.c",
-    "text.c",
-    "input.c",
-    "cast.c",
-    "float_digits.c",
-    "strings.c",
-    "ffi.c",
-)
-
-
-# The stackful fibers shared by async Tasks and generators.
-FIBER_RUNTIME_SOURCES = ("fiber/fiber.c",)
-
-# C runtime files linked only into programs that use async code.
-# They live in subfolders, so ordinary programs and the top-level source list never see them.
-ASYNC_RUNTIME_SOURCES = (
-    *FIBER_RUNTIME_SOURCES,
-    "tasks/executor.c",
-)
-# The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
-# loop or use such natives.
-EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c", "std/streams.c", "std/process.c")
-EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net|stream|process)_", re.MULTILINE)
-
-# The natives of std.fs and of the files and buffers of std.io, linked only into programs that import one of them.
-FILE_RUNTIME_SOURCES = ("std/fs.c", "std/files.c")
-FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:fs|file)_", re.MULTILINE)
-
-# The natives of std.env, linked only into programs that import it.
-ENV_RUNTIME_SOURCES = ("std/env.c",)
-ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_env_", re.MULTILINE)
-
-# The natives of std.shared, linked only into programs that import it.
-SHARED_MEMORY_SOURCES = ("std/shared.c",)
-SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
-
-# The threads of std.worker, linked only into programs that import it.
-WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/channel.c", "workers/worker.c")
-WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:worker|sender|receiver)_", re.MULTILINE)
-
-# The storage, kernels and text of Matrix, linked only into programs that use one.
-MATRIX_RUNTIME_SOURCES = (
-    "matrix/matrix.c",
-    "matrix/elementwise.c",
-    "matrix/choose.c",
-    "matrix/sequence.c",
-    "matrix/map.c",
-    "matrix/arrange.c",
-    "matrix/sort.c",
-    "matrix/reduce.c",
-    "matrix/product.c",
-    "matrix/from_values.c",
-    "matrix/to_values.c",
-    "matrix/render.c",
-)
-MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
-
-# The cases, generators and choices of property tests, linked only into test binaries that have one.
-PROPERTY_RUNTIME_SOURCES = ("testing/choices.c", "testing/values.c")
-PROPERTY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:property|draw)_", re.MULTILINE)
-
-# C runtime files linked only into programs that define a generator.
-GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
-
-
-def runtime_inputs() -> list[str]:
-    """Return the C runtime sources; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in RUNTIME_SOURCES]
-
-
-def async_runtime_inputs() -> list[str]:
-    """Return the C sources of the async runtime; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in ASYNC_RUNTIME_SOURCES]
-
-
-def event_loop_inputs() -> list[str]:
-    """Return the C sources of the libuv wait backend; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in EVENT_LOOP_SOURCES]
-
-
-def file_runtime_inputs() -> list[str]:
-    """Return the C sources of std.fs; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in FILE_RUNTIME_SOURCES]
-
-
-def env_runtime_inputs() -> list[str]:
-    """Return the C sources of std.env; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in ENV_RUNTIME_SOURCES]
-
-
-def shared_memory_inputs() -> list[str]:
-    """Return the C sources of std.shared; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
-
-
-def worker_runtime_inputs() -> list[str]:
-    """Return the C sources of std.worker; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in WORKER_RUNTIME_SOURCES]
-
-
-def matrix_runtime_inputs() -> list[str]:
-    """Return the C sources of Matrix; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in MATRIX_RUNTIME_SOURCES]
-
-
-def property_runtime_inputs() -> list[str]:
-    """Return the C sources of property tests; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in PROPERTY_RUNTIME_SOURCES]
-
-
-def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
-    """Whether the program runs an event loop of its own: it has `async main` or runs async tests."""
-    for node in analyses[root_name]["body"]:
-        if node.type == ASTType.MAIN_DECLARATION and node.value.is_async:
-            return True
-        if test_mode and node.type == ASTType.TEST_DECLARATION and node.children[0].value.is_async:
-            return True
-    return False
-
-
-def runtime_link_options(
-    analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False, optimize: bool = False
-) -> dict[str, bool]:
-    """The runtime arguments of `link_program` for an analyzed graph and its linked LLVM IR."""
-    # A native that waits creates Tasks even when no Sigil code uses async syntax.
-    workers = WORKER_SYMBOLS.search(llvm_ir) is not None
-    waits = workers or EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
-    uses_async = waits or any(module.get("uses_async") for module in analyses.values())
-    return {
-        "async_runtime": uses_async,
-        "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
-        "files": FILE_SYMBOLS.search(llvm_ir) is not None,
-        "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
-        "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
-        "workers": workers,
-        "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
-        "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
-        "generators": any(module.get("uses_generators") for module in analyses.values()),
-        "optimize": optimize,
-    }
-
-
 # The runtime reads one block of memory as several types, and an overflow of its counters must not be undefined.
 OPTIMIZED_RUNTIME = ("-O2", "-fno-strict-aliasing", "-fwrapv")
-
-
-def generator_runtime_inputs() -> list[str]:
-    """Return the C sources of the generator runtime; tests can supply prebuilt objects instead."""
-    runtime_dir = Path(__file__).with_name("runtime")
-    return [str(runtime_dir / source) for source in GENERATOR_RUNTIME_SOURCES]
 
 
 def c_compiler() -> str:
@@ -546,8 +403,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.test:
-        if args.check or args.run or args.emit or args.verify:
-            print("Error: --test cannot be combined with --check, --run, --emit, --verify", file=sys.stderr)
+        if args.check or args.run or args.emit:
+            print("Error: --test cannot be combined with --check, --run, --emit", file=sys.stderr)
             return 1
         from src.test_runner import run_tests
 
@@ -561,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
             fail_fast=args.fail_fast,
             json_output=args.format == "json",
             properties=property_settings(args),
+            verify=args.verify,
         )
     if args.filter is not None or args.no_capture or args.fail_fast:
         print("Error: --filter, --no-capture, and --fail-fast require --test", file=sys.stderr)
@@ -749,9 +607,10 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             print(dump(ast, pretty=True))
         ast_path.write_text(dump(ast))
 
-    module_graph = None
+    module_graph = packages = None
     if not errors and ast is not None:
         try:
+            packages = load_packages(source_path, project, source_code)
             module_graph = load_module_graph(
                 source_path,
                 ast,
@@ -761,7 +620,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
                 root=project.root if project is not None else None,
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
-                packages=load_packages(source_path, project, source_code),
+                packages=packages,
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
@@ -774,9 +633,9 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
 
     build_cache = BuildCache(build_dir)
     key = None
-    must_verify = getattr(args, "verify", False)
+    request = proof_request(args, project, module_graph, packages, build_dir) if module_graph is not None else None
     if (
-        not must_verify
+        request is None
         and not args.check
         and not errors
         and nothing_to_run is None
@@ -798,7 +657,10 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         try:
             if module_graph is None:
                 raise RuntimeError("Module graph is missing after successful parsing")
-            module_analyses = analyze_module_graph(module_graph)
+            comptime = Runner(build_dir, check=args.check)
+            module_analyses = analyze_module_graph(
+                module_graph, comptime, check=args.check, optimize=args.optimize and not args.check
+            )
             analysis = module_analyses[module_graph.root_name]
         except* (SemanticError, TypeMismatchError) as eg:
             errors.extend(eg.exceptions)
@@ -807,14 +669,16 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             print("\nSemantic Analysis:")
             print("-" * 20)
             print(dump(analysis, pretty=True))
+            for line in (analysis or {}).get("evaluated_calls", ()):
+                print(f"Evaluated: {line}")
 
     failed = bool(errors)
-    if must_verify and module_graph is not None and module_analyses is not None and not failed:
+    if request is not None and module_graph is not None and module_analyses is not None and not failed:
         from src.verification import verify
 
-        report = verify(module_graph, module_analyses)
+        report = verify(module_graph, module_analyses, request)
         errors, failed = report.findings, report.failed
-        if args.format != "json" and not failed:
+        if args.format != "json" and not request.only_strict and report.summary:
             print(report.summary, file=sys.stderr)
 
     if args.check:

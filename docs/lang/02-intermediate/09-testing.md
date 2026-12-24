@@ -160,6 +160,11 @@ Good properties compare two ways to get one answer, or undo what was done:
 `parse(format(value))` is `value`, sorting twice changes nothing, a fast function
 agrees with a slow and simple one. Avoid repeating the code under test.
 
+Some failures need one exact number, which random values almost never hit. With the
+solver z3 installed, `sigil test --verify` also asks it for arguments that make the test
+fail, and runs them first. This works for the code that
+[static verification](../04-expert/17-static-verification.md#what-it-can-follow) can follow.
+
 ### Where the values come from
 
 | Type | Values |
@@ -198,6 +203,7 @@ test 'an address names its port'(port: Port):
 ```
 
 The generator reads limits like these, those of `len(value)`, and `value % 2 == 0`.
+A limit can be a constant, as in `value < LIMIT`.
 With another condition it makes values until one is valid. When almost none is, the test
 fails with `could not generate valid values`, and needs a generator.
 

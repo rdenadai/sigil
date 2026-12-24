@@ -70,6 +70,7 @@ Run [`06-control-flow.sl`](../../examples/01-basics/06-control-flow.sl) for
 all three examples in one program.
 
 `for` consumes ranges, arrays, lists, sets, `tuple[T, ...]` values, iterators,
+[objects with `iter`](../03-advanced/02-protocols.md#iteration),
 and Unicode strings whose loop value is `char`. Use `iter(map)` to loop over map
 entries. A tuple with a fixed number of elements, such as `(1, 'a')`, is not a
 sequence: take it apart with `let (number, letter) = ...`. Iterator errors

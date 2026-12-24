@@ -139,10 +139,10 @@ class ProtocolConformanceMixin:
                 if not self._takes_self(protocol):
                     return  # A protocol value has the members of its own protocol and of the parents.
                 note = f"A method takes another 'Self', and two values of '{value_type}' can have different types"
-            if protocol is not None and self._provides_protocol(protocol, value_type):
+            if protocol is not None and self._provides_protocol(protocol, value_type, protocol_arguments):
                 if error_code == "E0304":
                     return  # A bound: the specialized code calls the operation of the type.
-                self._reject_unboxed_value(protocol_type, value_type, node)
+                self._reject_unboxed_value(bound, value_type, node)
             self._raise_error(
                 f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
                 node,

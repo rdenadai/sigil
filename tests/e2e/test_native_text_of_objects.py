@@ -263,6 +263,23 @@ fn main() -> None:
 <b2> <new1> <b2> new1
 """,
     ),
+    "map_entries": (
+        """
+class T:
+    pub text: string
+    fn new(text: string):
+        self.text = text
+    pub fn to_string(self) -> string:
+        return `<{self.text}>`
+fn main() -> Result[None, PipelineError]:
+    let values = {`k{1}`: T(`a{1}`)}
+    print(try to_list(iter(values)))
+    for entry in iter(values):
+        print(`{entry}`)
+    return Ok(None)
+""",
+        "[(k1, <a1>)]\n(k1, <a1>)\n",
+    ),
 }
 
 

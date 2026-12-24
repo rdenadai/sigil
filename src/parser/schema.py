@@ -98,6 +98,7 @@ class ASTType(StrEnum):
     TERNARY_EXPRESSION = "TernaryExpression"
     TRY_EXPRESSION = "TryExpression"
     AWAIT_EXPRESSION = "AwaitExpression"
+    COMPTIME_EXPRESSION = "ComptimeExpression"
     COALESCE_EXPRESSION = "CoalesceExpression"
     SAFE_MEMBER_EXPRESSION = "SafeMemberExpression"
     PIPE_EXPRESSION = "PipeExpression"

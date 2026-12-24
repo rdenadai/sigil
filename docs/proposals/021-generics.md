@@ -89,6 +89,12 @@ type: with `fn first[T](a: T, b: Option[T])`, `first(w, 1)` takes `T` from `w`, 
 with `fn only[T](b: Option[T])`, `only(1)` has `T` as `int32`. A written type
 argument that names no type is `E0361`.
 
+A parameter that only a bound names comes from the methods that the bound requires.
+With `fn first[E, T: Iterable[E]](values: T)`, the call `first(names)` finds `T` in the
+argument and `E` in the return type of `iter` of that type. The same holds for an
+argument of type `Iterable[E]`. The arguments decide first, so in
+`fn find[E, T: Iterable[E]](values: T, value: E)` a wrong `value` does not fit the bound.
+
 A type parameter of a method hides one of its class with the same name; they stay
 different types. An override may name the type parameters of the method
 differently.

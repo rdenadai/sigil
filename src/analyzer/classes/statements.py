@@ -9,7 +9,7 @@ from src.analyzer.ownership import finished_parameter
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.type_system.bounds import bound_text
-from src.analyzer.unions.members import union_use_help
+from src.analyzer.place_help import place_help
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -306,6 +306,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                             parameter.default,
                             TypeMismatchError,
                             code="E0300",
+                            help=place_help(default, default_type, parameter_type, None),
                         )
                     self._convert_storage(default, parameter_type)
                 else:
@@ -454,7 +455,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 node,
                 TypeMismatchError,
                 code="E0300",
-                help=union_use_help(value_type, attr_type, f"Provide a value of type {attr_type}"),
+                help=place_help(value, value_type, attr_type, f"Provide a value of type {attr_type}"),
             )
         if value is not None and not synthetic_none:
             if (

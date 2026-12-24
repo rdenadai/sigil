@@ -64,6 +64,9 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             ):
                 node.metadata["negate_custom_payload"] = True
             return node
+        if token := self._accept({TokenKeyword.COMPTIME}):
+            self._ast["uses_comptime"] = True
+            return ASTNode(type=ASTType.COMPTIME_EXPRESSION, children=[self._unary()], token=token)
         return self._power_expression()
 
     def _postfix_expression(self) -> ASTNode:

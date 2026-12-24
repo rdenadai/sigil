@@ -1,19 +1,19 @@
 ---
 sep: 054
-status: partial
+status: implemented
 proposed: 2026-12-19
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Property-Based Testing
 
-> **Status:** partial. Tests with parameters, builtin and explicit generators,
+> **Status:** implemented. Tests with parameters, builtin and explicit generators,
 > shrinking, reports, and saved counterexamples work on Linux. A parameter of a
-> refinement type ([SEP-048](048-refinement-types.md)) gets valid values only. Seeding
-> cases from the counterexamples of a solver waits for
-> [SEP-055](055-static-verification.md). Extends the test runner of
+> refinement type ([SEP-048](048-refinement-types.md)) gets valid values only. With
+> `--verify` the counterexamples of a solver
+> ([SEP-055](055-static-verification.md)) run first. Extends the test runner of
 > [SEP-037](037-test-runner.md).
 
 **Guide:** [Testing](../lang/02-intermediate/09-testing.md#property-tests), [`std.testing`](../lang/std/testing.md). **Example:** [`20b-property-tests.sl`](../examples/02-intermediate/20b-property-tests.sl).
@@ -207,6 +207,17 @@ first and forgets it once it passes. With `--seed` a run depends on the seed alo
 The old seed may give other cases after an edit of the test, so the report of a saved
 case prints the command without `--seed`.
 
+### Counterexamples of a solver
+
+`sigil test --verify` first asks z3 ([SEP-055](055-static-verification.md)) for
+arguments that make a test fail. It does so for each test that gets all its values from
+the builtin generators and uses only what SEP-055 models; the others run as always. The
+arguments are only candidates, because of a function with a contract the solver knows no
+more than that contract. So the runner tries each one as a case, before the made-up
+cases. A case that fails is shrunk, reported, and saved like any other. A case that passes
+changes nothing. This finds what random values almost never hit, as in
+`assert_ne(id, 987654321012345)`.
+
 ### Reporting
 
 ```text
@@ -239,7 +250,8 @@ loop, or of the shrunk case:
  "status": "fail", "exit": -6, "stdout": "", "stderr": "...",
  "message": "killed by signal SIGABRT",
  "property": {"seed": 42, "cases": 37, "shrinks": 12,
-              "counterexample": {"items": "[0, 1]"}, "flaky": false, "saved": false}}
+              "counterexample": {"items": "[0, 1]"}, "flaky": false, "saved": false,
+              "solved": false}}
 ```
 
 ### Runtime PRNG
@@ -255,7 +267,8 @@ the same generator, so that a seed means one thing in Sigil.
 - A parameter of a refinement type ([SEP-048](048-refinement-types.md)) gets
   valid values only, also inside another type, as in `list[Port]` or
   `Option[Port]`. The compiler reads the simple limits of the condition, the
-  parts joined by `and` that compare `value` or its length with a literal, or
+  parts joined by `and` that compare `value` or its length with a literal or
+  a constant that the compiler knows ([SEP-047](047-design-by-contract.md)), or
   that have the form `value % n == r`, and the generator draws inside them.
   `1 <= value <= 65535` and `value % 2 == 0` therefore refuse nothing. Any other
   part is a filter: the generator makes another value until the condition
@@ -296,12 +309,11 @@ seed cases. Property testing is complete without it.
    text and JSON reports; runtime PRNG.
 2. `std.testing` with `Draw` and explicit generators; `set`, `map`,
    `Union`, `Result`.
-3. Refinement-type generators; seeding from SEP-055 counterexamples, once that
-   SEP finds any.
+3. Refinement-type generators; seeding from SEP-055 counterexamples.
 4. A saved failure database, so a fixed counterexample is replayed first on
    the next run.
 
-Implemented: phases 1, 2, and 4, and the generators of phase 3.
+Implemented: all four phases.
 
 This SEP can start early and in parallel with the rest of the series; it
 needs no new type-system feature.
@@ -335,7 +347,7 @@ Settled when the SEP was accepted (2026-12-23):
 
 ## Status
 
-Partial, 2026-12-24. Implemented on Linux:
+Implemented on Linux, 2026-12-24:
 
 - the grammar, the generator functions (`src/parser/properties.py`), and `E0396`;
 - `std.testing` (`src/std/testing.sl`);
@@ -345,13 +357,15 @@ Partial, 2026-12-24. Implemented on Linux:
 - the runner, shrinking, and saved counterexamples in `src/properties/`;
 - text and JSON reports, `--cases`, `--seed`, and `--max-shrinks`;
 - values of refinement types: `src/analyzer/refinements/domain.py` reads the
-  limits of a condition, and `src/runtime/testing/values.c` draws and filters.
+  limits of a condition, and `src/runtime/testing/values.c` draws and filters;
+- the arguments that a solver finds, with `--verify`: `src/verification/tests.py`
+  asks for them, and `src/runtime/testing/choices.c` turns them into choices.
 
 `tests/properties/` holds property tests of the builtin types and the standard
 library, written in Sigil.
 
-Missing: seeding from SEP-055 counterexamples. A builtin generator for enums
-([SEP-049](049-sum-types.md)) is not written yet; a test names its own.
+Records, classes, and enums ([SEP-049](049-sum-types.md)) have no builtin generator, as
+decided above; a test names its own.
 
 ## See also
 

@@ -27,7 +27,12 @@ from tests.analyzer.purity.programs import analyze, errors
         ("int32 where value % 3 == 4", Domain(step=3, remainder=1)),
         ("int32 where value % 2 == 0 and value % 3 == 0", Domain(step=2)),
         ("int32 where value % value == 0", Domain()),
-        ("int32 where value < LIMIT", Domain()),
+        ("int32 where value < LIMIT", Domain(None, 8)),
+        ("int32 where -LIMIT <= value and TOP >= value", Domain(-9, 40)),
+        ("int32 where value < config.TOP and value % STEP == 1", Domain(None, 39, step=4, remainder=1)),
+        ("int32 where value < OTHER", Domain()),
+        ("float64 where 0 < value < RATE", Domain(0.0, 9.5)),
+        ("string where len(value) < LONGEST", Domain(longest=8)),
         ("float64 where 0 < value < 0.5", Domain(0.0, 0.5)),
         ("string where 0 < len(value) <= 8", Domain(shortest=1, longest=8)),
         ("string where value.len() == 4", Domain(shortest=4, longest=4)),
@@ -37,8 +42,14 @@ from tests.analyzer.purity.programs import analyze, errors
     ],
 )
 def test_the_limits_of_a_condition(tmp_path: Path, declaration: str, expected: Domain) -> None:
-    source = f"const LIMIT = 9\ntype Small = int32 where value < 10\ntype Tested = {declaration}\n"
-    analyses = analyze(tmp_path, source)
+    constants = (
+        "const LIMIT = 9\nconst STEP = 2 + 2\nconst RATE: float64 = 9.5\nlet OTHER = 9\nconst LONGEST: int64 = 9\n"
+    )
+    source = (
+        "import config\nfrom config import TOP\n"
+        f"{constants}type Small = int32 where value < 10\ntype Tested = {declaration}\n"
+    )
+    analyses = analyze(tmp_path, source, config="export const TOP = 40\n")
     [symbol] = [analysis["symbols"]["Tested"] for analysis in analyses.values() if "Tested" in analysis["symbols"]]
     assert symbol.domain == expected
 

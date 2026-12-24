@@ -58,6 +58,7 @@ from src.analyzer.type_system import (
 from src.analyzer.float_range import fits_float
 from src.analyzer.matrix.elements import matrix_element_context, matrix_element_problem
 from src.analyzer.matrix.methods import converts_to_expected
+from src.analyzer.refinements.types import UncheckedLiteral
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.analyzer.type_system.resolution import TypeParameterScope
@@ -182,6 +183,8 @@ class AnalyzerBase(
         self._c_callbacks: dict[int, tuple[ASTNode, FunctionSymbol]] = {}
         # How many `unsafe:` blocks enclose the statement being analyzed.
         self._unsafe_depth = 0
+        self._contract_entries: list[ASTNode] = []
+        self._finite_copies: set[SemanticType] = set()
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_annotations: dict[
@@ -237,6 +240,7 @@ class AnalyzerBase(
         self._large_literals: list[ASTNode] = []
         # Names whose declaration failed, by symbol id.
         self._failed_symbols: dict[int, VariableSymbol] = {}
+        self.unchecked_literals: list[UncheckedLiteral] = []
         # Pipe stages, by node id, that the stage after them already analyzed as its piped value.
         self._analyzed_pipes: set[int] = set()
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
@@ -519,7 +523,9 @@ class AnalyzerBase(
                     continue
             body_type = body_types.get(id(body_node), self.node_types.get(id(body_node)))
             if body_type is not None:
-                self._validate_complex_collection_types(self._substitute_type(body_type, bindings), call_node)
+                body_type = self._substitute_type(body_type, bindings)
+                self._validate_complex_collection_types(body_type, call_node)
+                self._check_copies_end(body_type, body_node, call_node)  # type: ignore[attr-defined]
             if (check := body_node.metadata.get("deferred_element_check")) is not None:
                 method, element = check
                 element = self._substitute_type(element, bindings)  # type: ignore[attr-defined]

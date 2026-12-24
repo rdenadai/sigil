@@ -41,11 +41,14 @@ fn set(index: int64, value: T) -> PersistentVector[T]
 fn append(value: T) -> PersistentVector[T]
 fn pop() -> PersistentVector[T]
 fn equals(other: PersistentVector[T]) -> bool
+fn contains(value: T) -> bool
 fn to_list() -> list[T]
 fn iter() -> Iterator[T]
+fn reversed() -> Iterator[T]
 ```
 
-- `len(vector)` works too.
+- `len(vector)`, `value in vector`, `for value in vector`, `reversed(vector)`, and
+  `[...vector]` work too. `contains` compares each element.
 - `last` gives `None` for an empty vector.
 - `pop` returns the vector without its last element. It does not return the
   element: read it with `last` first. An empty vector stays empty.

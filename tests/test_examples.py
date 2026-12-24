@@ -13,6 +13,7 @@ from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
 from src.cli.project import find_project
 from src.codegen.base import CodegenError
+from src.comptime.runner import Runner
 from src.lexer.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph
@@ -130,9 +131,9 @@ def test_example_analyzes(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="codegen"))
-def test_example_compiles_to_verified_llvm(path: Path) -> None:
+def test_example_compiles_to_verified_llvm(path: Path, comptime_folder: Path) -> None:
     graph = _example_graph(path)
-    analyses = analyze_module_graph(graph)
+    analyses = analyze_module_graph(graph, Runner(comptime_folder, check=False))
     try:
         llvm_ir = compile_module_graph(graph, analyses)
     except CodegenError as error:
@@ -144,16 +145,14 @@ def test_example_compiles_to_verified_llvm(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="codegen"))
-def test_a_second_analysis_changes_nothing_in_an_example(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_second_analysis_changes_nothing_in_an_example(
+    path: Path, monkeypatch: pytest.MonkeyPatch, comptime_folder: Path
+) -> None:
     """A module whose effects grow is analyzed again, from the tree as it was parsed."""
-    parse_assembly = binding.parse_assembly
 
     def compiled() -> str:
-        # In the global context, LLVM would number the type names of a second compilation.
-        context = binding.create_context()
-        monkeypatch.setattr(binding, "parse_assembly", lambda text: parse_assembly(text, context))
         graph = _example_graph(path)
-        return compile_module_graph(graph, analyze_module_graph(graph))
+        return compile_module_graph(graph, analyze_module_graph(graph, Runner(comptime_folder, check=False)))
 
     try:
         once = compiled()

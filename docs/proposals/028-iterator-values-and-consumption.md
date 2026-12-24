@@ -139,6 +139,11 @@ body return, or iterator-error propagation. The rule also applies to managed
 generated `int64` pull index and the current item; it is not tuple
 destructuring.
 
+A loop over an object with `iter(self) -> Iterator[T]` is this loop over
+`value.iter()`, and so is a pipeline stage or a list spread of one
+([SEP-058](058-core-protocols.md#iteration)). `iter(cursor)` of an iterator gives the
+same cursor. `reversed(source)` gives an iterator that starts at the last element.
+
 Existing direct `for` lowering over concrete sources may remain separate while
 this protocol is introduced. Migration to one generic loop lowering is not a
 requirement of this SEP.

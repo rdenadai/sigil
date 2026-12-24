@@ -24,9 +24,9 @@ def analyses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     for module in (main, test_runner):
         original = module.analyze_module_graph
 
-        def analyze(graph, original=original):
+        def analyze(graph, *arguments, original=original, **options):
             calls.append(graph.root_name)
-            return original(graph)
+            return original(graph, *arguments, **options)
 
         monkeypatch.setattr(module, "analyze_module_graph", analyze)
     return calls

@@ -96,6 +96,7 @@ def test_known_bugs_give_small_counterexamples(tmp_path: Path) -> None:
         "counterexample": None,
         "flaky": False,
         "saved": False,
+        "solved": False,
     }
     expected = {
         "reverse once": {"items": "[0, 1]"},
@@ -219,6 +220,7 @@ def test_every_way_to_end_a_case_is_reported(tmp_path: Path) -> None:
         "counterexample": None,
         "flaky": True,
         "saved": False,
+        "solved": False,
     }
     # Output that looks like the protocol of the runner changes nothing.
     assert counterexample(found["prints a lot"]) == {"number": "5"}

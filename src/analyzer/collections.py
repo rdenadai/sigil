@@ -70,7 +70,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
                 written = only_written_lists(child.children[0])
-                source = self._node_type(self._visit_declared(child.children[0], declared))
+                source = self._spread_source(child, self._visit_declared(child.children[0], declared))  # type: ignore[attr-defined]
                 if isinstance(source, UnionType) and written:
                     # Each arm is still to be built, so its elements join those of the list around it.
                     self._leave_union(child.children[0])  # type: ignore[attr-defined]
@@ -79,7 +79,15 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                     continue
                 if not isinstance(source, CollectionType) or not source.name.startswith("list["):
                     self._require_known(source)
-                    self._raise_error("List spread requires a list source", child, TypeMismatchError, code="E0300")
+                    self._raise_error(
+                        "List spread requires a list source",
+                        child,
+                        TypeMismatchError,
+                        code="E0300",
+                        help="Spread `iter(values)` for its entries, or `values.keys()`"
+                        if isinstance(source, MapType)
+                        else None,
+                    )
                     source = CollectionType("list", UnknownType())
                 self._record_type(child, source)
                 elements.append(source.element.wide or source.element)

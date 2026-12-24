@@ -13,6 +13,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.expressions.text import base_type, text_parts
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, source_names
+from src.analyzer.iterables import iterated_element
 from src.analyzer.types import (
     CHAR,
     INT64,
@@ -21,6 +22,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EntryType,
     EnumType,
     MapType,
     MatrixType,
@@ -108,6 +110,8 @@ class TextCodegenMixin:
             return self._emit_text(value, kind)
         if node.value in {"equals", "hash", "compare"}:
             return self._emit_provided_equality(node, value, kind, provided=declared is not None)
+        if node.value in {"iter", "reversed"} and iterated_element(kind, node.value) is not None:
+            return self._emit_provided_iterator(node.value, value, kind)
         if node.value == "len" and isinstance(kind, TupleType):
             if not kind.variadic:
                 return ir.Constant(ir.IntType(64), len(kind.elements))
@@ -210,6 +214,7 @@ class TextCodegenMixin:
                 ResultType: self._write_result_text,
                 UnionType: self._write_union_text,
                 TupleType: self._write_sequence_text if getattr(kind, "variadic", False) else self._write_tuple_text,
+                EntryType: self._write_tuple_text,
                 MapType: self._write_sequence_text,
                 ArrayType: self._write_sequence_text,
                 CollectionType: self._write_sequence_text,

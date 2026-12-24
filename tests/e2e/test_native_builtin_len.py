@@ -224,3 +224,22 @@ fn main() -> None:
 """,
         "3\n2\n2\n",
     )
+
+
+def test_a_pipe_into_len_calls_the_method(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Words:
+    pub items: list[string] = ['a', 'b']
+
+    pub fn len(self) -> int64:
+        return self.items.len()
+
+fn main() -> None:
+    let words = Words()
+    print(words |> len)
+    print(Words() |> len())
+    print([1, 2, 3] |> len)
+""",
+        "2\n2\n3\n",
+    )

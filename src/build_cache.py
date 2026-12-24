@@ -60,7 +60,7 @@ def file_state(path: Path) -> tuple[str, int, int, int, int, int]:
 
 
 @cache
-def _compiler_states() -> tuple[tuple[str, int, int, int, int, int], ...]:
+def compiler_states() -> tuple[tuple[str, int, int, int, int, int], ...]:
     """The source files of this compiler and of llvmlite, with the LLVM library that prints the IR."""
     source = Path(__file__).resolve().parent
     files = [*sorted(source.rglob("*.py")), source / "std" / "core.sl"]  # Every module has the core protocols.
@@ -69,6 +69,11 @@ def _compiler_states() -> tuple[tuple[str, int, int, int, int, int], ...]:
         files += sorted(Path(folder).rglob("*.py"))
         files += sorted(path for path in (Path(folder) / "binding").glob("*llvmlite*") if path.is_file())
     return tuple(map(file_state, files))
+
+
+def compiler_changed() -> bool:
+    """Whether someone is editing the compiler: the running code may be older than the files of a key."""
+    return any(state[5] > _STARTED - _SETTLED_NS for state in compiler_states())
 
 
 def _tool_states(name: str) -> list[object] | None:
@@ -97,7 +102,7 @@ def cache_key(graph: ModuleGraph, *, optimize: bool, **options: bool) -> str | N
     if None in tools or not all(digest for *_, digest in modules):
         return None
     machine = (sys.version, sys.platform, platform.machine())
-    parts = (_FORMAT, machine, _compiler_states(), tools, optimize, sorted(options.items()), graph.root_name, modules)
+    parts = (_FORMAT, machine, compiler_states(), tools, optimize, sorted(options.items()), graph.root_name, modules)
     return sha256(repr(parts).encode()).hexdigest()
 
 
@@ -140,8 +145,8 @@ class BuildCache:
         """Save a build. A failure only costs the next build its shortcut."""
         if key is None or self._folder.is_symlink():
             return
-        if any(state[5] > _STARTED - _SETTLED_NS for state in _compiler_states()):
-            return  # Someone is editing the compiler: the running code may be older than the files of the key.
+        if compiler_changed():
+            return
         fields = {"ir": len(build.llvm_ir), "optimized": len(build.optimized_ir), "runtime": build.runtime_options}
         body = json.dumps(fields).encode() + b"\n" + build.llvm_ir + build.optimized_ir + build.object_file
         if len(body) > MAX_CACHE_BYTES:
