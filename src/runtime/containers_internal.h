@@ -55,6 +55,8 @@ struct sigil_map {
 void sigil_set_close(const sigil_set *set);
 void sigil_map_close(const sigil_map *map);
 
+/* Compiled code reads this storage for plain elements. A new state that refuses an access must also be checked in
+ * src/codegen/element_access.py. */
 struct sigil_array {
     uint64_t refcount;
     uint64_t length;
