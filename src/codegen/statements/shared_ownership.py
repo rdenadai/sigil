@@ -17,6 +17,8 @@ from src.analyzer.types import GenericType, OptionType, RecordType, ResultType, 
 from src.codegen.union_typeops import union_member_inline
 
 # Inline code for a value of at most this many parts is as short as the call, its slot and its store.
+# A record keeps a larger field in a cell (record_cells.py). C code of `std` writes records with fields of up to 4
+# parts at their offsets, such as `ExitStatus` in src/runtime/std/process.c, so this is never below 4.
 MAX_INLINE_PARTS = 16
 
 

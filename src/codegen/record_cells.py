@@ -35,7 +35,8 @@ class RecordCellType(HandleType):
     content: SemanticType
 
     def __init__(self, content: SemanticType) -> None:
-        object.__setattr__(self, "name", f"cell[{content}]")
+        # Types compare by name, so the name is one that no type of a program can have.
+        object.__setattr__(self, "name", f"cell of {content}")
         object.__setattr__(self, "content", content)
 
 

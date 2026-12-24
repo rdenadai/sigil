@@ -357,3 +357,63 @@ async fn main() -> None:
     print(q.row == p.row and q == Page { row: row('a'), more: row('later') })
 """
     run_with_asan(tmp_path, source, "a! no\na! later\ntrue\n")
+
+
+def test_a_type_of_the_program_can_have_the_name_cell(tmp_path: Path) -> None:
+    source = """enum cell[T]:
+    One { v: T }
+record Big:
+    a: tuple[string, string, string, string, string, string]
+    b: tuple[string, string, string, string, string, string]
+    c: tuple[string, string, string, string, string, string]
+record Holder:
+    big: Big
+    box: cell[Big]
+fn big(s: string) -> Big:
+    let t = (`{s}1`, 'b', 'c', 'd', 'e', 'f')
+    return Big { a: t, b: t, c: t }
+fn main() -> None:
+    let first = Holder { big: big('x'), box: cell.One { v: big('y') } }
+    let same = Holder { big: big('x'), box: cell.One { v: big('y') } }
+    print(first == same)
+    let seen: map[Holder, int32] = {first: 1}
+    print(seen.get(same, 0))
+"""
+    run_with_asan(tmp_path, source, "true\n1\n")
+
+
+def test_an_operand_that_fails_and_a_second_resume_keep_the_cells(tmp_path: Path) -> None:
+    source = """record Big:
+    a: tuple[string, string, string, string, string, string]
+    b: tuple[string, string, string, string, string, string]
+    c: tuple[string, string, string, string, string, string]
+record Two:
+    x: Big
+    y: Big
+    n: int32
+effect Ask:
+    fn n(b: Big) -> int32:
+        ...
+fn big(s: string) -> Big:
+    let t = (`{s}1`, 'b', 'c', 'd', 'e', 'f')
+    return Big { a: t, b: t, c: t }
+fn number(good: bool) -> Result[int32, string]:
+    return good ? Ok(1) : Err('no')
+fn two(good: bool) -> Result[Two, string]:
+    return Ok(Two { x: big('x'), y: big('y'), n: try number(good) })
+fn work() -> string & {Ask}:
+    let kept = big('k')
+    let t = Two { x: kept, y: big('z'), n: perform Ask.n(kept) }
+    return `{t.x.a[0]}{t.y.b[1]}{t.n}`
+fn main() -> None:
+    match two(false):
+        Ok(_) => print('made')
+        Err(e) => print(e)
+    print(two(true) == two(true))
+    print(handle work():
+        effect Ask.n(b):
+            let first = resume 1
+            let second = resume 2
+            return `{first}|{second}|{b.a[0]}`)
+"""
+    run_with_asan(tmp_path, source, "no\ntrue\nk1b1|k1b2|k1\n")
