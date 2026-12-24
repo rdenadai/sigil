@@ -265,6 +265,7 @@ typedef struct sigil_junction_retype_case {
 } sigil_junction_retype_case;
 
 sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *items, uint64_t length);
+sigil_junction *sigil_junction_share(uint8_t mode, const sigil_junction_input *items, uint64_t length);
 sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_junction_retype_case *cases,
                                      uint64_t case_count);
 uint8_t sigil_junction_collapse_bool(const sigil_junction *junction);

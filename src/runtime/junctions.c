@@ -17,7 +17,10 @@ struct sigil_junction {
     sigil_junction_member *members;
 };
 
-sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *items, uint64_t length) {
+static sigil_junction *sigil_junction_build(
+    uint8_t mode, const sigil_junction_input *items, uint64_t length,
+    void (*put)(const sigil_type_ops *ops, void *destination, const void *source)
+) {
     if (mode > 1 || (length != 0 && items == NULL) || !sigil_allocation_fits(length, sizeof(sigil_junction_member))) {
         abort();
     }
@@ -34,10 +37,19 @@ sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *ite
         if (input->ops == NULL || input->type_name == NULL || input->value == NULL) abort();
         void *value = sigil_alloc_payload(1, (size_t)input->ops->size, input->ops->alignment);
         if (value == NULL) sigil_abort_oom();
-        sigil_value_snapshot(input->ops, value, input->value);
+        put(input->ops, value, input->value);
         junction->members[index] = (sigil_junction_member){input->ops, input->type_name, value, input->print};
     }
     return junction;
+}
+
+sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *items, uint64_t length) {
+    return sigil_junction_build(mode, items, length, sigil_value_snapshot);
+}
+
+/* A junction of the values themselves, for one operation: the code that runs for each member can change them. */
+sigil_junction *sigil_junction_share(uint8_t mode, const sigil_junction_input *items, uint64_t length) {
+    return sigil_junction_build(mode, items, length, sigil_value_copy);
 }
 
 sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_junction_retype_case *cases,

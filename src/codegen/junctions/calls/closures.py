@@ -222,7 +222,7 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                         self._builder.bitcast(address, self._llvm_type(semantic_type).as_pointer())
                     )
                     temporary_receiver = self._emit_junction_values(
-                        receiver_type.mode, [(callable_value, semantic_type, False)]
+                        receiver_type.mode, [(callable_value, semantic_type, False)], share=True
                     )
                     slot = self._builder.alloca(pointer, name="nested_callable_receiver")
                     self._builder.store(temporary_receiver, slot)

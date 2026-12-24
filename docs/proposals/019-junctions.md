@@ -107,6 +107,10 @@ match arm such as `found: any[int32] => ...` read the junction out of an
 Cartesian product. The function is checked for every concrete member-type
 combination.
 
+An operand or an argument that is not a junction is the value itself in every
+call, not a copy: in `door.open(any(80, 81))` and `account + any(first, second)`,
+what the method writes to `self` stays in the object, as in `open(door, any(80, 81))`.
+
 Collection members are frozen snapshots within a junction. Read-only array,
 list, set, and map methods distribute; `list.append`, `array.set`, and
 `map.set` are rejected during analysis rather than trapping at runtime.
