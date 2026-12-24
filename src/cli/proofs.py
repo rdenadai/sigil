@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from argparse import Namespace
+from argparse import ArgumentParser, Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,6 +14,21 @@ from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
     from src.verification import Request
+
+
+# The value of `--verify=remove`.
+REMOVE = "remove"
+
+
+def add_removal_argument(parser: ArgumentParser) -> None:
+    # An option with its value in its name: `--verify` alone must not take the file after it for a value.
+    parser.add_argument(
+        "--verify=remove",
+        dest="verify",
+        action="store_const",
+        const=REMOVE,
+        help="As --verify, and leave out the proven overflow, division and shift checks",
+    )
 
 
 def _is_strict(node: ASTNode) -> bool:
@@ -36,15 +51,18 @@ def proof_request(
             return None
     from src.verification import BUILD_RESOURCES, CHECK_RESOURCES, Request
 
+    removes = getattr(args, "verify", False) == REMOVE
     return Request(
         strict=is_strict,
         only_strict=not getattr(args, "verify", False),
         solver=settings.solver if settings is not None else None,
         dependencies=dependencies,
-        answers=build_dir / f".{args.file.stem}.proofs.json",
+        # Whoever could change the saved answers could take a check out of the program.
+        answers=None if removes else build_dir / f".{args.file.stem}.proofs.json",
         saves_answers=not args.check,
         resources=CHECK_RESOURCES if args.check else BUILD_RESOURCES,
+        removes=removes,
     )
 
 
-__all__ = ["proof_request"]
+__all__ = ["REMOVE", "add_removal_argument", "proof_request"]

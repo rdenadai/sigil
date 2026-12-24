@@ -32,7 +32,7 @@ from src.build_files import BuildFiles, link_or_copy
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
-from src.cli.proofs import proof_request
+from src.cli.proofs import REMOVE, add_removal_argument, proof_request
 from src.cli.entry import complete_entry, has_c_exports
 from src.cli.toolchain import (
     LinkOptions,
@@ -349,6 +349,7 @@ def build_parser() -> ArgumentParser:
     )
     parser.add_argument("--check", action="store_true", help="Stop after semantic analysis; do not codegen")
     parser.add_argument("--verify", action="store_true", help="Prove contracts and refinements with z3; warn otherwise")
+    add_removal_argument(parser)
     parser.add_argument(
         "--format",
         choices=["text", "json"],
@@ -402,6 +403,9 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: arguments after -- require --run", file=sys.stderr)
         return 1
 
+    if args.verify == REMOVE and (args.check or args.test):
+        print("Error: --verify=remove changes a build; it cannot be combined with --check, --test", file=sys.stderr)
+        return 1
     if args.test:
         if args.check or args.run or args.emit:
             print("Error: --test cannot be combined with --check, --run, --emit", file=sys.stderr)

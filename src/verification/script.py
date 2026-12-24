@@ -3,6 +3,10 @@
 Every operation here has the exact meaning of the code that `src/codegen/expressions/operators.py` and
 `src/codegen/casts.py` emit, on bit vectors of the same width. `tests/e2e/verification/test_exact_operations.py`
 compares each one with a compiled program for every pair of `int8`.
+
+The same function is written a second time with the integers of mathematics, where a product is easy for a solver and
+hard for it on bits. Every number is the one that its bits mean, and an operation that would not fit stopped the
+program before. A few operations on bits have no such form, and give a number of which only the type is known.
 """
 
 from __future__ import annotations
@@ -56,6 +60,8 @@ class Check:
 
     goal: str
     text: str
+    # What a build can leave out when this always holds: "overflow", "zero", "quotient" or "shift".
+    trap: str = ""
 
 
 def limits(kind: SemanticType) -> tuple[int, int]:
@@ -73,6 +79,28 @@ def bits(number: int, width: int) -> str:
 
 def constant(number: int, kind: SemanticType) -> Value:
     return Value(kind, bits(number, WIDTHS[kind]))
+
+
+def number(value: Value) -> int | None:
+    """The number that a literal stands for."""
+    if not value.term.startswith("(_ bv") or value.kind == BOOL:
+        return None
+    lowest, highest = limits(value.kind)
+    found = int(value.term[5:].split()[0])
+    return found - highest + lowest - 1 if found > highest else found
+
+
+def whole(value: Value | int) -> str:
+    """A value as an integer of mathematics."""
+    known = value if isinstance(value, int) else number(value)
+    if known is None:
+        assert isinstance(value, Value)
+        return value.term
+    return str(known) if known >= 0 else f"(- {-known})"
+
+
+def _within(term: str, lowest: int, highest: int) -> str:
+    return f"(and (<= {whole(lowest)} {term}) (<= {term} {whole(highest)}))"
 
 
 def boolean(value: bool) -> Value:
@@ -94,37 +122,62 @@ class Script:
 
     def __init__(self) -> None:
         self.lines: list[str] = []
+        # The same lines with integers of mathematics. A line is empty when nothing there needs its name.
+        self.whole_lines: list[str] = []
+        # The first line with a value that they do not know, and with a product of two values that nobody knows.
+        self.first_unknown: int | None = None
+        self.first_product: int | None = None
         self._names = 0
         # The bounds of a term that are narrower than its type, as after a conversion to a wider one.
         self._bounds: dict[str, tuple[int, int]] = {}
 
     def _limits(self, value: Value) -> tuple[int, int]:
-        if value.term.startswith("(_ bv"):
-            number = int(value.term[5:].split()[0])
-            lowest, highest = limits(value.kind)
-            return (number - highest + lowest - 1,) * 2 if number > highest else (number, number)
+        if (known := number(value)) is not None:
+            return known, known
         return self._bounds.get(value.term, limits(value.kind))
 
     def _name(self, prefix: str) -> str:
         self._names += 1
         return f"{prefix}{self._names}"
 
+    def _add(self, line: str, whole_line: str) -> None:
+        self.lines.append(line)
+        self.whole_lines.append(whole_line)
+
+    @staticmethod
+    def _declaration(name: str, kind: SemanticType) -> str:
+        return f"(declare-fun {name} () Int) (assert {_within(name, *limits(kind))})"
+
     def declare(self, kind: SemanticType) -> Value:
         """Return a value of which only the type is known."""
         name = self._name("v")
-        self.lines.append(f"(declare-fun {name} () {sort(kind)})")
+        line = f"(declare-fun {name} () {sort(kind)})"
+        self._add(line, line if kind == BOOL else self._declaration(name, kind))
         return Value(kind, name)
 
-    def define(self, kind: SemanticType, term: str) -> Value:
-        """Give a term a name, so that no text grows with the number of its uses."""
+    def define(self, kind: SemanticType, term: str, exact: str | None = None) -> Value:
+        """Give a term a name, so that no text grows with the number of its uses.
+
+        `exact` is the term with integers of mathematics, or nothing when the name has no use there. Without it a truth
+        value has the same text, and a number is not known.
+        """
         if not term.startswith("(") or term.startswith("(_ bv"):
             return Value(kind, term)
         name = self._name("t")
-        self.lines.append(f"(define-fun {name} () {sort(kind)} {term})")
+        if exact is None and kind != BOOL:
+            self.first_unknown = len(self.lines) if self.first_unknown is None else self.first_unknown
+            second = self._declaration(name, kind)
+        else:
+            text = term if exact is None else exact
+            second = f"(define-fun {name} () {'Bool' if kind == BOOL else 'Int'} {text})" if text else ""
+        self._add(f"(define-fun {name} () {sort(kind)} {term})", second)
         return Value(kind, name)
 
     def add_fact(self, term: str) -> None:
-        self.lines.append(f"(assert {term})")
+        self._add(f"(assert {term})", f"(assert {term})")
+
+    def _check(self, goal: str, exact: str, text: str, trap: str = "") -> Check:
+        return Check(self.define(BOOL, goal, exact).term, text, trap)
 
     # Conditions.
 
@@ -167,7 +220,8 @@ class Script:
                 else:
                     fields.append(tuple(self.choose(condition, *pair) for pair in zip(one, other, strict=True)))
             return Sum(first.kind, self.choose(condition, first.tag, second.tag), tuple(fields))
-        return self.define(first.kind, f"(ite {condition} {first.term} {second.term})")
+        exact = f"(ite {condition} {whole(first)} {whole(second)})"
+        return self.define(first.kind, f"(ite {condition} {first.term} {second.term})", exact)
 
     # Integers.
 
@@ -175,7 +229,11 @@ class Script:
         """Convert an integer to a type that holds every value of its own."""
         if value.kind == kind:
             return value
-        result = self.define(kind, _extend(value.term, WIDTHS[kind] - WIDTHS[value.kind], signed=value.kind != BYTE))
+        if (known := number(value)) is not None:
+            return constant(known, kind)
+        result = self.define(
+            kind, _extend(value.term, WIDTHS[kind] - WIDTHS[value.kind], signed=value.kind != BYTE), whole(value)
+        )
         self._bounds[result.term] = self._limits(value)
         return result
 
@@ -185,41 +243,62 @@ class Script:
         more = width if operator == "*" else 1
         signed = kind != BYTE
         name = _ARITHMETIC[operator]
-        result = self.define(kind, f"({name} {left.term} {right.term})")
+        if operator == "*" and number(left) is None and number(right) is None and self.first_product is None:
+            self.first_product = len(self.lines)
+        exact = f"({operator} {whole(left)} {whole(right)})"
+        result = self.define(kind, f"({name} {left.term} {right.term})", exact)
         text = f"this {_WORDS[operator]} fits {kind}"
         ends = [_exact(operator, one, other) for one in self._limits(left) for other in self._limits(right)]
         lowest, highest = limits(kind)
         if lowest <= min(ends) and max(ends) <= highest:
             # It always fits, as a product of two `int32` in `int64`, which is hard for a solver.
             self._bounds[result.term] = min(ends), max(ends)
-            return result, Check("true", text)
-        exact = " ".join(_extend(side.term, more, signed=signed) for side in (left, right))
-        goal = f"(= {_extend(result.term, more, signed=signed)} ({name} {exact}))"
-        return result, Check(goal, text)
+            return result, Check("true", text, "overflow")
+        sides = " ".join(_extend(side.term, more, signed=signed) for side in (left, right))
+        goal = f"(= {_extend(result.term, more, signed=signed)} ({name} {sides}))"
+        return result, self._check(goal, _within(result.term, lowest, highest), text, "overflow")
 
     def division(self, operator: str, left: Value, right: Value) -> tuple[Value, list[Check]]:
         """`//` and `%` of signed integers, which round the quotient down."""
         kind, width = left.kind, WIDTHS[left.kind]
         zero, minus_one = bits(0, width), bits(-1, width)
-        checks = [Check(f"(distinct {right.term} {zero})", "this divisor is not 0")]
+        checks = [
+            self._check(
+                f"(distinct {right.term} {zero})", f"(distinct {whole(right)} 0)", "this divisor is not 0", "zero"
+            )
+        ]
         divisor = right
         if operator == "%":
-            divisor = self.define(kind, f"(ite (= {right.term} {minus_one}) {bits(1, width)} {right.term})")
+            divisor = self.define(kind, f"(ite (= {right.term} {minus_one}) {bits(1, width)} {right.term})", "")
         else:
             lowest = bits(-(2 ** (width - 1)), width)
             overflows = f"(and (= {left.term} {lowest}) (= {right.term} {minus_one}))"
-            checks.append(Check(f"(not {overflows})", f"this quotient fits {kind}"))
-        remainder = self.define(kind, f"(bvsrem {left.term} {divisor.term})").term
+            edge = f"(not (and (= {whole(left)} {whole(limits(kind)[0])}) (= {whole(right)} (- 1))))"
+            checks.append(self._check(f"(not {overflows})", edge, f"this quotient fits {kind}", "quotient"))
+        remainder = self.define(kind, f"(bvsrem {left.term} {divisor.term})", "").term
         adjust = self.define(
             BOOL,
             f"(and (distinct {remainder} {zero}) (bvslt (bvxor {remainder} {divisor.term}) {zero}))",
+            "",
         ).term
         if operator == "%":
             result = f"(ite {adjust} (bvadd {remainder} {divisor.term}) {remainder})"
         else:
-            quotient = self.define(kind, f"(bvsdiv {left.term} {divisor.term})").term
+            quotient = self.define(kind, f"(bvsdiv {left.term} {divisor.term})", "").term
             result = f"(ite {adjust} (bvsub {quotient} {bits(1, width)}) {quotient})"
-        return self.define(kind, result), checks
+        return self.define(kind, result, self._rounded(operator, left, right)), checks
+
+    @staticmethod
+    def _rounded(operator: str, left: Value, right: Value) -> str:
+        """`div` and `mod` of the solver round down when the divisor is positive."""
+        up = f"({'div' if operator == '//' else 'mod'} {whole(left)} {whole(right)})"
+        down = f"(div (- {whole(left)}) (- {whole(right)}))"
+        if operator == "%":
+            down = f"(- (mod (- {whole(left)}) (- {whole(right)})))"
+        known = number(right)
+        if known is None:
+            return f"(ite (> {right.term} 0) {up} {down})"
+        return up if known > 0 else down
 
     def binary(
         self, operator: str, left: Value, right: Value, *, most_shift: int | None = None
@@ -233,31 +312,46 @@ class Script:
             return self.division(operator, left, right)
         if operator in _SHIFTS:
             most = width if most_shift is None else most_shift
-            check = Check(f"(bvult {right.term} {bits(most, width)})", f"this shift count is from 0 to {most - 1}")
+            check = self._check(
+                f"(bvult {right.term} {bits(most, width)})",
+                _within(whole(right), 0, most - 1),
+                f"this shift count is from 0 to {most - 1}",
+                "shift",
+            )
             return self.define(kind, f"({_SHIFTS[operator]} {left.term} {right.term})"), [check]
         return self.define(kind, f"({_BITS[operator]} {left.term} {right.term})"), []
 
     def negate(self, value: Value) -> tuple[Value, Check]:
         lowest = bits(limits(value.kind)[0], WIDTHS[value.kind])
-        check = Check(f"(distinct {value.term} {lowest})", f"this negated value fits {value.kind}")
-        return self.define(value.kind, f"(bvneg {value.term})"), check
+        edge = f"(distinct {whole(value)} {whole(limits(value.kind)[0])})"
+        check = self._check(
+            f"(distinct {value.term} {lowest})", edge, f"this negated value fits {value.kind}", "overflow"
+        )
+        return self.define(value.kind, f"(bvneg {value.term})", f"(- {whole(value)})"), check
 
     def complement(self, value: Value) -> Value:
-        return self.define(value.kind, f"(bvnot {value.term})")
+        return self.define(value.kind, f"(bvnot {value.term})", f"(- (- {whole(value)}) 1)")
 
     def compare(self, operator: str, left: Value, right: Value) -> Value:
         if operator in {"==", "!="}:
-            return self.define(BOOL, f"({'=' if operator == '==' else 'distinct'} {left.term} {right.term})")
+            name = "=" if operator == "==" else "distinct"
+            return self.define(BOOL, f"({name} {left.term} {right.term})", f"({name} {whole(left)} {whole(right)})")
         name = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge"}[operator]
         sign = "u" if left.kind == BYTE else "s"
-        return self.define(BOOL, f"(bv{sign}{name} {left.term} {right.term})")
+        exact = f"({operator} {whole(left)} {whole(right)})"
+        return self.define(BOOL, f"(bv{sign}{name} {left.term} {right.term})", exact)
+
+    def step(self, value: Value, change: int) -> Value:
+        """The next value of a range. Whoever uses it knows that it fits."""
+        term = f"(bvadd {value.term} {bits(change, WIDTHS[value.kind])})"
+        return self.define(value.kind, term, f"(+ {whole(value)} {whole(change)})")
 
     def cast(self, value: Value, kind: SemanticType) -> tuple[Value, list[Check]]:
         """An explicit conversion. One to a narrower type drops bits; only one to a byte can stop the program."""
         if value.kind == kind:
             return value, []
         if kind == BOOL:
-            return self.define(BOOL, f"(distinct {value.term} {bits(0, WIDTHS[value.kind])})"), []
+            return self.compare("!=", value, constant(0, value.kind)), []
         width = WIDTHS[kind]
         source = WIDTHS[value.kind]
         checks = []
@@ -265,11 +359,27 @@ class Script:
             inside = f"(bvsge {value.term} {bits(0, source)})"
             if source > 8:
                 inside = f"(and {inside} (bvslt {value.term} {bits(256, source)}))"
-            checks.append(Check(inside, "this value fits byte"))
+            checks.append(self._check(inside, _within(whole(value), 0, 255), "this value fits byte"))
         if source < width:
             return self.widen(value, kind), checks
         term = value.term if source == width else f"((_ extract {width - 1} 0) {value.term})"
-        return self.define(kind, term), checks
+        exact = whole(value)
+        if kind != BYTE:
+            half = 2 ** (width - 1)
+            exact = f"(- (mod (+ {exact} {half}) {2 * half}) {half})"
+        return self.define(kind, term, exact), checks
 
 
-__all__ = ["COMPARISONS", "OPERATORS", "WIDTHS", "Check", "Script", "Value", "boolean", "constant", "limits", "sort"]
+__all__ = [
+    "COMPARISONS",
+    "OPERATORS",
+    "WIDTHS",
+    "Check",
+    "Script",
+    "Value",
+    "boolean",
+    "constant",
+    "limits",
+    "number",
+    "sort",
+]

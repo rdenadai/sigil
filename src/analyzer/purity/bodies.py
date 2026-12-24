@@ -68,7 +68,6 @@ HOLDERS = frozenset(
         ASTType.BINARY_EXPRESSION,
         ASTType.TYPE_TEST,
         ASTType.RANGE_EXPRESSION,
-        ASTType.ASSERT_STATEMENT,
         ASTType.JUNCTION_LITERAL,
         ASTType.ARRAY_LITERAL,
         ASTType.LIST_LITERAL,

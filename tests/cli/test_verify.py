@@ -61,8 +61,8 @@ def test_a_proven_function_has_no_diagnostic(tmp_path, program, monkeypatch, cap
     text = asked.read_text()
     assert text.startswith("(set-option :produce-models true)\n(set-option :rlimit 1000000)\n(set-logic QF_BV)\n")
     assert text.endswith(
-        "(assert (not (= ((_ sign_extend 1) t2) (bvadd ((_ sign_extend 1) v1) "
-        "((_ sign_extend 1) (_ bv1 32))))))\n(check-sat)\n(get-value (v1))\n"
+        "(define-fun t3 () Bool (= ((_ sign_extend 1) t2) (bvadd ((_ sign_extend 1) v1) "
+        "((_ sign_extend 1) (_ bv1 32)))))\n(assert (not t3))\n(check-sat)\n(get-value (v1))\n"
     )
     assert not (program.parent / "build").exists()
 
@@ -223,6 +223,35 @@ def test_a_build_saves_the_answers_and_a_check_only_reads_them(
     assert main([str(program), "--check", "--verify"]) == 0
     assert _count(tmp_path) == 3
     assert (saved.read_bytes(), saved.stat().st_mtime_ns) == before
+
+
+def test_a_build_removes_checks_only_with_a_new_proof(tmp_path, program, monkeypatch, capsys, toolchain) -> None:
+    program.write_text(SOURCE + PROGRAM_END)
+    _use_solver(tmp_path, monkeypatch, "echo unsat")
+    assert main([str(program), "--verify"]) == 0
+    module = tmp_path / "build/program.ll"
+    assert "trap_integer_overflow" in module.read_text()
+    saved = tmp_path / "build/.program.proofs.json"
+    before = saved.read_bytes()
+    capsys.readouterr()
+    # The file says that the check holds, but only the solver can take it out.
+    assert main([str(program), "--verify=remove"]) == 0
+    assert _count(tmp_path) == 2
+    assert saved.read_bytes() == before
+    assert capsys.readouterr().err == "verified 1 function(s), 0 not proven, 0 not verified; removed 1 check(s)\n"
+    assert "trap_integer_overflow" not in module.read_text()
+    # The next build does not reuse that program.
+    assert main([str(program)]) == 0
+    assert "trap_integer_overflow" in module.read_text()
+    _use_solver(tmp_path, monkeypatch, "echo unknown")
+    assert main([str(program), "--verify=remove"]) == 0
+    assert "trap_integer_overflow" in module.read_text()
+
+
+@pytest.mark.parametrize("other", ["--check", "--test"])
+def test_only_a_build_can_remove_checks(program, capsys, other) -> None:
+    assert main([str(program), "--verify=remove", other]) == 1
+    assert "--verify=remove changes a build" in capsys.readouterr().err
 
 
 def test_another_solver_version_asks_again(tmp_path, program, monkeypatch, capsys, toolchain) -> None:

@@ -1,13 +1,18 @@
 """Lowering of the checks that a contract adds, which `src/analyzer/contracts` writes as assert statements."""
 
+from collections.abc import Callable
 from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import BOOL
-from src.parser.schema import ASTNode
+from src.analyzer.contracts.loops import checks_of
+from src.analyzer.contracts.lowering import only_compares
+from src.analyzer.types import BOOL, BYTE, CHAR, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING
+from src.parser.schema import ASTNode, ASTType
 
 TEXT = ir.IntType(8).as_pointer()
+# Values of these types compare without a call of a function that can stop the program.
+_READY = (BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING)
 
 
 def place_of(node: ASTNode) -> str:
@@ -33,6 +38,63 @@ class ContractCodegenMixin:
             mark = self._contract_runtime("sigil_contract_call", ir.VoidType(), TEXT)
             self._builder.call(mark, (self._emit_string(place_of(node)),))
 
+    def _loop_check_can_stop(self: Any, node: ASTNode) -> bool:
+        condition = node.children[0]
+        ready, pending = set(), [condition]
+        while pending:
+            part = pending.pop()
+            pending.extend(part.children)
+            if part.type == ASTType.IDENTIFIER and self._node_semantic_type(part) in _READY:
+                ready.add(part.value)
+        return not only_compares(condition, ready)
+
+    def _emit_loop_checks(self: Any, loop: ASTNode, *, value: ir.Value | bool = True) -> None:
+        """Check the contract of a loop before its test. `value` tells whether its variable has a value."""
+        for check in checks_of(loop):
+            after = None
+            if value is not True and check.metadata["names_variable"]:
+                if value is False:
+                    continue
+                checked = self._builder.function.append_basic_block("loop_contract")
+                after = self._builder.function.append_basic_block("loop_contract_done")
+                self._builder.cbranch(value, checked, after)
+                self._builder.position_at_end(checked)
+            self._emit_assert(check)
+            self._drain_expression_temporaries()
+            if after is not None:
+                self._builder.branch(after)
+                self._builder.position_at_end(after)
+
+    def _emit_range_checks(self: Any, loop: ASTNode, cursor: ir.Value, slot: ir.Value) -> None:
+        """Check the contract of a loop over a range, where its variable is the next value, if its type has it."""
+        if not checks_of(loop):
+            return
+        narrow = slot.type.pointee
+        value = cursor
+        fits: ir.Value | bool = True
+        if cursor.type != narrow:
+            value = self._builder.trunc(cursor, narrow)
+            extended = getattr(self._builder, "zext" if self._node_semantic_type(loop.value[0]) == BYTE else "sext")
+            fits = self._builder.icmp_signed("==", extended(value, cursor.type), cursor)
+        self._builder.store(value, slot)
+        self._emit_loop_checks(loop, value=fits)
+
+    def _emit_in_clause(self: Any, clause: ASTNode, can_stop: bool, emit: Callable[[], ir.Value]) -> ir.Value:
+        """Emit code of a clause, and let the report of a stop in it name the clause."""
+        if not can_stop:
+            return emit()
+        enter = self._contract_runtime("sigil_contract_enter", TEXT, TEXT)
+        text = f"{clause.metadata['source_text']}\n  --> {place_of(clause)}"
+        outer = self._builder.call(enter, (self._emit_string(text),))
+        value = emit()
+        self._builder.call(self._contract_runtime("sigil_contract_leave", ir.VoidType(), TEXT), (outer,))
+        return value
+
+    def _emit_measure(self: Any, node: ASTNode) -> ir.Value:
+        """Emit the value of a `decreases` that the loop keeps."""
+        clause = node.metadata["measures"]
+        return self._emit_in_clause(clause, self._loop_check_can_stop(node), lambda: self._emit_cast_expression(node))
+
     def _emit_contract_check(self: Any, node: ASTNode) -> None:
         clause = node.metadata["contract"]
         function = self._builder.function
@@ -42,13 +104,8 @@ class ContractCodegenMixin:
             take = self._contract_runtime("sigil_contract_take_call", TEXT)
             calls[function] = self._builder.call(take, (), name="contract_call")
         text = clause.metadata["source_text"]
-        outer = None
-        if clause.metadata["can_stop"]:
-            enter = self._contract_runtime("sigil_contract_enter", TEXT, TEXT)
-            outer = self._builder.call(enter, (self._emit_string(f"{text}\n  --> {place_of(clause)}"),))
-        holds = self._emit_expression(node.children[0], BOOL)
-        if outer is not None:
-            self._builder.call(self._contract_runtime("sigil_contract_leave", ir.VoidType(), TEXT), (outer,))
+        can_stop = clause.metadata["can_stop"] if "can_stop" in clause.metadata else self._loop_check_can_stop(node)
+        holds = self._emit_in_clause(clause, can_stop, lambda: self._emit_expression(node.children[0], BOOL))
         failed = function.append_basic_block("contract_failed")
         kept = function.append_basic_block("contract_kept")
         self._builder.cbranch(holds, kept, failed)
@@ -57,9 +114,12 @@ class ContractCodegenMixin:
             text = f"{text}: {message}"
         place = calls.get(function) if clause.value != "ensures" else None
         fail = self._contract_runtime("sigil_contract_fail", ir.VoidType(), TEXT, TEXT, TEXT, TEXT)
-        blame = {"requires": "caller", "ensures": "function", "invariant": "record literal", "where": "conversion"}[
-            clause.value
-        ]
+        blame = (
+            clause.metadata.get("blame")
+            or {"requires": "caller", "ensures": "function", "invariant": "record literal", "where": "conversion"}[
+                clause.value
+            ]
+        )
         self._builder.call(
             fail,
             (

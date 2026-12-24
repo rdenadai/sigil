@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
@@ -82,14 +83,14 @@ class ArithmeticTypeOpsCodegenMixin:
             result = self._emit_scalar_compound_value(f"{operator}=", *operands, kind, kind)
         return self._acquire_value(result, kind) if kind == COMPLEX else result
 
-    def _emit_negation(self: Any, operand: ir.Value, kind: SemanticType) -> ir.Value:
+    def _emit_negation(self: Any, operand: ir.Value, kind: SemanticType, *, proven: Collection[str] = ()) -> ir.Value:
         if kind == COMPLEX:
             part = ir.Constant(ir.DoubleType(), 0.0)
             zero = self._entry_alloca(self._complex_type, "complex_zero")
             self._builder.store(ir.Constant(self._complex_type, [part, part]), zero)
             return self._emit_complex_binary("-", zero, operand)
         if isinstance(operand.type, ir.IntType):
-            return self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand)
+            return self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand, proven=proven)
         return self._builder.fneg(operand, name="negated")
 
     def _emit_record_arithmetic(self: Any, node: ASTNode, operands: list[ir.Value], kind: SemanticType) -> ir.Value:
