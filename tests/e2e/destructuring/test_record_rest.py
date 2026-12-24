@@ -617,7 +617,6 @@ fn main() -> None:
     let source = Config { host: `host {1}`, port: 42 }
     let selected = match source:
         Config { host, ...rest: Settings } => rest
-        _ => Settings { port: 0 }
     print(selected.port)
     print(source.host)
 """,
@@ -732,7 +731,6 @@ fn main() -> None:
     let result: Result[Source, Source] = {constructor}(Source {{ label: `hello {{42}}` }})
     match result:
         Ok(Source {{ ...rest: Source }}) or Err(Source {{ ...rest: Source }}) => print(rest.label)
-        _ => print(0)
 """,
         "hello 42\n",
     )
@@ -767,7 +765,6 @@ fn main() -> None:
     let box = Box { result: Err(7) }
     match box:
         Box { result: Ok(value) } or Box { result: Err(value) } => print(value)
-        _ => print(0)
 """,
         "7\n",
     )

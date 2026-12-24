@@ -367,8 +367,41 @@ member of the subject member set. Coverage is per member, not per value:
   error.
 - A `match` statement and a `match` expression follow the same rule.
 
-For every other subject type, the existing rule stays: the final arm must be
-a catch-all.
+For a `Result`, a tuple, a record, or a class, the arms can cover every value
+[together](#coverage-of-parts). For every other subject type, the existing rule
+stays: the final arm must be a catch-all.
+
+### Coverage of parts
+
+Arms that look inside a value cover it together when their inner patterns do. The
+rule holds for the payload of `Ok` and `Err`, for the value of an `Option`, and for
+the fields of a variant, a record, or a class and the items of a tuple, at any depth:
+
+```sigil
+match read(path):                                # Result[string, Why]
+    Ok(text) => text
+    Err(Missing { name }) => `no {name}`         # These two cover `Err`.
+    Err(Broke { code }) => `error {code}`
+
+match (light, waiting):                          # tuple[Light, bool]
+    (Red, _) => 'stop'
+    (Green, true) => 'go'
+    (Green, _) => 'nobody waits'
+```
+
+- Such a match needs no final `_`, and an arm that can never match after the arms
+  before it is error `E0321`, also inside a part: a second `Ok(text)`, a `(Red, true)`
+  after `(Red, _)`, and a final `_` after the arms above.
+- Literals, ranges, guards, and list patterns other than `[...rest]` cover nothing,
+  at any depth. Two equal literals are the matter of the
+  [linter](036-linter.md), not of this rule.
+- When a part is missing, the error writes a pattern for it: `Err(Broke)` or
+  `(Green, _)`. The code is `E0320` for a union, an `Option`, or an enum, and
+  `E0376` for the other types.
+- The analyzer splits the arms by the choices that they name, and all the choices
+  that no arm names count as one. The work can still double with each column of a
+  wide tuple. After a fixed number of steps the analyzer stops, and only arms that
+  cover a member alone count: such a match can need a final `_`.
 
 ### Overlapping members
 

@@ -22,8 +22,7 @@ TRY = (
     "async fn lookup(host: string) -> None:\n"
     "    match await net.resolve(host):\n"
     "        Err(e) => print(`{e.code}: {e.message}`)\n"
-    "        Ok(addresses) => print(addresses)\n"
-    "        _ => print('')\n\n"
+    "        Ok(addresses) => print(addresses)\n\n"
 )
 
 

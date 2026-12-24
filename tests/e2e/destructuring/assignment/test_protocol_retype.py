@@ -65,7 +65,6 @@ fn main() -> None:
     match selected:
         Ok(result) => print(result.length)
         Err(error) => print(error)
-        _ => print(0)
 """,
         expected,
     )
@@ -85,7 +84,6 @@ fn main() -> None:
     match target:
         Ok(result) => print(result.length)
         Err(error) => print(error)
-        _ => print(0)
 """,
         "1\n",
     )
@@ -106,7 +104,6 @@ fn main() -> None:
     match target.get(1, Ok(0)):
         Ok(result) => print(result)
         Err(error) => print(error.length)
-        _ => print(0)
 """,
         "1\n",
     )
@@ -127,7 +124,6 @@ fn main() -> None:
     match source.get(1, item):
         Ok(result) => print(result.length)
         Err(error) => print(error)
-        _ => print(0)
 """,
         "failed 7\n",
     )
@@ -152,7 +148,6 @@ fn main() -> None:
     match target.get(1, Ok(protocol_value)):
         Ok(result) => print(result.length)
         Err(error) => print(error.length)
-        _ => print(0)
 """,
         "1\n",
     )
@@ -175,7 +170,6 @@ fn main() -> None:
     match target.get({key}, item):
         Ok(result) => print(result.length)
         Err(error) => print(error.length)
-        _ => print(0)
 """,
         "7\n",
     )
@@ -198,7 +192,6 @@ fn main() -> None:
     match source.get(1, item):
         Ok(value) => print(value.length)
         Err(error) => print(error.detail)
-        _ => print(0)
 """,
         "failure 7\n",
     )

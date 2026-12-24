@@ -207,7 +207,6 @@ def test_yielded_results_take_the_element_type() -> None:
                 match result:
                     Ok(text) => print(text)
                     Err(message) => print(message)
-                    _ => print('')
             return Ok(None)
         """
     )

@@ -260,14 +260,14 @@ def test_duplicate_match_arms(tmp_path: Path) -> None:
 def test_wildcard_payload_duplicates_a_bound_payload(tmp_path: Path) -> None:
     # docs/examples/02-intermediate/14-match.sl
     source = (
-        "fn check(value: Result[int32, string]) -> int32:\n"
+        "fn check(value: tuple[int32, int32]) -> int32:\n"
         "    return match value:\n"
-        "        Ok(_) if 1 > 2 => 0\n"
-        "        Ok(number) => number\n"
-        "        Ok(_) => 1\n"
-        "        Err(_) => 2\n\n"
+        "        (1, _) if 1 > 2 => 0\n"
+        "        (1, number) => number\n"
+        "        (1, _) => 1\n"
+        "        _ => 2\n\n"
         "fn main() -> None:\n"
-        "    print(check(Ok(1)))\n"
+        "    print(check((1, 1)))\n"
     )
     assert lint(tmp_path, source) == [("duplicate-match-arm", 5)]
 

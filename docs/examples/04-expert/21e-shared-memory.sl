@@ -46,7 +46,6 @@ async fn main() -> Result[None, SharedError]:
         match ended:
             Ok(result) => print(process.success(result.status))
             Err(error) => print(error.message)
-            _ => print('unreachable')
 
     # The name goes away; the bytes stay until this program lets go of the buffer.
     try shared.unlink(name)

@@ -149,7 +149,6 @@ fn main() -> None:
         match shape:
             Shape { at: p: Point } => print(`at point {p.name}`)
             Shape { at: s: string } => print(`at {s}`)
-            _ => print('unreachable')
         for tag in shape.tags:
             match tag:
                 n: int32 => print(`tag {n}`)
@@ -159,7 +158,6 @@ fn main() -> None:
         let text = match pair:
             (n: int32, m) => `{n + m}`
             (s: string, m) => `{s}{m}`
-            _ => 'unreachable'
         print(text)
 """,
         "at point p1\ntag 1\ntag t2\nat here2\n3\na13\n",
@@ -436,7 +434,6 @@ fn show(flag: int32) -> string:
         Ok(P { x }) => `ok {x}`
         Err('bad 3') => 'three'
         Err(e) => e
-        _ => 'other'
 
 fn main() -> None:
     print(show(0))

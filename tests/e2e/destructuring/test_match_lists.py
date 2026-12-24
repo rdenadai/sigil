@@ -81,7 +81,6 @@ fn choose() -> int32 & {{Choice}}:
     let source = Config {{ host: `host {{1}}`, port: 10 }}
     let selected = match source:
         Config {{ host, ...rest: Rest }} => Config {{ ...source, port: perform Choice.pick() }}
-        _ => source
     print(selected.host)
     return selected.port
 fn main() -> None:
@@ -109,7 +108,6 @@ fn choose() -> int32 & {Choice}:
     let source = Config { host: `source {1}`, port: 10 }
     let selected = match source:
         Config { host, ...rest: Rest } => Config { ...perform Choice.pick(), port: rest.port }
-        _ => source
     print(selected.host)
     return selected.port
 fn main() -> None:
@@ -492,7 +490,6 @@ fn choose() -> int32 & {Choice}:
     match selected:
         Ok(text) => print(text ?? 'empty')
         Err(number) => print(number)
-        _ => print('unexpected')
     return 7
 fn main() -> None:
     let present: Result[Option[string], complex] = Ok(`text {1}`)

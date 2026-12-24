@@ -1,0 +1,171 @@
+"""Arms that cover a value together, part by part (docs/examples/03-advanced/15g-enums.sl)."""
+
+import time
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.lexer import Lexer
+from src.parser import Parser
+
+TYPES = """enum Why:
+    Missing { name: string }
+    Broke { code: int32 }
+
+enum Light:
+    Red
+    Amber { seconds: int32 }
+    Green
+
+enum Job:
+    Waiting
+    Ended { result: Result[int32, Why] }
+
+record Pair:
+    left: Light
+    right: Option[Light]
+
+class Holder:
+    pub light: Light = Light.Red
+
+"""
+
+
+def _analyze(source: str) -> list:
+    lines = source.splitlines()
+    try:
+        SemanticAnalyzer(Parser(Lexer("match.sl", lines).tokenize(), lines).parse()).analyze()
+    except ExceptionGroup as group:
+        return list(group.exceptions)
+    return []
+
+
+def _errors(subject: str, arms: list[str], parameters: str = "") -> list:
+    source = f"{TYPES}fn inspect{parameters}(value: {subject}) -> int32:\n    return match value:\n"
+    first = source.count("\n")
+    errors = _analyze(source + "".join(f"        {arm} => {index}\n" for index, arm in enumerate(arms)))
+    return [(error.code, max(error.line - first, 0), error) for error in errors]
+
+
+COMPLETE = [
+    ("Result[int32, Why]", ["Ok(n)", "Err(Missing { name })", "Err(Broke { code })"]),
+    ("Result[int32, Why]", ["Err(Why.Broke)", "Ok(0)", "Ok(n) if n > 4", "Err(Missing)", "Ok(_) as whole"]),
+    ("Result[Light, Why]", ["Ok(Red)", "Err(Missing)", "Ok(Amber { seconds })", "Ok(Green)", "Err(_)"]),
+    ("Option[Result[int32, Why]]", ["None", "Ok(n)", "Err(Missing)", "Err(Broke)"]),
+    ("Result[Option[Light], string]", ["Ok(None)", "Ok(Red)", "Ok(Amber)", "Ok(Green)", "Err(_)"]),
+    ("Result[Union[int32, Light], string]", ["Ok(n: int32)", "Ok(Red)", "Ok(_: Light)", "Err(_)"]),
+    ("Job", ["Waiting", "Ended { result: Ok(n) }", "Ended { result: Err(Broke) }", "Ended { result: Err(Missing) }"]),
+    ("tuple[Light, bool]", ["(Red, true)", "(Red, _)", "(Amber, _)", "(Green, ready)"]),
+    ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(_, Green)", "(Amber, Amber)", "(Green, Amber)"]),
+    ("tuple[Light, int32, string]", ["(Red, ..._)", "(Amber, n, ..._)", "(Green, _, text)"]),
+    ("tuple[Light, ...]", ["(Red, ..._)", "(Amber, ...tail)", "(Green, ..._)"]),
+    ("Pair", ["Pair { left: Red }", "Pair { right: None }", "Pair { left, right: light: Light }"]),
+    ("Pair", ["Pair { left, right }"]),
+    ("Pair", ["Pair { left: Red } or Pair { left: Green }", "Pair { left: Amber }"]),
+    ("Holder", ["Holder { light: Red }", "Holder { light: Amber }", "Holder { light: Green }"]),
+    ("list[int32]", ["[]", "[...rest]"]),
+]
+
+
+@pytest.mark.parametrize(("subject", "arms"), COMPLETE)
+def test_arms_cover_a_value_together(subject: str, arms: list[str]) -> None:
+    assert _errors(subject, arms) == []
+
+
+@pytest.mark.parametrize(("subject", "arms"), COMPLETE)
+def test_a_wildcard_after_them_can_never_match(subject: str, arms: list[str]) -> None:
+    assert [(code, line) for code, line, _ in _errors(subject, [*arms, "_"])] == [("E0321", len(arms) + 1)]
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms", "code", "missing"),
+    [
+        ("Result[int32, Why]", ["Ok(n)", "Err(Missing)"], "E0376", "`Err(Broke)`"),
+        ("Result[int32, Why]", ["Ok(n)", "Err(Missing)", "Err(Broke { code: 1 })"], "E0376", "`Err(Broke)`"),
+        ("Result[int32, Why]", ["Ok(n) if n > 1", "Err(Missing)", "Err(Broke)"], "E0376", "`Ok(_)`"),
+        ("Option[Result[int32, Why]]", ["None", "Ok(n)", "Err(Missing)"], "E0320", "Err(Broke)"),
+        ("Job", ["Waiting", "Ended { result: Ok(n) }"], "E0320", "Ended { result: Err(_) }"),
+        (
+            "Job",
+            ["Waiting", "Ended { result: Ok(n) }", "Ended { result: Err(Broke) }"],
+            "E0320",
+            "Ended { result: Err(Missing) }",
+        ),
+        ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(Amber, Green)"], "E0376", "`(Amber, Amber)`"),
+        ("Pair", ["Pair { left: Red }", "Pair { right: None }"], "E0376", "`Pair { left: Amber, right: Red }`"),
+        ("Result[bool, string]", ["Ok(true)", "Ok(false)", "Err(_)"], "E0376", "`Ok(_)`"),
+    ],
+)
+def test_the_error_names_what_the_arms_leave_out(subject: str, arms: list[str], code: str, missing: str) -> None:
+    [(found, _, error)] = _errors(subject, arms)
+    assert found == code
+    assert error.note.endswith(missing)
+    assert _errors(subject, [*arms, "_"]) == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms", "dead"),
+    [
+        ("Result[Light, string]", ["Ok(Red)", "Ok(Amber)", "Ok(Green)", "Ok(light)", "Err(_)"], 4),
+        ("Result[Light, string]", ["Ok(Red)", "Ok(Red)", "_"], 2),
+        ("tuple[Light, Light]", ["(Red, _)", "(_, Red)", "(Red, Red)", "_"], 3),
+        ("Job", ["Ended", "Ended { result: Err(_) }", "Waiting"], 2),
+    ],
+)
+def test_an_arm_that_can_never_match(subject: str, arms: list[str], dead: int) -> None:
+    assert [(code, line) for code, line, _ in _errors(subject, arms)] == [("E0321", dead)]
+
+
+@pytest.mark.parametrize(
+    ("subject", "arms"),
+    [
+        ("Result[int32, string]", ["Ok(1)", "Ok(1)", "Ok(1..=4)", "Ok(2)", "_"]),
+        ("Result[Light, string]", ["Ok(Red) if 1 > 2", "Ok(Red)", "_"]),
+        ("tuple[list[int32], Light]", ["([a], Red)", "([a], _)", "([], Red)", "_"]),
+    ],
+)
+def test_literals_guards_and_lists_hide_no_other_arm(subject: str, arms: list[str]) -> None:
+    assert _errors(subject, arms) == []
+
+
+def test_a_name_does_not_stand_for_the_last_wildcard() -> None:
+    assert [code for code, _, _ in _errors("Result[int32, Why]", ["Ok(n)", "other"])] == ["E0376"]
+
+
+def test_arms_cover_the_parts_of_a_generic_value() -> None:
+    assert _errors("Result[T, Option[Light]]", ["Ok(v)", "Err(None)", "Err(_: Light)"], "[T]") == []
+
+
+def _wide(count: int) -> str:
+    return "enum Wide:\n" + "".join(f"    V{index}\n" for index in range(count)) + "\n"
+
+
+def _seconds(source: str) -> float:
+    start = time.process_time()
+    assert _analyze(source) == []
+    return time.process_time() - start
+
+
+def test_the_cost_of_wide_enums_grows_with_the_arms() -> None:
+    def source(count: int) -> str:
+        arms = "".join(f"        (V{index}, V{index}) => 1\n        (_, V{index}) => 2\n" for index in range(count))
+        return f"{_wide(count)}fn f(value: tuple[Wide, Wide]) -> int32:\n    return match value:\n{arms}"
+
+    _seconds(source(5))
+    assert _seconds(source(80)) < 20 * _seconds(source(20)) + 0.2
+
+
+def test_many_combinations_need_a_wildcard_and_little_time() -> None:
+    # Each arm looks at two of the columns, so the arms leave a number of combinations that doubles with each column.
+    columns = 26
+    kind = ", ".join(["Wide"] * columns)
+    arms = "".join(
+        "        ("
+        + ", ".join("V0" if place == first else "V1" if place == second else "_" for place in range(columns))
+        + f") => {first}\n"
+        for first in range(columns)
+        for second in range(columns)
+        if first != second
+    )
+    source = f"{_wide(3)}fn f(value: tuple[{kind}]) -> int32:\n    return match value:\n{arms}        _ => 0\n"
+    assert _seconds(source) < 20

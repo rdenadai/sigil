@@ -34,7 +34,7 @@ def _errors(subject: str, arms: list[str]) -> list[str | None]:
         ("Result[tuple[int32, string], int32]", ["Ok((1, _))", "Ok(_)", "Err(_)"]),
         ("Option[Result[int32, string]]", ["None", "Ok(_)", "_"]),
         ("tuple[int32, string]", ["(1, _)", "(_, 'a')", "(_, _)"]),
-        ("Point", ["Point { x: 1, y: _ }", "Point { x: _, y }", "_"]),
+        ("Point", ["Point { x: 1, y: _ }", "Point { x: _, y }"]),
         ("list[int32]", ["[_]", "[_, 2]", "[_, ..._]", "_"]),
         ("Union[int32, string]", ["_: int32", "_: string"]),
         ("int32", ["_ if value > 1", "1", "_"]),

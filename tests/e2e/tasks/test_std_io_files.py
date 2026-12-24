@@ -25,7 +25,6 @@ async fn read(path: string) -> None:
     match await io.read_file(path):
         Ok(data) => print(`{int32(len(data))} bytes`)
         Err(error) => print(`{error.code}: {error.message}`)
-        _ => print('never')
 
 async fn write(path: string, data: list[byte]) -> None:
     match await io.write_file(path, data):
@@ -210,7 +209,7 @@ def test_a_path_that_changes_kind_never_blocks(tmp_path: Path) -> None:
             tmp_path,
             "let odd = 0\nfor number in 0..2000:\n    match await io.read_file('path'):\n"
             "        Ok(data) => odd += int32(len(data)) == 4 ? 0 : 1\n"
-            "        Err(error) => odd += error.code == 'invalid_argument' ? 0 : 1\n        _ => None\nprint(odd)",
+            "        Err(error) => odd += error.code == 'invalid_argument' ? 0 : 1\nprint(odd)",
             setup=setup,
             check=check,
         )

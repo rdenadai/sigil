@@ -22,7 +22,7 @@ IMPORTS = (
     "    if data is list[byte]:\n        return `'{io.decode_utf8(data)}'`\n"
     "    return 'EOF'\n\n"
     "fn shown(result: Result[Option[list[byte]], NetError]) -> string:\n"
-    "    return match result:\n        Err(e) => e.code\n        Ok(data) => content(data)\n        _ => ''\n\n"
+    "    return match result:\n        Err(e) => e.code\n        Ok(data) => content(data)\n\n"
 )
 MAIN = "async fn main() -> Result[None, NetError]:\n    let s = try await net.connect('127.0.0.1', PORT)\n"
 # The text, doubled `times` times.

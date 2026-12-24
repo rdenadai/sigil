@@ -33,7 +33,6 @@ fn show(result: Result[string, string]) -> None:
     let text = match result:
         Err(e) => e
         Ok(description) => description
-        _ => ''
     print(text)
 
 async fn slow() -> string:

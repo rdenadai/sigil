@@ -96,6 +96,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if coverage is not None:
             self._finish_member_coverage(coverage, node, subject_type)  # type: ignore[attr-defined]
         elif not isinstance(subject_type, UnknownType):
+            missing = self._cover_parts(node, subject_type)  # type: ignore[attr-defined]
             result_arms = {
                 arm.children[0].value
                 for arm in node.children
@@ -103,8 +104,9 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 and arm.children[0].type == ASTType.RESULT_PATTERN
                 and self._is_irrefutable_pattern(arm.children[0].children[0])
             }
-            if not isinstance(subject_type, ResultType) or result_arms != {"Ok", "Err"}:
-                self._check_final_catch_all(node, previous_irrefutable)
+            whole = missing == {} and node.children[-1].children[0].type != ASTType.IDENTIFIER_PATTERN
+            if not whole and (not isinstance(subject_type, ResultType) or result_arms != {"Ok", "Err"}):
+                self._check_final_catch_all(node, previous_irrefutable, missing or {})
         if expression and result_types:
             arms = [arm.children[-1] for arm in node.children]
             result_type = self._join_arms(arms, result_types)  # type: ignore[attr-defined]
@@ -120,7 +122,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             node.metadata["direct_elements"] = subject.metadata.get("direct_elements", 0)
         return node
 
-    def _check_final_catch_all(self, node: ASTNode, previous_irrefutable: bool) -> None:
+    def _check_final_catch_all(self, node: ASTNode, previous_irrefutable: bool, missing: dict) -> None:
         """Require a final catch-all arm: one with a bare ``_``, an irrefutable tuple, or a rest-only list."""
         if not node.children:
             return
@@ -134,12 +136,14 @@ class PatternAnalyzerMixin(AnalyzerBase):
             and len(final.children) == 1
             and final.children[0].type == ASTType.REST_PATTERN
         )
+        example = next((pattern for pattern in missing.values() if pattern != "_"), None)
+        note = f"the arms do not cover `{example}`" if example else None
         if not wildcard and final.type != ASTType.TUPLE_PATTERN and not list_rest:
-            self._raise_error("Match block must end with a bare '_' wildcard arm", node, code="E0376")
+            self._raise_error("Match block must end with a bare '_' wildcard arm", node, code="E0376", note=note)
         elif len(final_arm.children) == 3:
             self._raise_error("Match wildcard '_' must be unguarded to act as the catch-all arm", node, code="E0376")
         elif not wildcard and not previous_irrefutable:
-            self._raise_error("Final tuple pattern must be irrefutable", final_arm.children[0], code="E0376")
+            self._raise_error("Final tuple pattern must be irrefutable", final_arm.children[0], code="E0376", note=note)
 
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
         if pattern.type == ASTType.RESULT_PATTERN:
@@ -282,10 +286,10 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     self._raise_error(f"Unknown member '{field.value}' on '{class_symbol.name}'", field, code="E0362")
                     return {}
                 self._validate_class_member_visibility(class_symbol, field_name, attribute, field, "attribute")  # type: ignore[attr-defined]
+                field_type = self._member_type(class_symbol, subject_type, field_name)  # type: ignore[attr-defined]
+                field.metadata["field_type"] = field_type
                 self._merge_pattern_bindings(
-                    struct_bindings,
-                    self._analyze_pattern(field.children[0], self._member_type(class_symbol, subject_type, field_name)),  # type: ignore[attr-defined]
-                    field,
+                    struct_bindings, self._analyze_pattern(field.children[0], field_type), field
                 )
             return struct_bindings
         literal_type = self._pattern_literal_type(pattern, subject_type)
@@ -322,6 +326,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     help=f"Use one of the {record.noun.lower()}'s declared fields",
                 )
             field_type = self._substitute_type(attribute.type, substitutions)  # type: ignore[attr-defined]
+            field.metadata["field_type"] = field_type
             self._merge_pattern_bindings(record_bindings, self._analyze_pattern(field.children[0], field_type), field)
         rest_type = self._record_rest_type(pattern, subject_type, record)  # type: ignore[attr-defined]
         if rest_type is not None:

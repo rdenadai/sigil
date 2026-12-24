@@ -22,8 +22,7 @@ PARENT = (
     "    let ended = await process.run(env.args().get(0), [role])\n"
     "    return match ended:\n"
     "        Ok(ran) => `{io.decode_utf8(ran.stdout).trim()}{io.decode_utf8(ran.stderr).trim()}`\n"
-    "        Err(error) => error.code\n"
-    "        _ => '?'\n\n"
+    "        Err(error) => error.code\n\n"
 )
 CHILD = "import std.env as env\nimport std.process as process\n\n"
 

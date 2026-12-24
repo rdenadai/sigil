@@ -96,7 +96,6 @@ fn own_kind(path: string) -> Result[string, IoError]:
     return match found:
         Ok(details) => Ok(details.kind)
         Err(error) => gone(error) ? Ok('') : Err(error)
-        _ => Ok('')
 
 # Whether a walk can go into `path`. A link that leads nowhere is not a directory.
 fn leads_to_dir(path: string) -> Result[bool, IoError]:
