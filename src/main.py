@@ -117,6 +117,7 @@ MATRIX_RUNTIME_SOURCES = (
     "matrix/matrix.c",
     "matrix/elementwise.c",
     "matrix/choose.c",
+    "matrix/sequence.c",
     "matrix/map.c",
     "matrix/arrange.c",
     "matrix/sort.c",

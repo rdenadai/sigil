@@ -71,3 +71,36 @@ sigil_matrix *sigil_matrix_where(const sigil_matrix *mask, const sigil_matrix *f
     row_kernel kernel = bytes == 1 ? choose_1 : bytes == 4 ? choose_4 : choose_8;
     return for_each_row("matrix.where", first->dtype, operands, 3, kernel, NULL);
 }
+
+static uint8_t is_close(double a, double b, double relative, double absolute) {
+    if (a == b) return 1; /* also two equal infinities */
+    if (isinf(a) || isinf(b)) return 0;
+    double largest = fmax(fabs(a), fabs(b));
+    return fabs(a - b) <= fmax(relative * largest, absolute); /* false for NaN */
+}
+
+#define CLOSE(NAME, TYPE)                                                                                    \
+    static void NAME(uint8_t *out, const uint8_t *const *in, const int64_t *moves, int64_t length,           \
+                     const double *limits) {                                                                 \
+        const TYPE *a = (const void *)in[0], *b = (const void *)in[1];                                       \
+        for (int64_t i = 0; i < length; ++i) {                                                               \
+            out[i] = is_close((double)a[i * moves[0]], (double)b[i * moves[1]], limits[0], limits[1]);       \
+        }                                                                                                    \
+    }
+
+CLOSE(close_float32, float)
+CLOSE(close_float64, double)
+
+/* `matrix.isclose(left, right, rtol, atol)`. */
+sigil_matrix *sigil_matrix_isclose(const sigil_matrix *left, const sigil_matrix *right, double relative,
+                                   double absolute) {
+    if (!(relative >= 0) || !(absolute >= 0)) {
+        sigil_matrix_note note = {0};
+        sigil_matrix_write(&note, "a tolerance must be 0 or more");
+        sigil_matrix_stop("matrix.isclose", &note);
+    }
+    const sigil_matrix *operands[] = {left, right};
+    const double limits[] = {relative, absolute};
+    row_kernel kernel = left->dtype == SIGIL_MATRIX_FLOAT32 ? close_float32 : close_float64;
+    return for_each_row("matrix.isclose", SIGIL_MATRIX_BOOL, operands, 2, kernel, limits);
+}
