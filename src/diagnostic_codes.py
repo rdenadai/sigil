@@ -139,4 +139,6 @@ CODES: tuple[tuple[str, str, str], ...] = (
         "059-numeric-matrices.md",
     ),
     ("E0398", "Matrix operands with shapes that do not fit together", "059-numeric-matrices.md"),
+    ("E0400", "Contract clause in a place, or with a meaning, that is not allowed", "047-design-by-contract.md"),
+    ("E0401", "Call or record literal whose constant values break a contract", "047-design-by-contract.md"),
 )

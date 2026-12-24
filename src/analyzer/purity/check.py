@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from src.analyzer.contracts.names import in_clause, shown
 from src.analyzer.purity.facts import (
     BOUND_CALL,
     CAPTURE_WRITE,
@@ -279,12 +280,14 @@ class PurityCheck:
         code: str, node: ASTNode, message: str, *, note: str | None = None, help: str | None = None
     ) -> SemanticError:
         token = node.token
+        if in_clause(message):
+            help = "A contract only reads values, so do this work outside of it"
         return SemanticError(
-            message,
+            shown(message),
             line=token.line if token else None,
             column=token.column if token else None,
             code=code,
-            note=note,
+            note=note and shown(note),
             help=help,
             end_line=token.line if token and token.end_column is not None else None,
             end_column=token.end_column if token else None,

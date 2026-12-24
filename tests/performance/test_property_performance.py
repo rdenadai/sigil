@@ -3,8 +3,8 @@
 Coverage program: docs/examples/02-intermediate/20b-property-tests.sl.
 """
 
+import os
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,12 @@ test 'fails'(items: list[int64]):
 """
 
 
+def _cpu_seconds() -> float:
+    """Processor time of this process and its children: other jobs on the machine do not change it much."""
+    times = os.times()
+    return times.user + times.system + times.children_user + times.children_system
+
+
 def test_ten_thousand_cases_and_a_shrink_are_fast(tmp_path: Path) -> None:
     program = tmp_path / "program.sl"
     program.write_text(SOURCE)
@@ -36,17 +42,17 @@ def test_ten_thousand_cases_and_a_shrink_are_fast(tmp_path: Path) -> None:
     assert compilation.returncode == 0, compilation.stderr
     binary = tmp_path / "build/program.test"
 
-    started = time.perf_counter()
+    started = _cpu_seconds()
     arguments = [binary, "0", "run", "0", "", tmp_path / "status", "42", "0", "10000"]
     subprocess.run(arguments, check=True, timeout=30)
-    cases = time.perf_counter() - started
+    cases = _cpu_seconds() - started
     # The bounds are loose: they catch a cost that grows out of hand, not noise.
     assert cases < 3.0, f"10000 cases took {cases:.2f}s"
 
-    started = time.perf_counter()
+    started = _cpu_seconds()
     settings = PropertySettings(seed=42, replay_saved=False)
     _, report = run_property(binary, 1, "fails", settings, 30, failures=binary.with_suffix(".json"), capture=True)
-    shrink = time.perf_counter() - started
+    shrink = _cpu_seconds() - started
     assert report.counterexample == {"items": "[0, 1]"}
     assert shrink < 5.0, f"shrinking took {shrink:.2f}s"
     print(f"10000 cases: {cases:.2f}s, a failure and its shrinking: {shrink:.2f}s")
