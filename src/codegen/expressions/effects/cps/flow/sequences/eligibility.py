@@ -364,7 +364,7 @@ def _cps_sequence_supported(
             if (
                 initializer.type == ASTType.MATCH_EXPRESSION
                 and self._handle_computation_is_pure(initializer.value)
-                and self._cps_match_supported(initializer, names, self._node_semantic_type(statement))
+                and self._cps_match_suspends(initializer, self._node_semantic_type(statement))
             ):
                 name = statement.value.name
                 kind = self._node_semantic_type(statement)

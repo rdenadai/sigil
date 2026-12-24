@@ -126,6 +126,7 @@ class CodegenBase:
         self._module_initializing = False
         self._synthetic_node_types: dict[int, object] = {}
         self._synthetic_nodes: list[ASTNode] = []
+        self._cps_arm_forms: dict[tuple, tuple[ASTNode, list[ASTNode] | None]] = {}
         # Where a failed `try` goes in a function with effects: the LLVM function it runs in, its cleanup and its
         # frame, and the enclosing `catch`, called with the error and the frame.
         self._cps_error_exit: tuple[ir.Function, list[ASTNode] | None, ir.Value | None] | None = None
