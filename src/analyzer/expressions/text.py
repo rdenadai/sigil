@@ -13,6 +13,7 @@ from src.analyzer.core_protocols import STRINGABLE
 from src.analyzer.iterables import as_list
 from src.analyzer.schema import FollowOnError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     INT64,
     NONE,
@@ -79,6 +80,19 @@ def text_parts(kind: SemanticType) -> tuple[SemanticType, ...] | None:
     return (kind.element,) if isinstance(kind, (ArrayType, CollectionType)) else None
 
 
+def _shown_parts(kind: EnumType, name: str) -> dict[str, SemanticType]:
+    """Return a type with a text for each part of an unknown type argument that has one if the argument has.
+
+    A list or a tuple has a text only when its elements have one. A class shows its name, whatever its arguments are.
+    """
+    variant = kind.symbol.variants[name]
+    solution = variant.solve(kind.arguments)
+    whole = (part for argument in variant.results() for part in component_types(argument))
+    if solution is None or any(isinstance(part, (GenericType, EnumType)) for part in whole):
+        return {}
+    return dict.fromkeys(solution.parts.values(), STRING)
+
+
 _ONLY_VARIABLE = "only a variable of that type has a text"
 
 
@@ -107,8 +121,11 @@ class TextAnalyzerMixin:
         kind = kind.wide or kind
         if kind == NONE or is_printable(kind) or isinstance(kind, UnknownType) or kind in seen:
             return None
-        if self._writing_derived and isinstance(kind, TypeParameterType):
-            return None
+        if isinstance(kind, TypeParameterType):
+            signature = stringable_signature(self._bound_method(kind, "to_string"))
+            if self._writing_derived or signature is not None and not signature.effects:
+                return None
+            return f"'{kind}' can be a type without a text"
         base = base_type(kind)
         if isinstance(base, (ClassType, ProtocolType)):
             method = self._text_method(kind)
@@ -136,8 +153,11 @@ class TextAnalyzerMixin:
                     return f"Field '{base}.{name}': {problem}"
             return None
         if isinstance(kind, EnumType):
+            shown = all(self._text_problem(argument, seen) is None for argument in kind.arguments)
             for name in kind.variants():
+                given = _shown_parts(kind, name) if shown else {}
                 for field_name, field_type in kind.fields(name).items():
+                    field_type = self._substitute_type(field_type, given)
                     if problem := self._text_problem(field_type, seen):
                         return f"Field '{kind.symbol.name}.{name}.{field_name}': {problem}"
             return None
@@ -149,6 +169,12 @@ class TextAnalyzerMixin:
         if parts is None:
             return f"{kind} values have no text"
         return next((problem for part in parts if (problem := self._text_problem(part, seen))), None)
+
+    def _bound_method(self: Any, kind: TypeParameterType, name: str) -> FunctionSymbol | None:
+        """Return the method that the bound of a type parameter requires."""
+        bound = self._type_parameter_bound_type(kind.name)
+        protocol = self._type_symbol(base_type(bound)) if bound is not None else None
+        return protocol.methods.get(name) if isinstance(protocol, ProtocolSymbol) else None
 
     def _depends_on_type_parameter(self: Any, kind: SemanticType) -> bool:
         return self._contains_type_parameter(kind) or self._unbound_associated_type(kind) is not None

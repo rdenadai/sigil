@@ -102,6 +102,10 @@ without a `clone`, functions, iterators, tasks, and handles. [Iteration](#iterat
 the others. In a bound, the built-in types also satisfy
 a protocol of your own that asks only for these methods.
 
+In a generic function, a type parameter has what its bound requires, and so has a type
+that holds it. With `[T: Stringable]`, a `list[T]` or an `Option[T]` goes to a function
+that asks for `Stringable`. Without a bound it does not.
+
 A parameter of the protocol itself, `value: Stringable`, takes an object or a
 record. A number or a collection is only accepted through a bound:
 `[T: Stringable]`.
