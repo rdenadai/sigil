@@ -564,6 +564,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     # bailing at the first failure. --check emits all of them in one
     # envelope; the legacy code path prints to stderr and exits non-zero.
     errors: list[BaseException] = []
+    module_paths: dict[str, Path] = {}
 
     # Text output in a project names every file by its path from the working directory, like `sigil test`. The
     # `--check --format=json` envelope is the editor contract, spawned from any directory: it keeps the bare entry
@@ -621,6 +622,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
                 packages=packages,
+                paths_by_name=module_paths,
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
@@ -686,11 +688,11 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             # The editor reads the result from the envelope, so a completed check exits 0.
             diagnostics.emit(errors, file=filename, out=sys.stdout)
             return 0
-        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code, paths=module_paths))
         return 1 if failed else 0
 
     if errors:
-        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code, paths=module_paths))
     if failed:
         return 1
 
