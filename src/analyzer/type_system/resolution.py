@@ -14,6 +14,7 @@ from src.analyzer.symbols import (
     ProtocolSymbol,
     RecordSymbol,
     RefinementSymbol,
+    VariableSymbol,
 )
 from src.analyzer.types import (
     ArrayType,
@@ -116,6 +117,7 @@ class TypeResolutionMixin:
             symbol = self.current_scope.lookup(type_name)
             if symbol is None and type_name == "cstring":
                 return CSTRING
+            self._reject_value_name(symbol, type_name, node)
             if isinstance(symbol, HandleSymbol) and symbol.type_parameters:
                 self._raise_error(f"Generic type '{type_name}' expects 1 argument(s), got 0", node, code="E0372")
             if symbol is None and type_name == "Matrix":
@@ -258,6 +260,7 @@ class TypeResolutionMixin:
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node, code="E0361")
         self._reject_variant_type(symbol, node)
+        self._reject_value_name(symbol, type_name, node)
         self._reject_bare_generic(symbol, type_name, node)
         self._reject_static_protocol_value(symbol, node)
         return symbol.type
@@ -268,6 +271,12 @@ class TypeResolutionMixin:
             name = example.partition("[")[0]
             self._raise_error(f"Type '{name}' needs type arguments, as in `{example}`", node, code="E0372")
 
+    def _reject_value_name(self: Any, symbol: object, name: str, node: ASTNode | None) -> None:
+        """Reject the name of a function or a variable; as a type argument it can be the length of an array."""
+        if isinstance(symbol, (FunctionSymbol, VariableSymbol)):
+            kind = "function" if isinstance(symbol, FunctionSymbol) else "variable"
+            self._raise_error(f"'{name}' is a {kind}, not a type", node, code="E0361")
+
     def _reject_bare_generic(self: Any, symbol: object, name: str, node: ASTNode) -> None:
         """Reject the name of a generic type alone, which says nothing about its parts."""
         if isinstance(symbol, (EnumSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol)) and symbol.type_parameters:
@@ -275,11 +284,11 @@ class TypeResolutionMixin:
                 f"Generic type '{name}' expects {len(symbol.type_parameters)} argument(s), got 0", node, code="E0372"
             )
 
-    def _declared_type(self: Any, declaration: Any) -> SemanticType:
+    def _declared_type(self: Any, declaration: Any, node: ASTNode) -> SemanticType:
         declared = getattr(declaration, "declared_type", None)
         if declared is not None:
             return self._type_from_ast(declared)
-        return self._annotation_type(declaration.var_type, declaration.type_name)
+        return self._annotation_type(declaration.var_type, declaration.type_name, node)
 
     def _type_from_ast(self: Any, node: ASTNode) -> SemanticType:
         if node.type == ASTType.ROW_TYPE:

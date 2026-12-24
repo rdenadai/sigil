@@ -136,3 +136,25 @@ def test_a_collection_type_needs_its_arguments(parse, name: str, use: str) -> No
     (error,) = getattr(caught.value, "exceptions", [caught.value])
     assert (error.code, error.line is not None) == ("E0372", True)
     assert error.message.startswith(f"Type '{name}' needs type arguments, as in `{name}[")
+
+
+@pytest.mark.parametrize(("name", "kind"), [("print", "function"), ("string_of", "function"), ("limit", "variable")])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "fn take(part: {}) -> None:\n    print(1)",
+        "fn give() -> {}:\n    return 1",
+        "class Holder:\n    pub fn take(self, part: {}) -> None:\n        print(1)",
+        "record Holder:\n    part: {}",
+        "let make = lambda part: {} => 1",
+        "let part: {} = 1",
+    ],
+)
+def test_the_name_of_a_value_is_not_a_type(parse, name: str, kind: str, use: str) -> None:
+    values = "let limit = 3\nfn string_of(value: int32) -> string:\n    return 'a'\n"
+    with pytest.raises((SemanticError, SemanticExceptionGroup)) as caught:
+        SemanticAnalyzer(parse(f"{values}{use.format(name)}\n")).analyze()
+
+    found = getattr(caught.value, "exceptions", [caught.value])
+    assert [(error.code, error.message) for error in found] == [("E0361", f"'{name}' is a {kind}, not a type")]
+    assert found[0].line >= 4
