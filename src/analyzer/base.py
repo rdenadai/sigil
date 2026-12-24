@@ -695,7 +695,10 @@ class AnalyzerBase(
             try:
                 self._validate_specialized_generic_class(symbol, bindings, call_node)  # type: ignore[attr-defined]
             except SemanticError as error:
-                self.diagnostics.append(error)
+                # An argument of the call, such as `{}`, has the same problem when the parameter has the type.
+                known = id(call_node) in self._error_nodes and {item.message for item in self.diagnostics}
+                if not known or error.message not in known:
+                    self.diagnostics.append(error)
         valid: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] = set()
         for declaration, bindings, call_node in self._deferred_generic_collection_checks:
             try:
