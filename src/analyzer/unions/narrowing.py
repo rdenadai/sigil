@@ -138,6 +138,8 @@ class NarrowingAnalyzerMixin(TypeTestAnalyzerMixin):
             positive, negative = self._narrowing_facts(node.children[0])
             return negative, positive
         if node.type == ASTType.LOGICAL_EXPRESSION and operator in {"and", "or"} and len(node.children) == 2:
+            if (known := node.metadata.get("narrow_facts")) is not None:
+                return known
             left_positive, left_negative = self._narrowing_facts(node.children[0])
             right_positive, right_negative = self._narrowing_facts(node.children[1])
             if operator == "and":
@@ -262,8 +264,12 @@ class NarrowingAnalyzerMixin(TypeTestAnalyzerMixin):
         hooks[id(right)] = lambda visit: self._visit_narrowed(
             right, self._narrowing_facts(left)[0 if operator == "and" else 1], visit
         )
+        # Each operator of a long chain reads the facts of its left side, so they are kept, not computed again.
+        node.metadata.pop("narrow_facts", None)
         try:
-            return super()._visit_LogicalExpression(node)
+            result = super()._visit_LogicalExpression(node)
+            node.metadata["narrow_facts"] = self._narrowing_facts(node)
+            return result
         finally:
             hooks.pop(id(right), None)
 
