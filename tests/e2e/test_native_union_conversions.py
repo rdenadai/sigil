@@ -163,6 +163,9 @@ HELD = {
     "tuple[complex, A]": ("(2i, A(s))", "(1i, A(s))"),
     "tuple[complex, Option[Named]]": ("(2i, A(s))", "(1i, None)"),
     "Result[A, complex]": ("Ok(A(s))", "Err(2i)"),
+    "Result[complex, Result[array[A, 1], complex]]": ("Ok(2i)", "Err(Ok(![A(s)]))"),
+    "Union[Option[any[int32]], bool]": ("any(1, 2)", "true"),
+    "Option[tuple[complex, Iterator[int32]]]": ("(2i, [1, 2].iter())", "None"),
     "tuple[complex, Callable[int32, int32]]": ("(2i, small)", "(1i, lambda n: int32 -> int32 => n + 1)"),
 }
 
@@ -174,7 +177,9 @@ def test_a_value_that_holds_an_object_crosses_each_perform(tmp_path: Path) -> No
     fn give(v: {kind}) -> {kind}:
         ...
 fn make{n}(s: string) -> {kind}:
-    return s == 'q' ? {first} : {other}
+    if s == 'q':
+        return {first}
+    return {other}
 fn work{n}(s: string) -> {kind} & {{Step, Give{n}}}:
     let u = make{n}(s)
     perform Step.next()
@@ -210,7 +215,11 @@ fn options() -> tuple[Option[float64], ...]:
     return (1.5, None)
 fn numbers() -> tuple[Union[int32, float32], ...]:
     return (small(1), half(5))
+fn maybe(s: string) -> Option[A]:
+    return A(s)
 fn main() -> None:
+    let source = maybe('a')
+    let nested: Option[Option[Union[A, Row]]] = source
     let named: tuple[Result[Named, complex], ...] = results('a')
     let absent: tuple[Option[complex], ...] = options()
     let wide: tuple[complex, ...] = numbers()

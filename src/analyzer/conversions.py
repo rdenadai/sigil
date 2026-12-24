@@ -167,6 +167,8 @@ def _union_member(target: UnionType, source: SemanticType) -> SemanticType | Non
 
 def _requires_payload_conversion(target: SemanticType, source: SemanticType) -> bool:
     """Report whether the payload of an optional must be converted: a union stores a tag with its value."""
+    if isinstance(target, OptionType) and not isinstance(source, OptionType):
+        return _requires_payload_conversion(target.inner, source)
     return (
         isinstance(target, UnionType)
         and not _same_storage(target, source)

@@ -37,9 +37,12 @@ from src.codegen.union_typeops import union_member_inline
 
 
 def _shared_value(kind):
-    """Tell whether a value is an object or a function, which a resumed frame retains and never copies."""
+    """Tell whether a value is one pointer to a counted object, which a resumed frame retains and never copies."""
     base = kind.base if isinstance(kind, GenericType) else kind
-    return isinstance(base, (ClassType, FunctionType, ProtocolType))
+    return isinstance(
+        base,
+        (ArrayType, ClassType, FunctionType, IteratorType, JunctionType, ProtocolType, RangeType),
+    )
 
 
 class ManagedCPSCodegenMixin:
@@ -70,7 +73,9 @@ class ManagedCPSCodegenMixin:
             and self._cps_complex_aggregate_member(semantic_type)
             or isinstance(semantic_type, UnionType)
             and self._cps_union_supported(semantic_type)
-            or isinstance(semantic_type, (TupleType, RecordType, CollectionType, EnumType, MapType, MatrixType))
+            or isinstance(
+                semantic_type, (TupleType, RecordType, ResultType, CollectionType, EnumType, MapType, MatrixType)
+            )
             and self._cps_supported_operation_result(semantic_type)
             or isinstance(semantic_type, GenericType)
             and isinstance(semantic_type.base, RecordType)
