@@ -1,7 +1,7 @@
 #ifndef SIGIL_HASH_INDEX_H
 #define SIGIL_HASH_INDEX_H
 
-#include "runtime_internal.h"
+#include "containers_internal.h"
 
 /* The index of a map or a set: each slot holds the position of an entry plus one, or zero. */
 
@@ -12,23 +12,113 @@ static inline uint64_t sigil_hash_slot(uint64_t hash, uint64_t capacity) {
     return ((hash * 0x9e3779b97f4a7c15ULL) >> 32) & (capacity - 1);
 }
 
-/* Take the entry at `slot` out of the index. Call it while `entries` still holds all `length` entries. */
-static inline void sigil_hash_index_remove(
-    uint64_t *index, uint64_t capacity, uint64_t slot, const uint8_t *entries, uint64_t length, const sigil_type_ops *ops
+/* The bytes of an entry while a method of the program reads them. That method can read the collection, too, which
+ * closes the holes and moves the entries. Without holes nothing moves: the caller holds the collection. */
+typedef struct {
+    _Alignas(16) uint8_t small[64];
+    uint8_t *large;
+} sigil_entry_copy;
+
+static inline const void *sigil_entry_keep(
+    sigil_entry_copy *copy, const sigil_holes *holes, const sigil_type_ops *ops, const void *entry
 ) {
-    uint64_t removed = index[slot];
+    if (holes->count == 0) return entry;
+    uint8_t *bytes = copy->small;
+    if (ops->size > sizeof(copy->small) || ops->alignment > 16) {
+        if (copy->large == NULL) copy->large = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+        if (copy->large == NULL) sigil_abort_oom();
+        bytes = copy->large;
+    }
+    memcpy(bytes, entry, (size_t)ops->size);
+    return bytes;
+}
+
+/* Take the entry at `slot` out of the index, and return its position. The entry itself stays. */
+static inline uint64_t sigil_hash_index_remove(
+    uint64_t *index, uint64_t capacity, uint64_t slot, const uint8_t *entries, sigil_holes *holes,
+    const sigil_type_ops *ops
+) {
+    sigil_entry_copy copy = {.large = NULL};
     uint64_t mask = capacity - 1;
+    holes->leaving = index[slot];
     /* An entry behind the hole moves into it, unless its own slot comes after the hole. */
     for (uint64_t next = (slot + 1) & mask; index[next] != 0; next = (next + 1) & mask) {
-        uint64_t home = sigil_hash_slot(ops->hash(entries + (index[next] - 1) * ops->size), capacity);
+        const void *entry = sigil_entry_keep(&copy, holes, ops, entries + (index[next] - 1) * ops->size);
+        uint64_t home = sigil_hash_slot(ops->hash(entry), capacity);
         if (((next - home) & mask) >= ((next - slot) & mask)) {
             index[slot] = index[next];
             slot = next;
         }
     }
     index[slot] = 0;
-    if (removed == length) return;
-    for (uint64_t each = 0; each < capacity; ++each) index[each] -= index[each] > removed;
+    free(copy.large);
+    uint64_t removed = holes->leaving - 1;
+    holes->leaving = 0;
+    return removed;
+}
+
+/* Make a hole of a position whose entry was moved out, and return the new length. */
+static inline uint64_t sigil_holes_add(sigil_holes *holes, uint64_t position, uint64_t length, uint64_t capacity) {
+    if (position + 1 == length) {
+        --length;
+        while (length != 0 && length <= holes->room && holes->marks[length - 1]) {
+            holes->marks[--length] = 0;
+            --holes->count;
+        }
+        if (length == 0) holes->first = 0;
+        return length;
+    }
+    if (position >= holes->room) {
+        uint8_t *marks = realloc(holes->marks, (size_t)capacity);
+        if (marks == NULL) sigil_abort_oom();
+        memset(marks + holes->room, 0, (size_t)(capacity - holes->room));
+        holes->marks = marks;
+        holes->room = capacity;
+    }
+    holes->marks[position] = 1;
+    ++holes->count;
+    while (holes->first < holes->room && holes->marks[holes->first]) ++holes->first;
+    return length;
+}
+
+/* Move the entries together, in their order, and return the new length. The slots of the index stay the same. */
+static inline uint64_t sigil_holes_close(
+    sigil_holes *holes, uint64_t length, uint64_t *index, uint64_t index_capacity, uint8_t *entries,
+    uint64_t entry_size, uint8_t *values, uint64_t value_size
+) {
+    if (holes->count == 0) return length;
+    uint64_t *moved = malloc((size_t)length * sizeof(*moved));
+    if (moved == NULL) sigil_abort_oom();
+    uint64_t kept = 0;
+    for (uint64_t start = 0; start < length;) {
+        uint8_t hole = start < holes->room && holes->marks[start];
+        uint64_t end = start;
+        while (end < length && (end < holes->room && holes->marks[end]) == hole) {
+            moved[end] = kept + (hole ? 0 : end - start);
+            ++end;
+        }
+        if (!hole) {
+            memmove(entries + kept * entry_size, entries + start * entry_size, (size_t)((end - start) * entry_size));
+            if (values != NULL) {
+                memmove(values + kept * value_size, values + start * value_size, (size_t)((end - start) * value_size));
+            }
+            kept += end - start;
+        }
+        start = end;
+    }
+    for (uint64_t slot = 0; slot < index_capacity; ++slot) {
+        if (index[slot] != 0) index[slot] = moved[index[slot] - 1] + 1;
+    }
+    uint64_t leaving = holes->leaving == 0 ? 0 : moved[holes->leaving - 1] + 1;
+    free(moved);
+    free(holes->marks);
+    *holes = (sigil_holes){.leaving = leaving};
+    return kept;
+}
+
+/* Whether the holes are worth the time that closing them takes, which the removals before it paid for. */
+static inline uint8_t sigil_holes_many(const sigil_holes *holes, uint64_t length) {
+    return holes->count > length / 2;
 }
 
 /* Return the first empty slot for an entry that is not in the index. */
@@ -38,7 +128,8 @@ static inline uint64_t sigil_hash_index_free(const uint64_t *index, uint64_t cap
     return slot;
 }
 
-/* Index `length` entries again. `hash` can call a method that reads the collection, so its old index stays in place. */
+/* Index `length` entries without holes again. `hash` can call a method that reads the collection, so its old index
+ * stays in place. */
 static inline uint64_t *sigil_hash_index_new(
     uint64_t capacity, const uint8_t *entries, uint64_t length, const sigil_type_ops *ops
 ) {

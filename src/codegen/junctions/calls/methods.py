@@ -22,52 +22,28 @@ from src.parser.schema import ASTNode, ASTType
 
 class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
     def _emit_scalar_receiver_distributed_method(self, node: ASTNode) -> ir.Value:
-        receiver_type = node.metadata["junction_scalar_receiver_type"]
-        result_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
-        receiver_name = str(node.value)
-        receiver_slot = self._junction_receiver_slot(receiver_name, node)
-        if not isinstance(result_type, JunctionType):
-            raise self._error("Distributed scalar method call has no resolved receiver or result type")
-        if receiver_slot is None:
-            raise self._error(f"Cannot lower unresolved class receiver '{receiver_name}'")
-        receiver = self._builder.load(receiver_slot, name="scalar_method_receiver")
-        junction_type = JunctionType(result_type.mode, (receiver_type,))
-        junction = self._emit_junction_values(result_type.mode, [(receiver, receiver_type, False)])
-        self._track_expression_temporary(junction, junction_type)  # type: ignore[attr-defined]
-        slot = self._entry_alloca(self._llvm_type(junction_type), "scalar_method_receiver_junction")
-        self._builder.store(junction, slot)
-        index = getattr(self, "_junction_scalar_receiver_index", 0)
-        self._junction_scalar_receiver_index = index + 1
-        temporary_name = f".junction.scalar.receiver.{index}"
-        original_value = node.value
-        previous_plan = node.metadata.get("junction_member_plan")
-        receiver_symbol = node.metadata.pop("resolved_receiver_symbol", None)
-        self._locals[temporary_name] = slot
-        self._local_semantic_types[temporary_name] = junction_type
-        node.value = temporary_name
-        node.metadata["junction_member_plan"] = (
-            "junction",
-            result_type.mode,
-            (("member", receiver_type, node),),
+        receiver_type = self._substitute_type(  # type: ignore[attr-defined]
+            node.metadata["junction_scalar_receiver_type"],
+            self._type_substitutions,  # type: ignore[attr-defined]
         )
+        result_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
+        if not isinstance(result_type, JunctionType):
+            raise self._error("Distributed scalar method call has no resolved result type")
+        previous_plan = node.metadata.get("junction_member_plan")
+        # A junction would hold a copy of the object, and the method must change the object itself.
+        node.metadata["junction_member_plan"] = ("junction", result_type.mode, (("member", receiver_type, node),))
         try:
-            result = self._emit_junction_member_call(node)
+            return self._emit_junction_member_call(node, receiver_type)
         finally:
-            self._locals.pop(temporary_name, None)
-            self._local_semantic_types.pop(temporary_name, None)
-            node.value = original_value
-            if receiver_symbol is not None:
-                node.metadata["resolved_receiver_symbol"] = receiver_symbol
             if previous_plan is None:
                 node.metadata.pop("junction_member_plan", None)
             else:
                 node.metadata["junction_member_plan"] = previous_plan
-        self._release_expression_temporary(junction, junction_type)  # type: ignore[attr-defined]
-        return result
 
-    def _emit_junction_member_call(self, node: ASTNode) -> ir.Value:
+    def _emit_junction_member_call(self, node: ASTNode, object_type: SemanticType | None = None) -> ir.Value:
+        """Call the member of each object of a junction, or of the one object that has the type `object_type`."""
         receiver_name = str(node.value)
-        receiver_type = self._local_semantic_types.get(receiver_name)
+        receiver_type = object_type or self._local_semantic_types.get(receiver_name)
         if receiver_type is None:
             capture = getattr(self, "_active_captures", {}).get(receiver_name)
             receiver_type = (
@@ -79,9 +55,14 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         member_call = node.children[0] if node.children else None
         plan = node.metadata["junction_member_plan"]
         is_method = member_call is not None and member_call.type == ASTType.CALL_EXPRESSION
+        if object_type is not None:
+            receiver_types: tuple[SemanticType, ...] = (object_type,)
+        elif isinstance(receiver_type, JunctionType):
+            receiver_types = receiver_type.members
+        else:
+            raise self._error("Junction method dispatch requires a junction")
         if (
-            not isinstance(receiver_type, JunctionType)
-            or not isinstance(result_type, JunctionType)
+            not isinstance(result_type, JunctionType)
             or member_call is None
             or plan[0] != "junction"
             or any(
@@ -93,7 +74,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                 and not isinstance(member_type, JunctionType)
                 and not (is_method and has_builtin_methods(member_type))
                 and not (not is_method and isinstance(member_type, EntryType))
-                for member_type in receiver_type.members
+                for member_type in receiver_types
             )
         ):
             raise self._error("Junction method dispatch requires flat class members")
@@ -163,11 +144,15 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                         if not spread:
                             value = self._emit_expression(argument, argument_type)
                             self._track_junction_call_temporary(argument, value, argument_type, temporaries)
-                        if argument_type.mode != result_type.mode and all(
-                            branch[0] == "member" for branch in member_plans
+                        if (
+                            object_type is None
+                            and argument_type.mode != result_type.mode
+                            and all(branch[0] == "member" for branch in member_plans)
                         ):
                             wrapped_type = JunctionType(result_type.mode, (argument_type,))
-                            value = self._emit_junction_values(result_type.mode, [(value, argument_type, False)])
+                            value = self._emit_junction_values(
+                                result_type.mode, [(value, argument_type, False)], share=True
+                            )
                             temporaries.append((value, wrapped_type))
                             argument_type = wrapped_type
                         prepared[parameter_index] = (value, argument_type, None, True)
@@ -211,12 +196,18 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         runtime_order = [0, *(index + 1 for index in runtime_order)]
         argument_array = self._entry_alloca(ir.ArrayType(argument_type, len(prepared) + 1), "junction_method_arguments")
         receiver_entry = ir.Constant(argument_type, None)
+        receiver_value = ir.Constant(pointer, None)
+        if object_type is not None:
+            # An argument can assign the variable of the receiver, so the calls read this value of it.
+            object_slot = self._entry_alloca(receiver.type, "junction_method_object")
+            self._builder.store(receiver, object_slot)
+            receiver_value = self._void_pointer(object_slot)  # type: ignore[attr-defined]
         for field_index, value in enumerate(
             (
-                receiver,
+                receiver if object_type is None else ir.Constant(pointer, None),
                 self._junction_type_ops_descriptor(receiver_type).bitcast(pointer),
                 self._emit_string(str(receiver_type)),
-                ir.Constant(pointer, None),
+                receiver_value,
             )
         ):
             receiver_entry = self._builder.insert_value(receiver_entry, value, field_index)
@@ -251,7 +242,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         if case_type.is_opaque:
             case_type.set_body(ir.IntType(64), pointer, pointer, pointer, pointer, pointer)
         case_specs = []
-        for member_type, member_plan in zip(receiver_type.members, member_plans, strict=True):
+        for member_type, member_plan in zip(receiver_types, member_plans, strict=True):
             argument_combinations = [()]
             if is_method:
                 for runtime_index in runtime_order[1:]:
@@ -592,9 +583,6 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         previous_locals = self._locals
         previous_types = self._local_semantic_types
         receiver_name = f"__nested_junction_{index}"
-        receiver_type = (
-            member_type if isinstance(member_type, JunctionType) else JunctionType(output_type.mode, (member_type,))
-        )
         original_call = node.children[0]
         argument_nodes = [
             ASTNode(type=ASTType.IDENTIFIER, value=f"__nested_argument_{index}_{parameter_index}")
@@ -620,15 +608,8 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         try:
             self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
             address = self._builder.load(callback.args[0])
-            temporary_receiver = None
-            if not isinstance(member_type, JunctionType):
-                value = self._builder.load(self._builder.bitcast(address, self._llvm_type(member_type).as_pointer()))
-                temporary_receiver = self._emit_junction_values(output_type.mode, [(value, member_type, False)])
-                slot = self._builder.alloca(pointer, name="nested_method_receiver")
-                self._builder.store(temporary_receiver, slot)
-                address = self._builder.bitcast(slot, pointer)
-            self._locals = {receiver_name: self._builder.bitcast(address, self._llvm_type(receiver_type).as_pointer())}
-            self._local_semantic_types = {receiver_name: receiver_type}
+            self._locals = {receiver_name: self._builder.bitcast(address, self._llvm_type(member_type).as_pointer())}
+            self._local_semantic_types = {receiver_name: member_type}
             synthetic_call.metadata["junction_distributed_arguments"] = tuple(
                 parameter_index
                 for parameter_index, argument_type in enumerate(parameter_types)
@@ -645,9 +626,9 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                 )
                 self._local_semantic_types[str(argument.value)] = semantic_type
                 self._analysis["node_types"][self._keep_synthetic_node(argument)] = semantic_type  # type: ignore[attr-defined]
-            value = self._emit_junction_member_call(synthetic)
-            if temporary_receiver is not None:
-                self._release_managed(temporary_receiver, receiver_type)
+            value = self._emit_junction_member_call(
+                synthetic, None if isinstance(member_type, JunctionType) else member_type
+            )
             self._builder.store(
                 value, self._builder.bitcast(callback.args[1], self._llvm_type(output_type).as_pointer())
             )

@@ -26,7 +26,7 @@ _EAGER = {
 # Expressions that always evaluate their first child, and perhaps not the other ones.
 _FIRST = {ASTType.COALESCE_EXPRESSION, ASTType.TERNARY_EXPRESSION}
 # Expressions that suspend only as the whole value of a statement.
-_STATEMENTS = {ASTType.CHAINED_COMPARISON_EXPRESSION, ASTType.MAP_LITERAL}
+_STATEMENTS = {ASTType.ASSIGNMENT_EXPRESSION, ASTType.CHAINED_COMPARISON_EXPRESSION, ASTType.MAP_LITERAL}
 _WRAPPERS = {ASTType.NAMED_ARGUMENT, ASTType.RECORD_FIELD, ASTType.SPREAD_EXPRESSION}
 _CONSTANTS = {
     ASTType.BOOLEAN_LITERAL,
@@ -121,7 +121,8 @@ class MemberCPSCodegenMixin:
 
         Returns None when the statement has none.
         """
-        if statement.type == ASTType.HANDLE_EXPRESSION or self._cps_staged_member(statement):
+        assigns = statement.type == ASTType.ASSIGNMENT_EXPRESSION
+        if statement.type == ASTType.HANDLE_EXPRESSION or not assigns and self._cps_staged_member(statement):
             stages = []
             name = self._cps_bind_operand(statement, stages, position).value  # The program drops the value.
             last = stages[-1]
@@ -141,7 +142,11 @@ class MemberCPSCodegenMixin:
         if value is None:
             return None
         stages = []
-        if statement.type == ASTType.ASSIGNMENT_EXPRESSION and value.type in _STATEMENTS:
+        if value.type == ASTType.ASSIGNMENT_EXPRESSION:
+            if self._handle_computation_is_pure(value):
+                return None
+            rebuilt = self._cps_stage_assigned(value, stages, position)
+        elif assigns and value.type in _STATEMENTS:
             if self._handle_computation_is_pure(value):
                 return None
             rebuilt = self._cps_bind_operand(value, stages, position)
@@ -179,6 +184,23 @@ class MemberCPSCodegenMixin:
             # The list of arguments leaves out the name of a named argument.
             rebuilt.metadata["bound_arguments"] = [replaced.get(id(item), item) for item in bound]
         return rebuilt
+
+    def _cps_stage_assigned(self, assignment, stages, position):
+        """Make a statement of an assignment that gives a value, and return the read of its target."""
+        *staged, assignment = self._cps_stage_assignment_target(assignment)
+        kind = self._node_semantic_type(assignment)
+        # The surface pass changes the statement in place, and a second lowering reads the original.
+        statement = ASTNode(
+            assignment.type,
+            assignment.value,
+            list(assignment.children),
+            assignment.token,
+            {**assignment.metadata, "cps_target_read": True},
+        )
+        self._cps_surface_type(statement, kind)
+        for index, stage in enumerate([*staged, statement]):
+            stages.extend(self._cps_stage_binding(stage, f"{position}.assigned.{index}"))
+        return assignment.children[0]
 
     def _cps_bind_operand(self, expression, stages, position):
         name = f".sigil.effect.member.{position}.{len(stages)}"
