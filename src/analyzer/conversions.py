@@ -11,6 +11,7 @@ from collections.abc import Iterator, Sequence
 from itertools import cycle
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.open_types import is_open
 from src.analyzer.types import (
     BYTE,
@@ -59,6 +60,7 @@ COLLECTION_LITERALS = {
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
     ASTType.ARRAY_LITERAL,
+    ASTType.MATRIX_LITERAL,
     ASTType.SET_LITERAL,
     ASTType.MAP_LITERAL,
     ASTType.JUNCTION_LITERAL,
@@ -89,6 +91,9 @@ def _literal_elements(node: ASTNode, kind: SemanticType | None) -> Iterator[tupl
             yield from zip(entry.children, (kind.key, kind.value))
     elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
         yield from zip(node.children, cycle(kind.members) if len(kind.members) == 1 else kind.members)
+    elif node.type == ASTType.MATRIX_LITERAL:
+        element = matrix_element_context(kind)
+        yield from ((child, element) for child in node.children if element is not None)
     elif isinstance(kind, (CollectionType, ArrayType)):
         # A spread contributes elements, so its source is declared with the whole type.
         for child in node.children:

@@ -119,6 +119,7 @@ def test_linux_programs_also_link_librt(monkeypatch: pytest.MonkeyPatch) -> None
         "event_loop": False,
         "files": False,
         "environment": False,
+        "matrices": False,
         "properties": False,
         "generators": False,
         "optimize": False,

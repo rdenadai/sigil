@@ -76,6 +76,13 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         for symbol in analysis["symbols"].values()
         if isinstance(symbol, RecordSymbol) and symbol.codegen_name is not None
     }
+    # Every module declares the layout of every record, so it needs the classes in their fields.
+    record_class_names = {
+        name
+        for symbol in record_symbols.values()
+        for field in symbol.fields.values()
+        for name in _class_type_names(field.type)
+    }
     protocol_symbols = {
         symbol.type.name: symbol
         for analysis in analyses.values()
@@ -98,7 +105,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for node in analysis["body"]
             if node.type == ASTType.CLASS_DECLARATION
         }
-        referenced_class_names = {
+        referenced_class_names = record_class_names | {
             class_name
             for semantic_type in analysis["node_types"].values()
             for class_name in _class_type_names(semantic_type)

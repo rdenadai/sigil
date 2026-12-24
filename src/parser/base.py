@@ -543,6 +543,8 @@ class ParserBase:
         if self._errors:
             self._locate_error_ends()
             raise ExceptionGroup("Parsing errors occurred", self._errors)
+        if any(token.value == "Matrix" and token.type == TokenIdentifier.IDENTIFIER for token in self.tokens):
+            self._ast["uses_matrix"] = True
         return self._ast
 
     def _locate_error_ends(self) -> None:

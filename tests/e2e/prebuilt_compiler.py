@@ -58,6 +58,9 @@ def use_objects(objects: Path) -> None:
     main.shared_memory_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.SHARED_MEMORY_SOURCES
     ]
+    main.matrix_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in main.MATRIX_RUNTIME_SOURCES
+    ]
     main.async_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.ASYNC_RUNTIME_SOURCES
     ]

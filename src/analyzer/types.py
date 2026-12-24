@@ -121,7 +121,7 @@ class IteratorType(SemanticType):
 
 @dataclass(frozen=True, slots=True, eq=False)
 class HandleType(SemanticType):
-    """Compiler-owned value that the runtime counts. Only an enum has ==, a print form and a hash."""
+    """Compiler-owned value that the runtime counts. Only an enum and a matrix have ==, a print form and a hash."""
 
     # The name that messages use, and the prefix of the C functions `<prefix>_retain` and `<prefix>_release`.
     kind: ClassVar[str]
@@ -139,6 +139,19 @@ class TaskType(HandleType):
     def __init__(self, result: SemanticType) -> None:
         object.__setattr__(self, "name", f"Task[{result}]")
         object.__setattr__(self, "result", result)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class MatrixType(HandleType):
+    """A numeric matrix. Its shape belongs to the value, not to the type."""
+
+    kind: ClassVar[str] = "Matrix"
+    runtime: ClassVar[str] = "sigil_matrix"
+    element: SemanticType
+
+    def __init__(self, element: SemanticType) -> None:
+        object.__setattr__(self, "name", f"Matrix[{element}]")
+        object.__setattr__(self, "element", element)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -442,6 +455,8 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
         return IteratorType(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, TaskType):
         return TaskType(substitute_type(semantic_type.result, substitutions))
+    if isinstance(semantic_type, MatrixType):
+        return MatrixType(substitute_type(semantic_type.element, substitutions))
     if isinstance(semantic_type, EntryType):
         return EntryType(
             substitute_type(semantic_type.elements[0], substitutions),
@@ -497,6 +512,8 @@ OBJECT = PrimitiveType("object")
 CALLABLE = PrimitiveType("callable")
 CSTRING = CStringType("cstring")
 
+# In the order of `sigil_matrix_dtype` in src/runtime/matrix/matrix.h.
+MATRIX_ELEMENTS = (BOOL, INT8, INT32, INT64, FLOAT32, FLOAT64)
 _NUMERIC_ORDER = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
 # The types with `<`, `min`, `max`, and `list.sort`, in the order of `sigil_comparisons` in src/runtime/lists.c.
 ORDERED_TYPES = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, CHAR, STRING)
@@ -530,6 +547,8 @@ def is_printable(semantic_type: SemanticType) -> bool:
         isinstance(semantic_type, CollectionType) and semantic_type.name.startswith(("list[", "set["))
     ):
         return is_printable(semantic_type.element)
+    if isinstance(semantic_type, MatrixType):
+        return True
     return builtin_print_suffix(semantic_type) is not None
 
 
@@ -779,6 +798,7 @@ __all__ = [
     "FileHandleType",
     "EnumType",
     "HandleType",
+    "MatrixType",
     "TaskType",
     "PipeType",
     "SharedBufferType",
