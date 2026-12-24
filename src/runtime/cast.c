@@ -106,7 +106,8 @@ static void reject_embedded_nul(const sigil_string *input, const char *target) {
    so whole numbers keep their spelling ("1", "100000", "1e+06"). */
 int sigil_float_text(char *out, double value, int is_float32) {
     if (!isfinite(value)) {
-        return snprintf(out, SIGIL_FLOAT_TEXT_SIZE, "%g", value);
+        /* The hardware decides the sign of a NaN, which has no meaning. */
+        return snprintf(out, SIGIL_FLOAT_TEXT_SIZE, "%g", isnan(value) ? NAN : value);
     }
     char digits[SIGIL_FLOAT_DIGITS];
     int exponent;
