@@ -188,11 +188,13 @@ def test_variants_that_a_type_cannot_have_need_no_arm(subject: str, arms: list[s
     [
         ("Result[string, Val[int32]]", ["Ok(_)", "Err(Num)"], "`Err(Less)`"),
         ("tuple[Val[T], Val[T]]", ["(Num, Num)", "(Less, _)", "(_, Less)"], "`(Truth, Truth)`"),
-        # The first `a` can still be a `Truth`: only the second arm knows that `T` is `int32`.
+        # No arm names `Num` or `Less` at the right, and only `Num` says that `T` is `int32`.
+        ("tuple[Val[T], Val[T]]", ["(_, Truth)", "(Num, _)", "(Less, _)"], "`(Truth, Less)`"),
+        # `a` can still be another variant: only the second arm knows that `T` is `int32`.
         (
             "tuple[Val[T], Pair[T]]",
             ["(_, Pair { a: Num })", "(Num, Pair { a: _ })", "(Less, _)"],
-            "`(Truth, Pair { a: Truth })`",
+            "`(Truth, Pair { a: Less })`",
         ),
     ],
 )

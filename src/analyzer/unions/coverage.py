@@ -1,7 +1,7 @@
 """Coverage of the parts of a value: `Err(Missing {})` and `Err(Broke {})` together cover `Err`.
 
 The arms are rows of patterns, and each step splits the rows by the choices that one column of patterns names.
-A choice that no row names is one step for all such choices, so a wide enum costs one step for each arm.
+The choices that no row names are one step together, so a wide enum costs one step for each arm.
 
 A variant with a result type also says what the type parameters around the match are. The other columns then lose the
 variants that no value has together with it.
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from itertools import islice
 
 from src.analyzer.enums.patterns import coverage_units, unit_labels
 from src.analyzer.type_parts import subject_members
@@ -123,8 +122,10 @@ class PatternCoverage:
             for choice, part in _selected(pattern, kind, (self.equalities[arm], known)):
                 if choice in choices:  # An arm can also name a value that this type does not have.
                     named.setdefault(choice, []).append((position, part))
-        others = (choice for choice in choices if choice not in named)
-        for choice in [*named, *(others if every else islice(others, 1))]:
+        others = [choice for choice in choices if choice not in named]
+        if not every:
+            others = _different(others, choices)
+        for choice in [*named, *others]:
             written = named.get(choice, [])
             merged = sorted([*((position, None) for position in everywhere), *written], key=lambda item: item[0])
             yield from self._parts(
@@ -214,6 +215,20 @@ def _choices(kind: SemanticType) -> dict[Choice, tuple[str, Equalities]]:
         else:
             choices[choice] = "None" if choice == NONE else f"_: {choice}", {}
     return choices
+
+
+def _different(others: list[Choice], choices: dict[Choice, tuple[str, Equalities]]) -> list[Choice]:
+    """Return enough of the choices that no arm names: one that says nothing, or one for each thing that they say."""
+    said: list[Equalities] = []
+    different = []
+    for choice in others:
+        equalities = choices[choice][1]
+        if not equalities:
+            return [choice]
+        if equalities not in said:
+            said.append(equalities)
+            different.append(choice)
+    return different
 
 
 def _open(pattern: ASTNode) -> ASTNode | None:
