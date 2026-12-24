@@ -114,8 +114,22 @@ def _cps_coalesce_option(self, left):
     return self._builder.load(self._locals[name])
 
 
+def _nests_operations(self, value):
+    """Report an operation in a string template, or in what an operation or a method call evaluates first."""
+    return (
+        self._cps_surface_spills(value)
+        or self._cps_holds_member(value)
+        or (
+            value.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}
+            and not all(self._handle_computation_is_pure(argument) for argument in value.children)
+        )
+    )
+
+
 def _cps_coalesce_fallback_supported(self, fallback):
     """Report whether a coalescing fallback can suspend while it is evaluated."""
+    if _nests_operations(self, fallback):
+        return self._cps_staged_value_supported(fallback)
     if self._cps_effectful_call(fallback) is not None:
         return True
     if fallback.type == ASTType.MATCH_EXPRESSION and self._cps_embedded_conditional(fallback):
@@ -148,14 +162,15 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
     (supported, statements). The statements are None when the fallback is
     emitted as a single expression.
     """
-    if self._cps_effectful_call(fallback) is not None:
+    if self._cps_effectful_call(fallback) is not None and not _nests_operations(self, fallback):
         if template.type == ASTType.RETURN_STATEMENT:
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[fallback], token=template.token)
             statements = self._cps_normalize_statement(returned, position)
             return statements is not None, statements
         return True, None
     if (
-        fallback.type == ASTType.MATCH_EXPRESSION
+        _nests_operations(self, fallback)
+        or fallback.type == ASTType.MATCH_EXPRESSION
         and self._cps_embedded_conditional(fallback)
         or fallback.type == ASTType.COALESCE_EXPRESSION
         and self._cps_coalesce_fallback_supported(fallback)
@@ -164,7 +179,7 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
         candidate = ASTNode(template.type, template.value, [fallback], template.token, dict(template.metadata))
         self._synthetic_node_types[self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
         self._analysis["node_types"][self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
-        return True, self._cps_normalize_statement(candidate, position) or [candidate]
+        return True, self._cps_match_arm_statements(candidate, position) or [candidate]
     performed = self._cps_performed_expression(fallback)
     if performed is None and self._cps_normalized_operands(fallback) is None:
         return None

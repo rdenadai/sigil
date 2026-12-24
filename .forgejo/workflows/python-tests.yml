@@ -118,7 +118,7 @@ jobs:
       # Fast, native, and the two performance selections cover the whole suite.
       - name: Run fast tests
         run: |
-          COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" \
+          COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" -n auto --maxprocesses=8 \
             --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
       - name: Run native tests

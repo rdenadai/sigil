@@ -2,28 +2,6 @@
 
 from llvmlite import ir
 
-from src.parser.schema import ASTNode, ASTType
-
-
-def result_catch_parts(protected: ASTNode) -> tuple[int, ASTNode, list[ASTNode], list[ASTNode], list[ASTNode]] | None:
-    if protected.type != ASTType.TRY_STATEMENT:
-        return None
-    try_index = next(
-        (
-            index
-            for index, statement in enumerate(protected.value)
-            if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-            and statement.children
-            and statement.children[0].type == ASTType.TRY_EXPRESSION
-        ),
-        None,
-    )
-    if try_index is None:
-        return None
-    catches = [child for child in protected.children if child.type == ASTType.CATCH_CLAUSE]
-    finalizers = [child for child in protected.children if child.type == ASTType.FINALLY_CLAUSE]
-    return try_index, protected.value[try_index], protected.value[try_index + 1 :], catches, finalizers
-
 
 class ResultCPSCodegenMixin:
     def _emit_cps_error(self, error, error_type):

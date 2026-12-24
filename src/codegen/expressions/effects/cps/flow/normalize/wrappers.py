@@ -158,7 +158,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             metadata={"cps_normalized": True},
         )
         function = ir.Function(self.module, self._callable_function_type(signature), name=prefix)
-        if not self._emit_simple_effect_entry(source, function, signature):
+        if not self._emit_linear_cps_entry(source, function, signature):
             raise self._error("Continuation lowering does not support this effectful terminal callback")
         iterable = terminal.children[0]
         if not isinstance(self._node_semantic_type(iterable), IteratorType):
@@ -180,93 +180,6 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             ),
             result_type,
         )
-
-    def _emit_effectful_terminal_handle(self, node):
-        call = self._emit_effectful_terminal_call(self._cps_expand_pipe(node.children[0]))
-        if call is None:
-            return None
-        result_type = self._node_semantic_type(node)
-        handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]])
-        self._synthetic_node_types[self._keep_synthetic_node(handled)] = result_type
-        self._analysis["node_types"][self._keep_synthetic_node(handled)] = result_type
-        return self._emit_runtime_effect_handle(handled)
-
-    def _emit_composed_handle(self, node):
-        computation = self._cps_expand_pipe(node.children[0])
-        if computation.type == ASTType.CLASS_MEMBER_ACCESS:
-            if computation is not node.children[0]:
-                # A pipe into a method call stages the call that the pipe lowers to.
-                expanded = ASTNode(
-                    ASTType.HANDLE_EXPRESSION, children=[computation, *node.children[1:]], token=node.token
-                )
-                self._synthetic_node_types[self._keep_synthetic_node(expanded)] = self._node_semantic_type(node)
-                self._analysis["node_types"][self._keep_synthetic_node(expanded)] = self._node_semantic_type(node)
-                node = expanded
-            staged = self._emit_cps_method_argument_handle(node)
-            if staged is not None:
-                return staged
-        elif not self._cps_composable_type(computation.type):
-            return None
-        if len(node.children) < 2:
-            return None
-        result_type = self._node_semantic_type(computation)
-        if result_type != NONE and not self._cps_supported_operation_result(result_type):
-            return None
-        effects = set()
-        referenced = set()
-        for child in self._nodes(computation):
-            if child.type == ASTType.PERFORM_EXPRESSION:
-                effects.add(str(child.metadata.get("resolved_effect", child.value[0])))
-            elif child.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                if child.type == ASTType.CLASS_MEMBER_ACCESS:
-                    referenced.add(str(child.value))
-                signature = self._cps_effectful_call(child)
-                if signature is not None:
-                    effects.update(signature.effects)
-            elif child.type == ASTType.IDENTIFIER:
-                referenced.add(str(child.value))
-        if not effects:
-            return None
-        captures = [(name, kind) for name, kind in self._local_semantic_types.items() if name in referenced]
-        name = f".sigil.effect.composed.{len(self.module.globals)}"
-        signature = FunctionType(
-            name,
-            tuple(kind for _, kind in captures),
-            result_type,
-            parameter_names=tuple(capture for capture, _ in captures),
-            effects=frozenset(effects),
-        )
-        body = [ASTNode(ASTType.RETURN_STATEMENT, children=[computation])]
-        if result_type == NONE:
-            # A call returning None runs as a statement, as it would in a function body.
-            none = ASTNode(ASTType.NONE_LITERAL)
-            self._synthetic_node_types[self._keep_synthetic_node(none)] = NONE
-            self._analysis["node_types"][self._keep_synthetic_node(none)] = NONE
-            body = [computation, ASTNode(ASTType.RETURN_STATEMENT, children=[none])]
-        source = ASTNode(
-            ASTType.FUNCTION_DECLARATION,
-            ASTFunctionDeclaration(name, [ASTTypeValue(capture, None) for capture, _ in captures], None),
-            body,
-            metadata={"cps_normalized": True},
-        )
-        function = ir.Function(self.module, self._callable_function_type(signature), name=name)
-        if not self._emit_simple_effect_entry(source, function, signature):
-            return None
-        arguments = []
-        for capture, kind in captures:
-            argument = ASTNode(ASTType.IDENTIFIER, capture)
-            self._synthetic_node_types[self._keep_synthetic_node(argument)] = kind
-            self._analysis["node_types"][self._keep_synthetic_node(argument)] = kind
-            arguments.append(argument)
-        call = ASTNode(
-            ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
-        )
-        self._synthetic_node_types[self._keep_synthetic_node(call)] = result_type
-        self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type
-        handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        return self._emit_runtime_effect_handle(handled)
 
     def _cps_pure_record_literal(self, record):
         if record.type != ASTType.RECORD_LITERAL:
@@ -491,19 +404,6 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         self._analysis["node_types"][self._keep_synthetic_node(call)] = STRING
         return call
 
-    def _emit_effectful_literal_handle(self, node):
-        if len(node.children) < 2:
-            return None
-        call = self._emit_effectful_record_call(node.children[0]) or self._emit_effectful_template_call(
-            node.children[0]
-        )
-        if call is None:
-            return None
-        handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        return self._emit_runtime_effect_handle(handled)
-
     def _rewrite_omitted_default_calls(self, node):
         if node.type == ASTType.COALESCE_EXPRESSION:
             spine = []
@@ -576,7 +476,6 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         if (
             call.type != ASTType.CALL_EXPRESSION
             or not isinstance(signature, FunctionType)
-            or signature.effects - {"Blocking"}
             or not signature.parameters
             or len(omitted) != len(signature.parameters)
             or len(source_indices) != len(call.children)
@@ -584,7 +483,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         ):
             return None
         arguments = call.metadata.get("bound_arguments", ())
-        if len(arguments) != len(signature.parameters) or not self._cps_supported_operation_result(signature.returns):
+        if len(arguments) != len(signature.parameters):
             return None
         suspended = [
             index
@@ -593,6 +492,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         ]
         if (
             not suspended
+            or not self._cps_supported_operation_result(signature.returns)
             or any(not self._cps_stageable_default(arguments[index]) for index in suspended)
             or any(
                 not self._handle_computation_is_pure(argument) and index not in suspended
@@ -642,12 +542,19 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             tuple(kind for _, kind in captures),
             signature.returns,
             parameter_names=tuple(capture for capture, _ in captures),
-            effects=frozenset().union(*(signature.default_effects[index] for index in suspended)),
+            effects=signature.effects.union(*(signature.default_effects[index] for index in suspended)),
         )
+        result = rebound
+        if signature.effects - {"Blocking"}:
+            result = ASTNode(ASTType.IDENTIFIER, f"{name}.result", token=call.token)
+            binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(result.value, None), [rebound], call.token)
+            for item in (result, binding):
+                self._cps_surface_type(item, signature.returns)
+            bindings.append(binding)
         source = ASTNode(
             ASTType.FUNCTION_DECLARATION,
             ASTFunctionDeclaration(name, [ASTTypeValue(capture, None) for capture, _ in captures], None),
-            [*bindings, ASTNode(ASTType.RETURN_STATEMENT, children=[rebound])],
+            [*bindings, ASTNode(ASTType.RETURN_STATEMENT, children=[result])],
             metadata={"cps_normalized": True},
         )
         function = ir.Function(self.module, self._callable_function_type(wrapper_signature), name=name)
@@ -668,12 +575,3 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         self._synthetic_node_types[self._keep_synthetic_node(wrapper)] = signature.returns
         self._analysis["node_types"][self._keep_synthetic_node(wrapper)] = signature.returns
         return wrapper
-
-    def _emit_omitted_default_handle(self, node):
-        wrapper = self._emit_omitted_default_call(node.children[0])
-        if wrapper is None:
-            return None
-        handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[wrapper, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
-        return self._emit_runtime_effect_handle(handled)

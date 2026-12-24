@@ -133,7 +133,10 @@ fn main() -> None:
         effect Choice.stop() => resume 1
     print(result)
 """.replace("ITERATIONS", str(iterations)),
-        f"cleanup\n{iterations * 3}\n" * 2 + "cleanup\n" * (iterations + 1) + f"{4 * iterations + 5}\n",
+        # Both copies and the original run the `finally` of each request that a clause holds.
+        ("cleanup\n" * (iterations + 1) + f"{iterations * 3}\n") * 2
+        + "cleanup\n" * (iterations + 1)
+        + f"{4 * iterations + 5}\n",
         input_data="ab\n",
     )
 
@@ -172,7 +175,7 @@ fn main() -> None:
         effect Choice.stop() => resume 1
     print(result)
 """.replace("ITERATIONS", str(iterations)),
-        "cleanup\n" * (iterations + 3) + f"<{iterations}:2><{iterations}:3>\n",
+        "cleanup\n" * (3 * (iterations + 1)) + f"<{iterations}:2><{iterations}:3>\n",
     )
 
 
@@ -209,7 +212,7 @@ fn main() -> None:
         effect Choice.stop() => resume 1
     print(result)
 """.replace("ITERATIONS", str(iterations)).replace("EXTRA", extra),
-        "cleanup\n" * (iterations + (1 if extra == "2" else 2)) + "51\n",
+        "cleanup\n" * ((iterations + 1) * (1 if extra == "2" else 2)) + "51\n",
     )
 
 
