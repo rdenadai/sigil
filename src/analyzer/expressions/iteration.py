@@ -21,7 +21,9 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     IteratorType,
+    JunctionType,
     MapType,
     MatrixType,
     ProtocolType,
@@ -158,6 +160,15 @@ class IterationAnalyzerMixin:
             note = f"'{container}.contains' performs {', '.join(sorted(method.type.effects))}, and `in` cannot"
             advice = "Call the method: `values.contains(x)`"
             self._raise_error(message, node, TypeMismatchError, code="E0300", note=note, help=advice)
+        item, others = node.children
+        if not isinstance(self._node_type(item), JunctionType):
+            expected = self._searched_type(container, method.type)
+            needle = self._placed_type(item, expected)
+            # The objects of a junction all read one value.
+            alone = not isinstance(self._node_type(others), JunctionType)
+            if alone and needle != expected and self._is_assignable(expected, needle, item):
+                self._convert_storage(item, expected)
+                needle = self._value_type(item)
         previous = self.current_scope
         self._enter_scope()
         try:
@@ -171,6 +182,19 @@ class IterationAnalyzerMixin:
             self._leave_scope(previous)
         node.metadata["container_call"] = access
         return True
+
+    def _searched_type(self: Any, container: SemanticType, method: FunctionType) -> SemanticType:
+        """Return the type that `contains` of an object takes, with the type arguments of the object."""
+        if isinstance(container, TypeParameterType):
+            container = self._type_parameter_bound_type(container.name)
+        symbol = self._type_symbol(base_type(container))
+        if isinstance(symbol, ClassSymbol):
+            bindings = self._class_type_bindings(container, symbol)
+            method = self._method_signature(symbol, container, "contains", method, bindings)
+        elif isinstance(container, GenericType):
+            names = getattr(container.base, "type_parameters", ())
+            method = self._substitute_type(method, dict(zip(names, container.arguments, strict=True)))
+        return method.parameters[-1]
 
     # The methods that a type has from the compiler.
 

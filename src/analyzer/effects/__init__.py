@@ -516,6 +516,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 )
             covered.setdefault(effect, set()).add(operation)
         self._effect_handlers.append(covered)
+        if node.children[0].type == ASTType.MATCH_EXPRESSION:
+            self._declare_wide_literal(node.children[0], node.metadata.get("declared_type"))  # type: ignore[attr-defined]
         self._computations.append(_Computation(len(self._function_return_types)))  # type: ignore[attr-defined]
         try:
             computation = self._safe_visit(node.children[0])

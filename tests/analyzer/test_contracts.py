@@ -37,6 +37,24 @@ fn add(cart: Cart, by: int32) -> None:
     ensures cart.count >= by
     cart.count := cart.count + by
 """,
+    "many-clauses-of-a-method": """\
+class Bag[T]:
+    pub items: list[T] = []
+    pub fn new(least: int32, most: int32):
+        requires least > 0
+        requires most > least
+        print(most)
+    pub fn put(self, item: T, times: int32) -> None:
+        requires times > 0
+        requires times < 9
+        ensures self.items.len() > 0
+        ensures times > 0
+        self.items.append(item)
+    pub static fn of(least: int32, most: int32) -> int32:
+        requires least < 5
+        requires most < 5
+        return least
+""",
     "generator-and-async-requires": """\
 fn count(n: int32) -> iterator[int32]:
     requires n > 0

@@ -68,7 +68,7 @@ class TextCodegenMixin:
             return not self._has_text_method(kind) or STRINGABLE.name in symbol.protocol_implementations
         parts = text_parts(kind)
         if isinstance(kind, EnumType):
-            parts = tuple(part for name in kind.symbol.variants for part in kind.fields(name).values())
+            parts = tuple(part for name in kind.variants() for part in kind.fields(name).values())
         if isinstance(base, RecordType):
             parts = tuple(self._record_field_types[self._record_layout_name(kind)].values())
         if parts is None:

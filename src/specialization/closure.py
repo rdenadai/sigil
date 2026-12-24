@@ -7,7 +7,7 @@ from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol
-from src.analyzer.type_parts import component_types, too_deep_to_specialize
+from src.analyzer.type_parts import arm_is_live, component_types, too_deep_to_specialize
 from src.analyzer.types import ClassType, EnumType, FunctionType, GenericType, RecordType, SemanticType, substitute_type
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser import ASTNode, ASTType
@@ -26,7 +26,8 @@ class _Body:
 
     # Each open class, record or enum type, with the first node that needs it.
     types: list[tuple[SemanticType, ASTNode]]
-    calls: list[ASTNode]
+    # Each call, with the match arms around it that not every specialization runs.
+    calls: list[tuple[ASTNode, tuple[ASTNode, ...]]]
 
 
 def constructor_defaults(symbol: ClassSymbol) -> list[ASTNode]:
@@ -113,7 +114,7 @@ class SpecializationClosure:
             if isinstance(part, GenericType):
                 self._request_generic(module, part, origin)
             elif isinstance(part, EnumType) and part.arguments:
-                for variant in part.symbol.variants:
+                for variant in part.variants():
                     self._request_generic(module, part.variant(variant), origin)  # type: ignore[arg-type]
 
     def _request_generic(self, module: str, kind: GenericType, origin: ASTNode | None) -> None:
@@ -401,8 +402,9 @@ class SpecializationClosure:
             module, body, bindings = self._pending.pop()
             for kind, origin in body.types:
                 self.request_type(module, substitute_type(kind, bindings), origin)
-            for call in body.calls:
-                self.request_call(module, call, bindings)
+            for call, arms in body.calls:
+                if all(arm_is_live(arm, bindings) for arm in arms):
+                    self.request_call(module, call, bindings)
 
     def _body(self, key: str, method_name: str | None) -> _Body:
         """Collect what a function, a class without its generic methods, or one generic method uses."""
@@ -436,12 +438,16 @@ class SpecializationClosure:
     def _collect(self, module: str, nodes: list[ASTNode], signatures: list[tuple[SemanticType, ASTNode]]) -> _Body:
         types: dict[SemanticType, ASTNode] = {}
         calls = []
+        arms: dict[int, tuple[ASTNode, ...]] = {}
         node_types = self.analyses[module]["node_types"]
         for item in _walk_ast_nodes({"body": nodes}):
             if (kind := node_types.get(id(item))) is not None:
                 signatures.append((kind, item))
+            if item.metadata.get("needs"):
+                for inner in _walk_ast_nodes({"body": [item]}):
+                    arms[id(inner)] = (*arms.get(id(inner), ()), item)
             if requests_specialization(item):
-                calls.append(item)
+                calls.append((item, arms.get(id(item), ())))
         for kind, item in signatures:
             for part in component_types(kind):
                 if (

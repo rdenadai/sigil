@@ -294,3 +294,25 @@ def test_what_a_hidden_field_does(tmp_path: Path, body: str, reason: str) -> Non
     (found,) = _verify(tmp_path, f"{SHAPE}pure fn f(s: Shape) -> int32:\n{body}").findings
     assert found.code == "E0427"
     assert reason in found.message
+
+
+def test_only_the_variants_that_a_type_can_have(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    source = """enum E[T]:
+    N { value: int32 } -> E[int32]
+    L { items: list[T], count: int32 } -> E[list[T]]
+    B
+
+pure fn low(e: E[int32]) -> int32:
+    ensures result > 1
+    return match e:
+        N { value } => 2
+        B => 1
+
+pure fn high(e: E[string]) -> int32:
+    ensures result == 3
+    return match e:
+        B => 3
+"""
+    (found,) = _verify(tmp_path, source).findings
+    assert (found.code, found.note) == ("E0425", "counterexample: e = E[int32].B")

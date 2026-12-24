@@ -115,6 +115,10 @@ EXPECTED_OUTPUTS = {
         "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
         "3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
     ),
+    "03-advanced/15h-gadts.sl": (
+        "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\n"
+        "Same { left: Country, right: Country }\n"
+    ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/16d-protocol-parents.sl": "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",
     "03-advanced/16e-text-of-values.sl": (

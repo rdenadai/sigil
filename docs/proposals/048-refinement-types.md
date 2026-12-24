@@ -115,6 +115,10 @@ A refinement `R` of base `B` is a nominal subtype of `B`:
 - Types whose values cannot change follow their parts: `Option[Port]`, `Result[Port, E]`,
   `tuple[Port, string]`, `Iterator[Port]`, and a record `Box[Port]` convert to the same
   type with `int32`.
+- An enum does not: `Tree[Port]` is not a `Tree[int32]` (`E0307`). Its type argument says
+  more than the types of its parts. A variant can build one type only
+  ([SEP-050](050-gadts.md)), so a `match` on an `E[int32]` has no arm for a variant that
+  builds an `E[Port]`, and no value may reach it.
 - `Callable` types convert only when parameters and results are the same types.
 
 The runtime representation of `R` is the representation of `B`. No tag and

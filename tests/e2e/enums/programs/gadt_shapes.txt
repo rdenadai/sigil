@@ -1,0 +1,16 @@
+[[1, 2], []]
+Many { items: [Many { items: [One { value: 1 }, One { value: 2 }] }, Many { items: [] }] }
+x
+{k: 1}
+(a, b)
+2
+left
+[1, 2]
+same
+[a, b]
+4
+100
+five 9
+a t
+empty
+first of 1 2

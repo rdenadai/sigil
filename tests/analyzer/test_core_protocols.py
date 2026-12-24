@@ -318,3 +318,98 @@ fn work() -> None & {{Log}}:
 def test_a_generic_class_alone_names_a_core_protocol(parse, name: str) -> None:
     source = f"class Holder[T: {name}]:\n    value: T\n\n    fn new(value: T):\n        self.value = value\n"
     SemanticAnalyzer(parse(source)).analyze()
+
+
+HOLDERS = """
+record Rec[U]:
+    a: U
+@derive(Comparable)
+record Ordered[U]:
+    a: U
+enum En[U]:
+    One { a: U }
+    Nil
+@derive(Comparable)
+enum OrderedEn[U]:
+    One { a: U }
+    Nil
+class Box[U]:
+    pub a: U
+    fn new(self, a: U) -> None:
+        self.a = a
+@derive(Equatable, Hashable, Comparable, Cloneable, Stringable)
+class Full[U]:
+    pub a: U
+    fn new(self, a: U) -> None:
+        self.a = a
+enum Expr[U]:
+    Num { value: int64 } -> Expr[int64]
+    Many { items: list[U] } -> Expr[list[U]]
+    Held { value: U }
+"""
+PROTOCOLS = ("Stringable", "Equatable", "Hashable", "Comparable", "Cloneable")
+
+
+# The table "What each type has" of SEP-058, for a type parameter whose bound is the protocol.
+@pytest.mark.parametrize(
+    ("kind", "missing"),
+    [
+        ("T", ""),
+        ("list[T]", "Hashable Comparable"),
+        ("set[T]", "Hashable Comparable"),
+        ("map[string, T]", "Hashable Comparable"),
+        ("map[T, int32]", "Hashable Comparable"),
+        ("array[T, 2]", "Comparable"),
+        ("tuple[T, T]", ""),
+        ("tuple[T, ...]", ""),
+        ("Option[T]", "Comparable"),
+        ("Result[T, string]", "Comparable"),
+        ("Rec[T]", "Comparable"),
+        ("Ordered[T]", ""),
+        ("En[T]", "Comparable"),
+        ("OrderedEn[T]", ""),
+        ("Box[T]", "Comparable Cloneable"),
+        ("Full[T]", ""),
+        ("Expr[T]", "Hashable Comparable"),
+        ("Option[list[tuple[T, Rec[T]]]]", "Hashable Comparable"),
+    ],
+)
+def test_a_type_has_the_core_protocols_of_the_type_parameter_that_it_holds(kind: str, missing: str) -> None:
+    lacks = set()
+    for protocol in PROTOCOLS:
+        source = (
+            f"{HOLDERS}record Need[V: {protocol}]:\n    value: V\n"
+            f"fn take[T: {protocol}](value: Need[{kind}]) -> None:\n    print(1)\n"
+        )
+        try:
+            analyze(source)
+        except (SemanticError, SemanticExceptionGroup) as error:
+            assert {found.code for found in getattr(error, "exceptions", [error])} == {"E0304"}
+            lacks.add(protocol)
+    assert lacks == set(missing.split())
+
+
+@pytest.mark.parametrize("kind", ["T", "list[T]", "Option[T]", "Rec[T]", "En[T]", "Expr[T]"])
+@pytest.mark.parametrize("bound", ["", ": Sized"])
+def test_a_type_parameter_without_a_text_gives_none_to_the_type_that_holds_it(kind: str, bound: str) -> None:
+    error = failure(
+        f"{HOLDERS}record Need[V: Stringable]:\n    value: V\n"
+        f"fn take[T{bound}](value: Need[{kind}]) -> None:\n    print(1)\n"
+    )
+    assert error.code == "E0304"
+    assert "conform to protocol 'Stringable'" in error.message
+
+
+def test_a_class_with_a_text_says_nothing_of_its_type_arguments() -> None:
+    error = failure("""
+class Box[U]:
+    pub n: int32 = 0
+enum Expr[U]:
+    Inner { value: U } -> Expr[Box[U]]
+    Nil
+record Need[V: Stringable]:
+    value: V
+fn take[T: Stringable](value: Need[Expr[T]]) -> None:
+    print(1)
+""")
+    assert (error.code, error.message) == ("E0304", "Type 'Expr[T]' does not conform to protocol 'Stringable'")

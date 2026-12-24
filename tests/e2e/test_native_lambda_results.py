@@ -70,3 +70,48 @@ fn main() -> None:
 """,
         "1\nt1\nf2\ntrue\na4\nb5\n6\ntrue\nm7\n",
     )
+
+
+def test_each_declared_place_gives_a_lambda_its_types(tmp_path: Path) -> None:
+    # docs/examples/01-basics/07-functions.sl
+    run_with_asan(
+        tmp_path,
+        """class Shown:
+    pub plain: Callable[int32, string] = lambda n => `{n}`
+    pub given: Callable[int32, string]
+    pub fn new(given: Callable[int32, string]):
+        self.given = given
+    pub fn both(self) -> string:
+        let plain = self.plain
+        let given = self.given
+        return `{plain(1)} {given(2)}`
+
+effect Ask:
+    fn ask(show: Callable[int32, string]) -> string:
+        ...
+
+fn asked(name: string) -> string & {Ask}:
+    return perform Ask.ask(lambda n => `{name}{n}`)
+
+fn main() -> None:
+    let name = `x{1}`
+    let shown = Shown(lambda n => `{name}{n}`)
+    print(shown.both())
+    shown.plain := lambda n => `{name}!{n}`
+    print(shown.both())
+    let shows: list[Callable[int32, string]] = [lambda n => `{name}?{n}`]
+    shows.append(lambda n => `{name}+{n}`)
+    for index, show in shows:
+        print(show(3))
+    let named: map[string, Callable[int32, string]] = {'a': lambda n => `{name}:{n}`}
+    named.set('b', lambda n => `{name};{n}`)
+    let found = named.get('c', lambda n => `{name}#{n}`)
+    print(found(4))
+    let maybe: Option[Callable[int32, string]] = lambda n => `{name}/{n}`
+    let kept = maybe ?? found
+    print(kept(5))
+    print(handle asked(name):
+        effect Ask.ask(show) => resume show(6))
+""",
+        "1 x12\nx1!1 x12\nx1?3\nx1+3\nx1#4\nx1/5\nx16\n",
+    )

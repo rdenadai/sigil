@@ -394,6 +394,7 @@ class DeclarationStatementParserMixin(ParserBase):
                         brace.column,
                         help=f"Write a variant without fields as a plain name: `{variant.value}`",
                     )
+            result_type = self._parse_type() if self._accept({TokenOperator.ARROW}) else None  # type: ignore[attr-defined]
             self._match({TokenIndentation.NEWLINE})
             variants.append(
                 ASTNode(
@@ -401,7 +402,7 @@ class DeclarationStatementParserMixin(ParserBase):
                     value=f"{name.value}.{variant.value}",
                     children=fields,
                     token=variant,
-                    metadata={**metadata, "enum": name.value},
+                    metadata={**metadata, "enum": name.value, "result_type": result_type},
                 )
             )
         return ASTNode(

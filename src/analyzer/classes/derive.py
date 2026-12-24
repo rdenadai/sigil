@@ -7,7 +7,7 @@ have the position of the protocol in the attribute, where an error about the met
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from src.analyzer.core_methods import ARITHMETIC, NEW_FROM_FIELDS
@@ -218,6 +218,7 @@ class DeriveAnalyzerMixin:
         self: Any, symbol: object, field: ASTNode, problem: tuple, protocol: str, position: ASTNode | None
     ) -> None:
         note, help_text = problem
+        self._failed_derives.add(id(symbol))
         self._raise_error(
             f"'{getattr(symbol, 'name', '')}' cannot derive {protocol}: the field '{field.value.name}' does not have it",
             position or field,
@@ -254,7 +255,7 @@ class DeriveAnalyzerMixin:
         # The specialization of a class checks the text of its fields. A class without its type arguments is open.
         if not isinstance(symbol, ClassSymbol) or method == "to_string" or (kind, method) in self._derived_checks:
             return None
-        if symbol.type_parameters and not isinstance(kind, GenericType):
+        if symbol.type_parameters and not isinstance(kind, GenericType) or id(symbol) in self._failed_derives:
             return None
         owner_name = self._method_owner(symbol, method)
         owner = symbol.owner(owner_name) if owner_name is not None else None
@@ -304,7 +305,7 @@ class DeriveAnalyzerMixin:
 
     def _layout_fields(self: Any, kind: SemanticType) -> Iterator[tuple[str, SemanticType]]:
         if isinstance(kind, EnumType):
-            for variant in kind.symbol.variants:
+            for variant in kind.variants():
                 for name, part in kind.fields(variant).items():
                     yield f"{variant}.{name}", part
         else:
@@ -314,8 +315,8 @@ class DeriveAnalyzerMixin:
 
     def _layout_problem(self: Any, kind: SemanticType, protocol: str) -> tuple[str, str | None] | None:
         """Say which field keeps a record or an enum from what it derives, or return None when it has it."""
-        if (kind, protocol) in self._derived_checks:
-            return None  # A type that contains itself has no more parts to check.
+        if (kind, protocol) in self._derived_checks or id(self._layout_derives(kind, protocol)) in self._failed_derives:
+            return None  # A type that contains itself has no more parts to check, and a failed one is reported.
         self._derived_checks.add((kind, protocol))
         try:
             for name, part in self._layout_fields(kind):
@@ -325,12 +326,15 @@ class DeriveAnalyzerMixin:
             self._derived_checks.discard((kind, protocol))
         return None
 
-    def _check_derived_layouts(self: Any) -> None:
-        for node in self._ast.get("body", []):
+    def _check_derived_layouts(self: Any, nodes: Iterable[ASTNode]) -> None:
+        for node in nodes:
             if DERIVE not in node.metadata or node.type not in {ASTType.RECORD_DECLARATION, ASTType.ENUM_DECLARATION}:
                 continue
+            symbol = self.current_scope.lookup(node.value)
+            if id(symbol) in self._failed_derives:
+                continue
             try:
-                self._check_derived_layout(node, self.current_scope.lookup(node.value))
+                self._check_derived_layout(node, symbol)
             except SemanticError as error:
                 self.diagnostics.append(error)
 
@@ -368,7 +372,9 @@ class DeriveAnalyzerMixin:
                     for field in record.declaration.children:
                         if name.value == "Default" and has_declared_default(field):
                             continue
-                        declared: VariableSymbol = record.fields[field.value.name]
+                        declared: VariableSymbol | None = record.fields.get(field.value.name)
+                        if declared is None:
+                            continue  # The type of the field is an error itself.
                         if problem := self._field_problem(name.value, declared.type):
                             self._report_field(symbol, field, problem, name.value, None)
         finally:

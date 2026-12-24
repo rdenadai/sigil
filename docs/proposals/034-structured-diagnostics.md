@@ -185,6 +185,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0429` | Solver for `--verify` missing or failed ([SEP-055](055-static-verification.md)) |
 | `E0430` | `try` or `resume` inside the computation of a `handle` ([SEP-022](022-effects.md#computations)) |
 | `E0431` | Function with effects called for each member of a junction ([SEP-019](019-junctions.md#effects)) |
+| `E0435` | Variant with a result type that is not allowed, or in a place that cannot use it ([SEP-050](050-gadts.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
