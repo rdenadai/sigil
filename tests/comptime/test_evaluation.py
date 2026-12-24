@@ -9,7 +9,8 @@ import pytest
 
 from src.comptime import evaluate
 from src.comptime.runner import Runner
-from tests.comptime.programs import constants, errors
+from src.module_compiler import analyze_module_graph, compile_module_graph
+from tests.comptime.programs import constants, errors, graph_of
 
 MAIN = "\nfn main() -> None:\n    print(1)\n"
 SQUARE = "fn square(x: int64) -> int64:\n    return x * x\n"
@@ -371,3 +372,18 @@ const C = comptime spend(3)
     # A call that breaks a contract without a run is reported as it is without `comptime`.
     (error,) = errors(tmp_path, runner, f"{good}const D = comptime half(3)\n{MAIN}")
     assert (error.code, error.message) == ("E0401", "This call breaks the contract of 'half': requires x % 2 == 0")
+
+
+def test_a_saved_value_gives_the_same_program_as_an_evaluation(tmp_path: Path, runner: Runner) -> None:
+    source = """fn total(names: list[string]) -> int64:
+    return names.len() + 90210
+const TOTAL = comptime total(['a', 'b'])
+fn main() -> None:
+    print(total(['c']) + TOTAL)
+"""
+
+    def compiled() -> str:
+        graph = graph_of(tmp_path, source)
+        return compile_module_graph(graph, analyze_module_graph(graph, runner))
+
+    assert compiled() == compiled()
