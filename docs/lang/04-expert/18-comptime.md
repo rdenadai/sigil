@@ -97,7 +97,14 @@ takes it. `comptime 0.1` is a `float32`, also in a `float64` variable, so write
 `comptime float64(0.1)` for the full precision. A [refinement type](15-refinement-types.md)
 gives its base type: when `next_port` returns a `Port`, write
 `let port: Port = comptime next_port(80)`. The compiler checks the value again, and the
-program does not.
+program does not. The parts of a collection, a tuple or an `Option` work the same way:
+
+```sigil
+type Port = int32 where 1 <= value <= 65535
+
+const OPEN: list[Port] = comptime [80, 443]    # a list[int32] without the type
+const BAD: list[Port] = comptime [80, 0]       # E0401: 0 is not a valid Port
+```
 
 ## When it fails
 

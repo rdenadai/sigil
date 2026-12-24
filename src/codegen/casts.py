@@ -29,6 +29,7 @@ from src.analyzer.types import (
     STRING,
     CollectionType,
     CStringType,
+    JunctionType,
     SemanticType,
     TupleType,
 )
@@ -95,6 +96,8 @@ class CastCodegenMixin:
                 source_type = self._substitute_type(source_type, self._type_substitutions)
                 target_type = self._substitute_type(target_type, self._type_substitutions)
             operand = node.children[0]
+            if target_type == BOOL and isinstance(source_type, JunctionType):
+                return self._emit_expression(operand, BOOL)
             source = self._emit_expression(operand, source_type)
             if isinstance(source_type, TupleType) and isinstance(target_type, CollectionType):
                 # A `for` loop reads a variadic tuple as the frozen list that holds it.

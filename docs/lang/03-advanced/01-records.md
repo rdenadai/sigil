@@ -74,9 +74,11 @@ for an absent value. `Union[...]` needs no parentheses as a return type.
 A union stores a `complex` member by value, so such a union can also be a
 list element, set element, or map key.
 
-A record contains the values of its record fields, so records that hold several
-records at each of many levels become large and slow to compile. Put the inner
-records in a list, or use classes instead, when the nesting is deep.
+A record contains the values of its small fields. A large field, such as a record
+that holds several records, is allocated once and shared by all copies of the
+record, because it cannot change. Records can therefore nest deeply. The
+exception is a field whose type contains `complex`: it is always copied, so many
+levels of several such fields become large and slow to compile.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)
 

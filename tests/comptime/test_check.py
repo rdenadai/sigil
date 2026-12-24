@@ -110,3 +110,25 @@ def test_the_command_line_check(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     json.loads(result.stdout)
     assert [path.name for path in tmp_path.iterdir()] == ["program.sl"]
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "const E: array[int32, D] = ![1]\n",
+        "record Row:\n    cells: array[int32, D]\n",
+        "fn f(x: array[int32, D]) -> None:\n    print(x)\n",
+        "fn f() -> None:\n    let x: array[int32, D] = ![1]\n    print(x)\n",
+    ],
+)
+def test_a_build_reports_an_unknown_string_as_a_length(tmp_path: Path, runner: Runner, place: str) -> None:
+    source = f"""fn text() -> string:
+    return 'ab'
+
+const (D, _) = comptime (text(), 1)
+{place}
+fn main() -> None:
+    print(1)
+"""
+    assert errors(tmp_path, Runner(tmp_path, check=True), source, check=True) == []
+    assert [error.code for error in errors(tmp_path, runner, source)] == ["E0380"]

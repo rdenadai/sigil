@@ -1,8 +1,9 @@
 """Normalize CPS blocks to preserve evaluated prefixes across a suspension."""
 
-from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64
+from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, JunctionType
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
+from .junctions import JunctionCPSCodegenMixin
 from .statement_values import StatementValueCPSCodegenMixin
 from .statements import StatementCPSCodegenMixin as StatementCPSCodegenMixin
 from .surface import SurfaceCPSCodegenMixin
@@ -12,13 +13,19 @@ from .wrappers import WrapperCPSCodegenMixin
 _COMPOUND_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 
 
-class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenMixin, SurfaceCPSCodegenMixin):
+class NormalizeCPSCodegenMixin(
+    WrapperCPSCodegenMixin, StatementValueCPSCodegenMixin, SurfaceCPSCodegenMixin, JunctionCPSCodegenMixin
+):
     def _cps_stage_assignment_target(self, statement):
         """Read what an assignment needs from its target before a value that suspends, as other functions do."""
         if (
             statement.type != ASTType.ASSIGNMENT_EXPRESSION
             or "cps_target_read" in statement.metadata
-            or self._handle_computation_is_pure(statement.children[1])
+            or all(
+                self._handle_computation_is_pure(part)
+                for part in (statement.children[1], statement.children[0].metadata.get("junction_receiver_expression"))
+                if part is not None
+            )
         ):
             return [statement]
         staged = []
@@ -37,15 +44,25 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
             return identifier
 
         holder = target.metadata.get("junction_receiver_expression")
-        if holder is not None and "junction_member_write_plan" not in metadata:
+        variable = target.metadata.get("junction_receiver_symbol")
+        if variable is not None and self._cps_replaced_variable(variable):
+            holder = self._cps_variable_read(variable, target.value, target.token)
+        if holder is not None:
             kind = self._node_semantic_type(target)
-            # The value of `a.b += c` on an object reads the holder by the name that the target gives it.
-            held = {**target.metadata, "junction_receiver_expression": stage(str(target.value), holder)}
-            target = ASTNode(target.type, f"{target.value}.target", target.children, target.token, held)
+            if variable is None:
+                # The value of `a.b += c` on an object reads the holder by the name that the target gives it.
+                held = {**target.metadata, "junction_receiver_expression": stage(str(target.value), holder)}
+                target = ASTNode(target.type, f"{target.value}.target", target.children, target.token, held)
+            else:
+                read = stage(f".sigil.effect.target.holder.{position}", holder)
+                held = {**target.metadata, "junction_receiver_expression": read}
+                target = ASTNode(target.type, target.value, target.children, target.token, held)
             self._synthetic_node_types[self._keep_synthetic_node(target)] = kind
             self._analysis["node_types"][self._keep_synthetic_node(target)] = kind
         operator = statement.token.value if statement.token is not None else "="
         if operator not in {"=", ":="} and self._node_semantic_type(target) in _COMPOUND_SCALARS:
+            metadata["compound_operand"] = stage(f".sigil.effect.target.operand.{position}", target)
+        elif metadata.get("junction_member_write_operator", ":=") != ":=":
             metadata["compound_operand"] = stage(f".sigil.effect.target.operand.{position}", target)
         if not staged:
             return [statement]
@@ -78,7 +95,10 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     arm.type == ASTType.ELSE_IF_STATEMENT
                     and isinstance(arm.value, ASTNode)
                     and arm.value.type != ASTType.PERFORM_EXPRESSION
-                    and not self._handle_computation_is_pure(arm.value)
+                    and (
+                        not self._handle_computation_is_pure(arm.value)
+                        or isinstance(self._node_semantic_type(arm.value), JunctionType)
+                    )
                     for arm in statement.children[1:]
                 )
                 expanded = self._cps_conditional_arms(statement) if needs_expansion else None
@@ -102,6 +122,7 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     if condition_bindings is None and (
                         self._cps_effectful_call(condition) is not None
                         or self._cps_performed_expression(condition) is not None
+                        or isinstance(self._node_semantic_type(condition), JunctionType)
                     ):
                         condition_bindings = [binding]
                     if condition_bindings is not None:
@@ -125,14 +146,20 @@ class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenM
                     statement.type == ASTType.LOOP_STATEMENT
                     and isinstance(statement.value, ASTNode)
                     and statement.value.type != ASTType.PERFORM_EXPRESSION
-                    and not self._handle_computation_is_pure(statement.value)
+                    and (
+                        not self._handle_computation_is_pure(statement.value)
+                        or isinstance(self._node_semantic_type(statement.value), JunctionType)
+                    )
                 ):
                     name = f".sigil.effect.loop.condition.{position}"
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [statement.value])
                     self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
                     self._analysis["node_types"][self._keep_synthetic_node(binding)] = BOOL
                     staged = self._cps_normalize_statement(binding, f"{position}.condition")
-                    if staged is None and self._cps_effectful_call(statement.value) is not None:
+                    if staged is None and (
+                        self._cps_effectful_call(statement.value) is not None
+                        or isinstance(self._node_semantic_type(statement.value), JunctionType)
+                    ):
                         staged = [binding]
                     if staged is not None:
                         identifier = ASTNode(ASTType.IDENTIFIER, name, token=statement.value.token)

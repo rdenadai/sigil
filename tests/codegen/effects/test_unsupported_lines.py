@@ -47,28 +47,6 @@ def test_the_error_names_the_line(monkeypatch: pytest.MonkeyPatch, function: str
         CodeGenerator(analysis).generate()
 
 
-@pytest.mark.parametrize("form", ["try resume k", "try parse(perform Ask.next(k))"])
-def test_a_composed_computation_cannot_leave_its_function(form: str) -> None:
-    # The computation runs in a function of its own, which cannot resume or end the function around the handle.
-    source = f"""effect Ask:
-    fn next(k: string) -> string:
-        ...
-fn parse(k: string) -> Result[string, string]:
-    return Ok(k)
-fn work(k: string) -> string & {{Ask}}:
-    return perform Ask.next(k)
-fn main() -> None:
-    let r: Result[string, string] = handle parse(work('k')):
-        effect Ask.next(k):
-            let v: string = handle work({form}):
-                effect Ask.next(z) => resume z
-            return Ok(v)
-"""
-    analysis = SemanticAnalyzer(Parser(Lexer("main.sl", source.splitlines()).tokenize()).parse()).analyze()
-    with pytest.raises(CodegenError, match="'(try|resume)' inside a composed computation of a handle at line 11;"):
-        CodeGenerator(analysis).generate()
-
-
 @pytest.mark.parametrize("body", ["perform Ask.next(k)", "inner(k)", "T().get(k)"])
 def test_an_effect_that_a_function_does_not_declare_is_an_error(monkeypatch: pytest.MonkeyPatch, body: str) -> None:
     # The callers of a function pass on only its declared effects: any other request would stop the program.

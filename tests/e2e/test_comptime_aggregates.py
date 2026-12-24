@@ -291,3 +291,101 @@ Holder { items: [Point { x: 0, y: 0 }, Point { x: 1, y: 1 }], first: Point { x: 
 14
 """
     run_with_asan(tmp_path, source, expected)
+
+
+def test_parts_with_a_refinement_free_their_memory(tmp_path: Path) -> None:
+    source = """
+    type Port = int32 where 1 <= value <= 65535
+    type Even = int32 where even(value)
+    type Tiny = int8 where value > 0
+    type Ratio = float64 where 0.0 <= value <= 1.0
+    type Name = string where len(value) > 0
+    pure fn even(n: int32) -> bool:
+        return n % 2 == 0
+    record Box[T]:
+        item: T
+        more: list[T]
+    record Conf:
+        ports: list[Port]
+        best: Option[Port]
+    enum Tree[T]:
+        Leaf
+        Node { value: T, next: Tree[T] }
+    fn ps() -> list[int32]:
+        return [80, 443, 80]
+    fn opt(n: int32) -> Option[int32]:
+        return n > 0 ? n : None
+    fn tree() -> Tree[int32]:
+        return Tree.Node { value: 2, next: Tree.Node { value: 4, next: Tree.Leaf } }
+    const L: list[Port] = comptime ps()
+    const S: set[Port] = comptime {80, 443}
+    const M: map[Name, Port] = comptime {'a': 80}
+    const M2: map[int64, Port] = comptime {5: 80}
+    const T: tuple[Port, string] = comptime (80, 'x')
+    const V: tuple[Port, ...] = comptime (80, 81)
+    const O: Option[Port] = comptime opt(3)
+    const N: Option[Port] = comptime opt(0)
+    const OL: Option[list[Port]] = comptime ps()
+    const A: array[Port, 2] = comptime ![80, 81]
+    const I: list[Tiny] = comptime [1, 5, 1]
+    const R: list[Ratio] = comptime [0.5, 0.25]
+    const B: Box[Port] = comptime Box { item: 1, more: [2] }
+    const E: Tree[Port] = comptime tree()
+    const X: list[Even] = comptime [2, 4, 2]
+    const XX: list[list[Even]] = comptime [[2], [4, 6]]
+    const XE: Tree[Even] = comptime tree()
+    const U: Union[list[Port], string] = comptime ps()
+    const C: Conf = Conf { ports: comptime ps(), best: comptime opt(2) }
+    const P = comptime ps()
+    fn take(ports: list[Port] = comptime ps()) -> list[Port]:
+        return len(ports) == 0 ? comptime ps() : ports
+    fn main() -> None:
+        print(L)
+        print(S)
+        print(M)
+        print(M2)
+        print(T)
+        print(V)
+        print(O)
+        print(N)
+        print(OL)
+        print(A)
+        print(I)
+        print(R)
+        print(B)
+        print(E)
+        print(X)
+        print(XX)
+        print(XE)
+        print(U)
+        print(C)
+        print(P)
+        print(take())
+        print(take(comptime [1]))
+        print([L, comptime ps()])
+    """
+    expected = """[80, 443, 80]
+{80, 443}
+{a: 80}
+{5: 80}
+(80, x)
+(80, 81)
+3
+None
+[80, 443, 80]
+[80, 81]
+[1, 5, 1]
+[0.5, 0.25]
+Box { item: 1, more: [2] }
+Node { value: 2, next: Node { value: 4, next: Leaf } }
+[2, 4, 2]
+[[2], [4, 6]]
+Node { value: 2, next: Node { value: 4, next: Leaf } }
+[80, 443, 80]
+Conf { ports: [80, 443, 80], best: 2 }
+[80, 443, 80]
+[80, 443, 80]
+[1]
+[[80, 443, 80], [80, 443, 80]]
+"""
+    run_with_asan(tmp_path, source, expected)

@@ -25,6 +25,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.codegen.literal_rows import ROW_LEAVES
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.union_typeops import union_member_inline
 
@@ -133,12 +134,11 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
         raise codegen._error("Union literal does not match any member")
     tag = semantic_type.members.index(actual_type)
     owned_handle = None
-    if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL} and actual_type in {
-        BYTE,
-        INT8,
-        INT32,
-        INT64,
-    }:
+    if (
+        node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}
+        and actual_type in {BYTE, INT8, INT32, INT64}
+        and ROW_LEAVES not in node.metadata
+    ):
         payload = ir.Constant(ir.IntType(64), codegen._integer_literal_value(node))
     elif actual_type == BOOL:
         boolean = codegen._emit_expression(node)

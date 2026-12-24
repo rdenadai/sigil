@@ -1126,7 +1126,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._track_loop_receiver_aliases(node.children)
         if node.value is not None:
             condition = self._safe_visit(node.value)
-            if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
+            if not isinstance(self._node_type(condition), UnknownType) and not (
+                self._node_type(condition) == BOOL or self._junction_contains_only_bools(self._node_type(condition))  # type: ignore[attr-defined]
+            ):
                 self._raise_error("Loop condition requires bool", node, TypeMismatchError, code="E0300")
         symbols = self._written_constant_symbols(  # type: ignore[attr-defined]
             [*node.children, *([node.value] if node.value is not None else [])]

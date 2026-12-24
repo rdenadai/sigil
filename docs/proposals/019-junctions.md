@@ -156,8 +156,9 @@ level's `any` or `all` mode.
 
 ### Boolean collapse and narrowing
 
-Junctions collapse only where a `bool` is expected, including conditions,
-boolean variables, arguments, and returns. `any[bool]` collapses with OR;
+Junctions collapse only where a `bool` is expected: the conditions of `if`,
+`loop`, ternaries, and assertions, the guards of `match` arms, boolean variables,
+arguments, and returns. `any[bool]` collapses with OR;
 `all[bool]` collapses with AND. Unary `not` distributes and preserves the
 junction mode.
 
@@ -168,6 +169,17 @@ failed. The predicate runs once per member and the scalar expression runs once.
 The original junction remains unchanged after the `if`. Narrowing does not
 apply to aliases, nested junctions, compound conditions, `loop` conditions, or
 arbitrary call expressions.
+
+### Effects
+
+The parts of a junction expression may perform effects (SEP-022): the members of a
+constructor, the operands, an index, a receiver, a written value, an argument, and
+the sequence of a loop. They evaluate once, left to right, before the operation
+distributes. An omitted default that performs also runs once.
+
+A call that distributes cannot run a function, method, constructor, or callable
+with effects of its own for each member. The analyzer reports `E0431` at the call.
+A parameter that takes the whole junction makes one call, which may have effects.
 
 ### Printing and failure behavior
 
@@ -188,6 +200,8 @@ indexing, iteration, boolean collapse, narrowing in a direct condition, nested
 junctions, member conversions, stored ranges, and callable members. A member
 conversion without native lowering, such as widening the element type of a
 range, is rejected during analysis, also by `--check`.
+Parts of a junction expression that suspend are lowered in every function with
+effects, in handler clauses, and in the computation of a `handle`.
 
 The coverage program is [`18-junctions.sl`](../examples/03-advanced/18-junctions.sl).
 

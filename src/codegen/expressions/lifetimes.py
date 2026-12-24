@@ -123,8 +123,9 @@ class _Marker:
         metadata = node.metadata
         if kind == ASTType.CALL_EXPRESSION:
             operands = self._with_defaults(node)
-            if (receiver := metadata.get("junction_callable_receiver_expression")) is not None:
-                operands = [receiver, *operands]
+            for key in _RECEIVER_EXPRESSIONS:
+                if key in metadata:
+                    operands = [metadata[key], *operands]
         elif kind == ASTType.MAP_LITERAL:
             operands = [part for entry in operands for part in entry.children or (entry,)]
         elif kind == ASTType.PIPE_EXPRESSION:

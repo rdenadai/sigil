@@ -36,6 +36,7 @@ from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
 from src.codegen.expressions.comparisons import compare_order
+from src.codegen.literal_rows import ROW_LEAVES
 from src.codegen.typeops.ordering import orders_by_call
 from src.codegen.expressions.lifetimes import REPLACED_READ, keep_value
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
@@ -211,6 +212,8 @@ class CoreCodegenMixin:
             return emit_option(self, node, semantic_type, actual_type, llvm_type)
         if isinstance(semantic_type, UnionType) and actual_type != semantic_type:
             return emit_union(self, node, semantic_type, llvm_type)
+        if ROW_LEAVES in node.metadata:
+            return self._emit_row_leaf(node, llvm_type)  # type: ignore[attr-defined]
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
             number = self._integer_literal_value(node)
             return ir.Constant(llvm_type, float(number) if semantic_type in {FLOAT32, FLOAT64} else number)

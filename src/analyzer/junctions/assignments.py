@@ -38,6 +38,8 @@ class JunctionAssignmentAnalyzerMixin:
                 self.current_scope.lookup(str(target.value)) if target.type == ASTType.CLASS_MEMBER_ACCESS else None
             )
             receiver_type = getattr(receiver, "type", None)
+            if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, JunctionType):
+                target.metadata["junction_receiver_symbol"] = receiver
         if target.type != ASTType.CLASS_MEMBER_ACCESS or not isinstance(receiver_type, JunctionType):
             if not self._expand_compound_assignment(node, receiver_type if temporary_receiver is not None else None):
                 return super()._visit_AssignmentExpression(node)  # type: ignore[misc]
