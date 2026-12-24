@@ -31,6 +31,7 @@ from src.specialization.types import type_arguments_key
 
 class RecordCodegenMixin:
     def _declare_record_types(self) -> None:
+        self._layout_types: dict[int, SemanticType] = {}
         layouts: dict[str, tuple[ASTNode, tuple[SemanticType, ...]]] = {}
         for node in self._ast.get("body", []):
             if node.type != ASTType.RECORD_DECLARATION:
@@ -132,7 +133,12 @@ class RecordCodegenMixin:
         layouts: dict[str, tuple[ASTNode, tuple[SemanticType, ...]]],
         pending: list[tuple[ASTNode, tuple[SemanticType, ...]]],
     ) -> None:
-        semantic_type = self._substitute_type(semantic_type, substitutions)
+        if substitutions:
+            semantic_type = self._substitute_type(semantic_type, substitutions)
+        if id(semantic_type) in self._layout_types:
+            return
+        # Kept by identity: a deep literal holds the type of each part once, and the types of its parts share it.
+        self._layout_types[id(semantic_type)] = semantic_type
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
             if self._has_type_parameter(semantic_type.arguments):  # type: ignore[attr-defined]
                 return
