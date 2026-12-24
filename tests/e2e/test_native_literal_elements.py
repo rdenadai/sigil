@@ -94,3 +94,33 @@ Ok([3, 9])
 
 def test_a_literal_beside_a_narrow_value_takes_the_type_of_the_place(tmp_path: Path) -> None:
     run_with_asan(tmp_path, SOURCE, EXPECTED)
+
+
+OPTIONS = """fn kind(x: Option[int8]) -> int32:
+    return match x:
+        5 or -1 => 1
+        2..=9 => 2
+        None => 3
+        _ => 0
+
+fn pick(c: bool) -> None:
+    let a: Option[int8] = c ? None : 4
+    let b: Option[int8] = c ? -7 : None
+    let d: Option[int8] = match c:
+        true => c ? 1 : None
+        _ => None
+    print((a, b, d))
+
+fn main() -> None:
+    pick(true)
+    pick(false)
+    for x in -2..=9:
+        print(kind(int8(x)))
+    print(kind(None))
+"""
+
+
+def test_an_optional_int8_takes_literals_in_arms_and_patterns(tmp_path: Path) -> None:
+    kinds = [0, 1, 0, 0, 2, 2, 2, 1, 2, 2, 2, 2, 3]
+    expected = ["(None, -7, 1)", "(4, None, None)", *map(str, kinds)]
+    run_with_asan(tmp_path, OPTIONS, "\n".join(expected) + "\n")
