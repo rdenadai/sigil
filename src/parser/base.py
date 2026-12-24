@@ -586,6 +586,8 @@ class ParserBase:
             raise ExceptionGroup("Parsing errors occurred", self._errors)
         if any(token.value == "Matrix" and token.type == TokenIdentifier.IDENTIFIER for token in self.tokens):
             self._ast["uses_matrix"] = True
+        if any(token.value == "RefinementError" for token in self.tokens):
+            self._ast["names_refinement_error"] = True
         return self._ast
 
     def _locate_error_ends(self) -> None:
