@@ -126,27 +126,31 @@ uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
 
 uint8_t sigil_array_contains(const sigil_array *array, const void *value) {
     if (array == NULL || value == NULL) return 0;
-    for (uint64_t index = 0; index < array->length; ++index) {
-        const void *stored = array_at(array, index);
-        if (array->ops.equals != NULL ? array->ops.equals(stored, value)
-                                      : memcmp(stored, value, (size_t)array->ops.size) == 0) return 1;
+    uint8_t found = 0;
+    sigil_array_hold(array);
+    for (uint64_t index = 0; !found && index < array->length; ++index) {
+        found = sigil_value_equals(&array->ops, array_at(array, index), value);
     }
-    return 0;
+    sigil_array_drop(array);
+    return found;
 }
 
 static uint8_t sigil_array_compare(const sigil_array *left, const sigil_array *right, uint8_t content) {
     if (left == NULL || right == NULL) return left == right;
     if (left->length != right->length) return 0;
-    for (uint64_t index = 0; index < left->length; ++index) {
-        const void *left_value = array_at(left, index);
-        const void *right_value = array_at(right, index);
-        sigil_type_ops_equals equals = content && left->ops.content_equals != NULL
-            ? left->ops.content_equals
-            : left->ops.equals;
-        if (equals != NULL ? !equals(left_value, right_value)
-                           : memcmp(left_value, right_value, (size_t)left->ops.size) != 0) return 0;
+    sigil_type_ops_equals equals = content && left->ops.content_equals != NULL
+        ? left->ops.content_equals
+        : left->ops.equals;
+    uint8_t same = 1;
+    sigil_array_hold(left);
+    sigil_array_hold(right);
+    for (uint64_t index = 0; same && index < left->length; ++index) {
+        const void *first = array_at(left, index), *second = array_at(right, index);
+        same = equals != NULL ? equals(first, second) : memcmp(first, second, (size_t)left->ops.size) == 0;
     }
-    return 1;
+    sigil_array_drop(right);
+    sigil_array_drop(left);
+    return same;
 }
 
 uint8_t sigil_array_equals(const sigil_array *left, const sigil_array *right) {
@@ -160,11 +164,14 @@ uint8_t sigil_array_content_equals(const sigil_array *left, const sigil_array *r
 uint64_t sigil_array_hash(const sigil_array *array) {
     if (array == NULL) return 0;
     uint64_t hash = 1469598103934665603ULL;
+    sigil_array_hold(array);
     for (uint64_t index = 0; index < array->length; ++index) {
         uint64_t value = array->ops.hash == NULL ? 0 : array->ops.hash(array_at(array, index));
         hash = (hash ^ value) * 1099511628211ULL;
     }
-    return hash ^ array->length;
+    hash ^= array->length;
+    sigil_array_drop(array);
+    return hash;
 }
 
 uint8_t sigil_array_freeze(sigil_array *array) {

@@ -23,6 +23,7 @@ from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
+from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -88,6 +89,7 @@ class ExpressionAnalyzerMixin(
     MemberExpressionAnalyzerMixin,
     FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
+    EqualityAnalyzerMixin,
     TextAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,

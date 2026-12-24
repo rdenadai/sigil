@@ -20,16 +20,19 @@ static uint64_t sigil_hash_combine(uint64_t hash, uint64_t value) {
 static uint8_t sigil_list_compare(const sigil_list *left, const sigil_list *right, uint8_t content) {
     if (left == NULL || right == NULL) return left == right;
     if (left->length != right->length) return 0;
-    for (uint64_t i = 0; i < left->length; ++i) {
-        sigil_type_ops_equals equals = content && left->ops.content_equals != NULL
-            ? left->ops.content_equals
-            : left->ops.equals;
-        uint8_t same = equals != NULL
-            ? equals(sigil_list_at(left, i), sigil_list_at(right, i))
-            : memcmp(sigil_list_at(left, i), sigil_list_at(right, i), (size_t)left->ops.size) == 0;
-        if (!same) return 0;
+    sigil_type_ops_equals equals = content && left->ops.content_equals != NULL
+        ? left->ops.content_equals
+        : left->ops.equals;
+    uint8_t same = 1;
+    sigil_list_hold(left);
+    sigil_list_hold(right);
+    for (uint64_t i = 0; same && i < left->length; ++i) {
+        const void *first = sigil_list_at(left, i), *second = sigil_list_at(right, i);
+        same = equals != NULL ? equals(first, second) : memcmp(first, second, (size_t)left->ops.size) == 0;
     }
-    return 1;
+    sigil_list_drop(right);
+    sigil_list_drop(left);
+    return same;
 }
 
 /* The hash and the equality that sets and maps use, for the collections written in Sigil, in std.collections. */
@@ -47,10 +50,13 @@ uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right) {
 
 uint8_t sigil_list_contains(const sigil_list *list, const void *value) {
     if (list == NULL || value == NULL) return 0;
-    for (uint64_t index = 0; index < list->length; ++index) {
-        if (sigil_value_equals(&list->ops, sigil_list_at(list, index), value)) return 1;
+    uint8_t found = 0;
+    sigil_list_hold(list);
+    for (uint64_t index = 0; !found && index < list->length; ++index) {
+        found = sigil_value_equals(&list->ops, sigil_list_at(list, index), value);
     }
-    return 0;
+    sigil_list_drop(list);
+    return found;
 }
 
 uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right) {
@@ -61,11 +67,14 @@ uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *righ
 uint64_t sigil_list_hash(const sigil_list *list) {
     if (list == NULL) return 0;
     uint64_t hash = 1469598103934665603ULL;
+    sigil_list_hold(list);
     for (uint64_t i = 0; i < list->length; ++i) {
         uint64_t value = list->ops.hash == NULL ? 0 : list->ops.hash(sigil_list_at(list, i));
         hash = sigil_hash_combine(hash, value);
     }
-    return sigil_hash_combine(hash, list->length);
+    hash = sigil_hash_combine(hash, list->length);
+    sigil_list_drop(list);
+    return hash;
 }
 
 static uint8_t *sigil_payload_alloc(const sigil_type_ops *ops, uint64_t capacity) {

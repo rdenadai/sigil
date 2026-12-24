@@ -201,8 +201,10 @@ class ProtocolConformanceMixin:
         self._validate_protocol_methods(
             protocol_type, protocol_symbol, class_symbol, value_type, bindings, concrete_bindings, node, error_code
         )
-        if protocol_symbol.is_bound_only:
-            return  # No value has this type, so nothing needs a witness.
+        if protocol_symbol.is_bound_only or any(
+            self._uses_identity(protocol_symbol, name, class_symbol) for name in protocol_symbol.methods
+        ):
+            return  # No value of the class has this type, so nothing needs a witness.
         self._record_implementation(class_symbol, protocol_symbol.type.name, value_type, implementation)
         if isinstance(value_type, GenericType):
             class_symbol.protocol_specializations.setdefault(protocol_symbol.type.name, {})[value_type.arguments] = (
@@ -376,6 +378,8 @@ class ProtocolConformanceMixin:
         for name, method in protocol_symbol.methods.items():
             if self._uses_default_text(protocol_symbol, name, class_symbol):
                 continue
+            if error_code == "E0304" and self._uses_identity(protocol_symbol, name, class_symbol):
+                continue
             owner_name, owner = self._protocol_member_owner(
                 protocol_type, class_symbol, "method", name, node, error_code
             )
@@ -406,6 +410,10 @@ class ProtocolConformanceMixin:
                     params.insert(0, receiver)
                     names = ("self", *names)
                     defaults = (None, *defaults) if defaults else defaults
+                for index, required in enumerate(method.type.parameters[1 : len(params)], start=1):  # type: ignore[attr-defined]
+                    # An inherited method takes the base class where the protocol says `Self`, so it takes `Self` too.
+                    if required == TypeParameterType("Self") and self._accepts_receiver(params[index], receiver):
+                        params[index] = expected.parameters[index]
                 actual_signature = FunctionType(
                     actual_signature.name,
                     tuple(params),
@@ -426,6 +434,10 @@ class ProtocolConformanceMixin:
                     node,
                     code=error_code,
                 )
+
+    def _accepts_receiver(self: Any, parameter: SemanticType, receiver: SemanticType) -> bool:
+        base, own = (kind.base if isinstance(kind, GenericType) else kind for kind in (parameter, receiver))
+        return isinstance(base, ClassType) and base.name != own.name and self._is_assignable(parameter, receiver)
 
     def _validate_record_protocol_conformance(
         self: Any,

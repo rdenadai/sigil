@@ -579,6 +579,10 @@ class HandleTypeOpsCodegenMixin:
                 if isinstance(semantic_type, ClassType)
                 else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
             )
+            if self._calls_method(semantic_type, "equals"):  # type: ignore[attr-defined]
+                hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+                self._emit_method_equality(semantic_type, equal, hash_function)  # type: ignore[attr-defined]
+                return copy, retain, release, freeze, equal, hash_function
             class_type = self._class_types[class_name]
             left_value = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
             right_value = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))

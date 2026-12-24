@@ -10,7 +10,7 @@ superseded-by:
 # Persistent Collections
 
 > **Status:** partial. `PersistentVector`, `PersistentMap`, and `PersistentSet`
-> are implemented; batch building and `==` by the compiler are not. Extends
+> are implemented; batch building and `hash` are not. Extends
 > [SEP-042](042-standard-library-modules.md) with a new module, `std.collections`.
 
 **Guide:** [`std.collections`](../lang/std/collections.md). **Example:** [`23-persistent-collections.sl`](../examples/02-intermediate/23-persistent-collections.sl).
@@ -126,19 +126,19 @@ it builds new nodes.
 
 ### Equality and printing
 
-Classes compare by identity in Sigil ([SEP-017](017-protocols.md)), and user
-types cannot define operators. In v1 the types are ordinary classes, so
-`a == b` compares identity. They provide `equals(other) -> bool` (structural,
-element `==`). An element that is itself a persistent collection is therefore
-compared by identity.
+The types are ordinary classes that declare `equals(other) -> bool`, which compares
+the content with the `==` of the elements. `==` calls it
+([SEP-058](058-core-protocols.md#rules-for-a-class)), so vectors of vectors compare
+by content too.
 
 There is no `to_string()`: a specialized class compiles all its methods
 ([SEP-021](021-generics.md)), so a vector of records, which have no text, would
 not compile. Print `to_list()` instead. `hash()` has the same problem, since not
-every element is hashable, and waits for the compiler step below.
+every element is hashable. A class with `equals` and no `hash` cannot be a key, so
+persistent collections are not accepted as map keys or set elements.
 
-Structural `==` and hashing by the compiler, so that they can be map keys and
-set elements, is a later step (see Phasing).
+Hashing, so that they can be map keys and set elements, is a later step (see
+Phasing).
 
 ### What is Sigil and what is native
 
@@ -203,7 +203,7 @@ Optional: [SEP-055](055-static-verification.md); see above.
    `values_equal`.
 3. Transient batch building (`PersistentVector.build(...)` with in-place
    updates before publish), if benchmarks need it.
-4. Structural `==` and hashing by the compiler.
+4. Structural `==` (done with [SEP-058](058-core-protocols.md)) and hashing.
 
 This module can be built in parallel with the rest of the series: it needs
 no language change.
@@ -225,7 +225,7 @@ no language change.
 
 Settled when the SEP was accepted (2026-12-23):
 
-- **Methods only in v1.** Structural `==`, hashing, and `print` by the compiler
+- **Methods only in v1.** Structural `==`, hashing, and `print`
   come later, with the first phases as evidence that they are needed.
 - **No literal.** `PersistentVector[int32]([1, 2])` is long but clear, and rare
   next to updates.
@@ -251,7 +251,7 @@ Phases 1 and 2 are complete, in `src/std/collections.sl`.
 Sharing of nodes relies on lists that hold objects themselves, not copies
 (SEP-009).
 
-Remaining: transient building (phase 3), if benchmarks need it, and structural `==` and hashing by the compiler (phase 4).
+Remaining: transient building (phase 3), if benchmarks need it, and hashing (phase 4).
 
 ## See also
 

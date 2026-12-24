@@ -5,11 +5,48 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol
-from src.specialization.base_fields import class_owners
+from src.analyzer.types import BOOL, INT64, FunctionType, GenericType, SemanticType, TypeParameterType
+
+# How to declare each method.
+SIGNATURES = {"equals": "fn equals(self, other: Self) -> bool", "hash": "fn hash(self) -> int64"}
+_RETURNS = {"equals": BOOL, "hash": INT64}
 
 
-def find_method(symbol: ClassSymbol, name: str) -> FunctionSymbol | None:
-    return next((owner.methods[name] for owner in class_owners(symbol) if name in owner.methods), None)
+def method_root(symbol: ClassSymbol, name: str) -> ClassSymbol | None:
+    """Return the class that introduces a method in a hierarchy. An override keeps the signature that it gives."""
+    roots = symbol.method_roots(name)
+    return roots[0] if roots else None
+
+
+def core_method_root(symbol: ClassSymbol, name: str) -> ClassSymbol | None:
+    """Return the class that introduces a core method, or None when the class has none or another signature."""
+    root = method_root(symbol, name)
+    return root if root is not None and _is_core_method(root, root.methods[name]) else None
+
+
+def equality_root(symbol: ClassSymbol) -> ClassSymbol | None:
+    """Return the class whose objects a class compares with, or None when it compares identity.
+
+    Two objects compare by their `equals` when both have the same root, whatever type the program sees them through.
+    """
+    return core_method_root(symbol, "equals")
+
+
+def _is_core_method(owner: ClassSymbol, method: FunctionSymbol) -> bool:
+    signature = method.type
+    if method.is_static or method.type_parameters or not isinstance(signature, FunctionType) or signature.effects:
+        return False
+    # An instance method may leave `self` implicit.
+    explicit = 1 if signature.parameter_names[:1] == ("self",) else 0
+    itself: SemanticType = owner.type
+    if owner.type_parameters:
+        itself = GenericType(owner.type, tuple(TypeParameterType(name) for name in owner.type_parameters))
+    operands = (itself,) if method.name == "equals" else ()
+    return (
+        signature.parameters[explicit:] == operands
+        and signature.returns == _RETURNS[method.name]
+        and not any(default is not None for default in signature.defaults)
+    )
 
 
 def core_methods(symbols: Iterable[object]) -> set[str]:
@@ -18,5 +55,9 @@ def core_methods(symbols: Iterable[object]) -> set[str]:
 
 
 def _methods_of(symbol: ClassSymbol) -> Iterator[str]:
-    if find_method(symbol, "to_string") is not None:
+    if symbol.method_roots("to_string"):
         yield "to_string"
+    if equality_root(symbol) is not None:
+        yield "equals"
+        if core_method_root(symbol, "hash") is not None:
+            yield "hash"

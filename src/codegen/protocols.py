@@ -236,12 +236,17 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                 values.append(writer.bitcast(ir.IntType(8).as_pointer()))
             class_freeze = self._emit_type_ops_callbacks(ClassType(class_name))[3]  # type: ignore[attr-defined]
             values.append(class_freeze.bitcast(ir.IntType(8).as_pointer()))
-            values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
-            values.append(
-                self._emit_class_protocol_equal(class_name).bitcast(ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
-            )
+            root = self._equality_layout(class_name)  # type: ignore[attr-defined]
+            if root is None:
+                tag = ir.Constant(ir.IntType(8).as_pointer(), None)
+                equal = self._emit_class_protocol_equal(class_name)  # type: ignore[attr-defined]
+                hash_function = self._emit_protocol_identity(class_name)
+            else:
+                tag, equal, hash_function = self._emit_object_equality(root)  # type: ignore[attr-defined]
+            values.append(tag)
+            values.append(equal.bitcast(ir.IntType(8).as_pointer()))
             values.append(self._emit_class_protocol_snapshot(class_name).bitcast(ir.IntType(8).as_pointer()))
-            values.append(self._emit_protocol_identity(class_name).bitcast(ir.IntType(8).as_pointer()))
+            values.append(hash_function.bitcast(ir.IntType(8).as_pointer()))
             global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_witnesses(self) -> None:
@@ -270,10 +275,12 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                     global_value.global_constant = True
                     global_value.linkage = "internal"
                     record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
-                    # The analyzer lets a record conform to a method only when that is the `to_string` it has.
+                    # The analyzer lets a record conform to a method only when the compiler provides it.
                     values = [
                         self._emit_text_adapter(protocol, layout_name, record_type)  # type: ignore[attr-defined]
-                        for _ in protocol.methods
+                        if method == "to_string"
+                        else self._emit_record_equality_adapter(protocol, layout_name, record_type, method)  # type: ignore[attr-defined]
+                        for method in protocol.methods
                     ]
                     for field_name, field in protocol.attributes.items():
                         values.append(
@@ -412,9 +419,9 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
         slot = self._vtable_slots.get(class_name, {}).get(slot_key)
         if slot is None:
             return function
-        return self._virtual_method(builder, receiver, slot_key, slot, function)
+        return self._virtual_method(builder, receiver, slot_key, slot, function.function_type)
 
-    def _virtual_method(self, builder, receiver, slot_key: str, slot: int, function: ir.Function) -> ir.Value:
+    def _virtual_method(self, builder, receiver, slot_key: str, slot: int, signature: ir.FunctionType) -> ir.Value:
         """Load the method that the class of the receiver has for a slot of its static class."""
         pointer = ir.IntType(8).as_pointer()
         vtable = builder.load(
@@ -434,7 +441,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                 ir.Constant(ir.IntType(64), slot),
             ),
         )
-        return builder.bitcast(method, function.function_type.as_pointer(), name="virtual_method")
+        return builder.bitcast(method, signature.as_pointer(), name="virtual_method")
 
     def _protocol_method_adapter(self, class_name, class_symbol, protocol, method_name, method, implementation_type):
         bindings = (
@@ -531,7 +538,8 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
                 trap_builder.unreachable()
                 builder.position_at_end(continue_block)
                 call_arguments.append(
-                    builder.bitcast(builder.extract_value(argument, 0), implementation_class_type.as_pointer())
+                    # An inherited method takes its own class here.
+                    builder.bitcast(builder.extract_value(argument, 0), function.function_type.args[index])
                 )
             else:
                 call_arguments.append(argument)

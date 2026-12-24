@@ -15,7 +15,7 @@ struct sigil_list {
     uint8_t *data;
 };
 
-/* The runtime can call a method that the program wrote for an element, such as `to_string`. That method can change or
+/* The runtime can call a method that the program wrote for an element, such as `to_string` or `equals`. That method can change or
  * drop the list that the runtime is reading, so a held list stays alive, and a change to it traps. */
 static inline void sigil_list_hold(const sigil_list *list) {
     sigil_list *held = (sigil_list *)list;
@@ -31,10 +31,6 @@ static inline void sigil_list_drop(const sigil_list *list) {
 
 static inline uint8_t *sigil_list_at(const sigil_list *list, uint64_t index) {
     return list->data + index * list->ops.size;
-}
-
-static inline uint8_t sigil_value_equals(const sigil_type_ops *ops, const void *left, const void *right) {
-    return ops->equals != NULL ? ops->equals(left, right) : memcmp(left, right, (size_t)ops->size) == 0;
 }
 
 #endif

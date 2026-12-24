@@ -222,7 +222,9 @@ class AssignabilityMixin:
                 code="E0305",
                 help="Use a tuple, which cannot change" if isinstance(semantic_type, CollectionType) else None,
             )
-        if isinstance(semantic_type, ArrayType):
+        if isinstance(semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type, ClassType):
+            self._check_class_key(semantic_type, node, use)
+        elif isinstance(semantic_type, ArrayType):
             check(semantic_type.element)
         elif isinstance(semantic_type, OptionType):
             check(semantic_type.inner)

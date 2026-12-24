@@ -5,6 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.expressions.builtin_members import has_builtin_methods
+from src.analyzer.expressions.text import PROVIDED_METHODS
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -388,7 +389,7 @@ class CallsCodegenMixin:
             self._release_call_temporaries(temporaries)
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return result
-        if member.type == ASTType.CALL_EXPRESSION and member.value in {"to_string", "len"}:
+        if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:
                 return provided
@@ -660,6 +661,13 @@ class CallsCodegenMixin:
             source_indices=member.metadata.get("bound_argument_source_indices"),
             default_type_substitutions=member.metadata.get("default_type_substitutions"),
         )
+        # A bound names the type of the argument `Self`, and an inherited method takes the base class.
+        arguments = [
+            self._builder.bitcast(argument, expected)
+            if argument.type != expected and isinstance(expected, ir.PointerType) and argument.type.is_pointer
+            else argument
+            for argument, expected in zip(arguments, function.function_type.args[1:], strict=True)
+        ]
         arguments = [receiver, *arguments]
         slot_key = str(member.value)
         if method_suffix:
@@ -856,7 +864,7 @@ class CallsCodegenMixin:
 
     def _release_collection_operand(self, node: ASTNode, value: ir.Value, semantic_type: SemanticType) -> None:
         """Release a temporary operand once the collection runtime has read or copied it."""
-        if node.metadata.get("owned_typeops_result"):
+        if node.metadata.pop("held_operand", False) or node.metadata.get("owned_typeops_result"):
             self._release_expression_temporary(value, semantic_type)
         elif not self._collection_operand_is_borrowed(node):
             self._release_raw_typeops_argument(node, value, semantic_type)

@@ -153,6 +153,8 @@ class BuiltinMemberAnalyzerMixin:
                 member.metadata["deferred_element_check"] = signature.name, receiver_type.element
             else:
                 self._check_member_element(signature.name, receiver_type.element, member)
+            if signature.name != "list.sort":
+                self._check_handle_comparison("in", receiver_type.element, receiver_type.element, member)
         source = node.metadata.get("receiver_symbol", receiver)
         if member.value in MUTATING_METHODS and isinstance(source, VariableSymbol) and source.is_const:
             kind = str(receiver_type).partition("[")[0]
@@ -202,5 +204,7 @@ class BuiltinMemberAnalyzerMixin:
             self._raise_error("map.contains argument 'by' must be the literal 'key' or 'value'", by, code="E0344")
         member.metadata["map_contains_by"] = mode
         needle = receiver_type.key if mode == "key" else receiver_type.value
+        if mode == "value":
+            self._check_handle_comparison("in", needle, needle, member)
         names = (str(mode), "by") if by is not None else (str(mode),)
         return FunctionType("map.contains", (needle, STRING)[: len(names)], BOOL, parameter_names=names)

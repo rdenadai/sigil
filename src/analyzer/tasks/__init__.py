@@ -173,6 +173,9 @@ class TaskAnalyzerMixin:
             return
         if kind := self._held_handle(left) or self._held_handle(right):
             self._raise_error(f"{kind} values have no ==", node, TypeMismatchError, code="E0300")
+        self._require_equality(left, node)
+        if right != left:
+            self._require_equality(right, node)
         if _mentions_type_parameter(left) or _mentions_type_parameter(right):
             node.metadata[DEFERRED_HANDLE_COMPARISON] = (operator, left, right)
 
@@ -192,6 +195,9 @@ class TaskAnalyzerMixin:
         comparison = body_node.metadata.get(DEFERRED_HANDLE_COMPARISON)
         if comparison is not None:
             operator, left, right = comparison
+            if operator == "hash":
+                self._validate_hashable_key(self._substitute_type(left, bindings), call, use="Hashed value")
+                return
             self._check_handle_comparison(
                 operator, self._substitute_type(left, bindings), self._substitute_type(right, bindings), call
             )

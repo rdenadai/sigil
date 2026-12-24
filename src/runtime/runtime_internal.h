@@ -139,6 +139,10 @@ static inline void sigil_value_copy(const sigil_type_ops *ops, void *destination
     }
 }
 
+static inline uint8_t sigil_value_equals(const sigil_type_ops *ops, const void *left, const void *right) {
+    return ops->equals != NULL ? ops->equals(left, right) : memcmp(left, right, (size_t)ops->size) == 0;
+}
+
 /* Store a frozen snapshot, also of a type that containers share. */
 static inline void sigil_value_snapshot(const sigil_type_ops *ops, void *destination, const void *source) {
     sigil_type_ops snapshot = *ops;

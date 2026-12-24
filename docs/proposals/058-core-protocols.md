@@ -9,11 +9,12 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 and 2 of the [phasing](#phasing) are implemented:
+> **Status:** partial. Phases 1 to 3 of the [phasing](#phasing) are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
-> every value, and `Stringable` and `Sized`. The other core protocols are not.
+> every value, and `Stringable`, `Sized`, `Equatable`, and `Hashable`. The other core
+> protocols are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl).
 
 ## Overview
 
@@ -202,7 +203,8 @@ hides the core one in its module.
 | `bool` | yes | yes | yes | no | | | | yes |
 | floats | yes | yes | yes | yes, see below | | | | yes |
 | `complex` | yes | yes | yes | no | | | | yes |
-| `list`, `array`, `set` | elements | elements | no | no | yes | yes | yes | elements |
+| `list`, `set` | elements | elements | no | no | yes | yes | yes | elements |
+| `array` | elements | elements | elements | no | yes | yes | yes | elements |
 | `map` | both | both | no | no | yes | entries | keys | both |
 | tuples | elements | elements | elements | elements | yes | variadic | variadic | elements |
 | `Option`, `Result` | contents | contents | contents | no | | | | contents |
@@ -227,12 +229,17 @@ equality and hashing of built-in types are those of today.
   different hashes would be lost in a set.
 - `hash` without `equals` is an error at the class.
 - `x is y` always compares identity. `!=` is always the opposite of `==`.
+- Two objects compare with `equals` when both got the method from the same class,
+  the one that declares it first. Otherwise they are not equal, so an object with
+  `equals` never equals one of a base class without it. Two objects without
+  `equals` compare identity.
 - `compare` should return zero exactly when `equals` is true. A class that
   declares only `compare` keeps identity for `==`; the linter reports it.
 - An object used as a key must not change in a way that changes its hash. The
   compiler does not check this.
 - A subclass inherits the methods and can override them. The method of the left
-  operand decides.
+  operand decides. An override of `equals` takes the class that declared it first,
+  `other: Money`, because a base-class variable can pass any such object.
 - The methods may not perform user effects or block, because the runtime calls
   them in the middle of its own work. `to_string` keeps the exception that
   [SEP-005](005-strings.md) gives to interpolation.
@@ -359,7 +366,7 @@ generate the same code as today.
 
 ## Current state
 
-Phases 1 and 2 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+Phases 1 to 3 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -368,6 +375,17 @@ and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
   They write to a sink (`src/runtime/text.c`): standard output for `print` of a
   collection, one string for the rest. The parts of a value allocate nothing.
 - `assert_eq` and `assert_matches` show every value that has a text.
+
+Of phase 3:
+
+- `Equatable` and `Hashable` are in `src/std/core.sl` too.
+- A class with `equals` gets its own entries for equality and hash in the table of
+  operations of its type (`src/codegen/typeops/methods.py`). They call the method
+  through the vtable. A class without it keeps the shared entries, which compare
+  identity, so its code does not change.
+- The runtime holds a collection while it compares or hashes its elements.
+- [`std.collections`](053-persistent-collections.md) has `==` through its methods
+  `equals`. It has no `hash` yet, so its types cannot be keys.
 
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
@@ -389,7 +407,7 @@ compare values.
    **Implemented.**
 2. `Stringable` and `Sized` everywhere: `print`, `string`, records, `Option`,
    `Result`, and the built-in types as bounds. **Implemented.**
-3. `Equatable` and `Hashable`, with `hash(x)`.
+3. `Equatable` and `Hashable`, with `hash(x)`. **Implemented.**
 4. `Comparable`: operators, `min`, `max`, and a stable `sort`.
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
 6. `Cloneable`, `clone(x)`, and `@derive`.
@@ -465,6 +483,30 @@ compare values.
   to the list that `print` is showing traps: `cannot change a list while a method
   of its elements runs`. It can replace the variable that holds the list, because
   the operation keeps the value alive until it ends.
+- **The same rule holds for `equals` and `hash`.** They run inside `contains`, `in`,
+  `==`, `add`, `get`, and the rest, and a change to a collection that the operation
+  reads traps with the same message.
+- **Equality is decided by the class that declares `equals` first.** Letting the
+  left operand decide alone would make `a == b` and `b == a` differ for a base
+  class without `equals` and its subclass with it. An override can still break
+  the symmetry; the compiler does not check that.
+- **A key type can be a base class without `equals`.** Its objects may belong to a
+  subclass that has `equals` and no `hash`. Such objects all have one hash there: the
+  set is correct and slower. The subclass itself as the key type is an error.
+- **The hash of a key is not checked again.** A key whose hash changes after it was
+  added is not found, as in Python and Java. The program stays safe.
+- **A class without `equals` satisfies `Equatable` and `Hashable` only as a bound**,
+  with identity. As the type of a value, `let x: Equatable = ...`, it needs the
+  methods.
+- **Records can be `Equatable` and `Hashable` values.** Then `a.equals(b)` traps when
+  the two hold different types, as every `Self` argument does
+  ([SEP-017](017-protocols.md)), and `a == b` is `false`.
+- **`x.equals(y)` and `x.hash()` work on every type that has the operation**, as
+  `x.to_string()` does, so generic code can use either form.
+- **Functions, iterators, ranges, tasks, and junctions are not `Equatable`.** `==`
+  between two functions still compares identity.
+- **`hash(x)` gives no promise between runs or versions.** It is only equal for
+  equal values in one run.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.

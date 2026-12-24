@@ -1,7 +1,7 @@
 # `std.collections`: Persistent Collections
 
-**Status: partial.** The types below work. `==` between two of them, and using one
-as a map key, are not planned for this version; see
+**Status: partial.** The types below work. Using one as a map key is
+not planned for this version; see
 [Equality and printing](#equality-and-printing).
 
 `PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
@@ -118,9 +118,11 @@ The order is free, as for `PersistentMap`.
 ## Equality and printing
 
 `equals` compares the content: the elements of a vector in order, the entries of a
-map, or the values of a set, each with `==`. `==` between two of these collections
-only tells whether they are the same object, as for every class. So `equals` is
-false for two vectors that hold different vectors with the same content.
+map, or the values of a set, each with `==`. `a == b` calls it, and so do `in`,
+`contains`, and `assert_eq`. Use `is` to ask whether two names hold the same object.
+
+They have no `hash`, so a persistent collection cannot be a map key or an element of
+a set.
 
 `print` takes none of them. Print `to_list()`, `to_map()`, or `to_set()`.
 

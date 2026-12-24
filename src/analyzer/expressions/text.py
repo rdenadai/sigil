@@ -38,6 +38,9 @@ from src.analyzer.types import (
 from src.lexer import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
 
+# The methods that a type can have from the compiler.
+PROVIDED_METHODS = frozenset({"to_string", "len", "equals", "hash"})
+
 TEXT_HELP = "Declare it as `fn to_string(self) -> string`"
 
 
@@ -232,12 +235,14 @@ class TextAnalyzerMixin:
             self._validate_print_argument_type(kind, call_node)
 
     def _visit_provided_method(self: Any, node: ASTNode, receiver: object, kind: Any) -> ASTNode | None:
-        """Analyze `x.to_string()` or `x.len()` on a type that has it from the compiler."""
+        """Analyze `x.to_string()`, `x.len()`, `x.equals(y)` or `x.hash()` on a type that has it from the compiler."""
         member = node.children[0] if node.children else None
-        if member is None or member.type != ASTType.CALL_EXPRESSION or member.value not in {"to_string", "len"}:
+        if member is None or member.type != ASTType.CALL_EXPRESSION or member.value not in PROVIDED_METHODS:
             return None
         if isinstance(receiver, ClassSymbol) and node.value != "self":
             return None
+        if member.value in {"equals", "hash"}:
+            return self._visit_equality_method(node, member, kind)
         if member.value == "len":
             if not isinstance(kind, TupleType):
                 return None
@@ -267,10 +272,16 @@ class TextAnalyzerMixin:
     def _provides_requirement(self: Any, kind: SemanticType, name: str, method: FunctionSymbol) -> bool:
         """Report whether the compiler gives a type the method that a protocol requires."""
         signature = method.type
-        if method.is_static or not isinstance(signature, FunctionType) or signature.parameter_names != ("self",):
+        if method.is_static or not isinstance(signature, FunctionType):
+            return False
+        if name == "equals":
+            return self._provides_equality(kind, name, signature)
+        if signature.parameter_names != ("self",):
             return False
         if name == "len":
             return signature.returns == INT64 and is_sized(kind)
+        if name == "hash":
+            return self._provides_equality(kind, name, signature)
         return name == "to_string" and signature.returns == STRING and self._text_problem(kind) is None
 
     def _uses_default_text(self: Any, protocol: ProtocolSymbol, name: str, class_symbol: ClassSymbol) -> bool:
