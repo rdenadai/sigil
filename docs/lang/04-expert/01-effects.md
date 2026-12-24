@@ -43,7 +43,9 @@ the greeting pauses and the surrounding handler receives the prompt. The
 handler prints it, then `resume 'Ada'` makes the suspended `perform` evaluate
 to `'Ada'`. The greeting resumes on the next line and prints its message.
 `Names` is a user-declared effect. The built-in `input()` instead carries the
-compiler-owned `Blocking` effect, which cannot be performed directly.
+compiler-owned `Blocking` effect, which cannot be performed directly. A function
+without an effect clause can still print or change a variable of the module; to
+rule that out too, declare it as a [pure function](12-pure-functions.md).
 
 A `handle` is an expression, and its result converts as a call result does: a
 function that returns `Option[string]` can return a `handle` that ends in a
@@ -134,8 +136,8 @@ the clause included, and the original runs its `finally` when it is dropped.
 The full program is in
 [`20-effects.sl`](../../examples/04-expert/20-effects.sl).
 
-Cleanup cannot `perform` or call a function with user effects; pure calls such
-as `print()` remain valid.
+Cleanup cannot `perform` or call a function with user effects. `print()` is
+valid there.
 In synchronous code, `input()` and helpers carrying only `Blocking` may run in
 cleanup. `return` and handler-clause `abort` inside `finally` are rejected.
 Loops over `Iterator[T]` are also rejected in `finally` because they can fail

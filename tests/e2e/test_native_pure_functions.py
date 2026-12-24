@@ -1,0 +1,256 @@
+"""Pure functions at run time, for docs/examples/04-expert/29-pure-functions.sl: the promise changes no result."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_pure_functions_with_objects_closures_and_pipelines(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """import std.io as io
+import std.math as math
+import std.env as env
+from std.io import Buffer
+class Quiet:
+    pub v: int64 = 1
+    fn show(self) -> string:
+        return `Q {self.v}`
+    fn grow(self) -> None:
+        self.v += 1
+class Point:
+    pub x: int64 = 0
+    pub tags: list[string] = []
+    pub inner: Option[Quiet]
+    fn norm(self) -> int64:
+        return self.x * self.x
+    fn move(self, d: int64) -> None:
+        self.x += d
+    fn tag(self, t: string) -> None:
+        self.tags.append(t)
+    fn get_tags(self) -> list[string]:
+        return self.tags
+    fn to_string(self) -> string:
+        return `P{self.x}`
+class Loud(Point):
+    override fn norm(self) -> int64:
+        print('loud')
+        return 0
+class Acc:
+    pub total: int64 = 0
+    pub seen: list[int64] = []
+    pub owner: Point
+    fn new(owner: Point):
+        self.owner = owner
+    fn add(self, v: int64) -> None:
+        self.total += v
+        self.seen.append(v)
+pure fn ok1(p: Point) -> int64:
+    let a = Acc(p)
+    a.add(3)
+    a.add(p.x)
+    a.seen.append(1)
+    return a.total
+pure fn ok2(p: Point) -> string:
+    let q = Quiet()
+    q.v := p.x
+    q.v += 1
+    return q.show()
+pure fn ok3(x: float64) -> float64:
+    return math.sqrt(x)
+pure fn ok4(s: string) -> list[byte]:
+    return io.encode_utf8(s.trim().replace('a', 'b'))
+pure fn ok5(xs: list[int64]) -> int64:
+    let r = xs |> transform(lambda x => x * 2) |> filter(lambda x => x > 1) |> to_list
+    let s = xs |> reduce(int64(0), lambda a, b => a + b)
+    return match s:
+        Ok(v) => v
+        Err(e) => 0
+pure fn ok6(n: int32) -> map[int32, list[int32]]:
+    let m: map[int32, list[int32]] = {}
+    for i in 0..n:
+        m.set(i, [i])
+        m.get(i, []).append(i)
+    return m
+pure fn ok7(xs: list[int64]) -> list[int64]:
+    xs := []
+    xs.append(3)
+    return xs
+pure fn ok8() -> string:
+    let b = io.buffer('')
+    let _ = b.write('hi')
+    return 'x'
+pure fn ok9(n: int64) -> int64:
+    let calls: list[int64] = []
+    fn note(v: int64) -> int64:
+        calls.append(v)
+        return v
+    note(n)
+    note(n + 1)
+    let f = lambda v: int64 -> int64 => v + n
+    return f(2) + calls.len()
+pure fn ok10(f: Callable[int64, int64] & {}) -> int64:
+    return f(1)
+fn shout(x: int64) -> int64:
+    print(x)
+    return x
+fn main() -> None:
+    let p = Point()
+    p.x := 3
+    print(ok1(p))
+    print(ok2(p))
+    print(ok3(4.0))
+    print(ok4(' aa ').len())
+    print(ok5([1, 2]))
+    print(ok6(2))
+    print(ok7([1]))
+    print(ok8())
+    print(ok9(5))
+    print(ok10(lambda x => x + 9))
+""",
+        "6\nQ 4\n2\n2\n3\n{0: [0, 0], 1: [1, 1]}\n[3]\nx\n9\n10\n",
+    )
+
+
+def test_pure_function_values_protocols_generics_and_decorators(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    fn name(self) -> string
+protocol PureNamed:
+    pure fn name(self) -> string
+class Dog:
+    fn name(self) -> string:
+        return 'dog'
+class Shout:
+    fn name(self) -> string:
+        print('!')
+        return 's'
+abstract class Shape:
+    pure fn area(self) -> int64:
+        pass
+class Sq(Shape):
+    override fn area(self) -> int64:
+        return 4
+pure fn describe[T: Named](x: T) -> string:
+    return x.name()
+fn relay[T: Named](x: T) -> string:
+    return describe(x)
+pure fn wrap[T: Named](x: T) -> string:
+    return describe(x)
+pure fn strict[T: PureNamed](x: T) -> string:
+    return x.name()
+pure fn viap(x: PureNamed) -> string:
+    return x.name()
+pure fn area2(s: Shape) -> int64:
+    return s.area() * 2
+fn helper(x: int64) -> int64:
+    return x + 1
+fn noisy(x: int64) -> int64:
+    print(x)
+    return x
+pure fn square(x: int64) -> int64:
+    return x * x
+pure fn apply(xs: list[int64], f: Callable[int64, int64] & {}) -> list[int64]:
+    let out: list[int64] = []
+    for x in xs:
+        out.append(f(x))
+    return out
+fn plain(f: Callable[int64, int64]) -> int64:
+    return f(2)
+class Box[T]:
+    value: T
+    fn new(value: T):
+        self.value = value
+    pure fn get(self) -> T:
+        return self.value
+class NBox[T: Named]:
+    value: T
+    fn new(value: T):
+        self.value = value
+    pure fn show(self) -> string:
+        return self.value.name()
+fn pick(b: bool) -> (Callable[int64, int64] & {}):
+    return b ? square : helper
+fn pick2(b: bool) -> (Callable[int64, int64] & {}):
+    if b:
+        return helper
+    return lambda x: int64 -> int64 => x
+let table: list[Callable[int64, int64] & {}] = [square, helper]
+fn log(f: Callable[int64, int64]) -> Callable[int64, int64]:
+    return lambda x: int64 -> int64 => f(x)
+fn keep(f: Callable[int64, int64] & {}) -> (Callable[int64, int64] & {}):
+    return lambda x: int64 -> int64 => f(x)
+@keep
+pure fn d2(x: int64) -> int64:
+    return x
+@keep
+fn d3(x: int64) -> int64:
+    return x
+pure fn callsd(x: int64) -> int64:
+    return d2(x) + d3(x)
+fn main() -> None:
+    print(describe(Dog()))
+    print(relay(Dog()))
+    print(strict(Dog()))
+    print(viap(Dog()))
+    let xs: list[int64] = [1, 2]
+    print(apply(xs, square).len())
+    print(apply(xs, helper).len())
+    print(apply(xs, lambda x => x + 1).len())
+    let h = helper
+    print(apply(xs, h).len())
+    print(plain(square))
+    print(NBox(Dog()).show())
+    print(Box(3).get())
+    let ff: Callable[int64, int64] = square
+    print(apply(xs, ff).len())
+    print(area2(Sq()))
+    print(callsd(4))
+    let k1 = pick(true)
+    print(k1(5))
+    let k2 = pick2(false)
+    print(k2(6))
+    let k3 = table.get(1)
+    print(k3(7))
+    let o: Option[Callable[int64, int64] & {}] = square
+    print(o is None)
+    let bare: list[Callable[int64, int64]] = [square]
+    let k4 = bare.get(0)
+    print(k4(3))
+""",
+        "dog\ndog\ndog\ndog\n2\n2\n2\n2\n4\ndog\n3\n2\n8\n8\n25\n6\n8\nfalse\n9\n",
+    )
+
+
+def test_pure_functions_of_a_module_handlers_tasks_and_generators(tmp_path: Path) -> None:
+    (tmp_path / "lib.sl").write_text(
+        "const LIMIT = 3\n"
+        "export pure fn helper(x: int32) -> int32:\n    return x + LIMIT\n"
+        "export pure async fn later(x: int32) -> int32:\n    return helper(x)\n"
+        "export pure fn numbers(n: int32) -> Iterator[int32]:\n    for i in 0..n:\n        yield helper(i)\n"
+    )
+    source = """import lib
+effect Ask:
+    fn ask() -> int32:
+        ...
+fn asks() -> int32 & {Ask}:
+    return perform Ask.ask() + 1
+pure fn handled() -> int32:
+    return handle asks():
+        effect Ask.ask() => resume 41
+async fn main() -> None:
+    print(handled())
+    print(await lib.later(4))
+    match lib.numbers(2) |> to_list:
+        Ok(found) => print(found)
+        Err(_) => print('failed')
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert (result.stdout, result.stderr) == ("42\n7\n[3, 4]\n", "")
