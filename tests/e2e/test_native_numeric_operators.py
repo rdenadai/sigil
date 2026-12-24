@@ -340,3 +340,9 @@ def test_power_assignment_traps_when_the_result_cannot_be_stored(tmp_path, decla
     result = run_program(tmp_path, source, capture_native_output=True)
     assert result.returncode < 0, result.stderr
     assert result.stdout == ""
+
+
+def test_a_sum_of_hundreds_of_terms(tmp_path):
+    terms = " + ".join(["n"] * 700)
+    result = run_program(tmp_path, f"fn main() -> None:\n    let n = 2\n    print({terms})\n")
+    assert result.stdout == "1400\n"
