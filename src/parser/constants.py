@@ -9,6 +9,7 @@ from src.lexer import (
     TokenAnnotationTypes,
     TokenIdentifier,
     TokenKeyword,
+    TokenLiteral,
     TokenOperator,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -50,6 +51,8 @@ COLLECTION_ANNOTATIONS = {
     TokenAnnotationTypes.CALLABLE,
 }
 TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
+# These compare equal to the token types of `string`, `char`, `byte` and `complex`, so look at the class too.
+LITERALS_EQUAL_TO_TYPES = {TokenLiteral.STRING, TokenLiteral.CHAR, TokenLiteral.BYTE, TokenLiteral.COMPLEX}
 # `set` is a type, and also the method that changes one element of a list, an array, or a map.
 METHOD_NAMES: set[str] = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.SET}
 # After a dot no type, junction or declaration can start, so these words are names there: `mask.all()`, `m.var()`, or
@@ -93,6 +96,7 @@ __all__ = [
     "COMPOUND_ASSIGNMENT_OPERATORS",
     "TERM_OPERATORS",
     "MEMBER_NAMES",
+    "LITERALS_EQUAL_TO_TYPES",
     "TYPE_ANNOTATIONS",
     "TYPE_DEFAULT_FACTORIES",
     "TYPE_PARSE",

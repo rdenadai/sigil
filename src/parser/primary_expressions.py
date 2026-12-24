@@ -180,15 +180,13 @@ class PrimaryExpressionParserMixin(
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
             if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
                 argument = self._next_token()
-                argument_is_call = (
-                    self.pos + 2 < len(self.tokens) and self.tokens[self.pos + 2].type == TokenDelimiter.LPAREN
-                )
-                if self._looks_like_type_arguments() and (
-                    explicit_application
-                    or argument is not None
-                    and argument.type != TokenIdentifier.IDENTIFIER
-                    and not argument_is_call
-                    or self._looks_like_multiple_type_arguments()
+                if explicit_application or (
+                    (
+                        argument is not None
+                        and argument.type != TokenIdentifier.IDENTIFIER
+                        or self._looks_like_multiple_type_arguments()
+                    )
+                    and self._holds_type_arguments()  # type: ignore[attr-defined]
                 ):
                     node.metadata["type_arguments"] = self._parse_type_arguments()
             # Chain member access (a.b.c)
@@ -200,11 +198,11 @@ class PrimaryExpressionParserMixin(
                     type_argument = self._next_token()
                     if self._looks_like_valid_type_application() or (
                         not self._looks_like_explicit_application()
-                        and self._looks_like_type_arguments()
                         and (
                             (type_argument is not None and type_argument.type != TokenIdentifier.IDENTIFIER)
                             or self._looks_like_multiple_type_arguments()
                         )
+                        and self._holds_type_arguments()  # type: ignore[attr-defined]
                     ):
                         type_arguments = self._parse_type_arguments()
                 if (token_n := self._current_token()) and token_n.type == TokenDelimiter.LPAREN:

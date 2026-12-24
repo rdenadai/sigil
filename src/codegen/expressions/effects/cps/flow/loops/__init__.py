@@ -63,14 +63,8 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 "!=", self._builder.extract_value(value, 3), ir.Constant(ir.IntType(8), 0)
             )
             valid = self._builder.function.append_basic_block("effect_loop_valid_step")
-            invalid = self._builder.function.append_basic_block("effect_loop_zero_step")
+            invalid = self._trap_target("zero_step")
             self._builder.cbranch(self._builder.icmp_signed("==", step, zero), invalid, valid)
-            self._builder.position_at_end(invalid)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            self._builder.call(trap, ())
-            self._builder.unreachable()
             self._builder.position_at_end(valid)
         else:
             start, stop = (self._emit_expression(bound, element) for bound in iterable.children)

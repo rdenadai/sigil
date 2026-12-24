@@ -262,8 +262,4 @@ class DispatchFrameCPSCodegenMixin:
         return compiler_c_function(self.module, "strcmp")
 
     def _emit_cps_dispatch_trap(self):
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        self._builder.call(trap, ())
-        self._builder.unreachable()
+        self._emit_trap()

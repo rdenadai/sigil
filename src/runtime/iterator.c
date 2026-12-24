@@ -57,8 +57,14 @@ struct SigilRangeValue64 {
     } range;
 };
 
+/* Generated code checks the step before, and knows the position. */
+static _Noreturn void stop_at_zero_step(void) {
+    sigil_report("Runtime error: the step of a range is zero");
+    sigil_stop(SIGIL_TRAP);
+}
+
 void *sigil_range_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
-    if (step == 0) __builtin_trap();
+    if (step == 0) stop_at_zero_step();
     struct SigilRangeValue *value = malloc(sizeof(*value));
     if (value == NULL) sigil_abort_oom();
     value->owner.refcount = 1;
@@ -70,7 +76,7 @@ void *sigil_range_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusi
 }
 
 void *sigil_range_new_i64(int64_t start, int64_t stop, int64_t step, uint8_t inclusive) {
-    if (step == 0) __builtin_trap();
+    if (step == 0) stop_at_zero_step();
     struct SigilRangeValue64 *value = malloc(sizeof(*value));
     if (value == NULL) sigil_abort_oom();
     value->owner.refcount = 1;
@@ -158,7 +164,7 @@ static void *sigil_iterator_new(
 }
 
 void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
-    if (step == 0) __builtin_trap();
+    if (step == 0) stop_at_zero_step();
     struct SigilIterator *iterator = malloc(sizeof(*iterator));
     if (iterator == NULL) sigil_abort_oom();
     iterator->source = NULL;
@@ -190,7 +196,7 @@ void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_
 }
 
 void *sigil_range_iterator_new_i64(int64_t start, int64_t stop, int64_t step, uint8_t inclusive) {
-    if (step == 0) __builtin_trap();
+    if (step == 0) stop_at_zero_step();
     struct SigilIterator *iterator = sigil_range_iterator_new(0, 0, 1, inclusive);
     iterator->current = start;
     iterator->stop = stop;
@@ -623,7 +629,7 @@ sigil_list *sigil_iterator_to_list(void *value, const sigil_type_ops *ops) {
     void *element = malloc((size_t)ops->size);
     if (result == NULL || element == NULL) sigil_abort_oom();
     while (sigil_iterator_next(value, element) == 1) {
-        if (!sigil_list_append(result, element)) __builtin_trap();
+        if (!sigil_list_append(result, element)) sigil_abort_oom();
         if (ops->release != NULL) ops->release(element);
     }
     free(element);

@@ -283,7 +283,7 @@ sigil_fiber *sigil_fiber_new_sized(sigil_fiber_entry entry, void *argument, size
     void *mapping = map_stack(mapping_size);
     if (mapping == NULL) return NULL;
     sigil_fiber *fiber = calloc(1, sizeof(*fiber));
-    if (fiber == NULL) abort();
+    if (fiber == NULL) sigil_abort_oom();
     fiber->entry = entry;
     fiber->argument = argument;
     fiber->mapping = mapping;

@@ -77,7 +77,8 @@ These operations run once for each member and give a junction of the results:
   `users.name`, `users.address.city`, `words.len()`.
 
 `values[0]` reads one member and `for value in values` visits them in order. Both
-give a junction with one member. An index with no member stops the program.
+give a junction with one member. An index with no member stops the program:
+`Runtime error: junction index 7 out of range for length 3`.
 
 `teams.size := 0` writes the value to the field of each member, and
 `teams.size += 1` changes each one. The right side runs once. `values++` changes a

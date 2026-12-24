@@ -75,6 +75,11 @@ These protocols need no declaration and no import:
 | `Hashable` | `hash(self) -> int64`, and `equals` | `hash(x)`, set elements, map keys |
 | `Comparable` | `compare(self, other: Self) -> int32` | `<`, `<=`, `>`, `>=`, `min`, `max`, `list.sort` |
 | `Cloneable` | `clone(self) -> Self` | `clone(x)` |
+| `Addable` | `add(self, other: Self) -> Self` | `+`, `+=` |
+| `Subtractable` | `subtract(self, other: Self) -> Self` | `-`, `-=` |
+| `Multipliable` | `multiply(self, other: Self) -> Self` | `*`, `*=` |
+| `Divisible` | `divide(self, other: Self) -> Self` | `/`, `/=` |
+| `Negatable` | `negate(self) -> Self` | the prefix `-` |
 | `Iterable[T]` | `iter(self) -> Iterator[T]` | `for`, `iter(x)`, pipelines, `[...x]` |
 | `Reversible[T]` | `reversed(self) -> Iterator[T]` | `reversed(x)` |
 | `Container[T]` | `contains(self, value: T) -> bool` | `value in x` |
@@ -98,7 +103,8 @@ Every type with a text is `Stringable`. Strings, arrays, lists, sets, maps, and
 tuples are `Sized`. Every type with `==` is `Equatable`, except functions, and every
 type that can be a map key is `Hashable`. Numbers except `complex`, characters,
 strings, and tuples of them are `Comparable`. Every type is `Cloneable` except classes
-without a `clone`, functions, iterators, tasks, and handles. [Iteration](#iteration) lists the types of
+without a `clone`, functions, iterators, tasks, and handles. [Arithmetic](#arithmetic) lists the
+numbers and matrices with an operator. [Iteration](#iteration) lists the types of
 the others. In a bound, the built-in types also satisfy
 a protocol of your own that asks only for these methods.
 
@@ -206,6 +212,61 @@ fn main() -> None:
 [`16g-comparable.sl`](../../examples/03-advanced/16g-comparable.sl) sorts objects and
 tuples, and finds the largest value of any type with an order.
 
+## Arithmetic
+
+`+` calls the method `add` of the left object, `-` calls `subtract`, `*` calls `multiply`,
+`/` calls `divide`, and the prefix `-` calls `negate`:
+
+```sigil
+class Money:
+    pub cents: int64
+
+    pub fn new(cents: int64):
+        self.cents = cents
+
+    pub fn add(self, other: Money) -> Money:
+        return Money(self.cents + other.cents)
+
+@derive(Addable, Negatable)
+record Vector:
+    x: float64
+    y: float64
+
+fn total[T: Addable](first: T, rest: list[T]) -> T:
+    let sum = first
+    for value in rest:
+        sum += value
+    return sum
+
+fn main() -> None:
+    print((Money(2) + Money(3)).cents)                       # 5
+    print(-Vector { x: 1.5, y: 2.0 })                        # Vector { x: -1.5, y: -2 }
+    print(total(Money(1), [Money(2), Money(3)]).cents)       # 6
+    print(total(1, [2, 3]))                                  # 6
+```
+
+- Both operands and the result have one type. For another type, write a method with a
+  name: `price.times(3)`.
+- `a += b` is `a := a.add(b)`, a new object. Another variable with the old object keeps it.
+  A `linear` or `affine` variable cannot be the target.
+- An inherited method gives what its signature says: the sum of two objects of a subclass
+  of `Money` is a `Money`.
+- `@derive` writes `add`, `subtract`, and `negate` for a class or a record, from the same
+  operation on each field. The result must meet the conditions of refined fields and the
+  invariants of a record, or the program stops. You write `multiply` and `divide` yourself.
+- Numbers have the methods, too, and are `Addable`, `Subtractable`, and `Multipliable`.
+  Floats and `complex` are `Divisible`; integers are not, because `7 / 2` is a float. All
+  but `byte` are `Negatable`. The result has the type of the operands, also for two `byte`
+  values, and stops the program when it does not fit.
+- A matrix is `Addable`, `Subtractable`, and `Multipliable`, element by element, and one of
+  floats is `Divisible`.
+- Text, collections, and refinements have none of these protocols.
+- The methods can perform effects, which the function with the operator then has.
+- `%`, `**`, `//`, and the bit operators have no method.
+
+[`16j-arithmetic-protocols.sl`](../../examples/03-advanced/16j-arithmetic-protocols.sl) adds
+money, vectors, and matrices with one function.
+
 ## Copies
 
 `clone(x)` gives a value that shares nothing that can change. A collection clones its
@@ -273,8 +334,10 @@ fn main() -> None:
   which compare the fields of the base class.
 - `Box[T]` has a derived method for each `T` that has the protocol: `Box[int32]` has an
   order, and `Box[list[int32]]` has none.
-- A record and an enum have the other protocols already, and derive only `Comparable`. An
-  enum orders its variants as it declares them, then compares their fields.
+- `Addable`, `Subtractable`, and `Negatable` can be derived too; see [Arithmetic](#arithmetic).
+- A record and an enum have the other protocols already, and derive only `Comparable`. A
+  record also derives arithmetic. An enum orders its variants as it declares them, then
+  compares their fields.
 - `@derive` stands once before a class, record, or enum of a module, with any decorators.
 
 [`16i-clone-and-derive.sl`](../../examples/03-advanced/16i-clone-and-derive.sl) uses both.

@@ -751,9 +751,7 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             ready = callback.append_basic_block("allocation_ready")
             builder.cbranch(missing, failed, ready)
             failure_builder = ir.IRBuilder(failed)
-            abort = compiler_c_function(self.module, "abort")
-            failure_builder.call(abort, ())
-            failure_builder.unreachable()
+            self._emit_out_of_memory(failure_builder)  # type: ignore[attr-defined]
             builder.position_at_end(ready)
             heap_value = builder.bitcast(allocation, self._complex_type.as_pointer())
             builder.store(builder.load(converted), heap_value)

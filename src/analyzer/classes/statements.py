@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.core_methods import RETURNS, core_signature, is_clone_override, is_core_method
+from src.analyzer.core_methods import ARITHMETIC, RETURNS, core_signature, is_clone_override, is_core_method
 from src.analyzer.ownership import finished_parameter
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
@@ -664,10 +664,13 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
         )
         self._writing_derived = "derived" in node.metadata
+        if function.name in ARITHMETIC and self._writing_derived and class_symbol.type_parameters:
+            self._derived_bound = self._core_protocol(node.metadata["derived"])  # type: ignore[attr-defined]
         try:
             self._visit_function_body(method_node)
         finally:
             self._writing_derived = False
+            self._derived_bound = None
         if "generator_element" in method_node.metadata:
             node.metadata["generator_element"] = method_node.metadata["generator_element"]
         inherited = self._inherited_methods(class_symbol, function.name)

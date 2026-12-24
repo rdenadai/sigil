@@ -201,7 +201,7 @@ class _Body:
         return [
             f"let {name}: any[Callable[string, string]] = any(call, answer)",
             f"print({name}({value}))",
-            f"print({name}[({other}).len() % 2]({self.junction(names, 1)}))",
+            f"print({name}[{other}.len() % 2]({self.junction(names, 1)}))",
         ]
 
     def template(self, names):

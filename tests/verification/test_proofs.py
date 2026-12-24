@@ -216,6 +216,15 @@ def test_code_that_cannot_run_is_not_a_contradiction(tmp_path: Path) -> None:
             ("'Box.get' is not verified: it is a method", 9),
         ),
         (HALF + "let first = half(4)\n", ("this code is not verified: only functions are", 6)),
+        (  # Coverage: docs/examples/03-advanced/16j-arithmetic-protocols.sl
+            "class M:\n    pub fn add(self, other: M) -> M:\n        return M()\n\n    pub fn equals(self, other: M) -> bool:\n"
+            "        return false\n\nfn twice(a: M) -> M:\n    ensures result == a + a\n    return a + a\n",
+            ("'twice' is not verified: it uses a value of type M", 8),
+        ),
+        (
+            "fn twice[T: Addable & Equatable](a: T) -> T:\n    ensures result == a + a\n    return a + a\n",
+            ("'twice' is not verified: it is generic", 1),
+        ),
     ],
 )
 def test_what_is_not_modelled_is_not_called_proven(tmp_path: Path, source: str, found: tuple[str, int]) -> None:

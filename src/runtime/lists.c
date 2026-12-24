@@ -157,13 +157,13 @@ sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
 sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start) {
     if (source == NULL || start > source->length) abort();
     sigil_list *tail = sigil_list_new(&source->ops, NULL, 0);
-    if (tail == NULL) abort();
+    if (tail == NULL) sigil_abort_oom();
     uint64_t length = source->length - start;
     if (length == 0) return tail;
     tail->data = sigil_payload_alloc(&tail->ops, length);
     if (tail->data == NULL) {
         sigil_list_release(tail);
-        abort();
+        sigil_abort_oom();
     }
     tail->capacity = length;
     for (uint64_t i = 0; i < length; ++i) {
@@ -179,7 +179,7 @@ sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple) {
     const sigil_list *source = (const sigil_list *)tuple;
     if (source == NULL || source->length <= 1) return NULL;
     sigil_list *tail = sigil_list_new(&source->ops, sigil_list_at(source, 1), source->length - 1);
-    if (tail == NULL) abort();
+    if (tail == NULL) sigil_abort_oom();
     if (!sigil_list_freeze(tail)) {
         sigil_list_release(tail);
         abort();
@@ -323,12 +323,18 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
 }
 
 uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind) {
-    if (frozen) sigil_report("cannot change a frozen %s", kind);
+    if (frozen) {
+        sigil_report("cannot change a frozen %s", kind);
+        sigil_change_refused = 1;
+    }
     return frozen;
 }
 
 uint8_t sigil_refuse_change(uint8_t frozen, uint32_t held, const char *kind) {
-    if (held != 0) sigil_report("cannot change a %s while a method of its elements runs", kind);
+    if (held != 0) {
+        sigil_report("cannot change a %s while a method of its elements runs", kind);
+        sigil_change_refused = 1;
+    }
     return held != 0 || sigil_refuse_frozen(frozen, kind);
 }
 

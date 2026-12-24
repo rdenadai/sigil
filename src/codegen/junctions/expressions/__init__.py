@@ -233,13 +233,19 @@ class JunctionCodegenMixin(
                 if index_type == BYTE
                 else self._builder.sext(index, ir.IntType(64), name="junction_index")
             )
-        pointer = ir.IntType(8).as_pointer()
-        runtime = self.module.globals.get("sigil_junction_single") or ir.Function(
-            self.module, ir.FunctionType(pointer, (pointer, ir.IntType(64))), name="sigil_junction_single"
-        )
-        result = self._builder.call(runtime, (source, index), name="junction_index_view")
+        result = self._emit_junction_single(source, index, "junction_index_view")
         self._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
         return result
+
+    def _emit_junction_single(self: Any, source: ir.Value, index: ir.Value, name: str) -> ir.Value:
+        """Call the runtime for the junction with one member, which stops the program at the current position."""
+        pointer, integer = ir.IntType(8).as_pointer(), ir.IntType(64)
+        runtime = self.module.globals.get("sigil_junction_single") or ir.Function(
+            self.module,
+            ir.FunctionType(pointer, (pointer, integer, pointer, integer)),
+            name="sigil_junction_single",
+        )
+        return self._builder.call(runtime, (source, index, *self._source_place_arguments()), name=name)
 
     def _emit_junction_part(self: Any, node: ASTNode) -> ir.Value:
         """Emit what the lowering of effects reads of a local junction: its size, or the members that a mask selects."""
