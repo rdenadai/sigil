@@ -172,6 +172,8 @@ class AnalyzerBase(
         self._predeclared_imports: set[int] = set()
         self._type_parameters: list[TypeParameterScope] = []
         self._expected_expression_type: SemanticType | None = None
+        # What the pattern of a match arm says of the type parameters so far; None outside such a pattern.
+        self._pattern_equalities: dict[str, SemanticType] | None = None
         # `Ok` and `Err` calls visited without a type for the variant they do not hold; a later visit may give it.
         self._open_results: list[ASTNode] = []
         self._empty_literals: list[ASTNode] = []

@@ -32,6 +32,9 @@ DECLARED_NAME_TYPES = {
     ASTType.MODULE_DECLARATION,
     ASTType.NAMED_ARGUMENT,
     ASTType.MAP_ENTRY,
+    ASTType.CONTRACT_CLAUSE,
+    ASTType.LITERAL_DECLARATION,
+    ASTType.ROW_FIELD,
 }
 LITERAL_TYPES = {
     ASTType.STRING_LITERAL,
@@ -44,6 +47,7 @@ LITERAL_TYPES = {
     ASTType.BOOLEAN_LITERAL,
     ASTType.NONE_LITERAL,
     ASTType.ELLIPSIS_LITERAL,
+    ASTType.NUMERIC_VALUE_PLACEHOLDER,
 }
 DECLARATION_TYPES = {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
 
@@ -171,6 +175,7 @@ class NameRules:
             for target in targets:
                 if isinstance(target, ASTNode) and isinstance(target.value, str) and target.value != "_":
                     self.bind(target.value, target, UNUSED_VARIABLE)
+            self.walk(node.metadata)
             for statement in node.children[len(targets) + 1 :]:
                 self.statement(statement)
             self.close(self.scopes.pop())
@@ -188,14 +193,18 @@ class NameRules:
                 self.statement(statement)
             self.close(self.scopes.pop())
         elif kind == ASTType.HANDLER_CLAUSE and isinstance(node.value, tuple) and len(node.value) == 3:
-            effect, operation, parameters = node.value
-            self.walk((effect, operation))
+            effect, _, parameters = node.value
+            self.walk(effect)
             self.scopes.append({})
             for name in parameters:
                 self.bind(str(name), None, None)
             for statement in node.children:
                 self.statement(statement)
             self.close(self.scopes.pop())
+        elif kind == ASTType.PERFORM_EXPRESSION and isinstance(node.value, tuple):
+            self.walk(node.value[0])  # The effect; its operation is no variable.
+            self.walk(node.metadata)
+            self.block(node.children)
         elif kind == ASTType.CLASS_MEMBER_ACCESS:
             self.walk(node.value)  # The receiver.
             self.walk(node.metadata)

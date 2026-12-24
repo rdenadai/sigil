@@ -1,0 +1,5 @@
+2
+false
+[5, 2] {k: 3} (4, true) Box { held: 5 } Box { held: 5 } Has { held: 6 } 7 901 false 10 11 (12, 5)
+[false, false] {k: true} (true, true) Box { held: true } Box { held: true } Has { held: true } true true false true true (true, false)
+[[y], [y]] {k: [y]} ([y], true) Box { held: [y] } Box { held: [y] } Has { held: [y] } None [y] true [y] [y] ([y], [y])

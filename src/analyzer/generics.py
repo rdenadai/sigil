@@ -44,6 +44,11 @@ from src.analyzer.type_system.bound_inference import BoundInferenceMixin
 from src.analyzer.type_system.bounds import bound_text, protocol_base
 from src.analyzer.type_system.rows import ROW_KIND
 
+# The values that can come from the arms of a match.
+_HOLDS_A_MATCH = frozenset(
+    {ASTType.MATCH_EXPRESSION, ASTType.TERNARY_EXPRESSION, ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}
+)
+
 
 class GenericAnalyzerMixin(BoundInferenceMixin):
     def _bound_protocol_symbol(self, name: str, owner: object):
@@ -525,6 +530,8 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
                 continue
             if generic is not None and seen and isinstance(parameters[0], SenderType):
                 kind = self._sent_parameters((parameters[0], kind), [seen[0][1]])[1]  # type: ignore[attr-defined]
+            elif generic is not None and value.type in _HOLDS_A_MATCH:
+                kind = self._known_parameter(node, generic, signature.returns, hints)
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
                 seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]
@@ -541,6 +548,25 @@ class GenericAnalyzerMixin(BoundInferenceMixin):
         for slot, value, generic in lambdas:
             result[slot] = self._visit_expecting(value, self._substitute_type(generic, hints))  # type: ignore[attr-defined]
         return result
+
+    def _known_parameter(
+        self, node: ASTNode, parameter: SemanticType, returns: SemanticType, hints: dict[str, SemanticType]
+    ) -> SemanticType:
+        """Return the type of a parameter as far as the arguments before it and the expected result tell it.
+
+        Only a type parameter of the code around the call counts, which the arms of a match can say more about.
+        """
+        known: dict[str, SemanticType] = {}
+        if self._expected_expression_type is not None:
+            try:
+                self._infer_type_arguments(returns, self._expected_expression_type, known, node)
+            except SemanticError:
+                known.clear()  # The call reports a result that does not fit.
+        known |= hints
+        return self._substitute_type(  # type: ignore[attr-defined, no-any-return]
+            parameter,
+            {name: kind for name, kind in known.items() if self._contains_type_parameter(kind)},  # type: ignore[attr-defined]
+        )
 
     def _infer_type_arguments(
         self,

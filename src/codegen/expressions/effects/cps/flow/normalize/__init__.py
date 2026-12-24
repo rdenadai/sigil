@@ -1,5 +1,6 @@
 """Normalize CPS blocks to preserve evaluated prefixes across a suspension."""
 
+from src.analyzer.contracts.loops import checks_of
 from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, JunctionType
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -165,10 +166,13 @@ class NormalizeCPSCodegenMixin(
                         identifier = ASTNode(ASTType.IDENTIFIER, name, token=statement.value.token)
                         self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
                         self._analysis["node_types"][self._keep_synthetic_node(identifier)] = BOOL
-                        taken = ASTNode(ASTType.IF_STATEMENT, identifier, rewritten)
+                        checks = checks_of(statement)
+                        taken = ASTNode(ASTType.IF_STATEMENT, identifier, rewritten[len(checks) :])
                         skipped = ASTNode(ASTType.ELSE_STATEMENT, children=[ASTNode(ASTType.BREAK_STATEMENT)])
                         branch = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped])
-                        body.append(ASTNode(ASTType.LOOP_STATEMENT, children=[*staged, branch], token=statement.token))
+                        body.append(
+                            ASTNode(ASTType.LOOP_STATEMENT, children=[*checks, *staged, branch], token=statement.token)
+                        )
                         changed = True
                         continue
                 if statement.type == ASTType.FOR_STATEMENT:

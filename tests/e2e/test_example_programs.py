@@ -97,7 +97,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08h-empty-literals.sl": "0\n2\nfine\nnot found\n[[], [1, 2], []]\n[{}, {ana: 9}]\ntrue\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n"
-    "a\nb\n",
+    "a\nb\ntrue\nfalse\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n[]\n[1, 2]\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\nzero\na number\nempty\n3\n",
@@ -114,6 +114,10 @@ EXPECTED_OUTPUTS = {
     "03-advanced/15g-enums.sl": (
         "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
         "nothing\nwhat is a blob?\nless than nothing\n3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
+    ),
+    "03-advanced/15h-gadts.sl": (
+        "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\n"
+        "Same { left: Country, right: Country }\n"
     ),
     "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/16d-protocol-parents.sl": "Dune 990 3\n<Dune>\n<Dune>\nEmma: 550\nUlysses\nuntitled\n",
@@ -166,6 +170,11 @@ EXPECTED_OUTPUTS = {
         "5\n"
         "10\n"
         "255\n"
+    ),
+    "03-advanced/16k-default-parse-bounds.sl": (
+        "6\n0\n5\n9\n-inf\nOk([4, 5])\n"
+        "Err(cannot parse 'yes' as bool)\n250\nOk(8080)\nErr(Port requires value > 0)\n255\nSettings { host: localhost, retries: 0, tags: [] }\n"
+        "[first]\n80\n[]\n"
     ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
@@ -338,9 +347,10 @@ EXPECTED_OUTPUTS = {
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
     "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"
     "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\nboth are ports\n7\n3\n",
+    "04-expert/30b-loop-contracts.sl": "5050\n9\n35\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
-    "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n",
+    "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n5050\n",
 }
 
 

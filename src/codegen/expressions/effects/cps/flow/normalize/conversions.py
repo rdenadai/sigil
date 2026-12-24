@@ -53,8 +53,8 @@ class ConversionCPSCodegenMixin:
         else:
             return None
         source = self._cps_value_type(value)
-        # A lambda gets the type of its place from a declaration.
-        written = statement.type == ASTType.RETURN_STATEMENT and value.type in _FUNCTIONS
+        # A lambda, and a function by its name, get the type of their place from a declaration.
+        written = statement.type == ASTType.RETURN_STATEMENT and (value.type in _FUNCTIONS or source != target)
         if isinstance(source, FunctionType) and written and isinstance(target, FunctionType):
             stages = []
             value = self._cps_bind_conversion(value, target, f".sigil.effect.function.{position}", stages)

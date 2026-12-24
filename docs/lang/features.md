@@ -48,6 +48,7 @@ Designs without a guide page are in the
 | [Ranges](02-intermediate/02-ranges.md) | [010](../proposals/010-ranges.md) | [`09-ranges.sl`](../examples/02-intermediate/09-ranges.sl) | implemented |
 | [Records](03-advanced/01-records.md) | [016](../proposals/016-records.md) | [`15-records.sl`](../examples/03-advanced/15-records.sl) | implemented |
 | [Enums](03-advanced/08-enums.md) | [049](../proposals/049-sum-types.md) | [`15g-enums.sl`](../examples/03-advanced/15g-enums.sl) | implemented |
+| [Variants with a result type](03-advanced/08-enums.md#variants-that-fix-the-type) | [050](../proposals/050-gadts.md) | [`15h-gadts.sl`](../examples/03-advanced/15h-gadts.sl) | implemented |
 | [Classes and inheritance](02-intermediate/04-classes.md) | [012](../proposals/012-classes.md) | [`11-classes.sl`](../examples/02-intermediate/11-classes.sl) | implemented |
 | [Unions, `is`, type patterns](02-intermediate/07-match.md#match-a-union-member) | [043](../proposals/043-union-type-patterns.md) | [`15f-union-patterns.sl`](../examples/03-advanced/15f-union-patterns.sl) | implemented |
 | [Pattern matching](02-intermediate/07-match.md) | [015](../proposals/015-match.md) | [`14-match.sl`](../examples/02-intermediate/14-match.sl) | implemented |
@@ -65,6 +66,7 @@ Designs without a guide page are in the
 | [`clone` and `Cloneable`](03-advanced/02-protocols.md#copies) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
 | [`@derive` of the core protocols](03-advanced/02-protocols.md#derived-methods) | [058](../proposals/058-core-protocols.md) | [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl) | partial |
 | [`+`, `-`, `*`, and `/` on objects and records, `Addable` and the other arithmetic protocols](03-advanced/02-protocols.md#arithmetic) | [058](../proposals/058-core-protocols.md) | [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl) | partial |
+| [`default`, `parse`, `lowest`, and `highest` of a type, `Default`, `Parsable`, and `Bounded`](03-advanced/02-protocols.md#values-that-a-type-creates) | [058](../proposals/058-core-protocols.md) | [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl) | partial |
 | [Generics](03-advanced/06-generics.md) | [021](../proposals/021-generics.md) | [`20-generics.sl`](../examples/03-advanced/20-generics.sl) | implemented |
 | [Row types, `{ name: string, ... }`](03-advanced/07-row-types.md) | [030](../proposals/030-row-polymorphism.md) | [`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl) | implemented |
 | [Decorators](02-intermediate/06-decorators.md) | [014](../proposals/014-decorators.md) | [`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl) | implemented |
@@ -82,6 +84,7 @@ Designs without a guide page are in the
 | [Regions, `defer`](04-expert/planned.md#regions-and-cleanup) | [024](../proposals/024-regions.md) | [`22-regions-and-defer.sl`](../examples/04-expert/22-regions-and-defer.sl) | reserved |
 | [Linear and affine variables, `@finishes`](04-expert/13-linear-and-affine.md) | [025](../proposals/025-linear-types.md) | [`23-linear-types.sl`](../examples/04-expert/23-linear-types.sl) | implemented |
 | [`requires`, `ensures`, `invariant`](04-expert/14-contracts.md) | [047](../proposals/047-design-by-contract.md) | [`30-contracts.sl`](../examples/04-expert/30-contracts.sl) | implemented |
+| [`invariant` and `decreases` of a loop](04-expert/14-contracts.md#loops) | [055](../proposals/055-static-verification.md) | [`30b-loop-contracts.sl`](../examples/04-expert/30b-loop-contracts.sl) | partial |
 | [`type Name = Base where ...`](04-expert/15-refinement-types.md) | [048](../proposals/048-refinement-types.md) | [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl) | implemented |
 | [Proofs of contracts, `--verify`](04-expert/17-static-verification.md) | [055](../proposals/055-static-verification.md) | [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl) | partial |
 | [`comptime`](04-expert/18-comptime.md) | [051](../proposals/051-compile-time-execution.md) | [`33-comptime.sl`](../examples/04-expert/33-comptime.sl) | implemented |

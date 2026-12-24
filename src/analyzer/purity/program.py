@@ -37,6 +37,7 @@ from src.analyzer.types import (
     GenericType,
     JunctionType,
     OptionType,
+    PartType,
     PrimitiveType,
     RangeType,
     EnumType,
@@ -89,6 +90,8 @@ class PurityAnalysis:
     def __init__(self, homes: Iterable[Any]) -> None:
         self.homes = tuple(homes)
         self.checks: dict[int, Any] = {}
+        # The parts of unknown types that facts name, by their names there.
+        self.parts: dict[str, PartType] = {}
         self.broken_promises: dict[int, tuple] = {}
         self.module_variables: dict[int, VariableSymbol] = {}
         self._numbers: dict[int, int] = {}
@@ -529,7 +532,7 @@ class PurityAnalysis:
         elif isinstance(kind, GenericType) and isinstance(kind.base, RecordType):
             parts = (kind.base, *kind.arguments)
         elif isinstance(kind, EnumType):
-            parts = tuple(field for variant in kind.symbol.variants for field in kind.fields(variant).values())
+            parts = tuple(field for variant in kind.variants() for field in kind.fields(variant).values())
         elif isinstance(kind, RecordType) and isinstance(symbol := self.type_symbol(kind, home), RecordSymbol):
             # The type arguments say what a field of the type of a parameter can hold.
             fields = (field.type for field in symbol.fields.values())

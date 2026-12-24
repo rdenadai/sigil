@@ -93,8 +93,8 @@ new list from a filter.
 ### List Methods
 
 `pop` returns an `Option`, because the list can be empty. The methods that take
-an index stop the program when the index is out of range: they print the index
-and the length to stderr and exit with status 1.
+an index stop the program when the index is out of range: they print the index,
+the length and the position of the call to stderr and exit with status 1.
 
 ```sigil
 fn main() -> None:

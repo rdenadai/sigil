@@ -322,6 +322,16 @@ def test_a_function_with_no_effect_is_reported_only_when_the_project_asks(tmp_pa
     ]
 
 
+def test_the_contract_of_a_loop_uses_names(tmp_path: Path) -> None:
+    # docs/examples/04-expert/30b-loop-contracts.sl
+    source = (
+        "fn main() -> None:\n    let low = 0\n    let high = 9\n"
+        "    for i in 0..3:\n        invariant low <= i\n        print('x')\n"
+        "    loop:\n        decreases high\n        break\n"
+    )
+    assert [str(finding) for finding in lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig())] == []
+
+
 def test_a_contract_uses_names_and_is_no_pure_candidate(tmp_path: Path) -> None:
     # docs/examples/04-expert/30-contracts.sl
     (tmp_path / "limits.sl").write_text("export const LOW: int32 = 1\nexport const HIGH: int32 = 9\n")
@@ -345,6 +355,17 @@ def test_a_refinement_type_uses_names(tmp_path: Path) -> None:
     source = "from limits import LOW, HIGH, Low\ntype Small = Low where value > LOW\n"
     assert [str(finding) for finding in lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig())] == [
         "unused import `HIGH`"
+    ]
+
+
+def test_a_result_type_uses_names(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    source = "from shapes import Point, Line\nenum Value[T]:\n    At -> Value[Point]\n"
+    (tmp_path / "shapes.sl").write_text(
+        "export record Point:\n    x: int32\nexport record Line:\n    x: int32\n"
+    )
+    assert [str(finding) for finding in lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig())] == [
+        "unused import `Line`"
     ]
 
 

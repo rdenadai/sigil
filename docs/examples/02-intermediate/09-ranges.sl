@@ -30,3 +30,7 @@ fn main() -> None:
     let letters = ['a', 'b']
     for i in range(len(letters)):
         print(letters.get(i))
+
+    # Two ranges are equal when they are written with the same numbers and the same dots.
+    print((0..3) == (0..3))
+    print((0..3) == (0..=2))

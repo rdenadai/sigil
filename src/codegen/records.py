@@ -156,7 +156,7 @@ class RecordCodegenMixin:
         elif isinstance(semantic_type, EnumType):
             if self._has_type_parameter(semantic_type.arguments):
                 return
-            for variant in semantic_type.symbol.variants:
+            for variant in semantic_type.variants():
                 self._collect_record_layouts(semantic_type.variant(variant), {}, layouts, pending)
         elif isinstance(semantic_type, RecordType):
             if semantic_type.name in layouts:

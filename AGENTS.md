@@ -281,5 +281,5 @@ behavior with native tests.
 Generated code stops through `_trap_if` or `_trap_target` (`src/codegen/traps.py`),
 which print the message and the position and share one cold block per function
 and reason. The runtime uses `sigil_report` or `sigil_report_at`, then
-`sigil_stop`. A bare `llvm.trap` or `abort` is only for a state that no program
-reaches.
+`sigil_stop`. A stack overflow is a signal: `src/runtime/stack.c` explains it.
+A bare `llvm.trap` or `abort` is only for a state that no program reaches.

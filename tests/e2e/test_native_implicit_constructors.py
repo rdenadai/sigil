@@ -357,3 +357,15 @@ def test_the_constructors_of_several_imported_bases_run(tmp_path: Path) -> None:
     (tmp_path / "parts.sl").write_text(PARTS)
     result = run_program(tmp_path, CLASSES, capture_native_output=True)
     assert (result.stdout, result.stderr) == (SEVERAL_BASES, "")
+
+
+def test_a_class_that_cannot_be_made_compiles_when_nothing_makes_it(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/15-constructors-and-c3.sl
+    source = """class Base:
+    pub name: string
+class Sub(Base):
+    pub extra: int32 = 5
+fn main() -> None:
+    print(1)
+"""
+    assert run_program(tmp_path, source, capture_native_output=True).stdout == "1\n"

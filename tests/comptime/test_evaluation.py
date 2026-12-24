@@ -235,7 +235,7 @@ const G = comptime counted(0)
             "E0408",
             24,
             "the evaluation failed: Runtime error: list.get: index 7 out of range for length 2",
-            "in 'pick'",
+            "at main.sl:13:19, in 'pick'",
         ),
         (
             "E0408",

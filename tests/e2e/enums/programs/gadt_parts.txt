@@ -1,0 +1,27 @@
+rex
+false max (max, rex)
+sub false 3 (3, 4)
+note first a
+[a, a, b, c]
+note first [1]
+[[1], [1], [2, 3], [4]]
+note text k
+note held [1.5]
+(k, [1.5])
+note error bad
+Err(bad)
+[[2, 2],
+ [3, 5]]
+{7, 8}
+note one v
+v
+4
+[[2], [1]]
+[{5}]
+0
+[a, a, b, b]
+[a, b, z]
+2.5
+2.5
+Many { items: [a, b] }
+1

@@ -147,18 +147,21 @@ class AssignmentsCodegenMixin:
             self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
         self._builder.store(value, field_pointer)
 
-    def _refuse_frozen_object(self, receiver, builder) -> None:
+    def _refuse_frozen_object(self, receiver, builder, *, adapter: bool = False) -> None:
         """Stop the program when the object belongs to a tuple, a record or a junction.
 
-        The top bit of the reference count marks a frozen object.
+        The top bit of the reference count marks a frozen object. A write through a protocol or a junction runs in an
+        adapter, which belongs to no position.
         """
         header = builder.load(builder.bitcast(receiver, ir.IntType(64).as_pointer()), name="object_header")
         frozen = builder.icmp_signed("<", header, ir.Constant(ir.IntType(64), 0), name="object_is_frozen")
+        pointer, number = ir.IntType(8).as_pointer(), ir.IntType(64)
+        place = (pointer(None), number(0)) if adapter else self._source_place_arguments()  # type: ignore[attr-defined]
         with builder.if_then(frozen, likely=False):
             refuse = self.module.globals.get("sigil_class_refuse_frozen") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="sigil_class_refuse_frozen"
+                self.module, ir.FunctionType(ir.VoidType(), (pointer, number)), name="sigil_class_refuse_frozen"
             )
-            builder.call(refuse, ())
+            builder.call(refuse, place)
 
     def _emit_none_declaration(self, node):
         """Run a None initializer for its effects; the binding holds the i8 placeholder a None literal lowers to."""
@@ -619,7 +622,8 @@ class AssignmentsCodegenMixin:
         if payload_type == COMPLEX:
             left = self._copy_complex_operand(left, target_type)
         right = self._emit_expression(right_node, None if preserve_right_type else payload_type)
-        value = self._emit_compound_value(operator, left, right, target_type, right_type)
+        proven = node.metadata.get("proven_traps", ())
+        value = self._emit_compound_value(operator, left, right, target_type, right_type, proven)
         if payload_type == COMPLEX and right_node.metadata.get("owned_typeops_result"):
             self._release_expression_temporary(right, COMPLEX)
         return value
@@ -639,7 +643,7 @@ class AssignmentsCodegenMixin:
     def _mixes_byte(left_type, right_type) -> bool:
         return left_type != right_type and BYTE in {left_type, right_type}
 
-    def _emit_compound_value(self, operator, left, right, semantic_type, right_type):
+    def _emit_compound_value(self, operator, left, right, semantic_type, right_type, proven=()):
         """Emit the result of a compound assignment."""
         if isinstance(semantic_type, OptionType):
             present = self._builder.extract_value(left, 0, name="compound_option_present")
@@ -663,9 +667,9 @@ class AssignmentsCodegenMixin:
             result = self._builder.phi(self._llvm_type(semantic_type), name="compound_option_value")
             result.add_incoming(present_value, present_exit)
             return result
-        return self._emit_scalar_compound_value(operator, left, right, semantic_type, right_type)
+        return self._emit_scalar_compound_value(operator, left, right, semantic_type, right_type, proven)
 
-    def _emit_scalar_compound_value(self, operator, left, right, semantic_type, right_type):
+    def _emit_scalar_compound_value(self, operator, left, right, semantic_type, right_type, proven=()):
         """Emit compound arithmetic for an initialized payload."""
         operator = operator[:-1]
         if isinstance(semantic_type, MatrixType):
@@ -675,10 +679,10 @@ class AssignmentsCodegenMixin:
         if self._mixes_byte(semantic_type, right_type) and operator in {"+", "-", "*", "&", "|", "^", "**"}:
             return self._emit_mixed_byte_compound(operator, left, right, semantic_type, right_type)
         if isinstance(left.type, ir.IntType) and operator in {"+", "-", "*"}:
-            return self._checked_integer_operation(operator, left, right, signed=semantic_type != BYTE)
+            return self._checked_integer_operation(operator, left, right, signed=semantic_type != BYTE, proven=proven)
         if isinstance(left.type, ir.IntType):
             if operator in {"/", "//", "%"}:
-                return self._emit_compound_integer_division(operator, left, right, semantic_type, right_type)
+                return self._emit_compound_integer_division(operator, left, right, semantic_type, right_type, proven)
             if operator in {"<<", ">>"}:
                 is_byte = semantic_type == BYTE
                 value = self._emit_integer_shift(operator, left, right, width=32 if is_byte else left.type.width)
@@ -706,9 +710,9 @@ class AssignmentsCodegenMixin:
             return self._emit_float_operation(operator, left, right)
         raise self._error(f"Unsupported compound assignment operator '{operator}'")
 
-    def _emit_compound_integer_division(self, operator, left, right, left_type, right_type):
+    def _emit_compound_integer_division(self, operator, left, right, left_type, right_type, proven=()):
         if left_type == right_type or (left.type == right.type and BYTE not in {left_type, right_type}):
-            return self._emit_integer_division(operator, left, right, signed=left_type != BYTE)
+            return self._emit_integer_division(operator, left, right, signed=left_type != BYTE, proven=proven)
 
         left_wide, right_wide = self._widen_mixed_operands(left, right, left_type, right_type)
         return self._narrow_compound(

@@ -207,7 +207,9 @@ def test_tools_page_names_every_command_and_option():
         assert name in section, name
         if "(#build-options)" in section:
             section += sections["Build options"]
-        assert options(parser) <= set(re.findall(r"--[a-z-]+", section)), name
+        # An option can have its value in its name, as `--verify=remove`.
+        named = {*re.findall(r"--[a-z-]+", section), *re.findall(r"--[a-z-]+=[a-z]+", section)}
+        assert options(parser) <= named, name
 
 
 def test_every_guide_page_is_in_the_table_of_contents():

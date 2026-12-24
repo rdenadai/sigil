@@ -20,8 +20,9 @@ def test_program(tmp_path: Path, program: Path) -> None:
     run_with_asan(tmp_path, program.read_text(), program.with_suffix(".txt").read_text())
 
 
-def test_optimized_program(tmp_path: Path) -> None:
-    program = Path(__file__).parent / "programs/values.sl"
+@pytest.mark.parametrize("name", ["values", "gadts", "gadt_places", "gadt_shapes", "gadt_expected"])
+def test_optimized_program(tmp_path: Path, name: str) -> None:
+    program = Path(__file__).parent / f"programs/{name}.sl"
     run_with_asan(tmp_path, program.read_text(), program.with_suffix(".txt").read_text(), optimize=True)
 
 
@@ -133,3 +134,111 @@ fn main() -> None:
     assert result.stdout == (
         "3\n2\nNode { left: Leaf, value: 1, right: Leaf }\nNode { left: Leaf, value: q, right: Leaf }\n0\ntrue\n"
     ), result.stderr
+
+
+def test_imported_enums_with_result_types(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    (tmp_path / "shapes.sl").write_text("""export record Point:
+    x: int32
+
+export enum Value[T]:
+    Num { value: int64 } -> Value[int64]
+    At { point: Point } -> Value[Point]
+    Nil -> Value[None]
+    Two { one: Value[T], two: Value[T] }
+
+export fn eval[T](value: Value[T], spare: T) -> T:
+    return match value:
+        Num { value: held } => held
+        At { point } => point
+        Nil => None
+        Two { two } => eval(two, spare)
+""")
+    result = run_program(
+        tmp_path,
+        """import shapes
+from shapes import Point, Value, eval as run
+
+enum Own[T]:
+    A { value: Value[Point] } -> Own[Point]
+    B { value: Value[T] }
+    C -> Own[Point]
+
+fn look[T](own: Own[T], spare: T) -> T:
+    return match own:
+        A { value: At { point } } => point
+        A { value } => run(value, spare)
+        B { value: Num } => spare
+        B { value } => run(value, spare)
+        C => Point { x: 9 }
+
+fn main() -> None:
+    let at = shapes.Value.At { point: Point { x: 3 } }
+    print(run(at, Point { x: 1 }))
+    print(look(Own.A { value: at }, Point { x: 1 }))
+    print(look(Own.B { value: Value.Num { value: 4 } }, int64(1)))
+    print(look(Own.C, Point { x: 1 }))
+    print(run(Value.Two { one: at, two: at }, Point { x: 1 }))
+""",
+        capture_native_output=True,
+    )
+    points = "Point { x: 3 }\nPoint { x: 3 }\n1\nPoint { x: 9 }\nPoint { x: 3 }\n"
+    assert result.stdout == points, result.stderr
+
+
+def test_imported_enums_with_parts_of_types(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    (tmp_path / "shapes.sl").write_text("""export enum Value[T]:
+    Num { value: int64 } -> Value[int64]
+    Many { items: list[T], more: Value[T] } -> Value[list[T]]
+    Pair { one: T, two: Value[T] } -> Value[tuple[T, T]]
+    Held { it: T }
+
+export enum Same[A, B]:
+    Refl -> Same[A, A]
+
+export fn show[T](value: Value[T]) -> string:
+    return match value:
+        Num { value: n } => `n{n}`
+        Many { items, more } => `{all_texts(items)} {show(more)}`
+        Pair { one, two } => `{one} {show(two)}`
+        Held { it } => `{it}`
+
+export pure fn cast[A, B](proof: Same[A, B], value: A) -> B:
+    return match proof:
+        Refl => value
+
+export fn all_texts[T](items: list[T]) -> list[string]:
+    let texts: list[string] = []
+    for item in items:
+        texts.append(`{item}`)
+    return texts
+""")
+    result = run_program(
+        tmp_path,
+        """import shapes
+from shapes import Value, Same as Eq, cast
+
+fn here[T](value: Value[T], spare: T) -> T:
+    return match value:
+        Many { items: [x, ...rest], more } if len(rest) > 0 => [x, first(more, x), ...spare]
+        shapes.Value.Pair { one, two: Held { it } } => (it, one)
+        Num { value: n } => n + spare
+        _ => spare
+
+fn first[T](value: Value[T], spare: T) -> T:
+    return match value:
+        Held { it } => it
+        _ => spare
+
+let v = Value.Many { items: ['a', 'b'], more: Value.Held { it: 'c' } }
+print(shapes.show(v))
+print(here(v, ['z']))
+print(here(Value.Pair { one: 1, two: shapes.Value.Held { it: 2 } }, (0, 0)))
+print(shapes.show(Value.Pair { one: [1], two: Value.Many { items: [2], more: Value.Held { it: 3 } } }))
+let proof: Eq[string, string] = Eq.Refl
+print(cast(proof, 'kept'))
+""",
+        capture_native_output=True,
+    )
+    assert result.stdout == "[a, b] c\n[a, c, z]\n(2, 1)\n[1] [2] 3\nkept\n", result.stderr

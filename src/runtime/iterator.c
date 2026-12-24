@@ -37,24 +37,28 @@ struct SigilRangeOwner {
     uint64_t refcount;
 };
 
+struct SigilRange {
+    int32_t start;
+    int32_t stop;
+    int32_t step;
+    uint8_t inclusive;
+};
+
+struct SigilRange64 {
+    int64_t start;
+    int64_t stop;
+    int64_t step;
+    uint8_t inclusive;
+};
+
 struct SigilRangeValue {
     struct SigilRangeOwner owner;
-    struct {
-        int32_t start;
-        int32_t stop;
-        int32_t step;
-        uint8_t inclusive;
-    } range;
+    struct SigilRange range;
 };
 
 struct SigilRangeValue64 {
     struct SigilRangeOwner owner;
-    struct {
-        int64_t start;
-        int64_t stop;
-        int64_t step;
-        uint8_t inclusive;
-    } range;
+    struct SigilRange64 range;
 };
 
 /* Generated code checks the step before, and knows the position. */
@@ -100,6 +104,42 @@ void sigil_range_retain(void *value) {
 
 void sigil_range_release(void *value) {
     if (value != NULL && --sigil_range_owner(value)->refcount == 0) free(sigil_range_owner(value));
+}
+
+/* Two ranges are equal when they are written with the same numbers, also when neither has an element. */
+static uint8_t same_range(struct SigilRange64 left, struct SigilRange64 right) {
+    return left.start == right.start && left.stop == right.stop && left.step == right.step
+        && left.inclusive == right.inclusive;
+}
+
+static struct SigilRange64 wide_range(const void *value) {
+    const struct SigilRange *range = value;
+    return (struct SigilRange64){range->start, range->stop, range->step, range->inclusive};
+}
+
+static uint64_t range_hash(struct SigilRange64 range) {
+    const uint64_t parts[] = {(uint64_t)range.start, (uint64_t)range.stop, (uint64_t)range.step, range.inclusive};
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t index = 0; index < sizeof(parts) / sizeof(*parts); ++index) {
+        hash = (hash ^ parts[index]) * 1099511628211ULL;
+    }
+    return hash;
+}
+
+uint8_t sigil_range_equals(const void *left, const void *right) {
+    return same_range(wide_range(left), wide_range(right));
+}
+
+uint8_t sigil_range_equals_i64(const void *left, const void *right) {
+    return same_range(*(const struct SigilRange64 *)left, *(const struct SigilRange64 *)right);
+}
+
+uint64_t sigil_range_hash(const void *value) {
+    return range_hash(wide_range(value));
+}
+
+uint64_t sigil_range_hash_i64(const void *value) {
+    return range_hash(*(const struct SigilRange64 *)value);
 }
 
 static const sigil_pipeline_error_value pipeline_errors[] = {

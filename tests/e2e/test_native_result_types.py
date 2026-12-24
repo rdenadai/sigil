@@ -133,3 +133,157 @@ fn main() -> None:
                 f"handle {call}(item):\n            effect Ask.next(key) => resume key", f"{call}(item)"
             )
     run_with_asan(tmp_path, source, "a!a\na!a\nlate 2\nlate 2\nmissing z?\ncaught z?\n", input_data="a\n")
+
+
+def test_each_arm_takes_the_result_type_of_its_place(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/17-result-and-try.sl, and 15h-gadts.sl
+    run_with_asan(
+        tmp_path,
+        """enum E:
+    A { v: int32 }
+    B
+
+enum G[T]:
+    N { v: int64 } -> G[int64]
+    B
+
+class Base:
+    pub name: string = 'base'
+
+class Derived(Base):
+    pub more: list[int32] = [1]
+
+fn rr[T](x: T) -> Result[T, string]:
+    return Ok(x)
+
+fn failed(n: int32) -> Result[string, int32]:
+    return Err(n)
+
+fn either(c: bool) -> Result[int64, string]:
+    return c ? Ok(5) : rr(2)
+
+fn nested(c: bool, d: bool) -> Result[int64, string]:
+    return c ? Ok(5) : d ? rr(2) : rr(int64(3))
+
+fn deep(c: bool) -> Result[Result[Option[int64], string], string]:
+    return c ? Ok(Ok(5)) : rr(rr(2))
+
+fn tried(c: bool) -> Result[int64, string]:
+    let wide: int64 = try (c ? Ok(5) : rr(2))
+    let maybe: Option[int32] = try (c ? Ok(6) : rr(3))
+    print(maybe)
+    return Ok(wide)
+
+fn matched(e: E) -> Result[int64, string]:
+    let wide: int64 = try (match e:
+        A { v } => Ok(v)
+        B => rr(2)
+    )
+    let small: Option[int32] = try (match e:
+        A { v } => Ok(v)
+        B => rr(2)
+    )
+    let large: Option[int64] = try (match e:
+        A { v } => rr(v)
+        B => Err('none')
+    )
+    print(small)
+    print(large)
+    return Ok(wide)
+
+fn known[T](e: G[T], x: T) -> Result[T, string]:
+    let first: T = try (match e:
+        N { v } => v > 3 ? Ok(v) : rr(2)
+        B => Ok(x)
+    )
+    print(first)
+    return match e:
+        N { v } => v > 3 ? rr(2) : Ok(v)
+        B => Ok(first)
+
+fn held(c: bool) -> Result[Base, string]:
+    let own: Result[Derived, string] = Ok(Derived())
+    let r: Result[Base, string] = c ? own : Ok(Base())
+    print('held')
+    return c ? r : own
+
+fn kept(c: bool) -> Result[int64, string]:
+    let failure: Result[int32, string] = Err(`{c} went wrong`)
+    let r: Result[int64, string] = c ? Ok(5) : failure
+    print(failure)
+    print(r)
+    return c ? failure : r
+
+fn show(r: Result[int64, string]) -> None:
+    print(r)
+
+fn main() -> None:
+    for c in [true, false]:
+        print(either(c))
+        print(nested(c, true))
+        print(nested(c, false))
+        print(deep(c))
+        print(tried(c))
+        print(kept(c))
+        show(c ? Ok(5) : rr(2))
+        let items: list[Result[int64, string]] = [c ? Ok(5) : rr(2), rr(7)]
+        print(items)
+        let inferred = c ? rr(2) : rr(1.5)
+        print(inferred)
+        let error: Result[string, int64] = c ? Err(5) : failed(2)
+        print(error)
+        match held(c):
+            Ok(b) => print(b.name)
+            Err(e) => print(e)
+    print(matched(E.A { v: 5 }))
+    print(matched(E.B))
+    print(known(G.N { v: 5 }, int64(1)))
+    print(known(G.N { v: 1 }, int64(1)))
+    print(known(G[string].B, 'x'))
+""",
+        "\n".join(
+            [
+                "Ok(5)",
+                "Ok(5)",
+                "Ok(5)",
+                "Ok(Ok(5))",
+                "6",
+                "Ok(5)",
+                "Err(true went wrong)",
+                "Ok(5)",
+                "Err(true went wrong)",
+                "Ok(5)",
+                "[Ok(5), Ok(7)]",
+                "Ok(2)",
+                "Err(5)",
+                "held",
+                "base",
+                "Ok(2)",
+                "Ok(2)",
+                "Ok(3)",
+                "Ok(Ok(2))",
+                "3",
+                "Ok(2)",
+                "Err(false went wrong)",
+                "Err(false went wrong)",
+                "Err(false went wrong)",
+                "Ok(2)",
+                "[Ok(2), Ok(7)]",
+                "Ok(1.5)",
+                "Err(2)",
+                "held",
+                "base",
+                "5",
+                "5",
+                "Ok(5)",
+                "Err(none)",
+                "5",
+                "Ok(2)",
+                "2",
+                "Ok(1)",
+                "x",
+                "Ok(x)",
+                "",
+            ]
+        ),
+    )

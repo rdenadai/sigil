@@ -183,8 +183,8 @@ void sigil_class_release_restore(sigil_release_state state) {
     destroying_object = state.destroying;
 }
 
-void sigil_class_refuse_frozen(void) {
-    sigil_refuse_frozen(1, "object");
+void sigil_class_refuse_frozen(const char *file, sigil_place place) {
+    sigil_report_at(file, place, "cannot change a frozen object");
     sigil_stop(1);
 }
 
@@ -240,17 +240,18 @@ void sigil_closure_release(void *environment) {
     }
 }
 
-void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int indexed) {
+void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int indexed, const char *file,
+                         sigil_place place) {
     if (indexed) {
-        sigil_report("Runtime error: %s: index %lld out of range for length %llu", operation, (long long)index,
-                     (unsigned long long)length);
+        sigil_report_at(file, place, "Runtime error: %s: index %lld out of range for length %llu", operation,
+                        (long long)index, (unsigned long long)length);
     } else {
-        sigil_report("Runtime error: %s: separator must not be empty", operation);
+        sigil_report_at(file, place, "Runtime error: %s: separator must not be empty", operation);
     }
     sigil_stop(1);
 }
 
-/* The same stop for the collections written in Sigil, in std.collections. */
+/* The same stop for the collections written in Sigil, in std.collections. Its position would be in std. */
 void sigil_index_error(const sigil_string *operation, int64_t index, int64_t length) {
-    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, 1);
+    sigil_runtime_error((const char *)sigil_string_bytes(operation), index, (uint64_t)length, 1, NULL, 0);
 }

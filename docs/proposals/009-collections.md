@@ -247,8 +247,9 @@ class.
 A tuple or a record stores a frozen copy of each nested object or collection.
 Building it never freezes what the program still holds, and a value read back from
 it stays frozen: a write to such an object, or to an object that it holds, stops
-the program with `cannot change a frozen object`. This is also true when the object
-is seen through a protocol, or is put in another list.
+the program with `cannot change a frozen object` and the position of the write. This is
+also true when the object is seen through a protocol, which gives no position, or is
+put in another list.
 
 A junction copies its members too, so it does not follow later changes to the
 originals. Its copies are its own: their fields can change through the junction, but

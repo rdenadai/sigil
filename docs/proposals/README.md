@@ -110,7 +110,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [047](047-design-by-contract.md) | Design by Contract | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [048](048-refinement-types.md) | Refinement Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
-| [050](050-gadts.md) | GADTs | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [050](050-gadts.md) | GADTs | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [051](051-compile-time-execution.md) | Compile-Time Execution | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
 | [053](053-persistent-collections.md) | Persistent Collections | partial | 2026-12-19 | 2026-12-23 |  | |
@@ -145,13 +145,14 @@ Recommended order:
    arrives with SEP-055 and is not a prerequisite.
 2. [047](047-design-by-contract.md) contracts, with runtime checks (implemented); then
    [055](055-static-verification.md), the optional verification track
-   (partial: `--verify` proves code over integers and enums without loops).
+   (partial: `--verify` proves code over integers and enums without recursion, and
+   `--verify=remove` leaves out the proven checks of arithmetic).
 3. [049](049-sum-types.md) sum types: implemented.
 4. [048](048-refinement-types.md) refinement types (implemented).
 5. [054](054-property-based-testing.md) property-based testing; it needs no
    type-system change. Only the seeding from SEP-055 is left.
 6. [051](051-compile-time-execution.md) compile-time execution (implemented).
-7. [050](050-gadts.md) GADTs, the most expensive analyzer work.
+7. [050](050-gadts.md) GADTs: implemented.
 8. [053](053-persistent-collections.md) persistent collections and
    [052](052-simd-vector-types.md) SIMD, in parallel.
 

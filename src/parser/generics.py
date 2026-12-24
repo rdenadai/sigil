@@ -126,7 +126,7 @@ class GenericParserMixin:
         if not (
             first.type != TokenIdentifier.IDENTIFIER
             or str(self._current_token().value)[:1].isupper()
-            or following.type in {TokenDelimiter.LBRACKET, TokenDelimiter.COMMA}
+            or following.type in {TokenDelimiter.LBRACKET, TokenDelimiter.COMMA, TokenOperator.EQUAL}
         ):
             return False
         return self._looks_like_valid_type_application()
@@ -150,6 +150,7 @@ class GenericParserMixin:
         return True
 
     def _looks_like_multiple_type_arguments(self) -> bool:
+        """Return whether the brackets have a comma, or the `=` of a named argument; an index has neither."""
         depth = 0
         parentheses = 0
         for token in self.tokens[self.pos :]:
@@ -163,7 +164,7 @@ class GenericParserMixin:
                 parentheses += 1
             elif token.type == TokenDelimiter.RPAREN:
                 parentheses -= 1
-            elif token.type == TokenDelimiter.COMMA and depth == 1 and parentheses == 0:
+            elif token.type in {TokenDelimiter.COMMA, TokenOperator.EQUAL} and depth == 1 and parentheses == 0:
                 return True
         return False
 

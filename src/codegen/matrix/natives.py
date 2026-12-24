@@ -35,6 +35,7 @@ def emit_matrix_native(
     name = str(symbol.native_intrinsic)
     element = type_arguments[0]
     builder = codegen._builder
+    call_runtime(codegen.module, builder, "sigil_matrix_take_call", ir.VoidType(), ())
     if name in _ELEMENT_ARGUMENTS:
         # An element goes through a pointer, because each element type has another size.
         arguments = [

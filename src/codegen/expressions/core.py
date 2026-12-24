@@ -22,6 +22,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    RangeType,
     RecordType,
     MapType,
     OptionType,
@@ -309,7 +310,8 @@ class CoreCodegenMixin:
         if node.type == ASTType.BINARY_EXPRESSION:
             return emit_binary(self, node, llvm_type)
         if node.type == ASTType.CAST_EXPRESSION:
-            return self._emit_cast_expression(node)
+            emit = self._emit_measure if "measures" in node.metadata else self._emit_cast_expression  # type: ignore[attr-defined]
+            return emit(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
 
     def _emit_chained_comparison_expression(self, node: ASTNode) -> ir.Value:
@@ -409,7 +411,7 @@ class CoreCodegenMixin:
                 isinstance(record_type, RecordType)
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType))
                 or isinstance(record_type, OptionType)
-                or isinstance(record_type, (ResultType, UnionType))
+                or isinstance(record_type, (RangeType, ResultType, UnionType))
                 or record_type == STRING
                 or isinstance(record_type, ClassType)
                 # A C callback is one pointer.
@@ -417,7 +419,7 @@ class CoreCodegenMixin:
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
             ):
                 result = self._emit_typeops_equality(left, right, record_type)
-                if record_type == STRING or isinstance(record_type, (FunctionType, UnionType)):
+                if record_type == STRING or isinstance(record_type, (FunctionType, RangeType, UnionType)):
                     for child, value in zip(node.children, (left, right), strict=True):
                         if child.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(child):
                             self._release_expression_temporary(value, record_type)
@@ -518,7 +520,8 @@ class CoreCodegenMixin:
             return self._builder.xor(operand, ir.Constant(ir.IntType(1), 1), name="not_value")
         if node.value == TokenOperator.TILDE:
             return self._builder.xor(operand, ir.Constant(operand.type, -1), name="complement")
-        result = self._emit_negation(operand, operand_type)  # type: ignore[attr-defined]
+        proven = node.metadata.get("proven_traps", ())
+        result = self._emit_negation(operand, operand_type, proven=proven)  # type: ignore[attr-defined]
         target = self._llvm_type(semantic_type)
         if isinstance(target, (ir.FloatType, ir.DoubleType)):
             return self._promote_float_operand(result, node, target)

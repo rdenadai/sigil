@@ -220,7 +220,7 @@ class WorkerAnalyzerMixin:
         if isinstance(record, RecordType):
             parts = self._record_field_types(semantic_type)
         elif isinstance(semantic_type, EnumType):
-            parts = [part for name in semantic_type.symbol.variants for part in semantic_type.fields(name).values()]
+            parts = [part for name in semantic_type.variants() for part in semantic_type.fields(name).values()]
         elif isinstance(semantic_type, _CONTAINERS):
             parts = [
                 part

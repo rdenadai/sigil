@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
+from src.analyzer.contracts.loops import EARLY_CHECKS
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.contracts.folding import constant
 from src.analyzer.matrix.elements import matrix_element_context
@@ -114,7 +115,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
         value_node = node.children[0] if node.children else ASTNode(type=ASTType.NONE_LITERAL, token=node.token)
         previous_expected = self._expected_expression_type
-        declared_hint = self._declared_type(node.value)
+        annotated = node.value.declared_type is not None or node.value.type_name is not None
+        # Without a type, a declaration reads as one of type None.
+        declared_hint = (
+            self._declared_type(node.value) if annotated or node.value.var_type != TokenAnnotationTypes.NONE else None
+        )
         self._expected_expression_type = (
             declared_hint
             if isinstance(declared_hint, FunctionType)
@@ -122,7 +127,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and declared_hint.wide is not None
             or isinstance(declared_hint, ResultType)
             or isinstance(declared_hint, OptionType)
-            or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
+            or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType, TypeParameterType))
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
             or value_node.type in {ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}
@@ -1144,6 +1149,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if not never_runs:
             for symbol in symbols:
                 self._set_compile_time_integer(symbol, None)
+        for check in node.metadata.get(EARLY_CHECKS, ()):
+            self._safe_visit(check)
         self._loop_depth += 1
         try:
             self._visit_scoped_children(node.children)
@@ -1236,6 +1243,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self.current_scope.define(
                     iterator.value, VariableSymbol(iterator.value, binding_type, is_mutable=True, is_initialized=True)
                 )
+        self._check_named_variables(node, iterable_type)  # type: ignore[attr-defined]
         for child in node.children[iterable_index + 1 :]:
             self._safe_visit(child)
         self._loop_depth -= 1

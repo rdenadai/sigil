@@ -9,13 +9,13 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 6 of the [phasing](#phasing), and the arithmetic of phase 7, are implemented:
+> **Status:** partial. Phases 1 to 7 of the [phasing](#phasing) are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
 > every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, `Cloneable`,
-> `@derive`, the protocols of collections, and those of arithmetic. The other core
-> protocols are not.
+> `@derive`, the protocols of collections, those of arithmetic, and `Default`, `Parsable`,
+> and `Bounded`. `Closeable` and `Error` are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl), [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl).
 
 ## Overview
 
@@ -242,8 +242,44 @@ fn sum[T: Addable & Default](values: list[T]) -> T:
     return total
 ```
 
-The numbers have all three, `bool`, `char`, and `string` have `Default` and
-`Parsable`, and collections and `Option` have `Default` (empty, `None`).
+The type that a call gives back is not in its arguments here, so the type argument is
+written, `sum[int32]([])`, unless the place of the call already gives it by the rules of
+[SEP-021](021-generics.md).
+
+The methods also work on a type that the program names: `int32.default()`,
+`list[int32].default()`, `Port.parse(text)`.
+
+**`default`** gives:
+
+| Type | Value |
+|---|---|
+| numbers, `byte`, `complex` | `0` |
+| `bool`, `char`, `string` | `false`, the character U+0000, `''` |
+| `list`, `set`, `map`, `Option` | empty, `None` |
+| tuples, fixed arrays | the default of each element, when all have one |
+| a refinement | the default of its base, when the condition holds for it |
+| a record or class with `@derive(Default)` | see [Deriving](#deriving) |
+| a class with `static fn default() -> Self` | what the method gives |
+
+A refinement such as `int32 where value > 0` has no default: the compiler knows that `0`
+does not meet the condition. A condition that only a run can decide gives none either.
+`Result`, enums, unions, `Matrix` (which needs a shape), ranges, functions, iterators, and
+handles have none.
+
+**`parse`** accepts exactly what the conversion from a text accepts, such as `int32(text)`,
+and gives `Err` where the conversion stops the program, with the same message:
+`Err(cannot parse 'x1' as int32)`. There is one difference: `bool.parse` takes only `true`
+and `false`. The integers, `byte`, the floats, `bool`, `char`, and `string` have it, and a
+refinement of one of these, which also checks its condition: `Err(Port requires value > 0)`.
+
+**`lowest` and `highest`** give the ends of the range of an integer type or a `byte`,
+U+0000 and U+10FFFF for `char`, and the two infinities for a float, so that every number
+is between them. `string` and `complex` have no ends, and a refinement has none.
+
+A refinement as a type argument satisfies `Default` when it has one. It satisfies neither
+`Parsable` nor `Bounded` (E0304): the code of a generic function for `Port` is the code for
+`int32`, and would not check the condition. `Port.parse(text)` is written where the type is
+known.
 
 The names are ordinary protocols. A program can use them as bounds and as types,
 and extend them. A program that declares a protocol or class of the same name
@@ -262,6 +298,7 @@ hides the core one in its module.
 | `map` | both | both | no | no | yes | entries | keys | both |
 | `Matrix` | elements | elements | no | no | | | | yes |
 | tuples | elements | elements | elements | elements | yes | variadic | variadic | elements |
+| ranges | no | yes | yes | no | | yes | | yes |
 | `Option`, `Result` | contents | contents | contents | no | | | | contents |
 | records, enums | fields | fields | fields | with `@derive` | | | | yes |
 | classes, by default | name | identity | identity | no | no | no | no | no |
@@ -273,6 +310,9 @@ so neither is a `Collection[T]` of one `T`. Ranges and iterators are `Iterable`.
 
 "Elements", "fields", and so on mean: when every one of them has it. The
 equality and hashing of built-in types are those of today.
+
+A type parameter has what its bound requires. With `[T: Stringable]`, `list[T]`,
+`Option[T]`, and a record with a field of type `T` are `Stringable` too.
 
 - **Records** print as they are written: `Point { x: 1, y: 2 }`. They are
   immutable, so a clone is the same value.
@@ -405,7 +445,7 @@ class Version:
 ([SEP-038](038-ffi.md)), and nothing runs for it: it is no decorator of
 [SEP-014](014-decorators.md). It goes before a class, record, or enum of a module,
 once, and can stand with the decorators of a class. A class accepts the five names
-above, and `Addable`, `Subtractable`, and `Negatable`.
+above, and `Addable`, `Subtractable`, `Negatable`, and `Default`.
 
 **The methods.** Each is an ordinary `pub` method of the class, written as source, so
 it runs, is overridden, and conforms like one that the author wrote:
@@ -419,6 +459,7 @@ it runs, is overridden, and conforms like one that the author wrote:
 | `Cloneable` | `clone` | a new object with the clone of each field |
 | `Addable`, `Subtractable` | `add`, `subtract` | a new object with the sum or difference of each field |
 | `Negatable` | `negate` | a new object with the negation of each field |
+| `Default` | `static default` | a new object with the default of each field |
 
 A method that the class declares wins over a derived one. With one exception: a class
 with its own `equals` cannot derive `hash`, because the two must read the same fields.
@@ -451,8 +492,17 @@ a class that has them: an override keeps the signature, which gives the base cla
 operation does not run `new`, and checks what a new value must hold: the condition of
 each refined field, and the invariants of a record. A result that breaks one traps.
 
-**Records and enums** have everything except an order and arithmetic. Both accept
-`Comparable`, and a record also `Addable`, `Subtractable`, and `Negatable`. A record
+**Default.** The derived `static fn default() -> Self` gives each field the default that
+its declaration has, and otherwise the default of its type. A field whose type has none is
+an error at the field. It does not call `new`, whose parameters need not be the fields. The
+rules for abstract classes and subclasses are those of arithmetic, and the invariants of a
+record are checked in the same way. A class whose fields without a declared default lead
+back to the class has no end, and is an error.
+
+**Records and enums** have everything except an order, arithmetic, and a default. Both
+accept `Comparable`, and a record also `Addable`, `Subtractable`, `Negatable`, and
+`Default`. An enum has no variant that is the natural default, so it cannot derive
+`Default`. A record
 compares its fields in order. An enum compares the variants in the order of their
 declaration, and then the fields of the variant.
 
@@ -572,11 +622,12 @@ generate the same code as today.
 - `list.contains`, `in`, sets, and map keys follow the new `==` of a class.
 - A subclass of a class with a core `clone` needs its own, and a core method cannot have
   `@finishes`. Both compiled before.
+- `Default`, `Parsable`, and `Bounded` are names of every module, which a declaration hides.
 - `clone` is a built-in name. A function or an import of a program with that name hides it.
 
 ## Current state
 
-Phases 1 to 6 are implemented, and the arithmetic of phase 7. [SEP-017](017-protocols.md#protocols-that-extend-others)
+Phases 1 to 7 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -643,7 +694,18 @@ Of phase 7, the arithmetic:
 - A call on a built-in type or a record is code at the place of the call
   (`src/codegen/typeops/arithmetic.py`). For a number it is the operator, and then the
   checked conversion to the type of the operands.
-- `Default`, `Parsable`, and `Bounded` are not implemented.
+
+Of phase 7, the values that a type creates:
+
+- The three protocols are in `src/std/core.sl`.
+- A type of the language can stand before a member in an expression: `int32.default()`,
+  `list[int32].default()`. The node has the type in its metadata, as `T.default()` has.
+- One table says which types have each method (`src/analyzer/static_values.py`), and
+  `src/analyzer/expressions/static_values.py` gives the reason when one has none.
+- A default is emitted as the literal of the type (`src/codegen/typeops/static_values.py`),
+  so ownership and declared defaults have no second rule. `sigil_try_parse` in
+  `src/runtime/cast.c` shares the readers of the conversions.
+- Purity follows the defaults of the parts, and the declared defaults of the fields.
 
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
@@ -670,7 +732,7 @@ compare values.
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
    **Implemented.**
 6. `Cloneable`, `clone(x)`, and `@derive`. **Implemented.**
-7. Arithmetic (**implemented**), then `Default`, `Parsable`, and `Bounded`.
+7. Arithmetic, then `Default`, `Parsable`, and `Bounded`. **Implemented.**
 8. `Closeable`, `Error`, the types of `std`, and enums.
 
 ## Alternatives considered
@@ -767,8 +829,11 @@ compare values.
   ([SEP-017](017-protocols.md)), and `a == b` is `false`.
 - **`x.equals(y)` and `x.hash()` work on every type that has the operation**, as
   `x.to_string()` does, so generic code can use either form.
-- **Functions, iterators, ranges, tasks, and junctions are not `Equatable`.** `==`
-  between two functions still compares identity.
+- **Functions, iterators, tasks, and junctions are not `Equatable`.**
+- **A range compares by content**: the start, the stop, the step, and whether the stop is
+  included. It compared by identity before, so `(0..3) == (0..3)` was `false` for a value
+  that cannot change. Comparing the elements, as Python does, was the alternative: `0..3`
+  would equal `0..=2`, and all empty ranges would be equal.
 - **`hash(x)` gives no promise between runs or versions.** It is only equal for
   equal values in one run.
 - **Tuples use the total order of `compare` for `<` too.** Comparing the float
@@ -860,6 +925,34 @@ compare values.
   signature, or a covariant result, which overrides do not have.
 - **`a += b` on an `Option` of an object is an error**, as `a + b` is. Adding to the value
   when there is one was the alternative, and it hides the missing case.
+- **A derived `default` uses the declared default of a field first.** The default of the type
+  for every field, as in Rust, was the alternative: `A()` and `A.default()` would then
+  differ for the fields that the author gave a value.
+- **It does not call `new`.** Calling it for a class whose parameters all have defaults
+  was the alternative. A `new` can perform effects, and then the derived method could too.
+- **A refinement has a default only when the condition is known to hold.** Taking the
+  value nearest to zero was the alternative, and `1` as the default of `value > 0` is a
+  guess. A check in the run was another: `default` would stop the program.
+- **`Result` and enums have no default.** The first variant, as in C, was the alternative.
+  The author can write a function, and a class can hold the enum with a declared default.
+- **`Matrix` has no default.** One of 0 rows was the alternative, and it adds to nothing.
+- **`parse` gives `Result[Self, string]`.** An `Option`, as `Int("1")` in Swift, loses the
+  message. An own error type would be one more name for a text.
+- **`parse` shares the code of the conversion.** A stricter grammar was the alternative, and
+  a text that `int32(text)` accepts would then be an error in `int32.parse(text)`.
+- **`bool.parse` takes only `true` and `false`.** `bool(text)` also takes `1`, `0`, an empty
+  text, and capital letters. A reader of files wants to know that a word is no `bool`.
+- **`complex` has no `parse`**, because it has no conversion from a text.
+- **Floats have infinity as bounds.** The largest finite number, as in Rust and Java, was
+  the alternative: the search for a minimum that starts with it is wrong for infinity.
+- **A `string` has no bounds.** The empty text is the lowest, and there is no highest.
+- **The methods work on every type that a program can name**, and not only on a type
+  parameter. `int32.lowest()` replaces the constants of other languages.
+- **A refinement conforms to `Default`, but not to `Parsable` and `Bounded`.** Making other
+  code for `Port` than for `int32` was the alternative, and it would double every generic
+  function that a refinement uses. The default is the same value for both.
+- **A subclass of a class with `default` neither derives nor declares it again**, by the rule
+  for every static method: an override keeps the signature, which gives the base class.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.

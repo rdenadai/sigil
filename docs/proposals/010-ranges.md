@@ -35,6 +35,10 @@ The analyzer validates integer bounds, and codegen supports ascending and
 descending iteration, selecting a positive or negative default step from the
 bounds. The parser does not enumerate values; execution remains a codegen
 responsibility.
+A range is a value that cannot change, so `==` compares its content: the start, the stop,
+the step, and whether the stop is included, as the program gives them. `0..3` and `0..=2`
+have the same elements and are different, and so are the empty ranges `0..0` and `1..1`.
+Equal ranges have equal hashes, so a range can be a map key. `is` compares the identity.
 A range does not convert to a fixed array. `range(...) |> to_list()` gives a list
 ([SEP-029](029-lazy-pipeline-operations.md)).
 

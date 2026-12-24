@@ -115,7 +115,7 @@ def test_a_tuple_copies_a_hidden_collection_and_leaves_the_live_one_free(tmp_pat
     frozen = run_program(
         tmp_path, IMPORT + PERSON + CREW + source + "    held.rename('no')\n", capture_native_output=True
     )
-    assert (frozen.returncode, frozen.stderr) == (1, "cannot change a frozen object\n")
+    assert (frozen.returncode, frozen.stderr) == (1, "cannot change a frozen object\n  --> program.sl:38:33\n")
 
 
 def test_elements_convert_to_protocols_tuples_unions_and_wider_numbers(tmp_path: Path) -> None:

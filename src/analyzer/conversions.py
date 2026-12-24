@@ -166,7 +166,7 @@ def _union_member(target: UnionType, source: SemanticType) -> SemanticType | Non
 
 
 def _requires_payload_conversion(target: SemanticType, source: SemanticType) -> bool:
-    """Report whether the payload of an optional or a result must be converted: a union stores a tag with its value."""
+    """Report whether the payload of an optional must be converted: a union stores a tag with its value."""
     return (
         isinstance(target, UnionType)
         and not _same_storage(target, source)
@@ -190,10 +190,6 @@ def requires_storage_conversion(target: SemanticType, source: SemanticType) -> b
     if isinstance(target, UnionType):
         member = _union_member(target, source)
         return member is not None and requires_storage_conversion(member, source)
-    if isinstance(target, ResultType) and isinstance(source, ResultType):
-        return _requires_payload_conversion(target.success, source.success) or _requires_payload_conversion(
-            target.error, source.error
-        )
     # Every other value stores its components inline, so any difference changes the layout.
     return _component_pairs(target, source) is not None
 
@@ -328,15 +324,22 @@ def _literal_target(target: SemanticType, source: SemanticType) -> SemanticType:
     return target
 
 
+_KEEP_DECLARED_TYPE = frozenset({ASTType.MATCH_EXPRESSION, ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION})
+
+
 class ConversionAnalyzerMixin(AnalyzerBase):
     """Rewrites expressions whose storage does not match their declared type."""
 
-    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
+    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None, *, operand: bool = False) -> None:
         """Let a numeric literal take the floating type its value is declared with.
 
         Arithmetic made only of literals passes the type to its operands. Mixed arithmetic
-        does not: its literals take the type of the operand they meet.
+        does not: its literals take the type of the operand they meet. A `match` keeps the type for its arms,
+        and so does a node that has its value from one, but not as an `operand` of the value, as in `total += match ...`.
         """
+        if node.type in _KEEP_DECLARED_TYPE:
+            node.metadata["declared_type"] = None if operand else kind
+        place = kind
         while isinstance(kind, OptionType):
             kind = kind.inner
         kind = kind and (kind.wide or kind)
@@ -347,13 +350,13 @@ class ConversionAnalyzerMixin(AnalyzerBase):
                 # A complex value stores its components as float64.
                 _declare_literals(node, FLOAT64 if kind == COMPLEX else kind)
         elif node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
-            self._declare_wide_literal(node.children[0], kind)
+            self._declare_wide_literal(node.children[0], place, operand=operand)
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
-                self._declare_wide_literal(branch, kind)
+                self._declare_wide_literal(branch, place, operand=operand)
         elif node.type == ASTType.MATCH_EXPRESSION:
             for arm in node.children:
-                self._declare_wide_literal(arm.children[-1], kind)
+                self._declare_wide_literal(arm.children[-1], place, operand=operand)
         elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)
@@ -421,6 +424,12 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             # The arms entered a union of their own types, which is not the one that the declaration asks for.
             self._leave_union(node)
         in_union = isinstance(_without_options(target), UnionType)
+        if arms and not in_union and isinstance(_without_options(source), UnionType):
+            # The union only held arms of different types. Each one enters the type that takes the choice.
+            for arm in arms:
+                self._convert_storage(arm, target, element=element, key=key)
+            self._record_type(node, target)
+            return
         # An int64 arm beside a float32 one has to become a float32 before a union can hold it.
         whole = in_union and not all(can_assign(target, self._node_type(arm)) for arm in arms)
         by_arm = in_union and not whole and node.type == ASTType.TERNARY_EXPRESSION

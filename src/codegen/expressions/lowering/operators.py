@@ -167,17 +167,18 @@ def emit_binary(codegen: CoreCodegenMixin, node: ASTNode, llvm_type: ir.Type) ->
         "|": codegen._builder.or_,
         "^": codegen._builder.xor,
     }
+    proven = node.metadata.get("proven_traps", ())
     if isinstance(llvm_type, ir.IntType) and operator in {"//", "%"}:
-        return codegen._emit_integer_division(operator, left, right)  # type: ignore[attr-defined]
+        return codegen._emit_integer_division(operator, left, right, proven=proven)  # type: ignore[attr-defined]
     if isinstance(llvm_type, ir.IntType) and operator in {"<<", ">>"}:
         has_byte = BYTE in {codegen._node_semantic_type(child) for child in node.children}
         return codegen._emit_integer_shift(  # type: ignore[attr-defined]
-            operator, left, right, width=32 if has_byte else llvm_type.width
+            operator, left, right, width=32 if has_byte else llvm_type.width, proven=proven
         )
     if isinstance(llvm_type, ir.IntType) and operator == "**":
         return codegen._emit_integer_power(left, right)
     if isinstance(llvm_type, ir.IntType) and operator in {"+", "-", "*"}:
-        return codegen._checked_integer_operation(operator, left, right)
+        return codegen._checked_integer_operation(operator, left, right, proven=proven)
     if isinstance(llvm_type, ir.IntType) and operator in {"&", "|", "^"}:
         return operations[operator](left, right, name="value")
     if codegen._is_complex_value(left) and codegen._is_complex_value(right):

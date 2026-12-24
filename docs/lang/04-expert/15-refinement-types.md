@@ -23,6 +23,7 @@ After that every function that takes a `Port` can trust it. In memory a `Port` i
 | `let port: Port = 8080` | the program does not compile |
 | `Port.from(number)` | gives an `Err` |
 | `Port(number)` | stops the program |
+| `Port.parse(text)` | gives an `Err`, also for text that is no number |
 
 ```sigil
 let port: Port = 70000

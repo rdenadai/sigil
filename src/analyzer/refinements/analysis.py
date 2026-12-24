@@ -27,6 +27,7 @@ from src.analyzer.refinements.domain import domain_of
 from src.analyzer.refinements.types import UncheckedLiteral, changing_part, refined_type
 from src.analyzer.refinements.comptime_parts import ComptimePartsMixin
 from src.analyzer.schema import TypeMismatchError
+from src.analyzer.static_values import STATIC_METHODS
 from src.analyzer.statements import INTEGER_LIMITS
 from src.analyzer.symbols import FunctionSymbol, RefinementSymbol, qualified_codegen_name
 from src.analyzer.type_parts import holds_refinement
@@ -238,6 +239,8 @@ class RefinementAnalyzerMixin(ComptimePartsMixin):
         return self._visit_CallExpression(node)
 
     def _visit_refinement_member(self: Any, node: ASTNode, member: ASTNode, symbol: RefinementSymbol) -> ASTNode:
+        if member.type == ASTType.CALL_EXPRESSION and member.value in STATIC_METHODS:
+            return self._visit_static_value(node, member, symbol.type)
         if member.type != ASTType.CALL_EXPRESSION or member.value != "from":
             self._raise_error(
                 f"The type '{symbol.name}' has no member '{member.value}'",

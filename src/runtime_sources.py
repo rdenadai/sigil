@@ -10,6 +10,7 @@ from src.parser.schema import ASTType
 # C runtime files linked into every program
 RUNTIME_SOURCES = (
     "ownership.c",
+    "stack.c",
     "contracts.c",
     "enums.c",
     "junctions.c",

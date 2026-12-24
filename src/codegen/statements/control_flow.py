@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.contracts.loops import body_of, checks_of
 from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT32, INT64
 from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
 from src.codegen.statements.ownership import OwnershipCodegenMixin
@@ -65,6 +66,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         exit_block = self._builder.function.append_basic_block("for_junction_exit")
         self._builder.branch(condition_block)
         self._builder.position_at_end(condition_block)
+        self._emit_loop_checks(node)  # type: ignore[attr-defined]
         current_index = self._builder.load(index_slot, name="for_junction_current_index")
         pointer = ir.IntType(8).as_pointer()
         length_runtime = self.module.globals.get("sigil_junction_length") or ir.Function(
@@ -86,7 +88,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             self._locals[str(binding.value)] = binding_slot
             self._local_semantic_types[str(binding.value)] = view_type
             self._track_managed_local(binding_slot, view_type)
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
+        body_terminated = self._emit_function_block(body_of(node), function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -130,6 +132,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
+        self._emit_loop_checks(node)  # type: ignore[attr-defined]
         current_iterator = self._builder.load(iterator_slot, name="iterator_cursor_value")
         current_status = self._builder.call(
             runtime, (current_iterator, self._void_pointer(output)), name="iterator_status"
@@ -158,7 +161,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         saved_scope = self._save_local_scope()
         step_block = self._builder.function.append_basic_block("iterator_step")
         self._loop_targets.append((step_block, exit_block, body_snapshot))
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
+        body_terminated = self._emit_function_block(body_of(node), function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -302,6 +305,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._builder.cbranch(step_zero, self._trap_target("zero_step"), cond_eval_block)  # type: ignore[attr-defined]
         self._builder.position_at_end(cond_eval_block)
         current = self._builder.load(induction_slot, name="for_current")
+        self._emit_range_checks(node, current, binding_slot)  # type: ignore[attr-defined]
         step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")
         if isinstance(inclusive, ir.Value):
             is_inclusive = self._builder.icmp_unsigned("!=", inclusive, ir.Constant(inclusive.type, 0))
@@ -328,7 +332,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main)
+        body_terminated = self._emit_function_block(body_of(node), function_name, is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -348,7 +352,14 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         incremented = self._builder.extract_value(stepped, 0, name="for_step_value")
         overflowed = self._builder.extract_value(stepped, 1, name="for_step_overflow")
         next_block = self._builder.function.append_basic_block("for_step_next")
-        self._builder.cbranch(overflowed, exit_block, next_block)
+        overflow_block = exit_block
+        if checks_of(node):
+            overflow_block = self._builder.function.append_basic_block("for_step_overflow")
+        self._builder.cbranch(overflowed, overflow_block, next_block)
+        if checks_of(node):
+            self._builder.position_at_end(overflow_block)
+            self._emit_loop_checks(node, value=False)  # type: ignore[attr-defined]
+            self._builder.branch(exit_block)
         self._builder.position_at_end(next_block)
         self._builder.store(incremented, induction_slot)
         self._builder.branch(cond_block)
@@ -378,6 +389,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         exit_block = self._builder.function.append_basic_block("for_exit")
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
+        self._emit_loop_checks(node)  # type: ignore[attr-defined]
         current_index = self._builder.load(index_slot, name="for_idx")
         length_call_name = f"sigil_{collection_kind}_len"
         length_runtime = self.module.globals.get(length_call_name) or ir.Function(
@@ -423,7 +435,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._track_managed_local(self._locals[iterators[-1].value], element_type.element)
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
+        body_terminated = self._emit_function_block(body_of(node), function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -457,6 +469,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         exit_block = self._builder.function.append_basic_block("for_exit")
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
+        self._emit_loop_checks(node)  # type: ignore[attr-defined]
         current_index = self._builder.load(index_slot, name="for_idx")
         condition = self._builder.icmp_unsigned("<", current_index, ir.Constant(ir.IntType(32), array_type.length))
         self._builder.cbranch(condition, body_block, exit_block)
@@ -496,7 +509,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._locals[value_name] = value_slot
         self._local_semantic_types[value_name] = array_type.element
         self._track_managed_local(value_slot, array_type.element)
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
+        body_terminated = self._emit_function_block(body_of(node), function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -542,6 +555,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         exit_block = self._builder.function.append_basic_block("for_exit")
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
+        self._emit_loop_checks(node)  # type: ignore[attr-defined]
         current_index = self._builder.load(index_slot, name="for_idx")
         length_runtime = self.module.globals.get("sigil_string_scalar_length") or ir.Function(
             self.module,
@@ -570,7 +584,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             self._locals[iterators[0].value] = self._entry_alloca(ir.IntType(32), iterators[0].value)
             self._builder.store(self._builder.load(scalar), self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = CHAR
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
+        body_terminated = self._emit_function_block(body_of(node), function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -606,6 +620,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             condition_block = self._builder.function.append_basic_block("loop_cond")
             self._builder.branch(condition_block)
             self._builder.position_at_end(condition_block)
+            self._emit_loop_checks(node)  # type: ignore[attr-defined]
             temporary_count = len(getattr(self, "_expression_temporaries", ()))
             condition = self._emit_expression(node.value, BOOL)
             for temporary, kind in reversed(getattr(self, "_expression_temporaries", ())[temporary_count:]):
@@ -618,7 +633,9 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         self._loop_targets.append((condition_block, exit_block, body_snapshot))
         try:
             with self._handler_scope(body_snapshot):
-                body_terminated = self._emit_function_block(node.children, function_name, is_main)
+                body_terminated = self._emit_function_block(
+                    node.children if node.value is None else body_of(node), function_name, is_main
+                )
         finally:
             self._loop_targets.pop()
             self._loop_targets[:] = previous_targets

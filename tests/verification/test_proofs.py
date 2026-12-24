@@ -84,7 +84,7 @@ def test_the_example_is_proven(tmp_path: Path) -> None:
     source = (Path(__file__).parents[2] / "docs/examples/04-expert/32-static-verification.sl").read_text()
     report = _verify(tmp_path, source)
     assert _found(report) == []
-    assert report.summary == "verified 6 function(s), 0 not proven, 0 not verified"
+    assert report.summary == "verified 7 function(s), 0 not proven, 0 not verified"
 
 
 @pytest.mark.parametrize(
@@ -294,3 +294,32 @@ def test_what_a_hidden_field_does(tmp_path: Path, body: str, reason: str) -> Non
     (found,) = _verify(tmp_path, f"{SHAPE}pure fn f(s: Shape) -> int32:\n{body}").findings
     assert found.code == "E0427"
     assert reason in found.message
+
+
+def test_code_without_a_translation_in_another_function_is_shown_at_the_call(tmp_path: Path) -> None:
+    source = PORT + "pure fn port(n: int32) -> bool:\n    let p = Port.from(n)\n    return p == p\n"
+    (found,) = _verify(tmp_path, source).findings
+    assert (found.code, found.line, found.column) == ("E0427", 4, 13)
+    assert found.message == "'port' is not verified: it uses a value of type RefinementError, in 'Port'"
+
+
+def test_only_the_variants_that_a_type_can_have(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/15h-gadts.sl
+    source = """enum E[T]:
+    N { value: int32 } -> E[int32]
+    L { items: list[T], count: int32 } -> E[list[T]]
+    B
+
+pure fn low(e: E[int32]) -> int32:
+    ensures result > 1
+    return match e:
+        N { value } => 2
+        B => 1
+
+pure fn high(e: E[string]) -> int32:
+    ensures result == 3
+    return match e:
+        B => 3
+"""
+    (found,) = _verify(tmp_path, source).findings
+    assert (found.code, found.note) == ("E0425", "counterexample: e = E[int32].B")

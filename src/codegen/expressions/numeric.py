@@ -22,9 +22,10 @@ class NumericBuiltinsCodegenMixin:
             width = llvm_type.width
             if width not in {8, 32, 64}:
                 raise self._error(f"abs does not support integer width {width}")
-            minimum = ir.Constant(llvm_type, -(2 ** (width - 1)))
-            is_minimum = self._builder.icmp_signed("==", value, minimum, name="abs_int_minimum")
-            self._trap_if(is_minimum, "abs_minimum")  # type: ignore[attr-defined]
+            if "overflow" not in node.metadata.get("proven_traps", ()):
+                minimum = ir.Constant(llvm_type, -(2 ** (width - 1)))
+                is_minimum = self._builder.icmp_signed("==", value, minimum, name="abs_int_minimum")
+                self._trap_if(is_minimum, "abs_minimum")  # type: ignore[attr-defined]
             intrinsic_name = f"llvm.abs.i{width}"
             intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
                 self.module,

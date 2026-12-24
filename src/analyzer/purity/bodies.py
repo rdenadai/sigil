@@ -35,6 +35,7 @@ from src.analyzer.purity.facts import (
 from src.analyzer.purity.frames import Frame, FrameMixin, Specialized, ValueCall
 from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.purity.statements import StatementScannerMixin
+from src.analyzer.purity.static_values import StaticValueScannerMixin
 from src.analyzer.purity.texts import COMPARE, EQUALS, TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -67,7 +68,6 @@ HOLDERS = frozenset(
         ASTType.BINARY_EXPRESSION,
         ASTType.TYPE_TEST,
         ASTType.RANGE_EXPRESSION,
-        ASTType.ASSERT_STATEMENT,
         ASTType.JUNCTION_LITERAL,
         ASTType.ARRAY_LITERAL,
         ASTType.LIST_LITERAL,
@@ -162,7 +162,13 @@ def method_name(node: ASTNode) -> str:
 
 
 class BodyScanner(
-    CallScannerMixin, MemberScannerMixin, TextScannerMixin, BindingScannerMixin, StatementScannerMixin, FrameMixin
+    CallScannerMixin,
+    MemberScannerMixin,
+    TextScannerMixin,
+    BindingScannerMixin,
+    StatementScannerMixin,
+    StaticValueScannerMixin,
+    FrameMixin,
 ):
     def __init__(self, program: Any, home: Any) -> None:
         self.program = program
@@ -434,9 +440,8 @@ class BodyScanner(
         for fact, cause in facts.found.items():
             if fact[0] in {BOUND_CALL, PROMISE}:
                 kind = PROMISE if node is not None and getattr(unit, "is_pure", False) else BOUND_CALL
-                self.bound_call(
-                    (kind, *fact[1:]), self.type_argument(fact[1], bindings), node or cause.node, cause.text, unit
-                )
+                for argument in self.type_arguments(fact[1], bindings):
+                    self.bound_call((kind, *fact[1:]), argument, node or cause.node, cause.text, unit)
 
     def type_of(self, node: ASTNode) -> SemanticType | None:
         return self.home.node_types.get(id(node))

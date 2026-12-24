@@ -6,15 +6,18 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from src.analyzer.contracts.loops import has_measure
 from src.analyzer.contracts.names import is_made
 from src.analyzer.symbols import FunctionSymbol
-from src.analyzer.types import SemanticType
+from src.analyzer.expressions.text import text_parts
+from src.analyzer.types import NONE, EnumType, SemanticType, is_printable
 from src.module_graph import STD_MODULE_ROOT, ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 
-# Code that ends when the functions that it calls end.
+# Code that ends when the functions that it calls end. A `loop` needs a `decreases` besides, which stops the program
+# when it does not hold.
 _ENDS = {
     ASTType.FUNCTION_DECLARATION,
     ASTType.VARIABLE_DECLARATION,
@@ -22,6 +25,11 @@ _ENDS = {
     ASTType.RETURN_STATEMENT,
     ASTType.ASSERT_STATEMENT,
     ASTType.CONDITIONAL_STATEMENT,
+    ASTType.FOR_STATEMENT,
+    ASTType.LOOP_STATEMENT,
+    ASTType.RANGE_EXPRESSION,
+    ASTType.BREAK_STATEMENT,
+    ASTType.CONTINUE_STATEMENT,
     ASTType.IF_STATEMENT,
     ASTType.ELSE_IF_STATEMENT,
     ASTType.ELSE_STATEMENT,
@@ -58,6 +66,21 @@ _ENDS = {
 }
 
 
+def _runs_no_method(kind: SemanticType | None, seen: frozenset[SemanticType] = frozenset()) -> bool:
+    """Whether a comparison or the text of such a value runs no code of the program, as `equals` of a class does."""
+    if kind is None:
+        return False
+    kind = kind.wide or kind
+    if kind == NONE or kind in seen or is_printable(kind):
+        return True
+    seen |= {kind}
+    if isinstance(kind, EnumType):
+        parts = [part for name in kind.variants() for part in kind.fields(name).values()]
+        return all(_runs_no_method(part, seen) for part in parts)
+    inner = text_parts(kind)
+    return inner is not None and all(_runs_no_method(part, seen) for part in inner)
+
+
 class NotModelled(Exception):
     """The program uses something that has no exact translation, so nothing is said about the function."""
 
@@ -77,7 +100,7 @@ class Subject:
     reason: str = ""
 
 
-def _nodes(root: ASTNode) -> Iterator[ASTNode]:
+def nodes_of(root: ASTNode) -> Iterator[ASTNode]:
     """Every node of a body, with the conditions that a branch keeps in its value."""
     pending = [root]
     while pending:
@@ -185,10 +208,22 @@ class Program:
         return False
 
     def _callees(self, declaration: ASTNode) -> Iterator[ASTNode]:
-        for node in _nodes(declaration):
+        for node in nodes_of(declaration):
             symbol: Any = node.metadata.get("resolved_symbol")
             if node.type == ASTType.CALL_EXPRESSION and self.follows(symbol):
                 yield symbol.declaration
+
+    @staticmethod
+    def _runs_method(node: ASTNode, types: dict[int, SemanticType]) -> bool:
+        """Whether a comparison or a builtin function calls a method of a class, which no node shows."""
+        if node.type == ASTType.CALL_EXPRESSION:
+            if not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False):
+                return False
+        elif node.type not in {ASTType.LOGICAL_EXPRESSION, ASTType.CHAINED_COMPARISON_EXPRESSION}:
+            return False
+        return any(
+            child.type != ASTType.NONE_LITERAL and not _runs_no_method(types.get(id(child))) for child in node.children
+        )
 
     def _reaches_loop(self, declaration: ASTNode, open_calls: list[ASTNode]) -> bool:
         known = self._endless.get(id(declaration))
@@ -196,12 +231,16 @@ class Program:
             return known
         if any(declaration is item for item in open_calls):
             return True
+        types = self.types(declaration)
         result = any(
             node.type not in _ENDS
+            or node.type == ASTType.LOOP_STATEMENT
+            and not has_measure(node)
             or node.type == ASTType.CALL_EXPRESSION
             and not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False)
             and not self.follows(node.metadata.get("resolved_symbol"))
-            for node in _nodes(declaration)
+            or self._runs_method(node, types)
+            for node in nodes_of(declaration)
         ) or any(self._reaches_loop(callee, [*open_calls, declaration]) for callee in self._callees(declaration))
         if result or not open_calls:
             self._endless[id(declaration)] = result
@@ -218,7 +257,7 @@ def _has_obligation(node: ASTNode) -> bool:
     function = node.value.fn if node.type == ASTType.CLASS_METHOD else node.value
     if isinstance(function, ASTFunctionDeclaration) and function.is_pure:
         return True
-    return any("contract" in item.metadata or "contract_call" in item.metadata for item in _nodes(node))
+    return any("contract" in item.metadata or "contract_call" in item.metadata for item in nodes_of(node))
 
 
 __all__ = ["NotModelled", "Program", "Subject"]
