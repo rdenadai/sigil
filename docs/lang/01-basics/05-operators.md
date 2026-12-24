@@ -13,6 +13,8 @@ comparison with NaN is false. `<`, `<=`, `>`, and `>=` take two numbers of one t
 two strings, or two characters; see [the order of strings](04-strings.md#order). They
 also take two tuples of such values, and two objects of a class
 [with `compare`](../03-advanced/02-protocols.md#order).
+`+`, `-`, `*`, and `/` also take two objects of a class with
+[the method](../03-advanced/02-protocols.md#arithmetic), such as `add`.
 Strings have no `+`: put them together with a template, as in `` `{a}{b}` ``, or with
 `join`.
 

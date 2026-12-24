@@ -1,4 +1,5 @@
-"""The methods that `@derive(...)` writes from the fields of a class, and the order that it gives a record or an enum.
+"""The methods that `@derive(...)` writes from the fields of a class, and the order and arithmetic that it gives a
+record or an enum.
 
 A method is written as source and added to the class, so every later stage reads it like one of the program. Its nodes
 have the position of the protocol in the attribute, where an error about the method points.
@@ -9,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from src.analyzer.core_methods import NEW_FROM_FIELDS
+from src.analyzer.core_methods import ARITHMETIC, NEW_FROM_FIELDS
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import ClassSymbol, EnumSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import EnumType, GenericType, RecordType, SemanticType
@@ -26,10 +27,15 @@ METHODS = {
     "Hashable": ("equals", "hash"),
     "Comparable": ("compare",),
     "Cloneable": ("clone",),
+    "Addable": ("add",),
+    "Subtractable": ("subtract",),
+    "Negatable": ("negate",),
 }
 # The protocol that a field needs for each method.
 _FIELD_PROTOCOL = {methods[-1]: protocol for protocol, methods in METHODS.items()}
-_LATER = {"Default", "Addable", "Subtractable", "Negatable"}
+_LATER = {"Default"}
+# The author says what the product of two values with several fields is.
+_WRITTEN = {"Multipliable", "Divisible"}
 # A subclass can say these again. The others compare two objects, for which one class of the hierarchy decides.
 _OVERRIDDEN = {"to_string", "clone"}
 
@@ -58,6 +64,9 @@ def _body(method: str, name: str, fields: list[str]) -> list[str]:
         return [f"let hashes = ({parts})", "return hashes.hash()"] if fields else ["return 0"]
     if method == "clone":
         return [f"return from_fields({', '.join(f'self.{field}.clone()' for field in fields)})"]
+    if method in ARITHMETIC:
+        call = "{0}.negate()" if method == "negate" else "{0}." + method + "(other.{1})"
+        return [f"return from_fields({', '.join(call.format(f'self.{field}', field) for field in fields)})"]
     lines = []
     for index, field in enumerate(fields[:-1]):
         lines += [f"let order{index} = self.{field}.compare(other.{field})"]
@@ -71,6 +80,9 @@ _SIGNATURES = {
     "hash": "(self) -> int64",
     "compare": "(self, other: Self) -> int32",
     "clone": "(self) -> Self",
+    "add": "(self, other: Self) -> Self",
+    "subtract": "(self, other: Self) -> Self",
+    "negate": "(self) -> Self",
 }
 
 
@@ -126,8 +138,17 @@ class DeriveAnalyzerMixin:
                         f"'{symbol.name}' cannot derive '{method}', which it inherits from '{base}'",
                         ASTNode(ASTType.IDENTIFIER, token=token),
                         code="E0410",
-                        note="Objects of both classes compare with each other, so one class decides for them",
+                        note=f"The inherited '{method}' gives an object of '{base}', and an override keeps its signature"
+                        if method in ARITHMETIC
+                        else "Objects of both classes compare with each other, so one class decides for them",
                         help=f"Derive it in '{base}' only, or declare `override fn {method}` with its signature",
+                    )
+                if method in ARITHMETIC and symbol.is_abstract:
+                    self._raise_error(
+                        f"'{symbol.name}' is abstract, so '{method}' cannot make an object of it",
+                        ASTNode(ASTType.IDENTIFIER, token=token),
+                        code="E0410",
+                        help=f"Declare '{method}' with the body `pass`, and write it in each subclass",
                     )
                 if method == "clone" and symbol.is_abstract:
                     self._raise_error(
@@ -156,6 +177,9 @@ class DeriveAnalyzerMixin:
             f"'{name.value}' cannot be derived" + (" yet" if name.value in _LATER else ""),
             name,
             code="E0410",
+            note="A type decides what the product or the quotient of two of its values is"
+            if name.value in _WRITTEN
+            else None,
             help=f"The protocols are {', '.join(METHODS)}",
         )
 
@@ -192,6 +216,9 @@ class DeriveAnalyzerMixin:
         if protocol == "Comparable":
             problem = self._order_problem(kind)
             return problem and (problem[0] or f"Values of type {kind} have no order", problem[1])
+        if (method := METHODS[protocol][0]) in ARITHMETIC:
+            problem = self._arithmetic_problem(kind, method)
+            return problem and (problem[0] or f"Values of type {kind} have no '{method}'", problem[1])
         if protocol == "Cloneable":
             return self._clone_problem(kind)
         if protocol == "Stringable":
@@ -238,14 +265,14 @@ class DeriveAnalyzerMixin:
 
     # Records and enums.
 
-    def _layout_derives(self: Any, kind: SemanticType) -> Any:
-        """Return the record or the enum of a type that derives `Comparable`, or None."""
+    def _layout_derives(self: Any, kind: SemanticType, protocol: str = "Comparable") -> Any:
+        """Return the record or the enum of a type that derives a protocol, or None."""
         base = kind.base if isinstance(kind, GenericType) else kind
         symbol = kind.symbol if isinstance(kind, EnumType) else None
         if isinstance(base, RecordType):
             symbol = self._type_symbol(base)
         names = symbol.declaration.metadata.get(DERIVE, ()) if isinstance(symbol, (RecordSymbol, EnumSymbol)) else ()
-        return symbol if any(name.value == "Comparable" for name in names) else None
+        return symbol if any(name.value == protocol for name in names) else None
 
     def _layout_fields(self: Any, kind: SemanticType) -> Iterator[tuple[str, SemanticType]]:
         if isinstance(kind, EnumType):
@@ -283,32 +310,52 @@ class DeriveAnalyzerMixin:
         noun = "record" if isinstance(symbol, RecordSymbol) else "enum"
         for name in node.metadata[DERIVE]:
             self._check_derived_name(name)
-            if name.value != "Comparable":
+            arithmetic = METHODS[name.value][0] in ARITHMETIC
+            if arithmetic and noun == "enum":
+                self._raise_error(
+                    f"An enum cannot derive {name.value}",
+                    name,
+                    code="E0410",
+                    note="Two values can hold different variants, which have no common fields",
+                    help="Write a function that says what each pair of variants gives",
+                )
+            if not arithmetic and name.value != "Comparable":
                 self._raise_error(
                     f"Every {noun} is {name.value} already",
                     name,
                     code="E0410",
-                    help=f"Remove it: a {noun} derives only Comparable"
+                    help="Remove it: a record derives only Comparable, Addable, Subtractable, and Negatable"
                     if noun == "record"
                     else "Remove it: an enum derives only Comparable",
                 )
         records = symbol.variants.values() if isinstance(symbol, EnumSymbol) else (symbol,)
         self._writing_derived = True
         try:
-            for record in records:
-                for field in record.declaration.children:
-                    declared: VariableSymbol = record.fields[field.value.name]
-                    if problem := self._field_problem("Comparable", declared.type):
-                        self._report_field(symbol, field, problem, "Comparable", None)
+            for name in node.metadata[DERIVE]:
+                for record in records:
+                    for field in record.declaration.children:
+                        declared: VariableSymbol = record.fields[field.value.name]
+                        if problem := self._field_problem(name.value, declared.type):
+                            self._report_field(symbol, field, problem, name.value, None)
         finally:
             self._writing_derived = False
 
-    # The body of a derived `clone`.
+    # The body of a derived method that makes an object.
 
     def _visit_new_from_fields(self: Any, node: ASTNode) -> ASTNode:
-        """Analyze the object that a derived `clone` makes, without running a constructor."""
-        node.children = [self.visit(child) for child in node.children]
-        self._record_type(node, self.current_scope.lookup("self").type)
+        """Analyze the object that a derived method makes, without running a constructor.
+
+        A `clone` has the values of an object that is valid. The result of an operation can break the condition of
+        a refined field, so it is checked.
+        """
+        kind = self.current_scope.lookup("self").type
+        for index, (name, value) in enumerate(zip(node.metadata["fields"], node.children, strict=True)):
+            field = self._member_type(self._class_stack[-1], kind, name)
+            if field.wide is not None and value.children[0].children[0].value in ARITHMETIC:
+                check = field.symbol.check
+                value = ASTNode(ASTType.CALL_EXPRESSION, check.name, [value], node.token, {"resolved_symbol": check})
+            node.children[index] = self.visit(value)
+        self._record_type(node, kind)
         return node
 
 

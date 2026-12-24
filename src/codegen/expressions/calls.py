@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.core_methods import ARITHMETIC
 from src.analyzer.iterables import as_list
 from src.analyzer.expressions.builtin_members import has_builtin_methods
 from src.analyzer.expressions.text import PROVIDED_METHODS
@@ -409,7 +410,7 @@ class CallsCodegenMixin:
         if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:
-                if member.value == "clone":
+                if member.value == "clone" or member.value in ARITHMETIC:
                     self._mark_owned_typeops_result(node, provided)  # type: ignore[attr-defined]
                 return provided
         if receiver_type is not None and self._protocol_value_type(receiver_type):

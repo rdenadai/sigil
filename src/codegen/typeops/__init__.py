@@ -35,6 +35,7 @@ from src.analyzer.types import (
 )
 from src.codegen.statements.shared_ownership import memoized_by_type
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
+from src.codegen.typeops.arithmetic import ArithmeticTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
 from src.codegen.typeops.methods import MethodTypeOpsCodegenMixin
 from src.codegen.typeops.cloning import CloneTypeOpsCodegenMixin
@@ -50,6 +51,7 @@ class TypeOpsCodegenMixin(
     AggregateTypeOpsCodegenMixin,
     HandleTypeOpsCodegenMixin,
     MethodTypeOpsCodegenMixin,
+    ArithmeticTypeOpsCodegenMixin,
     OrderTypeOpsCodegenMixin,
     CloneTypeOpsCodegenMixin,
     PersistentTypeOpsCodegenMixin,

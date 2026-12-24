@@ -9,12 +9,13 @@ superseded-by:
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 6 of the [phasing](#phasing) are implemented:
+> **Status:** partial. Phases 1 to 6 of the [phasing](#phasing), and the arithmetic of phase 7, are implemented:
 > protocols that extend others, several bounds, static requirements, the text of
 > every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, `Cloneable`,
-> `@derive`, and the protocols of collections. The other core protocols are not.
+> `@derive`, the protocols of collections, and those of arithmetic. The other core
+> protocols are not.
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl).
 
 ## Overview
 
@@ -189,13 +190,17 @@ fn total[T: Addable](first: T, rest: list[T]) -> T:
   [SEP-059](059-numeric-matrices.md) gives it**: `Addable`, `Subtractable`, and
   `Multipliable`, which is elementwise, for every numeric element, and `Divisible` when
   the elements are floats. Different shapes trap.
+- **On a junction**, the operator applies to each member, as it does for numbers.
 - **Two protocol values have no arithmetic**, because their objects can have different
-  types. `a.add(b)` works on them and traps then, as every `Self` argument does.
+  types. A record meets these protocols only as a bound, and cannot become a value of
+  one (E0305). `a.add(b)` works on them and traps then, as every `Self` argument does.
 
 **Text and collections never have `Addable`.** `+` does not join strings or lists,
 and a class that declares `add` for joining is misusing it. An integer is not
 `Divisible`, because `7 / 2` is a float. A refinement such as `Percent` has none of the
 five: the sum of two values can break its condition, so it takes part as its base type.
+A type argument that would be `Percent`, as for `total` of a `list[Percent]`, is an error
+that says so (E0304).
 
 | Type | Addable, Subtractable, Multipliable | Divisible | Negatable |
 |---|---|---|---|
@@ -438,7 +443,9 @@ where the program orders it, and names the field. `to_string` is stricter, as ev
 generic body is: a type argument without a text is an error where the object is made.
 
 **Arithmetic.** `Multipliable` and `Divisible` cannot be derived: the product of two
-vectors is no vector of products by nature, so the author says what it is. A derived
+vectors is no vector of products by nature, so the author says what it is. An abstract
+class cannot derive the others, because they make an object, and neither can a subclass of
+a class that has them: an override keeps the signature, which gives the base class. A derived
 operation does not run `new`, and checks what a new value must hold: the condition of
 each refined field, and the invariants of a record. A result that breaks one traps.
 
@@ -491,7 +498,8 @@ work on `T`: `<` with `Comparable`, `==` with `Equatable`, `len(x)` with `Sized`
 
 As the type of a value (`let item: Stringable = ...`), a core protocol accepts
 classes, as today, and records for the protocols that they have. Numbers and
-collections as protocol values need boxing, and come later.
+collections as protocol values need boxing, and come later. The protocols of arithmetic
+accept a record only as a bound.
 
 ## Changes to protocols
 
@@ -566,7 +574,7 @@ generate the same code as today.
 
 ## Current state
 
-Phases 1 to 6 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+Phases 1 to 6 are implemented, and the arithmetic of phase 7. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -624,6 +632,17 @@ Of phase 6:
   attribute, where an error about the method points. `--verbose` shows them in the class.
 - The order of records and enums is one function for each type, as for tuples.
 
+Of phase 7, the arithmetic:
+
+- The five protocols are in `src/std/core.sl`.
+- The analyzer writes the call of an operator on an object, a record, or a type parameter
+  (`src/analyzer/expressions/arithmetic.py`), and `a += b` as `a := a + b`. A target such as
+  `list.get(0).total` reads the object that holds the field once.
+- A call on a built-in type or a record is code at the place of the call
+  (`src/codegen/typeops/arithmetic.py`). For a number it is the operator, and then the
+  checked conversion to the type of the operands.
+- `Default`, `Parsable`, and `Bounded` are not implemented.
+
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
 
@@ -649,7 +668,7 @@ compare values.
 5. `Iterable`, `Reversible`, `Container`, `Indexable`, and the two combined ones.
    **Implemented.**
 6. `Cloneable`, `clone(x)`, and `@derive`. **Implemented.**
-7. Arithmetic, `Default`, `Parsable`, and `Bounded`.
+7. Arithmetic (**implemented**), then `Default`, `Parsable`, and `Bounded`.
 8. `Closeable`, `Error`, the types of `std`, and enums.
 
 ## Alternatives considered
@@ -829,7 +848,16 @@ compare values.
 - **A derived operation checks refinements and invariants.** `clone` does not, because it
   copies valid values. Here every field is new.
 - **A refinement does not conform.** Checking its condition after each operation was the
-  alternative. A type argument that is inferred is the base type already.
+  alternative, and generic code would then trap in the middle of a sum. Taking the base
+  type without a word, for the elements of a `list[Percent]`, was another: a `list[Percent]`
+  is no `list[int32]`.
+- **A record is no value of an arithmetic protocol.** Making the tables that a protocol
+  value needs was the alternative. Two such values have no operator, so nothing uses them.
+- **Neither an abstract class nor a subclass of a class with the method derives it.** The
+  first makes no object. For the second, an object of the subclass from `add` needs another
+  signature, or a covariant result, which overrides do not have.
+- **`a += b` on an `Option` of an object is an error**, as `a + b` is. Adding to the value
+  when there is one was the alternative, and it hides the missing case.
 - **A core name can be declared or imported again.** The new one hides the core
   protocol in that module, so that later phases do not break programs.
 - **`std.core` cannot be imported**, because every module has its protocols.

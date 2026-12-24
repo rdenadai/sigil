@@ -41,7 +41,8 @@ field values or an expected record type. Records do not inherit from classes or
 implement methods in their body. A record can satisfy a field-only protocol,
 including generic field requirements, when used as a protocol value. Equality
 compares corresponding fields in declaration order. `<` needs
-[`@derive(Comparable)`](058-core-protocols.md#deriving), which uses the same order.
+[`@derive(Comparable)`](058-core-protocols.md#deriving), which uses the same order. `+`,
+`-`, and the prefix `-` need `Addable`, `Subtractable`, and `Negatable` in it.
 
 **Effect typing ([SEP-022](022-effects.md)):** an omitted
 field's default contributes its effects to record construction. An explicitly

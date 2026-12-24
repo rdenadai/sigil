@@ -110,6 +110,11 @@ has an order: not `bool`, records, or collections, nor a type parameter without 
 bound such as `Comparable`. On a junction the comparison applies to each member. Strings have no `+`; a template
 or `join` puts them together.
 
+`+`, `-`, `*`, `/`, the prefix `-`, and their compound assignments also take an object
+whose class has `add`, `subtract`, `multiply`, `divide`, or `negate`, a record that derives
+the method, and a type parameter with the bound
+([SEP-058](058-core-protocols.md#arithmetic)). Both operands have one type.
+
 `is` compares reference identity for class instances, collections, iterators
 and ranges. It compares equal-typed primitive values by value. `x is None`
 checks for absence when `x` is optional; a non-optional, non-`None` value is

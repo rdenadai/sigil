@@ -513,19 +513,9 @@ class CoreCodegenMixin:
         operand = self._emit_expression(operand_node)
         if node.value == TokenKeyword.NOT:
             return self._builder.xor(operand, ir.Constant(ir.IntType(1), 1), name="not_value")
-        if operand_type == COMPLEX:
-            zero = ir.Constant(
-                self._complex_type, [ir.Constant(ir.DoubleType(), 0.0), ir.Constant(ir.DoubleType(), 0.0)]
-            )
-            zero_slot = self._entry_alloca(self._complex_type, "complex_zero")
-            self._builder.store(zero, zero_slot)
-            return self._emit_complex_binary("-", zero_slot, operand)
         if node.value == TokenOperator.TILDE:
             return self._builder.xor(operand, ir.Constant(operand.type, -1), name="complement")
-        if isinstance(operand.type, ir.IntType):
-            result = self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand)
-        else:
-            result = self._builder.fneg(operand, name="negated")
+        result = self._emit_negation(operand, operand_type)  # type: ignore[attr-defined]
         target = self._llvm_type(semantic_type)
         if isinstance(target, (ir.FloatType, ir.DoubleType)):
             return self._promote_float_operand(result, node, target)
