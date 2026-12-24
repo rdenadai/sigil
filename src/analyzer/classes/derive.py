@@ -116,7 +116,7 @@ class DeriveAnalyzerMixin:
         for symbol, node in sorted(classes, key=lambda item: len(item[0].mro)):
             tokens: dict[str, Token] = {}
             for name in node.metadata[DERIVE]:
-                self._check_derived_name(name)
+                self._check_derived_name(name, node.metadata[DERIVE])
                 for method in METHODS[name.value]:
                     tokens.setdefault(method, name.token)
             own = {member.value.fn.name for member in node.children if member.type == ASTType.CLASS_METHOD}
@@ -170,8 +170,12 @@ class DeriveAnalyzerMixin:
                     return name
         return None
 
-    def _check_derived_name(self: Any, name: ASTNode) -> None:
+    def _check_derived_name(self: Any, name: ASTNode, names: tuple[ASTNode, ...]) -> None:
         if name.value in METHODS:
+            if name is not next(other for other in names if other.value == name.value):
+                self._raise_error(
+                    f"'{name.value}' is already in this @derive", name, code="E0410", help="Remove one of the two"
+                )
             return
         self._raise_error(
             f"'{name.value}' cannot be derived" + (" yet" if name.value in _LATER else ""),
@@ -313,7 +317,7 @@ class DeriveAnalyzerMixin:
     def _check_derived_layout(self: Any, node: ASTNode, symbol: RecordSymbol | EnumSymbol) -> None:
         noun = "record" if isinstance(symbol, RecordSymbol) else "enum"
         for name in node.metadata[DERIVE]:
-            self._check_derived_name(name)
+            self._check_derived_name(name, node.metadata[DERIVE])
             arithmetic = METHODS[name.value][0] in ARITHMETIC
             if arithmetic and noun == "enum":
                 self._raise_error(

@@ -145,6 +145,11 @@ def test_an_inherited_field_without_the_protocol_is_an_error_at_the_attribute() 
         ("@derive(Equatable)\nrecord A:\n    x: int32\n", "Every record is Equatable already"),
         ("@derive(Cloneable)\nenum A:\n    B\n", "Every enum is Cloneable already"),
         (
+            "@derive(Equatable, Cloneable, Equatable)\nclass A:\n    x: int32 = 1\n",
+            "'Equatable' is already in this @derive",
+        ),
+        ("@derive(Comparable, Comparable)\nrecord A:\n    x: int32\n", "'Comparable' is already in this @derive"),
+        (
             "@derive(Comparable)\nrecord A:\n    x: list[int32]\n",
             "'A' cannot derive Comparable: the field 'x' does not have it",
         ),
