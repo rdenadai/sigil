@@ -123,7 +123,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
             or self._nested_result_context(declared_hint) is not None
             or matrix_element_context(declared_hint) is not None
-            or value_node.type == ASTType.TRY_EXPRESSION
+            or value_node.type in {ASTType.TRY_EXPRESSION, ASTType.HANDLE_EXPRESSION}
             or isinstance(declared_hint, EnumType)
             or isinstance(declared_hint, UnionType)
             and self._selects_generic_class(declared_hint)

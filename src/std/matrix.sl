@@ -40,6 +40,22 @@ export fn ones_like[T](m: Matrix[T]) -> Matrix[T]:
 export fn full_like[T](m: Matrix[T], value: T) -> Matrix[T]:
     return fill[T]('matrix.full_like', m.shape(), value)
 
+# For as long as the elements are before stop, which can be below start when step is negative.
+export fn arange[T](start: T, stop: T, step: T) -> Matrix[T]:
+    return sequence[T](start, stop, step)
+
+export fn linspace[T](start: T, stop: T, count: int64) -> Matrix[T]:
+    return spaced[T](start, stop, count)
+
+export fn eye[T](size: int64) -> Matrix[T]:
+    return identity[T](size)
+
+export fn concatenate[T](matrices: list[Matrix[T]], axis: int64) -> Matrix[T]:
+    return join[T]('matrix.concatenate', matrices, axis, 0)
+
+export fn stack[T](matrices: list[Matrix[T]], axis: int64) -> Matrix[T]:
+    return join[T]('matrix.stack', matrices, axis, 1)
+
 export fn add[T](a: Matrix[T], b: Matrix[T]) -> Result[Matrix[T], MatrixError]:
     return combine[T, T]('matrix.add', 0, a, b)
 
@@ -86,6 +102,9 @@ export fn greater_equal[T](a: Matrix[T], b: Matrix[T]) -> Matrix[bool]:
 
 export fn where[T](mask: Matrix[bool], when_true: Matrix[T], when_false: Matrix[T]) -> Matrix[T]:
     return choose[T](mask, when_true, when_false)
+
+export fn isclose[T](a: Matrix[T], b: Matrix[T], rtol: float64 = 1e-5, atol: float64 = 1e-8) -> Matrix[bool]:
+    return close[T](a, b, rtol, atol)
 
 export fn is_nan[T](m: Matrix[T]) -> Matrix[bool]:
     return test[T]('matrix.is_nan', false, m)

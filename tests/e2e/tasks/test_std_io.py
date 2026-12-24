@@ -49,19 +49,18 @@ def test_overlapping_sleeps_take_as_long_as_one(tmp_path: Path) -> None:
         "    try await io.sleep(ms)\n"
         "    return Ok(held)\n\n"
         "async fn main() -> Result[None, IoError]:\n"
-        "    let slow = spawn(nap('slow', 1000))\n"
-        "    let fast = spawn(nap('fast', 900))\n"
-        "    print(try await slow)\n"
-        "    print(try await fast)\n"
+        "    let naps: list[Task[Result[string, IoError]]] = []\n"
+        "    for i in 0..10:\n        naps.append(spawn(nap(`{i}`, 500)))\n"
+        "    for nap in naps:\n        print(try await nap)\n"
         "    return Ok(None)\n"
     )
     for binary in binaries(tmp_path, source):
         started = time.perf_counter()
         result = run_asan_binary(binary)
         elapsed = time.perf_counter() - started
-        assert (result.returncode, result.stdout) == (0, "slow woke\nfast woke\n"), result.stderr
-        # One after the other they would take 1.9 s.
-        assert 1.0 <= elapsed < 1.8
+        assert (result.returncode, result.stdout) == (0, "".join(f"{i} woke\n" for i in range(10))), result.stderr
+        # One after the other they would take 5 s.
+        assert 0.5 <= elapsed < 4
 
 
 def test_sleep_order_invalid_durations_and_zero(tmp_path: Path) -> None:

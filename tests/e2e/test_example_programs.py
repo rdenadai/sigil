@@ -225,6 +225,34 @@ EXPECTED_OUTPUTS = {
         " [0.25, 16]]\n"
         "[3, 1, 2]\n"
     ),
+    "02-intermediate/24e-matrix-shapes.sl": (
+        "[0, 3, 6, 9]\n"
+        "[0, 0.25, 0.5, 0.75, 1]\n"
+        "[[1, 2],\n"
+        " [3, 4],\n"
+        " [10, 20],\n"
+        " [30, 40]]\n"
+        "[[1, 2, 10, 20],\n"
+        " [3, 4, 30, 40]]\n"
+        "[2, 2, 2]\n"
+        "[[2, 1],\n"
+        " [4, 3]]\n"
+        "[[1, 2],\n"
+        " [1, 2],\n"
+        " [3, 4],\n"
+        " [3, 4]]\n"
+        "[3, 7]\n"
+        "[1, 4]\n"
+        "5\n"
+        "[[5, 0],\n"
+        " [0, 6]]\n"
+        "[[0, 1],\n"
+        " [1, 0],\n"
+        " [1, 1]]\n"
+        "[1, 2, 3]\n"
+        "[0, 1, 2, 3]\n"
+        "true\n"
+    ),
     "02-intermediate/24-matrices.sl": (
         "[[1, 2, 3],\n [4, 5, 6]]\n[2, 3]\n6\n6\n[[1, 2, 3],\n [5, 6, 7]]\ntrue\nfalse\n"
         "[[-1.5, 2, 3],\n [5, 6, 7]]\n[true, false]\n[[0, 0],\n [0, 0]]\n[0.5, 0.5, 0.5]\n"
@@ -267,6 +295,7 @@ EXPECTED_OUTPUTS = {
     "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
+    "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n",
 }
 
 

@@ -44,7 +44,18 @@ MATRIX_SPREADS = ("var", "std")
 _ORDERED = ("cumsum", "cumprod", "sort")  # these keep the shape, along one axis
 _MASKS = {"all", "any", "both", "either", "negated"}
 _FLOATS = {"pow", *MATRIX_FUNCTIONS}
-_NUMBERS = {"negate", "abs", "matmul", "clip", "argsort", *_ORDERED, *MATRIX_SPREADS, *MATRIX_REDUCTIONS} - _MASKS
+_NUMBERS = {
+    "negate",
+    "abs",
+    "matmul",
+    "clip",
+    "argsort",
+    "unique",
+    "searchsorted",
+    *_ORDERED,
+    *MATRIX_SPREADS,
+    *MATRIX_REDUCTIONS,
+} - _MASKS
 # What the elements of a matrix can be, for the methods and functions that do not take every type.
 _ACCEPTED = {
     "numbers": tuple(element for element in MATRIX_ELEMENTS if element != BOOL),
@@ -91,6 +102,14 @@ def matrix_methods(receiver: MatrixType) -> dict[str, FunctionType]:
         "negated": ({}, receiver),
         "reshape": ({"shape": INDICES}, receiver),
         "permute_axes": ({"axes": INDICES}, receiver),
+        "squeeze": ({"axis": INT64}, receiver),
+        "expand_dims": ({"axis": INT64}, receiver),
+        "flip": ({"axis": INT64}, receiver),
+        "repeat": ({"count": INT64, "axis": INT64}, receiver),
+        "diagonal": ({}, receiver),
+        "unique": ({}, receiver),
+        "nonzero": ({}, MatrixType(INT64)),
+        "searchsorted": ({"values": receiver}, MatrixType(INT64)),
         "argsort": ({"axis": INT64}, MatrixType(INT64)),
         **dict.fromkeys(MATRIX_FUNCTIONS, ({}, receiver)),
         **dict.fromkeys(_ORDERED, ({"axis": INT64}, receiver)),

@@ -41,7 +41,7 @@ Machine-readable output continues to use `sigilc.diagnostics/1`, defined by
 
 | Key | Value |
 |---|---|
-| `stage` | `lexer`, `parser`, or `analyzer` |
+| `stage` | `lexer`, `parser`, `analyzer`, `lint`, or `verify` |
 | `severity` | `error` or `warning` |
 | `code` | stable code such as `E0300`, a legacy code, or null |
 | `message` | human message |
@@ -171,6 +171,11 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0400` | Contract clause or refinement type that is not allowed ([SEP-047](047-design-by-contract.md)) |
 | `E0401` | Constant value that breaks a contract or the condition of a refinement type ([SEP-047](047-design-by-contract.md)) |
 | `E0415` | Source nests too deeply ([SEP-034](034-structured-diagnostics.md#nesting-limit)) |
+| `E0425` | Contract, refinement or possible trap that `--verify` could not prove ([SEP-055](055-static-verification.md)) |
+| `E0426` | Limit of the solver reached before `--verify` could decide ([SEP-055](055-static-verification.md)) |
+| `E0427` | Code that `--verify` does not model ([SEP-055](055-static-verification.md)) |
+| `E0428` | Clauses that contradict each other ([SEP-055](055-static-verification.md)) |
+| `E0429` | Solver for `--verify` missing or failed ([SEP-055](055-static-verification.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -267,6 +272,7 @@ Coded errors include:
   not fit together (SEP 059).
 - E0400 and E0401 for contracts (SEP 047) and refinement types (SEP 048).
 - E0415 for source that nests too deeply, from the parser.
+- E0425-E0429 for `--verify` (SEP 055), in the stage `verify`. All but E0429 are warnings.
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

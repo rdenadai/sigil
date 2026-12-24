@@ -76,6 +76,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`02-intermediate/24b-matrix-arithmetic.sl`](02-intermediate/24b-matrix-arithmetic.sl) | `+`, `-`, `*` and `/` on matrices, and broadcasting | passing |
 | [`02-intermediate/24c-matrix-products.sl`](02-intermediate/24c-matrix-products.sl) | `matmul`, `transpose`, and reductions such as `sum` and `mean` | passing |
 | [`02-intermediate/24d-matrix-masks.sl`](02-intermediate/24d-matrix-masks.sl) | comparisons, `where`, `convert`, `sort`, and `reshape` | passing |
+| [`02-intermediate/24e-matrix-shapes.sl`](02-intermediate/24e-matrix-shapes.sl) | `arange`, `concatenate`, `stack`, `diagonal`, `unique`, and `isclose` | passing |
 | [`03-advanced/15-records.sl`](03-advanced/15-records.sl) | Records | passing |
 | [`03-advanced/15b-generic-records-as-protocol-values.sl`](03-advanced/15b-generic-records-as-protocol-values.sl) | Generic records used as field-only protocol values | passing |
 | [`03-advanced/15c-hashable-record-keys.sl`](03-advanced/15c-hashable-record-keys.sl) | Records as hashable map keys and deduplicated set values | passing |
@@ -120,6 +121,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/29-pure-functions.sl`](04-expert/29-pure-functions.sl) | `pure fn`, read-only parameters, `& {}` on a callable type, and a pure protocol method | passing |
 | [`04-expert/30-contracts.sl`](04-expert/30-contracts.sl) | `requires`, `ensures`, and `invariant`, a contract that an override keeps, and `ensures` on a `Result` | passing |
 | [`04-expert/31-refinement-types.sl`](04-expert/31-refinement-types.sl) | Types with a condition over a number, a string, a record, and another such type; `Name.from` with `try`; a property test with valid values | passing |
+| [`04-expert/32-static-verification.sl`](04-expert/32-static-verification.sl) | Contracts and a refinement that `--verify` proves with z3 | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.

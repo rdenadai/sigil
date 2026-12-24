@@ -7,7 +7,7 @@ from copy import deepcopy
 from typing import NoReturn
 
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
-from src.analyzer.conversions import is_floating, stores_elements, stores_key
+from src.analyzer.conversions import COLLECTION_LITERALS, is_floating, stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
@@ -549,6 +549,8 @@ class ExpressionAnalyzerMixin(
                 if assignment_operator == ":=" and not symbol.is_initialized:
                     self._raise_error("Cannot reassign an uninitialized variable with ':='", node, code="E0367")
                 if assignment_operator in {"=", ":="}:
+                    if right.type in COLLECTION_LITERALS:
+                        self._contextualize_literal(right, symbol.type)  # type: ignore[attr-defined]
                     right_type = self._placed_type(right, symbol.type)  # type: ignore[attr-defined]
                 assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
                 if not self._is_assignable(symbol.type, assigned_type, node):
@@ -720,6 +722,8 @@ class ExpressionAnalyzerMixin(
                     self.node_types[node_id] = symbol.type
         self._record_type(left, symbol.type)
         if assignment_operator in {"=", ":="}:
+            if right.type in COLLECTION_LITERALS:
+                self._contextualize_literal(right, symbol.type)  # type: ignore[attr-defined]
             right_type = self._placed_type(right, symbol.type)  # type: ignore[attr-defined]
         assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
         constant_narrowing = False

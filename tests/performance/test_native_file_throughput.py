@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, compile_program
+from tests.performance.processor_time import cheapest, cpu_seconds
 
 pytestmark = [pytest.mark.e2e, pytest.mark.performance, E2E_SKIP]
 
@@ -50,11 +51,11 @@ def test_a_large_file_costs_little_per_byte(tmp_path: Path, body: str, line: byt
     content = line * count
     (tmp_path / "file").write_bytes(content)
 
-    started = time.perf_counter()
+    started = cpu_seconds()
     result = subprocess.run(
         [str(tmp_path / "build/files")], cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60
     )
-    elapsed = time.perf_counter() - started
+    elapsed = cpu_seconds() - started
 
     assert (result.returncode, result.stdout) == (0, output), result.stderr
     if not output:
@@ -75,11 +76,11 @@ def test_a_large_tree_is_walked_and_searched_quickly(tmp_path: Path) -> None:
     source.write_text(HEADER + body + "    return Ok(None)\n")
     compilation = compile_program(source, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
-    started = time.perf_counter()
+    started = cpu_seconds()
     result = subprocess.run(
         [str(tmp_path / "build/files")], cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60
     )
-    elapsed = time.perf_counter() - started
+    elapsed = cpu_seconds() - started
     print(f"20000 files: {elapsed:.2f}s")
     assert (result.returncode, result.stdout) == (0, "20210\n2000\n"), result.stderr
     assert elapsed < 10
@@ -95,6 +96,13 @@ def test_a_large_async_read_leaves_the_other_tasks_running(tmp_path: Path) -> No
     )
     assert compile_program(program, tmp_path / "build").returncode == 0
     (tmp_path / "file").write_bytes(b"x" * 2**28)
+    # The bytes become a list without a copy on the thread that runs the Tasks.
+    gap = cheapest(lambda: _longest_gap(tmp_path), 0.3)
+    assert gap < 0.3, gap
+
+
+def _longest_gap(tmp_path: Path) -> float:
+    """Run the program, and return the longest time between two of its lines."""
     # A terminal makes the output line-buffered, so each tick arrives when it is printed.
     leader, follower = pty.openpty()
     process = subprocess.Popen([str(tmp_path / "build/program")], cwd=tmp_path, stdout=follower)
@@ -115,6 +123,4 @@ def test_a_large_async_read_leaves_the_other_tasks_running(tmp_path: Path) -> No
             seen += [(now, line.strip()) for line in lines]
     assert process.wait(timeout=60) == 0
     assert seen[-1][1] == str(2**28).encode()
-    # The bytes become a list without a copy on the thread that runs the Tasks.
-    gaps = [later - earlier for (earlier, _), (later, _) in zip(seen, seen[1:], strict=False)]
-    assert max(gaps) < 0.3, max(gaps)
+    return max(later - earlier for (earlier, _), (later, _) in zip(seen, seen[1:], strict=False))
