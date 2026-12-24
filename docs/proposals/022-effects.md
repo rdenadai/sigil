@@ -349,14 +349,21 @@ wherever an expression may: `(perform E.read()).len()`,
 guard of a `match` arm. The receiver, or the variable with the closure to call,
 is read before the arguments, as in code without effects: a handler that
 replaces it while an argument waits does not change the call.
-A `handle` may also be a statement of its own, which drops its value.
+A `handle` may also be a statement of its own, which drops its value. A call
+may be one too, also of a variable that holds a closure or behind `?.`. A chained
+comparison, a map literal, the bounds of a range and both sides of `??` may
+perform, and the value of `??` converts to the type that its place expects.
 
-One form is not lowered yet: `resume` or `try` inside a computation that is more
-than one call or `perform`, such as `handle f(resume k):` or
-`handle f(try parse(perform E.read())):`.
+Two forms are not lowered yet:
 
-The compiler rejects it when it generates code, so `--check` does not report it.
-A `let` before the statement avoids it. The compiler also checks that each effect
+- `resume` or `try` inside a computation that is more than one call or
+  `perform`, such as `handle f(resume k):` or
+  `handle f(try parse(perform E.read())):`.
+- Keeping the result of `o?.m()` when `m` has effects and returns `None`, as in
+  `let x = o?.m()`. As a statement, `o?.m()` works.
+
+The compiler rejects them when it generates code, so `--check` does not report
+them. For the first form, a `let` before the statement avoids it. The compiler also checks that each effect
 that leaves a function is one that the function declares, so a form that the
 lowering gets wrong is an error with a line, not a program that stops.
 
