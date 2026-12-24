@@ -6,10 +6,11 @@ from dataclasses import dataclass
 from functools import reduce
 from typing import Any
 
-from src.analyzer.contracts.names import body_name, checked_name, is_again, is_check, is_clause
+from src.analyzer.contracts.names import body_name, checked_name, is_again, is_check
 from src.analyzer.symbols import source_names
 from src.analyzer.types import BOOL, BYTE, NONE, STRING
 from src.parser.schema import ASTNode, ASTType
+from src.verification.lemmas import is_lemma_call
 from src.verification.program import NotModelled, contract_code
 from src.verification.script import Seq, Sum, Term, constant
 
@@ -68,6 +69,9 @@ class CallsMixin:
             raise NotModelled(f"the call of '{name}'", node)
         declaration = symbol.declaration
         function = declaration.value
+        if is_lemma_call(declaration) and node is not self._lemma_call:
+            self._call_lemma(node, declaration)
+            return None
         if effects := effects_of(symbol):
             raise NotModelled(f"the call of '{name}', which has {effects}", node)
         if function.is_async or function.type_parameters:
@@ -85,7 +89,7 @@ class CallsMixin:
             self._site = node
         try:
             has_contract = any("contract" in child.metadata for child in contract_code(declaration))
-            if has_contract or not is_part and self.program.calls_itself(declaration):
+            if has_contract or is_lemma_call(declaration) or not is_part and self.program.calls_itself(declaration):
                 result = self._by_contract(node, declaration, symbol, arguments)
             else:
                 result = self._inline(declaration, symbol, arguments)
@@ -171,7 +175,9 @@ class CallsMixin:
             ends.append((self.path, self.cells))
         # A check that fails stops the program, so whoever gets here took one of the ways out.
         self.path = path
-        if looped != self.loops:
+        if self._unrun:
+            self.path = reduce(self.script.either, ways, "false")
+        elif looped != self.loops:
             left = reduce(self.script.either, ways, "false")
             self._assume(left)
             if left == "false":  # It only loops, so the call does not come back.
@@ -194,19 +200,22 @@ class CallsMixin:
     def _by_contract(self: Any, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
         """Use the contract of a function in place of its body: the caller keeps `requires`, and gets `ensures`."""
         name = written(declaration.value.name)
-        in_clause = any(is_clause(item.value.name) for item in self._open) or self._trusting
-        if self.program.may_not_end(declaration):
-            if in_clause:
+        is_lemma = is_lemma_call(declaration)
+        called = self.program.source_of(declaration)
+        if self._unrun and not is_lemma and not is_check(declaration.value.name):
+            self._rest_on(called)
+        if not is_lemma and self.program.may_not_end(declaration):
+            if self._in_clause():
                 raise NotModelled(f"'{name}' in a condition, which may not end", node)
             self.partial = True
-        if not is_check(declaration.value.name):  # The conditions of a type are followed at each conversion.
-            source = self.program.source_of(declaration)
+        # The conditions of a type are followed at each conversion, and `_call_lemma` notes the lemmas.
+        if not is_lemma and not is_check(declaration.value.name):
             for check in self._watching:
-                check.uses.add(source)
-            self.uses.add(source)
+                check.uses.add(called)
+            self.uses.add(called)
         frame = self.frame
         site = self._site or node
-        is_direct = self._site is node and self._is_code_of_function()
+        is_direct = self._site is node and self._is_code_of_function() and not self._unrun
         self._enter(declaration, symbol, arguments)
         self._open.append(declaration)
         body = body_name(checked_name(declaration.value.name))
@@ -220,7 +229,10 @@ class CallsMixin:
                 with self._watch(node, can_go=is_direct):
                     self._clause(child, site)
                 asked = len(self.script.lines)
-            elif "smaller" in child.metadata:
+                continue
+            if is_lemma and not self._is_own(declaration):
+                self._rest_on(called)
+            if "smaller" in child.metadata:
                 # The function itself shows that its measure does not stop the program.
                 text = f"the value of `{child.metadata['contract'].metadata['source_text']}` gets smaller in this call"
                 with self._watch(node, can_go=is_direct):
@@ -229,13 +241,13 @@ class CallsMixin:
             elif is_contract(child, "ensures", "decreases"):
                 self._assume(self._trusted(child.children[0]))
             elif is_measure(child):
-                trusting, self._trusting = self._trusting, True
-                self._statement(child)
-                self._trusting = trusting
+                with self._trust():
+                    self._statement(child)
             elif child.type == ASTType.VARIABLE_DECLARATION or child.type == ASTType.RETURN_STATEMENT:
                 source = child.children[0]
                 if source.type == ASTType.CALL_EXPRESSION and source.value == body:
                     returned = self._result(symbol, declaration, arguments)
+                    self._define(source, declaration, returned)
                 else:
                     returned = self._any(source)
                 if child.type == ASTType.VARIABLE_DECLARATION and returned is not None:
@@ -246,15 +258,14 @@ class CallsMixin:
                 raise NotModelled(f"the call of '{name}'", node)
         self._open.pop()
         self.frame = frame
-        self._check_consistency(f"the contract of '{name}'", site, asked)
+        if not is_lemma:  # A proven one contradicts nothing.
+            self._check_consistency(f"the contract of '{name}'", site, asked)
         return returned
 
     def _trusted(self: Any, condition: ASTNode) -> str:
         """A condition whose own checks are the business of another function."""
-        trusting, self._trusting = self._trusting, True
-        holds = self._boolean(condition)
-        self._trusting = trusting
-        return holds
+        with self._trust():
+            return self._boolean(condition)  # type: ignore[no-any-return]
 
     def _result(self: Any, symbol: Any, declaration: ASTNode, arguments: list[Term]) -> Term | None:
         """A value of which only the contract is known.
@@ -283,6 +294,7 @@ class CallsMixin:
         # Later the program can change the lists in it.
         contents = self._contents(result)
         if all(map(self._is_settled, (contents, *arguments))):
+            self._relate(key, result)
             self._results[key] = result, contents
         self.calls.append(CallShown(written(declaration.value.name), tuple(arguments), contents, self.path))
         return result  # type: ignore[no-any-return]

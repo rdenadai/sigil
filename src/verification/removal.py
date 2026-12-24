@@ -43,9 +43,12 @@ def _place(condition: ASTNode) -> tuple[object, ...]:
 
 
 class Removal:
-    def __init__(self, program: Program, holds: Callable[[Conditions, Obligation], bool]) -> None:
+    def __init__(
+        self, program: Program, holds: Callable[[Conditions, Obligation], bool], proven: frozenset[Source]
+    ) -> None:
         self._program = program
         self._holds = holds
+        self._proven = proven
         self._removed = 0
         # The checks of contracts with a proof, which go when the functions that they call can neither stop nor hang.
         self._waiting: list[Removable] = []
@@ -61,8 +64,10 @@ class Removal:
         """
         if not refused and not found.partial and subject.symbol is not None:
             self._complete[self._program.source_of(subject.node)] = found.uses
+        if subject.symbol is not None and subject.node.value.is_lemma:
+            return  # No check of it is in the program.
         while refused and NO_KEY not in refused:
-            found = conditions(self._program, module, subject, frozenset(refused))
+            found = conditions(self._program, module, subject, frozenset(refused), self._proven)
             asked = [item for item in found.obligations if item.key not in refused]
             more = {item.key for item in asked if not self._holds(found, item)}
             if not more:

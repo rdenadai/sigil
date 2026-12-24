@@ -1,7 +1,6 @@
 # Static Verification
 
-**Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
-`Result`, and enums.
+**Status: implemented.** It follows only [part of the language](#what-it-can-follow).
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -62,7 +61,8 @@ has one. In it, these must hold wherever the program gets to them:
   shift count that fits, and a `byte(...)` from 0 to 255.
 
 A function with a contract is known to its callers by that contract only. If a proof fails
-because of that, make its `ensures` say more.
+because of that, make its `ensures` say more. A clause, an invariant, or a [lemma](#lemmas) that
+calls a pure function also knows one step of its body.
 
 | Code | Meaning |
 |---|---|
@@ -125,6 +125,58 @@ pure fn sum(n: int32) -> int64:
 
 Without it, or with a value that does not get smaller, the proof counts only if the
 function ends. The summary says so, and no clause can call the function.
+
+## Lemmas
+
+Some facts are true, but the solver cannot find the proof alone, because it takes an
+induction. A lemma is that proof:
+
+```sigil
+pure fn total(n: int32) -> int64:
+    requires 0 <= n <= 1000
+    ensures 0 <= result <= int64(n) * 1000
+    decreases n
+    return n == 0 ? 0 : int64(n) + total(n - 1)
+
+lemma fn closed_form(n: int32) -> None:
+    requires 0 <= n <= 1000
+    ensures total(n) * 2 == int64(n) * int64(n + 1)
+    decreases n
+    if n > 0:
+        closed_form(n - 1)
+```
+
+Its body shows why `ensures` is true. For 0 there is nothing to say. For every other `n` the
+call says that it is true for `n - 1`, and the solver does the step from there to `n`.
+
+Call the lemma where you need the fact, for the values that you need:
+
+```sigil
+pure fn quick_total(n: int32) -> int64:
+    requires 0 <= n <= 1000
+    ensures result == total(n)
+    closed_form(n)
+    return int64(n) * int64(n + 1) // 2
+```
+
+A lemma has no code in the program, and nothing computes the arguments of its calls. It returns
+`None`, needs an `ensures`, and stands at the top of a file. A call is a statement of its own
+(otherwise `E0436`).
+
+A lemma without a complete proof says nothing to its callers, as if the call was not there:
+
+```sigil
+lemma fn positive(n: int32) -> None:
+    ensures n > 0
+    positive(n)
+```
+
+```text
+warning[E0425]: the calls of the lemma 'positive' give no fact: it may not end
+   = help: A proof by induction needs a `decreases`
+```
+
+A lemma also needs a proof of each function that it uses.
 
 ## Code that needs a proof
 
@@ -274,8 +326,9 @@ it as `...`:
 ```
 
 Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl),
-[`32a-verified-lists.sl`](../../examples/04-expert/32a-verified-lists.sl), and
-[`32b-verified-strings.sl`](../../examples/04-expert/32b-verified-strings.sl) for complete programs.
+[`32a-verified-lists.sl`](../../examples/04-expert/32a-verified-lists.sl),
+[`32b-verified-strings.sl`](../../examples/04-expert/32b-verified-strings.sl), and
+[`32c-lemmas.sl`](../../examples/04-expert/32c-lemmas.sl) for complete programs.
 
 [Previous: Workers](16-workers.md) | [Expert](README.md) | Next: [Compile-time values](18-comptime.md)
 

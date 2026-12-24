@@ -13,6 +13,7 @@ from src.analyzer.types import (
     CollectionType,
 )
 from src.analyzer.walk import assigns
+from src.codegen.element_access import access_function, length_function
 from src.parser.schema import ASTType
 
 from .iterators import IteratorCPSCodegenMixin
@@ -264,11 +265,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             if collection_kind == "array":
                 length = ir.Constant(integer, collection_type.length)
             else:
-                length_name = f"sigil_{collection_kind}_len"
-                length_runtime = self.module.globals.get(length_name) or ir.Function(
-                    self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name=length_name
-                )
-                length = self._builder.call(length_runtime, (collection,))
+                length = self._builder.call(length_function(self.module, collection_kind), (collection,))
             body = loop_function.append_basic_block("effect_list_body")
             completed = loop_function.append_basic_block("effect_list_done")
             self._builder.cbranch(self._builder.icmp_signed("<", index, length), body, completed)
@@ -286,12 +283,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._locals[index_name] = index_slot
             self._local_semantic_types[index_name] = INT64
             iteration_tracking = self._cleanup_snapshot()
-            get_name = f"sigil_{collection_kind}_get"
-            get_runtime = self.module.globals.get(get_name) or ir.Function(
-                self.module,
-                ir.FunctionType(ir.IntType(8), (pointer, ir.IntType(64), pointer)),
-                name=get_name,
-            )
+            get_runtime = access_function(self, collection_kind, "get", element_type)
             element = self._entry_alloca(self._collection_element_llvm_type(element_type), "effect.list.element")
             found = self._builder.call(
                 get_runtime,

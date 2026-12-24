@@ -153,6 +153,9 @@ class ParserBase:
         def _starts_pure_function(self) -> bool:
             raise NotImplementedError
 
+        def _starts_lemma(self) -> bool:
+            raise NotImplementedError
+
         def _accept_pure(self) -> bool:
             raise NotImplementedError
 

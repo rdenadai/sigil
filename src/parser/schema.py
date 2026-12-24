@@ -216,6 +216,7 @@ class ASTFunctionDeclaration:
             return annotations like ``list[int32]``, else ``None``.
         is_async: ``async fn``; a call yields ``Task[return type]``.
         is_pure: ``pure fn``, or an empty effect clause ``& {}``.
+        is_lemma: ``lemma fn``, a proof that no program runs. It is pure too.
     """
 
     name: str
@@ -228,6 +229,7 @@ class ASTFunctionDeclaration:
     effects: tuple[str, ...] = ()
     is_async: bool = False
     is_pure: bool = False
+    is_lemma: bool = False
 
 
 @dataclass(slots=True)
