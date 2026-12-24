@@ -77,6 +77,27 @@ class DeclarationStatementParserMixin(ParserBase):
 
         inheritance = self._parent_list()
         self._match({TokenDelimiter.COLON})
+        self._own_class = (str(class_name.value), type_parameters)
+        try:
+            members = self._class_members(is_abstract)
+        finally:
+            self._own_class = None
+
+        return ASTNode(
+            type=ASTType.CLASS_DECLARATION,
+            value=class_name.value,
+            children=members,
+            token=token_c,
+            metadata={
+                "bases": tuple(type_node.value for type_node in inheritance),
+                "base_type_arguments": inheritance,
+                "is_abstract": is_abstract,
+                "type_parameters": type_parameters,
+                "type_parameter_bounds": type_parameter_bounds,
+            },
+        )
+
+    def _class_members(self, is_abstract: bool) -> list[ASTNode]:
         depth = self._open_block()
         members: list[ASTNode] = []
         while self._next_block_line(depth):
@@ -122,20 +143,7 @@ class DeclarationStatementParserMixin(ParserBase):
                 members.append(self._class_attribute_definition(is_static, is_pub, is_const))
                 self._expect_line_end(members[-1])
             self._mark_finishing(members[-1], finishes)  # type: ignore[attr-defined]
-
-        return ASTNode(
-            type=ASTType.CLASS_DECLARATION,
-            value=class_name.value,
-            children=members,
-            token=token_c,
-            metadata={
-                "bases": tuple(type_node.value for type_node in inheritance),
-                "base_type_arguments": inheritance,
-                "is_abstract": is_abstract,
-                "type_parameters": type_parameters,
-                "type_parameter_bounds": type_parameter_bounds,
-            },
-        )
+        return members
 
     def _parent_list(self) -> tuple[ASTNode, ...]:
         """Parse the optional ``(A, B[int32])`` of a class or a protocol."""

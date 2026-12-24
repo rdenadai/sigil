@@ -72,7 +72,8 @@ Use `fn main() -> int32` with an integer expression for an explicit status.
 exits nonzero. `Result[None, IoError]` works the same way with the record of
 `std.io` (SEP-056), `Result[None, SharedError]` with the one of `std.shared`
 (SEP-044), `Result[None, WorkerError]` with the one of `std.worker` (SEP-045), and
-`Result[None, MatrixError]` with the one of `std.matrix` (SEP-059). `async main` also accepts `Result[None, NetError]`
+`Result[None, MatrixError]` with the one of `std.matrix` (SEP-059).
+`Result[None, Error]` accepts all of them, and prints only the message (SEP-058). `async main` also accepts `Result[None, NetError]`
 (SEP-040) and `Result[None, ProcessError]` (SEP-044).
 
 An entry file may leave `main` out. The compiler then adds an empty

@@ -124,7 +124,7 @@ def test_values_that_fit(tmp_path: Path, body: str) -> None:
         ("let a: Port = Port.read(1)", "E0362", "The type 'Port' has no member 'read'"),
         ("let a = Port(1, 2)", "E0306", "'Port' takes one value to check"),
         ("let a = Port.from()", "E0306", "'Port.from' takes one value to check"),
-        ("let a = p is Port", "E0323", "Type test requires a union or Option subject, got int32"),
+        ("let a = p is Port", "E0323", "Type test requires a union, Option or protocol subject, got int32"),
     ],
 )
 def test_values_that_do_not_fit(tmp_path: Path, body: str, code: str, message: str) -> None:

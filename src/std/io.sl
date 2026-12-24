@@ -84,6 +84,9 @@ export class Buffer:
         self.source = source
         return self
 
+    pub static fn default() -> Buffer:
+        return Buffer(buffer_new(''))
+
     pub fn read(self, count: int32) -> Result[Option[list[byte]], IoError]:
         return buffer_read(self.source, count)
 

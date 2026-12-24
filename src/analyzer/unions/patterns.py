@@ -23,6 +23,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.unions.examples import PatternExampleMixin
+from src.analyzer.unions.protocol_tests import hides_type
 from src.analyzer.unions.members import (
     display_member,
     selected_members,
@@ -51,12 +52,16 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
         members = subject_members(subject_type)
         if pattern.type == ASTType.TYPE_PATTERN:
-            if members is None:
+            if members is None and not hides_type(subject_type):
                 self._require_member_subject(subject_type, pattern)
             selected = self._resolve_member_type(pattern.metadata["pattern_type"], subject_type, pattern)
             pattern.metadata["union_select"] = selected
             self._record_type(pattern, subject_type)
             return self._analyze_pattern(pattern.children[0], selected)
+        if pattern.type == ASTType.STRUCT_PATTERN and hides_type(subject_type):
+            selected = self._held_pattern_type(pattern, subject_type)
+            pattern.metadata["union_select"] = selected
+            return super()._analyze_pattern(pattern, selected)  # type: ignore[misc]
         if members is None or pattern.type in {
             ASTType.WILDCARD_PATTERN,
             ASTType.IDENTIFIER_PATTERN,
