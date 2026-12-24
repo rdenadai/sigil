@@ -184,13 +184,13 @@ the same with its dates.
   ([SEP-058](058-core-protocols.md)), and a `Duration` has no months.
 - **Inside `std.time`**, where `now()` already gives a `Timestamp`.
 
-## Open questions
+## Decisions
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
-| Only `en` and `pt` as locales, or more? | these two; another one is a small table |
-| A week starts on Monday, or on Sunday as in Brazil and the United States? | on Monday, the standard |
-| `parse` of a text without a zone: the zone of the computer, or UTC? | of the computer, as people mean it; servers usually have UTC anyway |
+| Locales | `en` and `pt` for now; another one is a small table |
+| The first day of a week | Monday, the standard |
+| A text without a zone in `parse` | the zone of the computer, as people mean it |
 
 ## Not included
 
