@@ -65,6 +65,14 @@ UNKNOWN_INTEGER = _Unknown()
 UNKNOWN_LENGTH = _UnknownLength()
 
 
+def merged_integer(*values: int | None) -> int | None:
+    """What a variable holds after paths that end with these values: a known integer, when it is the same on each."""
+    known = {value for value in values if value is not UNKNOWN_INTEGER}
+    if not values or None in known or len(known) > 1:
+        return None
+    return UNKNOWN_INTEGER if UNKNOWN_INTEGER in values else known.pop()
+
+
 def _without_refinement(kind: SemanticType) -> SemanticType:
     """The type of a value that a build embeds, which has no name of a refinement."""
     if isinstance(kind, ArrayType):

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
-from src.analyzer.comptime import UNKNOWN_INTEGER
+from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.matrix.elements import matrix_element_context
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -897,9 +897,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if failures:
                     for index, symbol in enumerate(symbols):
                         values = [failure[index] for failure in failures]
-                        self._set_compile_time_integer(
-                            symbol, values[0] if all(value == values[0] for value in values) else None
-                        )
+                        self._set_compile_time_integer(symbol, merged_integer(*values))
                 bindings = {}
                 if clause.value is not None:
                     if clause.value.type == ASTType.IDENTIFIER:
@@ -912,9 +910,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if caught_states or failures:
                     for index, symbol in enumerate(symbols):
                         values = [success[index], *(state[index] for state in caught_states + failures)]
-                        self._set_compile_time_integer(
-                            symbol, values[0] if all(value == values[0] for value in values) else None
-                        )
+                        self._set_compile_time_integer(symbol, merged_integer(*values))
                 previous_finally = self._in_finally
                 previous_catch_depth = self._finally_catch_depth
                 self._in_finally = True
@@ -929,9 +925,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if caught_states:
             for index, symbol in enumerate(symbols):
                 values = [success[index], *(state[index] for state in caught_states)]
-                self._set_compile_time_integer(
-                    symbol, values[0] if all(value == values[0] for value in values) else None
-                )
+                self._set_compile_time_integer(symbol, merged_integer(*values))
         self._record_type(node, NONE)
 
     def _visit_try_block(self, statements: list[ASTNode], bindings: dict[str, SemanticType]) -> None:
@@ -1104,9 +1098,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         for index, symbol in enumerate(symbols):
             values = [outcome[index] for outcome in outcomes]
-            self._set_compile_time_integer(
-                symbol, values[0] if values and all(value == values[0] for value in values) else None
-            )
+            self._set_compile_time_integer(symbol, merged_integer(*values))
 
     def _visit_IfStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.value)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.analyzer.comptime import UNKNOWN_INTEGER
+from src.analyzer.comptime import UNKNOWN_INTEGER, merged_integer
 from src.analyzer.conversions import COLLECTION_LITERALS, merges_keys
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, linkable_codegen_name
 from src.analyzer.open_types import close_type, is_open
@@ -52,8 +52,7 @@ class DestructuringAnalyzerMixin:
         self._visit_ClassMemberAccess(access)
         self._merge_optional_constructor_fields(constructor_fields)
         for symbol, original in zip(variables, before, strict=True):
-            if symbol.compile_time_integer != original:
-                self._set_compile_time_integer(symbol, None)
+            self._set_compile_time_integer(symbol, merged_integer(symbol.compile_time_integer, original))
         member_type = self._value_type(access)
         node.metadata["safe_member_access"] = access
         self._record_type(node, member_type if isinstance(member_type, OptionType) else OptionType(member_type))
@@ -100,8 +99,7 @@ class DestructuringAnalyzerMixin:
                     self._validate_literal_range(kind, right, current)
                     self._merge_optional_constructor_fields(fields)
                     for symbol, original in zip(variables, before, strict=True):
-                        if symbol.compile_time_integer != original:
-                            self._set_compile_time_integer(symbol, None)
+                        self._set_compile_time_integer(symbol, merged_integer(symbol.compile_time_integer, original))
                     if not self._is_assignable(kind, self._node_type(right), right):
                         self._raise_error(
                             "Fallback type of ?? must match Option payload",
