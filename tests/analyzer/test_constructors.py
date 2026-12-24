@@ -858,3 +858,24 @@ def test_constructor_changes_a_field_that_has_an_initializer(field: str, value: 
     assert [item.message for item in error.value.exceptions] == [
         "Cannot initialize an initialized member with '='",
     ]
+
+
+@pytest.mark.parametrize("before", ["", "@derive(Comparable, Cloneable)\n"])
+@pytest.mark.parametrize(
+    ("constructor", "message"),
+    [
+        ("fn new():", "Constructor 'new' requires parameter 'n'"),
+        ("fn new(n: string = 'a'):", "Constructor parameter 'n' expects int32, got string"),
+    ],
+)
+def test_a_constructor_error_does_not_hide_the_other_methods(before: str, constructor: str, message: str) -> None:
+    # Coverage: docs/examples/02-intermediate/15-constructors-and-c3.sl
+    methods = "" if before else "    pub fn compare(self, other: K) -> int32:\n        return 0\n"
+    source = (
+        f"{before}class K:\n    pub n: int32\n    {constructor}\n        self.n = 1\n{methods}"
+        "    pub fn size() -> int32:\n        return self.n\n"
+        "fn main() -> None:\n    print(K() < K())\n    print(K().size())\n"
+    )
+    with pytest.raises(ExceptionGroup) as caught:
+        analyze(source)
+    assert [error.message for error in caught.value.exceptions] == [message]
