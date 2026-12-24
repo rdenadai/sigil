@@ -505,3 +505,79 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "2 4 [3] 7 2 1 9\n"
+
+
+# docs/examples/02-intermediate/12-modules.sl
+MODULE = """export record Low:
+    level: int32
+export record High:
+    level: int32
+    name: string
+export record Box[T]:
+    item: T
+export class Named:
+    pub tag: string
+    fn new(self, tag: string) -> None:
+        self.tag = tag
+"""
+
+
+def test_a_pattern_names_a_type_through_its_module(tmp_path: Path) -> None:
+    (tmp_path / "errs.sl").write_text(MODULE)
+    source = """import errs
+import errs as other
+from errs import Box, High, Low
+effect Ask:
+    fn ask() -> Union[errs.Named, int32]:
+        ...
+fn level(v: Union[errs.Low, errs.High]) -> int32:
+    return match v:
+        errs.Low { level } => level
+        other.High { level: n } => n + 1
+fn maybe(v: Option[errs.Low]) -> int32:
+    return match v:
+        errs.Low { level: 3 } => 30
+        errs.Low { level } => level
+        _ => 0
+fn failed(v: Result[int32, errs.Low]) -> int32:
+    return match v:
+        Ok(n) => n
+        Err(errs.Low { level }) => level
+        _ => 0
+fn held(v: Union[errs.Box[string], int32]) -> string:
+    return match v:
+        errs.Box { item } => item
+        _: int32 => 'number'
+fn asked() -> string & {Ask}:
+    return match perform Ask.ask():
+        errs.Named { tag } => tag
+        _: int32 => 'number'
+fn main() -> None:
+    print(level(Low { level: 1 }))
+    print(level(High { level: 1, name: 'a' }))
+    print(maybe(Low { level: 3 }))
+    print(maybe(Low { level: 8 }))
+    print(maybe(None))
+    print(failed(Err(Low { level: 9 })))
+    print(held(Box { item: `box{1}` }))
+    print(handle asked():
+        effect Ask.ask():
+            print(resume errs.Named(`tag{1}`))
+            return resume 2
+    )
+"""
+    run_with_asan(tmp_path, source, "1\n2\n30\n8\n0\n9\nbox1\ntag1\nnumber\n")
+
+
+@pytest.mark.parametrize(
+    ("pattern", "message"),
+    [
+        ("errs.Low", "error[E0376]: 'errs.Low' is a type, not a variant"),
+        ("errs.Lew { level }", "Unknown type 'errs.Lew'"),
+        ("errs.High { level }", "High"),
+    ],
+)
+def test_a_pattern_with_another_name_of_a_module_is_rejected(tmp_path: Path, pattern: str, message: str) -> None:
+    (tmp_path / "errs.sl").write_text(MODULE)
+    source = f"import errs\nfn f(v: errs.Low) -> int32:\n    return match v:\n        {pattern} => 1\n        _ => 2\n"
+    assert message in run_program(tmp_path, f"{source}\nfn main() -> None:\n    print(1)\n").stderr
