@@ -121,6 +121,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [058](058-core-protocols.md) | Core Protocols | partial | 2026-12-23 | 2026-12-23 |  | |
 | [059](059-numeric-matrices.md) | Numeric Arrays and Matrices | implemented | 2026-12-23 | 2026-12-23 | 2026-12-24 | |
 | [061](061-errors-of-the-standard-library.md) | Errors of the Standard Library | accepted | 2026-12-24 | 2026-12-24 |  | |
+| [064](064-tcp-servers.md) | TCP Servers | proposed | 2026-12-24 |  |  | |
 
 ## Platforms
 
