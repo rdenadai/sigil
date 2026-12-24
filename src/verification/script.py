@@ -124,9 +124,10 @@ class Script:
         self.lines: list[str] = []
         # The same lines with integers of mathematics. A line is empty when nothing there needs its name.
         self.whole_lines: list[str] = []
-        # The first line with a value that they do not know, and with a product of two values that nobody knows.
+        # The first line with a value that they do not know, with a product, and with one of two values that nobody knows.
         self.first_unknown: int | None = None
         self.first_product: int | None = None
+        self.first_hard_product: int | None = None
         self._names = 0
         # The bounds of a term that are narrower than its type, as after a conversion to a wider one.
         self._bounds: dict[str, tuple[int, int]] = {}
@@ -243,8 +244,11 @@ class Script:
         more = width if operator == "*" else 1
         signed = kind != BYTE
         name = _ARITHMETIC[operator]
-        if operator == "*" and number(left) is None and number(right) is None and self.first_product is None:
-            self.first_product = len(self.lines)
+        if operator == "*":
+            if self.first_product is None:
+                self.first_product = len(self.lines)
+            if self.first_hard_product is None and number(left) is None and number(right) is None:
+                self.first_hard_product = len(self.lines)
         exact = f"({operator} {whole(left)} {whole(right)})"
         result = self.define(kind, f"({name} {left.term} {right.term})", exact)
         text = f"this {_WORDS[operator]} fits {kind}"

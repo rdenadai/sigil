@@ -144,12 +144,17 @@ class Verifier:
         def is_known(line: int | None) -> bool:
             return line is None or line >= facts
 
-        if not is_known(script.first_product):
-            # A product is hard for the solver on bits, and easy with integers of mathematics.
-            answer = ask(whole=True)
-            if answer.state == "unsat" or answer.state == "sat" and is_known(script.first_unknown):
-                return answer
-        return ask(whole=False)
+        # A product is hard for the solver on bits, and easy with integers of mathematics. One with a constant is not
+        # always, so there the integers have their turn when the bits were too hard.
+        bits = None
+        if is_known(script.first_hard_product):
+            bits = ask(whole=False)
+            if bits.state != "unknown" or bits.timed_out or is_known(script.first_product):
+                return bits
+        answer = ask(whole=True)
+        if answer.state == "unsat" or answer.state == "sat" and is_known(script.first_unknown):
+            return answer
+        return bits or ask(whole=False)
 
     def check(self, obligation: Obligation) -> Finding | None:
         if obligation.is_consistency:

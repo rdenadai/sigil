@@ -159,7 +159,8 @@ The solver must reason about the same values the program computes:
   theory or bounded integers) is per obligation and an implementation
   detail, as long as the result is exact. Today an obligation with a product of two
   variables before it goes to the solver with the integers of mathematics first, and with
-  bits when that cannot decide. The others go with bits only.
+  bits when that cannot decide. The others go with bits. When those reach the resource limit
+  and there is a product with a constant, the integers have a turn too.
 - **Floats** are outside the v1 fragment. A specification that mentions a
   float is checked at run time only. IEEE floating-point theory exists in
   SMT-LIB, but its solvers are slow and its results surprise users.
