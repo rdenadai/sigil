@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 #include "port.h"
 
+#include "../runtime_internal.h"
 #include "../tasks/tasks.h"
 
 #include <pthread.h>
@@ -80,11 +81,17 @@ const sigil_port *sigil_port_known(void) {
 
 sigil_port *sigil_port_here(void) {
     if (here != NULL) return here;
+    uv_loop_t *loop = sigil_uv_loop();
     sigil_port *port = calloc(1, sizeof(*port));
     if (port == NULL || pthread_mutex_init(&port->lock, NULL) != 0) abort();
     atomic_init(&port->references, 1);
     port->open = 1;
-    if (uv_async_init(sigil_uv_loop(), &port->async, woken) != 0) abort();
+    int error = uv_async_init(loop, &port->async, woken);
+    if (error != 0) {
+        sigil_port_release(port);
+        sigil_report("cannot open an event loop: %s", uv_strerror(error));
+        sigil_stop(SIGIL_ABORT);
+    }
     port->async.data = port;
     sigil_uv_before_close(close_port);
     here = port;

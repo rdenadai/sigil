@@ -5,6 +5,8 @@ docs/examples/04-expert/21f-workers.sl
 
 from __future__ import annotations
 
+import os
+import resource
 import subprocess
 import sys
 from pathlib import Path
@@ -130,8 +132,6 @@ async fn main() -> Result[None, WorkerError]:
     assert "assertion failed" in result.stderr and "5" in result.stderr and "6" in result.stderr
 
 
-def test_a_trap_in_the_main_thread_ends_the_process(tmp_path: Path) -> None:
-    source = """fn endless(value: int32) -> int32:
 def test_a_trap_inside_the_report_of_an_assertion_gives_stdout_back(tmp_path: Path) -> None:
     source = """class Broken:
     n: int32
@@ -161,6 +161,8 @@ async fn main() -> Result[None, WorkerError]:
         assert result.stderr.count("worker trapped: ") == 1
 
 
+def test_a_trap_in_the_main_thread_ends_the_process(tmp_path: Path) -> None:
+    source = """fn endless(value: int32) -> int32:
     loop true:
         value += 0
     return value
@@ -301,6 +303,31 @@ async fn main() -> Result[None, WorkerError]:
     run_with_tsan(tmp_path, result.stdout)
 
 
+def test_cancel_reaches_a_worker_whose_waits_all_finish_at_once(tmp_path: Path) -> None:
+    source = """import std.io as io
+
+async fn busy(name: string) -> Result[None, WorkerError]:
+    let (tx, rx) = try worker.channel[int32](2)
+    try:
+        loop true:
+            try await worker.send(tx, 1)
+            let _ = try await worker.recv(rx)
+    finally:
+        print(name)
+    return Ok(None)
+
+async fn main() -> Result[None, WorkerError]:
+    let started = try worker.spawn(busy, 'stopped')
+    await io.sleep(20)
+    worker.cancel(started)
+    match await worker.join(started):
+        Ok(_) => print('not cancelled')
+        Err(error) => print(error.code)
+    return Ok(None)
+"""
+    run_everywhere(tmp_path, source, "stopped\ncancelled\n")
+
+
 def test_a_cancelled_main_cancels_its_workers(tmp_path: Path) -> None:
     source = """import std.io as io
 
@@ -332,31 +359,6 @@ fn endless(value: int32) -> int32:
     loop true:
         value += 0
     return value
-def test_cancel_reaches_a_worker_whose_waits_all_finish_at_once(tmp_path: Path) -> None:
-    source = """import std.io as io
-
-async fn busy(name: string) -> Result[None, WorkerError]:
-    let (tx, rx) = try worker.channel[int32](2)
-    try:
-        loop true:
-            try await worker.send(tx, 1)
-            let _ = try await worker.recv(rx)
-    finally:
-        print(name)
-    return Ok(None)
-
-async fn main() -> Result[None, WorkerError]:
-    let started = try worker.spawn(busy, 'stopped')
-    await io.sleep(20)
-    worker.cancel(started)
-    match await worker.join(started):
-        Ok(_) => print('not cancelled')
-        Err(error) => print(error.code)
-    return Ok(None)
-"""
-    run_everywhere(tmp_path, source, "stopped\ncancelled\n")
-
-
 
 fn leave(value: int32) -> int32:
     process.exit(value)
@@ -404,6 +406,21 @@ async fn main() -> Result[None, WorkerError]:
     assert result.stderr == f"worker trapped: {message}\nworker error [trapped]: {message}\n"
 
 
+def _c_program(tmp_path: Path, library: Path, driver: str, kind: str) -> Path:
+    """Build a Sigil library and a C program that calls it."""
+    build_dir = tmp_path / "build"
+    # The harness has a runtime for programs only: a library needs position-independent code.
+    command = [sys.executable, "-m", "src.main", str(library), "--build-dir", str(build_dir), f"--emit={kind}"]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
+    assert result.returncode == 0, result.stderr
+    source = tmp_path / "driver.c"
+    source.write_text(driver)
+    binary = tmp_path / "driver"
+    link = [f"-L{build_dir}", "-ljobs", f"-Wl,-rpath,{build_dir}", "-lm", "-luv", "-pthread"]
+    subprocess.run(["cc", str(source), "-o", str(binary), *link], check=True, timeout=60)
+    return binary
+
+
 @pytest.mark.parametrize("kind", ["staticlib", "shared"])
 def test_a_library_starts_workers_in_a_c_program(tmp_path: Path, kind: str) -> None:
     library = tmp_path / "jobs.sl"
@@ -422,15 +439,124 @@ extern 'C' fn start(count: int32) -> int32:
     return count
 """
     )
-    build_dir = tmp_path / "build"
-    # The harness has a runtime for programs only: a library needs position-independent code.
-    command = [sys.executable, "-m", "src.main", str(library), "--build-dir", str(build_dir), f"--emit={kind}"]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
-    assert result.returncode == 0, result.stderr
-    driver = tmp_path / "driver.c"
-    driver.write_text("int start(int);\nint main(void) { return start(3) - 3; }\n")
-    binary = tmp_path / "driver"
-    link = [f"-L{build_dir}", "-ljobs", f"-Wl,-rpath,{build_dir}", "-lm", "-luv", "-pthread"]
-    subprocess.run(["cc", str(driver), "-o", str(binary), *link], check=True, timeout=60)
-    finished = run(binary)
+    driver = "int start(int);\nint main(void) { return start(3) - 3; }\n"
+    finished = run(_c_program(tmp_path, library, driver, kind))
     assert (finished.returncode, sorted(finished.stdout.splitlines())) == (0, ["hello from worker 3", "started"])
+
+
+def test_each_thread_of_a_c_program_has_the_variables_of_a_library(tmp_path: Path) -> None:
+    library = tmp_path / "jobs.sl"
+    library.write_text(
+        """import std.worker as worker
+
+let names: list[string] = ['a', 'b']
+
+fn show(name: string) -> None:
+    print(name)
+
+extern 'C' fn start(count: int32) -> int32:
+    names.append(`c{count}`)
+    match worker.spawn(show, names.get(2)):
+        Ok(_) => print('started')
+        Err(error) => print(error.code)
+    return int32(len(names))
+"""
+    )
+    driver = """#include <pthread.h>
+int start(int);
+static void *second(void *result) { *(int *)result = start(2); return NULL; }
+int main(void) {
+    int own = start(1), other = 0;
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, second, &other) != 0 || pthread_join(thread, NULL) != 0) return 1;
+    return own == 3 && other == 3 ? 0 : 2;
+}
+"""
+    finished = run(_c_program(tmp_path, library, driver, "shared"))
+    assert (finished.returncode, sorted(finished.stdout.splitlines())) == (0, ["c1", "c2", "started", "started"])
+
+
+def test_a_worker_starts_no_worker_from_the_initializer_of_a_module(tmp_path: Path) -> None:
+    source = """fn double(values: list[int32]) -> int32:
+    return int32(len(values)) * 2
+
+let first: Result[Worker[int32], WorkerError] = worker.spawn(double, [1, 2])
+
+fn show(value: None) -> None:
+    match first:
+        Ok(_) => print('started')
+        Err(error) => print(`{error.code}: {error.message}`)
+
+async fn main() -> Result[None, WorkerError]:
+    print(try await worker.join(try first))
+    try await worker.join(try worker.spawn(show, None))
+    return Ok(None)
+"""
+    message = "invalid_argument: spawn: a worker cannot start another one while it initializes its modules"
+    run_everywhere(tmp_path, source, f"4\n{message}\n")
+
+
+def _limited(binary: Path, limit: int, value: int) -> subprocess.CompletedProcess[str]:
+    """Run a program with a lower limit of the system."""
+    command = [sys.executable, "-c", _LIMITED, str(limit), str(value), str(binary)]
+    return subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+
+
+_LIMITED = """import os, resource, sys
+limit, value, binary = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+resource.setrlimit(limit, (value, resource.getrlimit(limit)[1]))
+os.execv(binary, [binary])
+"""
+
+# Starts workers that wait until all have started, and counts how each one ends.
+CROWD = """import std.io as io
+
+async fn wait(value: int32) -> int32:
+    await io.sleep(300)
+    return value
+
+async fn main() -> Result[None, WorkerError]:
+    let started: list[Worker[int32]] = []
+    let refused: list[string] = []
+    for n in 0..COUNT:
+        match worker.spawn(wait, 1):
+            Ok(one) => started.append(one)
+            Err(error) => refused.append(error.code)
+    let good = 0
+    let trapped = 0
+    for one in started:
+        match await worker.join(one):
+            Ok(value) => good := good + value
+            Err(error) => trapped := trapped + 1
+    print(good > 0)
+    print(good + trapped + int32(len(refused)) == COUNT)
+    print(trapped > 0)
+    for code in refused:
+        print(code)
+    return Ok(None)
+"""
+
+
+def test_workers_without_file_descriptors_trap_with_a_message(tmp_path: Path) -> None:
+    result = _limited(build(tmp_path, CROWD.replace("COUNT", "40")), resource.RLIMIT_NOFILE, 64)
+    assert (result.returncode, result.stdout.splitlines()[:3]) == (0, ["true", "true", "true"]), result.stderr
+    lines = set(result.stderr.splitlines())
+    assert lines == {"worker trapped: cannot open an event loop: too many open files"}
+
+
+def test_spawn_reports_that_main_has_no_event_loop(tmp_path: Path) -> None:
+    result = _limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NOFILE, 4)
+    assert result.stdout.splitlines()[-2:] == ["worker_failure"] * 2, result.stderr
+
+
+def test_spawn_reports_that_a_worker_has_no_stack(tmp_path: Path) -> None:
+    result = _limited(build(tmp_path, CROWD.replace("COUNT", "100")), resource.RLIMIT_AS, 400 << 20)
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[:2] == ["true", "true"] and set(lines[3:]) == {"worker_failure"}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the limit does not hold for root")
+def test_spawn_reports_that_no_thread_can_start(tmp_path: Path) -> None:
+    result = _limited(build(tmp_path, CROWD.replace("COUNT", "2")), resource.RLIMIT_NPROC, 1)
+    assert (result.returncode, result.stdout.splitlines()[-2:]) == (0, ["worker_failure"] * 2), result.stderr

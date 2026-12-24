@@ -1,6 +1,9 @@
 #define _DEFAULT_SOURCE
 #include "tasks.h"
 
+#include "../runtime_internal.h"
+
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/wait.h>
@@ -33,24 +36,43 @@ static void close_loop(void) {
 }
 
 /* A process can start with a closed stdin, stdout or stderr. The loop's own descriptors would take
- * those numbers, and libuv aborts when it closes one of them. */
-static void fill_standard_descriptors(void) {
+ * those numbers, and libuv aborts when it closes one of them. It also aborts when the first loop of a
+ * process gets no descriptors for its signal pipe, so this returns 0 if the system has too few. */
+static uint8_t prepare_descriptors(void) {
+    enum { NEEDED = 4 }; /* epoll, an eventfd, and the two ends of the pipe */
     int descriptor;
     do {
         descriptor = open("/dev/null", O_RDWR);
     } while (descriptor >= 0 && descriptor <= STDERR_FILENO);
-    if (descriptor >= 0) close(descriptor);
+    int spare[NEEDED] = {descriptor};
+    int count = descriptor >= 0;
+    while (count > 0 && count < NEEDED && (spare[count] = dup(descriptor)) >= 0) ++count;
+    uint8_t enough = count == NEEDED || (errno != EMFILE && errno != ENFILE);
+    while (count > 0) close(spare[--count]);
+    return enough;
 }
 
-static void open_loop(void) {
-    fill_standard_descriptors();
-    loop = malloc(sizeof(*loop));
-    if (loop == NULL || uv_loop_init(loop) != 0) abort();
+const char *sigil_uv_open(void) {
+    if (loop != NULL) return NULL;
+    if (!prepare_descriptors()) return uv_strerror(UV_EMFILE);
+    uv_loop_t *opened = malloc(sizeof(*opened));
+    if (opened == NULL) sigil_abort_oom();
+    int error = uv_loop_init(opened);
+    if (error != 0) {
+        free(opened);
+        return uv_strerror(error);
+    }
+    loop = opened;
     sigil_task_set_wait_backend(poll_loop, close_loop);
+    return NULL;
 }
 
 uv_loop_t *sigil_uv_loop(void) {
-    if (loop == NULL) open_loop();
+    const char *problem = sigil_uv_open();
+    if (problem != NULL) {
+        sigil_report("cannot open an event loop: %s", problem);
+        sigil_stop(SIGIL_ABORT);
+    }
     return loop;
 }
 

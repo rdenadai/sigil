@@ -410,6 +410,10 @@ static void run_ready_round(void) {
     }
 }
 
+uint8_t sigil_task_root_runs(void) {
+    return executor.active;
+}
+
 uint8_t sigil_task_run_root(sigil_task *main, void **result) {
     if (executor.active || main->state != SIGIL_TASK_COLD) abort();
     executor.active = 1;

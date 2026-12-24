@@ -7,6 +7,7 @@
 #include "../fiber/fiber.h"
 #include "../tasks/tasks.h"
 
+#include <errno.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -53,6 +54,8 @@ struct worker_state {
     const worker_entry *entry;
     void *function;
     void *argument;
+    /* The fiber that runs the body, until the thread frees it. */
+    sigil_fiber *body;
     worker_runtime *parent;
     worker_state *previous;
     worker_state *next;
@@ -106,6 +109,8 @@ typedef struct {
 static worker_runtime main_runtime = {.lock = PTHREAD_MUTEX_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER};
 static _Thread_local worker_runtime *own_runtime;
 static _Thread_local char trap_message[512];
+/* The initializers of the modules run in every worker, so a worker that they start would start the next one. */
+static _Thread_local uint8_t initializing;
 /* The process ends without its workers. */
 static atomic_uchar leaving;
 
@@ -227,7 +232,9 @@ static worker_outcome run_async(worker_state *state) {
 static void worker_body(void *argument) {
     worker_state *state = argument;
     sigil_message_adopt(state->entry->argument, state->argument);
+    initializing = 1;
     state->entry->start();
+    initializing = 0;
     worker_outcome outcome = RETURNED;
     if (state->entry->is_async) {
         outcome = run_async(state);
@@ -279,7 +286,8 @@ static void *worker_thread(void *argument) {
     worker_runtime runtime = {.self = state};
     if (pthread_mutex_init(&runtime.lock, NULL) != 0 || pthread_cond_init(&runtime.ended, NULL) != 0) abort();
     own_runtime = &runtime;
-    sigil_fiber *body = sigil_fiber_new_sized(worker_body, state, WORKER_STACK_SIZE);
+    sigil_fiber *body = state->body;
+    sigil_fiber_thread_start();
     sigil_fiber_resume(body);
     worker_outcome outcome;
     char *message = NULL;
@@ -289,6 +297,7 @@ static void *worker_thread(void *argument) {
         outcome = TRAPPED;
         message = strdup(trap_message[0] != '\0' ? trap_message : "invalid operation");
         if (message == NULL) sigil_abort_oom();
+        sigil_assert_return_stdout();
         fflush(stdout);
         fprintf(stderr, "worker trapped: %s\n", message);
         sigil_channels_leave();
@@ -297,7 +306,6 @@ static void *worker_thread(void *argument) {
     }
     sigil_channels_leave();
     if (outcome != RETURNED) cancel_workers(&runtime);
-        sigil_assert_return_stdout();
     sigil_fiber_discard(body);
     sigil_fiber_thread_end();
     wait_for_workers(&runtime);
@@ -321,6 +329,35 @@ static int start_thread(worker_state *state) {
     return error;
 }
 
+/* Start the thread of a worker. Return NULL, or why the system refuses. */
+static const char *start_worker(worker_state *state) {
+    /* The caller needs a loop for the join. It opens first, while the system has descriptors. */
+    const char *problem = sigil_task_root_runs() ? sigil_uv_open() : NULL;
+    if (problem != NULL) return problem;
+    state->body = sigil_fiber_new_sized(worker_body, state, WORKER_STACK_SIZE);
+    if (state->body == NULL) return strerror(errno);
+    worker_runtime *parent = state->parent;
+    pthread_mutex_lock(&parent->lock);
+    int error = start_thread(state);
+    if (error == 0) {
+        /* The thread cannot end before it gets this lock. */
+        state->next = parent->running;
+        if (parent->running != NULL) parent->running->previous = state;
+        parent->running = state;
+        ++parent->count;
+    }
+    pthread_mutex_unlock(&parent->lock);
+    if (error == 0) return NULL;
+    sigil_fiber_free(state->body);
+    return strerror(error);
+}
+
+static std_error spawn_error(const char *code, const char *problem) {
+    char message[256];
+    snprintf(message, sizeof(message), "spawn: %s", problem);
+    return (std_error){text(code), text(message)};
+}
+
 /* The worker takes the argument, and the caller gives its reference. */
 void sigil_worker_spawn(const worker_entry *entry, void *function, void *argument, spawn_result *result) {
     if (sigil_workers == NULL) {
@@ -336,22 +373,16 @@ void sigil_worker_spawn(const worker_entry *entry, void *function, void *argumen
     memcpy(state->argument, argument, (size_t)entry->argument->ops->size);
     sigil_transfer(entry->argument, state->argument);
     state->result = allocate((size_t)entry->result->ops->size);
-    worker_runtime *parent = state->parent = runtime_here();
-    pthread_mutex_lock(&parent->lock);
-    int error = start_thread(state);
-    if (error == 0) {
-        /* The thread cannot end before it gets this lock. */
-        state->next = parent->running;
-        if (parent->running != NULL) parent->running->previous = state;
-        parent->running = state;
-        ++parent->count;
-    }
-    pthread_mutex_unlock(&parent->lock);
+    state->parent = runtime_here();
     *result = (spawn_result){0};
-    if (error != 0) {
-        char message[256];
-        snprintf(message, sizeof(message), "spawn: %s", strerror(error));
-        result->error = (std_error){text("worker_failure"), text(message)};
+    const char *problem = NULL;
+    if (initializing) {
+        problem = "a worker cannot start another one while it initializes its modules";
+        result->error = spawn_error("invalid_argument", problem);
+    } else if ((problem = start_worker(state)) != NULL) {
+        result->error = spawn_error("worker_failure", problem);
+    }
+    if (problem != NULL) {
         drop_argument(state);
         free_state(state);
         return;

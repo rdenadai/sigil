@@ -1,6 +1,9 @@
 #define _DEFAULT_SOURCE
 #include "fiber.h"
 
+#include "../runtime_internal.h"
+
+#include <errno.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -240,6 +243,11 @@ static size_t mapping_size_of(size_t stack_size) {
     return stack_size + SIGIL_FIBER_GUARD_SIZE;
 }
 
+void sigil_fiber_thread_start(void) {
+    install_fault_report();
+}
+
+/* NULL with `errno` when the system has no memory for it. */
 static void *map_stack(size_t mapping_size) {
     if (mapping_size == mapping_size_of(SIGIL_FIBER_STACK_SIZE) && cached_stacks > 0) return stack_cache[--cached_stacks];
     install_fault_report();
@@ -252,21 +260,30 @@ static void *map_stack(size_t mapping_size) {
 #endif
     /* Pages are committed on first touch; the lowest ones stay unmapped as a guard. */
     void *mapping = mmap(NULL, mapping_size, PROT_READ | PROT_WRITE, flags, -1, 0);
-    if (mapping == MAP_FAILED) abort();
-    if (mprotect(mapping, SIGIL_FIBER_GUARD_SIZE, PROT_NONE) != 0) abort();
-    return mapping;
+    if (mapping == MAP_FAILED) return NULL;
+    if (mprotect(mapping, SIGIL_FIBER_GUARD_SIZE, PROT_NONE) == 0) return mapping;
+    int error = errno;
+    munmap(mapping, mapping_size);
+    errno = error;
+    return NULL;
 }
 
 sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument) {
-    return sigil_fiber_new_sized(entry, argument, SIGIL_FIBER_STACK_SIZE);
+    sigil_fiber *fiber = sigil_fiber_new_sized(entry, argument, SIGIL_FIBER_STACK_SIZE);
+    if (fiber == NULL) {
+        sigil_report("no stack for a Task or a generator: %s", strerror(errno));
+        sigil_stop(SIGIL_ABORT);
+    }
+    return fiber;
 }
 
 sigil_fiber *sigil_fiber_new_sized(sigil_fiber_entry entry, void *argument, size_t stack_size) {
     if (entry == NULL) abort();
     size_t mapping_size = mapping_size_of(stack_size);
+    void *mapping = map_stack(mapping_size);
+    if (mapping == NULL) return NULL;
     sigil_fiber *fiber = calloc(1, sizeof(*fiber));
     if (fiber == NULL) abort();
-    void *mapping = map_stack(mapping_size);
     fiber->entry = entry;
     fiber->argument = argument;
     fiber->mapping = mapping;

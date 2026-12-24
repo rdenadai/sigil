@@ -77,6 +77,8 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
 uint8_t sigil_task_run_main(sigil_task *main, void **result);
 /* The same for the async entry of a worker, which prints nothing. */
 uint8_t sigil_task_run_root(sigil_task *root, void **result);
+/* A root Task runs on this thread, so its end closes the wait backend. */
+uint8_t sigil_task_root_runs(void);
 
 /* Wait backend interface, for native operations on the loop thread. */
 void sigil_task_complete(sigil_task *task, void *result);
@@ -86,6 +88,8 @@ void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(v
 
 /* libuv backend (uv_backend.c, linked only into async programs). */
 struct uv_loop_s *sigil_uv_loop(void);
+/* Open the loop of this thread if it has none. Return NULL, or why the system refuses. */
+const char *sigil_uv_open(void);
 /* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
  * Registering the same function again changes nothing; the runtime registers at most three. */
 void sigil_uv_before_close(void (*close_handles)(void));

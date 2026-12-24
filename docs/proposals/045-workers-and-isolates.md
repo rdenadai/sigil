@@ -165,6 +165,10 @@ runtime is not seen by another, and initializers with visible side effects
 (such as `print`) run once per runtime. JavaScript workers and Dart isolates
 behave the same way.
 
+An initializer in a worker cannot start another worker: that worker would run
+the same initializer, and start one more, without end. There, `spawn` returns
+`Err` with code `invalid_argument`. An initializer in the main thread can.
+
 ### Entry function
 
 `worker.spawn(entry, argument)` starts a thread that calls `entry(argument)`
@@ -183,14 +187,14 @@ E0330:
 The rule means a Sigil wrapper cannot forward its own `Callable` parameter to
 `worker.spawn`; that is intended, since a parameter can hold a closure.
 
-The entry's effect set must contain no user effect (E0331). Handlers of the
-spawning code do not exist in the worker. Inferred `Blocking` is allowed: it
-blocks only the worker's thread, which makes workers the place for blocking
-calls. Inside the worker, code may use `handle` and its own effects freely.
 `spawn` and `channel` themselves can only be called. As a value, such as
 `let start = worker.spawn`, they are error E0371, since no call would check the
 entry and the types.
 
+The entry's effect set must contain no user effect (E0331). Handlers of the
+spawning code do not exist in the worker. Inferred `Blocking` is allowed: it
+blocks only the worker's thread, which makes workers the place for blocking
+calls. Inside the worker, code may use `handle` and its own effects freely.
 
 An entry declared `async fn f(a: A) -> T` runs as the worker's async main: the
 worker's executor starts, runs it and every Task it spawns, and joins them as
@@ -290,7 +294,9 @@ single-consumer channel; `capacity` from 1 to 2^20, otherwise
   `Receiver` transfers it: at the call, every alias in the old runtime becomes
   closed (`recv` returns `Err(closed)`, also one that waits), and the new
   runtime owns the receiving end. At most one runtime can receive. If the
-  message is never delivered, the receiving end is gone with it.
+  message is never delivered, the receiving end is gone with it. A `Receiver`
+  that is sent into its own channel, which an enum type permits, can never be
+  received: that channel is leaked.
 - A cancelled `send` that still waits does not happen. A cancelled `recv` puts
   back a message that it has not yet returned, as the next one.
 
@@ -305,7 +311,8 @@ worker (SEP-023).
 | entry returned `value` | `Ok(value)` (a `Result` returned by the entry stays nested) |
 | trapped | `Err` with code `trapped`, message the trap text |
 | async entry cancelled by `worker.cancel` | `Err` with code `cancelled` |
-| thread could not start | `spawn` itself returns `Err` with code `worker_failure` |
+| thread could not start, no memory for its stack, or no event loop for the caller | `spawn` itself returns `Err` with code `worker_failure` |
+| no file descriptors for the event loop of the worker | `Err` with code `trapped` |
 
 `worker.cancel(w)` asks the worker to stop. An async entry receives a SEP-023
 cancellation of its main Task, delivered at its next suspension point, also

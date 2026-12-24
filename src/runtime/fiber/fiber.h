@@ -24,7 +24,8 @@ typedef void (*sigil_fiber_entry)(void *argument);
 
 /* Allocate a fiber that calls entry(argument) on its first resume. */
 sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument);
-/* The same with a stack of `stack_size` bytes, a multiple of the page size. */
+/* The same with a stack of `stack_size` bytes, a multiple of the page size, or NULL with `errno` when the
+ * system has no memory for it. Another thread may run the fiber, after sigil_fiber_thread_start. */
 sigil_fiber *sigil_fiber_new_sized(sigil_fiber_entry entry, void *argument, size_t stack_size);
 /* Run the fiber until it suspends or its entry returns. Aborts if it is running or finished. */
 void sigil_fiber_resume(sigil_fiber *fiber);
@@ -40,6 +41,8 @@ void sigil_fiber_free(sigil_fiber *fiber);
 _Noreturn void sigil_fiber_abandon(void);
 /* Free a fiber that sigil_fiber_abandon left. */
 void sigil_fiber_discard(sigil_fiber *fiber);
+/* Prepare a thread for a fiber that another thread made. */
+void sigil_fiber_thread_start(void);
 /* Release what fibers keep for the thread, before the thread ends. */
 void sigil_fiber_thread_end(void);
 

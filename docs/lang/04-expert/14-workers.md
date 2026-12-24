@@ -48,6 +48,10 @@ in another thread. Handle the effect inside the function.
 `await worker.join(started)` waits for the end and gives the result. Several
 Tasks can join the same worker, and each gets the same result.
 
+Each worker initializes the variables of your modules again. An initializer that
+calls `worker.spawn` works in the main thread, and gets the error
+`invalid_argument` in a worker. Start workers in functions.
+
 A worker costs a thread and its own memory. Start a few, about
 `worker.cpu_count()`, and give each a large part of the work.
 
@@ -146,8 +150,8 @@ match await worker.join(started):
 | `trapped` | the worker ended with a mistake, such as an index outside a list |
 | `cancelled` | the worker was cancelled |
 | `closed` | the other side of the channel is gone |
-| `invalid_argument` | the capacity of the channel is not from 1 to 1048576 |
-| `worker_failure` | the system could not start a thread |
+| `invalid_argument` | the capacity of the channel is not from 1 to 1048576, or a module variable of a worker calls `spawn` |
+| `worker_failure` | the system has no thread, memory or file descriptors for a worker |
 
 A stack overflow, no memory left, and `process.exit` still end the whole program.
 
