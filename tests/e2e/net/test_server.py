@@ -439,6 +439,86 @@ async fn take_all(sink: TcpListener, taken: list[TcpStream]) -> Result[None, Net
         assert (result.returncode, output, result.stderr) == (0, expected, "")
 
 
+def test_a_listener_has_a_spare_descriptor_or_does_not_start(tmp_path: Path) -> None:
+    source = f"""{IMPORTS}async fn take_all(sink: TcpListener, taken: list[TcpStream]) -> Result[None, NetError]:
+    loop:
+        taken.append(try await net.connect('127.0.0.1', net.port(sink)))
+
+async fn main() -> Result[None, NetError]:
+    let sink = try await net.listen('127.0.0.1', 0)
+    let taken: list[TcpStream] = []
+    print(await take_all(sink, taken))
+    # One free descriptor is enough for the socket and not for the spare.
+    taken.pop()
+    let _ = await io.sleep(1)
+    match await net.listen('127.0.0.1', 0):
+        Ok(_) => print('listens')
+        Err(e) => print(`{{e.reason}}`)
+    return Ok(None)
+"""
+    limits = (64, resource.getrlimit(resource.RLIMIT_NOFILE)[1])
+    for binary in binaries(tmp_path, source):
+        result = _run(binary, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, limits))
+        assert (result.returncode, result.stdout.splitlines()[1:]) == (0, ["Other { errno: 24 }"]), result.stderr
+
+
+def test_a_lost_spare_descriptor_is_replaced(tmp_path: Path) -> None:
+    told = tmp_path / "port"
+    source = f"""{IMPORTS}async fn take_all(sink: TcpListener, taken: list[TcpStream]) -> Result[None, NetError]:
+    loop:
+        taken.append(try await net.connect('127.0.0.1', net.port(sink)))
+
+{MAIN}    let sink = try await net.listen('127.0.0.1', 0)
+    print(await io.write_text('{told}', `{{port}}`))
+    let control = try await net.accept(server)
+    try await say(control, 'ready')
+    print(await hear(control))
+    print(await name_of(await net.accept(server)))
+    try await say(control, 'failed')
+    print(await hear(control))
+    let first = try await net.accept(server)
+    let taken: list[TcpStream] = []
+    let _ = await take_all(sink, taken)
+    try await say(control, 'full')
+    print(await name_of(await net.accept(server)))
+    print(await hear(control))
+    return Ok(None)
+"""
+    full = "Other { errno: 24 }\n"
+    hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    for binary in binaries(tmp_path, source):
+        told.unlink(missing_ok=True)
+        with subprocess.Popen(
+            [str(binary)],
+            env={"ASAN_OPTIONS": ASAN_OPTIONS},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as program:
+            try:
+                while not (told.exists() and told.read_text()):
+                    assert program.poll() is None
+                    time.sleep(0.01)
+                address = ("127.0.0.1", int(told.read_text()))
+                with socket.create_connection(address, 20) as control:
+                    assert control.recv(100) == b"ready"
+                    # Under this limit nothing can be opened, so the listener gives its spare up and gets none back.
+                    resource.prlimit(program.pid, resource.RLIMIT_NOFILE, (3, hard))
+                    with socket.create_connection(address, 20):
+                        control.sendall(b"low")
+                        assert control.recv(100) == b"failed"
+                        resource.prlimit(program.pid, resource.RLIMIT_NOFILE, (64, hard))
+                        control.sendall(b"high")
+                        assert control.recv(100) == b"full"
+                        with socket.create_connection(address, 20) as turned_away:
+                            assert turned_away.recv(100) == b""
+                        control.sendall(b"end")
+                        output, errors = program.communicate(timeout=20)
+            finally:
+                program.kill()
+        assert (program.returncode, output, errors) == (0, f"Ok(None)\nlow\n{full}high\n{full}end\n", "")
+
+
 def test_a_client_that_left_is_skipped(tmp_path: Path) -> None:
     told = tmp_path / "port"
     source = f"""{IMPORTS}{MAIN}    print(await io.write_text('{told}', `{{port}}`))

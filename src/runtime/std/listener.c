@@ -183,8 +183,11 @@ sigil_listener *sigil_listener_open(const struct sockaddr *address, uint8_t shar
         return NULL;
     }
     sigil_listener *listener = allocate(sizeof(*listener));
-    *status = uv_poll_init(sigil_uv_loop(), &listener->poll, descriptor);
+    listener->spare = open_spare();
+    *status = listener->spare < 0 ? uv_translate_sys_error(errno)
+                                  : uv_poll_init(sigil_uv_loop(), &listener->poll, descriptor);
     if (*status != 0) {
+        if (listener->spare >= 0) close(listener->spare);
         close(descriptor);
         free(listener);
         return NULL;
@@ -195,7 +198,6 @@ sigil_listener *sigil_listener_open(const struct sockaddr *address, uint8_t shar
     listener->references = 1;
     listener->holds = 2;
     listener->descriptor = descriptor;
-    listener->spare = open_spare();
     listener->port = port;
     return listener;
 }
@@ -293,6 +295,8 @@ static void client_waits(uv_poll_t *poll, int status, int events) {
         fail_all(listener, &error);
         return;
     }
+    /* Another thread can take the spare's descriptor while the spare is given up. */
+    if (listener->spare < 0) listener->spare = open_spare();
     int client = next_client(listener->descriptor);
     if (client >= 0) {
         if (was_reset(client)) {
