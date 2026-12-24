@@ -823,6 +823,8 @@ class ExpressionAnalyzerMixin(
             value = self._safe_visit(node.children[0])
         finally:
             self._expected_expression_type = previous_expected
+        if (computation := self._computation_here()) is not None:  # type: ignore[attr-defined]
+            computation.exit = computation.exit or node
         value_type = self._node_type(value)
         if isinstance(value_type, ResultType):
             failure_frames = getattr(self, "_try_failure_frames", ())
@@ -1319,7 +1321,7 @@ class ExpressionAnalyzerMixin(
                 callable_symbol = node.metadata.get("resolved_symbol")
                 if isinstance(callable_symbol, VariableSymbol) and callable_symbol.is_mutable:
                     if index + int(has_receiver) < len(signature.default_effects):
-                        self._check_effects(signature.default_effects[index + int(has_receiver)], node)
+                        self._check_effects(signature.default_effects[index + int(has_receiver)], node, default=True)
                     if id(node) not in self._queued_callable_default_checks:
                         self._queued_callable_default_checks.add(id(node))
                         self._pending_callable_default_checks.append((node, callable_symbol))
@@ -1355,7 +1357,7 @@ class ExpressionAnalyzerMixin(
         node.metadata["bound_argument_defaults"] = [not value for value in supplied]
         for index, omitted in enumerate(node.metadata["bound_argument_defaults"]):
             if omitted and index + int(has_receiver) < len(signature.default_effects):
-                self._check_effects(signature.default_effects[index + int(has_receiver)], node)
+                self._check_effects(signature.default_effects[index + int(has_receiver)], node, default=True)
         node.metadata["bound_argument_names"] = names
         node.metadata["bound_argument_types"] = parameters
         node.metadata["bound_argument_source_indices"] = source_indices

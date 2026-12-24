@@ -333,7 +333,7 @@ class EffectsCodegenMixin(
                         finally:
                             self._current_return_type = previous_return_type
                 elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                    self._emit_assignment(statement)
+                    self._emit_assignment_statement(statement)  # type: ignore[attr-defined]
                 else:
                     raise self._error("Continuation lowering does not support this finally statement")
             self._release_tracked_since(tracked)  # type: ignore[attr-defined]
@@ -376,6 +376,16 @@ class EffectsCodegenMixin(
             return True
         _, method = self._stringable_owner(kind)
         return method is not None and not method.type.effects - {"Blocking"}
+
+    @staticmethod
+    def _called_signature(call: ASTNode) -> object:
+        """Return the type of what a call runs, which for a junction is the type that its members share."""
+        metadata = call.metadata
+        return (
+            metadata.get("specialized_signature")
+            or metadata.get("junction_callable_signature")
+            or getattr(metadata.get("resolved_symbol"), "type", None)
+        )
 
     def _handle_computation_is_pure(self, node: ASTNode) -> bool:
         while node.type == ASTType.COALESCE_EXPRESSION:
@@ -436,7 +446,7 @@ class EffectsCodegenMixin(
             and not node.metadata.keys() & {"assert_comparison", "assert_pattern"}
         ):
             symbol = node.metadata.get("resolved_symbol")
-            signature = node.metadata.get("specialized_signature") or getattr(symbol, "type", None)
+            signature = self._called_signature(node)
             if not isinstance(signature, FunctionType) or signature.effects - {"Blocking"}:
                 return False
             # The signature of a constructor leaves out the effects of the defaults of its fields.
@@ -473,8 +483,7 @@ class EffectsCodegenMixin(
                 for child in node.children
             )
         if node.type == ASTType.CALL_EXPRESSION:
-            symbol = node.metadata.get("resolved_symbol")
-            signature = node.metadata.get("specialized_signature") or getattr(symbol, "type", None)
+            signature = self._called_signature(node)
             if not isinstance(signature, FunctionType) or signature.effects - {"Blocking"}:
                 return False
             omitted = node.metadata.get("bound_argument_defaults")
@@ -485,7 +494,10 @@ class EffectsCodegenMixin(
                 for used, effects in zip(omitted, signature.default_effects, strict=False)
             ):
                 return False
-            return all(self._cps_cleanup_expression_is_synchronous(child) for child in node.children)
+            held = node.metadata.get("junction_receiver_expression")
+            return (held is None or self._cps_cleanup_expression_is_synchronous(held)) and all(
+                self._cps_cleanup_expression_is_synchronous(child) for child in node.children
+            )
         return node.type in {
             ASTType.BINARY_EXPRESSION,
             ASTType.LOGICAL_EXPRESSION,

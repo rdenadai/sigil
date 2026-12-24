@@ -24,6 +24,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
 )
+from src.codegen.record_cells import RecordCellType
 from src.codegen.statements.shared_ownership import memoized_by_type
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.types import type_arguments_key
@@ -125,6 +126,11 @@ class RecordCodegenMixin:
             self._record_types.setdefault(name, self.module.context.get_identified_type(f"sigil.record.{name}"))
         for name, (node, arguments) in layouts.items():
             self._emit_record_layout(node, name, arguments)
+        # The layout of a record depends on the size of its fields, so on the fields of other records.
+        for name in layouts:
+            record_type = self._record_types[name]  # type: ignore[attr-defined]
+            if record_type.is_opaque:
+                record_type.set_body(*(self._llvm_type(kind) for _, _, kind in self._stored_fields(name)))  # type: ignore[attr-defined]
 
     def _collect_record_layouts(
         self,
@@ -254,8 +260,6 @@ class RecordCodegenMixin:
             for member in node.children
         }
         record_type = self.module.context.get_identified_type(f"sigil.record.{layout_name}")
-        if record_type.is_opaque:
-            record_type.set_body(*(self._llvm_type(field_type) for field_type in fields.values()))
         self._record_types[layout_name] = record_type
         self._record_fields[layout_name] = {name: index for index, name in enumerate(fields)}
         self._record_field_types[layout_name] = fields
@@ -295,11 +299,11 @@ class RecordCodegenMixin:
             substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
         previous = self._type_substitutions
         temporary_start = len(getattr(self, "_expression_temporaries", ()))
-        owned_fields = []
+        owned_fields: list[tuple[ASTNode, ir.Value, SemanticType]] = []
         try:
             # Written fields run in source order, as calls and spreads do; defaults follow.
             for field_name in dict.fromkeys((*supplied, *fields)):
-                index = fields[field_name]
+                first_owner = len(owned_fields)
                 field_node = supplied.get(field_name, self._record_defaults[layout_name].get(field_name))
                 if field_node is None:
                     raise self._error(f"Record '{layout_name}' has required field '{field_name}'")
@@ -350,7 +354,15 @@ class RecordCodegenMixin:
                 ):
                     self._track_expression_temporary(field_value, field_types[field_name])  # type: ignore[attr-defined]
                     owned_fields.append((field_node, field_value, field_types[field_name]))
-                value = self._builder.insert_value(value, field_value, index, name=f"record_{field_name}")
+                stored = self._stored_field_type(field_types[field_name])  # type: ignore[attr-defined]
+                if isinstance(stored, RecordCellType):
+                    # The cell takes over the references of the field.
+                    for _, owner, _ in owned_fields[first_owner:]:
+                        self._forget_expression_temporary(owner)  # type: ignore[attr-defined]
+                    field_value = self._new_cell(field_value, stored)  # type: ignore[attr-defined]
+                    self._track_expression_temporary(field_value, stored)  # type: ignore[attr-defined]
+                    owned_fields[first_owner:] = [(field_node, field_value, stored)]
+                value = self._builder.insert_value(value, field_value, fields[field_name], name=f"record_{field_name}")
             self._handoff_aggregate_owners(node, owned_fields, start=temporary_start)  # type: ignore[attr-defined]
         finally:
             self._type_substitutions = previous
@@ -375,6 +387,7 @@ class RecordCodegenMixin:
             contributions = fields if spread else {name: fields[name]}
             for field_name, index in contributions.items():
                 field_type = kinds[field_name]
+                stored = self._stored_field_type(field_type)
                 field_value = self._builder.extract_value(raw, index) if spread else raw
                 converted_owner = None
                 if not spread:
@@ -392,13 +405,16 @@ class RecordCodegenMixin:
                         field_value = self._acquire_value(snapshot, field_type)  # type: ignore[attr-defined]
                         self._release_managed(snapshot, field_type)  # type: ignore[attr-defined]
                 else:
-                    field_value = self._acquire_value(field_value, field_type)  # type: ignore[attr-defined]
+                    # The new record shares the cell of a spread field.
+                    field_value = self._acquire_value(field_value, stored if spread else field_type)  # type: ignore[attr-defined]
                 if converted_owner is not None:
                     self._release_expression_temporary(converted_owner, field_type)  # type: ignore[attr-defined]
+                if not spread and isinstance(stored, RecordCellType):
+                    field_value = self._new_cell(field_value, stored)
                 if field_name in owned:
-                    self._release_expression_temporary(owned[field_name], field_type)  # type: ignore[attr-defined]
+                    self._release_expression_temporary(owned[field_name], stored)  # type: ignore[attr-defined]
                 owned[field_name] = field_value
-                self._track_expression_temporary(field_value, field_type)  # type: ignore[attr-defined]
+                self._track_expression_temporary(field_value, stored)  # type: ignore[attr-defined]
             if source.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(raw, kind)  # type: ignore[attr-defined]
             elif source.type not in {
@@ -414,7 +430,7 @@ class RecordCodegenMixin:
         for name, index in fields.items():
             result = self._builder.insert_value(result, owned[name], index)
         self._handoff_aggregate_owners(  # type: ignore[attr-defined]
-            node, [(node, owned[name], kinds[name]) for name in fields], start=temporary_start
+            node, [(node, owned[name], kind) for name, _, kind in self._stored_fields(layout)], start=temporary_start
         )
         return result
 
@@ -553,14 +569,18 @@ class RecordCodegenMixin:
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             layout_name = self._record_layout_name(semantic_type)
+            if not self._record_field_requires_copy(semantic_type):
+                if retain_borrowed:
+                    self._retain_managed(value, semantic_type)  # type: ignore[attr-defined]
+                return value
             result = ir.Constant(self._record_types[layout_name], None)
-            for field_name, field_type in self._record_field_types[layout_name].items():
-                child = self._builder.extract_value(value, self._record_fields[layout_name][field_name])
-                result = self._builder.insert_value(
-                    result,
-                    self._copy_frozen_record_field(child, field_type, retain_borrowed=retain_borrowed),
-                    self._record_fields[layout_name][field_name],
-                )
+            for _, index, stored in self._stored_fields(layout_name):  # type: ignore[attr-defined]
+                child = self._builder.extract_value(value, index)
+                if not isinstance(stored, RecordCellType):
+                    child = self._copy_frozen_record_field(child, stored, retain_borrowed=retain_borrowed)
+                elif retain_borrowed:
+                    self._retain_managed(child, stored)  # type: ignore[attr-defined]
+                result = self._builder.insert_value(result, child, index)
             return result
         else:
             if retain_borrowed:
@@ -610,10 +630,9 @@ class RecordCodegenMixin:
 
     def _emit_record_field_access(self, receiver: ir.Value, receiver_type: object, field_name: str) -> ir.Value:
         layout_name = self._record_layout_name(receiver_type)
-        index = self._record_fields[layout_name].get(field_name)
-        if index is None:
+        if field_name not in self._record_fields[layout_name]:
             raise self._error(f"Unknown record field '{field_name}'")
-        return self._builder.extract_value(receiver, index, name=field_name)
+        return self._record_field(receiver, layout_name, field_name)  # type: ignore[attr-defined]
 
 
 def _component_types(semantic_type: object):

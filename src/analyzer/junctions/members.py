@@ -42,6 +42,8 @@ class JunctionMemberAnalyzerMixin:
                 receiver_type = receiver.type
         if not isinstance(receiver_type, JunctionType):
             return self._visit_scalar_receiver_member(node, receiver, receiver_type, receiver_expression)
+        if isinstance(receiver, VariableSymbol):
+            node.metadata["junction_receiver_symbol"] = receiver
 
         member = node.children[0] if node.children else None
         nested_member = self._innermost_member(member)
@@ -50,6 +52,9 @@ class JunctionMemberAnalyzerMixin:
                 return self._hoist_junction_receiver(node, nested_member)
 
         plan, result_type = self._analyze_junction_member_access(node, receiver_type)
+        if member is not None and member.type == ASTType.CALL_EXPRESSION and plan[0] == "junction":
+            for call in self._junction_leaf_calls(plan):
+                self._check_member_effects(member, call.metadata.get("callee_effects", ()))
         if (
             node.children
             and node.children[0].type == ASTType.CALL_EXPRESSION
@@ -148,6 +153,7 @@ class JunctionMemberAnalyzerMixin:
         distributed = self._distributed_method_arguments(member, source_indices, bound_types)
         if not distributed:
             return visited
+        self._check_member_effects(member, member.metadata.get("callee_effects", ()))
         names = member.metadata.get("bound_argument_names", ())
         defaults = member.metadata.get("bound_argument_defaults", ())
         if any(
@@ -429,12 +435,30 @@ class JunctionMemberAnalyzerMixin:
             member_call.metadata.update(analyzed_call.metadata)
             for source_argument, analyzed_argument in zip(member_call.children, analyzed_call.children, strict=True):
                 self._copy_analyzed_node(source_argument, analyzed_argument)
+            self._bind_source_arguments(member_call, analyzed_call)
 
     def _copy_analyzed_node(self: Any, node: ASTNode, analyzed: ASTNode) -> None:
         node.metadata.update(analyzed.metadata)
-        self._record_type(node, self._value_type(analyzed))
+        if id(analyzed) in self.node_types:  # The name of an argument, and its other syntax, has no type.
+            self._record_type(node, self._value_type(analyzed))
         for child, analyzed_child in zip(node.children, analyzed.children, strict=False):
             self._copy_analyzed_node(child, analyzed_child)
+        if isinstance(node.value, ASTNode) and isinstance(analyzed.value, ASTNode):
+            self._copy_analyzed_node(node.value, analyzed.value)  # The subject of a `match`.
+        self._bind_source_arguments(node, analyzed)
+
+    def _bind_source_arguments(self: Any, node: ASTNode, analyzed: ASTNode) -> None:
+        """Make a call name its own arguments, not the ones of the copy that the analysis visited."""
+        if "bound_arguments" not in analyzed.metadata:
+            return
+        sources = {}
+        for child, analyzed_child in zip(node.children, analyzed.children, strict=False):
+            if child.type == analyzed_child.type == ASTType.NAMED_ARGUMENT:
+                child, analyzed_child = child.children[0], analyzed_child.children[0]
+            sources[id(analyzed_child)] = child
+        node.metadata["bound_arguments"] = type(analyzed.metadata["bound_arguments"])(
+            sources.get(id(argument), argument) for argument in analyzed.metadata["bound_arguments"]
+        )
 
     def _analyze_junction_member_access(self: Any, node: ASTNode, receiver_type: SemanticType):
         if isinstance(receiver_type, JunctionType):

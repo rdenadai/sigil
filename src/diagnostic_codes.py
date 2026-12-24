@@ -162,4 +162,6 @@ CODES: tuple[tuple[str, str, str], ...] = (
     ("E0427", "Code that `--verify` does not model", "055-static-verification.md"),
     ("E0428", "Clauses that contradict each other", "055-static-verification.md"),
     ("E0429", "Solver for `--verify` missing or failed", "055-static-verification.md"),
+    ("E0430", "`try` or `resume` inside the computation of a `handle`", "022-effects.md#computations"),
+    ("E0431", "Function with effects called for each member of a junction", "019-junctions.md#effects"),
 )

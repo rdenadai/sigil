@@ -25,6 +25,7 @@ from src.analyzer.contracts.names import REFINEMENT_ERROR, check_name, clause_na
 from src.analyzer.conversions import arms_of
 from src.analyzer.refinements.domain import domain_of
 from src.analyzer.refinements.types import UncheckedLiteral, changing_part, refined_type
+from src.analyzer.refinements.comptime_parts import ComptimePartsMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.statements import INTEGER_LIMITS
 from src.analyzer.symbols import FunctionSymbol, RefinementSymbol, qualified_codegen_name
@@ -51,7 +52,7 @@ def signed_literal(node: ASTNode) -> bool:
     return (node.children[0] if negative else node).type in _LITERALS
 
 
-class RefinementAnalyzerMixin:
+class RefinementAnalyzerMixin(ComptimePartsMixin):
     def _declare_refinements(self: Any) -> None:
         """Declare the refinement types of the module and make their functions; a base can be declared after its use."""
         declarations = map(self._decorated_declaration, self._ast.get("body", []))
@@ -266,6 +267,8 @@ class RefinementAnalyzerMixin:
                 self._join_refined_arms(node, arms, expected)
             elif all(can_assign(expected, self._value_type(arm)) for arm in arms):
                 self._record_type(node, expected)
+            return
+        if node.type == ASTType.COMPTIME_EXPRESSION and self._enter_comptime_parts(node, expected):
             return
         if isinstance(target, UnionType):
             target = self._refined_member(target, actual) or self._literal_member(node, target)

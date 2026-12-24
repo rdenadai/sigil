@@ -1,6 +1,6 @@
 """Stage statement values in source order across effect suspensions."""
 
-from src.analyzer.types import BOOL, IteratorType, MapType
+from src.analyzer.types import BOOL, IteratorType, JunctionType, MapType
 from src.analyzer.walk import assigns
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -46,6 +46,8 @@ class StatementCPSCodegenMixin:
     def _cps_normalize_for_iterable(self, statement, rewritten, position, start):
         iterable = statement.children[start - 1]
         semantic_type = self._node_semantic_type(iterable)
+        if isinstance(semantic_type, JunctionType):
+            return self._cps_normalize_junction_loop(statement, rewritten, position)
         # The loop keeps the value that it starts with, also when its body gives the variable another one.
         if iterable.type == ASTType.IDENTIFIER and not assigns(rewritten, str(iterable.value)):
             return None

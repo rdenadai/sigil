@@ -103,6 +103,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/20c-effect-input.sl`](04-expert/20c-effect-input.sl) | Answer an input request with a synchronous effect handler | passing |
 | [`04-expert/20d-effect-clauses.sl`](04-expert/20d-effect-clauses.sl) | Loops, `try/catch` and forwarding in a handler clause, and a local function that waits | passing |
 | [`04-expert/20e-effect-values.sl`](04-expert/20e-effect-values.sl) | The receiver of a call that waits for an argument, and values that convert in a function with effects | passing |
+| [`04-expert/20f-effect-places.sl`](04-expert/20f-effect-places.sl) | `perform` in a junction, a guard, a template, and the expression of a `handle` | passing |
 | [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.io` timers | passing |
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |

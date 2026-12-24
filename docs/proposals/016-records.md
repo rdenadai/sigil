@@ -96,12 +96,13 @@ protocol witnesses with methods, and recursive layouts remain deferred.
   controls the field value.
 - Empty records are not represented by a special grammar production; a record
   block still requires declaration layout.
-- A record holds its record fields inline, also inside an `Option`, a `Result`,
-  or a tuple. Three fields of the next record at each level make 3^n parts at n
-  levels. The code that keeps and releases a large value is one function for
-  each type, but LLVM still copies each part, so six such levels can take more
-  than its 60 second limit. A list field, or classes instead of records, end the
-  growth.
+- A record holds its fields inline, but a field with more than 16 parts, such as
+  a record of several records, is a pointer to a counted cell that never changes.
+  Copies of the record and spreads share the cell, so three fields of the next
+  record at each of n levels cost n types and not 3^n parts. Only the layout
+  differs: reads, equality, hashes, and text are those of an inline field. A new
+  value of such a field allocates its cell. A field whose type contains
+  `complex` is always inline, and so are the fields of `@repr(C)` records.
 - `record`, `struct`, and `union` are distinct declaration forms in the grammar.
 
 ## See also

@@ -290,3 +290,92 @@ fn main() -> None:
 """,
         "1\n1\n",
     )
+
+
+def test_a_match_without_a_value_runs_the_effects_of_its_arms(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20d-effect-clauses.sl: as the operand of `handle`, a returned value or a binding.
+    run_with_asan(
+        tmp_path,
+        """class Log:
+    pub lines: list[string] = []
+    fn add(self, s: string) -> None:
+        self.lines.append(s)
+effect Ask:
+    fn ask(s: string) -> string:
+        ...
+    fn tell(s: string) -> None:
+        ...
+fn say(s: string) -> None:
+    print(`say {s}`)
+fn chosen(n: int32, log: Log) -> None & {Ask}:
+    return match n:
+        1 => print(perform Ask.ask('a'))
+        2 => perform Ask.tell('b')
+        3 => log.add(perform Ask.ask('c'))
+        4 if (perform Ask.ask('d')) == 'd4' => say('guard')
+        k if k > 5 => match k:
+            6 => say(perform Ask.ask('six'))
+            _ => print(`many {k}`)
+        _ => say('other')
+fn subject(log: Log) -> None & {Ask}:
+    return match perform Ask.ask('s'):
+        's0' => log.add(perform Ask.ask('t'))
+        's1' => print('one')
+        _ => perform Ask.tell('u')
+fn bound(n: int32) -> None & {Ask}:
+    let done = match n:
+        1 => print(perform Ask.ask('v'))
+        _ => say('w')
+    perform Ask.tell('done')
+fn run(n: int32, log: Log) -> None:
+    handle chosen(n, log):
+        effect Ask.ask(s) => resume `{s}{n}`
+        effect Ask.tell(s) => resume print(`told {s}{n}`)
+fn ask(n: int32, log: Log) -> None:
+    handle subject(log):
+        effect Ask.ask(s) => resume `{s}{n}`
+        effect Ask.tell(s) => resume print(`told {s}{n}`)
+fn main() -> None:
+    let log = Log()
+    for n in 1..8:
+        run(n, log)
+        handle (match n:
+            1 => print(perform Ask.ask('p'))
+            2 => perform Ask.tell('q')
+            3 => log.add(perform Ask.ask('r'))
+            _ => say(`x{n}`)
+        ):
+            effect Ask.ask(s) => resume `{s}{n}`
+            effect Ask.tell(s) => resume say(s)
+    handle (match 1:
+        1 => print(perform Ask.ask('stop'))
+        _ => print('never')
+    ):
+        effect Ask.ask(s) => abort say('aborted')
+        effect Ask.tell(s) => resume None
+    for n in 0..3:
+        ask(n, log)
+    handle bound(1):
+        effect Ask.ask(s) => resume `{s}!`
+        effect Ask.tell(s) => resume print(s)
+    print(log.lines)
+""",
+        "a1\n"
+        "p1\n"
+        "told b2\n"
+        "say q\n"
+        "say guard\n"
+        "say x4\n"
+        "say other\n"
+        "say x5\n"
+        "say six6\n"
+        "say x6\n"
+        "many 7\n"
+        "say x7\n"
+        "say aborted\n"
+        "one\n"
+        "told u2\n"
+        "v!\n"
+        "done\n"
+        "[c3, r3, t0]\n",
+    )

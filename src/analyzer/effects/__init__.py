@@ -1,6 +1,6 @@
 """Type checking for effect operations and handlers."""
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from src.analyzer.conversions import COLLECTION_LITERALS
@@ -30,8 +30,18 @@ from src.specialization.base_fields import class_owners, has_several_bases
 from src.specialization.nodes import walk_nodes
 
 
+@dataclass
+class _Computation:
+    """What the computation of a `handle` does in the function around it, which its visit collects."""
+
+    depth: int
+    exit: ASTNode | None = None
+    suspending: list[ASTNode] = field(default_factory=list)
+
+
 class EffectsAnalyzerMixin(EffectFixpointMixin):
     _in_finally: bool
+    _computations: list[_Computation]
 
     def _effect_name(self, name: str) -> str:
         symbol = self.current_scope.lookup(name)
@@ -277,10 +287,38 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
         symbol.type = effective
         symbol.signature = effective
 
-    def _check_effects(self, effects: frozenset[str], node: ASTNode) -> None:
+    def _computation_here(self: Any) -> _Computation | None:
+        """Return the computation of a `handle` that holds the visited expression, outside a function or a clause."""
+        computation = self._computations[-1] if self._computations else None
+        return computation if computation and computation.depth == len(self._function_return_types) else None
+
+    def _check_computation(self: Any, computation: ASTNode, done: _Computation) -> None:
+        """Reject a `try` in a computation that is more than one call.
+
+        Such a computation runs in a function of its own, which the `try` cannot leave for the one around it.
+        """
+        call = computation
+        while call.type == ASTType.CLASS_MEMBER_ACCESS and call.children:
+            call = call.children[0]
+        if done.exit is None or not done.suspending:
+            return
+        if call.type != ASTType.CALL_EXPRESSION or any(node is not call for node in done.suspending):
+            self._raise_error(
+                "'try' cannot leave the computation of this `handle`",
+                done.exit,
+                code="E0430",
+                help="Use `try` on the value of the `handle`, or bind the value of the `try` with a `let` before it",
+            )
+
+    def _check_effects(self: Any, effects: frozenset[str], node: ASTNode, *, default: bool = False) -> None:
+        """Check the effects of a call, or those of a `default` that it evaluates."""
         for effect in effects:
             effect = self._effect_name(effect)
             if effect != "Blocking":
+                if not default:
+                    node.metadata["callee_effects"] = node.metadata.get("callee_effects", frozenset()) | {effect}
+                if (computation := self._computation_here()) is not None:
+                    computation.suspending.append(node)
                 # For the check of `linear` variables, which must know every call that can suspend.
                 node.metadata["performed_effects"] = node.metadata.get("performed_effects", frozenset()) | {effect}
             if self._in_finally and effect != "Blocking":
@@ -438,6 +476,8 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             self._raise_error(
                 f"Effect operation '{effect}.{operation}' expects {len(parameters)} arguments", node, code="E0306"
             )
+        if (computation := self._computation_here()) is not None:
+            computation.suspending.append(node)
         for argument, expected in zip(node.children, parameters, strict=True):
             self._visit_declared(argument, expected)
             argument_type = self._placed_type(argument, expected)  # type: ignore[attr-defined]
@@ -476,11 +516,17 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
                 )
             covered.setdefault(effect, set()).add(operation)
         self._effect_handlers.append(covered)
+        self._computations.append(_Computation(len(self._function_return_types)))  # type: ignore[attr-defined]
         try:
             computation = self._safe_visit(node.children[0])
             result = self._value_type(computation)  # type: ignore[attr-defined]
         finally:
             self._effect_handlers.pop()
+            done = self._computations.pop()
+        self._check_computation(computation, done)
+        if (outer := self._computation_here()) is not None:
+            outer.suspending.append(node)
+            outer.exit = outer.exit or done.exit
         expected = self._expected_expression_type  # type: ignore[attr-defined]
         if expected is not None and (computation.type in COLLECTION_LITERALS or signed_literal(computation)):
             result = self._declared_result(computation, expected)
@@ -537,6 +583,13 @@ class EffectsAnalyzerMixin(EffectFixpointMixin):
             self._raise_error("resume is not allowed inside finally", node, code="E0375")
         if not self._effect_clauses:
             self._raise_error("resume requires a handler clause", node, code="E0375")
+        if self._computation_here() is not None:
+            self._raise_error(
+                "'resume' is not allowed in the computation of a `handle`",
+                node,
+                code="E0430",
+                help="Bind the value of the `resume` with a `let` before this statement",
+            )
         parameter_type, result_type = self._effect_clauses[-1]
         self._visit_expecting(node.children[0], parameter_type)
         value_type = self._placed_type(node.children[0], parameter_type)  # type: ignore[attr-defined]

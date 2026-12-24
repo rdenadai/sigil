@@ -195,6 +195,7 @@ class AnalyzerBase(
         self._effect_operations: dict[str, dict[str, tuple[tuple[SemanticType, ...], SemanticType]]] = {}
         self._effect_handlers: list[dict[str, set[str]]] = []
         self._effect_clauses: list[tuple[SemanticType, SemanticType]] = []
+        self._computations: list = []
         self._handler_enclosing_functions: list[tuple[str | None, SymbolTable]] = []
         self._current_effects: frozenset[str] = frozenset()
         self._inferred_effects: list[set[str]] = []

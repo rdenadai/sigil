@@ -26,7 +26,7 @@ _BLOCKS = {
     ASTType.FINALLY_CLAUSE,
 }
 # Nodes kept outside the tree that the lowering reads in the scope of their owner.
-_ATTACHED = ("junction_receiver_expression", "junction_callable_receiver_expression", "safe_member_access")
+_ATTACHED = ("junction_receiver_expression", "safe_member_access")
 _NARROWINGS = ("narrow_expr", "narrow_before", "narrow_after")
 _PREFIX = ".sigil.scope."
 
@@ -53,8 +53,11 @@ def _needs_own_names(function: ASTNode) -> bool:
     return False
 
 
-def name_locals_apart(nodes, symbols, *, has_local_defaults: bool) -> None:
-    """Rename in place each local whose name another local of its function, or the module, already has."""
+def name_locals_apart(nodes, symbols, narrows, *, has_local_defaults: bool) -> None:
+    """Rename in place each local whose name another local of its function, or the module, already has.
+
+    `narrows` reports a condition whose branches each see their own members of a junction.
+    """
     if not has_local_defaults and not any(
         isinstance(symbol, (EffectSymbol, ModuleSymbol)) for symbol in symbols.values()
     ):
@@ -67,18 +70,20 @@ def name_locals_apart(nodes, symbols, *, has_local_defaults: bool) -> None:
         elif node.type == ASTType.CLASS_METHOD:
             function = ASTNode(ASTType.FUNCTION_DECLARATION, node.value.fn, node.children)
             if _needs_own_names(function):
-                _Names(symbols).function(function)
+                _Names(symbols, narrows).function(function)
         elif isinstance(node.value, ASTFunctionDeclaration):
             if _needs_own_names(node):
-                _Names(symbols).function(node)
+                _Names(symbols, narrows).function(node)
         elif _needs_own_names(node):
             # A module variable or a field: the handler clauses of its initializer have locals.
-            _Names(symbols).visit(node.children, {})
+            _Names(symbols, narrows).visit(node.children, {})
 
 
 class _Names:
-    def __init__(self, module_names):
+    def __init__(self, module_names, narrows):
         self.taken = set(module_names)
+        self.narrows = narrows
+        self.views = set()
         self.numbers = count()
         self.work = []
         self.read_by_defaults = set()
@@ -134,6 +139,13 @@ class _Names:
         scope[name] = unique
         return unique
 
+    def _refer(self, node, scope):
+        node.value = scope.get(node.value, node.value)
+        if isinstance(node.value, str) and node.value in self.views:
+            # The view is a local, also of a junction in a module variable.
+            for key in ("resolved_symbol", "resolved_receiver_symbol", "junction_receiver_symbol", "codegen_name"):
+                node.metadata.pop(key, None)
+
     def _visit_later(self, nodes, scope):
         self.work.extend((self._visit, node, scope) for node in reversed(nodes) if isinstance(node, ASTNode))
 
@@ -173,6 +185,9 @@ class _Names:
                 metadata[key] = [(scope.get(name, name), narrowed) for name, narrowed in metadata[key]]
         if "narrow_end" in metadata:
             metadata["narrow_end"] = [scope.get(name, name) for name in metadata["narrow_end"]]
+        if "junction_callable_receiver_expression" in metadata:
+            # `callables[0](1)` holds the value before its last bracket as a member access holds it before the dot.
+            metadata["junction_receiver_expression"] = metadata.pop("junction_callable_receiver_expression")
         for key in _ATTACHED:
             if isinstance(metadata.get(key), ASTNode):
                 self.work.append((self._visit, metadata[key], scope))
@@ -191,6 +206,8 @@ class _Names:
                 (self._block, node.children, scope, lambda inner: self._inner_parameters(node.value, inner))
             )
             self._defaults(node.value, scope)
+        elif kind == ASTType.CONDITIONAL_STATEMENT and self.narrows(node):
+            self._narrow(node, scope)
         elif kind in _BLOCKS:
             self.work.append((self._block, node.children, scope))
             self._visit_later([node.value], scope)
@@ -216,7 +233,7 @@ class _Names:
             if isinstance(node.value, ASTNode):
                 self._visit_later([node.value], scope)
             else:
-                node.value = scope.get(node.value, node.value)
+                self._refer(node, scope)
             self._members(node.children, scope)
         elif kind == ASTType.SAFE_MEMBER_EXPRESSION:
             self._visit_later(node.children[:1], scope)
@@ -231,9 +248,22 @@ class _Names:
                 and (metadata.get("local_function") or isinstance(metadata.get("resolved_symbol"), VariableSymbol))
                 or kind in _PATTERN_NAMES
             ):
-                node.value = scope.get(node.value, node.value)
+                self._refer(node, scope)
             nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
             self._visit_later((*nested, *node.children), scope)
+
+    def _narrow(self, node, scope):
+        """Name the view of each branch, which hides the junction that the condition tests."""
+        condition = node.children[0].value
+        name = str(condition.children[0].value)
+
+        def view(inner, arm):
+            arm.metadata["junction_view"] = self._define(name, inner)
+            self.views.add(inner[name])
+
+        for arm in reversed(node.children):
+            self.work.append((self._block, arm.children, scope, lambda inner, arm=arm: view(inner, arm)))
+        self._visit_later([condition], scope)
 
     def _caught(self, pattern, scope):
         if pattern is None:

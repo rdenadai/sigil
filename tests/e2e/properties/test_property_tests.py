@@ -443,3 +443,33 @@ test 'dice'(roll: int32 from dice()):
 def test_the_builtin_types_and_std_modules_keep_their_properties(tmp_path: Path, file: Path) -> None:
     ran = compile_program(file, tmp_path / "build", "--test", "--cases", "300", "--seed", "1")
     assert ran.returncode == 0, ran.stdout + ran.stderr
+
+
+def test_a_counterexample_shows_the_large_fields_of_a_record(tmp_path: Path) -> None:
+    source = """from std.testing import Draw
+
+record Leaf:
+    name: string
+    size: Option[int32]
+    note: Result[int32, string]
+
+record Row:
+    a: Leaf
+    b: Leaf
+    c: Leaf
+
+record Page:
+    row: Row
+    more: Option[Row]
+
+fn pages() -> Page & {Draw}:
+    let leaf = Leaf { name: 'n', size: perform Draw.int32(0, 100), note: Err('e') }
+    let row = Row { a: leaf, b: leaf, c: leaf }
+    return Page { row: row, more: row }
+
+test 'large'(page: Page from pages()):
+    assert page.row.b.size is None
+"""
+    leaf = "Leaf { name: 'n', size: 0, note: Err('e') }"
+    row = f"Row {{ a: {leaf}, b: {leaf}, c: {leaf} }}"
+    assert counterexample(results(tmp_path, source)["large"]) == {"page": f"Page {{ row: {row}, more: {row} }}"}
