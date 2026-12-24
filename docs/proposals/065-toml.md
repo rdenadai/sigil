@@ -65,7 +65,7 @@ The reader accepts TOML 1.0, the version of `sigil.toml`, and nothing more.
 - An integer that does not fit in an `int64` is an error, as the standard asks.
 - A key or a table that is defined twice is an error, also through dotted keys.
 - Dates and times are checked, and come as text: `'2026-12-24T10:00:00Z'`. `date.parse`
-  reads them, and a record can have a field of the type `Date` (SEP-067, #208).
+  reads those with a day (a time alone stays a text), and a record can have a field of the type `Date` (SEP-067, #208).
 - At most 128 levels, as in JSON. The keys keep the order of the file.
 
 `TomlError` has `message`, `line`, and `column`, with the rules of `JsonError`.
