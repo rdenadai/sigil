@@ -343,24 +343,34 @@ the wider types):
 
 | Area | What |
 |---|---|
-| types | `bool`, `byte`, `int8`, `int32`, `int64`, and refinements of them |
+| types | `bool`, `byte`, `int8`, `int32`, `int64`, and refinements of them; `Option`, `Result`, and enums, also generic ones |
 | arithmetic | `+`, `-`, `*` and `-x` that trap on overflow; `//` and `%` that round down, and trap on 0 and on the overflow of the lowest number `// -1` |
 | bits | `&`, `\|`, `^`, `~`; `<<` and `>>`, which trap on an invalid count |
 | comparisons | all six, chained ones, `and`, `or`, `not`, with their lazy evaluation |
 | conversions | widening, narrowing (which drops bits), to `byte` (which traps), to `bool` |
 | builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
 | code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
+| values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
 | calls | by contract when the function has one; otherwise the body is followed |
 
-Not modelled, and so `E0427`: loops, recursion, `match`, `**`, `/`, floats, strings,
-collections, records, enums, classes, methods, generic and async functions, effects,
+A value with cases is a tag and the fields of each case. A field whose type has no
+translation, and what lies more than three levels inside an unknown value, is hidden: a
+program can hold it and pass it on, but the use of it is `E0427`. Two hidden values are
+never taken for the same one. An arm of a `match` runs only if no earlier one matched, and
+that one of them does match is an obligation too, so nothing rests on the check of the
+analyzer.
+
+Not modelled, and so `E0427`: loops, recursion, tuples, `Union`, `try`, a variant with
+omitted or reordered fields, `**`, `/`, floats, strings,
+collections, records, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
 assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven checks, cvc5, and phases 3 to 5, except for strict mode. The default mode, runtime checking, is
+Missing: removal of proven checks, cvc5, and phases 3 to 5, except for strict mode and the facts of enums,
+`Option`, and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

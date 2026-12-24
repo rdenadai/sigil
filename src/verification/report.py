@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.analyzer.types import BOOL, BYTE, SemanticType
+from src.analyzer.symbols import source_names
+from src.analyzer.types import BOOL, BYTE, NONE, EnumType, SemanticType
 from src.module_graph import ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
 from src.verification.cache import AnswerCache
 from src.verification.conditions import Conditions, Obligation, conditions
 from src.verification.program import NotModelled, Program, Subject
-from src.verification.script import WIDTHS, Value
+from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
+from src.verification.sums import cases, leaves
 from src.verification.solver import BUILD_RESOURCES, Answer, SolverError, ask, find_solver, question
 
 
@@ -141,8 +144,9 @@ class Verifier:
             )
         # The names of the values that a counterexample shows, and the paths of the calls among them.
         calls = self._found.calls[: obligation.calls]
-        shown = [value for _, value in self._found.parameters]
-        shown += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
+        parts = [value for _, value in self._found.parameters]
+        parts += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
+        shown = [leaf for value in parts for leaf in leaves(value)]
         names = list(dict.fromkeys(value.term for value in shown if value.term[0] in "vt" and value.term != "true"))
         answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=names)
         if answer.state == "unsat":
@@ -168,16 +172,19 @@ class Verifier:
 
     def refuting_arguments(self) -> list[list[int]]:
         """The arguments of each counterexample, as numbers in the order of the parameters."""
-        found = []
+        found: list[list[int]] = []
+        arguments = [value for _, value in self._found.parameters if isinstance(value, Value)]
+        if len(arguments) != len(self._found.parameters):
+            return found  # The generator of a value with cases makes more choices than one.
         for obligation in self._found.obligations:
             if obligation.is_consistency:
                 continue
-            kinds = {value.term: value.kind for _, value in self._found.parameters}
+            kinds = {value.term: value.kind for value in arguments}
             answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=list(kinds))
             if answer.state == "sat" and answer.values.keys() >= kinds.keys():
-                arguments = [_number(answer.values[name], kind) for name, kind in kinds.items()]
-                if arguments not in found:
-                    found.append(arguments)
+                numbers = [_number(answer.values[name], kind) for name, kind in kinds.items()]
+                if numbers not in found:
+                    found.append(numbers)
         return found
 
     @staticmethod
@@ -189,8 +196,26 @@ class Verifier:
         reason = "it reached its time limit" if answer.timed_out else "it reached its resource limit"
         return Finding("E0426", f"the solver could not {what}", obligation.node, note=reason)
 
+    @staticmethod
+    def _shown_case(value: Sum, text: Callable[[Term], str]) -> str:
+        """The value as Sigil writes it. The solver knows its tag as a number."""
+        tag = text(value.tag)
+        if not tag.isdecimal():
+            return "?"
+        name, fields = cases(value.kind)[int(tag)]
+        parts = list(map(text, value.fields[int(tag)] or ()))
+        if isinstance(value.kind, EnumType):
+            name = f"{source_names(str(value.kind))}.{name}"
+            named = ", ".join(f"{field}: {part}" for field, part in zip(fields, parts, strict=True))
+            return f"{name} {{ {named} }}" if named else name
+        return f"{name}({parts[0]})" if name and parts else name or parts[0]
+
     def _counterexample(self, calls: list[Any], answer: Answer) -> tuple[str, bool]:
-        def text(value: Value) -> str:
+        def text(value: Term) -> str:
+            if isinstance(value, Hidden):
+                return "None" if value.kind == NONE else "..."
+            if isinstance(value, Sum):
+                return self._shown_case(value, text)
             if value.term.startswith("(_ bv"):
                 return _shown(int(value.term[5:].split()[0]), value.kind)
             if value.term in {"true", "false"}:

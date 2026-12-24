@@ -1,7 +1,7 @@
 # Static Verification
 
-**Status: partial.** Works for functions over `bool`, `byte`, and the integers, without
-loops and recursion.
+**Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
+`Result`, and enums, without loops and recursion.
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -106,10 +106,19 @@ what is new.
 
 ## What it can follow
 
-Types `bool`, `byte`, `int8`, `int32`, `int64`, and refinements of them. Local variables,
-assignments, `if`, `return`, `assert`, calls, `? :`, `min`, `max`, `abs`, conversions, `print`, and all
-operators except `**` and `/`. Everything else gives `E0427`: loops, recursion, `match`,
-floats, strings, records, classes, methods, and generic functions.
+Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
+`Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
+calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
+except `**` and `/`. Everything else gives `E0427`: loops, recursion, floats, strings,
+records, tuples, classes, methods, and generic functions.
+
+An enum may still have a field of another type, such as a `string`. A function can test
+which variant it has, and only the use of that field gives `E0427`. A counterexample shows
+it as `...`:
+
+```text
+   = note: counterexample: shape = Shape.Named { name: ... }
+```
 
 Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl) for a complete program.
 
