@@ -1,14 +1,6 @@
-#include "lists_internal.h"
+#include "containers_internal.h"
 
 #include <stdio.h>
-
-struct sigil_string {
-    uint8_t *bytes;
-    uint64_t byte_length;
-    uint64_t scalar_length;
-    uint64_t refcount;
-    uint8_t owns_bytes;
-};
 
 static int decode_scalar(const uint8_t *bytes, uint64_t length, uint64_t *offset, uint32_t *scalar) {
     uint8_t first;

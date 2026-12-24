@@ -1,14 +1,7 @@
 #include "hash_index.h"
-#include "lists_internal.h"
+#include "containers_internal.h"
 
 #include <stdbool.h>
-
-struct sigil_set {
-    uint64_t refcount;
-    sigil_list *list;
-    uint64_t *index;
-    uint64_t index_capacity;
-};
 
 static uint64_t sigil_set_slot(const sigil_set *set, const void *value, uint8_t *found) {
     if (set->index_capacity == 0 || set->list->ops.hash == NULL) {

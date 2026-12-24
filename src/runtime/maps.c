@@ -1,22 +1,9 @@
+#include "containers_internal.h"
 #include "hash_index.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
-
-struct sigil_map {
-    uint64_t refcount;
-    uint64_t length;
-    uint64_t capacity;
-    uint64_t mutation_version;
-    uint8_t frozen;
-    sigil_type_ops key_ops;
-    sigil_type_ops value_ops;
-    uint8_t *keys;
-    uint8_t *values;
-    uint64_t *index;
-    uint64_t index_capacity;
-};
 
 static uint8_t *sigil_map_at(uint8_t *data, uint64_t index, const sigil_type_ops *ops) {
     return data + index * ops->size;

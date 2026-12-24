@@ -1,13 +1,4 @@
-#include "runtime_internal.h"
-
-struct sigil_array {
-    uint64_t refcount;
-    uint64_t length;
-    uint64_t mutation_version;
-    uint8_t frozen;
-    sigil_type_ops ops;
-    uint8_t *data;
-};
+#include "containers_internal.h"
 
 static uint8_t *array_at(const sigil_array *array, uint64_t index) {
     return array->data + index * array->ops.size;
