@@ -145,6 +145,41 @@ def test_a_subclass_can_override_the_hash() -> None:
     analyze(f"class B:\n{both}class C(B):\n    pub override fn hash(self) -> int64:\n        return 6\n")
 
 
+GENERIC_KEYS = """
+fn pairs[T](value: T) -> int64:
+    return {(value, 1): 1}.len()
+fn outer[T](value: T) -> int64:
+    return pairs(value)
+fn group[T](value: T) -> int64:
+    return {(value, 1)}.len()
+class Table[T]:
+    pub fn count(self, value: T) -> int64:
+        return {value: 1}.len()
+class Groups[T]:
+    pub static fn total(value: T) -> int64:
+        return [{value}].len()
+"""
+
+
+@pytest.mark.parametrize(("value", "kind"), [("Key()", "Key"), ("[1]", "list[int32]")])
+@pytest.mark.parametrize(
+    ("call", "use"),
+    [
+        ("pairs({value})", "Map key"),
+        ("outer({value})", "Map key"),
+        ("group({value})", "Set element"),
+        ("Table[{kind}]().count({value})", "Map key"),
+        ("Groups[{kind}].total({value})", "Set element"),
+    ],
+)
+def test_a_generic_body_repeats_the_check_of_its_keys(
+    tmp_path: Path, call: str, use: str, value: str, kind: str
+) -> None:
+    main = f"fn main() -> None:\n    print({call.format(value=value, kind=kind)})\n"
+    found = errors(tmp_path, ONLY_EQUALS + GENERIC_KEYS + main)
+    assert {(code, message) for code, _, message in found} == {("E0305", f"{use} type '{kind}' is not hashable")}
+
+
 def test_a_hash_with_another_signature_is_an_ordinary_method() -> None:
     analyze(
         """

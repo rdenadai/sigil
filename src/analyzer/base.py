@@ -544,6 +544,9 @@ class AnalyzerBase(
             pending_nodes.extend(body_node.children)
             if isinstance(body_node.value, ASTNode):
                 pending_nodes.append(body_node.value)
+            for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
+                if isinstance(receiver := body_node.metadata.get(key), ASTNode):
+                    pending_nodes.append(receiver)
         return called
 
     def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:
