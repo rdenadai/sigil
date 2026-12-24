@@ -168,14 +168,14 @@ rounding and length behavior; use `linspace` when an exact count matters.
   axis count, element count, and element type.
 - `m.get(indices)` and `m.set(indices, value)` read or write a scalar using
   exactly one index per axis. `set` is an explicit mutation.
-- Proposed amendment — `matrix.from_list(values)` and
+- `matrix.from_list(values)` and
   `matrix.from_array(values)` construct a rank-one matrix from a Sigil list
   or fixed array, with checked conversion.
 - `m.to_list()` returns an independent list for a rank-one matrix.
   `m.to_array()` targets a fixed-size array whose length is known at compile
   time; both operations report a shape error on mismatch.
 - `m.to_nested()` and `matrix.from_nested(values)` convert nested collections
-  with an explicitly known target depth; see the proposed amendment below.
+  with an explicitly known target depth; see the conversion contract below.
 - `m.to_flat_list()` and `matrix.from_flat(values, shape)` provide a lossless
   shape-aware path for arrays of any rank.
 - `m.copy()` returns independent storage. `m.convert[T](policy)` explicitly
@@ -186,13 +186,25 @@ The shape/index sequence types, exact generic syntax, conversion policies,
 and whether direct `m[i, j]` syntax is introduced are open decisions. Default
 conversions cannot silently lose precision. Access failures must be visible.
 
-### Proposed amendment — conversions with Sigil collections
+### Conversions with Sigil collections
 
-This section is a proposed amendment to the accepted SEP. It needs review;
-it does not claim that these operations exist in the current compiler.
-`list[T]`, fixed-length `array[T, N]`, and `Matrix[T]` remain distinct types.
-Conversions are explicit and copy elements into independent storage. There is
-no implicit reinterpretation or shared mutable view.
+This amendment was accepted on 2026-12-23. These operations are not implemented
+in the current compiler. `list[T]`, fixed-length `array[T, N]`, and `Matrix[T]`
+remain distinct types. Conversions are explicit and copy elements into
+independent storage. There is no implicit reinterpretation or shared mutable
+view.
+
+A conversion succeeds only when the source shape, target length, and element
+values satisfy the requested target type and the selected conversion policy.
+An unsupported conversion or statically known incompatible type is a compile-
+time diagnostic. When validity depends on runtime data, the checked conversion
+returns `Err` for a rank or length mismatch, ragged input, invalid numeric
+value, unrepresentable value, prohibited precision loss, or size/allocation
+failure where recoverable. It never silently truncates elements, changes shape,
+or returns a partially converted collection. The error identifies the reason
+and, where available, the offending index and expected versus actual shape or
+type. Explicit conversion policies may permit documented rounding; a default
+conversion does not silently lose precision.
 
 - `matrix.from_list(values)` accepts `list[T]` and produces a rank-one matrix.
   `matrix.from_array(values)` accepts `array[T, N]` and produces shape `(N,)`.
@@ -250,7 +262,9 @@ empty inputs, rank and fixed-length mismatches, ragged rows, size overflow,
 precision-loss rejection, shapes with zero axes, and independent storage after
 mutation. Test rank-zero and higher-rank `from_flat` round trips. Confirm that
 ordinary list and array behavior stays unchanged. Integrate these checks into
-implementation stages 1 and 2 before promoting the amendment as implemented.
+implementation stages 1 and 2 before marking the amendment as implemented. The remaining call syntax and
+error type names are implementation decisions; they do not weaken these
+accepted success and failure conditions.
 
 ### Shape and arrangement
 
