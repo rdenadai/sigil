@@ -205,6 +205,10 @@ class NameRules:
         elif kind == ASTType.ASSIGNMENT_EXPRESSION and self.plain_write(node):
             # Writing a variable is not a use of it.
             self.walk(node.children[1:])
+        elif kind == ASTType.RECORD_DECLARATION:
+            self.walk({key: value for key, value in node.metadata.items() if key != "contract"})
+            self.block(node.children)
+            self.contract(node, [child.value.name for child in node.children if child.type == ASTType.RECORD_FIELD])
         else:
             if kind not in DECLARED_NAME_TYPES and kind not in LITERAL_TYPES:
                 self.walk(node.value)
@@ -241,12 +245,20 @@ class NameRules:
             self.block(node.children)
             return
         self.walk_fields(declaration)
-        self.walk(node.metadata)
+        self.walk({key: value for key, value in node.metadata.items() if key != "contract"})
         self.scopes.append({})
         for parameter in getattr(declaration, "params", []):
             self.bind(parameter.name, None, None)
+        self.contract(node, ["result"])
         self.block(node.children)
         self.close(self.scopes.pop())
+
+    def contract(self, node: ASTNode, names: list[str]) -> None:
+        """Read the clauses of a function or a record, where some names have a meaning of their own."""
+        self.scopes.append({name: [Binding(name, None, None)] for name in names})
+        for clause in node.metadata.get("contract", ()):
+            self.walk(clause.children)
+        self.scopes.pop()
 
     def pattern(self, node: Any, rule: Rule | None = UNUSED_VARIABLE) -> None:
         """Bind the names a pattern declares in the current scope and read the names it refers to."""
