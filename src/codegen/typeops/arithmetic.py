@@ -97,15 +97,14 @@ class ArithmeticTypeOpsCodegenMixin:
         layout = self._record_layout_name(kind)
         result = ir.Constant(self._record_types[layout], None)
         for name, field in self._record_field_types[layout].items():
-            index = self._record_fields[layout][name]
-            value = self._emit_arithmetic(node, [self._builder.extract_value(item, index) for item in operands], field)
+            value = self._emit_arithmetic(node, [self._record_field(item, layout, name) for item in operands], field)
             if field.wide is not None:
                 value = self._emit_value_check(node, field.symbol.check, value)
             if isinstance(field, MatrixType):
                 frozen = self._copy_frozen_record_field(value, field)
                 self._release_managed(value, field)
                 value = frozen
-            result = self._builder.insert_value(result, value, index)
+            result = self._with_record_field(result, layout, name, value)
         check = self._record_declaration_node(base_type(kind).name).metadata.get("contract_check_symbol")
         if check is None:
             return result

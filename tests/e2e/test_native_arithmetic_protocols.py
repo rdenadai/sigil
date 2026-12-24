@@ -610,3 +610,33 @@ def test_a_result_that_is_not_valid_stops_the_program(tmp_path: Path, name: str)
     assert (tmp_path / "build/program").is_file(), result.stderr
     assert result.returncode != 0
     assert message in result.stderr
+
+
+def test_a_large_field_in_a_shared_cell_has_the_operations(tmp_path: Path) -> None:
+    names = [f"f{index}" for index in range(18)]
+    source = f"""@derive(Addable, Subtractable, Negatable, Comparable)
+record Fees:
+{chr(10).join(f"    {name}: int64" for name in names)}
+@derive(Addable, Subtractable, Negatable, Comparable)
+record Money:
+    cents: int64
+    fees: Fees
+    more: Fees
+fn total[T: Addable](items: list[T], start: T) -> T:
+    let sum = start
+    for item in items:
+        sum += item
+    return sum
+fn fees(n: int64) -> Fees:
+    return Fees {{ {", ".join(f"{name}: n" for name in names)} }}
+fn money(n: int64) -> Money:
+    return Money {{ cents: n, fees: fees(n), more: fees(n * 2) }}
+fn main() -> None:
+    let a = money(5) + money(7) - money(1)
+    print(a.fees.f3)
+    print((-a).more.f17)
+    print(total([money(1), money(2)], money(0)).more.f0)
+    print(a > money(10) and a <= money(11))
+    print(a == money(11))
+"""
+    run_with_asan(tmp_path, source, "11\n-22\n6\ntrue\ntrue\n")
