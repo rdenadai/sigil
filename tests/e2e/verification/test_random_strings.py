@@ -12,7 +12,7 @@ from random import Random
 
 from src.verification.program import Program
 from tests.e2e.native_harness import E2E_SKIP
-from tests.e2e.verification.test_exact_operations import Functions, _Model, _program, _run_natively
+from tests.e2e.verification.test_exact_operations import Functions, _all, _Model, _program, _run_natively
 from tests.verification.programs import analyze
 from tests.verification.solver import needs_z3
 
@@ -21,6 +21,10 @@ pytestmark = [needs_z3, E2E_SKIP]
 COUNT = 8
 # Some have the same length, and some are the same text in another form.
 LITERALS = ["''", "'a'", "'b'", "'ab'", r"'a\n'", r"'\u{61}'", "'é'", "`ab`"]
+
+# Texts that look alike: a letter with an accent and the same in two characters, NUL, and a backslash that is no escape.
+ALIKE = [r"'\u{e9}'", r"'e\u{301}'", "'e'", r"'\u{0}'", r"'\u{0}a'", "''", r"'\n'", r"'\\n'", r"'\u{a}'", "'n'"]
+TEXTS = ["\u00e9", "e\u0301", "e", "\0", "\0a", "", "\n", "\\n", "\n", "n"]
 
 
 class _Writer:
@@ -86,3 +90,27 @@ def test_random_functions_with_strings_do_what_the_model_and_the_proofs_say(tmp_
     assert [name for name in functions if found[name] != expected[name]] == []
     removed = re.search(r"removed (\d+) check\(s\)", said)
     assert removed is not None and int(removed[1]) > COUNT, said
+
+
+def test_literals_that_look_alike_stay_apart(tmp_path: Path) -> None:
+    pick = "".join(f"a == {index} ? {text} : " for index, text in enumerate(ALIKE)) + "'other'"
+    functions: Functions = {}
+    for index, text in enumerate(ALIKE):
+        # The solver knows both literals, and stops where the program does: where they are equal.
+        equal = " or ".join(f"a == {at}" for at, other in enumerate(TEXTS) if other == TEXTS[index])
+        body = f"ensures (result == 1) == ({equal})\n    let s = {pick}\n    return s == {text} ? 1 : 0"
+        functions[f"same_{index}"] = ["int8"], "int8", body
+        functions[f"part_{index}"] = ["int8"], "int8", f"let s = {pick}\n    return int8(6 // (s.len() - {text}.len()))"
+    expected, _ = _run_natively(tmp_path, functions, others="")
+    found, said = _run_natively(tmp_path, functions, "--verify=remove", "--optimize", others="")
+    assert found == expected
+    for index, text in enumerate(TEXTS):
+        first = _all("int8").index(0)
+        assert expected[f"same_{index}"][first : first + len(TEXTS)] == [int(other == text) for other in TEXTS]
+        lengths = [len(other) - len(text) for other in TEXTS]
+        assert expected[f"part_{index}"][first : first + len(TEXTS)] == [6 // n if n else None for n in lengths]
+    # Each `ensures` is proven, and each division that can stop the program is not.
+    assert "prove that `ensures" not in said
+    assert said.count("this divisor is not 0") == len(ALIKE)
+    removed = re.search(r"removed (\d+) check\(s\)", said)
+    assert removed is not None and int(removed[1]) >= len(ALIKE), said
