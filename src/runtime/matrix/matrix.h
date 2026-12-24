@@ -48,6 +48,10 @@ typedef struct {
 void sigil_matrix_write(sigil_matrix_note *note, const char *format, ...);
 /* Writes `[2, 3]`: a shape, or the indices of an element. */
 void sigil_matrix_write_shape(sigil_matrix_note *note, int64_t rank, const int64_t *shape);
+/* Writes the indices of the element at a position in row-major order. */
+void sigil_matrix_write_position(sigil_matrix_note *note, const sigil_matrix *matrix, int64_t position);
+/* Writes that an allocation failed, and returns the code for it. */
+const char *sigil_matrix_no_memory(int64_t rank, const int64_t *shape, sigil_matrix_note *note);
 void sigil_matrix_stop(const char *operation, const sigil_matrix_note *note);
 int sigil_matrix_fail(sigil_matrix_result *result, const char *operation, const char *code,
                       const sigil_matrix_note *note);
@@ -57,11 +61,27 @@ const char *sigil_matrix_check_shape(sigil_matrix_dtype dtype, int64_t rank, con
                                      sigil_matrix_note *note);
 /* A new matrix with every element zero, or NULL when there is no memory for the shape, which is valid. */
 sigil_matrix *sigil_matrix_try_allocate(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t size);
-/* As above, but a shape that has no matrix and a failed allocation stop the program; `operation` names what asked. */
+/* As above, with elements that the caller writes before anything else can read them. */
+sigil_matrix *sigil_matrix_try_reserve(sigil_matrix_dtype dtype, int64_t rank, const int64_t *shape, int64_t size);
+/* As sigil_matrix_try_allocate, but a shape that has no matrix and a failed allocation stop the program; `operation`
+ * names what asked. */
 sigil_matrix *sigil_matrix_allocate(const char *operation, sigil_matrix_dtype dtype, int64_t rank,
                                     const int64_t *shape);
 void sigil_matrix_release(sigil_matrix *matrix);
 
+/* The shape that two operands have together, over their first `left_rank` and `right_rank` axes. Returns NULL, or the
+ * code of the problem that the note explains. `shape` has room for the largest rank. */
+const char *sigil_matrix_broadcast(const sigil_matrix *left, int64_t left_rank, const sigil_matrix *right,
+                                   int64_t right_rank, int64_t *rank, int64_t *shape, sigil_matrix_note *note);
+/* How far each axis of a result with `rank` axes moves in an operand, which gives its first `axes` axes to it. The last
+ * of them moves by `unit` elements, and an axis that is broadcast by 0. */
+void sigil_matrix_steps(const sigil_matrix *matrix, int64_t axes, int64_t unit, int64_t rank, int64_t *steps);
+
+/* Whether a float with `bits` bits of precision holds the integer. */
+int sigil_matrix_is_exact(int64_t value, int bits);
+int64_t sigil_matrix_read_integer(const uint8_t *data, int64_t index, int dtype);
+
 extern const uint8_t sigil_matrix_element_sizes[];
+extern const char *const sigil_matrix_dtype_names[];
 
 #endif

@@ -56,11 +56,6 @@ typedef struct {
 
 /* Errors */
 
-_Noreturn static void trap(void) {
-    fputc('\n', stderr);
-    exit(1);
-}
-
 static std_error shared_error(int error, const char *operation, const sigil_string *name) {
     const char *code;
     switch (error) {
@@ -96,8 +91,9 @@ static void report_lost_memory(int signal_number, siginfo_t *info, void *context
         uintptr_t start = atomic_load(&entry->start);
         if (start != 0 && address >= start && address - start < atomic_load(&entry->size)) {
             fputs("Runtime error: shared buffer: its memory is gone: another process made it smaller, or the system "
-                  "has no shared memory left", stderr);
-            trap();
+                  "has no shared memory left\n", stderr);
+            if (sigil_workers != NULL) sigil_workers->leave();
+            exit(1);
         }
     }
     /* Not ours: the access runs again, or the signal comes again, under the action from before. */
@@ -166,6 +162,14 @@ void sigil_shared_buffer_release(sigil_shared_buffer *buffer) {
     remove_region(block->named);
     munmap(block->bytes, (size_t)block->size);
     free(block);
+}
+
+/* A handle to the same memory for another worker. The count of handles is atomic, and the one of aliases is not. */
+sigil_shared_buffer *sigil_shared_buffer_share(sigil_shared_buffer *buffer) {
+    sigil_shared_buffer *shared = allocate(sizeof(*shared));
+    *shared = (sigil_shared_buffer){1, buffer->block};
+    atomic_fetch_add(&buffer->block->handles, 1);
+    return shared;
 }
 
 /* Creating, opening and unlinking */
@@ -306,11 +310,10 @@ static uint8_t *at(const sigil_shared_buffer *buffer, int64_t offset, int64_t co
     const shared_block *block = buffer->block;
     /* `size - count` cannot overflow, where `offset + count` could. */
     if (offset < 0 || offset > block->size - count) {
-        fprintf(stderr,
-                "Runtime error: shared buffer: offset %" PRId64 " out of range for a %" PRId64
+        sigil_report("Runtime error: shared buffer: offset %" PRId64 " out of range for a %" PRId64
                 "-byte access in a %" PRId64 "-byte buffer",
                 offset, count, block->size);
-        trap();
+        sigil_stop(1);
     }
     return block->bytes + offset;
 }
@@ -319,9 +322,9 @@ static uint8_t *aligned_at(const sigil_shared_buffer *buffer, int64_t offset, in
     uint8_t *address = at(buffer, offset, count);
     /* A mapping starts at a page, so the offset has the alignment of the address. */
     if (offset % count != 0) {
-        fprintf(stderr, "Runtime error: shared buffer: offset %" PRId64 " is not aligned for a %" PRId64 "-byte atomic",
+        sigil_report("Runtime error: shared buffer: offset %" PRId64 " is not aligned for a %" PRId64 "-byte atomic",
                 offset, count);
-        trap();
+        sigil_stop(1);
     }
     return address;
 }
@@ -416,8 +419,8 @@ void sigil_shared_set_f64(const sigil_shared_buffer *buffer, int64_t offset, dou
 sigil_list *sigil_shared_read_bytes(const sigil_shared_buffer *buffer, int64_t offset, int64_t count,
                                     const sigil_type_ops *byte_ops) {
     if (count < 0) {
-        fprintf(stderr, "Runtime error: shared buffer: count %" PRId64 " is negative", count);
-        trap();
+        sigil_report("Runtime error: shared buffer: count %" PRId64 " is negative", count);
+        sigil_stop(1);
     }
     const uint8_t *source = at(buffer, offset, count);
     sigil_file_contents contents = {allocate(count > 0 ? (size_t)count : 1), (size_t)count};

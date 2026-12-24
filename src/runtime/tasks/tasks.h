@@ -4,9 +4,10 @@
 /* Task executor for async programs (SEP-023, SEP-040).
  *
  * Internal and unstable: compiler-generated code and the runtime call these
- * functions; they are never exposed through FFI. One thread runs every Task.
+ * functions; they are never exposed through FFI. One thread runs every Task that
+ * it created: the main thread and each worker have an executor of their own.
  * Refcounts are plain, like the rest of the runtime, so no function here may
- * be called from another thread (libuv workers included).
+ * be called for a Task of another thread (libuv workers included).
  *
  * A Task is cold until spawned or first awaited. Started Tasks run from a FIFO
  * ready queue on their own fiber until they finish or suspend in an await or a
@@ -74,6 +75,10 @@ uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children)
  * result, or prints `cancelled` to stderr and returns 1. Aborts with
  * `deadlock: all tasks are waiting` when no Task can make progress. */
 uint8_t sigil_task_run_main(sigil_task *main, void **result);
+/* The same for the async entry of a worker, which prints nothing. */
+uint8_t sigil_task_run_root(sigil_task *root, void **result);
+/* A root Task runs on this thread, so its end closes the wait backend. */
+uint8_t sigil_task_root_runs(void);
 
 /* Wait backend interface, for native operations on the loop thread. */
 void sigil_task_complete(sigil_task *task, void *result);
@@ -83,9 +88,13 @@ void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(v
 
 /* libuv backend (uv_backend.c, linked only into async programs). */
 struct uv_loop_s *sigil_uv_loop(void);
+/* Open the loop of this thread if it has none. Return NULL, or why the system refuses. */
+const char *sigil_uv_open(void);
 /* `close_handles` runs when every Task has finished. It closes the handles that the program still holds.
- * Registering the same function again changes nothing; the runtime registers at most two. */
+ * Registering the same function again changes nothing; the runtime registers at most three. */
 void sigil_uv_before_close(void (*close_handles)(void));
+/* Close what the loop of this thread has open, after a trap: no callback runs and no Task goes on. */
+void sigil_uv_abandon(void);
 /* A cold native Task that completes with `result` after `milliseconds`. The Task never releases
  * `result`, so it must be static or NULL. The std layer validates the duration: values near
  * UINT64_MAX sleep almost forever. */

@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE
 #include "runtime_internal.h"
 
 #include <stdio.h>
@@ -9,7 +10,9 @@ static uint8_t *read_line_dynamic(uint64_t *out_length) {
     uint8_t *line = malloc(capacity);
     if (line == NULL) sigil_abort_oom();
     int character;
-    while ((character = fgetc(stdin)) != EOF && character != '\n') {
+    /* One worker reads a whole line, not single characters of it. */
+    flockfile(stdin);
+    while ((character = getc_unlocked(stdin)) != EOF && character != '\n') {
         if (length + 1 >= capacity) {
             if (capacity > (size_t)-1 / 2) {
                 sigil_abort_oom();
@@ -27,6 +30,7 @@ static uint8_t *read_line_dynamic(uint64_t *out_length) {
     /* A reader of std.io on the same stream would take the old failure for its own. The end of input stays set. */
     int failed = character == EOF && ferror(stdin);
     if (failed) clearerr(stdin);
+    funlockfile(stdin);
     /* A line cut off by a failure is not a line. */
     if (failed || (character == EOF && length == 0)) {
         free(line);

@@ -96,6 +96,8 @@ class TypeResolutionMixin:
             symbol = self.current_scope.lookup(type_name)
             if symbol is None and type_name == "cstring":
                 return CSTRING
+            if isinstance(symbol, HandleSymbol) and symbol.type_parameters:
+                self._raise_error(f"Generic type '{type_name}' expects 1 argument(s), got 0", node=None, code="E0372")
             if symbol is None and type_name == "Matrix":
                 return MatrixType(FLOAT64)
             if isinstance(symbol, ProtocolSymbol):
@@ -280,7 +282,7 @@ class TypeResolutionMixin:
                     node,
                     code="E0372",
                 )
-            if isinstance(symbol, ProtocolSymbol) and symbol.type_parameters:
+            if isinstance(symbol, (HandleSymbol, ProtocolSymbol)) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0",
                     node,
@@ -412,6 +414,14 @@ class TypeResolutionMixin:
             if not self._contains_type_parameter(result) and not self._contains_unknown(result):
                 self._deferred_generic_class_annotations.setdefault((id(symbol), args), (symbol, bindings, node))
             return result
+        if isinstance(symbol, HandleSymbol) and symbol.type_parameters:
+            if len(args) != 1 or named_associated:
+                self._raise_error(
+                    f"Generic type '{value}' expects 1 argument(s), got {len(node.children)}", node, code="E0372"
+                )
+            if isinstance(args[0], UnknownType) and positional_nodes[0].type == ASTType.IDENTIFIER:
+                self._raise_error(f"Unknown type '{positional_nodes[0].value}'", positional_nodes[0], code="E0361")
+            return self._substitute_type(symbol.type, {symbol.type_parameters[0]: args[0]})
         if isinstance(symbol, ProtocolSymbol):
             if "is_bound" not in node.metadata:
                 self._reject_static_protocol_value(symbol, node)

@@ -13,7 +13,7 @@ from src.lexer import (
 from src.lexer.scanners import match_string_interpolation_internals
 from src.parser.base import ParserBase
 from src.parser.callables import CallableParserMixin
-from src.parser.constants import TYPE_ANNOTATIONS
+from src.parser.constants import MEMBER_NAMES
 from src.parser.matrices import MatrixLiteralParserMixin
 from src.parser.numeric_literals import NumericLiteralParserMixin
 from src.parser.schema import ASTNode, ASTType, ParserError
@@ -194,7 +194,7 @@ class PrimaryExpressionParserMixin(
             # Chain member access (a.b.c)
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):
-                member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
+                member = self._match(MEMBER_NAMES)
                 type_arguments: tuple[ASTNode, ...] = ()
                 if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
                     type_argument = self._next_token()

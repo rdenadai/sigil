@@ -17,6 +17,7 @@ from src.analyzer.types import (
     IteratorType,
     JunctionType,
     MapType,
+    MatrixType,
     NONE,
     OptionType,
     RecordType,
@@ -365,7 +366,7 @@ class AssignmentsCodegenMixin:
                     value = self._emit_compound_assignment_value(node, current, field_type)
                 else:
                     value = self._emit_expression(node.children[1], field_type)
-                retyped = False
+                retyped = self._compound_value_is_new(operator, field_type)
                 if operator in {"=", ":="}:
                     value, retyped = self._retype_junction_value(node.children[1], value, field_type)
                 write_slot = self._protocol_slots[protocol_name][f"{field_name}.write"]
@@ -375,9 +376,10 @@ class AssignmentsCodegenMixin:
                 write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(field_type)))
                 write_callee = self._builder.bitcast(self._builder.load(write_pointer), write_type.as_pointer())
                 self._builder.call(write_callee, (data, value), name="protocol_field_write")
-                # A compound assignment computes its value in this frame, so there is no owner to release.
-                if self._written_value_node(node) is node.children[1] and (
-                    retyped or not self._junction_expression_is_borrowed(node.children[1])
+                # Other compound assignments compute their value in this frame, so there is no owner to release.
+                if retyped or (
+                    self._written_value_node(node) is node.children[1]
+                    and not self._junction_expression_is_borrowed(node.children[1])
                 ):
                     if node.children[1].metadata.get("owned_typeops_result"):
                         if discard:
@@ -408,7 +410,7 @@ class AssignmentsCodegenMixin:
                 value = self._emit_compound_assignment_value(node, current, field_type)
             else:
                 value = self._emit_expression(node.children[1], field_type)
-            retyped = False
+            retyped = self._compound_value_is_new(operator, field_type)
             if operator in {"=", ":="}:
                 value, retyped = self._retype_junction_value(node.children[1], value, field_type)
             stored_value = value
@@ -472,7 +474,7 @@ class AssignmentsCodegenMixin:
             # A None slot holds the i8 placeholder, whatever the right side lowered to.
             self._builder.store(ir.Constant(ir.IntType(8), 0), slot)
             return value
-        retyped = False
+        retyped = self._compound_value_is_new(operator, target_type)
         source_type = self._node_semantic_type(node.children[1])
         if (
             operator in {"=", ":="}
@@ -530,7 +532,7 @@ class AssignmentsCodegenMixin:
         if target_type.name == NONE.name:
             self._builder.store(ir.Constant(ir.IntType(8), 0), slot)
             return value
-        retyped = False
+        retyped = self._compound_value_is_new(operator, target_type)
         if operator in {"=", ":="}:
             value, retyped = self._retype_junction_value(node.children[1], value, target_type)
         if self._type_ops_contains_complex(target_type):
@@ -578,6 +580,12 @@ class AssignmentsCodegenMixin:
         operator = node.token.value if node.token is not None else "="
         return node.children[1] if operator in {"=", ":="} else node
 
+    @staticmethod
+    def _compound_value_is_new(operator, target_type) -> bool:
+        """Tell whether a compound assignment gives a value with a reference that the target can take."""
+        payload = target_type.inner if isinstance(target_type, OptionType) else target_type
+        return operator not in {"=", ":="} and isinstance(payload, MatrixType)
+
     def _emit_compound_assignment_value(self, node, left, target_type):
         operator, right_node = node.token.value, node.children[1]
         if (operand := node.metadata.get("compound_operand")) is not None:
@@ -590,6 +598,8 @@ class AssignmentsCodegenMixin:
         preserve_right_type = isinstance(self._llvm_type(payload_type), ir.IntType) and (
             operator in {"/=", "//=", "%=", "<<=", ">>="} or self._mixes_byte(payload_type, right_type)
         )
+        if isinstance(payload_type, MatrixType):
+            return self._emit_matrix_compound(operator, left, right_node, target_type, right_type)
         if payload_type == COMPLEX:
             left = self._copy_complex_operand(left, target_type)
         right = self._emit_expression(right_node, None if preserve_right_type else payload_type)
@@ -650,6 +660,8 @@ class AssignmentsCodegenMixin:
     def _emit_scalar_compound_value(self, operator, left, right, semantic_type, right_type):
         """Emit compound arithmetic for an initialized payload."""
         operator = operator[:-1]
+        if isinstance(semantic_type, MatrixType):
+            return self._emit_matrix_operation(operator, [left, right], [semantic_type, right_type])
         if semantic_type == COMPLEX:
             return self._emit_complex_binary(operator, left, right)
         if self._mixes_byte(semantic_type, right_type) and operator in {"+", "-", "*", "&", "|", "^", "**"}:

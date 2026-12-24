@@ -4,6 +4,7 @@
 #include "../lists_internal.h"
 #include "../tasks/tasks.h"
 
+#include <pthread.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -67,6 +68,7 @@ struct sigil_process_child {
     uint64_t holds;   /* wait Tasks, plus the native handle until its close callback */
     uint8_t running;
     uint8_t kill_on_drop;
+    uint8_t listed; /* in running_children */
     int32_t pid;
     exit_status status;
     waiter *waiters;
@@ -87,8 +89,9 @@ typedef struct {
     uint8_t kill_on_drop;
 } launch;
 
-/* Children that run, for program exit. */
+/* Children that run, for program exit. The workers share the list: process.exit ends the children of all. */
 static sigil_process_child *running_children;
+static pthread_mutex_t running_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* errors */
 
@@ -216,7 +219,19 @@ void sigil_process_child_release(sigil_process_child *child) {
     if (child->holds == 0) free(child);
 }
 
+static void link_running(sigil_process_child *child) {
+    pthread_mutex_lock(&running_lock);
+    child->listed = 1;
+    child->next_running = running_children;
+    if (running_children != NULL) running_children->previous_running = child;
+    running_children = child;
+    pthread_mutex_unlock(&running_lock);
+}
+
+/* Under the lock. */
 static void unlink_running(sigil_process_child *child) {
+    if (!child->listed) return;
+    child->listed = 0;
     *(child->previous_running != NULL ? &child->previous_running->next_running : &running_children) =
         child->next_running;
     if (child->next_running != NULL) child->next_running->previous_running = child->previous_running;
@@ -236,7 +251,9 @@ static void handle_closed(uv_handle_t *handle) {
 static void exited(uv_process_t *handle, int64_t code, int signal) {
     sigil_process_child *child = handle->data;
     child->running = 0;
+    pthread_mutex_lock(&running_lock);
     unlink_running(child);
+    pthread_mutex_unlock(&running_lock);
     if (signal != 0) {
         child->status.signal = (optional_int){1, signal};
     } else {
@@ -251,11 +268,17 @@ static void exited(uv_process_t *handle, int64_t code, int signal) {
     uv_close((uv_handle_t *)handle, handle_closed);
 }
 
-/* The program ends: no child outlives it, and none is left a zombie, because the loop waits for each exit. */
+/* The program or the worker ends: no child outlives it, and none is left a zombie, because the loop waits for each
+ * exit. */
 static void kill_running_children(void) {
-    for (sigil_process_child *child = running_children; child != NULL; child = child->next_running) {
+    pthread_mutex_lock(&running_lock);
+    for (sigil_process_child *child = running_children, *next; child != NULL; child = next) {
+        next = child->next_running;
+        if (child->handle.loop != sigil_uv_loop()) continue;
         uv_process_kill(&child->handle, SIGKILL);
+        unlink_running(child);
     }
+    pthread_mutex_unlock(&running_lock);
 }
 
 /* start */
@@ -359,9 +382,7 @@ static void start_launch(sigil_task *task, void *env) {
     sigil_uv_before_close(kill_running_children);
     child->running = 1;
     child->pid = (int32_t)uv_process_get_pid(&child->handle);
-    child->next_running = running_children;
-    if (running_children != NULL) running_children->previous_running = child;
-    running_children = child;
+    link_running(child);
     complete_child(task, child, NULL);
 }
 
@@ -501,6 +522,7 @@ int32_t sigil_process_id(void) {
 /* Ends the process at once: no finally block, Task or module cleanup runs. */
 _Noreturn void sigil_process_exit(int32_t code) {
     fflush(NULL);
+    pthread_mutex_lock(&running_lock);
     for (sigil_process_child *child = running_children; child != NULL; child = child->next_running) {
         kill(child->pid, SIGKILL);
     }
