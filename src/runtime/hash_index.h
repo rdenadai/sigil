@@ -59,6 +59,7 @@ static inline uint64_t sigil_hash_index_remove(
 
 /* Make a hole of a position whose entry was moved out, and return the new length. */
 static inline uint64_t sigil_holes_add(sigil_holes *holes, uint64_t position, uint64_t length, uint64_t capacity) {
+    if (position < holes->position) --holes->rank;
     if (position + 1 == length) {
         --length;
         while (length != 0 && length <= holes->room && holes->marks[length - 1]) {
@@ -66,6 +67,7 @@ static inline uint64_t sigil_holes_add(sigil_holes *holes, uint64_t position, ui
             --holes->count;
         }
         if (length == 0) holes->first = 0;
+        if (holes->position > length) holes->position = length;
         return length;
     }
     if (position >= holes->room) {
@@ -112,13 +114,36 @@ static inline uint64_t sigil_holes_close(
     uint64_t leaving = holes->leaving == 0 ? 0 : moved[holes->leaving - 1] + 1;
     free(moved);
     free(holes->marks);
-    *holes = (sigil_holes){.leaving = leaving};
+    *holes = (sigil_holes){.leaving = leaving, .position = holes->rank, .rank = holes->rank};
     return kept;
 }
 
-/* Whether the holes are worth the time that closing them takes, which the removals before it paid for. */
-static inline uint8_t sigil_holes_many(const sigil_holes *holes, uint64_t length) {
-    return holes->count > length / 2;
+/* Whether the holes are worth the time that closing them takes, which the removals before it paid for. The index of a
+ * collection that was large once stays large. */
+static inline uint8_t sigil_holes_many(const sigil_holes *holes, uint64_t length, uint64_t index_capacity) {
+    return holes->count > length / 2 && holes->count >= index_capacity / 16;
+}
+
+/* Whether the reads by number passed so many positions that closing the holes costs no more. */
+static inline uint8_t sigil_holes_slow(const sigil_holes *holes, uint64_t length, uint64_t index_capacity) {
+    return holes->walked > length + index_capacity;
+}
+
+/* Return the position of the entry that has `index` other ones before it. The caller checks that it exists. */
+static inline uint64_t sigil_holes_find(sigil_holes *holes, uint64_t index) {
+    if (holes->count == 0) return index;
+    if (index < holes->rank || holes->position < holes->first) {
+        holes->position = holes->first;
+        holes->rank = 0;
+    }
+    uint64_t start = holes->position;
+    for (;; ++holes->position) {
+        if (holes->position < holes->room && holes->marks[holes->position]) continue;
+        if (holes->rank == index) break;
+        ++holes->rank;
+    }
+    holes->walked += holes->position - start;
+    return holes->position;
 }
 
 /* Return the first empty slot for an entry that is not in the index. */

@@ -129,6 +129,9 @@ itself.
 - Have a second name: `let other = tx` is an error, and so is a pattern that names it,
   as in `match (tx, 1)`.
 - End while a call waits for it: `work(tx, tx.commit())`.
+- End in a call that runs once for each member of a
+  [junction](../03-advanced/04-junctions.md): `tx.commit(any(1, 2))`. Evaluate the
+  junction first, or loop over its values, and then end the variable once.
 - Get another value: no `:=` or `+=`.
 - End inside a loop that can run again, when it was declared outside the loop.
 - Be used in a lambda, a local function, or a handler.

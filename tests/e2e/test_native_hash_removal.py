@@ -256,6 +256,62 @@ fn main() -> None:
     )
 
 
+def test_a_large_key_that_reads_its_own_collection_stays_whole(tmp_path: Path) -> None:
+    """The key takes 80 bytes, more than the runtime keeps on the stack while `equals` runs."""
+    source = """let shared: map[PLACE, string] = {}
+let members: set[PLACE] = {}
+let reads: int64 = 0
+
+class Name:
+    pub text: string
+
+    fn new(text: string):
+        self.text = text
+
+    pub fn equals(self, other: Name) -> bool:
+        reads += shared.keys().len()
+        for _ in members:
+            reads += 1
+        return self.text == other.text
+
+    pub fn hash(self) -> int64:
+        return self.text.len()
+
+fn place(n: int64) -> PLACE:
+    return (1, 2, 3, 4, 5, 6, 7, 8, Name(`name {n + 10}`), `note {n}`)
+
+fn main() -> None:
+    for n in range(int64(16)):
+        shared.set(place(n), `value {n}`)
+        members.add(place(n))
+    for n in [int64(3), 0, 7, 12, 9]:
+        print(`{shared.remove(place(n)) ?? 'none'} {members.remove(place(n))}`)
+    shared.set(place(7), `again {7}`)
+    members.add(place(7))
+    let found: int64 = 0
+    for n in range(int64(16)):
+        if shared.contains(place(n)) and members.contains(place(n)):
+            found += 1
+    print(found)
+    print(shared.values())
+    for member in members:
+        if shared.contains(member):
+            found += 1
+    print(found)
+    print(reads > 0)
+    shared.clear()
+    members.clear()
+"""
+    place = f"tuple[{'int64, ' * 8}Name, string]"
+    kept = [1, 2, 4, 5, 6, 8, 10, 11, 13, 14, 15]
+    run_with_asan(
+        tmp_path,
+        source.replace("PLACE", place),
+        "".join(f"value {n} true\n" for n in (3, 0, 7, 12, 9))
+        + f"12\n[{', '.join(f'value {n}' for n in kept)}, again 7]\n24\ntrue\n",
+    )
+
+
 def test_a_removal_during_an_iteration_does_what_it_did(tmp_path: Path) -> None:
     source = """fn read(items: map[int64, int64]) -> Result[int64, PipelineError]:
     let total: int64 = 0

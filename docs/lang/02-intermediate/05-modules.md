@@ -30,7 +30,7 @@ fn main() -> None:
 
 A module's types are used the same way, in annotations and type arguments:
 `fn close(file: fs.File) -> None` after `import std.fs as fs`, or
-`list[app.Item]`. A class can only extend a class imported by name.
+`list[app.Item]`. A pattern takes them too: `app.Item { name } => name`. A class can only extend a class imported by name.
 
 `--check` reads imported sources but creates no build artifacts. Missing
 modules or exports, cyclic imports, path escapes, and symlinked module files

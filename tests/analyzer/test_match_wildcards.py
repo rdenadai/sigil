@@ -56,11 +56,11 @@ def test_nested_wildcards_are_accepted_in_any_arm(subject: str, arms: list[str])
 @pytest.mark.parametrize(
     ("subject", "arms", "code"),
     [
-        ("Result[int32, string]", ["Ok(_)"], "E0376"),
-        ("Result[int32, string]", ["Ok(_) if 1 > 2", "Err(_)"], "E0376"),
-        ("Result[int32, string]", ["Ok(_)", "Err(_) if 1 > 2"], "E0376"),
-        ("Result[tuple[int32, string], int32]", ["Ok((1, _))", "Err(_)"], "E0376"),
-        ("Result[int32, string]", ["Ok(_)", "Err('a')"], "E0376"),
+        ("Result[int32, string]", ["Ok(_)"], "E0320"),
+        ("Result[int32, string]", ["Ok(_) if 1 > 2", "Err(_)"], "E0320"),
+        ("Result[int32, string]", ["Ok(_)", "Err(_) if 1 > 2"], "E0320"),
+        ("Result[tuple[int32, string], int32]", ["Ok((1, _))", "Err(_)"], "E0320"),
+        ("Result[int32, string]", ["Ok(_)", "Err('a')"], "E0320"),
         ("tuple[int32, string]", ["(1, _)", "(2, _)"], "E0376"),
         ("int32", ["1", "_ if value > 1"], "E0376"),
         ("int32", ["1", "_ as other if value > 1"], "E0376"),

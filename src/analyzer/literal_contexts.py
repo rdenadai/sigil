@@ -19,6 +19,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
     can_assign,
+    entered_type,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -141,9 +142,12 @@ class LiteralContextAnalyzerMixin:
                     continue
                 element_type = self._common_elements(
                     tuple(
-                        self._node_type(child).element
-                        if child.type == ASTType.SPREAD_EXPRESSION
-                        else self._node_type(child)
+                        entered_type(
+                            self._node_type(child).element
+                            if child.type == ASTType.SPREAD_EXPRESSION
+                            else self._node_type(child),
+                            expected.element,
+                        )
                         for child in item.children
                     ),
                     declared=True,
@@ -168,9 +172,14 @@ class LiteralContextAnalyzerMixin:
                 self._record_type(
                     item,
                     MapType(
-                        self._common_elements(tuple(self._node_type(key) for key in keys), declared=True),
+                        self._common_elements(
+                            tuple(entered_type(self._node_type(key), expected.key) for key in keys), declared=True
+                        ),
                         self._declared_protocol_element(  # type: ignore[attr-defined]
-                            self._common_elements(tuple(self._node_type(value) for value in entries), declared=True),
+                            self._common_elements(
+                                tuple(entered_type(self._node_type(value), expected.value) for value in entries),
+                                declared=True,
+                            ),
                             expected.value,
                             item,
                         ),

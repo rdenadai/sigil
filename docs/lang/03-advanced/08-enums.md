@@ -153,7 +153,8 @@ pure fn eval[T](expr: Expr[T]) -> T:
 
 `eval` returns an `int64` for one tree and a `bool` for another, with no cast and no
 check at run time. In the `IntLit` arm, every `T` is `int64`: also in the type of another
-parameter, such as `extra: T` or `items: list[T]`. After the arm, `T` is unknown again.
+parameter, such as `extra: T` or `items: list[T]`, and in the pattern itself, as in
+`(IntLit, other: Expr[T])`. After the arm, `T` is unknown again.
 
 - When the type of the subject is known, only the variants that can build it need an arm.
   A `match` on an `Expr[bool]` has none for `IntLit` and `Add`; an arm for one is the

@@ -289,6 +289,10 @@ one of their values on, so `let b = c ? tx : other` is a second name too.
 
 - The arguments of a call are all ready before it starts. So `work(tx, tx.commit())`
   and `tx.add(tx.commit())` use `tx` after its end.
+- A call that ends a variable runs once. With a [junction](019-junctions.md) as its
+  argument, `tx.commit(any(1, 2))` would run for each member and end `tx` again, so
+  that is an error, and so is `drop(tx, any('a', 'b'))` for `@finishes(tx)`. A call that
+  takes the whole junction, or that only uses the variable, is allowed.
 - The default of an omitted argument counts as if the call had that argument written.
   With `fn commit(self, at: int32 = now())`, where `now` performs a user effect,
   `tx.commit()` is the same error as `tx.commit(now())`.

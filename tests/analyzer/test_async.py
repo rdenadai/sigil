@@ -77,6 +77,17 @@ def test_await_requires_a_task() -> None:
     assert "await expects a Task, got int32" in messages("async fn main() -> None:\n    let v = await 1\n")
 
 
+@pytest.mark.parametrize("call", ["fetch(any(1, 2))", "any(1, 2) |> fetch", "Client().read(any(1, 2))"])
+@pytest.mark.parametrize("form", ["await ({})", "spawn({})"])
+def test_a_junction_of_tasks_says_where_it_comes_from(call: str, form: str) -> None:
+    source = "class Client:\n    pub async fn read(self, id: int32) -> int32:\n        return await fetch(id)\n\n"
+    source += f"async fn main() -> None:\n    let x = {form.format(call)}\n"
+    [error] = errors(PRELUDE + source)
+    assert "expects a Task, got any[Task[int32], Task[int32]]" in error.message
+    assert error.note == "The call runs once for each member of the junction, so its result is a junction of Tasks"
+    assert error.help == "Keep the values in a list, and loop over it with one Task for each value"
+
+
 def test_await_binds_like_try() -> None:
     assert "Cannot perform operation '+' between Task[int32] and int32" in messages(
         PRELUDE + "async fn main() -> None:\n    print(await fetch(1) + 1)\n"
@@ -370,8 +381,7 @@ def test_async_main_rejects_other_return_types() -> None:
         "async main must return None, int32, Result[None, PipelineError], Result[None, IoError], "
         "Result[None, NetError], Result[None, ProcessError], "
         "Result[None, SharedError], Result[None, WorkerError], Result[None, MatrixError], "
-        "Result[None, RandomError], or Result[None, Error]"
-        in messages("async fn main() -> string:\n    return 'x'\n")
+        "Result[None, RandomError], or Result[None, Error]" in messages("async fn main() -> string:\n    return 'x'\n")
     )
 
 

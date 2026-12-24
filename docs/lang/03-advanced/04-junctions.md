@@ -74,9 +74,12 @@ These operations run once for each member and give a junction of the results:
 - Arithmetic, comparisons, `not`, `and` and `or`. With two junctions, they run for
   each pair of members, and `and` and `or` always evaluate both sides.
 - A call with a junction where the function expects one member. A parameter of a
-  type such as `any[int32]` takes the whole junction instead. In
-  `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
-  write.
+  type such as `any[int32]` takes the whole junction instead. A method of a
+  collection or a string works the same way: `[1, 2].contains(any(1, 9))` gives
+  `any(true, false)`.
+  In `door.open(any(80, 81))`, both calls run on `door` itself, so it keeps what they
+  write. `super.open(any(80, 81))` and a call on a value of type `T: Protocol` do the
+  same.
 - A call of a junction of functions or closures.
 - A read of a field, and a call of a method of a class, a protocol or a collection:
   `users.name`, `users.address.city`, `words.len()`.
@@ -93,7 +96,8 @@ variable or a field that holds a junction of integers.
 members must be numbers, strings or other simple values, or tuples of them.
 
 An `Option[any[int32]]` holds a whole junction or `None`. Read it as any other
-`Option`, with `if found is any[int32]:` or a match arm `values: any[int32] => ...`.
+`Option`, with `if found is any[int32]:` or a match arm `values: any[int32] => ...`. A ternary can give one or the other to it:
+`let found: Option[any[int32]] = ready ? any(1, 2) : None`.
 
 An `any[int32]` converts to an `any[int64]`, and a junction of a class converts to a
 junction of a protocol that the class follows. The new junction has copies of the
@@ -115,6 +119,8 @@ These are errors when you compile:
   for each member (`E0431`). Handle the effect inside the function, or keep the
   values in a list and loop over it. The parts of a junction may perform:
   `any(perform Ask.next(1), 2)`, `values > perform Ask.next(2)`.
+- A call that ends a [`linear` or `affine`](../04-expert/13-linear-and-affine.md)
+  variable once for each member (`E0395`).
 
 These stop the program when it runs: a compound write to an `Option` field that
 holds `None`, and a conversion to a protocol of an object that contains itself.

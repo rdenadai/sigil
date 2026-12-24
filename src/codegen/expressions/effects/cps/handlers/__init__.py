@@ -16,7 +16,7 @@ class HandlerSignatureCPSCodegenMixin:
                 continue
             visited.add(id(child))
             if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}:
-                yield str(child.value)
+                yield "self" if child.value == "super" else str(child.value)
                 if (name := self._generic_local_name(child)) is not None:  # type: ignore[attr-defined]
                     yield name
             if isinstance(child.value, (ASTNode, list, tuple)):
