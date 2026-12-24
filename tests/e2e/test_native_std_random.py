@@ -231,7 +231,7 @@ def test_the_system_gives_seeds_and_secure_bytes(tmp_path: Path) -> None:
     source = f"""{HEADER}fn size(count: int64) -> int64:
     return match random.secure_bytes(count):
         Ok(bytes) => bytes.len()
-        Err(_) => -1
+        Err(error) => error.reason == random.RandomReason.InvalidArgument ? -1 : -2
 
 fn main() -> Result[None, random.RandomError]:
     print(random.from_system().int_between({SMALLEST}, {LARGEST}) == random.from_system().int_between({SMALLEST}, {LARGEST}))
@@ -254,7 +254,7 @@ def test_main_reports_the_error(tmp_path: Path) -> None:
     source = f"{HEADER}fn main() -> Result[None, random.RandomError]:\n    let key = try random.secure_bytes(-1)\n    return Ok(None)\n"
     result = run_program(tmp_path, source)
     assert result.returncode == 1
-    assert result.stderr == "random error [invalid_argument]: secure_bytes: count must not be negative\n"
+    assert result.stderr == "random error [InvalidArgument]: secure_bytes: count must not be negative\n"
 
 
 def test_a_seed_works_at_compile_time_and_the_system_does_not(tmp_path: Path) -> None:

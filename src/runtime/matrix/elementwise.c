@@ -26,8 +26,9 @@ static const char *const SYMBOLS[] = {"+", "-", "*", "/"};
 
 /* broadcasting */
 
-const char *sigil_matrix_broadcast(const sigil_matrix *left, int64_t left_rank, const sigil_matrix *right,
-                                   int64_t right_rank, int64_t *rank, int64_t *shape, sigil_matrix_note *note) {
+sigil_matrix_problem sigil_matrix_broadcast(const sigil_matrix *left, int64_t left_rank,
+                                            const sigil_matrix *right, int64_t right_rank, int64_t *rank,
+                                            int64_t *shape, sigil_matrix_note *note) {
     *rank = left_rank > right_rank ? left_rank : right_rank;
     for (int64_t axis = 0; axis < *rank; ++axis) {
         /* Shapes line up at their last axis, and a missing one counts as 1. */
@@ -40,11 +41,11 @@ const char *sigil_matrix_broadcast(const sigil_matrix *left, int64_t left_rank, 
             sigil_matrix_write_shape(note, right->rank, right->shape);
             sigil_matrix_write(note, " do not fit together: axis %" PRId64 " of the result would need length %" PRId64
                                      " and %" PRId64, axis, one, other);
-            return "shape";
+            return MATRIX_SHAPE;
         }
         shape[axis] = one == 1 ? other : one;
     }
-    return NULL;
+    return MATRIX_FINE;
 }
 
 void sigil_matrix_steps(const sigil_matrix *matrix, int64_t axes, int64_t unit, int64_t rank, int64_t *steps) {
@@ -188,8 +189,9 @@ static uint8_t result_dtype(operation kind, uint8_t dtype) {
     return kind == DIVIDE && dtype != SIGIL_MATRIX_FLOAT32 ? SIGIL_MATRIX_FLOAT64 : dtype;
 }
 
-static const char *explain(operation kind, const sigil_matrix *result, int64_t position, const sigil_matrix *left,
-                           int64_t left_at, const sigil_matrix *right, int64_t right_at, sigil_matrix_note *note) {
+static sigil_matrix_problem explain(operation kind, const sigil_matrix *result, int64_t position,
+                                    const sigil_matrix *left, int64_t left_at, const sigil_matrix *right,
+                                    int64_t right_at, sigil_matrix_note *note) {
     int64_t x = sigil_matrix_read_integer(left->data, left_at, left->dtype);
     int64_t y = sigil_matrix_read_integer(right->data, right_at, right->dtype);
     if (kind == DIVIDE) {
@@ -201,11 +203,11 @@ static const char *explain(operation kind, const sigil_matrix *result, int64_t p
     sigil_matrix_write_position(note, result, position);
     if (kind == DIVIDE) {
         sigil_matrix_write(note, " has no exact float64");
-        return "conversion";
+        return MATRIX_CONVERSION;
     }
     sigil_matrix_write(note, ": %" PRId64 " %s %" PRId64 " does not fit in %s", x, SYMBOLS[kind], y,
                        sigil_matrix_dtype_names[left->dtype]);
-    return "overflow";
+    return MATRIX_OVERFLOW;
 }
 
 /* An operand that only this expression holds gives its storage to the result. */
@@ -214,14 +216,14 @@ static int can_reuse(const sigil_matrix *operand, uint8_t dtype, int64_t rank, c
            memcmp(operand->shape, shape, (size_t)rank * sizeof(int64_t)) == 0;
 }
 
-/* Returns NULL with a new reference in `result`, or the code of the problem that the note explains. */
-static const char *combine(operation kind, sigil_matrix *left, sigil_matrix *right, int reuse, sigil_matrix **result,
-                           sigil_matrix_note *note) {
+/* Returns MATRIX_FINE with a new reference in `result`, or the problem that the note explains. */
+static sigil_matrix_problem combine(operation kind, sigil_matrix *left, sigil_matrix *right, int reuse,
+                                    sigil_matrix **result, sigil_matrix_note *note) {
     int64_t rank, size, shape[SIGIL_MATRIX_MAX_RANK];
     uint8_t dtype = result_dtype(kind, left->dtype);
-    const char *problem = sigil_matrix_broadcast(left, left->rank, right, right->rank, &rank, shape, note);
-    if (problem == NULL) problem = sigil_matrix_check_shape(dtype, rank, shape, &size, note);
-    if (problem != NULL) return problem;
+    sigil_matrix_problem problem = sigil_matrix_broadcast(left, left->rank, right, right->rank, &rank, shape, note);
+    if (problem == MATRIX_FINE) problem = sigil_matrix_check_shape(dtype, rank, shape, &size, note);
+    if (problem != MATRIX_FINE) return problem;
     sigil_matrix *output = NULL;
     if (reuse && can_reuse(left, dtype, rank, shape)) output = left;
     else if (reuse && can_reuse(right, dtype, rank, shape)) output = right;
@@ -230,7 +232,7 @@ static const char *combine(operation kind, sigil_matrix *left, sigil_matrix *rig
         return sigil_matrix_no_memory(rank, shape, note);
     }
     *result = output;
-    if (size == 0) return NULL;
+    if (size == 0) return MATRIX_FINE;
 
     /* Neighbouring axes that each operand walks through in one run are one axis, so most calls are a single loop. */
     int64_t lengths[SIGIL_MATRIX_MAX_RANK] = {1}, left_steps[SIGIL_MATRIX_MAX_RANK], right_steps[SIGIL_MATRIX_MAX_RANK];
@@ -271,7 +273,7 @@ static const char *combine(operation kind, sigil_matrix *left, sigil_matrix *rig
             index[axis] = 0;
         }
     }
-    return NULL;
+    return MATRIX_FINE;
 }
 
 /* `left + right`. A NULL operand stands for the number at `scalar`, which has the element type of the other one. The
@@ -282,7 +284,8 @@ sigil_matrix *sigil_matrix_operate(int32_t kind, sigil_matrix *left, sigil_matri
     sigil_matrix number = {.refcount = 2, .size = 1, .dtype = known->dtype, .data = scalar};
     sigil_matrix_note note = {0};
     sigil_matrix *result;
-    if (combine((operation)kind, left != NULL ? left : &number, right != NULL ? right : &number, 1, &result, &note)) {
+    if (combine((operation)kind, left != NULL ? left : &number, right != NULL ? right : &number, 1, &result, &note) !=
+        MATRIX_FINE) {
         sigil_matrix_stop(names[kind], &note);
     }
     return result;
@@ -293,8 +296,8 @@ void sigil_matrix_combine(const sigil_string *name, int32_t kind, sigil_matrix *
                           sigil_matrix_result *result) {
     sigil_matrix_note note = {0};
     sigil_matrix *value;
-    const char *problem = combine((operation)kind, left, right, 0, &value, &note);
-    if (problem != NULL) {
+    sigil_matrix_problem problem = combine((operation)kind, left, right, 0, &value, &note);
+    if (problem != MATRIX_FINE) {
         sigil_matrix_fail(result, (const char *)sigil_string_bytes(name), problem, &note);
         return;
     }
@@ -305,7 +308,7 @@ void sigil_matrix_combine(const sigil_string *name, int32_t kind, sigil_matrix *
 static sigil_matrix *combine_or_stop(const char *name, operation kind, sigil_matrix *left, sigil_matrix *right) {
     sigil_matrix_note note = {0};
     sigil_matrix *result;
-    if (combine(kind, left, right, 0, &result, &note)) sigil_matrix_stop(name, &note);
+    if (combine(kind, left, right, 0, &result, &note) != MATRIX_FINE) sigil_matrix_stop(name, &note);
     return result;
 }
 

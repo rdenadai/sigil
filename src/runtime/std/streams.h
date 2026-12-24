@@ -14,28 +14,34 @@ typedef struct sigil_stream sigil_stream;
 
 enum { STREAM_READS = 1, STREAM_WRITES = 2 };
 
-/* An error that is not a Sigil value yet. `code` is NULL when nothing failed. */
+/* An error that is not a Sigil value yet, or a zeroed one when nothing failed. */
 typedef struct {
-    const char *code;
+    uint8_t happened;
+    cause why;
     char message[320];
 } failure;
 
-static inline failure failed(const char *code, const char *operation, const char *reason) {
-    failure result = {.code = code};
+static inline failure failed(cause why, const char *operation, const char *reason) {
+    failure result = {.happened = 1, .why = why};
     snprintf(result.message, sizeof(result.message), "%s: %s", operation, reason);
     return result;
 }
 
 static inline std_error failure_error(const failure *error) {
-    return (std_error){text(error->code), text(error->message)};
+    return new_error(error->why, text(error->message));
 }
 
-/* The NetError code of a libuv status. */
-const char *sigil_net_error_code(int status);
+/* The errno of a libuv status. libuv has some of its own, such as those of getaddrinfo, below -3000. */
+static inline int32_t system_number(int status) {
+    return status < 0 && status > -3000 ? -status : 0;
+}
+
+/* The reason of a NetError for a libuv status. */
+cause sigil_net_cause(int status);
 
 /* A TCP stream with no Sigil alias yet. Its native handle holds it until the close callback. */
 sigil_stream *sigil_stream_new_tcp(void);
-/* A pipe that uv_spawn connects to a child. Its errors use the codes of ProcessError. */
+/* A pipe that uv_spawn connects to a child. Its errors have the reasons of ProcessError. */
 sigil_stream *sigil_stream_new_pipe(uint8_t access);
 uv_stream_t *sigil_stream_handle(sigil_stream *stream);
 /* Close without draining: pending reads fail, unfinished writes are cancelled. */

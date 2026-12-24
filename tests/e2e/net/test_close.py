@@ -44,7 +44,7 @@ def test_close_drains_the_accepted_writes(tmp_path: Path) -> None:
         "    print(`{word(await net.close(s))} {shown(await net.read(s, 1))} {word(await net.write(s, []))}`)\n"
         "    return Ok(None)\n"
     )
-    expected = "closed closed closed\nok ok ok ok\nok closed closed\n"
+    expected = "Closed Closed Closed\nok ok ok ok\nok Closed Closed\n"
     with serve(late_reader, receive_buffer=4096) as server:
         check(tmp_path, server, source, expected, results=[b"ab" * 2**20 + b"end"])
 
@@ -60,13 +60,13 @@ def test_close_reports_the_first_failed_write(tmp_path: Path) -> None:
         "    let second = spawn(net.write(s, io.encode_utf8('x')))\n"
         "    let closing = spawn(net.close(s))\n"
         "    match await closing:\n"
-        "        Err(e) => print(`{e.code} {e.message}`)\n"
+        "        Err(e) => print(`{e.reason} {e.message}`)\n"
         "        _ => print('ok')\n"
         "    print(`{word(await first)} {word(await second)} {word(await net.close(s))}`)\n"
         "    return Ok(None)\n"
     )
     with serve(handler, receive_buffer=4096) as server:
-        expected = "connection_reset write: connection reset by peer\n" + "connection_reset " * 2 + "connection_reset\n"
+        expected = "ConnectionReset write: connection reset by peer\n" + "ConnectionReset " * 2 + "ConnectionReset\n"
         check(tmp_path, server, source, expected)
 
 
@@ -79,7 +79,7 @@ def test_close_reports_a_write_cancelled_while_it_drains(tmp_path: Path, cancell
         "    let closing = spawn(net.close(s))\n"
         f"    cancel({cancelled})\n"
         "    match await closing:\n"
-        "        Err(e) => print(`{e.code} {e.message}`)\n"
+        "        Err(e) => print(`{e.reason} {e.message}`)\n"
         "        _ => print('ok')\n"
         "    await watch('third', third)\n"
         "    print(word(await net.close(s)))\n"
@@ -94,7 +94,7 @@ def test_close_reports_a_write_cancelled_while_it_drains(tmp_path: Path, cancell
 
     with serve(handler, receive_buffer=4096) as server:
         for_peer = b"secondthird" if cancelled == "first" else b"third"
-        expected = "net_failure close: a write was cancelled before it drained\nthird ok\nnet_failure\n"
+        expected = "Other { errno: 0 } close: a write was cancelled before it drained\nthird ok\nOther { errno: 0 }\n"
         check(tmp_path, server, source, expected + f"{cancelled} cancelled\n", results=[for_peer])
 
 
@@ -120,7 +120,7 @@ def test_a_cancelled_close_abandons_the_stream(tmp_path: Path) -> None:
         time.sleep(0.5)
         return len(receive_all(connection)) < 2**24
 
-    expected = "big cancelled\nsmall cancelled\nother closed\nclosed\nclosed closed\n"
+    expected = "big cancelled\nsmall cancelled\nother Closed\nClosed\nClosed Closed\n"
     with serve(handler, receive_buffer=4096) as server:
         check(tmp_path, server, source, expected, results=[True])
 
@@ -136,7 +136,7 @@ def test_cancelling_the_last_awaiter_of_a_close_abandons_the_stream(tmp_path: Pa
         "    return Ok(None)\n"
     )
     with serve(late_reader, receive_buffer=4096) as server:
-        check(tmp_path, server, source, "close cancelled\nwrite cancelled\nclosed\n")
+        check(tmp_path, server, source, "close cancelled\nwrite cancelled\nClosed\n")
 
 
 def test_cancelled_reads_leave_the_bytes_for_the_next_reader(tmp_path: Path) -> None:

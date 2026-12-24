@@ -250,7 +250,7 @@ This prints:
 
 ```text
 [2, 2]
-Err(MatrixError { code: conversion, message: matrix.convert: the value 1.5 at [0] has no exact int32 })
+Err(MatrixError { reason: Conversion, message: matrix.convert: the value 1.5 at [0] has no exact int32 })
 ```
 
 ## Shapes and joins

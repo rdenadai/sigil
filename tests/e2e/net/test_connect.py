@@ -17,11 +17,11 @@ pytestmark = [pytest.mark.e2e, E2E_SKIP]
 TRY = (
     "async fn attempt(host: string, port: int32) -> None:\n"
     "    match await net.connect(host, port):\n"
-    "        Err(e) => print(`{e.code}: {e.message}`)\n"
+    "        Err(e) => print(`{e.reason}: {e.message}`)\n"
     "        _ => print('connected')\n\n"
     "async fn lookup(host: string) -> None:\n"
     "    match await net.resolve(host):\n"
-    "        Err(e) => print(`{e.code}: {e.message}`)\n"
+    "        Err(e) => print(`{e.reason}: {e.message}`)\n"
     "        Ok(addresses) => print(addresses)\n"
     "        _ => print('')\n\n"
 )
@@ -33,7 +33,7 @@ def run_both(tmp_path: Path, source: str, expected: tuple[int, str, str]) -> Non
         assert (result.returncode, result.stdout, result.stderr) == expected
 
 
-def test_invalid_arguments_and_numeric_addresses(tmp_path: Path) -> None:
+def test_InvalidArguments_and_numeric_addresses(tmp_path: Path) -> None:
     source = TRY + (
         "async fn main() -> None:\n"
         "    await attempt('', 80)\n"
@@ -43,7 +43,7 @@ def test_invalid_arguments_and_numeric_addresses(tmp_path: Path) -> None:
         "    let long = 'a'\n"
         "    for i in 0..9:\n        long := `{long}{long}`\n"
         "    match await net.resolve(long):\n"
-        "        Err(e) => print(e.code)\n"
+        "        Err(e) => print(e.reason)\n"
         "        _ => print('resolved')\n"
         "    await lookup('127.0.0.1')\n"
         "    await lookup('::1')\n"
@@ -51,10 +51,10 @@ def test_invalid_arguments_and_numeric_addresses(tmp_path: Path) -> None:
     name = "the host must be a name without NUL characters"
     port = "the port must be between 1 and 65535"
     expected = (
-        f"invalid_argument: connect '' port 80: {name}\n"
-        + "".join(f"invalid_argument: connect '127.0.0.1' port {value}: {port}\n" for value in (0, -1, 65536))
-        + f"invalid_argument: resolve '': {name}\n" * 2
-        + "invalid_argument\n"
+        f"InvalidArgument: connect '' port 80: {name}\n"
+        + "".join(f"InvalidArgument: connect '127.0.0.1' port {value}: {port}\n" for value in (0, -1, 65536))
+        + f"InvalidArgument: resolve '': {name}\n" * 2
+        + "InvalidArgument\n"
         + "[127.0.0.1]\n[::1]\n"
     )
     run_both(tmp_path, source, (0, expected, ""))
@@ -71,7 +71,7 @@ def test_a_refused_connection_ends_async_main(tmp_path: Path) -> None:
             "    print('never')\n"
             "    return Ok(None)\n"
         )
-        error = f"net error [connection_refused]: connect '127.0.0.1' port {port}: connection refused\n"
+        error = f"net error [ConnectionRefused]: connect '127.0.0.1' port {port}: connection refused\n"
         run_both(tmp_path, source, (1, "", error))
 
 
@@ -136,7 +136,7 @@ def test_a_connection_that_nobody_takes_is_closed(tmp_path: Path) -> None:
     def run(server: Server) -> None:
         for binary in binaries(tmp_path, IMPORTS + source.replace("PORT", str(server.port))):
             result = run_asan_binary(binary)
-            assert (result.returncode, result.stdout) == (0, "ok\nclosed\n"), result.stderr
+            assert (result.returncode, result.stdout) == (0, "ok\nClosed\n"), result.stderr
             assert sorted(map(str, server.take_results())) == ["b''", "b'ab'"]
 
     with serve(receive_all) as server:

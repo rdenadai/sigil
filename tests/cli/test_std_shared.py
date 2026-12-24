@@ -19,7 +19,7 @@ from src.module_compiler import compile_module_graph
 from src.module_graph import ENTRY_MODULE_KEY
 from tests.cli.std_modules import analyze, errors
 
-IMPORTS = "import std.shared as shared\nfrom std.shared import SharedBuffer, SharedError\n\n"
+IMPORTS = "import std.shared as shared\nfrom std.shared import SharedBuffer, SharedError, SharedReason\n\n"
 SYNC = "fn main() -> None:\n    print(1)\n"
 USES = (
     "let made: Result[SharedBuffer, SharedError] = shared.create(name='a', size=8)",
@@ -79,12 +79,14 @@ def test_names_that_std_shared_does_not_export_are_unknown(tmp_path: Path, name:
     )
 
 
-MAIN = "fn main() -> Result[None, {error}]:\n    return Err({error} {{ code: 'c', message: 'm' }})\n"
+MAIN = "fn main() -> Result[None, {error}]:\n    return Err({error} {{ reason: {reason}, message: 'm' }})\n"
 
 
 @pytest.mark.parametrize("prefix", ["", "async "])
 def test_main_reports_the_error_record_of_std_shared(tmp_path: Path, prefix: str) -> None:
-    graph, analyses = analyze(tmp_path, IMPORTS + prefix + MAIN.format(error="SharedError"))
+    graph, analyses = analyze(
+        tmp_path, IMPORTS + prefix + MAIN.format(error="SharedError", reason="SharedReason.NotFound")
+    )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses), context=binding.create_context())
     llvm_module.verify()
     assert "call void @sigil_std_error_report(" in str(llvm_module.get_function("main"))
@@ -92,8 +94,8 @@ def test_main_reports_the_error_record_of_std_shared(tmp_path: Path, prefix: str
 
 
 def test_a_local_record_named_shared_error_is_not_the_std_one(tmp_path: Path) -> None:
-    local = "record SharedError:\n    code: string\n    message: string\n\n"
-    assert "main must return" in errors(tmp_path, local + MAIN.format(error="SharedError"))
+    local = "record SharedError:\n    reason: string\n    message: string\n\n"
+    assert "main must return" in errors(tmp_path, local + MAIN.format(error="SharedError", reason="'r'"))
 
 
 def test_views_are_direct_calls_and_link_no_event_loop(tmp_path: Path) -> None:

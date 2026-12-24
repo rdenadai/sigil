@@ -22,7 +22,7 @@ PARENT = (
     "    let ended = await process.run(env.args().get(0), [role])\n"
     "    return match ended:\n"
     "        Ok(ran) => `{io.decode_utf8(ran.stdout).trim()}{io.decode_utf8(ran.stderr).trim()}`\n"
-    "        Err(error) => error.code\n"
+    "        Err(error) => `{error.reason}`\n"
     "        _ => '?'\n\n"
 )
 CHILD = "import std.env as env\nimport std.process as process\n\n"
@@ -141,7 +141,7 @@ def test_a_mapping_outlives_the_name_and_a_child_that_dies(tmp_path: Path, name:
         child,
         "Runtime error: shared buffer: offset 8 out of range for a 1-byte access in a 8-byte buffer\n"
         "\n"
-        f"shared error [invalid_argument]: open '': {rule}\n"
-        f"shared error [not_found]: open '{name}': No such file or directory\n"
+        f"shared error [InvalidArgument]: open '': {rule}\n"
+        f"shared error [NotFound]: open '{name}': No such file or directory\n"
         "3\n",
     )

@@ -1,5 +1,12 @@
 module std.worker
 
+export enum WorkerReason:
+    Trapped
+    Cancelled
+    Closed
+    InvalidArgument
+    Other { errno: int32 }
+
 export record WorkerError:
-    code: string
+    reason: WorkerReason
     message: string

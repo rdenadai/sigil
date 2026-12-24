@@ -28,8 +28,8 @@ def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
         "    let text: string = io.decode_utf8(data=[byte(65)])\n"
         "    let data: list[byte] = io.encode_utf8(text=text)\n"
         "    let pause: Callable[int64, Task[Result[None, IoError]]] = io.sleep\n"
-        "    let error = IoError { code: 'closed', message: 'done' }\n"
-        "    print(error.code)\n",
+        "    let error = IoError { reason: io.IoReason.Closed, message: 'done' }\n"
+        "    print(error.reason)\n",
     )
 
 
@@ -63,11 +63,14 @@ def test_input_in_async_code_points_to_read_line(tmp_path: Path) -> None:
     assert error.help == "Await io.read_line() from std.io instead of calling input()"
 
 
-MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ code: 'c', message: 'm' }})\n"
+MAIN = "async fn main() -> Result[None, {error}]:\n    return Err({error} {{ reason: {reason}, message: 'm' }})\n"
 
 
 def test_async_main_reports_the_error_record_of_std_io(tmp_path: Path) -> None:
-    graph, analyses = analyze(tmp_path, "from std.io import IoError as Failure\n\n" + MAIN.format(error="Failure"))
+    graph, analyses = analyze(
+        tmp_path,
+        "from std.io import IoError as Failure, IoReason\n\n" + MAIN.format(error="Failure", reason="IoReason.Closed"),
+    )
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     llvm_module.verify()
     entry = str(llvm_module.get_function("main"))
@@ -76,14 +79,18 @@ def test_async_main_reports_the_error_record_of_std_io(tmp_path: Path) -> None:
 
 
 def test_async_main_rejects_a_local_record_named_io_error(tmp_path: Path) -> None:
-    local = "record IoError:\n    code: string\n    message: string\n\n"
-    assert "async main must return" in errors(tmp_path, local + MAIN.format(error="IoError"))
-    imported = errors(tmp_path, "from lib import IoError\n\n" + MAIN.format(error="IoError"), lib="export " + local)
+    local = "record IoError:\n    reason: string\n    message: string\n\n"
+    assert "async main must return" in errors(tmp_path, local + MAIN.format(error="IoError", reason="'r'"))
+    imported = errors(
+        tmp_path, "from lib import IoError\n\n" + MAIN.format(error="IoError", reason="'r'"), lib="export " + local
+    )
     assert "async main must return" in imported
 
 
 def test_a_synchronous_main_reports_io_error_too(tmp_path: Path) -> None:
-    source = "from std.io import IoError\n\n" + MAIN.format(error="IoError").removeprefix("async ")
+    source = "from std.io import IoError, IoReason\n\n" + MAIN.format(
+        error="IoError", reason="IoReason.Closed"
+    ).removeprefix("async ")
     graph, analyses = analyze(tmp_path, source)
     llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
     assert "call void @sigil_std_error_report(" in str(llvm_module.get_function("main"))

@@ -142,8 +142,9 @@ change what a seed gives. A test holds them.
 
 An `Rng` is not for secrets: a few values are enough to compute the others. So
 `secure_bytes` is a function of the module, no method of `Rng` returns bytes, and the
-guide says it before anything else. Its errors are `invalid_argument` for a negative
-count and `unavailable` when the system refuses. `main` can return a `RandomError`.
+guide says it before anything else. The `reason` of its error
+([SEP-061](061-errors-of-the-standard-library.md)) is `InvalidArgument` for a negative
+count and `Unavailable` when the system refuses. `main` can return a `RandomError`.
 `from_system` stops the program in that case, since a program can do nothing about it.
 
 ## In async functions

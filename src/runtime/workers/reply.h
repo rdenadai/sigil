@@ -32,9 +32,9 @@ static inline uint8_t *new_reply(const sigil_worker_reply *reply, uint8_t ok) {
     return result;
 }
 
-static inline void *failed_reply(const sigil_worker_reply *reply, const char *code, const char *message) {
+static inline void *failed_reply(const sigil_worker_reply *reply, cause why, const char *message) {
     uint8_t *result = new_reply(reply, 0);
-    std_error error = {text(code), text(message)};
+    std_error error = new_error(why, text(message));
     memcpy(result + reply->error_offset, &error, sizeof(error));
     return result;
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from itertools import product
 from typing import Any
 
+from src.analyzer.renamed_names import mark_compared_code
 from src.analyzer.comptime import merged_integer
 from src.analyzer.expressions.static_values import COMPILER_TYPES
 from src.analyzer.schema import TypeMismatchError
@@ -45,6 +46,7 @@ from src.parser.schema import ASTNode, ASTType
 
 class JunctionOperatorAnalyzerMixin:
     def _visit_BinaryExpression(self: Any, node: ASTNode) -> ASTNode:
+        mark_compared_code(node)
         previous_expected = self._expected_expression_type
         if node.children[0].type == ASTType.MATRIX_LITERAL:
             self._expected_expression_type = None  # The other operand, or else the expected type, decides later.

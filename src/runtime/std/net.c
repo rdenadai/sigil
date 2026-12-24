@@ -51,7 +51,7 @@ static void release_lookup(void *env) {
     if (!search->busy) free_lookup(search);
 }
 
-static void fail_lookup(lookup *search, const char *code, const char *reason) {
+static void fail_lookup(lookup *search, cause why, const char *reason) {
     char operation[280];
     const char *host = search->host != NULL ? search->host : "";
     if (search->string_ops != NULL) {
@@ -59,7 +59,7 @@ static void fail_lookup(lookup *search, const char *code, const char *reason) {
     } else {
         snprintf(operation, sizeof(operation), "connect '%s' port %d", host, (int)search->port);
     }
-    failure error = failed(code, operation, reason);
+    failure error = failed(why, operation, reason);
     if (search->string_ops != NULL) {
         addresses_result *result = allocate(sizeof(*result));
         result->error = failure_error(&error);
@@ -79,7 +79,7 @@ static void finish_resolve(lookup *search) {
     size_t count = 0;
     for (struct addrinfo *item = search->addresses; item != NULL; item = item->ai_next) count += usable(item);
     if (count == 0) {
-        fail_lookup(search, "dns_failed", "no usable address");
+        fail_lookup(search, because(NET_DNS_FAILED), "no usable address");
         return;
     }
     sigil_string **names = allocate(count * sizeof(*names));
@@ -156,9 +156,9 @@ static void connect_next(lookup *search) {
         connection_failed(search, status);
     }
     if (search->refusal == 0) {
-        fail_lookup(search, "dns_failed", "no usable address");
+        fail_lookup(search, because(NET_DNS_FAILED), "no usable address");
     } else {
-        fail_lookup(search, sigil_net_error_code(search->refusal), uv_strerror(search->refusal));
+        fail_lookup(search, sigil_net_cause(search->refusal), uv_strerror(search->refusal));
     }
 }
 
@@ -169,7 +169,7 @@ static void looked_up(uv_getaddrinfo_t *request, int status, struct addrinfo *ad
     if (search->task == NULL) {
         free_lookup(search);
     } else if (status != 0) {
-        fail_lookup(search, "dns_failed", uv_strerror(status));
+        fail_lookup(search, because(NET_DNS_FAILED), uv_strerror(status));
     } else if (search->string_ops != NULL) {
         finish_resolve(search);
     } else {
@@ -181,11 +181,11 @@ static void start_lookup(sigil_task *task, void *env) {
     lookup *search = env;
     search->task = task;
     if (search->host == NULL) {
-        fail_lookup(search, "invalid_argument", "the host must be a name without NUL characters");
+        fail_lookup(search, because(NET_INVALID_ARGUMENT), "the host must be a name without NUL characters");
         return;
     }
     if (search->string_ops == NULL && (search->port < 1 || search->port > 65535)) {
-        fail_lookup(search, "invalid_argument", "the port must be between 1 and 65535");
+        fail_lookup(search, because(NET_INVALID_ARGUMENT), "the port must be between 1 and 65535");
         return;
     }
     search->request.data = search;
@@ -195,7 +195,7 @@ static void start_lookup(sigil_task *task, void *env) {
         search->busy = 1;
     } else {
         /* libuv rejects a name that is too long or cannot be encoded before any lookup. */
-        fail_lookup(search, "invalid_argument", uv_strerror(status));
+        fail_lookup(search, because(NET_INVALID_ARGUMENT), uv_strerror(status));
     }
 }
 
