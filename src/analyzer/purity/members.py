@@ -7,7 +7,6 @@ from typing import Any
 
 from src.analyzer.expressions.builtin_members import MUTATING_METHODS
 from src.analyzer.ownership.marks import finished_parameter
-from src.analyzer.expressions.text import stringable_signature
 from src.analyzer.purity.calls import Arguments
 from src.analyzer.purity.cells import ELEMENT, PARAMETER, Cell, join
 from src.analyzer.purity.facts import (
@@ -18,12 +17,15 @@ from src.analyzer.purity.facts import (
     UNKNOWN,
     signature_of,
 )
-from src.analyzer.purity.texts import TO_STRING
+from src.analyzer.purity.texts import EQUALS, HASH, OPERATIONS, TO_STRING
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
+    ArrayType,
     ClassType,
+    CollectionType,
     GenericType,
     JunctionType,
+    MapType,
     ProtocolType,
     SemanticType,
     TypeParameterType,
@@ -120,10 +122,14 @@ class MemberScannerMixin:
         arguments = self.arguments(member, member.children)
         data = member.metadata
         if "builtin_member" in data:
+            self.compare_elements(member, receiver, arguments)
             return self.call_builtin_method(name, data["builtin_member"], receiver, arguments, node)
         if "provided_method" in data:
-            if name == TO_STRING:
-                self.text(receiver, data["provided_method"], member)
+            kind = data["provided_method"]
+            if name == EQUALS:
+                self.compare(receiver, next(iter(arguments.values()), None), kind, member)
+            elif name in {HASH, TO_STRING}:
+                self.operate(name, (receiver,), kind, member)
             return None
         method = self.home._called_methods.get(id(member))
         if method is None:
@@ -198,9 +204,12 @@ class MemberScannerMixin:
             method = protocol.methods.get(name)
         if method is not None:
             self.apply_defaults(method, member, given, data.get("default_type_substitutions", {}))
-        is_text = method is not None and name == TO_STRING and stringable_signature(method) is not None
-        if is_text and isinstance(kind, (ProtocolType, GenericType)):
-            self.text(receiver, kind, member)
+        if (
+            name in OPERATIONS
+            and self.is_core_method(method, protocol)
+            and isinstance(kind, (ProtocolType, GenericType))
+        ):
+            self.operate(name, (receiver, *arguments.values()), kind, member)
             return Cell()
         leak: tuple[str, ...] | None = ()
         if method is None or BLOCKING in signature_of(method).effects:
@@ -257,6 +266,21 @@ class MemberScannerMixin:
             self.add((UNKNOWN,), node, self.calls(name))
             return self.unfollowed((receiver, *arguments.values()), node, None, text=f"'{name}'")
         return element
+
+    def compare_elements(self: Any, member: ASTNode, receiver: Cell | None, arguments: Arguments) -> None:
+        """Add what a method of a collection does to find a value."""
+        name, kind = str(member.value), member.metadata.get("builtin_receiver")
+        value = next(iter(arguments.values()), None)
+        element = receiver.field(ELEMENT) if receiver is not None else None
+        if isinstance(kind, MapType) and name == "contains" and "value" in arguments:
+            self.compare(element, value, kind.value, member)
+        elif isinstance(kind, MapType) and name in {"contains", "get", "remove", "set"}:
+            self.look_up(element, value, kind.key, member)
+        elif isinstance(kind, CollectionType) and kind.name.startswith("set["):
+            if name in {"add", "contains", "remove"}:
+                self.look_up(element, value, kind.element, member)
+        elif isinstance(kind, (ArrayType, CollectionType)) and name == "contains":
+            self.compare(element, value, kind.element, member)
 
     def construct(self: Any, symbol: Any, kind: Any, arguments: Arguments, node: ASTNode) -> Cell:
         """Create an object: the initializers of its fields and its constructor run."""

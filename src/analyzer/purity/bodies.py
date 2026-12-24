@@ -33,9 +33,19 @@ from src.analyzer.purity.facts import (
 from src.analyzer.purity.frames import Frame, FrameMixin, Specialized, ValueCall
 from src.analyzer.purity.members import MemberScannerMixin
 from src.analyzer.purity.statements import StatementScannerMixin
-from src.analyzer.purity.texts import TextScannerMixin
+from src.analyzer.purity.texts import EQUALS, TextScannerMixin
 from src.analyzer.symbols import FunctionSymbol, VariableSymbol
-from src.analyzer.types import STRING, IteratorType, MapType, SemanticType
+from src.analyzer.types import (
+    STRING,
+    ArrayType,
+    CollectionType,
+    IteratorType,
+    JunctionType,
+    MapType,
+    SemanticType,
+    TupleType,
+)
+from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 # The value of these nodes is a value of their children.
@@ -51,7 +61,6 @@ TRANSPARENT = frozenset(
 HOLDERS = frozenset(
     {
         ASTType.BINARY_EXPRESSION,
-        ASTType.LOGICAL_EXPRESSION,
         ASTType.CHAINED_COMPARISON_EXPRESSION,
         ASTType.TYPE_TEST,
         ASTType.RANGE_EXPRESSION,
@@ -60,9 +69,6 @@ HOLDERS = frozenset(
         ASTType.ARRAY_LITERAL,
         ASTType.LIST_LITERAL,
         ASTType.MATRIX_LITERAL,
-        ASTType.TUPLE_LITERAL,
-        ASTType.SET_LITERAL,
-        ASTType.MAP_LITERAL,
     }
 )
 # Nothing runs, and the value is new.
@@ -139,6 +145,11 @@ PARTS = frozenset(
         ASTType.ROW_FIELD,
     }
 )
+
+
+def _operator(node: ASTNode) -> str:
+    value = node.value[1] if isinstance(node.value, list) else node.value
+    return str(value.value if isinstance(value, (TokenKeyword, TokenOperator)) else value).lower()
 
 
 def method_name(node: ASTNode) -> str:
@@ -222,9 +233,13 @@ class BodyScanner(
         self.frames.append(frame)
         return self.finished(frame)
 
-    def scan_text(self, kind: SemanticType, node: ASTNode) -> Facts:
-        """Scan the text of a value that a caller gives."""
-        self.text(self.parameter(self.frame, "self", kind), kind, node)
+    def scan_operation(self, name: str, kind: SemanticType, node: ASTNode) -> Facts:
+        """Scan the text, the comparison or the hash of a value that a caller gives."""
+        value = self.parameter(self.frame, "self", kind)
+        if name == EQUALS:
+            self.compare(value, value, kind, node)
+        else:
+            self.operate(name, (value,), kind, node)
         self.frames.append(self.frame)
         return self.finished(self.frame)
 
@@ -530,12 +545,71 @@ class BodyScanner(
                 join(result.field(name), value.field(ELEMENT) if spread else value)
         return result
 
+    def _logical_expression(self, node: ASTNode) -> Cell | None:
+        result = self.held(node)
+        operator = _operator(node)
+        left, right = node.children
+        if operator in {"==", "!="}:
+            self.compare_operands(left, right, node)
+        elif operator in {"in", "not in"}:
+            self.search(left, right, node)
+        return result
+
+    def compare_operands(self, left: ASTNode, right: ASTNode, node: ASTNode) -> None:
+        """Add what `==` of two operands does. One of them can have a wider type, whose parts are others."""
+        kinds, values = (self.type_of(left), self.type_of(right)), (self.expression(left), self.expression(right))
+        if kinds[0] == kinds[1]:
+            self.compare(*values, kinds[0], node)
+            return
+        for kind in kinds:
+            if any(True for _ in self.text_objects(kind)):
+                first, second = (value.collapse() if value is not None else None for value in values)
+                self.compare(first, second, kind, node)
+
+    def search(self, value: ASTNode, container: ASTNode, node: ASTNode) -> None:
+        """Add what `value in container` does."""
+        kind, held, wanted = self.type_of(container), self.expression(container), self.expression(value)
+        if not any(True for _ in self.text_objects(kind)):
+            return
+        members = kind.members if isinstance(kind, JunctionType) else (kind,)
+        for member in members:
+            element = held.field(ELEMENT) if held is not None else None
+            if isinstance(kind, JunctionType) and element is not None:
+                element = element.collapse()
+            if isinstance(member, MapType):
+                self.look_up(element, wanted, member.key, node)
+            elif isinstance(member, CollectionType) and member.name.startswith("set["):
+                self.look_up(element, wanted, member.element, node)
+            elif isinstance(member, (ArrayType, CollectionType)):
+                self.compare(element, wanted, member.element, node)
+            elif isinstance(member, TupleType):
+                for part in member.elements:
+                    self.compare(held.collapse() if held is not None else None, wanted, part, node)
+
+    def _set_literal(self, node: ASTNode) -> Cell | None:
+        result = self.held(node)
+        kind = self.type_of(node)
+        if result is not None and isinstance(kind, (CollectionType, MapType)):
+            keys = result.field(ELEMENT)
+            self.look_up(keys, keys, kind.key if isinstance(kind, MapType) else kind.element, node)
+        return result
+
+    _map_literal = _set_literal
+
+    def _tuple_literal(self, node: ASTNode) -> Cell | None:
+        """A tuple holds frozen copies of its parts."""
+        result = self.held(node)
+        self.copy_keys(result, self.type_of(node), node)
+        return result
+
     def _cast_expression(self, node: ASTNode) -> Cell | None:
         value: Cell | None = None
         for child in node.children:
             value = join(value, self.expression(child))
             if self.type_of(node) == STRING:
                 self.text(value, self.type_of(child), node)
+            else:
+                self.copy_keys(value, self.type_of(node), node)
         return value
 
     def element(self, value: Cell | None, source: ASTNode) -> Cell | None:

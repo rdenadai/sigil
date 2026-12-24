@@ -3,45 +3,82 @@
 
 #include <stdbool.h>
 
-static uint64_t sigil_set_slot(const sigil_set *set, const void *value, uint8_t *found) {
-    if (set->index_capacity == 0 || set->list->ops.hash == NULL) {
-        *found = 0;
-        return 0;
-    }
-    uint64_t slot = sigil_hash_slot(set->list->ops.hash(value), set->index_capacity);
-    for (uint64_t probes = 0; probes < set->index_capacity; ++probes) {
-        uint64_t entry = set->index[slot];
-        if (entry == 0) {
-            *found = 0;
-            return slot;
-        }
-        if (sigil_value_equals(&set->list->ops, sigil_list_at(set->list, entry - 1), value)) {
-            *found = 1;
-            return slot;
-        }
-        slot = (slot + 1) & (set->index_capacity - 1);
-    }
-    *found = 0;
-    return 0;
+/* See sigil_list_hold. A change to the set itself ends the hold first, and drops its reference last. */
+static void sigil_set_hold(const sigil_set *set) {
+    ++((sigil_set *)set)->refcount;
+    ++set->list->held;
 }
 
-static uint8_t sigil_set_rebuild_index(sigil_set *set, uint64_t capacity) {
-    uint64_t *index = calloc((size_t)capacity, sizeof(*index));
-    if (index == NULL) return 0;
-    uint64_t old_capacity = set->index_capacity;
-    uint64_t *old_index = set->index;
-    set->index = index;
-    set->index_capacity = capacity;
-    for (uint64_t i = 0; i < set->list->length; ++i) {
-        uint8_t found;
-        uint64_t slot = sigil_set_slot(set, sigil_list_at(set->list, i), &found);
-        if (found) {
-            free(index); set->index = old_index; set->index_capacity = old_capacity; return 0;
+static void sigil_set_drop(const sigil_set *set) {
+    --set->list->held;
+    sigil_set_release((sigil_set *)set);
+}
+
+static uint64_t sigil_set_slot(const sigil_set *set, uint64_t hash, const void *value, uint8_t *found) {
+    *found = 0;
+    if (set->index_capacity == 0) return 0;
+    uint64_t slot = sigil_hash_slot(hash, set->index_capacity);
+    for (uint64_t entry; (entry = set->index[slot]) != 0; slot = (slot + 1) & (set->index_capacity - 1)) {
+        if (sigil_value_equals(&set->list->ops, sigil_list_at(set->list, entry - 1), value)) {
+            *found = 1;
+            break;
         }
-        index[slot] = i + 1;
     }
-    free(old_index);
-    return 1;
+    return slot;
+}
+
+/* Add a value and return what happened, as SIGIL_MEMBER_*. */
+static uint8_t sigil_set_put(sigil_set *set, const void *value) {
+    if (set == NULL || value == NULL || sigil_refuse_change(set->list->frozen, set->list->held, "set")) {
+        return SIGIL_MEMBER_FAILED;
+    }
+    sigil_list *list = set->list;
+    uint8_t done = SIGIL_MEMBER_UNCHANGED;
+    uint8_t found;
+    sigil_set_hold(set);
+    uint64_t hash = list->ops.hash(value);
+    uint64_t slot = sigil_set_slot(set, hash, value, &found);
+    if (!found) {
+        uint64_t capacity = sigil_hash_index_capacity(set->index_capacity, list->length);
+        uint64_t *index = set->index;
+        if (capacity != set->index_capacity) {
+            index = sigil_hash_index_new(capacity, list->data, list->length, &list->ops);
+            slot = index == NULL ? 0 : sigil_hash_index_free(index, capacity, hash);
+        }
+        --list->held;
+        done = index != NULL && sigil_list_append(list, value) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
+        ++list->held;
+        if (index != set->index) {
+            free(done == SIGIL_MEMBER_CHANGED ? set->index : index);
+            if (done == SIGIL_MEMBER_CHANGED) {
+                set->index = index;
+                set->index_capacity = capacity;
+            }
+        }
+        if (done == SIGIL_MEMBER_CHANGED) set->index[slot] = list->length;
+    }
+    sigil_set_drop(set);
+    return done;
+}
+
+/* Move a value out of the set and return what happened, as SIGIL_MEMBER_*. */
+static uint8_t sigil_set_take(sigil_set *set, const void *value, void *destination) {
+    if (set == NULL || value == NULL || destination == NULL ||
+        sigil_refuse_change(set->list->frozen, set->list->held, "set")) return SIGIL_MEMBER_FAILED;
+    sigil_list *list = set->list;
+    uint8_t done = SIGIL_MEMBER_UNCHANGED;
+    uint8_t found;
+    sigil_set_hold(set);
+    uint64_t slot = sigil_set_slot(set, list->ops.hash(value), value, &found);
+    if (found) {
+        uint64_t index = set->index[slot] - 1;
+        sigil_hash_index_remove(set->index, set->index_capacity, slot, list->data, list->length, &list->ops);
+        --list->held;
+        done = sigil_list_pop(list, index, destination) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
+        ++list->held;
+    }
+    sigil_set_drop(set);
+    return done;
 }
 
 sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
@@ -58,7 +95,7 @@ sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t
     }
     for (uint64_t i = 0; i < length; ++i) {
         const uint8_t *value = (const uint8_t *)values + i * ops->size;
-        if (!sigil_set_contains(set, value) && !sigil_set_insert(set, value)) {
+        if (sigil_set_put(set, value) == SIGIL_MEMBER_FAILED) {
             sigil_set_release(set);
             return NULL;
         }
@@ -71,9 +108,12 @@ sigil_set *sigil_set_copy_frozen(const sigil_set *source) {
     /* Elements get frozen copies, as in sigil_list_new_frozen. */
     sigil_type_ops ops = source->list->ops;
     ops.shared = 0;
+    uint8_t shared = source->list->ops.shared;
+    sigil_set_hold(source);
     sigil_set *copy = sigil_set_new(&ops, source->list->data, source->list->length);
+    sigil_set_drop(source);
     if (copy == NULL) return NULL;
-    copy->list->ops.shared = source->list->ops.shared;
+    copy->list->ops.shared = shared;
     if (sigil_set_freeze(copy)) return copy;
     sigil_set_release(copy);
     return NULL;
@@ -89,9 +129,10 @@ static sigil_set *sigil_set_retype_impl(const sigil_set *source, const sigil_typ
         sigil_set_release(result);
         sigil_abort_oom();
     }
+    sigil_set_hold(source);
     for (uint64_t index = 0; index < source->list->length; ++index) {
         convert(sigil_list_at(source->list, index), value);
-        if (!sigil_set_insert(result, value) && !sigil_set_contains(result, value)) {
+        if (sigil_set_put(result, value) == SIGIL_MEMBER_FAILED) {
             if (target_ops->release != NULL) target_ops->release(value);
             free(value);
             sigil_set_release(result);
@@ -100,7 +141,9 @@ static sigil_set *sigil_set_retype_impl(const sigil_set *source, const sigil_typ
         if (target_ops->release != NULL) target_ops->release(value);
     }
     free(value);
-    if ((!preserve_frozen || source->list->frozen) && !sigil_set_freeze(result)) {
+    uint8_t freezes = !preserve_frozen || source->list->frozen;
+    sigil_set_drop(source);
+    if (freezes && !sigil_set_freeze(result)) {
         sigil_set_release(result);
         abort();
     }
@@ -135,35 +178,18 @@ uint8_t sigil_set_get(const sigil_set *set, uint64_t index, void *destination) {
 uint8_t sigil_set_contains(const sigil_set *set, const void *value) {
     if (set == NULL || value == NULL) return 0;
     uint8_t found;
-    sigil_set_slot(set, value, &found);
+    sigil_set_hold(set);
+    sigil_set_slot(set, set->list->ops.hash(value), value, &found);
+    sigil_set_drop(set);
     return found;
 }
 
 uint8_t sigil_set_remove(sigil_set *set, const void *value, void *destination) {
-    if (set == NULL || value == NULL || destination == NULL || sigil_refuse_frozen(set->list->frozen, "set")) return 0;
-    uint8_t found;
-    uint64_t slot = sigil_set_slot(set, value, &found);
-    if (!found) return 0;
-    uint64_t index = set->index[slot] - 1;
-    const sigil_list *list = set->list;
-    sigil_hash_index_remove(set->index, set->index_capacity, slot, sigil_list_at(list, 0), list->length, &list->ops);
-    return sigil_list_pop(set->list, index, destination);
+    return sigil_set_take(set, value, destination) == SIGIL_MEMBER_CHANGED;
 }
 
 uint8_t sigil_set_insert(sigil_set *set, const void *value) {
-    if (set == NULL || value == NULL || sigil_refuse_frozen(set->list->frozen, "set") || sigil_set_contains(set, value)) return 0;
-    if (set->index_capacity == 0) {
-        if (!sigil_set_rebuild_index(set, 8)) return 0;
-    } else if ((set->list->length + 1) * 10 >= set->index_capacity * 7) {
-        if (!sigil_set_rebuild_index(set, set->index_capacity * 2)) return 0;
-    }
-    uint64_t index = set->list->length;
-    if (!sigil_list_append(set->list, value)) return 0;
-    uint8_t found;
-    uint64_t slot = sigil_set_slot(set, value, &found);
-    if (found) return 0;
-    set->index[slot] = index + 1;
-    return 1;
+    return sigil_set_put(set, value) == SIGIL_MEMBER_CHANGED;
 }
 
 uint8_t sigil_set_freeze(sigil_set *set) { return set != NULL && sigil_list_freeze(set->list); }
@@ -171,10 +197,13 @@ uint8_t sigil_set_freeze(sigil_set *set) { return set != NULL && sigil_list_free
 uint8_t sigil_set_equals(const sigil_set *left, const sigil_set *right) {
     if (left == NULL || right == NULL) return left == right;
     if (sigil_set_len(left) != sigil_set_len(right)) return 0;
-    for (uint64_t i = 0; i < left->list->length; ++i) {
-        if (!sigil_set_contains(right, sigil_list_at(left->list, i))) return 0;
+    uint8_t same = 1;
+    sigil_set_hold(left);
+    for (uint64_t i = 0; same && i < left->list->length; ++i) {
+        same = sigil_set_contains(right, sigil_list_at(left->list, i));
     }
-    return 1;
+    sigil_set_drop(left);
+    return same;
 }
 
 uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right) {
@@ -183,7 +212,7 @@ uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right) 
     for (uint64_t i = 0; i < left->list->length; ++i) {
         const void *value = sigil_list_at(left->list, i);
         uint8_t found;
-        uint64_t slot = sigil_set_slot(right, value, &found);
+        uint64_t slot = sigil_set_slot(right, right->list->ops.hash(value), value, &found);
         if (!found) return 0;
         const void *right_value = sigil_list_at(right->list, right->index[slot] - 1);
         sigil_type_ops_equals equals = left->list->ops.content_equals != NULL
@@ -198,39 +227,44 @@ uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right) 
 uint64_t sigil_set_hash(const sigil_set *set) {
     if (set == NULL || set->list == NULL) return 0;
     uint64_t hash = 0;
+    sigil_set_hold(set);
     for (uint64_t i = 0; i < set->list->length; ++i) {
-        uint64_t value = set->list->ops.hash == NULL ? 0 : set->list->ops.hash(sigil_list_at(set->list, i));
+        uint64_t value = set->list->ops.hash(sigil_list_at(set->list, i));
         hash += value ^ (value >> 29);
     }
-    return hash ^ set->list->length;
+    hash ^= set->list->length;
+    sigil_set_drop(set);
+    return hash;
 }
 
 void sigil_print_set(const sigil_set *set, sigil_value_printer print) {
-    const sigil_list *list = set == NULL ? NULL : set->list;
-    sigil_print_items('{', '}', list == NULL ? NULL : list->data, list == NULL ? 0 : list->length,
-                      list == NULL ? 0 : list->ops.size, print);
+    if (set == NULL) {
+        sigil_put("{}");
+        return;
+    }
+    sigil_set_hold(set);
+    sigil_print_items('{', '}', set->list->data, set->list->length, set->list->ops.size, print);
+    sigil_set_drop(set);
 }
 
 uint8_t sigil_set_add(sigil_set *set, const void *value) {
-    if (set == NULL || value == NULL || sigil_refuse_frozen(set->list->frozen, "set")) return SIGIL_MEMBER_FAILED;
-    if (sigil_set_contains(set, value)) return SIGIL_MEMBER_UNCHANGED;
-    return sigil_set_insert(set, value) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
+    return sigil_set_put(set, value);
 }
 
 uint8_t sigil_set_discard(sigil_set *set, const void *value) {
-    if (set == NULL || value == NULL || sigil_refuse_frozen(set->list->frozen, "set")) return SIGIL_MEMBER_FAILED;
-    if (!sigil_set_contains(set, value)) return SIGIL_MEMBER_UNCHANGED;
-    const sigil_type_ops *ops = &set->list->ops;
-    void *removed = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+    if (set == NULL) return SIGIL_MEMBER_FAILED;
+    /* The removed value can own the set, so nothing reads the set after its release. */
+    const sigil_type_ops ops = set->list->ops;
+    void *removed = sigil_alloc_payload(1, (size_t)ops.size, ops.alignment);
     if (removed == NULL) return SIGIL_MEMBER_FAILED;
-    uint8_t done = sigil_set_remove(set, value, removed);
-    if (done && ops->release != NULL) ops->release(removed);
+    uint8_t done = sigil_set_take(set, value, removed);
+    if (done == SIGIL_MEMBER_CHANGED && ops.release != NULL) ops.release(removed);
     free(removed);
-    return done ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
+    return done;
 }
 
 uint8_t sigil_set_clear(sigil_set *set) {
-    if (set == NULL || sigil_refuse_frozen(set->list->frozen, "set") || !sigil_list_clear(set->list)) return 0;
+    if (set == NULL || sigil_refuse_change(set->list->frozen, set->list->held, "set") || !sigil_list_clear(set->list)) return 0;
     if (set->index_capacity != 0) memset(set->index, 0, (size_t)set->index_capacity * sizeof(*set->index));
     return 1;
 }

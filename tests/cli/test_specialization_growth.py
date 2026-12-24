@@ -246,7 +246,7 @@ fn main() -> None:
 """,
             },
             "main.sl",
-            11,
+            6,
             id="constructor_in_function",
         ),
         pytest.param(

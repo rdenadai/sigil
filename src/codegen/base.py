@@ -211,6 +211,7 @@ class CodegenBase:
         }
         self._type_ops_type: ir.IdentifiedStructType | None = None
         self._type_ops_cache: dict[object, ir.GlobalVariable] = {}
+        self._supported_records: set[str] = set()
         self._type_ops_callbacks_cache: dict[object, tuple[ir.Function, ...]] = {}
         self._junction_retype_callbacks: dict[tuple[SemanticType, SemanticType, bool], ir.Function] = {}
         self._complex_type = self.module.context.get_identified_type("sigil.complex")

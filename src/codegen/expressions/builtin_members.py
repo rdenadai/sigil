@@ -146,7 +146,7 @@ class BuiltinMemberCodegenMixin:
         key_type, value_type = receiver_type.key, receiver_type.value
         if member.value == "set":
             key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_set_key")
-            value, value_slot = self._emit_member_operand(arguments[1], value_type, "map_set_value")
+            value, value_slot = self._emit_member_operand(arguments[1], value_type, "map_set_value", key_type)
             self._emit_checked_member("map_set", receiver, key_slot, value_slot)
             self._release_collection_operand(arguments[0], key, key_type)
             self._release_collection_operand(arguments[1], value, value_type)
@@ -251,9 +251,19 @@ class BuiltinMemberCodegenMixin:
         self._builder.store(self._builder.zext(value, layout, name="bool_value") if kind == BOOL else value, slot)
         return slot
 
-    def _emit_member_operand(self: Any, argument: ASTNode, kind: SemanticType, name: str) -> tuple[ir.Value, ir.Value]:
-        """Emit an element or key argument and return its value and the address the runtime reads."""
-        value = self._emit_literal_element(argument, kind)
+    def _emit_member_operand(
+        self: Any, argument: ASTNode, kind: SemanticType, name: str, compared: SemanticType | None = None
+    ) -> tuple[ir.Value, ir.Value]:
+        """Emit an element or key argument and return its value and the address the runtime reads.
+
+        `compared` is the type that the runtime compares, when it is not the one of the argument.
+        """
+        if self._calls_method(compared or kind, "equals") and self._is_counted(kind):
+            value = self._own_expression_result(argument, self._emit_expression(argument, kind), kind)
+            self._track_expression_temporary(value, kind)
+            argument.metadata["held_operand"] = True
+        else:
+            value = self._emit_literal_element(argument, kind)
         return value, self._void_pointer(self._store_member_operand(value, kind, name))
 
     def _load_member_element(self: Any, slot: ir.Value, kind: SemanticType) -> ir.Value:
