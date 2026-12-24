@@ -442,10 +442,15 @@ class PurityAnalysis:
         return (owner, *self._subclasses.get(owner.type.name, ()))
 
     def conforming_classes(self, protocol: ProtocolSymbol, home: Any) -> list[ClassSymbol]:
-        """The classes that an object with the type of a protocol can have, by the names of their methods."""
+        """The classes that an object with the type of a protocol can have, by the names of their members."""
         names = protocol.methods.keys() - {TO_STRING}  # Every class has a text.
         classes = (symbol for symbol in self._types.values() if isinstance(symbol, ClassSymbol))
-        return [symbol for symbol in classes if all(home._find_method(symbol, name) for name in names)]
+        return [
+            symbol
+            for symbol in classes
+            if all(home._find_method(symbol, name) for name in names)
+            and all(home._find_attribute(symbol, name) for name in protocol.attributes)
+        ]
 
     def implementations(self, owner: ClassSymbol, method: FunctionSymbol) -> list[FunctionSymbol]:
         """The methods that a call through a class can run: what each subclass finds in its own order."""

@@ -229,3 +229,22 @@ def test_a_persistent_collection_uses_the_methods_of_its_elements(
     found = errors(tmp_path, PERSISTENT + function(parameters, returns, value))
 
     assert {code for code, *_ in found} == (set() if pure else {"E0390"})
+
+
+def test_a_class_without_the_fields_of_a_protocol_is_not_one_of_its_values(tmp_path: Path) -> None:
+    source = """\
+class Loud:
+    pub id: int32 = 1
+    pub fn equals(self, other: Self) -> bool:
+        print('no')
+        return true
+class Point:
+    pub v: int32 = 1
+protocol Named:
+    v: int32
+pure fn f(a: Named, b: Named) -> bool:
+    return a == b
+"""
+    assert errors(tmp_path, source) == []
+    (error,) = errors(tmp_path, source.replace("pub id", "pub v"))
+    assert error[0] == "E0390"
