@@ -250,7 +250,7 @@ class MemberScannerMixin:
             # A string: what its methods return is new.
             return Cell()
         element = receiver.field(ELEMENT)
-        if name in MUTATING_METHODS:
+        if name in MUTATING_METHODS and full_name != "matrix.sort":  # That one returns a sorted copy.
             self.write(receiver, node, f"calls '{name}' on it")
             for cell in arguments.values():
                 join(element, cell)

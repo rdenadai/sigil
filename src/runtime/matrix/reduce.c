@@ -1,5 +1,7 @@
-/* Reductions of a whole matrix or of one axis, which keeps the length 1. */
+/* Reductions of a whole matrix or of one axis, which keeps the length 1, and running totals. */
 #include "kernels.h"
+
+#include <math.h>
 
 /* In the order of MATRIX_REDUCTIONS in src/analyzer/matrix/methods.py. */
 typedef enum { SUM, PROD, MIN, MAX, MEAN, ARGMIN, ARGMAX, ALL, ANY } reduction;
@@ -98,7 +100,7 @@ static void divide_by(uint8_t *data, int64_t count, uint8_t dtype, int64_t lengt
     }
 }
 
-static void stop(reduction kind, const sigil_matrix *source, int64_t position) {
+static void stop(const char *operation, reduction kind, const sigil_matrix *source, int64_t position) {
     sigil_matrix_note note = {0};
     if (kind == MEAN) {
         sigil_matrix_write(&note, "the value %" PRId64 " at ",
@@ -111,7 +113,7 @@ static void stop(reduction kind, const sigil_matrix *source, int64_t position) {
         sigil_matrix_write(&note, ": the %s does not fit in %s", kind == SUM ? "sum" : "product",
                            sigil_matrix_dtype_names[source->dtype]);
     }
-    sigil_matrix_stop(NAMES[kind], &note);
+    sigil_matrix_stop(operation, &note);
 }
 
 /* Reduces `outer` blocks, each with `length` rows of `width` elements. */
@@ -130,7 +132,7 @@ static void reduce(reduction kind, const sigil_matrix *source, uint8_t *out, int
     for (int64_t index = 0; index < outer && width != 0; ++index) {
         int64_t wrong = KERNELS[kind][source->dtype](out + (size_t)index * out_step,
                                                      source->data + (size_t)index * in_step, length, width);
-        if (wrong >= 0) stop(kind, source, index * block + wrong);
+        if (wrong >= 0) stop(NAMES[kind], kind, source, index * block + wrong);
     }
     if (kind == MEAN) divide_by(out, outer * width, dtype, length);
 }
@@ -141,12 +143,7 @@ void sigil_matrix_reduce(int32_t kind, const sigil_matrix *source, uint8_t *out)
 }
 
 sigil_matrix *sigil_matrix_reduce_axis(int32_t kind, const sigil_matrix *source, int64_t axis) {
-    if (axis < 0 || axis >= source->rank) {
-        sigil_matrix_note note = {0};
-        sigil_matrix_write(&note, "axis %" PRId64 " out of range for the shape ", axis);
-        sigil_matrix_write_shape(&note, source->rank, source->shape);
-        sigil_matrix_stop(NAMES[kind], &note);
-    }
+    sigil_matrix_check_axis(NAMES[kind], source, axis);
     int64_t shape[SIGIL_MATRIX_MAX_RANK];
     memcpy(shape, source->shape, (size_t)source->rank * sizeof(int64_t));
     shape[axis] = 1;
@@ -157,4 +154,127 @@ sigil_matrix *sigil_matrix_reduce_axis(int32_t kind, const sigil_matrix *source,
     for (int64_t before = 0; before < axis; ++before) outer *= shape[before];
     reduce((reduction)kind, source, result->data, outer, source->shape[axis], result->size / outer);
     return result;
+}
+
+/* variance */
+
+/* Writes the variance, or its square root, of each column of `outer` blocks to `out`. The program computes in float64
+ * and rounds the result for a float32 matrix. */
+static void spread(const char *operation, const sigil_matrix *source, uint8_t *out, int64_t outer, int64_t length,
+                   int64_t width, int64_t ddof, int root) {
+    sigil_matrix_note note = {0};
+    if (outer * width == 0) return;
+    if (ddof < 0 || length <= ddof) {
+        if (ddof < 0) sigil_matrix_write(&note, "ddof is %" PRId64 ", and it must be 0 or more", ddof);
+        else sigil_matrix_write(&note, "ddof %" PRId64 " needs more than %" PRId64 " elements, not %" PRId64, ddof, ddof, length);
+        sigil_matrix_stop(operation, &note);
+    }
+    int narrow = source->dtype == SIGIL_MATRIX_FLOAT32;
+    double *mean = malloc((size_t)width * 2 * sizeof(double) + (size_t)source->size * sizeof(double));
+    if (mean == NULL) sigil_abort_oom();
+    double *squares = mean + width, *values = squares + width;
+    for (int64_t at = 0; at < source->size; ++at) {
+        if (narrow) {
+            values[at] = (double)((const float *)(const void *)source->data)[at];
+        } else if (source->dtype == SIGIL_MATRIX_FLOAT64) {
+            values[at] = ((const double *)(const void *)source->data)[at];
+        } else {
+            int64_t value = sigil_matrix_read_integer(source->data, at, source->dtype);
+            if (!sigil_matrix_is_exact(value, 53)) stop(operation, MEAN, source, at);
+            values[at] = (double)value;
+        }
+    }
+    for (int64_t block = 0; block < outer; ++block, values += length * width) {
+        for (int64_t j = 0; j < width; ++j) mean[j] = squares[j] = 0;
+        for (int64_t i = 0; i < length; ++i) {
+            for (int64_t j = 0; j < width; ++j) mean[j] += values[i * width + j];
+        }
+        for (int64_t j = 0; j < width; ++j) mean[j] /= (double)length;
+        for (int64_t i = 0; i < length; ++i) {
+            for (int64_t j = 0; j < width; ++j) {
+                double distance = values[i * width + j] - mean[j];
+                squares[j] += distance * distance;
+            }
+        }
+        for (int64_t j = 0; j < width; ++j) {
+            double result = squares[j] / (double)(length - ddof);
+            if (root) result = sqrt(result);
+            if (narrow) ((float *)(void *)out)[block * width + j] = (float)result;
+            else ((double *)(void *)out)[block * width + j] = result;
+        }
+    }
+    free(mean);
+}
+
+/* `source.var(axis, ddof)`, or `std` with `root`. The result goes to `out` when there is no axis. */
+sigil_matrix *sigil_matrix_spread(const sigil_matrix *source, uint8_t whole, int64_t axis, int64_t ddof, uint8_t root,
+                                  uint8_t *out) {
+    const char *operation = root ? "matrix.std" : "matrix.var";
+    if (whole) {
+        spread(operation, source, out, 1, source->size, 1, ddof, root);
+        return NULL;
+    }
+    sigil_matrix_check_axis(operation, source, axis);
+    int64_t shape[SIGIL_MATRIX_MAX_RANK], outer = 1;
+    memcpy(shape, source->shape, (size_t)source->rank * sizeof(int64_t));
+    shape[axis] = 1;
+    sigil_matrix *result = sigil_matrix_allocate(
+        operation, (sigil_matrix_dtype)result_dtype(MEAN, source->dtype), source->rank, shape);
+    if (result->size == 0) return result;
+    for (int64_t before = 0; before < axis; ++before) outer *= shape[before];
+    spread(operation, source, result->data, outer, source->shape[axis], result->size / outer, ddof, root);
+    return result;
+}
+
+/* running totals */
+
+#define RUN(NAME, TYPE, BODY)                                                                          \
+    static int64_t NAME(void *out, const void *in, int64_t length, int64_t width) {                    \
+        TYPE *total = out;                                                                             \
+        const TYPE *value = in;                                                                        \
+        for (int64_t at = 0; at < length * width; ++at) {                                              \
+            if (at < width) {                                                                          \
+                total[at] = value[at];                                                                 \
+            } else {                                                                                   \
+                TYPE next = total[at - width];                                                         \
+                BODY(next, value[at], 0, at, 0)                                                        \
+                total[at] = next;                                                                      \
+            }                                                                                          \
+        }                                                                                              \
+        return -1;                                                                                     \
+    }
+
+#define RUN_KERNELS(SUFFIX, TYPE, PLUS, MULTIPLIED) \
+    RUN(running_sum_##SUFFIX, TYPE, PLUS)           \
+    RUN(running_prod_##SUFFIX, TYPE, MULTIPLIED)
+
+RUN_KERNELS(int8, int8_t, CHECKED_ADD, CHECKED_TIMES)
+RUN_KERNELS(int32, int32_t, CHECKED_ADD, CHECKED_TIMES)
+RUN_KERNELS(int64, int64_t, CHECKED_ADD, CHECKED_TIMES)
+RUN_KERNELS(float32, float, ADD, TIMES)
+RUN_KERNELS(float64, double, ADD, TIMES)
+
+static sigil_matrix *accumulate(const char *operation, reduction kind, const sigil_matrix *source, int64_t axis) {
+    static const kernel runs[][6] = {FOR_NUMBERS(running_sum), FOR_NUMBERS(running_prod)};
+    sigil_matrix_check_axis(operation, source, axis);
+    sigil_matrix *result =
+        sigil_matrix_allocate(operation, (sigil_matrix_dtype)source->dtype, source->rank, source->shape);
+    if (source->size == 0) return result;
+    int64_t length = source->shape[axis], width = 1;
+    for (int64_t after = axis + 1; after < source->rank; ++after) width *= source->shape[after];
+    size_t bytes = sigil_matrix_element_sizes[source->dtype];
+    for (int64_t start = 0; start < source->size; start += length * width) {
+        int64_t wrong = runs[kind][source->dtype](result->data + (size_t)start * bytes,
+                                                  source->data + (size_t)start * bytes, length, width);
+        if (wrong >= 0) stop(operation, kind, source, start + wrong);
+    }
+    return result;
+}
+
+sigil_matrix *sigil_matrix_cumsum(const sigil_matrix *source, int64_t axis) {
+    return accumulate("matrix.cumsum", SUM, source, axis);
+}
+
+sigil_matrix *sigil_matrix_cumprod(const sigil_matrix *source, int64_t axis) {
+    return accumulate("matrix.cumprod", PROD, source, axis);
 }
