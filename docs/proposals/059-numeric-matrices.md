@@ -1,15 +1,15 @@
 ---
 sep: 059
-status: proposed
+status: accepted
 proposed: 2026-12-23
-approved:
+approved: 2026-12-23
 implemented:
 superseded-by:
 ---
 
 # Numeric Arrays and Matrices
 
-> **Status:** proposed. The syntax and APIs in this proposal are not implemented.
+> **Status:** accepted. The syntax and APIs in this proposal are not implemented.
 
 ## Motivation
 
