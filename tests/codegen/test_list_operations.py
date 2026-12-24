@@ -21,7 +21,7 @@ def test_codegen_lowers_list_append_and_len() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     assert 'call i8 @"sigil_list_append"' in ir_text
-    assert 'call i64 @"sigil_list_len"' in ir_text
+    assert 'call i64 @".sigil.list.len"' in ir_text
     assert 'call i8 @"sigil_list_get"' in ir_text
 
 

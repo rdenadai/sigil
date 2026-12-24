@@ -399,7 +399,7 @@ def test_codegen_keeps_junction_receiver_alive_while_evaluating_field_write_valu
     assert receiver_retain < value_call < field_write < receiver_release
 
 
-def test_codegen_lowers_len_list_via_generic_runtime() -> None:
+def test_codegen_lowers_len_of_a_list_inline() -> None:
     ir_text = _generate(
         """
         fn main() -> None:
@@ -407,7 +407,7 @@ def test_codegen_lowers_len_list_via_generic_runtime() -> None:
             let n: int64 = len(xs)
         """
     )
-    assert 'call i64 @"sigil_list_len"' in ir_text
+    assert 'call i64 @".sigil.list.len"' in ir_text
 
 
 def test_codegen_lowers_len_map_via_generic_runtime() -> None:

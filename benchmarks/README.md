@@ -43,21 +43,33 @@ machine in each round. It does not have the name of the machine or of the user.
 
 ## Compare
 
-To compare two commits, measure the compiler of another checkout with the programs of this one:
+To compare two commits, or two sets of flags, measure both in one run:
 
 ```sh
-uv run python benchmarks/run.py --flag=--optimize --compiler ../main --output old.json
+uv run python benchmarks/run.py --flag=--optimize --old-compiler ../main
+uv run python benchmarks/run.py --flag=--optimize --old-flags ""
+```
+
+`--old-compiler` is another checkout, which compiles the programs of this one. `--old-flags` has the other flags, `""`
+for none; without it, both sides use `--flag`. Everything that is not given is the same on both sides.
+
+The two sides take turns: the old and the new sample of a program follow each other, in a random order, so both meet
+the same machine. Each cell is new / old, the median of the ratios of these pairs, so 0.50 is half the time. It says
+`better` or `worse` when nine of ten pairs show the same difference and it is at least 3%, and `noise` otherwise. With
+less than ten repeats, chance alone can do that. Two equal builds gave `noise` in every cell at a load of 8.7. With
+`--output`, one file has both sides, and `--compare pair.json` shows it again.
+
+When the two sides cannot run together, compare two files:
+
+```sh
 uv run python benchmarks/run.py --flag=--optimize --output new.json
 uv run python benchmarks/run.py --compare old.json new.json
 ```
 
-Each cell is new / old, so 0.50 is half the time. It says `noise` when the middle halves of the two sets of samples
-overlap, or when the medians differ by less than 3%. Otherwise it says `better` or `worse`.
-
-This is a simple rule, not a proof. Two files come from two moments, and a laptop that is hot or busy can be three times
-slower for a minute. The runner also times a fixed piece of Python in each round, and `--compare` warns when that one
-or the load changed. Even so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 of 22 times,
-up to 1.33. Measure on a quiet machine, and measure a small difference again in the other order.
+Here `noise` means that the middle halves of the two sets of samples overlap, or that the medians differ by less than
+3%. Two files come from two moments, and a laptop that is hot or busy can be three times slower for a minute. The
+runner also times a fixed piece of Python in each round, and `--compare` warns when that one or the load changed. Even
+so, two files of one build, at loads of 2.8 and 5.6, gave a false `worse` for 4 of 22 times, up to 1.33.
 
 ## Example
 

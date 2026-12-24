@@ -22,7 +22,7 @@ from src.analyzer.types import (
     SemanticType,
     is_c_pointer,
 )
-from src.codegen.element_access import access_function
+from src.codegen.element_access import access_function, length_function
 from src.parser.schema import ASTNode
 
 
@@ -57,9 +57,7 @@ class BuiltinMemberCodegenMixin:
             owner = "set" if receiver_type.name.startswith("set[") else "list"
         element = receiver_type.element
         if member.value == "len":
-            return self._builder.call(
-                self._builtin_member_runtime(f"sigil_{owner}_len", _LENGTH, _POINTER), (receiver,), name="length"
-            )
+            return self._builder.call(length_function(self.module, owner), (receiver,), name="length")
         if member.value == "contains":
             runtime = self._builtin_member_runtime(f"sigil_{owner}_contains", _FLAG, _POINTER, _POINTER)
             value, slot = self._emit_member_operand(arguments[0], element, f"{owner}_contains_value")

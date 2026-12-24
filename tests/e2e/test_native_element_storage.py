@@ -46,6 +46,9 @@ static uint64_t next(void) { seed = seed * 6364136223846793005u + 14426950408889
 
 #define CHECK(condition) if (!(condition)) { fprintf(stderr, "%s, line %d: %s\\n", name, __LINE__, #condition); return 1; }
 
+uint64_t array_length(const void *);
+uint64_t list_length(const void *);
+
 #define DIFFERENTIAL(owner, type, equal, get, set, make) \\
 static uint8_t equal(const void *left, const void *right) { return *(const type *)left == *(const type *)right; } \\
 uint8_t get(const void *, uint64_t, void *); \\
@@ -85,6 +88,7 @@ static int check_##get(void) { \\
         CHECK(expected->length == actual->length && expected->refcount == actual->refcount) \\
     } \\
     CHECK(actual->mutation_version > 100) \\
+    CHECK(owner##_length(actual) == length && owner##_length(NULL) == sigil_##owner##_len(NULL)) \\
     CHECK(get(NULL, 0, &found) == 0 && set(NULL, 0, &found) == 0) \\
     actual->frozen = actual->held = 0; \\
     expected->frozen = expected->held = 0; \\
@@ -133,12 +137,12 @@ def test_every_operation_leaves_the_state_that_the_runtime_leaves(tmp_path: Path
                 builder.ret(builder.call(function, wrapper.args))
             driver.append(f"DIFFERENTIAL({owner}, {c_type}, equal_{owner}_{element}, {', '.join(names)}, {make})\n")
             checks.append(f"check_{names[0]}()")
-    length = length_function(module, "list")
-    wrapper = ir.Function(module, length.function_type, name="list_length")
-    builder = ir.IRBuilder(wrapper.append_basic_block("entry"))
-    builder.ret(builder.call(length, wrapper.args))
-    driver.append("uint64_t list_length(const void *);\n")
-    driver.append(f"int main(void) {{ return list_length(NULL) != 0 || {' || '.join(checks)}; }}\n")
+    for owner in HEADERS:
+        length = length_function(module, owner)
+        wrapper = ir.Function(module, length.function_type, name=f"{owner}_length")
+        builder = ir.IRBuilder(wrapper.append_basic_block("entry"))
+        builder.ret(builder.call(length, wrapper.args))
+    driver.append(f"int main(void) {{ return {' || '.join(checks)}; }}\n")
 
     (tmp_path / "access.ll").write_text(str(module))
     (tmp_path / "driver.c").write_text("".join(driver))
