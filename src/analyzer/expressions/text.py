@@ -131,10 +131,10 @@ class TextAnalyzerMixin:
                     return f"Field '{base}.{name}': {problem}"
             return None
         if isinstance(kind, EnumType):
-            for name, variant in kind.symbol.variants.items():
+            for name in kind.variants():
                 for field_name, field_type in kind.fields(name).items():
                     if problem := self._text_problem(field_type, seen):
-                        return f"Field '{variant.name}.{field_name}': {problem}"
+                        return f"Field '{kind.symbol.name}.{name}.{field_name}': {problem}"
             return None
         parts = text_parts(kind)
         if isinstance(kind, JunctionType) and self._junction_printable(kind):

@@ -250,8 +250,11 @@ class WorkerCodegenMixin:
             return (_STRING if kind == STRING else _COMPLEX), []
         if isinstance(kind, EnumType):
             # A value without fields is a constant.
-            has_fields = any(variant.fields for variant in kind.symbol.variants.values())
-            return (_ENUM if has_fields else None), [(zero, kind.variant(name)) for name in kind.symbol.variants]
+            possible = kind.variants()
+            has_fields = any(kind.symbol.variants[name].fields for name in possible)
+            # The place of a shape is the tag of its variant, so a variant that this type cannot have keeps its place.
+            shapes = (kind.variant(name) if name in possible else NONE for name in kind.symbol.variants)
+            return (_ENUM if has_fields else None), [(zero, shape) for shape in shapes]
         if isinstance(kind, HandleType):
             return (_MATRIX if isinstance(kind, MatrixType) else _HANDLE), []
         if isinstance(kind, MapType):
