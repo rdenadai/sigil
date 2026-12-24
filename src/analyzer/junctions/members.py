@@ -461,6 +461,7 @@ class JunctionMemberAnalyzerMixin:
         )
 
     def _analyze_junction_member_access(self: Any, node: ASTNode, receiver_type: SemanticType):
+        receiver_type = receiver_type.wide or receiver_type
         if isinstance(receiver_type, JunctionType):
             plans = []
             result_types = []
@@ -484,4 +485,4 @@ class JunctionMemberAnalyzerMixin:
             visited = super()._visit_ClassMemberAccess(member_node)  # type: ignore[misc]
         finally:
             self._junction_call_binding = previous_binding
-        return ("member", receiver_type, visited), self._node_type(visited)
+        return ("member", receiver_type, visited), self._value_type(visited)

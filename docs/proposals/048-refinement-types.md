@@ -185,7 +185,9 @@ type `R` takes no `+=`, `-=`, `++`, or `--`, because their result has type `B`.
 
 A name, a field, an element, or a result of type `R` keeps it: `let p = port` declares a
 `Port`. Where a type is built from values, it gets the base type, unless the place asks for
-the refinement: `[port]` is a `list[int32]`, and `let ports: list[Port] = [port]` works. `a ?? b`
+the refinement: `[port]` is a `list[int32]`, and `let ports: list[Port] = [port]` works. The same
+holds for `any(port)` and a place of type `any[Port]`, and for a call `open(any(port, 80))`, which
+checks each member for the parameter of type `Port`. `a ?? b`
 has type `B`, since `b` need not satisfy the predicate, and fits a place of type `R` when `b`
 does. The rest of a destructured tuple (`...rest`) has the base type too.
 

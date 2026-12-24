@@ -38,6 +38,7 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
+    JunctionType,
     MapType,
     MatrixType,
     TupleType,
@@ -62,7 +63,7 @@ from src.analyzer.matrix.methods import converts_to_expected
 from src.analyzer.refinements.types import UncheckedLiteral
 from src.analyzer.schema import FollowOnError, SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.specialized_bodies import SpecializedBodyMixin
-from src.analyzer.type_parts import too_deep_to_specialize
+from src.analyzer.type_parts import too_deep_to_specialize, without_member_refinements
 from src.analyzer.type_system.resolution import TypeParameterScope
 from src.parser.schema import ASTNode, ASTType
 
@@ -345,6 +346,8 @@ class AnalyzerBase(
     def _node_type(self, node: ASTNode) -> SemanticType:
         """Return the type of an expression for an operation, which reads a refined value as one of its base type."""
         kind = self.node_types.get(id(node)) or UnknownType("untyped expression")
+        if type(kind) is JunctionType:
+            return without_member_refinements(kind)
         return kind.wide or kind
 
     def _value_type(self, node: ASTNode) -> SemanticType:

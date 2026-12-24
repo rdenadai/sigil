@@ -30,7 +30,17 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.statements import INTEGER_LIMITS
 from src.analyzer.symbols import FunctionSymbol, RefinementSymbol, qualified_codegen_name
 from src.analyzer.type_parts import holds_refinement
-from src.analyzer.types import FLOAT32, FLOAT64, ClassType, OptionType, SemanticType, UnionType, UnknownType, can_assign
+from src.analyzer.types import (
+    FLOAT32,
+    FLOAT64,
+    ClassType,
+    JunctionType,
+    OptionType,
+    SemanticType,
+    UnionType,
+    UnknownType,
+    can_assign,
+)
 from src.comptime.values import VALUE_TYPE
 from src.lexer import TokenAnnotationTypes, TokenOperator
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
@@ -269,6 +279,11 @@ class RefinementAnalyzerMixin(ComptimePartsMixin):
                 self._record_type(node, expected)
             return
         if node.type == ASTType.COMPTIME_EXPRESSION and self._enter_comptime_parts(node, expected):
+            return
+        if isinstance(actual, JunctionType) and (
+            isinstance(target, JunctionType) or getattr(self, "_junction_call_binding", False)
+        ):
+            self._fit_junction(node, target, actual)
             return
         if isinstance(target, UnionType):
             target = self._refined_member(target, actual) or self._literal_member(node, target)

@@ -16,6 +16,7 @@ from src.analyzer.symbols import (
     RecordSymbol,
     VariableSymbol,
 )
+from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -186,6 +187,9 @@ class JunctionOperatorAnalyzerMixin:
                 self._raise_error(
                     "Postfix increment requires mutable junction target", node, TypeMismatchError, code="E0365"
                 )
+            kind = self._value_type(operand)
+            if holds_refinement(kind):
+                self._raise_error(f"Cannot assign {self._node_type(operand)} to {kind}", node, code="E0300")
             self._note_replaced(operand_node.metadata.get("resolved_symbol") or symbol)
         if (call := self._visit_negation_call(node, operand)) is not None:
             return call
@@ -232,7 +236,7 @@ class JunctionOperatorAnalyzerMixin:
         if source is None:
             source = self._safe_visit(reference)
         index = self._safe_visit(node.children[1])
-        source_type = self._node_type(source)
+        source_type = self._value_type(source)
         index_type = self._node_type(index)
         self._require_known(source_type)
         if not isinstance(source_type, JunctionType):

@@ -1185,7 +1185,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         elif isinstance(iterable_type, JunctionType):
             if len(iterators) != 1:
                 self._raise_error("Junction iteration requires one binding", node, TypeMismatchError, code="E0376")
-            bindings = (JunctionType(iterable_type.mode, iterable_type.members),)
+            bindings = (self._value_type(iterable_node),)
         elif isinstance(iterable_type, MapType):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError, code="E0381")
         elif isinstance(iterable_type, TupleType) and not iterable_type.variadic:

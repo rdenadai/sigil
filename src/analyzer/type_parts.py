@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from src.analyzer.types import NONE, OptionType, SemanticType, UnionType
+from src.analyzer.types import NONE, JunctionType, OptionType, SemanticType, UnionType
 
 _PARTS = (
     "instance",
@@ -47,6 +47,16 @@ def component_types(semantic_type: object) -> Iterator[object]:
 def holds_refinement(kind: SemanticType) -> bool:
     """Tell whether a type is a refinement type, or has one inside it."""
     return any(getattr(part, "wide", None) is not None for part in component_types(kind))
+
+
+def without_member_refinements(junction: JunctionType) -> JunctionType:
+    """Return the junction whose members an operation reads: a `Port` is an `int32` there."""
+    members = tuple(
+        without_member_refinements(member) if isinstance(member, JunctionType) else member.wide or member
+        for member in junction.members
+    )
+    same = all(new is old for new, old in zip(members, junction.members, strict=True))
+    return junction if same else JunctionType(junction.mode, members)
 
 
 def too_deep_to_specialize(semantic_type: SemanticType) -> bool:
