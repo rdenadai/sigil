@@ -67,7 +67,7 @@ from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.comptime import ComptimeAnalyzerMixin
 from src.analyzer.core_protocols import CoreProtocolMixin
-from src.analyzer.contracts import ContractLoweringMixin
+from src.analyzer.contracts import ContractLoweringMixin, LoopContractMixin
 from src.analyzer.refinements.analysis import RefinementAnalyzerMixin
 from src.analyzer.enums import (
     EnumAnalyzerMixin,
@@ -109,6 +109,7 @@ CALLS = {
 class SemanticAnalyzer(
     PurityRequestMixin,
     ContractLoweringMixin,
+    LoopContractMixin,
     RefinementAnalyzerMixin,
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
@@ -618,6 +619,7 @@ class SemanticAnalyzer(
         self._declare_refinements()
         self._predeclare_classes()
         self._resolve_result_types()
+        self._lower_loop_contracts()
         self._add_derived_methods()
         self._lower_contracts()
         self._lower_row_tails()

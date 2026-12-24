@@ -24,6 +24,15 @@ class StatementScannerMixin:
                 self.expression(arm.value)
             self.block(arm.children)
 
+    def _assert_statement(self: Any, node: ASTNode) -> None:
+        function = node.metadata.get("clause_function")
+        if function is None:
+            for child in node.children:
+                self.expression(child)
+        else:
+            # A clause of a loop is a pure function of the names around it.
+            self.function_frame(function, node.children, None, node)
+
     def _loop_statement(self: Any, node: ASTNode) -> None:
         around = self.repeat()
         if isinstance(node.value, ASTNode):

@@ -13,7 +13,8 @@ BUILD_RESOURCES = 10_000_000
 CHECK_RESOURCES = 1_000_000
 # Only a safety net: no obligation should get here before it has used its resources.
 SECONDS = 120
-_VALUE = re.compile(r"\((\w+) (#x[0-9a-f]+|#b[01]+|true|false)\)")
+_VALUE = re.compile(r"\((\w+) (#x[0-9a-f]+|#b[01]+|true|false|\d+|\(- \d+\))\)")
+_WORDS = {"true": 1, "false": 0}
 _VERSION = re.compile(r"Z3 version (\d+(?:\.\d+)*)")
 
 
@@ -56,10 +57,13 @@ def find_solver() -> tuple[str, str]:
     return solver, version[1]
 
 
-def question(lines: list[str], names: list[str]) -> str:
-    """The text that asks whether these facts can all hold, and with which values. The limit is not a part of it."""
+def question(lines: list[str], names: list[str], *, whole: bool = False) -> str:
+    """The text that asks whether these facts can all hold, and with which values. The limit is not a part of it.
+
+    `whole` tells that the numbers are integers of mathematics, not bits.
+    """
     asked = ["(check-sat)", *([f"(get-value ({' '.join(names)}))"] if names else [])]
-    return "\n".join(("(set-logic QF_BV)", *lines, *asked, ""))
+    return "\n".join((f"(set-logic {'QF_NIA' if whole else 'QF_BV'})", *lines, *asked, ""))
 
 
 def ask(solver: str, text: str, resources: int) -> Answer:
@@ -75,7 +79,10 @@ def ask(solver: str, text: str, resources: int) -> Answer:
     values = {}
     if state == "sat":
         for name, value in _VALUE.findall(rest):
-            values[name] = int(value == "true") if value in {"true", "false"} else int(f"0{value[1:]}", 0)
+            if value.startswith("#"):
+                values[name] = int(f"0{value[1:]}", 0)
+            else:
+                values[name] = _WORDS[value] if value in _WORDS else int(value.strip("()").replace(" ", ""))
     return Answer(state.strip(), values)
 
 

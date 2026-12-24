@@ -104,14 +104,58 @@ class Unique(Queue):
 A constructor takes `requires`, which runs before `super(...)`. It takes no `ensures`: a
 class has no invariant, because its methods change the fields one at a time.
 
+## Loops
+
+A loop can start with what stays true in it, and with a number that shows why it ends:
+
+```sigil
+fn sum_to(n: int32) -> int64:
+    requires 0 <= n
+    let total: int64 = 0
+    let i = 0
+    loop i < n:
+        invariant 0 <= i <= n
+        invariant total == int64(i) * (int64(i) + 1) // 2, 'the sum of 1 to i'
+        decreases n - i
+        i += 1
+        total += int64(i)
+    return total
+```
+
+- `invariant` runs before the first test of the loop, and before each later test: after
+  the body, and after `continue`. It does not run after `break` or `return`.
+- `decreases` is an integer. It must be 0 or more when an iteration starts, and smaller
+  after that iteration. It is optional, and a loop without it can run forever.
+- Both words work in `for` and in a `loop` without a condition. Their expressions follow
+  the rules of `requires`.
+
+In a `for` over a range, the clauses can name the variable. It is then the value of the
+next iteration. After the last iteration it is the first value that the loop does not
+take:
+
+```sigil
+for i in 0..3:           # the invariant sees 0, 1, 2 and 3
+    invariant total == i * 10
+    total += 10
+```
+
+When that value does not fit in the type, as after `0..=2147483647`, the last check
+leaves out the clauses that name the variable. In a `for` over a list, a string or an
+iterator, a clause cannot name the variable (`E0400`): it has no value before the first
+iteration and after the last one.
+
+[Static verification](17-static-verification.md) uses these clauses to prove code with
+loops.
+
 ## Where no contract goes
 
 `main`, a lambda, a method of a protocol, and a `@repr(C)` record take no clause. A
 function keeps its contract when you pass it as a value or export it to C. The report
 of such a call has no `caller:` line.
 
-Run [`30-contracts.sl`](../../examples/04-expert/30-contracts.sl) for a complete program.
+Run [`30-contracts.sl`](../../examples/04-expert/30-contracts.sl) for a complete program,
+and [`30b-loop-contracts.sl`](../../examples/04-expert/30b-loop-contracts.sl) for loops.
 
 [Previous: Linear and affine variables](13-linear-and-affine.md) | [Expert](README.md) | Next: [Refinement types](15-refinement-types.md)
 
-Designed in: [SEP-047: Design by Contract](../../proposals/047-design-by-contract.md).
+Designed in: [SEP-047: Design by Contract](../../proposals/047-design-by-contract.md), and for loops [SEP-055: Static Verification](../../proposals/055-static-verification.md).

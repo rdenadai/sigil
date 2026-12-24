@@ -34,19 +34,27 @@ def test_a_function_becomes_definitions_facts_and_obligations(tmp_path: Path) ->
         "(define-fun t2 () Bool (bvslt v1 (_ bv10 32)))",
         "(assert t2)",
         "(define-fun t3 () (_ BitVec 32) (bvadd v1 (_ bv1 32)))",
-        "(assert (= ((_ sign_extend 1) t3) (bvadd ((_ sign_extend 1) v1) ((_ sign_extend 1) (_ bv1 32)))))",
-        "(define-fun t4 () Bool (bvsgt t3 v1))",
+        "(define-fun t4 () Bool (= ((_ sign_extend 1) t3)"
+        " (bvadd ((_ sign_extend 1) v1) ((_ sign_extend 1) (_ bv1 32)))))",
         "(assert t4)",
+        "(define-fun t5 () Bool (bvsgt t3 v1))",
+        "(assert t5)",
+    ]
+    limits = "(- 2147483648) {0}) (<= {0} 2147483647))"
+    assert found.script.whole_lines == [
+        f"(declare-fun v1 () Int) (assert (and (<= {limits.format('v1')})",
+        "(define-fun t2 () Bool (< v1 10))",
+        "(assert t2)",
+        "(define-fun t3 () Int (+ v1 1))",
+        f"(define-fun t4 () Bool (and (<= {limits.format('t3')})",
+        "(assert t4)",
+        "(define-fun t5 () Bool (> t3 v1))",
+        "(assert t5)",
     ]
     assert [(item.text, item.goal, item.facts, item.path) for item in found.obligations] == [
         ("the assumptions of 'next'", "true", 3, "true"),
-        (
-            "this sum fits int32",
-            "(= ((_ sign_extend 1) t3) (bvadd ((_ sign_extend 1) v1) ((_ sign_extend 1) (_ bv1 32))))",
-            4,
-            "true",
-        ),
-        ("`ensures result > x`", "t4", 6, "true"),
+        ("this sum fits int32", "t4", 5, "true"),
+        ("`ensures result > x`", "t5", 7, "true"),
     ]
 
 
@@ -82,7 +90,11 @@ def test_arithmetic_that_always_fits_makes_no_obligation() -> None:
 @pytest.mark.parametrize(
     ("body", "reason"),
     [
-        ("    let s = 0\n    loop s < x:\n        s += 1\n    return s", "a loop"),
+        (
+            "    for i in range(0, x):\n        assert i >= 0\n    return x",
+            "a loop over something other than a range like `0..n`",
+        ),
+        ("    let s = 0\n    loop s < x:\n        s++\n    return s", "the operator `++` here"),
         ("    return x ** 2", "the operator `**`"),
         ("    let s = `{x}`\n    return x", "a value of type string"),
         ("    return match (x, 1):\n        (1, y) => y\n        _ => 0", "code that has no exact translation"),

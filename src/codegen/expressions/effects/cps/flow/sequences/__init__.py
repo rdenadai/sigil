@@ -2,6 +2,7 @@
 
 from llvmlite import ir
 
+from src.analyzer.contracts.loops import body_of, checks_of
 from src.analyzer.types import (
     BOOL,
     NONE,
@@ -188,12 +189,12 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         name = f".sigil.effect.loop.condition.{len(self.module.globals)}"
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=condition.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, "bool"), [condition], condition.token)
-        taken = ASTNode(ASTType.IF_STATEMENT, identifier, loop.children, loop.token)
+        taken = ASTNode(ASTType.IF_STATEMENT, identifier, body_of(loop), loop.token)
         skipped = ASTNode(ASTType.ELSE_STATEMENT, children=[ASTNode(ASTType.BREAK_STATEMENT)])
         branch = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped])
         self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
         self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
-        return ASTNode(ASTType.LOOP_STATEMENT, children=[binding, branch], token=loop.token)
+        return ASTNode(ASTType.LOOP_STATEMENT, children=[*checks_of(loop), binding, branch], token=loop.token)
 
     def _emit_cps_sequence(
         self,
@@ -281,6 +282,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 ):
                     self._emit_cps_match(statement.children[0], function, cleanup, parent_frame)
                     return
+                if statement.type == ASTType.ELLIPSIS_LITERAL:
+                    continue
                 aborted = self._cps_aborted_value(statement)
                 if aborted is not None:
                     self._emit_cps_abort(aborted, cleanup, parent_frame, outcome_type)

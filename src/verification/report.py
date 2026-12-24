@@ -13,7 +13,7 @@ from src.module_graph import ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
 from src.verification.cache import AnswerCache
-from src.verification.conditions import Conditions, Obligation, conditions
+from src.verification.conditions import NO_KEY, Conditions, Key, Obligation, conditions
 from src.verification.program import NotModelled, Program, Subject
 from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
 from src.verification.sums import cases, leaves
@@ -63,6 +63,8 @@ class Request:
     answers: Path | None = None
     saves_answers: bool = False
     resources: int = BUILD_RESOURCES
+    # Whether codegen may leave out what is proven.
+    removes: bool = False
 
 
 @dataclass(slots=True)
@@ -72,6 +74,10 @@ class Report:
     proven: int = 0
     unproven: int = 0
     skipped: int = 0
+    # The proven ones with a loop that nothing shows to end.
+    partial: int = 0
+    # The checks that the program can go without; None when nobody asked for that.
+    removed: int | None = None
 
     @property
     def failed(self) -> bool:
@@ -83,7 +89,12 @@ class Report:
         """What was proven, or nothing when the solver was of no use."""
         if any(getattr(finding, "code", None) == "E0429" for finding in self.findings):
             return ""
-        return f"verified {self.proven} function(s), {self.unproven} not proven, {self.skipped} not verified"
+        partial = f" ({self.partial} only if the loops end)" if self.partial else ""
+        removed = "" if self.removed is None else f"; removed {self.removed} check(s)"
+        return (
+            f"verified {self.proven} function(s){partial}, {self.unproven} not proven, "
+            f"{self.skipped} not verified{removed}"
+        )
 
 
 def _number(value: int, kind: SemanticType) -> int:
@@ -106,8 +117,8 @@ class Questions:
         self._resources = request.resources
         self.cache = AnswerCache(request.answers, self.version, writes=request.saves_answers)
 
-    def ask(self, lines: list[str], names: list[str]) -> Answer:
-        text = question(lines, names)
+    def ask(self, lines: list[str], names: list[str], *, whole: bool = False) -> Answer:
+        text = question(lines, names, whole=whole)
         key = self.cache.key(text)
         answer = self.cache.load(key, self._resources)
         if answer is None:
@@ -122,8 +133,22 @@ class Verifier:
         self._found = found
 
     def _ask(self, facts: int, *goals: str, names: list[str] | None = None) -> Answer:
-        lines = [*self._found.script.lines[:facts], *(f"(assert {goal})" for goal in goals if goal != "true")]
-        return self._questions.ask(lines, names or [])
+        script = self._found.script
+        asked = [f"(assert {goal})" for goal in goals if goal != "true"]
+
+        def ask(*, whole: bool) -> Answer:
+            lines = [*(script.whole_lines if whole else script.lines)[:facts], *asked]
+            return self._questions.ask([line for line in lines if line], names or [], whole=whole)
+
+        def is_known(line: int | None) -> bool:
+            return line is None or line >= facts
+
+        if not is_known(script.first_product):
+            # A product is hard for the solver on bits, and easy with integers of mathematics.
+            answer = ask(whole=True)
+            if answer.state == "unsat" or answer.state == "sat" and is_known(script.first_unknown):
+                return answer
+        return ask(whole=False)
 
     def check(self, obligation: Obligation) -> Finding | None:
         if obligation.is_consistency:
@@ -145,6 +170,7 @@ class Verifier:
         # The names of the values that a counterexample shows, and the paths of the calls among them.
         calls = self._found.calls[: obligation.calls]
         parts = [value for _, value in self._found.parameters]
+        parts += [value for _, value in obligation.states]
         parts += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
         shown = [leaf for value in parts for leaf in leaves(value)]
         names = list(dict.fromkeys(value.term for value in shown if value.term[0] in "vt" and value.term != "true"))
@@ -153,8 +179,11 @@ class Verifier:
             return None
         if answer.state == "unknown":
             return self._undecided(obligation, answer, f"prove or refute that {self._holds(obligation)}")
-        example, uses_calls = self._counterexample(calls, answer)
+        example, uses_calls = self._counterexample(calls, obligation, answer)
         notes = [f"counterexample: {example}"] if example else []
+        if obligation.states:
+            where = "in the middle of the loop" if obligation.in_loop else "after a loop"
+            notes.append(f"it is from a state {where}, which may never occur; a stronger invariant can exclude it")
         if obligation.place:
             notes.append(obligation.place)
         help_text = None
@@ -189,7 +218,7 @@ class Verifier:
 
     @staticmethod
     def _holds(obligation: Obligation) -> str:
-        return f"{obligation.text} holds" if obligation.text.startswith("`") else obligation.text
+        return f"{obligation.text} holds" if obligation.text.endswith("`") else obligation.text
 
     @staticmethod
     def _undecided(obligation: Obligation, answer: Answer, what: str) -> Finding:
@@ -210,7 +239,7 @@ class Verifier:
             return f"{name} {{ {named} }}" if named else name
         return f"{name}({parts[0]})" if name and parts else name or parts[0]
 
-    def _counterexample(self, calls: list[Any], answer: Answer) -> tuple[str, bool]:
+    def _counterexample(self, calls: list[Any], obligation: Obligation, answer: Answer) -> tuple[str, bool]:
         def text(value: Term) -> str:
             if isinstance(value, Hidden):
                 return "None" if value.kind == NONE else "..."
@@ -228,7 +257,10 @@ class Verifier:
             for call in calls
             if text(Value(BOOL, call.path)) == "true"
         ]
-        return ", ".join(dict.fromkeys(parts + made)), bool(made)
+        shown = ", ".join(dict.fromkeys(parts + made))
+        if states := ", ".join(f"{name} = {text(value)}" for name, value in obligation.states):
+            shown = f"{shown}; in the loop {states}" if shown else f"in the loop {states}"
+        return shown, bool(made)
 
 
 def _verify_function(
@@ -245,17 +277,45 @@ def _verify_function(
         return [Finding("E0427", f"'{subject.name}' is not verified: {reason}", node)]
     verifier = Verifier(questions, found)
     findings: list[Finding] = []
+    refused = set()
     for obligation in found.obligations:
         finding = verifier.check(obligation)
         if finding is not None:
             findings.append(finding)
+            refused.add(obligation.key)
             if finding.code == "E0428":
                 break  # Whatever comes after a contradiction would count as proven.
     if findings:
         report.unproven += 1
     else:
         report.proven += 1
+        report.partial += found.partial
+    if report.removed is not None:
+        report.removed += _remove_checks(questions, program, module, subject, found, refused)
     return findings
+
+
+def _remove_checks(
+    questions: Questions, program: Program, module: str, subject: Subject, found: Conditions, refused: set[Key]
+) -> int:
+    """Mark the operations that cannot stop the program, and return how many checks that saves.
+
+    After a check without a proof the rest took it for a fact, as the program stops there. The proofs that count here
+    do not use such facts, so the function is followed again without them until everything it uses is proven.
+    """
+    while refused and NO_KEY not in refused:
+        found = conditions(program, module, subject, frozenset(refused))
+        verifier = Verifier(questions, found)
+        more = {item.key for item in found.obligations if item.key not in refused and verifier.check(item) is not None}
+        if not more:
+            break
+        refused = refused | more
+    if NO_KEY in refused:
+        return 0  # The assumptions may contradict each other, so a proof would mean nothing.
+    traps = [(node, trap) for (_, trap), (node, needs) in found.traps.items() if not needs & refused]
+    for node, trap in traps:
+        node.metadata.setdefault("proven_traps", set()).add(trap)
+    return len(traps)
 
 
 def solver_finding(error: SolverError) -> Finding:
@@ -270,7 +330,7 @@ def _accepts(wanted: str | None, version: str) -> bool:
 
 def verify(graph: ModuleGraph, analyses: dict[str, Any], request: Request = Request()) -> Report:
     """Verify the functions of a program that have something to prove. It never changes the program."""
-    report = Report()
+    report = Report(removed=0 if request.removes else None)
     program = Program(graph, analyses, request.dependencies)
     subjects = [
         (module, subject, request.strict or VERIFY_STRICT in subject.node.metadata)

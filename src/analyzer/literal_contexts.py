@@ -195,17 +195,18 @@ class LiteralContextAnalyzerMixin:
         if value.type == ASTType.MATRIX_LITERAL:
             self._close_literal(value, expected)
             return
-        expected = self._literal_member(value, expected)
+        place, expected = expected, self._literal_member(value, expected)
         if not _holds_int8(expected) or can_assign(expected, self._node_type(value)):
             return
         if value.type not in _COLLECTIONS:
-            self._contextualize_integer_literal(value, expected)
+            self._contextualize_integer_literal(value, place)
             return
         wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
         spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
         self._contextualize_spread_literals(spread, (expected,), 0)
 
     def _contextualize_integer_literal(self, item, expected):
+        place = expected
         while isinstance(expected, OptionType):
             expected = expected.inner
         own = self._own_type(item)
@@ -219,9 +220,10 @@ class LiteralContextAnalyzerMixin:
             return
         if expected == INT8 and (arms := arms_of(item)):
             for arm in arms:
-                self._contextualize_integer_literal(arm, expected)
-            if all(self._node_type(arm) == INT8 for arm in arms):
-                self._record_type(item, INT8)
+                self._contextualize_integer_literal(arm, place)
+            joined = self._join_arms(arms, [self._node_type(arm) for arm in arms])  # type: ignore[attr-defined]
+            if can_assign(place, joined):
+                self._record_type(item, joined)
             return
         literal = item.type == ASTType.INTEGER_LITERAL or (
             item.type == ASTType.UNARY_EXPRESSION

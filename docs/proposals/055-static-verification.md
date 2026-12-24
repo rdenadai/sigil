@@ -9,7 +9,7 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** partial. `--verify` proves integer code without loops and recursion;
+> **Status:** partial. `--verify` proves integer code without recursion;
 > see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
@@ -111,8 +111,38 @@ pure fn sum_to(n: int32) -> int64:
 ```
 
 `invariant` and `decreases` are contextual keywords as the first lines of a
-loop body. A loop without an invariant gets only the facts that hold
-before it; it is verified only if that is enough.
+loop body, in every function, in `for`, and in `loop` without a condition. Their
+expressions are pure, as in `requires`. A loop without an invariant gets only the facts
+about what it does not change, and the types of what it does; it is verified only if that
+is enough.
+
+They are contracts, so a program checks them also without `--verify`, and the report of a
+failure ends with `blame: loop`:
+
+- `invariant` runs before the first test of the loop, and each time that control comes
+  back to the test: at the normal end of the body and at `continue`, after a `finally`
+  around it. It does not run on `break`, `return` or an error.
+- `decreases` is optional. Its value is an integer that is 0 or more when the body starts,
+  and smaller each time that control comes back to the test. A loop without it is only
+  proven partially, which the summary says.
+- After the test ends a loop, the invariant and the negated test hold. After a `break`,
+  the invariant at the start of that iteration and the facts on the path to the `break`
+  hold.
+- In a `for` over a range, a clause can name the variable. It is the value of the next
+  iteration, and the first value not taken when the loop ends. When the type cannot hold
+  that value, as after `0..=2147483647`, the last check leaves out the clauses with the
+  variable. For another iterable a clause cannot name it (`E0400`), because it has no value
+  before the first iteration and after the last one.
+
+For the solver one iteration stands for all of them. The variables that the loop changes
+get values of which it knows only their types and the invariant. From there the test and
+the body run once, and whatever goes back to the test has to keep the invariant. So a
+counterexample can start in a state that no run reaches, and its note says so:
+
+```text
+   = note: counterexample: n = 0; in the loop i = 8; it is from a state in the middle of the
+     loop, which may never occur; a stronger invariant can exclude it
+```
 
 Calls are modular: a call uses the callee's contract, not its body. A pure,
 total function used in a specification is also unfolded a bounded number of
@@ -128,7 +158,9 @@ The solver must reason about the same values the program computes:
   "no overflow" obligation; once proven, the operation behaves as
   mathematical integer arithmetic in that range. Encoding choice (bit-vector
   theory or bounded integers) is per obligation and an implementation
-  detail, as long as the result is exact.
+  detail, as long as the result is exact. Today an obligation with a product of two
+  variables before it goes to the solver with the integers of mathematics first, and with
+  bits when that cannot decide. The others go with bits only.
 - **Floats** are outside the v1 fragment. A specification that mentions a
   float is checked at run time only. IEEE floating-point theory exists in
   SMT-LIB, but its solvers are slow and its results surprise users.
@@ -171,6 +203,7 @@ These follow Dafny's design and are not in v1.
 |---|---|---|
 | default | no flag | runtime check, no message; no solver runs |
 | verify | `--verify` | runtime check, reported as a warning |
+| remove | `--verify=remove` on a build | as verify; the proven checks are not in the program |
 | strict | `@verify(strict)` on a function, or `mode = "strict"` under `[verify]` in `sigil.toml` ([SEP-039](039-package-manager.md)) | compile error |
 
 `@verify(strict)` is an attribute that the compiler owns, like `@repr(C)`
@@ -183,11 +216,31 @@ A build or a run of a program with strict code verifies that code without
 error: a counterexample, a limit, a contradiction, and code that is not modelled.
 `mode = "strict"` applies to the files of the project, never to its dependencies.
 
-In every mode, a proven obligation removes its runtime check (not implemented yet: today
-every check stays). An unproven one
-keeps it, also with `--optimize`: only a proof removes a check. In the default
+A proven check leaves the program only when a build asks for it with `--verify=remove`,
+because the program then depends on the solver and on the model of the compiler. In every
+other mode all checks stay, also with `--optimize`: only a proof removes a check. In the default
 mode nothing is proven, so the program behaves exactly as SEP-047 and SEP-048
 define.
+
+### Removal of proven checks
+
+`--verify=remove` leaves out the checks of integer overflow, division by zero, the overflow
+of a quotient, and shift counts. The rules are stricter than those of a warning:
+
+- The proof uses only facts that are proven, or come from a check that always stays: the
+  `requires` of the function, the contract of a called function, and the conditions of
+  refined parameters. After a failed `assert` or overflow check the program does stop, but
+  no proof that removes a check may rest on that. So a function with something unproven
+  is followed again without those facts, until nothing else fails.
+- A check is removed from the function that has it, for all its callers. What is proven only
+  at one call of a function without a contract does not count.
+- A function whose assumptions contradict each other, or may do so, keeps all its checks.
+- The solver answers again. The file with saved answers is neither read nor written, because
+  whoever can change it could then take a check out of the program.
+- Such a build is not cached, so no other build uses its result.
+
+All other checks stay, proven or not: contracts, `assert`, refinements, the invariant and
+measure of a loop, and the conversion to `byte`.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
@@ -319,14 +372,19 @@ Settled by the first version of `--verify` (2026-12-24):
   together, and the `ensures` of a called function that no result can keep. A
   branch that cannot run is not a contradiction.
 - **A failed check is a fact for what follows it**, because the program stops
-  there. This is sound only while the runtime checks stay, so the removal of
-  proven checks must not use a fact that was not proven.
+  there. This is sound only while the runtime checks stay, so the
+  [removal of proven checks](#removal-of-proven-checks) does not use such a fact.
+- **A build removes proven checks only when asked**, with `--verify=remove`. There is no key
+  in `sigil.toml` for it.
 - **Clauses can stop too.** An overflow or a division by zero in a clause is an
   obligation like the others.
 - **A build with `--verify` or strict code always verifies**: it does not use a cached
   build, only the saved answers.
 - **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
   that is about 1 and 10 seconds.
+- **A loop without `decreases` is only proven partially**: the summary counts such
+  functions apart, and a condition cannot call them. A function that calls one of them
+  counts as one too.
 - **Dependencies are not verified**, with or without strict mode: only their authors
   can change them. Their contracts still count at each call.
 
@@ -334,8 +392,8 @@ Settled by the first version of `--verify` (2026-12-24):
 
 Partial. `sigilc --verify`, with `--check` or a build, `sigil check --verify`, and
 `sigil build --verify` run z3 (tested with 4.8.12 and 5.5). It looks at functions
-that are `pure`, have a contract, or call a function that has one. No runtime check
-is removed yet.
+that are `pure`, have a contract, or call a function that has one. With
+`--verify=remove` a build leaves out the proven checks of overflow, division, and shifts.
 
 Modelled, with the exact behaviour of the compiled program (a test compares each
 operation with native code, for all pairs of `int8` and `byte`, and at the edges of
@@ -351,6 +409,7 @@ the wider types):
 | builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
 | code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
 | values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
+| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, with `break`, `continue`, `return`, `invariant`, and `decreases` |
 | calls | by contract when the function has one; otherwise the body is followed |
 
 A value with cases is a tag and the fields of each case. A field whose type has no
@@ -360,8 +419,8 @@ never taken for the same one. An arm of a `match` runs only if no earlier one ma
 that one of them does match is an obligation too, so nothing rests on the check of the
 analyzer.
 
-Not modelled, and so `E0427`: loops, recursion, tuples, `Union`, `try`, a variant with
-omitted or reordered fields, `**`, `/`, floats, strings,
+Not modelled, and so `E0427`: `for` over anything else, such as `range(0, 9, 2)` or a
+list, recursion, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
 collections, records, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
@@ -369,8 +428,8 @@ assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Missing: removal of proven checks, cvc5, and phases 3 to 5, except for strict mode and the facts of enums,
-`Option`, and `Result`. The default mode, runtime checking, is
+Missing: removal of proven contracts, `assert`, and refinements, cvc5, recursion with `decreases`, and phases 4 and 5,
+except for the facts of enums, `Option`, and `Result`. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

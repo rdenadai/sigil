@@ -2,6 +2,7 @@
 
 from llvmlite import ir
 
+from src.analyzer.contracts.loops import body_of
 from src.analyzer.types import INT64, ClassType, IteratorType, ResultType
 from src.analyzer.walk import assigns
 from src.parser.schema import ASTType
@@ -28,11 +29,11 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
             and isinstance(semantic_type, IteratorType)
             and (self._cps_scalar_type(semantic_type.element) or self._cps_managed_result_type(semantic_type.element))
             and iterable.value in names
-            and not assigns(loop.children[len(iterators) + 1 :], iterable.value)
+            and not assigns(body_of(loop), iterable.value)
             and len(set(bindings)) == len(bindings)
             and not set(bindings) & names
             and self._cps_sequence_supported(
-                loop.children[len(iterators) + 1 :],
+                body_of(loop),
                 names | set(bindings),
                 result_type=result_type,
                 allow_fallthrough=True,
@@ -88,6 +89,7 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
             head = loop_function.append_basic_block("effect_iterator_head")
             self._builder.branch(head)
             self._builder.position_at_end(head)
+            self._emit_loop_checks(loop)
             index = self._builder.load(index_slot)
             cursor = self._builder.load(self._locals[iterable.value])
             element_type = iterator_type.element
@@ -160,7 +162,7 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
             )
             try:
                 self._emit_cps_sequence(
-                    loop.children[len(iterators) + 1 :],
+                    body_of(loop),
                     function,
                     repeat,
                     cleanup=cleanup,

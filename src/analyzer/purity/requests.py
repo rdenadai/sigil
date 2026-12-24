@@ -198,6 +198,9 @@ class PurityRequestMixin:
     def _outer_function(self: Any) -> Any:
         return self._function_body_stack[0].value if self._function_body_stack else None
 
+    def _require_pure(self: Any, function: Any, node: ASTNode) -> None:
+        self._pure_functions.append(PureFunction(function, node, self._outer_function()))
+
     def _analyze_function_body(self: Any, node: ASTNode) -> None:
         if node.value.is_pure:
             self._pure_functions.append(PureFunction(node.value, node, self._outer_function()))
