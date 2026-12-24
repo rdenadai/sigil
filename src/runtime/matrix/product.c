@@ -1,4 +1,4 @@
-/* The matrix product and the transposition. */
+/* The matrix product. */
 #include "kernels.h"
 
 /* Adds the product of a `rows` by `inner` and an `inner` by `columns` matrix to `out`. Every element of the result adds
@@ -127,44 +127,4 @@ void sigil_matrix_product(const sigil_string *name, const sigil_matrix *left, co
     }
     result->ok = 1;
     result->value = value;
-}
-
-#define COPY_ROW(TYPE)                                                                                          \
-    for (int64_t i = 0; i < length; ++i) ((TYPE *)(void *)out)[i] = ((const TYPE *)(const void *)in)[i * step];
-
-static void copy_row(uint8_t *out, const uint8_t *in, int64_t length, int64_t step, size_t bytes) {
-    if (bytes == 1) {
-        COPY_ROW(uint8_t)
-    } else if (bytes == 4) {
-        COPY_ROW(uint32_t)
-    } else {
-        COPY_ROW(uint64_t)
-    }
-}
-
-/* A copy with the axes in reverse order. */
-sigil_matrix *sigil_matrix_transpose(const sigil_matrix *source) {
-    int64_t rank = source->rank, shape[SIGIL_MATRIX_MAX_RANK], steps[SIGIL_MATRIX_MAX_RANK] = {0};
-    int64_t step = 1;
-    for (int64_t axis = 0; axis < rank; ++axis) {
-        shape[axis] = source->shape[rank - 1 - axis];
-        steps[axis] = step;
-        step *= shape[axis];
-    }
-    sigil_matrix *result =
-        sigil_matrix_allocate("matrix.transpose", (sigil_matrix_dtype)source->dtype, rank, rank ? shape : NULL);
-    if (source->size == 0) return result;
-    size_t bytes = sigil_matrix_element_sizes[source->dtype];
-    int64_t length = rank == 0 ? 1 : shape[rank - 1], from = 0, index[SIGIL_MATRIX_MAX_RANK] = {0};
-    for (int64_t position = 0; position < source->size; position += length) {
-        copy_row(result->data + (size_t)position * bytes, source->data + (size_t)from * bytes, length,
-                 rank == 0 ? 1 : steps[rank - 1], bytes);
-        for (int64_t axis = rank - 2; axis >= 0; --axis) {
-            from += steps[axis];
-            if (++index[axis] < shape[axis]) break;
-            from -= steps[axis] * shape[axis];
-            index[axis] = 0;
-        }
-    }
-    return result;
 }

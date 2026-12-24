@@ -9,7 +9,6 @@ from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, matrix_methods
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
-    ORDERED_TYPES,
     BOOL,
     INT64,
     NONE,
@@ -132,6 +131,11 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
     return None
 
 
+def changes_receiver(receiver: SemanticType, method: object) -> bool:
+    """Tell whether a method of a builtin type changes its value. `sort` of a matrix returns a copy."""
+    return method in MUTATING_METHODS and not (method == "sort" and isinstance(receiver, MatrixType))
+
+
 class BuiltinMemberAnalyzerMixin:
     """Resolve the methods of arrays, lists, sets, maps, and strings."""
 
@@ -159,21 +163,24 @@ class BuiltinMemberAnalyzerMixin:
         if isinstance(receiver_type, MatrixType):
             signature = self._matrix_signature(member, receiver_type, signature)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
-        if isinstance(receiver_type, MatrixType) and signature.name == "matrix.set":
-            self._check_matrix_value(member, 1, "value", receiver_type.element)
+        if isinstance(receiver_type, MatrixType):
+            self._check_matrix_arguments(node, member, receiver_type)
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
             "array.contains",
             "list.contains",
             "list.sort",
         }:
-            if isinstance(receiver_type.element, TypeParameterType):
+            element = receiver_type.element
+            if isinstance(element, TypeParameterType) and not (
+                signature.name == "list.sort" and self._order_problem(element) is None
+            ):
                 member.metadata["deferred_element_check"] = signature.name, receiver_type.element
             else:
                 self._check_member_element(signature.name, receiver_type.element, member)
             if signature.name != "list.sort":
                 self._check_handle_comparison("in", receiver_type.element, receiver_type.element, member)
         source = node.metadata.get("receiver_symbol", receiver)
-        if member.value in MUTATING_METHODS and isinstance(source, VariableSymbol) and source.is_const:
+        if changes_receiver(receiver_type, member.value) and isinstance(source, VariableSymbol) and source.is_const:
             kind = str(receiver_type).partition("[")[0]
             self._raise_error(f"Cannot mutate constant {kind} '{source.name}'", node, code="E0366")
         if signature.parameters or any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children):
@@ -187,16 +194,13 @@ class BuiltinMemberAnalyzerMixin:
         return node
 
     def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
+        message = f"{method} does not support element type {element}"
+        if method == "list.sort":
+            self._require_order(element, node, message)
+            return
         record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
-        supported = (
-            element in ORDERED_TYPES
-            if method == "list.sort"
-            else isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)
-        )
-        if not supported:
-            self._raise_error(
-                f"{method} does not support element type {element}", node, TypeMismatchError, code="E0300"
-            )
+        if not (isinstance(element, (PrimitiveType, ClassType, EnumType)) or record or is_protocol_value(element)):
+            self._raise_error(message, node, TypeMismatchError, code="E0300")
 
     def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
         """Visit the arguments of a collection member with the types it stores."""

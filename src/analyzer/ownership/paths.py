@@ -28,6 +28,8 @@ class PathMixin:
         # The variables in scope, the outermost first, and what each name means in each block.
         self.variables: list[Variable] = []
         self.scopes: list[dict[str, Variable | None]] = []
+        # The call whose default is followed: a message names this place, not that of the function.
+        self.site: ASTNode | None = None
 
     # Names.
 
@@ -57,6 +59,7 @@ class PathMixin:
         """Check that a variable can be used here, and tell whether it can."""
         if not variable.live or self.state is None:
             return False
+        node = self.site or node
         if variable.body is not self.body:
             self.report(
                 variable,
@@ -81,12 +84,13 @@ class PathMixin:
 
     def finish(self, variable: Variable, node: ASTNode, text: str) -> None:
         if self.use(variable, node) and self.state is not None:
-            self.state[variable] = End(node, text)
+            self.state[variable] = End(self.site or node, text)
 
     def hold(self, node: ASTNode, text: str, depth: int = -1) -> None:
         """The code after this point can run twice, or never. The outermost `handle` that can do so counts."""
         if self.state is None:
             return
+        node = self.site or node
         for variable in self.variables[self.body.base :]:
             mark = self.state.get(variable)
             if not variable.live or isinstance(mark, End) or (isinstance(mark, Hold) and mark.depth <= depth):
@@ -153,6 +157,7 @@ class PathMixin:
 
     def fail(self, node: ASTNode, cause: str) -> None:
         """An error leaves this expression, for the nearest `catch` or for the caller."""
+        node = self.site or node
         catcher = next((item for item in reversed(self.frames) if isinstance(item, Try) and item.catches), None)
         if catcher is not None:
             self.leave(catcher, node, f"when {cause} fails")
@@ -168,6 +173,7 @@ class PathMixin:
         self, variable: Variable, node: ASTNode, code: str, problem: str, mark: End | Hold | None = None
     ) -> None:
         variable.live = False
+        node = self.site or node
         # A clause such as `catch` has no token of its own.
         while node.token is None and (parts := [part for part in node.children if isinstance(part, ASTNode)]):
             node = parts[0]

@@ -125,6 +125,10 @@ EXPECTED_OUTPUTS = {
     "03-advanced/16f-equality-and-hashing.sl": (
         "true\nfalse\ntrue\ntrue\n{1250 cents, 100 cents}\nhome\ntrue\ntrue\nfalse\ntrue\n1\n2\n1\ntrue\ntrue\n"
     ),
+    "03-advanced/16g-comparable.sl": (
+        "[0.9, 1.2, 1.10]\ntrue\ntrue\n1.5\n[cook, shop, sweep, rest]\ntrue\n"
+        "[(1.0, final), (2.0, alpha), (2.0, beta)]\n3\npear\n1.10\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -191,6 +195,36 @@ EXPECTED_OUTPUTS = {
         "matrix.matmul: the shapes [3, 2] and [3, 2] do not fit together: "
         "a row of the first has length 2 and a column of the second 3\n"
     ),
+    "02-intermediate/24d-matrix-masks.sl": (
+        "[[true, false, true],\n"
+        " [true, false, true]]\n"
+        "[[true, false, true],\n"
+        " [true, false, false]]\n"
+        "true\n"
+        "[[1.5, 0, 4],\n"
+        " [9, 0, 16]]\n"
+        "[[1.5, 0, 4],\n"
+        " [9, 0.25, 10]]\n"
+        "[[1.224744871391589, 0, 2],\n"
+        " [3, 0.5, 4]]\n"
+        "true\n"
+        "4\n"
+        "[[2, -2, 4],\n"
+        " [9, 0, 16]]\n"
+        "matrix.convert: the value 1.5 at [0, 0] has no exact int32\n"
+        "[[-2, 1.5, 4],\n"
+        " [0.25, 9, 16]]\n"
+        "[[1, 0, 2],\n"
+        " [1, 0, 2]]\n"
+        "[[1.5, -0.5, 3.5],\n"
+        " [9, 9.25, 25.25]]\n"
+        "[[3],\n"
+        " [8]]\n"
+        "[[1.5, -2],\n"
+        " [4, 9],\n"
+        " [0.25, 16]]\n"
+        "[3, 1, 2]\n"
+    ),
     "02-intermediate/24-matrices.sl": (
         "[[1, 2, 3],\n [4, 5, 6]]\n[2, 3]\n6\n6\n[[1, 2, 3],\n [5, 6, 7]]\ntrue\nfalse\n"
         "[[-1.5, 2, 3],\n [5, 6, 7]]\n[true, false]\n[[0, 0],\n [0, 0]]\n[0.5, 0.5, 0.5]\n"
@@ -212,6 +246,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/20d-effect-clauses.sl": (
         "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
     ),
+    "04-expert/20e-effect-values.sl": "Ana: [12]\nBia: []\ntea costs 12, gift free\n",
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",
@@ -230,6 +265,8 @@ EXPECTED_OUTPUTS = {
     "04-expert/32-comptime.sl": "[1, 2, 4, 8, 16, 32, 64, 128]\n[0, 0.3826834323650898, 0.7071067811865475, 0.9238795325112867, 1]\n"
     "2 3 5 7 11 13 17 19 23 29 31 37\ntrue\n1000001\n81\n",
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
+    "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"
+    "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
 }

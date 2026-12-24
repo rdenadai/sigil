@@ -6,7 +6,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.core_methods import core_method_root, core_methods, equality_root
+from src.analyzer.core_methods import RETURNS, core_method_root, core_methods, equality_root
 from src.analyzer.expressions.text import base_type, text_parts
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -95,12 +95,15 @@ class MethodTypeOpsCodegenMixin:
             self._retain_managed(value, kind)
         return held
 
-    def _emit_held_operation(self: Any, kind: SemanticType, callback: int, *slots: ir.Value) -> ir.Value:
-        """Compare or hash the values in some slots, holding them while a method can replace their variables."""
+    def _emit_held_operation(self: Any, kind: SemanticType, operation: int | ir.Function, *slots: ir.Value) -> ir.Value:
+        """Run an operation on the values in some slots, holding them while a method can replace their variables.
+
+        It is a function, or the number of a callback of the type.
+        """
         for slot in slots:
             self._hold_value(self._builder, kind, slot, release=False)
-        operation = self._emit_type_ops_callbacks(kind)[callback]
-        result = self._builder.call(operation, [self._void_pointer(slot) for slot in slots], name="method_result")
+        function = self._emit_type_ops_callbacks(kind)[operation] if isinstance(operation, int) else operation
+        result = self._builder.call(function, [self._void_pointer(slot) for slot in slots], name="method_result")
         for slot in slots:
             self._hold_value(self._builder, kind, slot, release=True)
         return result
@@ -140,7 +143,7 @@ class MethodTypeOpsCodegenMixin:
     def _emit_provided_equality(
         self: Any, node: ASTNode, value: ir.Value, kind: SemanticType, *, provided: bool
     ) -> ir.Value | None:
-        """Lower `x.equals(y)`, `x.hash()` and `hash(x)` to the operation of the runtime."""
+        """Lower `x.equals(y)`, `x.compare(y)`, `x.hash()` and `hash(x)` to the operation of the type."""
         base = base_type(kind)
         if not provided:
             # A generic body calls the method of its bound, which this type may declare itself.
@@ -156,7 +159,8 @@ class MethodTypeOpsCodegenMixin:
         # The receiver belongs to its variable, which the argument can replace.
         self._hold_value(self._builder, kind, slot, release=False)
         operand, operand_slot = self._emit_member_operand(argument, kind, "compared_argument")
-        result = self._emit_held_operation(kind, 4, slot, operand_slot)
+        operation = self._order_function(kind) if node.value == "compare" else 4
+        result = self._emit_held_operation(kind, operation, slot, operand_slot)
         self._release_collection_operand(argument, operand, kind)
         self._hold_value(self._builder, kind, slot, release=True)
         return result
@@ -222,13 +226,13 @@ class MethodTypeOpsCodegenMixin:
         return builder.load(builder.bitcast(address, _POINTER.as_pointer()))
 
     def _call_core_method(self: Any, builder: ir.IRBuilder, layout: str, method: str, objects: list[ir.Value]) -> Any:
-        """Call `equals` or `hash` of the first object, whose class can override it."""
+        """Call `equals`, `hash` or `compare` of the first object, whose class can override it."""
         symbol = self._layout_symbol(layout)
-        if core_method_root(symbol, method) is None:
+        if method == "hash" and core_method_root(symbol, method) is None:
             # The class has no `hash`, so it is no key. A key of a base class can still hold one of its objects.
             return ir.Constant(_HASH, 0)
         receiver = builder.bitcast(objects[0], self._class_types[layout].as_pointer())
-        signature = ir.FunctionType(_BOOL if method == "equals" else _HASH, [_POINTER] * len(objects))
+        signature = ir.FunctionType(self._llvm_type(RETURNS[method]), [_POINTER] * len(objects))
         slot = self._vtable_slots[layout][method]
         return builder.call(self._virtual_method(builder, receiver, method, slot, signature), objects)
 

@@ -68,6 +68,15 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         return False
 
     def _emit_sequence_cps_entry(self, node, function, signature, argument_offset=1):
+        # An arm of a `match` is normalized while the sequence is checked and while it is emitted.
+        outer = getattr(self, "_cps_normalizing_return_type", None)
+        self._cps_normalizing_return_type = signature.returns
+        try:
+            return self._emit_sequence_cps_body(node, function, signature, argument_offset)
+        finally:
+            self._cps_normalizing_return_type = outer
+
+    def _emit_sequence_cps_body(self, node, function, signature, argument_offset):
         statements = node.children
         cleanup = ()
         parameter_types = dict(

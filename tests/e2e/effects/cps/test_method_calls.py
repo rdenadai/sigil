@@ -497,6 +497,38 @@ fn main() -> None:
 }
 
 
+# Statements whose whole value is a field of what a method with effects returns.
+FIELD_READS = """class Node:
+    n: string
+    fn new(n: string):
+        self.n = n
+    fn next(self) -> Node & {Out}:
+        return Node(perform Out.o(self.n))
+fn printed(t: Node) -> string & {Out}:
+    print(t.next().n)
+    return 'end'
+fn declared(t: Node) -> string & {Out}:
+    let x = t.next().n
+    return x
+fn returned(t: Node) -> string & {Out}:
+    return t.next().n
+fn chosen(t: Node) -> string & {Out}:
+    if t.next().n == 'O1':
+        return 'yes'
+    return 'no'
+fn stored(t: Node) -> string & {Out}:
+    t.n := t.next().next().n
+    return t.n
+fn every() -> string & {Out}:
+    let t: Node = Node('1')
+    return `{printed(t)} {declared(t)} {returned(t)} {chosen(t)} {stored(t)}`
+fn main() -> None:
+    let r: string = handle every():
+        effect Out.o(k) => resume `O{k}`
+    print(r)
+"""
+
+
 @pytest.mark.parametrize("name", list(CALLS))
 def test_a_method_call_suspends_in_every_place(tmp_path: Path, name: str) -> None:
     call, value, operations = CALLS[name]
@@ -554,3 +586,7 @@ fn main() -> None:
 """,
         "mpp\n2x\n1x2x\nya\n",
     )
+
+
+def test_a_field_of_a_result_with_effects_is_the_whole_value(tmp_path: Path) -> None:
+    run_with_asan(tmp_path, PRELUDE + FIELD_READS, "O1\nend O1 O1 yes OO1\n")

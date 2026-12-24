@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.core_methods import SIGNATURES, core_signature
 from src.analyzer.type_system.bounds import protocol_base
 from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, persistent_arguments
@@ -332,7 +333,14 @@ class ProtocolConformanceMixin:
             owner = class_symbol if owner_name == class_symbol.name else class_symbol.owner(owner_name)
             if isinstance(owner, ClassSymbol) and name in getattr(owner, members):
                 return owner_name, owner
-        return self._raise_error(f"Protocol '{protocol_type.name}' requires {kind} '{name}'", node, code=error_code)
+        protocol = self._protocol_symbol(protocol_type.name)
+        core = kind == "method" and name in SIGNATURES and core_signature(protocol.methods.get(name))
+        return self._raise_error(
+            f"Protocol '{protocol_type.name}' requires {kind} '{name}'",
+            node,
+            code=error_code,
+            help=f"Declare `{SIGNATURES[name]}` in '{class_symbol.name}'" if core else None,
+        )
 
     def _validate_protocol_fields(
         self: Any,

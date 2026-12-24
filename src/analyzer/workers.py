@@ -200,6 +200,7 @@ class WorkerAnalyzerMixin:
         self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()
     ) -> tuple[SemanticType, str, str] | None:
         """The first type inside a type whose values cannot cross, with the reason and what to do."""
+        semantic_type = semantic_type.wide or semantic_type  # A refinement crosses as its base type.
         if semantic_type in _SCALARS or isinstance(
             semantic_type, (MatrixType, SharedBufferType, SenderType, ReceiverType, UnknownType, TypeParameterType)
         ):

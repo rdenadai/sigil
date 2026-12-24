@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from src.analyzer.expressions.builtin_members import MUTATING_METHODS, has_builtin_methods
+from src.analyzer.expressions.builtin_members import changes_receiver, has_builtin_methods
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -431,7 +431,7 @@ class JunctionMemberAnalyzerMixin:
 
     def _copy_analyzed_node(self: Any, node: ASTNode, analyzed: ASTNode) -> None:
         node.metadata.update(analyzed.metadata)
-        self._record_type(node, self._node_type(analyzed))
+        self._record_type(node, self._value_type(analyzed))
         for child, analyzed_child in zip(node.children, analyzed.children, strict=False):
             self._copy_analyzed_node(child, analyzed_child)
 
@@ -447,7 +447,7 @@ class JunctionMemberAnalyzerMixin:
 
         if node.children and node.children[0].type == ASTType.CALL_EXPRESSION:
             method = str(node.children[0].value)
-            if has_builtin_methods(receiver_type) and method in MUTATING_METHODS:
+            if has_builtin_methods(receiver_type) and changes_receiver(receiver_type, method):
                 self._raise_error(
                     "Cannot mutate frozen collection members of a junction", node, TypeMismatchError, code="E0366"
                 )

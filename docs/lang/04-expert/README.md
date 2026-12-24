@@ -20,8 +20,9 @@ without a terminal, start with
 8. [Pure functions](12-pure-functions.md) - implemented
 9. [Linear and affine variables](13-linear-and-affine.md) - implemented
 10. [Contracts](14-contracts.md) - implemented
-11. [Workers](15-workers.md) - implemented (Linux)
-12. [Compile-time values](16-comptime.md) - partial
-13. [Planned features](planned.md) - reserved: regions, hot reload, and macros
+11. [Refinement types](15-refinement-types.md) - implemented
+12. [Workers](16-workers.md) - implemented (Linux)
+13. [Compile-time values](17-comptime.md) - partial
+14. [Planned features](planned.md) - reserved: regions, hot reload, and macros
 
 The programs are in [`docs/examples/04-expert/`](../../examples/04-expert/).

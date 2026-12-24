@@ -25,7 +25,6 @@ from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
-_NAMES = count()
 # Statements that only drop a value; the lowering handles the other ones, which run a call, itself.
 _DISCARDED = DISCARDED_EXPRESSIONS - {
     ASTType.AWAIT_EXPRESSION,
@@ -53,6 +52,7 @@ _EAGER = {
     ASTType.UNARY_EXPRESSION,
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
+    ASTType.SET_LITERAL,
     ASTType.MATRIX_LITERAL,
     ASTType.RECORD_LITERAL,
     ASTType.CALL_EXPRESSION,
@@ -199,7 +199,10 @@ class SurfaceCPSCodegenMixin:
 
     def _cps_surface_statement(self, statement):
         """Bind what a statement evaluates first when the lowering needs it in a local."""
-        if statement.type in _DISCARDED:
+        optional = statement.type == ASTType.SAFE_MEMBER_EXPRESSION and not self._handle_computation_is_pure(statement)
+        if optional or statement.type in _DISCARDED:
+            if optional:
+                statement.metadata["cps_discarded"] = True
             prefix = []
             self._cps_surface_bind(statement, prefix)
             return prefix
@@ -228,11 +231,20 @@ class SurfaceCPSCodegenMixin:
         elif statement.type in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
             start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
             if len(statement.children) > start:
+                # What this pass binds from the value runs before the statement, so it also binds the target.
+                *staged, statement = self._cps_stage_assignment_target(statement)
+                prefix.extend(staged)
                 value = self._cps_surface_tree(statement.children[start])
                 value = self._cps_surface_leading(value, prefix)
                 if value.type not in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE}:
                     value = self._cps_surface_spill_handles(value, prefix) or value
                 statement.children[start] = value
+        elif (
+            statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}
+            and statement.children[0].type == ASTType.TUPLE_LITERAL
+            and not self._handle_computation_is_pure(statement.children[0])
+        ):
+            statement.children[0] = self._cps_surface_bind(self._cps_surface_tree(statement.children[0]), prefix)
         elif statement.type in _SUSPENDING or (
             statement.type == ASTType.CALL_EXPRESSION
             and any(
@@ -329,6 +341,8 @@ class SurfaceCPSCodegenMixin:
             branch = pending.pop()
             if branch.type == ASTType.TERNARY_EXPRESSION:
                 pending.extend(branch.children[1:])
+            elif branch.type == ASTType.LAMBDA_EXPRESSION:
+                return branch
             elif branch.type == ASTType.IDENTIFIER:
                 named = self._node_semantic_type(branch)
                 # The type of a function also has its name; the check has accepted every branch.
@@ -407,11 +421,17 @@ class SurfaceCPSCodegenMixin:
             node.type not in _EAGER
             and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
             or any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children)
-            or node.type == ASTType.CALL_EXPRESSION
-            and any(child.type == ASTType.NAMED_ARGUMENT for child in node.children)
-            or any(node.metadata.get("bound_argument_defaults", ()))
         ):
             return None
+        if any(
+            omitted and not self._handle_computation_is_pure(argument)
+            for argument, omitted in zip(
+                node.metadata.get("bound_arguments") or (),
+                node.metadata.get("bound_argument_defaults") or (),
+                strict=False,
+            )
+        ):
+            return None  # The lowering of a default that performs reads the arguments of the call.
         last = max(index for index, child in enumerate(node.children) if self._cps_surface_spills(child))
         children = []
         for index, child in enumerate(node.children):
@@ -431,7 +451,7 @@ class SurfaceCPSCodegenMixin:
         self._analysis["node_types"][self._keep_synthetic_node(rebuilt)] = self._node_semantic_type(node)
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
-            replacements = dict(zip(map(id, node.children), children, strict=True))
+            replacements = dict(zip(map(id, _arguments(node)), _arguments(rebuilt), strict=True))
             rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
         return rebuilt
 
@@ -481,9 +501,15 @@ class SurfaceCPSCodegenMixin:
             self._cps_surface_type(item, STRING)
         return self._cps_surface_bind(member, prefix)
 
+    def _cps_surface_number(self):
+        # Numbered for each module, so a program always gives the same LLVM IR.
+        if (names := getattr(self, "_cps_surface_names", None)) is None:
+            names = self._cps_surface_names = count()
+        return next(names)
+
     def _cps_surface_bind(self, expression, prefix):
         kind = self._node_semantic_type(expression)
-        name = f".sigil.effect.surface.{next(_NAMES)}"
+        name = f".sigil.effect.surface.{self._cps_surface_number()}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
         self._cps_surface_type(binding, kind)

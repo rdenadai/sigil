@@ -81,8 +81,8 @@ new list from a filter.
 
 | Type | Available now | Current limitation |
 |---|---|---|
-| `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time, by a literal or a [`comptime`](../04-expert/16-comptime.md) value. |
-| `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs numbers, characters, or strings. `contains` takes scalars, strings, objects, and records, which compare by content. |
+| `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time, by a literal or a [`comptime`](../04-expert/17-comptime.md) value. |
+| `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs elements [with an order](../03-advanced/02-protocols.md#order): numbers, characters, strings, tuples of them, or objects with `compare`. `contains` takes scalars, strings, objects, and records, which compare by content. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `contains(value, by='value')`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. `in` tests keys. |
 | `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, `iter(value)`, and direct iteration; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`. A fixed tuple cannot be iterated. |

@@ -8,7 +8,7 @@ from typing import Any, overload
 
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
-from src.analyzer.type_parts import component_types
+from src.analyzer.type_parts import component_types, holds_refinement
 from src.analyzer.types import (
     NONE,
     AssociatedType,
@@ -103,7 +103,7 @@ class GenericAnalyzerMixin:
         ):
             if bound is None:
                 continue
-            value = bindings[name]
+            value = bindings[name].wide or bindings[name]
             target = self._substitute_type(self._bound_protocol(bound, node, symbol), bindings)
             for required in self._required_protocols(target):  # type: ignore[attr-defined]
                 required = self._substitute_type(required, bindings)
@@ -258,6 +258,12 @@ class GenericAnalyzerMixin:
                 inferred.update(
                     {name: wanted[name] for name in open_names if name in wanted and not self._is_open(wanted[name])}
                 )
+            expected = self._expected_expression_type  # type: ignore[has-type]
+            if expected is not None and holds_refinement(expected):
+                # The arguments give the base type, and the place that takes the result can ask for its refinement.
+                refined: dict[str, SemanticType] = {}
+                self._infer_type_arguments(signature.returns, expected, refined, node)
+                inferred.update({name: kind for name, kind in refined.items() if kind.wide == inferred.get(name)})
             values = [
                 (parameter, self._node_type(argument))  # type: ignore[attr-defined]
                 for parameter, argument in zip(parameters, argument_nodes, strict=True)
@@ -555,7 +561,10 @@ class GenericAnalyzerMixin:
                 return
             if previous is not None:
                 previous, actual = close_type(previous, actual), close_type(actual, previous)
-            if previous is not None and previous != actual:
+            if previous is not None and (previous.wide == actual or actual.wide == previous):
+                # A list keeps its refinement, and a value beside it gives the base type; the call checks the value.
+                actual = previous if previous.wide is not None else actual
+            elif previous is not None and previous != actual:
                 if isinstance(expected, AssociatedType):
                     self._raise_error(
                         f"Associated type '{expected.name}' has conflicting inferred bindings: {previous} and {actual}",

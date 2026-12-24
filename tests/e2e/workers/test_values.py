@@ -379,3 +379,10 @@ Ok(None)
 300000
 """
     run_everywhere(tmp_path, source, expected)
+
+
+def test_refined_values_cross_as_their_base_type(tmp_path: Path) -> None:
+    declarations = "type Port = int32 where value > 0\nrecord Site:\n    port: Port\n    others: list[Port]"
+    program = round_trip("Site", "Site { port: 80, others: [22, 443] }", declarations=declarations)
+    text = "Site { port: 80, others: [22, 443] }\n"
+    run_everywhere(tmp_path, program, text * 3)

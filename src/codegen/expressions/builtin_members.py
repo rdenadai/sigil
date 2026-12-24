@@ -90,7 +90,11 @@ class BuiltinMemberCodegenMixin:
             status = self._emit_checked_member("list_pop_last", receiver, self._void_pointer(slot))
             return self._emit_member_option(node, status, slot, element)
         elif member.value == "sort":
-            self._emit_checked_member("list_sort", receiver, ir.Constant(_FLAG, ORDERED_TYPES.index(element)))
+            if element in ORDERED_TYPES:
+                order = ir.Constant(_FLAG, ORDERED_TYPES.index(element))
+                self._emit_checked_member("list_sort", receiver, order)
+            else:
+                self._emit_checked_member("list_sort_by", receiver, self._order_function(element))
         elif member.value in {"reverse", "clear"}:
             self._emit_checked_member(f"{owner}_{member.value}", receiver)
         else:
@@ -186,6 +190,8 @@ class BuiltinMemberCodegenMixin:
             fallback = self._prepare_destructuring_assignment_value(source, fallback_type, value_type)
             if arguments[1].metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source, fallback_type)
+            elif not self._collection_operand_is_borrowed(arguments[1]):
+                self._release_managed(source, fallback_type)  # The conversion returns its own reference.
         else:
             fallback = self._emit_expression(arguments[1], value_type)
             if self._collection_operand_is_borrowed(arguments[1]):

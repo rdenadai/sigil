@@ -17,7 +17,7 @@ from src.analyzer.purity.facts import (
     UNKNOWN,
     signature_of,
 )
-from src.analyzer.purity.texts import EQUALS, HASH, OPERATIONS, TO_STRING
+from src.analyzer.purity.texts import COMPARE, EQUALS, HASH, OPERATIONS, TO_STRING
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     ArrayType,
@@ -128,6 +128,8 @@ class MemberScannerMixin:
             kind = data["provided_method"]
             if name == EQUALS:
                 self.compare(receiver, next(iter(arguments.values()), None), kind, member)
+            elif name == COMPARE:
+                self.order(receiver, next(iter(arguments.values()), None), kind, member)
             elif name in {HASH, TO_STRING}:
                 self.operate(name, (receiver,), kind, member)
             return None
@@ -250,7 +252,7 @@ class MemberScannerMixin:
             # A string: what its methods return is new.
             return Cell()
         element = receiver.field(ELEMENT)
-        if name in MUTATING_METHODS:
+        if name in MUTATING_METHODS and full_name != "matrix.sort":  # That one returns a sorted copy.
             self.write(receiver, node, f"calls '{name}' on it")
             for cell in arguments.values():
                 join(element, cell)
@@ -281,6 +283,8 @@ class MemberScannerMixin:
                 self.look_up(element, value, kind.element, member)
         elif isinstance(kind, (ArrayType, CollectionType)) and name == "contains":
             self.compare(element, value, kind.element, member)
+        elif isinstance(kind, CollectionType) and name == "sort":
+            self.order(element, element, kind.element, member)
 
     def construct(self: Any, symbol: Any, kind: Any, arguments: Arguments, node: ASTNode) -> Cell:
         """Create an object: the initializers of its fields and its constructor run."""

@@ -17,7 +17,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 
-# In the order of `operation` in src/runtime/matrix/elementwise.c.
+# In the order of `operation` in src/runtime/matrix/elementwise.c. src/std/matrix.sl writes the others as numbers.
 MATRIX_OPERATIONS = ("+", "-", "*", "/")
 _NUMBERS = {element for element in MATRIX_ELEMENTS if element != BOOL}
 _SHAPE = "matrix_shape"
@@ -72,7 +72,7 @@ class MatrixOperatorAnalyzerMixin:
                 node,
                 "Both operands need the same element type; convert one of them explicitly",
             )
-        self._check_known_shapes(node)
+        self._check_known_shapes(node, node.children)
         return MatrixType(matrix_quotient_element(first) if operator == "/" else first)
 
     def _matrix_operand_elements(
@@ -106,19 +106,32 @@ class MatrixOperatorAnalyzerMixin:
             help=help_text,
         )
 
-    def _check_known_shapes(self: Any, node: ASTNode) -> None:
-        """Report two shapes that are written in the source and can never fit."""
-        left, right = (
-            _known_shape(child) if isinstance(self._node_type(child), MatrixType) else () for child in node.children
-        )
-        if left is None or right is None:
+    def _check_known_shapes(self: Any, node: ASTNode, operands: list[ASTNode], *, product: bool = False) -> None:
+        """Report shapes that are written in the source and can never fit."""
+        shapes = []
+        for operand in operands:
+            known = _known_shape(operand) if isinstance(self._node_type(operand), MatrixType) else ()
+            if known is None:
+                return
+            shapes.append(known)
+        if product:
+            self._check_known_product(node, *shapes)
             return
-        shape = _broadcast(left, right)
-        if shape is None:
-            self._raise_error(
-                f"The shapes {list(left)} and {list(right)} do not fit together",
-                node,
-                code="E0398",
-                help="Lined up at the last dimension, two lengths must be equal, or one of them must be 1",
-            )
+        shape: tuple[int, ...] = ()
+        for right in shapes:
+            fitting = _broadcast(shape, right)
+            if fitting is None:
+                help_text = "Lined up at the last dimension, two lengths must be equal, or one of them must be 1"
+                return self._reject_shapes(node, shape, right, help_text)
+            shape = fitting
         node.metadata[_SHAPE] = shape
+
+    def _check_known_product(self: Any, node: ASTNode, left: tuple[int, ...], right: tuple[int, ...]) -> None:
+        if not left or not right or left[-1] != right[-2 if len(right) > 1 else 0]:
+            help_text = "A row of the first matrix must be as long as a column of the second"
+            self._reject_shapes(node, left, right, help_text)
+
+    def _reject_shapes(self: Any, node: ASTNode, left: tuple[int, ...], right: tuple[int, ...], help_text: str) -> None:
+        self._raise_error(
+            f"The shapes {list(left)} and {list(right)} do not fit together", node, code="E0398", help=help_text
+        )

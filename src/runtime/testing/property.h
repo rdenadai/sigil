@@ -6,6 +6,19 @@
 /* Property tests (SEP-054). Every random decision of a case is one choice: a number from 0 to
  * `last`, where a smaller number means a simpler value. The list of its choices alone rebuilds a case. */
 
+/* Where the choices of a value start, to make another one in its place. */
+uint64_t sigil_choices_mark(void);
+/* Drop the choices since the mark, because they gave a value that its condition refuses. A replayed case ends here. */
+void sigil_choices_reject(uint64_t mark);
+/* Make values as in a case of this size, if it is larger than the case. Returns the size asked for before. */
+uint64_t sigil_grow_values(uint64_t size);
+/* Whether the case has made refused values for too long. */
+uint8_t sigil_refused_too_long(void);
+/* End the program: no value of the type satisfies the condition, as far as this many attempts can tell.
+ * Without an attempt the condition contradicts itself. */
+_Noreturn void sigil_no_valid_value(const char *type, const char *condition, uint64_t attempts);
+double sigil_draw_float64(double low, double high);
+
 /* The next choice. `fresh` is the number a new case makes up; a replayed case reads its own instead. */
 uint64_t sigil_choice(uint64_t last, uint64_t fresh);
 /* Whether new choices are made up, so that `fresh` matters. */
@@ -43,6 +56,18 @@ typedef enum {
     SHAPE_RECORD,
 } shape_kind;
 
+/* The condition of a refinement type, and what the compiler could read in it: a range for numbers, whose
+ * integers are `step * n + remainder`, and a length for texts and tuples. Values outside never satisfy the
+ * condition; for the others `holds` decides. */
+typedef struct {
+    uint8_t (*holds)(const void *value);
+    const char *name;
+    const char *condition; /* as the program writes it */
+    int64_t low, high, step, remainder;
+    double low_float, high_float; /* infinite without a limit */
+    uint64_t shortest, longest;
+} refinement;
+
 /* How the values of a type lie in memory. The compiler emits one constant per type; the order of the
  * fields and the numbers of shape_kind are those of src/codegen/properties.py. */
 typedef struct shape {
@@ -54,6 +79,7 @@ typedef struct shape {
     const struct shape *const *parts;
     const uint64_t *offsets;        /* where each part starts, for the kinds that hold their parts inline */
     const char *const *field_names; /* SHAPE_RECORD */
+    const refinement *refinement;   /* NULL for a type without a condition */
 } shape;
 
 void sigil_generate(const shape *shape, void *value, unsigned depth);

@@ -281,6 +281,20 @@ class ModuleSymbol(Symbol):
     numeric_literals: dict[str, NumericLiteralSymbol] = field(default_factory=dict)
 
 
+@dataclass(slots=True)
+class RefinementSymbol(Symbol):
+    """`type Port = int32 where ...`."""
+
+    # The conditions, those of a refined base first, and the function that checks each.
+    clauses: tuple[Any, ...] = ()
+    checks: tuple[Any, ...] = ()
+    check: FunctionSymbol | None = None
+    convert: FunctionSymbol | None = None
+    # The limits that the conditions give a value; see src/analyzer/refinements/domain.py.
+    domain: Any = None
+    declaration: Any = field(default=None, repr=False)
+
+
 class SymbolTable:
     """Lexical scope with local declaration checks and parent lookup."""
 

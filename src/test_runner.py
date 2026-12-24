@@ -266,6 +266,8 @@ def _run_cases(binary: TestBinary, index: int, settings: PropertySettings, *, ca
         status = (
             f"timed out: the case takes more than {CASE_SECONDS}s" if endless else f"timed out after {TEST_TIMEOUT}s"
         )
+    elif report.no_value:
+        status = "could not generate valid values"
     elif ending.exit == 0 and not ending.passed:
         status = "the program ended with exit status 0 in the middle of a case"
     else:

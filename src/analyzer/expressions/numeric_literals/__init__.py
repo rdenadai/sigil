@@ -53,7 +53,7 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
                     expanded = self._expand_numeric_literal(use, literal.conversion, payload)
                     self._declare_wide_literal(expanded, literal.type)
                     analyzed = self._safe_visit(expanded)
-                    result_type = self._node_type(analyzed)
+                    result_type = self._placed_type(analyzed, literal.type)  # type: ignore[attr-defined]
                     if not isinstance(result_type, UnknownType) and not self._is_assignable(
                         literal.type, result_type, use
                     ):
@@ -138,7 +138,7 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
             setattr(self, "numeric_literals", numeric_literals)
             self._expected_expression_type = previous_expected
 
-        result_type = self._node_type(analyzed)
+        result_type = self._placed_type(analyzed, literal.type)  # type: ignore[attr-defined]
         if not isinstance(result_type, UnknownType) and not self._is_assignable(literal.type, result_type, node):
             self._raise_error(
                 f"Cannot assign {result_type} to {literal.type}",

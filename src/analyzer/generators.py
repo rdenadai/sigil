@@ -117,7 +117,7 @@ class GeneratorAnalyzerMixin:
         element = self._generator_element(node, "yield")
         value = self._visit_expecting(node.children[0], element)
         self._contextualize_literal(value, element)
-        actual = self._node_type(value)
+        actual = self._placed_type(value, element)
         if not self._is_assignable(element, actual, node.children[0]):
             self._raise_error(
                 f"Cannot yield {actual} from a generator of Iterator[{element}]",

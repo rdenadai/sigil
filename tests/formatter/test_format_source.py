@@ -76,6 +76,11 @@ def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
             "fn f(x: int32) -> int32:\n    requires (x+1)>0,'x'\n    ensures   -x<result\n    return x\n",
             "fn f(x: int32) -> int32:\n    requires (x + 1) > 0, 'x'\n    ensures -x < result\n    return x\n",
         ),
+        pytest.param(
+            "type  A=int32 where (value%2)==0\nexport type B=int32 where  -value<3\n",
+            "type A = int32 where (value % 2) == 0\nexport type B = int32 where -value < 3\n",
+            id="refinement-type",
+        ),
     ],
 )
 def test_spacing_and_layout_rules(source: str, expected: str) -> None:

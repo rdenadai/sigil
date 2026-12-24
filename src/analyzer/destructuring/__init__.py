@@ -53,7 +53,7 @@ class DestructuringAnalyzerMixin:
         for symbol, original in zip(variables, before, strict=True):
             if symbol.compile_time_integer != original:
                 self._set_compile_time_integer(symbol, None)
-        member_type = self._node_type(access)
+        member_type = self._value_type(access)
         node.metadata["safe_member_access"] = access
         self._record_type(node, member_type if isinstance(member_type, OptionType) else OptionType(member_type))
         return node
@@ -79,8 +79,10 @@ class DestructuringAnalyzerMixin:
                     right = current
                     break
                 before = [symbol.compile_time_integer for symbol in variables]
-                frames.append((current, left_type.inner, before, self._optional_constructor_fields()))
-                setattr(self, "_expected_expression_type", left_type.inner)
+                # A fallback need not pass the check of a refinement, so the result has the base type.
+                payload = left_type.inner.wide or left_type.inner
+                frames.append((current, payload, before, self._optional_constructor_fields()))
+                setattr(self, "_expected_expression_type", payload)
                 current = fallback
             else:
                 self._declare_wide_literal(current, getattr(self, "_expected_expression_type"))
@@ -155,7 +157,7 @@ class DestructuringAnalyzerMixin:
             return None
         target_type = self._type_from_ast(rest.metadata["record_rest_type"])
         target_base = target_type.base if isinstance(target_type, GenericType) else target_type
-        if not isinstance(target_base, RecordType):
+        if not isinstance(target_base, RecordType) or target_type.wide is not None:
             self._raise_error("Record rest requires a nominal record destination", rest, code="E0376")
         target = self.current_scope.lookup(target_base.name) or self._lookup_symbol_by_codegen_name(target_base.name)
         if not isinstance(target, RecordSymbol):
@@ -247,7 +249,7 @@ class DestructuringAnalyzerMixin:
             self._raise_error("Destructuring None requires a concrete type", node, code="E0373")
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
-        self._destructuring_bindings(pattern, self._node_type(value), bindings)
+        self._destructuring_bindings(pattern, self._value_type(value), bindings)
         self._mark_direct_elements(value, [pattern])
         self._check_constructor_pattern_reads(pattern, value)
         constants = self._destructuring_constant_values(pattern, value)
@@ -336,7 +338,7 @@ class DestructuringAnalyzerMixin:
         self._contextualize_assignment_literals(pattern, value)
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
-        self._destructuring_bindings(pattern, self._node_type(value), bindings)
+        self._destructuring_bindings(pattern, self._value_type(value), bindings)
         self._mark_direct_elements(value, [pattern])
         self._check_constructor_pattern_reads(pattern, value)
         seen: set[int] = set()
@@ -377,8 +379,13 @@ class DestructuringAnalyzerMixin:
         if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:
             for child, item in zip(pattern.children, value.children):
                 self._contextualize_assignment_literals(child, item)
-            self._record_type(value, TupleType(tuple(self._node_type(child) for child in value.children)))
-        elif pattern.type == ASTType.IDENTIFIER_PATTERN and value.type == ASTType.LIST_LITERAL and not value.children:
+            self._record_type(value, TupleType(tuple(self._value_type(child) for child in value.children)))
+            return
+        if pattern.type == ASTType.IDENTIFIER_PATTERN:
+            symbol = self.current_scope.lookup(str(pattern.value))
+            if isinstance(symbol, VariableSymbol):
+                self._placed_type(value, symbol.type)
+        if pattern.type == ASTType.IDENTIFIER_PATTERN and value.type == ASTType.LIST_LITERAL and not value.children:
             symbol = self.current_scope.lookup(str(pattern.value))
             if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, CollectionType):
                 if symbol.type.name.startswith("list["):
@@ -463,6 +470,8 @@ class DestructuringAnalyzerMixin:
                 self._raise_error(f"Pattern name '{name}' is bound more than once", pattern, code="E0360")
             bindings[name] = (subject_type, pattern)
             return
+        # The rest of a refined tuple or record did not pass the check.
+        subject_type = subject_type.wide or subject_type
         if pattern.type == ASTType.TUPLE_PATTERN:
             rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)
             prefix = len(pattern.children) - int(rest)

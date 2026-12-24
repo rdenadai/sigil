@@ -277,3 +277,14 @@ def test_a_program_can_have_its_own_names() -> None:
             print(both(1))
         """
     )
+
+
+def test_a_bound_names_the_method_that_is_missing() -> None:
+    source = "fn code[T: Hashable](value: T) -> int64:\n    return hash(value)\nfn main() -> None:\n    code(Key())\n"
+    error = failure(dedent(ONLY_EQUALS) + source)
+    assert (error.code, error.help) == ("E0304", "Declare `fn hash(self) -> int64` in 'Key'")
+
+
+def test_a_junction_has_no_hash() -> None:
+    error = failure("fn main() -> None:\n    print(hash(any(1, 2)))\n")
+    assert (error.code, error.message) == ("E0305", "A junction has no hash")

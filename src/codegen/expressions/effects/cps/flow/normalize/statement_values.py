@@ -4,11 +4,15 @@ from src.analyzer.types import BOOL, NONE
 from src.lexer.token import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
+from .callees import CalleeCPSCodegenMixin
+from .conversions import ConversionCPSCodegenMixin
 from .members import MemberCPSCodegenMixin
 from .operands import OperandCPSCodegenMixin
 
 
-class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixin):
+class StatementValueCPSCodegenMixin(
+    OperandCPSCodegenMixin, MemberCPSCodegenMixin, ConversionCPSCodegenMixin, CalleeCPSCodegenMixin
+):
     def _cps_specialize_method_default(self, node, substitutions):
         copies = {}
 
@@ -70,15 +74,14 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
             self._type_substitutions = previous
 
     def _cps_normalize_method_defaults(self, statement, expression, position):
-        if expression.type != ASTType.CLASS_MEMBER_ACCESS or len(expression.children) != 1:
+        member = expression.children[0] if self._cps_method_call(expression) else expression
+        if member is expression and not self._cps_staged_default(expression):
             return None
-        member = expression.children[0]
-        if member.type != ASTType.CALL_EXPRESSION:
-            return None
+        signature = member.metadata.get("specialized_signature")
         omitted = member.metadata.get("bound_argument_defaults", ())
         arguments = member.metadata.get("bound_arguments", ())
-        names = member.metadata.get("bound_argument_names", ())
-        kinds = member.metadata.get("bound_argument_types", ())
+        names = member.metadata.get("bound_argument_names") or getattr(signature, "parameter_names", ())
+        kinds = member.metadata.get("bound_argument_types") or getattr(signature, "parameters", ())
         indices = member.metadata.get("bound_argument_source_indices", ())
         if (
             not arguments
@@ -99,7 +102,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
             )
         ):
             return None
-        renamed = {"self": expression.value}
+        renamed = {"self": expression.value} if member is not expression else {}
         identifiers = [None] * len(arguments)
         bindings = []
         source_offset = 0
@@ -163,7 +166,9 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
             "bound_argument_source_indices": list(range(len(identifiers))),
         }
         rebound = ASTNode(member.type, member.value, identifiers, member.token, metadata)
-        returned = ASTNode(expression.type, expression.value, [rebound], expression.token, dict(expression.metadata))
+        returned = rebound
+        if member is not expression:
+            returned = self._cps_rebuild(expression, children=[rebound])
         for item in (rebound, returned):
             self._cps_surface_type(item, self._node_semantic_type(expression))
         children = (
@@ -178,9 +183,10 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
 
     def _cps_normalize_statement(self, statement, position):
         """Split a statement where it suspends, or return None when nothing in it needs a stage of its own."""
-        members = self._cps_stage_members(statement, position)
-        if members is not None:
-            return members
+        for stage in (self._cps_stage_conversion, self._cps_stage_callee, self._cps_stage_members):
+            stages = stage(statement, position)
+            if stages is not None:
+                return stages
         staged = self._cps_stage_statement(statement, position)
         last = staged[-1] if staged else statement
         if (
@@ -191,7 +197,11 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
         ):
             # Staging the arguments left a call that suspends too.
             staged[-1:] = self._cps_stage_statement(last, f"{position}.last") or [last]
-        return staged
+        return staged and [
+            converted
+            for index, stage in enumerate(staged)
+            for converted in self._cps_stage_conversion(stage, f"{position}.{index}") or [stage]
+        ]
 
     def _cps_stage_statement(self, statement, position):
         aborted = self._cps_aborted_value(statement)
@@ -339,7 +349,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
         if (
             expression.type == ASTType.CLASS_MEMBER_ACCESS
             and isinstance(receiver, ASTNode)
-            and (not self._handle_computation_is_pure(receiver) or self._cps_constructs_receiver(expression, receiver))
+            and not self._handle_computation_is_pure(receiver)
         ):
             kind = self._node_semantic_type(receiver)
             name = f".sigil.effect.receiver.{position}"
@@ -351,7 +361,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
                 len(staged) > 1
                 or receiver.type == ASTType.PERFORM_EXPRESSION
                 or self._cps_effectful_call(receiver)
-                or self._handle_computation_is_pure(receiver)
+                or self._cps_embedded_conditional(receiver)
             ):
                 metadata = dict(expression.metadata)
                 metadata.pop("junction_receiver_expression", None)
@@ -370,9 +380,6 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
                 self._cps_surface_type(rewritten, self._node_semantic_type(statement))
                 normalized = self._cps_normalize_statement(rewritten, f"{position}.member")
                 return [*staged, *(normalized or [rewritten])]
-        chained = self._cps_normalize_chain_value(statement, expression, position)
-        if chained is not None:
-            return chained
         if (
             statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}
             and expression.type == ASTType.MATCH_EXPRESSION
@@ -543,11 +550,17 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
         if (
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION, ASTType.RETURN_STATEMENT}
             and expression.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}
-            and not self._handle_computation_is_pure(expression.children[0])
+            and (
+                not self._handle_computation_is_pure(expression.children[0])
+                or expression.type == ASTType.COALESCE_EXPRESSION
+                and expression.children[0].type == ASTType.SAFE_MEMBER_EXPRESSION
+                and not self._handle_computation_is_pure(expression.children[1])
+            )
             and not (
                 expression.type == ASTType.COALESCE_EXPRESSION
                 and self._cps_safe_perform(expression.children[0]) is not None
                 and statement.type == ASTType.RETURN_STATEMENT
+                and self._handle_computation_is_pure(expression.children[1])
             )
         ):
             left, fallback = expression.children
@@ -556,13 +569,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [left], left.token)
             for item in (reference, binding):
                 self._cps_surface_type(item, self._node_semantic_type(left))
-            staged = (
-                [binding]
-                if self._cps_normalized_prefix(left) or self._cps_safe_perform(left) is not None
-                else self._cps_match_arm_statements(binding, f"{position}.left")
-            )
-            if staged is None:
-                return None
+            staged = self._cps_stage_binding(binding, f"{position}.left")
             coalesce = ASTNode(
                 expression.type, expression.value, [reference, fallback], expression.token, dict(expression.metadata)
             )

@@ -98,10 +98,10 @@ def _cps_sequence_supported(
                     isinstance(option_type, OptionType)
                     and option_type.inner == result_type
                     and self._cps_supported_operation_result(result_type)
-                    and (self._handle_computation_is_pure(left) or self._cps_safe_perform(left) is not None)
                     and not (left.type == ASTType.SAFE_MEMBER_EXPRESSION and self._cps_holds_member(fallback))
                     and (
-                        self._cps_coalesce_fallback_supported(fallback)
+                        self._handle_computation_is_pure(left)
+                        and self._cps_coalesce_fallback_supported(fallback)
                         or self._cps_safe_perform(left) is not None
                         and self._handle_computation_is_pure(fallback)
                     )
@@ -122,6 +122,7 @@ def _cps_sequence_supported(
                         or isinstance(result_type, JunctionType)
                     )
                     and can_assign(result_type, expression_type)
+                    and self._cps_converts_in_place(result_type, expression_type)
                 )
                 and (
                     self._cps_sequence_pure_expression(expression, types)
@@ -363,7 +364,7 @@ def _cps_sequence_supported(
             if (
                 initializer.type == ASTType.MATCH_EXPRESSION
                 and self._handle_computation_is_pure(initializer.value)
-                and self._cps_match_supported(initializer, names, self._node_semantic_type(statement))
+                and self._cps_match_suspends(initializer, self._node_semantic_type(statement))
             ):
                 name = statement.value.name
                 kind = self._node_semantic_type(statement)
@@ -435,7 +436,10 @@ def _cps_sequence_supported(
                 return False
         elif (
             not self._cps_sequence_pure_expression(initializer, types)
-            and self._cps_effectful_call(initializer) is None
+            and (
+                self._cps_effectful_call(initializer) is None
+                or not self._cps_converts_in_place(semantic_type, self._cps_value_type(initializer))
+            )
             and not (initializer.type == ASTType.RECORD_LITERAL and initializer.metadata.get("cps_pure_record"))
         ):
             return False

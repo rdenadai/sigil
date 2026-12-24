@@ -20,8 +20,8 @@ from src.parser.callables import CallableParserMixin
 from src.parser.constants import (
     COMPARISON_OPERATORS,
     COMPOUND_ASSIGNMENT_OPERATORS,
-    MEMBER_NAMES,
     TERM_OPERATORS,
+    MEMBER_NAMES,
     TYPE_ANNOTATIONS,
 )
 from src.parser.primary_expressions import PrimaryExpressionParserMixin
