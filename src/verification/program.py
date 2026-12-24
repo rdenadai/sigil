@@ -10,6 +10,7 @@ from src.analyzer.contracts.names import is_made
 from src.analyzer.symbols import FunctionSymbol
 from src.analyzer.types import SemanticType
 from src.module_graph import STD_MODULE_ROOT, ModuleGraph
+from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 
@@ -71,9 +72,15 @@ def _nodes(root: ASTNode) -> Iterator[ASTNode]:
 
 
 class Program:
-    def __init__(self, graph: ModuleGraph, analyses: dict[str, Any]) -> None:
+    def __init__(
+        self, graph: ModuleGraph, analyses: dict[str, Any], dependencies: frozenset[str] = frozenset()
+    ) -> None:
         self._analyses = analyses
-        self._modules = [name for name in graph.modules if STD_MODULE_ROOT not in graph.modules[name].path.parents]
+        self._modules = [
+            name
+            for name, unit in graph.modules.items()
+            if STD_MODULE_ROOT not in unit.path.parents and name.split(".")[0] not in dependencies
+        ]
         # The module of each function at the top of a file that no decorator replaces.
         self._owners: dict[int, str] = {}
         for name in graph.modules:
@@ -176,6 +183,8 @@ def _exported(node: ASTNode) -> ASTNode:
 
 
 def _has_obligation(node: ASTNode) -> bool:
+    if VERIFY_STRICT in node.metadata:
+        return True
     function = node.value.fn if node.type == ASTType.CLASS_METHOD else node.value
     if isinstance(function, ASTFunctionDeclaration) and function.is_pure:
         return True

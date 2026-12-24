@@ -174,7 +174,14 @@ These follow Dafny's design and are not in v1.
 | strict | `@verify(strict)` on a function, or `mode = "strict"` under `[verify]` in `sigil.toml` ([SEP-039](039-package-manager.md)) | compile error |
 
 `@verify(strict)` is an attribute that the compiler owns, like `@repr(C)`
-([SEP-038](038-ffi.md)). It is not a decorator call, and nothing runs for it.
+([SEP-038](038-ffi.md)). It is not a decorator call, and nothing runs for it. It goes
+before a function at the top of a file. A decorator of the program can still be
+called `verify`: only this exact form is the attribute.
+
+A build or a run of a program with strict code verifies that code without
+`--verify`, so it needs the solver. In strict code everything that is not a proof is an
+error: a counterexample, a limit, a contradiction, and code that is not modelled.
+`mode = "strict"` applies to the files of the project, never to its dependencies.
 
 In every mode, a proven obligation removes its runtime check (not implemented yet: today
 every check stays). An unproven one
@@ -183,7 +190,9 @@ mode nothing is proven, so the program behaves exactly as SEP-047 and SEP-048
 define.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
-then only from the cache plus a small resource limit per obligation.
+then from the cache, plus a small resource limit for what the cache does not
+have. A plain `--check` does not verify strict code, so an editor never waits for a
+solver. `sigil test` does not verify either.
 
 ## Solver
 
@@ -202,11 +211,18 @@ such.
 
 `sigil.toml` may pin the solver version (`[verify] solver = "z3 4.13"`). Strict
 mode then refuses another version, since a different one can fail to prove the
-same fact.
+same fact. `z3 4.13` accepts 4.13 and all its patch versions.
 
 Each obligation is hashed (its SMT-LIB2 text plus the solver name and
 version). Results are cached in the build directory, so an unchanged
 function is not re-verified. `--check` reads the cache but never writes it.
+
+There is one file for each program, `.<name>.proofs.json`. It has only the answers that
+the last build used, and a digest, so that a damaged file is ignored. A proof and a
+counterexample count for every limit. "Unknown" counts only for a limit that is not
+larger than the one it came from, and an answer that hit the clock is never saved. The
+file is trusted like the other files of the build directory: someone who can change
+it can also change the program there.
 
 ## Diagnostics
 
@@ -305,7 +321,12 @@ Settled by the first version of `--verify` (2026-12-24):
   proven checks must not use a fact that was not proven.
 - **Clauses can stop too.** An overflow or a division by zero in a clause is an
   obligation like the others.
-- **A build with `--verify` always verifies**: it does not use a cached build.
+- **A build with `--verify` or strict code always verifies**: it does not use a cached
+  build, only the saved answers.
+- **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
+  that is about 1 and 10 seconds.
+- **Dependencies are not verified**, with or without strict mode: only their authors
+  can change them. Their contracts still count at each call.
 
 ## Status
 
@@ -335,8 +356,9 @@ functions inside functions, decorated functions, named, default and spread argum
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
 assignment, and code outside functions.
 
-Missing: the cache of results, `[verify]` in `sigil.toml`, strict mode, removal of
-proven checks, cvc5, and phases 3 to 5. The default mode, runtime checking, is
+The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
+
+Missing: removal of proven checks, cvc5, and phases 3 to 5, except for strict mode. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.verification import Report, verify
+from src.verification import CHECK_RESOURCES, Report, Request, verify
 from tests.verification.programs import analyze
 from tests.verification.solver import needs_z3
 
@@ -212,5 +212,5 @@ def test_a_hard_fact_reaches_the_limit_of_the_solver(tmp_path: Path) -> None:
     ensures not result
     return a * b == 2305843009213693951
 """
-    report = _verify(tmp_path, source)
+    report = verify(*analyze(tmp_path, source), Request(resources=CHECK_RESOURCES))
     assert [(item.code, item.note) for item in report.findings] == [("E0426", "it reached its resource limit")]

@@ -7,15 +7,22 @@ import subprocess
 from dataclasses import dataclass, field
 from shutil import which
 
-# What z3 counts instead of time, so that a slow machine proves the same facts as a fast one.
-RESOURCES = 3_000_000
+# What z3 counts instead of time, so that a slow machine proves the same facts as a fast one. An editor waits for
+# `--check`, so it gets less, and the answers that a build saved.
+BUILD_RESOURCES = 10_000_000
+CHECK_RESOURCES = 1_000_000
 # Only a safety net: no obligation should get here before it has used its resources.
-SECONDS = 60
+SECONDS = 120
 _VALUE = re.compile(r"\((\w+) (#x[0-9a-f]+|#b[01]+|true|false)\)")
+_VERSION = re.compile(r"Z3 version (\d+(?:\.\d+)*)")
 
 
 class SolverError(Exception):
-    """The solver is missing, or did not answer in SMT-LIB 2."""
+    """The solver is missing, is another version, or did not answer in SMT-LIB 2."""
+
+    def __init__(self, message: str, help: str | None = None) -> None:
+        super().__init__(message)
+        self.help = help or "Install z3; without `--verify` and strict code, Sigil does not need it"
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,24 +34,40 @@ class Answer:
     timed_out: bool = False
 
 
-def find_solver() -> str:
+def _run(command: list[str], text: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(command, input=text, capture_output=True, text=True, timeout=SECONDS, check=False)
+    except OSError as error:
+        raise SolverError(f"cannot run the solver '{command[0]}': {error.strerror}") from error
+
+
+def find_solver() -> tuple[str, str]:
+    """Return the path of the solver and its version."""
     solver = which("z3")
     if solver is None:
         raise SolverError("verification needs the solver `z3`, which is not on PATH")
-    return solver
-
-
-def ask(solver: str, lines: list[str], names: list[str]) -> Answer:
-    """Tell whether the facts of a script can all hold, and with which values."""
-    options = ["(set-option :produce-models true)", f"(set-option :rlimit {RESOURCES})", "(set-logic QF_BV)"]
-    questions = ["(check-sat)", *([f"(get-value ({' '.join(names)}))"] if names else [])]
-    text = "\n".join((*options, *lines, *questions, ""))
     try:
-        done = subprocess.run([solver, "-in"], input=text, capture_output=True, text=True, timeout=SECONDS, check=False)
+        said = _run([solver, "--version"], "").stdout
+    except subprocess.TimeoutExpired:
+        said = ""
+    version = _VERSION.search(said)
+    if version is None:
+        raise SolverError(f"the solver '{solver}' does not say its version")
+    return solver, version[1]
+
+
+def question(lines: list[str], names: list[str]) -> str:
+    """The text that asks whether these facts can all hold, and with which values. The limit is not a part of it."""
+    asked = ["(check-sat)", *([f"(get-value ({' '.join(names)}))"] if names else [])]
+    return "\n".join(("(set-logic QF_BV)", *lines, *asked, ""))
+
+
+def ask(solver: str, text: str, resources: int) -> Answer:
+    options = f"(set-option :produce-models true)\n(set-option :rlimit {resources})\n"
+    try:
+        done = _run([solver, "-in"], options + text)
     except subprocess.TimeoutExpired:
         return Answer("unknown", timed_out=True)
-    except OSError as error:
-        raise SolverError(f"cannot run the solver '{solver}': {error.strerror}") from error
     state, _, rest = done.stdout.partition("\n")
     if state.strip() not in {"unsat", "sat", "unknown"}:
         said = (done.stdout or done.stderr).strip().splitlines()
@@ -56,4 +79,4 @@ def ask(solver: str, lines: list[str], names: list[str]) -> Answer:
     return Answer(state.strip(), values)
 
 
-__all__ = ["Answer", "SolverError", "ask", "find_solver"]
+__all__ = ["BUILD_RESOURCES", "CHECK_RESOURCES", "Answer", "SolverError", "ask", "find_solver", "question"]

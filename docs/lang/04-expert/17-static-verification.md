@@ -71,6 +71,38 @@ because of that, make its `ensures` say more.
 | `E0428` | clauses that contradict each other, such as `requires false`: everything follows from them, so nothing is proven |
 | `E0429` | z3 is missing or failed; this one is an error |
 
+## Code that needs a proof
+
+`@verify(strict)` before a function makes each of these an error, so the program does not
+compile without a proof:
+
+```sigil
+@verify(strict)
+pure fn middle(low: int32, high: int32) -> int32:
+    requires 0 <= low <= high
+    ensures low <= result <= high
+    return low + (high - low) // 2
+```
+
+A build or a run verifies strict functions also without `--verify`, so it needs z3.
+`sigil check` and your editor do so only with `--verify`, and `sigil test` does not.
+
+For a whole project, use `sigil.toml`:
+
+```toml
+[verify]
+mode = "strict"
+solver = "z3 4.13"
+```
+
+Both lines are optional. `mode` makes every function of your project strict, but not
+those of its dependencies. `solver` makes strict code refuse other versions of z3, because
+another version may fail to prove the same thing.
+
+A build saves the answers of z3 in its `build` folder, so code that did not change is not
+proven again. `sigil check --verify` uses them, and gives up sooner than a build on
+what is new.
+
 ## What it can follow
 
 Types `bool`, `byte`, `int8`, `int32`, `int64`, and refinements of them. Local variables,

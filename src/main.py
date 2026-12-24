@@ -32,6 +32,7 @@ from src.build_files import BuildFiles, link_or_copy
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
 from src.cli.c_header import render_header
+from src.cli.proofs import proof_request
 from src.cli.entry import complete_entry, has_c_exports
 from src.cli.toolchain import (
     LinkOptions,
@@ -604,9 +605,10 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             print(dump(ast, pretty=True))
         ast_path.write_text(dump(ast))
 
-    module_graph = None
+    module_graph = packages = None
     if not errors and ast is not None:
         try:
+            packages = load_packages(source_path, project, source_code)
             module_graph = load_module_graph(
                 source_path,
                 ast,
@@ -616,7 +618,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
                 root=project.root if project is not None else None,
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
-                packages=load_packages(source_path, project, source_code),
+                packages=packages,
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
@@ -629,9 +631,9 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
 
     build_cache = BuildCache(build_dir)
     key = None
-    must_verify = getattr(args, "verify", False)
+    request = proof_request(args, project, module_graph, packages, build_dir) if module_graph is not None else None
     if (
-        not must_verify
+        request is None
         and not args.check
         and not errors
         and nothing_to_run is None
@@ -664,12 +666,12 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
             print(dump(analysis, pretty=True))
 
     failed = bool(errors)
-    if must_verify and module_graph is not None and module_analyses is not None and not failed:
+    if request is not None and module_graph is not None and module_analyses is not None and not failed:
         from src.verification import verify
 
-        report = verify(module_graph, module_analyses)
+        report = verify(module_graph, module_analyses, request)
         errors, failed = report.findings, report.failed
-        if args.format != "json" and not failed:
+        if args.format != "json" and not request.only_strict and report.summary:
             print(report.summary, file=sys.stderr)
 
     if args.check:
