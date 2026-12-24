@@ -34,7 +34,7 @@ class MatrixMemberCodegenMixin:
             return self._emit_string_value(str(element))
         if name in {"get", "set"}:
             return self._emit_matrix_access(matrix, kind, arguments)
-        if name not in {"shape", "copy"}:
+        if name not in {"shape", "copy", "negate", "abs"}:
             return self._emit_matrix_conversion(node, name, matrix)
         descriptors = (self._void_pointer(self._type_ops_descriptor(INT64)),) if name == "shape" else ()
         operands = (matrix, *descriptors)

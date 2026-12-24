@@ -7,8 +7,9 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.matrix.elements import split_nested
+from src.analyzer.standard import MATRIX_ERROR
 from src.analyzer.symbols import FunctionSymbol
-from src.analyzer.types import ArrayType, SemanticType
+from src.analyzer.types import ArrayType, MatrixType, ResultType, SemanticType
 from src.codegen.matrix.layout import INDEX, POINTER, call_runtime, dtype_code
 
 
@@ -22,6 +23,11 @@ def emit_matrix_native(
     if name == "sigil_matrix_fill":
         value = codegen._void_pointer(codegen._store_member_operand(arguments[-1], element, "matrix_value"))
         arguments = [*arguments[:-1], value]
+    if name == "sigil_matrix_combine":
+        slot = codegen._entry_alloca(codegen._llvm_type(ResultType(MatrixType(element), MATRIX_ERROR)), "matrix_result")
+        operands = (*arguments, builder.bitcast(slot, POINTER))
+        call_runtime(codegen.module, builder, name, ir.VoidType(), operands)
+        return builder.load(slot)
     if name not in {"sigil_matrix_nest", "sigil_matrix_flat"}:
         return call_runtime(codegen.module, builder, name, POINTER, (*arguments, dtype_code(element)))
     levels, leaf = split_nested(type_arguments[1])
