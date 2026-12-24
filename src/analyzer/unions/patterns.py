@@ -22,6 +22,7 @@ from src.analyzer.types import (
     union_member_for_value,
 )
 from src.analyzer.unary_ternary import signed_integer_literal
+from src.analyzer.unions.coverage import missing_parts
 from src.analyzer.unions.examples import PatternExampleMixin
 from src.analyzer.unions.protocol_tests import hides_type
 from src.analyzer.unions.members import (
@@ -232,7 +233,7 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
             pattern.type == ASTType.TYPE_PATTERN
         )
         if irrefutable:
-            irrefutable = self._is_irrefutable_pattern(head, nested_record=True)  # type: ignore[attr-defined]
+            irrefutable = self._is_irrefutable_pattern(head, nested_record=True, selected=True)  # type: ignore[attr-defined]
         return chosen, chosen if irrefutable else frozenset()
 
     def _start_member_coverage(self, subject_type: SemanticType) -> dict | None:
@@ -270,7 +271,12 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
                 coverage["name"] = pattern.value
 
     def _finish_member_coverage(self, coverage: dict, node: ASTNode, subject_type: SemanticType) -> None:
-        missing = [member for member in coverage["members"] if member not in coverage["covered"]]
+        parts = missing_parts(node.children, subject_type)
+        missing = [
+            member
+            for member in coverage["members"]
+            if member not in coverage["covered"] and (parts is None or member in parts)
+        ]
         if not missing:
             node.metadata["covers_all_members"] = True
             return
@@ -281,6 +287,11 @@ class UnionPatternAnalyzerMixin(PatternExampleMixin):
         if len(set(written)) < len(written):  # Variants of `G[int32]` and of `G[string]` in one union.
             written = [
                 f"{labels[member][0]}: {labels[member][2]}" if member in labels else str(member) for member in missing
+            ]
+        elif parts is not None:  # A pattern with parts says what the arms leave out of the member.
+            written = [
+                parts[member] if parts[member].endswith((")", "}")) and not parts[member].startswith("_") else name
+                for member, name in zip(missing, written, strict=True)
             ]
         self._raise_error(
             f"match does not cover every {kind} of {subject_type}",

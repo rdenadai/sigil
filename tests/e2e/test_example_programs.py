@@ -69,7 +69,7 @@ EXPECTED_OUTPUTS = {
     ),
     "01-basics/07-functions.sl": "42\n82\n1.5\n",
     "01-basics/06-control-flow.sl": (
-        "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\nAna\nBia\n"
+        "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n21\n0\n1\n2\nAna\nBia\n"
     ),
     "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\n-128\n-1\n127\nHello\n",
     "01-basics/07c-local-functions-captures-and-generics.sl": "<roof>\nleft 2\nextra\nleft 1\nextra\n[5]\n6\n",
@@ -89,7 +89,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/08b-collection-iteration-and-control-flow.sl": "0: Ana\n1: Bia\n",
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
     "02-intermediate/08e-list-methods.sl": (
-        "true\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
+        "true\ntrue\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08i-shared-objects.sl": "true\ntrue\n1\n0\n",
@@ -114,7 +114,7 @@ EXPECTED_OUTPUTS = {
     ),
     "03-advanced/15g-enums.sl": (
         "[Circle { radius: 2 }, Rect { width: 1, height: 1 }, Empty]\nsome shape: 12\na square of 1: 1\nnothing: 0\n"
-        "3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
+        "nothing\nwhat is a blob?\nless than nothing\n3\n0\ntrue\n[1, 2, 5, 8]\nNum { value: 7 }\n"
     ),
     "03-advanced/15h-gadts.sl": (
         "BR: 0\ntrue\n[250, 0]\nPT: 12.5\nfalse\n[250, 12.5]\ncompares two numbers and compares two texts\n"
@@ -187,7 +187,7 @@ EXPECTED_OUTPUTS = {
     ),
     "03-advanced/18-junctions.sl": (
         "true\nfalse\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
-        "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\nany(1, 2)\n"
+        "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\nany(1, 2)\nany(false, true)\n"
         "any(2, 3)\nany(4, 9)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
         "any(1, 2)\nany(2, 3)\nany(9, 9)\nany(all(2, 3), 4)\n"
         "any(all(1, 3))\nany((1, 'x'), (2, 'y'))\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
@@ -358,7 +358,7 @@ EXPECTED_OUTPUTS = {
     "[2, 2, 2]\n[3, 3]\n",
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
     "04-expert/31-refinement-types.sl": "web:8080\nmail:25\nName requires 0 < len(value) <= 12\n"
-    "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\n7\n3\n",
+    "Port requires 1 <= value <= 65535\n8081\n[22, 8081, 8080]\nboth are ports\n7\n3\n",
     "04-expert/30b-loop-contracts.sl": "5050\n9\n35\n",
     "04-expert/30c-recursion-contracts.sl": "12\n3\n2\n1\ntrue\n",
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"

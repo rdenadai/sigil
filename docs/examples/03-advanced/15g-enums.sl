@@ -35,6 +35,23 @@ fn describe(shape: Shape) -> string:
         Shape.Empty => 'nothing'
         Circle or Rect => 'some shape'
 
+# Together, the last two arms cover every `Err`.
+enum Problem:
+    Unknown { word: string }
+    Negative
+
+fn parse(word: string) -> Result[Shape, Problem]:
+    return match word:
+        'dot' => Ok(Shape.Empty)
+        'hole' => Err(Problem.Negative)
+        _ => Err(Problem.Unknown { word: word })
+
+fn report(result: Result[Shape, Problem]) -> string:
+    return match result:
+        Ok(shape) => describe(shape)
+        Err(Unknown { word }) => `what is a {word}?`
+        Err(Negative) => 'less than nothing'
+
 fn insert(tree: Tree[int32], value: int32) -> Tree[int32]:
     return match tree:
         Leaf => Tree.Node { left: Tree.Leaf, value: value, right: Tree.Leaf }
@@ -62,6 +79,9 @@ fn main() -> None:
     print(shapes)
     for shape in shapes:
         print(`{describe(shape)}: {area(shape)}`)
+
+    for word in ['dot', 'blob', 'hole']:
+        print(report(parse(word)))
 
     # Equality compares the variant, then the fields, so an enum can be a map key.
     let stock: map[Color, int32] = {Color.Red: 3, Color.Blue: 1}

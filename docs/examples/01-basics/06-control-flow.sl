@@ -1,5 +1,12 @@
 # Control flow
 
+# A `loop` with no condition and no `break` never ends normally: no `return` is needed after it.
+fn next_multiple(number: int32, of: int32) -> int32:
+    loop:
+        number++
+        if number % of == 0:
+            return number
+
 fn main() -> None:
     let x: int32 = 3
 
@@ -27,6 +34,8 @@ fn main() -> None:
             break
         x -= 1
     print(`Stopped at: {x}`)
+
+    print(next_multiple(15, 7))
 
     # `for` iterates over ranges, arrays, lists, sets, and strings.
     for i in 0..3:

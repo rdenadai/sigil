@@ -285,3 +285,73 @@ def test_get_reports_invalid_index(tmp_path) -> None:
     result = run_program(tmp_path, main_program("let values: list[int32] = [1, 2]", "print(values.get(99))"))
     assert result.returncode == 1
     assert "list.get: index 99 out of range for length 2" in result.stderr
+
+
+def test_contains_searches_every_kind_of_element(tmp_path) -> None:
+    source = """\
+enum E:
+    A
+    B { n: int32 }
+record R:
+    n: int32
+class C:
+    pub n: int32
+    fn new(n: int32):
+        self.n = n
+    pub fn equals(self, other: C) -> bool:
+        return self.n == other.n
+    pub fn hash(self) -> int64:
+        return hash(self.n)
+fn has[T](xs: list[T], x: T) -> bool:
+    return xs.contains(x) and x in xs
+fn find[T, S: Container[T]](xs: S, x: T) -> bool:
+    return x in xs
+class Box[T]:
+    pub items: list[T]
+    fn new(items: list[T]):
+        self.items = items
+    pub fn has(x: T) -> bool:
+        return self.items.contains(x)
+fn main() -> None:
+    let pairs = [(1, 'a'), (2, `b{1}`)]
+    print(pairs.contains((1, 'a')))
+    print(pairs.contains((2, 'b1')))
+    print(pairs.contains((2, 'b')))
+    let deep: list[list[int64]] = [[1], [2, 3]]
+    print(deep.contains([2, 3]))
+    print(deep.contains([]))
+    let maybe: list[Option[string]] = [None, `x{1}`]
+    print(maybe.contains(None))
+    print(maybe.contains('x1'))
+    print(maybe.contains('x'))
+    let either: list[Union[int32, string]] = [1, `y{2}`]
+    print(either.contains(1))
+    print(either.contains('y2'))
+    print(either.contains('y'))
+    let maps = [{'a': [1]}, {'b': [2]}]
+    print(maps.contains({'b': [2]}))
+    print(maps.contains({'b': [3]}))
+    let sets = [{1, 2}, {3}]
+    print(sets.contains({2, 1}))
+    let grid: array[array[int32, 2], 2] = ![![1, 2], ![3, 4]]
+    print(grid.contains(![3, 4]))
+    print(grid.contains(![4, 3]))
+    let objects = [[C(1)], [C(2), C(3)]]
+    print(objects.contains([C(2), C(3)]))
+    let mixed: list[tuple[C, Option[E]]] = [(C(1), None), (C(2), E.B { n: 4 })]
+    print(mixed.contains((C(2), E.B { n: 4 })))
+    print(mixed.contains((C(2), None)))
+    let tup: tuple[tuple[int32, string], ...] = ((1, 'a'), (2, 'b'))
+    print(tup.contains((2, 'b')))
+    print(has(pairs, (1, 'a')))
+    print(has(deep, [int64(1)]))
+    print(find(pairs, (9, 'a')))
+    print(Box([[1], [2]]).has([2]))
+    print(pairs.contains(value = (1, 'a')))
+    let results: list[Result[int32, string]] = [Ok(1), Err(`e{1}`)]
+    print(results.contains(Err('e1')))
+    print(results.contains(Ok(2)))
+"""
+    expected = "true\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\n"
+    expected += "true\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\n"
+    run_asan(tmp_path, source, expected)

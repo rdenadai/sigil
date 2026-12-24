@@ -111,6 +111,10 @@ class WorkerAnalyzerMixin:
                 note="The handlers of the code that starts a worker do not exist in the worker",
                 help="Handle the effect inside the function",
             )
+        # A junction does not fit the type parameters of `spawn`, so the call would report the function instead.
+        for part in (signature.parameters[0], signature.returns):
+            if any(isinstance(kind, JunctionType) for kind in component_types(part)):
+                self._reject_unsendable(part.result if isinstance(part, TaskType) else part, entry)
         return symbol
 
     def _sent_parameters(
@@ -173,20 +177,23 @@ class WorkerAnalyzerMixin:
         for semantic_type in types:
             if any(isinstance(part, TypeParameterType) for part in component_types(semantic_type)):
                 node.metadata.setdefault(DEFERRED_SENDABLE, []).append(semantic_type)
-                continue
-            problem = self._unsendable_part(semantic_type)
-            if problem is None:
-                continue
-            part, note, help_text = problem
-            inside = "" if part == semantic_type else f": it holds '{part}'"
-            self._raise_error(
-                f"Type '{semantic_type}' is not sendable between workers{inside}",
-                node,
-                TypeMismatchError,
-                code="E0329",
-                note=note,
-                help=help_text,
-            )
+            else:
+                self._reject_unsendable(semantic_type, node)
+
+    def _reject_unsendable(self: Any, semantic_type: SemanticType, node: ASTNode) -> None:
+        problem = self._unsendable_part(semantic_type)
+        if problem is None:
+            return
+        part, note, help_text = problem
+        inside = "" if part == semantic_type else f": it holds '{part}'"
+        self._raise_error(
+            f"Type '{semantic_type}' is not sendable between workers{inside}",
+            node,
+            TypeMismatchError,
+            code="E0329",
+            note=note,
+            help=help_text,
+        )
 
     def _check_specialized_handle_rules(
         self: Any, body_node: ASTNode, body_type: SemanticType | None, bindings: dict[str, SemanticType], call: ASTNode

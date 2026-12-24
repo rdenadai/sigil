@@ -17,6 +17,7 @@ from src.analyzer.symbols import (
     RecordSymbol,
     VariableSymbol,
 )
+from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -84,6 +85,10 @@ class JunctionOperatorAnalyzerMixin:
 
         operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
         operator = operator.lower()
+        if isinstance(left_type, JunctionType) or isinstance(right_type, JunctionType):
+            if not self._adapt_literals(right, left_type):
+                self._adapt_literals(left, right_type)
+            left_type, right_type = self._node_type(left), self._node_type(right)
         self._validate_literal_divisor(operator, right, node)  # type: ignore[attr-defined]
         result_type = self._distribute_binary_type(operator.lower(), left_type, right_type, node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
@@ -187,6 +192,9 @@ class JunctionOperatorAnalyzerMixin:
                 self._raise_error(
                     "Postfix increment requires mutable junction target", node, TypeMismatchError, code="E0365"
                 )
+            kind = self._value_type(operand)
+            if holds_refinement(kind):
+                self._raise_error(f"Cannot assign {self._node_type(operand)} to {kind}", node, code="E0300")
             self._note_replaced(operand_node.metadata.get("resolved_symbol") or symbol)
         if (call := self._visit_negation_call(node, operand)) is not None:
             return call
@@ -233,7 +241,7 @@ class JunctionOperatorAnalyzerMixin:
         if source is None:
             source = self._safe_visit(reference)
         index = self._safe_visit(node.children[1])
-        source_type = self._node_type(source)
+        source_type = self._value_type(source)
         index_type = self._node_type(index)
         self._require_known(source_type)
         if not isinstance(source_type, JunctionType):

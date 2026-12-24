@@ -545,6 +545,8 @@ for all the objects that compare with each other, so a subclass that inherits on
 them gets an error for deriving it. A derived `equals` of a base class compares the
 fields of the base class only.
 
+**Names.** One `@derive` names every protocol of a type, each of them one time (E0410).
+
 **Generic classes.** A derived method exists for the type arguments whose fields have
 the protocol. `Box[int32]` can be ordered and `Box[list[int32]]` cannot; the error is
 where the program orders it, and names the field. `to_string` is stricter, as every

@@ -227,7 +227,9 @@ may hold a class), functions and `Callable` values, iterators, Tasks,
 the result of `to_list()`, `to_map()`, or `to_set()`. A class can be sent by converting it to a
 record first. The error names the part that cannot be sent, such as the field of
 a record. A kind of type that the compiler gets later is not sendable until
-somebody describes how it crosses.
+somebody describes how it crosses. The parameter and the result of an entry follow
+the same rule, and an entry with a junction in one of them gives this error at the
+name of the entry.
 
 ### Copy and move
 

@@ -68,8 +68,8 @@ the token the error is reported at; lexer errors have no end.
 Structured fix edits are not part of v1. They need a new schema version,
 `sigilc.diagnostics/2`, when the compiler starts to produce them.
 
-Human-readable output shows the source line, an underline under the reported
-token, and note and help text when the analyzer has them.
+Human-readable output shows the source line, also of an imported module, an
+underline under the reported token, and note and help text when the analyzer has them.
 
 ## Semantics
 

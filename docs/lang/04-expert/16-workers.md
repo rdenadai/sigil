@@ -84,7 +84,10 @@ These types can be sent:
 
 Anything else is error `E0329`, which names the part that cannot be sent. An object
 of a class has an identity and fields that change, so a copy would be another
-object. Send a record with the fields that the worker needs:
+object. A [junction](../03-advanced/04-junctions.md) cannot be sent either, so it cannot
+be the parameter or the result of the function that starts a worker: send a list, and
+build the junction there. For an object, send a record with the fields that the worker
+needs:
 
 ```text
 error[E0329]: Type 'list[Account]' is not sendable between workers: it contains Account

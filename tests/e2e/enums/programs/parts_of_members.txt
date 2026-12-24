@@ -1,0 +1,5 @@
+dog a
+cat b 2
+3
+dog c
+other d

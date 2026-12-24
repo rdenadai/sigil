@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.expressions.comparisons import membership_targets
+from src.analyzer.expressions.literal_operands import literal_chain
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol
+from src.analyzer.type_parts import holds_refinement
 from src.analyzer.types import (
     ArrayType,
     BOOL,
@@ -29,13 +32,20 @@ from src.analyzer.types import (
     ResultType,
     RecordType,
     SemanticType,
+    TO_BASE,
     TupleType,
     UnionType,
     UnknownType,
     can_assign,
+    substitute_type,
     takes_junction,
 )
 from src.parser.schema import ASTNode, ASTType
+
+
+# The number types that cannot hold every `int32`, or every `int64`, and still take a literal that fits.
+_LITERAL_PLACES = {INT8, INT32, FLOAT32}
+_LITERAL_TYPES = _LITERAL_PLACES | {INT64, FLOAT64}
 
 
 class JunctionLiteralAnalyzerMixin:
@@ -51,6 +61,12 @@ class JunctionLiteralAnalyzerMixin:
         expected = contextual or self._expected_expression_type
         while isinstance(expected, OptionType):
             expected = expected.inner
+        place = expected
+        if isinstance(expected, JunctionType) and holds_refinement(expected):
+            place, expected = (
+                expected,
+                substitute_type(expected, TO_BASE),
+            )  # The place checks it, as for a list literal.
         expected_junction = expected if isinstance(expected, JunctionType) else None
         expected_has_type_parameters = (
             self._contains_type_parameter(expected_junction) if expected_junction is not None else False
@@ -138,13 +154,18 @@ class JunctionLiteralAnalyzerMixin:
                     ),
                     None,
                 )
+                if resolved_type is None and literal_chain(child) is not None:
+                    # A place gives its type to a bare literal too, or reports one that does not fit.
+                    places = (kind for kind in expected_junction.members if kind in _LITERAL_PLACES)
+                    resolved_type = next((kind for kind in places if self._adapt_literals(child, kind)), None)
                 if resolved_type is None:
                     self._raise_error(
-                        f"Junction member type {member_type} is not allowed by {expected_junction}",
+                        f"Junction member type {member_type} is not allowed by {place}",
                         child,
                         TypeMismatchError,
                         code="E0382",
                     )
+                self._adapt_literals(child, resolved_type)
                 if child.type == ASTType.JUNCTION_LITERAL and isinstance(resolved_type, JunctionType):
                     self._expected_expression_type = resolved_type
                     try:
@@ -163,6 +184,52 @@ class JunctionLiteralAnalyzerMixin:
         )
         node.metadata["junction_resolved_member_types"] = tuple(resolved_member_types)
         return self._record_type(node, result_type) and node
+
+    def _adapt_literals(self: Any, node: ASTNode, other: SemanticType) -> bool:
+        """Give the number literals in a value the type of the other operand, or of their place, as for one literal."""
+        kinds: set[Any] = {other}
+        while any(isinstance(kind, JunctionType) for kind in kinds):
+            kinds = {part for kind in kinds for part in (kind.members if isinstance(kind, JunctionType) else (kind,))}
+        if len(kinds) != 1:
+            return False
+        (other,) = kinds
+        other = other.wide or other
+        if node.type == ASTType.JUNCTION_LITERAL:
+            if not any([self._adapt_literals(child, other) for child in node.children]):
+                return False
+            members = tuple(self._node_type(child) for child in node.children)
+            node.metadata["junction_resolved_member_types"] = members
+            self._record_type(node, JunctionType(self._node_type(node).mode, members))
+            return True
+        if other in _LITERAL_TYPES:
+            return self._adopt_operand_type(node, other)
+        if self._node_type(node) == FLOAT32 and (targets := membership_targets(FLOAT32, other)):
+            other = targets[0][1]
+        return self._widen_literals(node, other)
+
+    def _fit_junction(self: Any, node: ASTNode, expected: SemanticType, actual: JunctionType) -> None:
+        """Check the members of a junction whose place has a refinement: each one of a literal, as in a list.
+
+        A call with a junction for an ordinary parameter runs for each member, so each member enters the parameter.
+        """
+        if node.type != ASTType.JUNCTION_LITERAL:
+            for member in actual.members:
+                if not isinstance(expected, JunctionType) and not can_assign(expected, member):
+                    self._reject_unchecked(node, expected, member, expected.name)
+            return
+        places = expected.members if isinstance(expected, JunctionType) else (expected,)
+        for child in node.children:
+            kind = self._value_type(child)
+            fitting = [place for place in places if can_assign(place, kind)]
+            based = [place for place in places if can_assign(substitute_type(place, TO_BASE), self._node_type(child))]
+            if not fitting and based:
+                self._fit_refinement(child, based[0])
+        members = tuple(self._value_type(child) for child in node.children)
+        if isinstance(expected, JunctionType):
+            if all(any(can_assign(place, member) for place in places) for member in members):
+                self._record_type(node, expected)
+        else:
+            self._record_type(node, JunctionType(actual.mode, members))
 
     def _junction_contains_union(self: Any, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnionType):
@@ -224,7 +291,7 @@ class JunctionLiteralAnalyzerMixin:
             return target.inner == value.inner
         if isinstance(target, OptionType) and isinstance(value, JunctionType) and takes_junction(target):
             return self._is_assignable(target.inner, value, node)
-        if isinstance(target, JunctionType):
+        if isinstance(target, JunctionType) and not isinstance(value, UnknownType):
             return (
                 isinstance(value, JunctionType)
                 and target.mode == value.mode
@@ -242,6 +309,10 @@ class JunctionLiteralAnalyzerMixin:
             and isinstance(value, JunctionType)
             and not takes_junction(target)
         ):
+            members = value.members
+            if node is not None and self._adapt_literals(node, target):
+                adapted: Any = self._node_type(node)
+                members = adapted.members
             if (
                 isinstance(target, ProtocolType)
                 or isinstance(target, GenericType)
@@ -250,7 +321,7 @@ class JunctionLiteralAnalyzerMixin:
                 isinstance(member, RecordType)
                 or isinstance(member, GenericType)
                 and isinstance(member.base, RecordType)
-                for member in value.members
+                for member in members
             ):
                 self._raise_error(
                     "Distributed record members cannot be converted to protocol parameters",
@@ -258,7 +329,7 @@ class JunctionLiteralAnalyzerMixin:
                     TypeMismatchError,
                     code="E0382",
                 )
-            return all(self._is_assignable(target, member, node) for member in value.members)
+            return all(self._is_assignable(target, member, node) for member in members)
         if target == BOOL and self._junction_contains_only_bools(value):
             return True
         return super()._is_assignable(target, value, node)  # type: ignore[misc]
