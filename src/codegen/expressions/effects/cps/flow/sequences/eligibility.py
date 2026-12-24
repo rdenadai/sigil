@@ -278,6 +278,8 @@ def _cps_sequence_supported(
                 )
             ):
                 return False
+            if not statement.metadata.get("loop_can_break", True):
+                return True  # Nothing after an endless loop runs, so the block needs no `return`.
             continue
         if statement.type in {ASTType.FUNCTION_DECLARATION, ASTType.DECORATOR}:
             declaration = statement

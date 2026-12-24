@@ -385,7 +385,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         return
                     self._emit_cps_condition_loop(
                         statement,
-                        statements[index + 1 :],
+                        statements[index + 1 :] if statement.metadata.get("loop_can_break", True) else [],
                         function,
                         on_fallthrough,
                         cleanup,
