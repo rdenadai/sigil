@@ -7,6 +7,7 @@ from src.codegen.decorators import DecoratorCodegenMixin
 from src.codegen.ffi import ForeignFunctionCodegenMixin
 from src.codegen.junctions import JunctionCallsCodegenMixin, JunctionCodegenMixin
 from src.codegen.records import RecordCodegenMixin
+from src.codegen.enums import EnumCodegenMixin
 from src.codegen.protocols import ProtocolCodegenMixin
 from src.codegen.collections import CollectionCodegenMixin
 from src.codegen.properties import PropertiesCodegenMixin
@@ -20,6 +21,7 @@ from src.codegen.tasks import TaskCodegenMixin
 
 class CodeGenerator(
     UnionPatternCodegenMixin,
+    EnumCodegenMixin,
     JunctionCallsCodegenMixin,
     JunctionCodegenMixin,
     DecoratorCodegenMixin,

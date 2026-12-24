@@ -109,7 +109,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [046](046-pure-functions.md) | Pure Functions | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [047](047-design-by-contract.md) | Design by Contract | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [048](048-refinement-types.md) | Refinement Types | accepted | 2026-12-19 | 2026-12-23 |  | |
-| [049](049-sum-types.md) | Sum Types | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [050](050-gadts.md) | GADTs | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [051](051-compile-time-execution.md) | Compile-Time Execution | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
@@ -119,6 +119,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | implemented | 2026-12-19 | 2026-12-19 | 2026-12-20 | |
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
 | [058](058-core-protocols.md) | Core Protocols | partial | 2026-12-23 | 2026-12-23 |  | |
+| [059](059-numeric-matrices.md) | Numeric Arrays and Matrices | accepted | 2026-12-23 | 2026-12-23 |  | |
 
 ## Platforms
 
@@ -145,7 +146,7 @@ Recommended order:
 2. [047](047-design-by-contract.md) contracts, with runtime checks; then
    [055](055-static-verification.md), the optional verification track
    (runtime mode first, then the SMT solver).
-3. [049](049-sum-types.md) sum types.
+3. [049](049-sum-types.md) sum types: implemented.
 4. [048](048-refinement-types.md) refinement types.
 5. [054](054-property-based-testing.md) property-based testing; it needs no
    type-system change. Only its refinement generators are left, which wait for

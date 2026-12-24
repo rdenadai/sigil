@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
-from src.analyzer.types import FunctionType, SemanticType, UnknownType
+from src.analyzer.types import (
+    EnumType,
+    FunctionType,
+    GenericType,
+    SemanticType,
+    TypeParameterType,
+    UnknownType,
+    substitute_type,
+)
 
 
 @dataclass(slots=True)
@@ -157,6 +165,32 @@ class RecordSymbol(Symbol):
     # Protocols that only some specializations have: `Box[string]` can satisfy one that `Box[int32]` does not.
     partial_protocols: set[str] = field(default_factory=set)
     declaration: Any = None
+    # The enum whose variant this record holds.
+    enum: EnumSymbol | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def noun(self) -> str:
+        return "Variant" if self.enum else "Record"
+
+    def applied(self, bindings: dict[str, SemanticType]) -> SemanticType:
+        """The type of a literal: an enum for a variant, which is no type itself."""
+        arguments = tuple(bindings[name] for name in self.type_parameters)
+        if self.enum:
+            return self.enum.applied(arguments)
+        return GenericType(self.type, arguments) if arguments else self.type
+
+
+@dataclass(slots=True)
+class EnumSymbol(Symbol):
+    """A closed set of variants, in declaration order: the position of a variant is its tag."""
+
+    variants: dict[str, RecordSymbol] = field(default_factory=dict)
+    type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | Any | None, ...] = ()
+    declaration: Any = None
+
+    def applied(self, arguments: tuple[SemanticType, ...]) -> EnumType:
+        return EnumType(self.codegen_name or self.name, self, arguments)
 
 
 @dataclass(slots=True)
@@ -184,11 +218,31 @@ class ProtocolSymbol(Symbol):
         return any(method.is_static for method in self.methods.values()) or " & " in self.name
 
 
+def _bind(form: Any, actual: Any, found: dict[str, SemanticType]) -> None:
+    """Collect what each type parameter of a form stands for in the type at the same place."""
+    if isinstance(form, TypeParameterType):
+        found.setdefault(form.name, actual)
+    elif type(form) is type(actual) and isinstance(form, tuple):
+        for pair in zip(form, actual, strict=False):
+            _bind(*pair, found)
+    elif type(form) is type(actual) and isinstance(form, SemanticType):
+        for part in fields(form):
+            _bind(getattr(form, part.name), getattr(actual, part.name), found)
+
+
 def protocol_implementation(
     symbol: ClassSymbol | RecordSymbol, protocol: str, arguments: tuple[SemanticType, ...]
 ) -> SemanticType | None:
     """Return the form in which one specialization of a class or record has a protocol, or None if it does not."""
-    known = symbol.protocol_specializations.get(protocol, {}).get(arguments)
+    specializations = symbol.protocol_specializations.get(protocol, {})
+    known = specializations.get(arguments)
+    if known is None:
+        # A generic body checks a form such as `Pair[int32, U]`, which stands for each `U`.
+        for form, implementation in specializations.items():
+            found: dict[str, SemanticType] = {}
+            _bind(form, arguments, found)
+            if found and tuple(substitute_type(kind, found) for kind in form) == arguments:
+                return substitute_type(implementation, found)
     if known is None and (not arguments or protocol not in symbol.partial_protocols):
         known = symbol.protocol_implementations.get(protocol)
     return known
@@ -262,11 +316,14 @@ class SymbolTable:
             return symbol
         if name is None or "." not in name:  # a header outside a function has no current name to look up
             return None
-        # A qualified type such as `fs.File` names a member of an imported module.
+        # `fs.File` names a member of an imported module, and `Shape.Circle` a variant of an enum.
         module, *path = name.split(".")
         member = self._symbols.get(module)
         for part in path:
-            member = member.members.get(part) if isinstance(member, ModuleSymbol) else None
+            if isinstance(member, EnumSymbol):
+                member = member.variants.get(part)
+            else:
+                member = member.members.get(part) if isinstance(member, ModuleSymbol) else None
         return member
 
     def captures(self, name: str) -> bool:
@@ -290,6 +347,7 @@ __all__ = [
     "ClassSymbol",
     "EffectSymbol",
     "FunctionSymbol",
+    "EnumSymbol",
     "HandleSymbol",
     "ModuleSymbol",
     "NumericLiteralSymbol",

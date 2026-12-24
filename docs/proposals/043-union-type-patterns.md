@@ -54,7 +54,7 @@ record Resize:
     width: int32
     height: int32
 
-fn handle(event: Union[Click, Key, Resize]) -> string:
+fn describe(event: Union[Click, Key, Resize]) -> string:
     return match event:
         Click { x, y } => `click at {x},{y}`
         Key { code, shift: true } => `shift+{code}`
@@ -686,7 +686,7 @@ No program that compiles and runs today changes meaning:
 - **Declared tagged unions.** [SEP-049](049-sum-types.md) adds them as
   `enum Shape: Circle {...}`. An enum names variants instead of types,
   so two variants can carry the same payload type, but it is a separate
-  nominal feature. It can reuse the coverage checks of this SEP later.
+  nominal feature. It reuses the coverage checks of this SEP.
 - **Value-level exhaustiveness** (a full usefulness algorithm, so `true` and
   `false` cover `bool`). Rejected for now: member-level coverage is simple,
   predictable, and enough for unions. It can be added later without breaking

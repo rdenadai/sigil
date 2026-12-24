@@ -1,4 +1,4 @@
-"""Class, protocol, and record declaration parsing."""
+"""Class, protocol, record, and enum declaration parsing."""
 
 from src.lexer import (
     Token,
@@ -297,29 +297,8 @@ class DeclarationStatementParserMixin(ParserBase):
 
         fields: list[ASTNode] = []
         while self._next_block_line(depth):
-            field_token = self._match({TokenIdentifier.IDENTIFIER})
-            attr_type = TokenAnnotationTypes.NONE
-            type_name = None
-            declared_type = None
-            if self._accept({TokenDelimiter.COLON}):
-                if self._looks_like_generic_type():
-                    declared_type = self._parse_type()
-                    attr_type = TokenAnnotationTypes.OBJECT
-                    type_name = str(declared_type.value)
-                else:
-                    attr_type, type_name = self._define_attribute_type()
-            default = None
-            if self._accept({TokenOperator.EQUAL}):
-                default = self._expression()
+            fields.append(self._record_field())
             self._match({TokenIndentation.NEWLINE})
-            fields.append(
-                ASTNode(
-                    type=ASTType.RECORD_FIELD,
-                    value=ASTRecordField(field_token.value, attr_type, type_name, declared_type, default),
-                    children=[default] if default is not None else [],
-                    token=field_token,
-                )
-            )
         return ASTNode(
             type=ASTType.RECORD_DECLARATION,
             value=name.value,
@@ -329,4 +308,81 @@ class DeclarationStatementParserMixin(ParserBase):
                 "type_parameters": type_parameters,
                 "type_parameter_bounds": type_parameter_bounds,
             },
+        )
+
+    def _record_field(self) -> ASTNode:
+        """Parse one field of a record or of an enum variant."""
+        field_token = self._match({TokenIdentifier.IDENTIFIER})
+        attr_type = TokenAnnotationTypes.NONE
+        type_name = None
+        declared_type = None
+        if self._accept({TokenDelimiter.COLON}):
+            if self._looks_like_generic_type():
+                declared_type = self._parse_type()
+                attr_type = TokenAnnotationTypes.OBJECT
+                type_name = str(declared_type.value)
+            else:
+                attr_type, type_name = self._define_attribute_type()
+        default = None
+        if self._accept({TokenOperator.EQUAL}):
+            default = self._expression()
+        return ASTNode(
+            type=ASTType.RECORD_FIELD,
+            value=ASTRecordField(field_token.value, attr_type, type_name, declared_type, default),
+            children=[default] if default is not None else [],
+            token=field_token,
+        )
+
+    def _enum_statement(self) -> ASTNode:
+        """Parse an enum. Each variant is a record declaration named ``Enum.Variant``."""
+        token = self._match({TokenKeyword.ENUM})
+        name = self._match({TokenIdentifier.IDENTIFIER})
+        type_parameters = ()
+        type_parameter_bounds = ()
+        if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()  # type: ignore[attr-defined]
+        self._match({TokenDelimiter.COLON})
+        depth = self._open_block()
+        metadata = {"type_parameters": type_parameters, "type_parameter_bounds": type_parameter_bounds}
+
+        variants: list[ASTNode] = []
+        while self._next_block_line(depth):
+            variant = self._match({TokenIdentifier.IDENTIFIER})
+            if variant.value == "pass":
+                raise ParserError(
+                    f"'pass' cannot name a variant: enum '{name.value}' needs at least one",
+                    variant.type,
+                    variant.value,
+                    variant.line,
+                    variant.column,
+                    help="Write each variant by its name: an enum without variants has no values",
+                )
+            fields: list[ASTNode] = []
+            if brace := self._accept({TokenDelimiter.LBRACE}):
+                while (current := self._current_token()) and current.type != TokenDelimiter.RBRACE:
+                    fields.append(self._record_field())
+                    if not self._accept({TokenDelimiter.COMMA}):
+                        break
+                self._match({TokenDelimiter.RBRACE})
+                if not fields:
+                    raise ParserError(
+                        f"Variant '{variant.value}' has no fields",
+                        brace.type,
+                        brace.value,
+                        brace.line,
+                        brace.column,
+                        help=f"Write a variant without fields as a plain name: `{variant.value}`",
+                    )
+            self._match({TokenIndentation.NEWLINE})
+            variants.append(
+                ASTNode(
+                    type=ASTType.RECORD_DECLARATION,
+                    value=f"{name.value}.{variant.value}",
+                    children=fields,
+                    token=variant,
+                    metadata={**metadata, "enum": name.value},
+                )
+            )
+        return ASTNode(
+            type=ASTType.ENUM_DECLARATION, value=name.value, children=variants, token=token, metadata=dict(metadata)
         )

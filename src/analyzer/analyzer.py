@@ -63,6 +63,7 @@ from src.analyzer.types import (
 from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.core_protocols import CoreProtocolMixin
+from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
 from src.analyzer.literal_contexts import LiteralContextAnalyzerMixin
@@ -77,6 +78,7 @@ DEFINITIONS = {
     ASTType.MAIN_DECLARATION,
     ASTType.CLASS_DECLARATION,
     ASTType.RECORD_DECLARATION,
+    ASTType.ENUM_DECLARATION,
     ASTType.PROTOCOL_DECLARATION,
     ASTType.EFFECT_DECLARATION,
 }
@@ -93,6 +95,7 @@ class SemanticAnalyzer(
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
     TaskAnalyzerMixin,
+    EnumPatternAnalyzerMixin,
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,
     OpenLiteralAnalyzerMixin,
@@ -105,6 +108,7 @@ class SemanticAnalyzer(
     DecoratorAnalyzerMixin,
     CollectionAnalyzerMixin,
     ConversionAnalyzerMixin,
+    EnumAnalyzerMixin,
     RecordAnalyzerMixin,
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
@@ -141,6 +145,7 @@ class SemanticAnalyzer(
                 declaration.metadata["is_exported"] = True
                 ast["body"][index] = declaration
         hoist_static_fields(ast.get("body", []))
+        hoist_variants(ast.get("body", []))
 
     @staticmethod
     def _decorated_declaration(node: ASTNode) -> ASTNode:
@@ -237,7 +242,7 @@ class SemanticAnalyzer(
                 if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
                     self._raise_error(f"Function '{name}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
-            self._push_type_parameters(type_parameters)
+            self._push_type_parameters(type_parameters, node.value.type_parameter_bounds)
             self._c_callback_parameter = node.type == ASTType.EXTERN_DECLARATION
             try:
                 params = tuple(
@@ -297,6 +302,17 @@ class SemanticAnalyzer(
                 for name, source in SemanticAnalyzer._destructuring_sources(child, item).items()
             }
         return {}
+
+    def _reject_names_of_none(self, sources):
+        """Reject a name that a pattern gives to a literal None, whose Option type nothing tells."""
+        for name, source in sources.items():
+            if source.type == ASTType.NONE_LITERAL and self._node_type(source) == NONE:
+                self._raise_error(
+                    f"Cannot infer the type of '{name}' from None",
+                    source,
+                    code="E0300",
+                    help=f"Declare it on its own, as in `let {name}: Option[int32] = None`, or write `_` for this part",
+                )
 
     def _destructuring_expected_type(self, target, value=None):
         if target.type == ASTType.IDENTIFIER_PATTERN:
@@ -369,18 +385,19 @@ class SemanticAnalyzer(
             if node.type != ASTType.RECORD_DECLARATION:
                 continue
             if self.current_scope.contains_local(node.value):
-                self._raise_error(f"Record '{node.value}' already declared", node, code="E0360")
+                noun = "Variant" if "enum" in node.metadata else "Record"
+                self._raise_error(f"{noun} '{node.value}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
             record_symbol = RecordSymbol(
                 node.value,
-                RecordType(qualified_codegen_name(self._module_namespace, node.value)),
+                RecordType(self._record_codegen_name(node)),
                 type_parameters=type_parameters,
                 type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
                 declaration=node,
             )
             if node.metadata.get("repr_c"):
                 record_symbol.type = CRecordType(record_symbol.type.name, node.value, record_symbol.fields)
-            record_symbol.codegen_name = qualified_codegen_name(self._module_namespace, node.value)
+            record_symbol.codegen_name = record_symbol.type.name
             self.current_scope.define(node.value, record_symbol)
         for node in self._ast.get("body", []):
             if node.type == ASTType.RECORD_DECLARATION:
@@ -433,10 +450,7 @@ class SemanticAnalyzer(
             node = nodes.get(name)
             if node is None:
                 continue
-            self._push_type_parameters(symbol.type_parameters)
-            self._forwarded_type_parameter_bounds = dict(
-                zip(symbol.type_parameters, symbol.type_parameter_bounds, strict=True)
-            )
+            self._push_type_parameters(symbol.type_parameters, symbol.type_parameter_bounds)
             try:
                 base_types: list[SemanticType] = []
                 substitutions: list[dict[str, SemanticType]] = []
@@ -478,7 +492,6 @@ class SemanticAnalyzer(
                     if isinstance(resolved_base_symbol, ClassSymbol):
                         symbol.base_symbols[base_name] = resolved_base_symbol
             finally:
-                self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:
@@ -560,6 +573,7 @@ class SemanticAnalyzer(
         self._predeclare_effect_names()
         self._predeclare_protocols()
         self._predeclare_records()
+        self._predeclare_enums()
         self._predeclare_classes()
         self._lower_row_tails()
         self._predeclare_effects()
@@ -574,6 +588,7 @@ class SemanticAnalyzer(
         if self.diagnostics:
             return self._finish()
         self._validate_record_cycles()
+        self._validate_default_cycles()
         pending = list(self._ast.get("body", []))
         checked_types: set[SemanticType] = set()
         while pending:
@@ -789,6 +804,8 @@ class SemanticAnalyzer(
             if symbol.codegen_name and symbol.declaration is not None:
                 nodes[symbol.codegen_name] = symbol.declaration
 
+        finite: set[SemanticType] = set()
+
         def record_name(semantic_type: SemanticType) -> str | None:
             if isinstance(semantic_type, RecordType):
                 return semantic_type.name
@@ -804,7 +821,7 @@ class SemanticAnalyzer(
             if record_type in ancestors or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
             symbol = records.get(name)
-            if symbol is None:
+            if symbol is None or record_type in finite:
                 return
             bindings = (
                 dict(zip(symbol.type_parameters, record_type.arguments, strict=True))
@@ -814,6 +831,7 @@ class SemanticAnalyzer(
             next_path = (*path, record_type)
             for field in symbol.fields.values():
                 visit_type(self._substitute_type(field.type, bindings), next_path, node)
+            finite.add(record_type)
 
         def visit_type(semantic_type: SemanticType, path: tuple[SemanticType, ...], node: ASTNode) -> None:
             if record_name(semantic_type) is not None:
@@ -902,10 +920,13 @@ class SemanticAnalyzer(
             )
             if (record_type, True) in path or too_deep_to_specialize(record_type):
                 self._raise_error(f"Recursive record field involving '{name}'", node, code="E0379")
+            if (record_type, True) in finite:
+                return
             next_path = (*path, (record_type, True))
             for field in symbol.fields.values():
                 field_type = self._substitute_type(field.type, bindings)
                 visit_type(field_type, next_path, True)
+            finite.add((record_type, True))
 
         def visit_type(semantic_type: SemanticType, path: tuple[tuple[SemanticType, bool], ...], frozen: bool) -> None:
             if isinstance(semantic_type, ClassType):

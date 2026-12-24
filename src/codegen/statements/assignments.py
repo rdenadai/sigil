@@ -441,7 +441,7 @@ class AssignmentsCodegenMixin:
             if (
                 not self._type_ops_contains_complex(field_type)
                 and not retyped
-                and not self._operand_is_borrowed(node.children[1])
+                and not self._junction_expression_is_borrowed(node.children[1])
             ):
                 if node.children[1].metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, field_type)

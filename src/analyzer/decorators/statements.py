@@ -10,6 +10,7 @@ from src.analyzer.types import (
     ClassValueType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     IteratorType,
@@ -204,6 +205,7 @@ class DecoratorAnalyzerMixin:
         fields = {
             ArrayType: ("element", "length"),
             CollectionType: ("element",),
+            EnumType: ("name", "arguments"),
             IteratorType: ("element",),
             TaskType: ("result",),
             MapType: ("key", "value"),

@@ -164,7 +164,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         self._protocol_associated_types = tuple(
             member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
         )
-        self._push_type_parameters(node.value.type_parameters)
+        self._push_type_parameters(node.value.type_parameters, node.value.type_parameter_bounds)
         try:
             yield
         finally:
@@ -314,7 +314,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
 
     def _record_implicit_protocol_implementations(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         scope = self.current_scope.enclosing_scope or self.current_scope
-        for protocol in scope.symbols.values():
+        # A check may name a core protocol for the first time, which adds it to the scope.
+        for protocol in list(scope.symbols.values()):
             if not isinstance(protocol, ProtocolSymbol) or protocol.type_parameters or protocol.is_bound_only:
                 continue
             if "to_string" in protocol.methods and self._uses_default_text(protocol, "to_string", class_symbol):  # type: ignore[attr-defined]
@@ -484,7 +485,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._type_parameter_names(function.type_parameters, node), class_symbol.type_parameters
         )
         function.type_parameters = method_parameters
-        self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
+        self._push_type_parameters(
+            tuple(class_symbol.type_parameters) + method_parameters,
+            (*class_symbol.type_parameter_bounds, *function.type_parameter_bounds),
+        )
         class_self_type = (
             GenericType(
                 class_symbol.type,

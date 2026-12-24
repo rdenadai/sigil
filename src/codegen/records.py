@@ -11,6 +11,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     GenericType,
     JunctionType,
     MapType,
@@ -131,13 +132,18 @@ class RecordCodegenMixin:
     ) -> None:
         semantic_type = self._substitute_type(semantic_type, substitutions)
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
-            if self._has_type_parameter(semantic_type.arguments):
+            if self._has_type_parameter(semantic_type.arguments):  # type: ignore[attr-defined]
                 return
             name = self._specialized_record_name(semantic_type.base.name, tuple(semantic_type.arguments))
             if name not in layouts:
                 record_node = self._record_declaration_node(semantic_type.base.name)
                 layouts[name] = (record_node, tuple(semantic_type.arguments))
                 pending.append((record_node, tuple(semantic_type.arguments)))
+        elif isinstance(semantic_type, EnumType):
+            if self._has_type_parameter(semantic_type.arguments):
+                return
+            for variant in semantic_type.symbol.variants:
+                self._collect_record_layouts(semantic_type.variant(variant), {}, layouts, pending)
         elif isinstance(semantic_type, RecordType):
             if semantic_type.name in layouts:
                 return
@@ -245,6 +251,7 @@ class RecordCodegenMixin:
         self._record_types[layout_name] = record_type
         self._record_fields[layout_name] = {name: index for index, name in enumerate(fields)}
         self._record_field_types[layout_name] = fields
+        self._record_arguments[layout_name] = type_arguments  # type: ignore[attr-defined]
         self._record_defaults[layout_name] = {
             member.value.name: member.children[0] for member in node.children if member.children
         }

@@ -14,6 +14,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     IteratorType,
@@ -62,6 +63,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                     (
                         ArrayType,
                         ClassType,
+                        EnumType,
                         FunctionType,
                         GenericType,
                         IteratorType,

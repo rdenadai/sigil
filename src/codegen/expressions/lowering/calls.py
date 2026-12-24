@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import FunctionSymbol, Symbol, VariableSymbol
+from src.codegen.expressions.lifetimes import REPLACED_CALLEE, keep_value, mark_replaced_reads
 from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
 from src.analyzer.types import NONE, FunctionType, ResultType
 from src.parser.schema import ASTNode, ASTType
@@ -28,6 +29,7 @@ def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | 
     if rhs.type not in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
         lowered = codegen._replace_pipe_placeholder(rhs, left)
         codegen._synthetic_node_types[codegen._keep_synthetic_node(lowered)] = codegen._node_semantic_type(node)  # type: ignore[attr-defined]
+        mark_replaced_reads([lowered], codegen._analysis)
         value = codegen._emit_expression(lowered, expected_type)
         if lowered.metadata.get("owned_typeops_result"):
             node.metadata["owned_typeops_result"] = True
@@ -45,6 +47,7 @@ def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | 
         )
     lowered.metadata.update(node.metadata)
     codegen._synthetic_node_types[codegen._keep_synthetic_node(lowered)] = codegen._analysis["node_types"].get(id(node))  # type: ignore[attr-defined]
+    mark_replaced_reads([lowered], codegen._analysis)
     value = codegen._emit_expression(lowered, expected_type)
     if lowered.metadata.get("owned_typeops_result"):
         node.metadata["owned_typeops_result"] = True
@@ -127,6 +130,14 @@ def emit_identifier(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: obj
         value = codegen._builder.insert_value(ir.Constant(callable_type, None), function, 0, name="callable_function")
         return codegen._builder.insert_value(value, codegen._null_environment(), 1, name="callable")
     raise codegen._error(f"Cannot lower unresolved identifier '{node.value}'")
+
+
+def _keep_callee(codegen: CoreCodegenMixin, call: ASTNode) -> ir.Value | None:
+    """Read the closure that a call names before its arguments, and keep it until the call ends."""
+    if str(call.value) in codegen._default_values:  # type: ignore[attr-defined]
+        return None
+    signature = getattr(call.metadata.get("resolved_symbol"), "type", None)
+    return keep_value(codegen, emit_identifier(codegen, call, signature), signature)
 
 
 def emit_named_call(
@@ -318,6 +329,7 @@ def emit_named_call(
             node.metadata.get("specialized_signature", symbol.type), codegen._type_substitutions
         )
         function = ir.Function(codegen.module, codegen._callable_function_type(signature), name=function_name)
+    closure = _keep_callee(codegen, node) if REPLACED_CALLEE in node.metadata else None
     arguments, temporaries = codegen._emit_call_arguments(
         node.children,
         node.metadata.get("bound_arguments"),
@@ -337,7 +349,9 @@ def emit_named_call(
         result = codegen._builder.call(function_pointer, [environment, *arguments], name="closure_call")  # type: ignore[attr-defined]
         codegen._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
         return codegen._mark_owned_typeops_result(node, result)  # type: ignore[attr-defined]
-    if (closure := codegen._generic_local_closure(node)) is not None:  # type: ignore[attr-defined]
+    if closure is None:
+        closure = codegen._generic_local_closure(node)  # type: ignore[attr-defined]
+    if closure is not None:
         function_pointer = codegen._builder.extract_value(closure, 0, name="closure_function")
         environment = codegen._builder.extract_value(closure, 1, name="closure_environment")
         result = codegen._builder.call(function_pointer, [environment, *arguments], name="closure_call")

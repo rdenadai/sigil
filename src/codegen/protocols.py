@@ -252,14 +252,7 @@ class ProtocolCodegenMixin(ProtocolParentCodegenMixin):
             record_name = symbol.codegen_name or record_name
             layouts = [name for name in self._record_types if name == record_name or name.startswith(f"{record_name}.")]
             for layout_name in layouts:
-                arguments: tuple[SemanticType, ...] = ()
-                if "." in layout_name:
-                    for specializations in symbol.protocol_specializations.values():
-                        for record_arguments in specializations:
-                            if self._specialized_record_name(record_name, record_arguments) == layout_name:
-                                arguments = record_arguments
-                    if not arguments:
-                        continue
+                arguments = self._record_arguments[layout_name]  # type: ignore[attr-defined]
                 bindings: dict[str, SemanticType] = dict(zip(symbol.type_parameters, arguments, strict=True))
                 for protocol_name in symbol.protocol_implementations:
                     protocol = self._protocols[protocol_name]

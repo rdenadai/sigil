@@ -6,7 +6,7 @@ from src.lexer import Lexer
 from src.parser import Parser
 
 
-@pytest.mark.parametrize("word", ["var", "struct", "enum", "with", "defer", "region"])
+@pytest.mark.parametrize("word", ["var", "struct", "with", "defer", "region"])
 @pytest.mark.parametrize("statement", ["{word}", "let {word} = 1"])
 def test_reserved_keyword_is_explained(word, statement):
     source = "fn main() -> None:\n    " + statement.format(word=word) + "\n"

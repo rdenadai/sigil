@@ -9,7 +9,6 @@ superseded-by:
 # Classes
 
 > **Status:** implemented
-> destruction implemented.
 
 **Guide:** [Classes and Inheritance](../lang/02-intermediate/04-classes.md). **Example:** [`11-classes.sl`](../examples/02-intermediate/11-classes.sl).
 
@@ -28,7 +27,7 @@ class Person:
   pub name: string
 
   fn new(name: string) -> Self:
-    self.name := name
+    self.name = name
     return self
 
   fn greeting(self) -> string:
@@ -52,7 +51,8 @@ Every non-`Option` field declared directly by a class must have a parameter with
 the same name and type in `new`, unless it has a field initializer. Derived
 constructors may also declare parameters used to provide values to `super`.
 Parameters do not assign fields automatically: assignments such as
-`self.name := name` are explicit.
+`self.name = name` are explicit. `=` gives a field its first value, and `:=`
+replaces the value of a field that has one (`E0367` for the other way round).
 
 Fields with initializers use that value for each new instance. An `Option[T]`
 field without an initializer starts as `None`; an initializer for `Option[T]`
@@ -76,7 +76,7 @@ argument, a stored or returned value, a text, or a name in a local function.
   the `new` of the subclass sets, the error is at the `super(...)` of the subclass, or at
   the class if it has none. The same holds when the base uses `self` as a value.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** field
+**Effect typing ([SEP-022](022-effects.md)):** field
 initializers selected for the concrete layout after C3 and field redeclarations
 run before the `new` body. Only their effects contribute to construction: an
 inherited initializer replaced or removed by a redeclaration does not run and
@@ -148,7 +148,10 @@ abstract class Shape:
 class Circle(Shape):
   radius: float64
 
-  fn area(self) -> float64:
+  fn new(radius: float64):
+    self.radius = radius
+
+  override fn area(self) -> float64:
     return 3.14 * self.radius * self.radius
 ```
 
@@ -188,15 +191,15 @@ class Root:
     return 'root'
 
 class Left(Root):
-  fn describe(self) -> string:
+  override fn describe(self) -> string:
     return `{super.describe()} left`
 
 class Right(Root):
-  fn describe(self) -> string:
+  override fn describe(self) -> string:
     return `{super.describe()} right`
 
 class Diamond(Left, Right):
-  fn describe(self) -> string:
+  override fn describe(self) -> string:
     return `{super.describe()} diamond`
 ```
 
@@ -216,7 +219,7 @@ Method lookup checks that sequence from left to right. A method in `Diamond`
 therefore calls `Left`, then `Right`, then `Root` when every implementation
 cooperates with `super`.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an override
+**Effect typing ([SEP-022](022-effects.md)):** an override
 may remove effects but cannot add any effect absent from the inherited method,
 including inferred `Blocking`. Calls through a base-typed value retain the
 base method's effect upper bound, so dynamic dispatch cannot hide a blocking
@@ -277,22 +280,22 @@ it wants the rest of the inheritance chain to run:
 ```sigil
 class Root:
   fn initialize(self):
-    log('root')
+    print('root')
 
 class Left(Root):
   override fn initialize(self):
     super.initialize()
-    log('left')
+    print('left')
 
 class Right(Root):
   override fn initialize(self):
     super.initialize()
-    log('right')
+    print('right')
 
 class Diamond(Left, Right):
   override fn initialize(self):
     super.initialize()
-    log('diamond')
+    print('diamond')
 ```
 
 The intended output is `root`, `right`, `left`, `diamond`. Each base runs once
@@ -388,7 +391,7 @@ let tagged = Tagged('a')
 - The effects of these constructors and of their defaults are effects of the
   construction. The fields of the subclass are initialized first.
 
-**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** defaults
+**Effect typing ([SEP-022](022-effects.md)):** defaults
 evaluated for omitted parent constructor arguments contribute their effects to
 the derived construction call, whether `super(...)` is explicit or implicit.
 An inferred `Blocking` effect in such a default rejects construction in an
