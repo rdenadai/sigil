@@ -65,7 +65,8 @@ The reader accepts TOML 1.0, the version of `sigil.toml`, and nothing more.
 - An integer that does not fit in an `int64` is an error, as the standard asks.
 - A key or a table that is defined twice is an error, also through dotted keys.
 - Dates and times are checked, and come as text: `'2026-12-24T10:00:00Z'`. `date.parse`
-  reads those with a day (a time alone stays a text), and a record can have a field of the type `Date` (SEP-067, #208).
+  reads those with a day (a time alone stays a text), and a record can have a field of the type
+  `Date` (SEP-067, #208).
 - At most 128 levels, as in JSON. The keys keep the order of the file.
 
 `TomlError` has `message`, `line`, and `column`, with the rules of `JsonError`.
@@ -116,6 +117,8 @@ a table; any other is an error.
   contains itself, and each function that works on a document would exist twice.
 - **`config.get('server.port')`** for a path. A key may contain a dot, and a map has one `get`.
 - **`None` as an error in `dump`.** Every optional field of a record would then need a check.
+- **Reading row by row**, as `std.csv` does. A table may go on at any place in the file, so
+  nothing is complete before its end, and configuration files are small.
 - **Keeping comments and layout.** It needs a document type with its own functions, not a map.
 
 ## Open questions
@@ -128,7 +131,6 @@ a table; any other is an error.
 ## Not included
 
 - Changes to a file that keep its comments.
-- Reading and writing in pieces.
 
 ## See also
 
