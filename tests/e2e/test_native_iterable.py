@@ -300,6 +300,47 @@ def test_in_calls_contains(tmp_path: Path) -> None:
     )
 
 
+def test_in_with_a_junction_calls_contains_for_each_member(tmp_path: Path) -> None:
+    source = """class Box[T]:
+    pub items: list[T]
+    pub fn new(items: list[T]):
+        self.items = items
+    pub fn contains(self, item: T) -> bool:
+        return item in self.items
+class Mixed:
+    pub fn contains(self, value: Union[string, int32]) -> bool:
+        return match value:
+            text: string => text == 'a'
+            number: int32 => number == 3
+
+fn some[T: Equatable](box: Box[T], first: T, second: T) -> bool:
+    return any(first, second) in box and not (all(first, second) in box)
+
+effect Ask:
+    fn name(n: int32) -> string:
+        ...
+
+fn asks(box: Box[string]) -> string & {Ask}:
+    return match perform Ask.name(1):
+        name if any(name, perform Ask.name(2)) in all(box, box) => `{name}!`
+        _ => 'none'
+
+fn main() -> None:
+    print((some(Box([1, 2]), 2, 5), some(Box(['a']), 'z', 'b')))
+    print(any(1, 3) in Mixed())
+    print(3 not in any(Mixed(), Mixed()))
+    print(any('q', all('a', 3)) in Mixed())
+    let answer: string = handle asks(Box(['k2'])):
+        effect Ask.name(n):
+            let first: string = resume `k{n}`
+            let second: string = resume 'k0'
+            return `{first} {second}`
+    print(answer)
+"""
+    expected = "(true, false)\nany(false, true)\nany(false, false)\nany(false, all(true, true))\nk1! none k0! none\n"
+    check(tmp_path, source, expected)
+
+
 def test_spread_of_every_built_in_type(tmp_path: Path) -> None:
     source = """
     fn main() -> None:

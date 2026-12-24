@@ -592,9 +592,19 @@ class BodyScanner(
     def search(self, value: ASTNode, container: ASTNode, node: ASTNode) -> None:
         """Add what `value in container` does."""
         kind, held, wanted = self.type_of(container), self.expression(container), self.expression(value)
-        if (call := node.metadata.get("container_call")) is not None:
+        if (calls := node.metadata.get("container_call")) is not None:
+            held, wanted = (
+                part.field(ELEMENT) if part is not None and isinstance(self.type_of(child), JunctionType) else part
+                for part, child in ((held, container), (wanted, value))
+            )
             self.scopes.append((self.frame, {CONTAINER: held, NEEDLE: wanted}))
-            self.expression(call)
+            pending = [calls]
+            while pending:  # A pair of members of a junction has a call of its own.
+                call = pending.pop()
+                if isinstance(call, tuple):
+                    pending.extend(call)
+                elif call is not None:
+                    self.expression(call)
             self.scopes.pop()
             return
         if not any(True for _ in self.text_objects(kind)):

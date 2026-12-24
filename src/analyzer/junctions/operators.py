@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import product
 from typing import Any
 
 from src.analyzer.comptime import merged_integer
@@ -112,12 +113,14 @@ class JunctionOperatorAnalyzerMixin:
             mode = right.mode
         else:
             return self._binary_result(operator, left, right, node)
-        results = tuple(
-            self._distribute_binary_type(operator, left_member, right_member, node)
-            for left_member in left_members
-            for right_member in right_members
-        )
-        return JunctionType(mode, results)
+        results = []
+        calls = []
+        for left_member, right_member in product(left_members, right_members):
+            results.append(self._distribute_binary_type(operator, left_member, right_member, node))
+            calls.append(node.metadata.pop("container_call", None))
+        if any(calls):
+            node.metadata["container_call"] = tuple(calls)  # The `contains` of each pair of members.
+        return JunctionType(mode, tuple(results))
 
     def _visit_UnaryExpression(self: Any, node: ASTNode) -> ASTNode:
         operand_node = node.children[0]
