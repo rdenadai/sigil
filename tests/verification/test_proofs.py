@@ -80,11 +80,12 @@ def test_proven(tmp_path: Path, source: str) -> None:
     assert report.proven > 0
 
 
-def test_the_example_is_proven(tmp_path: Path) -> None:
-    source = (Path(__file__).parents[2] / "docs/examples/04-expert/32-static-verification.sl").read_text()
+@pytest.mark.parametrize(("example", "count"), [("32-static-verification", 7), ("32a-verified-lists", 5)])
+def test_the_examples_are_proven(tmp_path: Path, example: str, count: int) -> None:
+    source = (Path(__file__).parents[2] / f"docs/examples/04-expert/{example}.sl").read_text()
     report = _verify(tmp_path, source)
     assert _found(report) == []
-    assert report.summary == "verified 7 function(s), 0 not proven, 0 not verified"
+    assert report.summary == f"verified {count} function(s), 0 not proven, 0 not verified"
 
 
 @pytest.mark.parametrize(

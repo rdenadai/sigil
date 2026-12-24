@@ -11,7 +11,7 @@ from src.analyzer.symbols import source_names
 from src.analyzer.types import BOOL, BYTE, NONE
 from src.parser.schema import ASTNode, ASTType
 from src.verification.program import NotModelled, contract_code
-from src.verification.script import Term, constant
+from src.verification.script import Seq, Term, constant
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +118,10 @@ class CallsMixin:
             return None
         if name in {"Ok", "Err"}:
             return self._outcome(node)
+        if name == "len" and len(node.children) == 1:
+            length = self._contents(self._any(node.children[0]))
+            if isinstance(length, Seq):
+                return length.length
         if name not in {"abs", "min", "max"}:
             raise NotModelled(f"the call of '{name}'", node)
         kind = self._kind(node)
@@ -155,9 +159,12 @@ class CallsMixin:
         self._open.pop()
         if frame is not None:
             self.frame = frame
-        ways = [taken for taken, _ in results]
+        ways = [taken for taken, *_ in results]
         if returns == NONE:
             ways.append(self.path)
+        ends = [(taken, cells) for taken, _, cells in results]
+        if self.path != "false" or not ends:
+            ends.append((self.path, self.cells))
         # A check that fails stops the program, so whoever gets here took one of the ways out.
         self.path = path
         if looped != self.loops:
@@ -166,14 +173,18 @@ class CallsMixin:
             if left == "false":  # It only loops, so the call does not come back.
                 self.path = "false"
                 return None if returns == NONE else self._declared(returns)
-        if returns == NONE:
-            return None
-        if not results or results[0][1] is None:
+        # A call can change a list on each of its ways out. The last way is the one when no other was taken.
+        *others, (_, self.cells) = ends
+        values: list[Term | None] = [found for _, found, _ in results] if returns != NONE else [None] * len(ends)
+        if not values or returns != NONE and values[-1] is None:
             raise NotModelled(f"'{written(declaration.value.name)}', which does not return", self._site or declaration)
-        *others, (_, value) = results
-        for taken, other in reversed(others):
-            assert value is not None and other is not None
-            value = self.script.choose(taken, other, value)
+        value = values[-1]
+        for (taken, cells), other in zip(reversed(others), reversed(values[:-1]), strict=True):
+            if value is not None and other is not None:
+                value = self._choose(taken, other, value, cells, self.cells)
+            for cell in self.objects & cells.keys():
+                mine = self.cells.get(cell)
+                self.cells[cell] = cells[cell] if mine is None else self.script.choose(taken, cells[cell], mine)
         return value
 
     def _by_contract(self: Any, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
@@ -225,7 +236,9 @@ class CallsMixin:
                     returned = self._any(source)
                 if child.type == ASTType.VARIABLE_DECLARATION and returned is not None:
                     self._declare(child.value.name, returned)
-            elif not (child.type == ASTType.CALL_EXPRESSION and child.value == body):
+            elif child.type == ASTType.CALL_EXPRESSION and child.value == body:
+                self._result(symbol, declaration, arguments)
+            else:
                 raise NotModelled(f"the call of '{name}'", node)
         self._open.pop()
         self.frame = frame
@@ -242,10 +255,16 @@ class CallsMixin:
     def _result(self: Any, symbol: Any, declaration: ASTNode, arguments: list[Term]) -> Term | None:
         """A value of which only the contract is known. A pure function gives the same one for the same arguments."""
         returns = symbol.type.returns
+        if not declaration.value.is_pure or self._can_hold_list(returns):
+            for argument in arguments:
+                self._share(argument)
+        if not declaration.value.is_pure:
+            self._forget_shared(self._site or declaration)
         if (returns.wide or returns) == NONE:
             return None
         if is_again(declaration.value.name):
             arguments = arguments[1:]  # Not the measure of the caller.
+        arguments = [self._contents(argument) for argument in arguments]
         key = self.program.source_of(declaration), tuple(arguments)
         result = self._results.get(key) if declaration.value.is_pure else None
         if result is None:
@@ -253,7 +272,7 @@ class CallsMixin:
             result = self._declared(returns)
             self._results[key] = result
             name = written(declaration.value.name)
-            self.calls.append(CallShown(name, tuple(arguments), result, self.path))
+            self.calls.append(CallShown(name, tuple(arguments), self._contents(result), self.path))
         else:
             self._assume_refinement(returns, result)
         return result

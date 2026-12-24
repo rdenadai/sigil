@@ -356,6 +356,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
     "Err(ana has only 100)\n9\n1\n",
     "04-expert/32-static-verification.sl": "2147483323\n100\n1\n25\n22\n22\ntrue\n5050\n",
+    "04-expert/32a-verified-lists.sl": "12 to 95\n1\n-1\n[2, 200]\n[4, 3]\n",
 }
 
 

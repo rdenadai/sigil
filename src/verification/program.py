@@ -12,6 +12,8 @@ from src.analyzer.symbols import FunctionSymbol, RecordSymbol, substitute_type
 from src.analyzer.expressions.text import text_parts
 from src.analyzer.types import (
     NONE,
+    ArrayType,
+    CollectionType,
     EnumType,
     GenericType,
     OptionType,
@@ -74,11 +76,17 @@ _ENDS = {
     ASTType.STRUCT_PATTERN,
     ASTType.REST_PATTERN,
     ASTType.TUPLE_LITERAL,
+    ASTType.LIST_LITERAL,
+    ASTType.ARRAY_LITERAL,
     ASTType.TUPLE_PATTERN,
     ASTType.SPREAD_EXPRESSION,
     ASTType.DESTRUCTURING_DECLARATION,
     ASTType.DESTRUCTURING_ASSIGNMENT,
 }
+
+# The methods of a list that verification follows.
+_LIST_METHODS = {f"{kind}.{name}" for kind in ("list", "array") for name in ("get", "set", "contains", "append", "len")}
+_LIST_METHODS.add("collection.len")
 
 Cases = list[tuple[str, dict[str, SemanticType]]]
 
@@ -115,6 +123,17 @@ def is_product(kind: SemanticType) -> bool:
     if isinstance(kind, TupleType):
         return not kind.variadic
     return isinstance(kind.base if isinstance(kind, GenericType) else kind, RecordType)
+
+
+def is_list(kind: SemanticType) -> bool:
+    """Whether a value has a length and elements that can change: a list or an array."""
+    return isinstance(kind, ArrayType) or isinstance(kind, CollectionType) and kind.name.startswith("list[")
+
+
+def element_of(kind: SemanticType) -> SemanticType:
+    """The type of the elements of a list or an array."""
+    assert isinstance(kind, CollectionType | ArrayType)
+    return kind.element
 
 
 def nodes_of(root: ASTNode) -> Iterator[ASTNode]:
@@ -306,8 +325,10 @@ class Program:
                 yield symbol.declaration
 
     def _ends_as_member(self, node: ASTNode) -> bool:
-        """Whether a call is `clone` of a value that holds no object of a class."""
-        kind = node.metadata.get("provided_method")
+        """Whether a call is a method of a list, or `clone`, that runs no code of the program."""
+        kind = node.metadata.get("provided_method") or node.metadata.get("builtin_receiver")
+        if node.metadata.get("builtin_member") in _LIST_METHODS:
+            return node.value != "contains" or isinstance(kind, SemanticType) and self.runs_no_method(kind)
         return node.value == "clone" and isinstance(kind, SemanticType) and self.runs_no_method(kind)
 
     def _runs_method(self, node: ASTNode, types: dict[int, SemanticType]) -> bool:
@@ -320,6 +341,23 @@ class Program:
         return any(
             child.type != ASTType.NONE_LITERAL and not self.runs_no_method(types.get(id(child)))
             for child in node.children
+        )
+
+    def _may_grow(self, declaration: ASTNode, loop: ASTNode, types: dict[int, SemanticType]) -> bool:
+        """Whether a loop over a list can make that list longer, so that it does not end."""
+        source = loop.children[len(loop.value)]
+        kind = types.get(id(source))
+        if not isinstance(kind, CollectionType):
+            return False
+        names = {parameter.name for parameter in declaration.value.params}
+        if declaration.value.is_pure and source.type == ASTType.IDENTIFIER and source.value in names:
+            return False
+        return any(
+            node.metadata.get("builtin_member") == "list.append"
+            or self.follows(symbol := node.metadata.get("resolved_symbol"))
+            and not symbol.declaration.value.is_pure  # type: ignore[union-attr]
+            for node in nodes_of(loop)
+            if node.type == ASTType.CALL_EXPRESSION
         )
 
     def _reaches_loop(self, declaration: ASTNode, open_calls: list[ASTNode]) -> bool:
@@ -337,6 +375,8 @@ class Program:
             node.type not in _ENDS
             or node.type == ASTType.LOOP_STATEMENT
             and not has_measure(node)
+            or node.type == ASTType.FOR_STATEMENT
+            and self._may_grow(declaration, node, types)
             or node.type == ASTType.CALL_EXPRESSION
             and not getattr(node.metadata.get("resolved_symbol"), "is_builtin", False)
             and not self.follows(node.metadata.get("resolved_symbol"))
@@ -376,6 +416,8 @@ __all__ = [
     "Source",
     "Subject",
     "contract_code",
+    "element_of",
+    "is_list",
     "is_product",
     "nodes_of",
 ]

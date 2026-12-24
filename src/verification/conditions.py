@@ -21,19 +21,21 @@ from src.parser.schema import ASTNode, ASTType
 from src.verification.calls import BEFORE, CallShown, CallsMixin, effects_of, is_contract, written
 from src.verification.loops import Loop, LoopsMixin
 from src.verification.products import ProductsMixin
-from src.verification.program import Cases, NotModelled, Program, Source, Subject, contract_code
+from src.verification.program import Cases, NotModelled, Program, Source, Subject, contract_code, element_of, is_list
 from src.verification.script import (
     COMPARISONS,
     OPERATORS,
     WIDTHS,
     Check,
     Script,
+    Seq,
     Term,
     Value,
     boolean,
     constant,
     limits,
 )
+from src.verification.sequences import SequencesMixin
 from src.verification.sums import SumsMixin, is_sum
 
 # The text and the node of an obligation, which stay the same when the function is followed again.
@@ -71,6 +73,8 @@ class Obligation:
     path: str
     facts: int
     calls: int
+    # The number of the last name in the script then.
+    names: int
     # The assumptions of a function or of a call, which must not contradict each other: no goal has to hold.
     is_consistency: bool = False
     before: int = 0
@@ -118,11 +122,12 @@ class _Frame:
     types: dict[int, SemanticType]
     returns: SemanticType
     scopes: list[dict[str, int]] = field(default_factory=lambda: [{}])
-    results: list[tuple[str, Term | None]] = field(default_factory=list)
+    # The ways out, each with its value and the cells at that moment.
+    results: list[tuple[str, Term | None, dict[int, Term]]] = field(default_factory=list)
     loops: list[Loop] = field(default_factory=list)
 
 
-class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
+class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SequencesMixin, SumsMixin):
     def __init__(self, program: Program, refused: frozenset[Key] = frozenset()) -> None:
         self.program = program
         # The obligations without a proof that must not count as facts.
@@ -141,6 +146,12 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
         self.cells: dict[int, Term] = {}
         # The declared type of a cell whose type has a condition.
         self.kinds: dict[int, SemanticType] = {}
+        # The cells with the elements of a list, and the ones among them that no other code can change.
+        self.objects: set[int] = set()
+        self.own: set[int] = set()
+        # How often a choice between two lists gave their elements, and how often another function could change a list.
+        self.settled = 0
+        self.touched = 0
         # What the variables of the loops so far had before the test that was followed, by their names.
         self.states: dict[str, Term] = {}
         # How many loops were followed, and how many are around the followed code.
@@ -198,6 +209,7 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
                     self.path,
                     len(self.script.lines),
                     len(self.calls),
+                    self.script.names,
                     place=place,
                     message=message,
                     states=tuple(self.states.items()),
@@ -223,6 +235,7 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
                     self.path,
                     len(self.script.lines),
                     len(self.calls),
+                    self.script.names,
                     is_consistency=True,
                     before=before,
                 )
@@ -247,7 +260,7 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
             self._modelled(kind, node)
             value = self._declared(kind)
             values.append(value)
-            self.parameters.append((parameter.name, value))
+            self.parameters.append((parameter.name, self._contents(value)))
         self._open.append(node)
         self._enter(node, subject.symbol, values)
         code = contract_code(node)
@@ -316,7 +329,7 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
     @staticmethod
     def _modelled(kind: SemanticType, node: ASTNode) -> SemanticType:
         kind = kind.wide or kind
-        if kind != BOOL and kind not in WIDTHS and not is_sum(kind):
+        if kind != BOOL and kind not in WIDTHS and not is_sum(kind) and not is_list(kind):
             raise NotModelled(f"a value of type {source_names(str(kind))}", node)
         return kind
 
@@ -345,11 +358,11 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
             if self.frame.returns == NONE:
                 if node.children and node.children[0].type != ASTType.NONE_LITERAL:
                     self._expression(node.children[0])
-                self.frame.results.append((self.path, None))
+                self.frame.results.append((self.path, None, dict(self.cells)))
             else:
                 returns = self._modelled(self.frame.returns, node)
                 value = self._convert(node.children[0], returns)
-                self.frame.results.append((self.path, value))
+                self.frame.results.append((self.path, value, dict(self.cells)))
             self.path = "false"
         elif node.type == ASTType.ASSERT_STATEMENT and "contract" not in node.metadata and len(node.children) == 1:
             with self._watch(node, can_go=self._site is None and self._is_code_of_function()):
@@ -391,13 +404,12 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
             if self.path == "false":
                 self.path, self.cells = first_path, first_cells
             return one, two
+        if not isinstance(one, str | None) and not isinstance(two, str | None) and self._differ(one, two):
+            # The elements of their lists have to be read before the branches become one.
+            one, two = self._settled(one, first_cells), self._settled(two, self.cells)
         # Where a branch cannot stop or return, its path is that of its condition, and the merged one is the old one.
         self.path = self.script.define(BOOL, f"(or {first_path} {self.path})").term
-        self.cells = {
-            cell: self.script.choose(condition, first_cells[cell], self.cells[cell])
-            for cell in cells
-            if cell in first_cells
-        }
+        self.cells = self._join_cells(condition, first_cells, self.cells)
         return one, two
 
     # Expressions.
@@ -484,6 +496,8 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
                 return self._record(node)
             case ASTType.TUPLE_LITERAL:
                 return self._tuple(node)
+            case ASTType.LIST_LITERAL | ASTType.ARRAY_LITERAL:
+                return self._list(node)
             case ASTType.COALESCE_EXPRESSION:
                 return self._coalesce(node)
             case ASTType.TYPE_TEST:
@@ -561,6 +575,13 @@ class _Follower(CallsMixin, LoopsMixin, ProductsMixin, SumsMixin):
             has_value = self._present(value, node)[0] if isinstance(value.kind, OptionType) else "true"
             return Value(BOOL, has_value if operator == "is not" else self.script.negated(has_value))
         left_value, right_value = self._any(left_node), self._any(right_node)
+        if operator in {"in", "not in"}:
+            items = self._contents(right_value)
+            if not isinstance(items, Seq):
+                raise NotModelled(f"the operator `{operator}` here", node)
+            element = element_of(items.kind)
+            found = self._contains(items, self._widened(left_value, element.wide or element, node), node)
+            return found if operator == "in" else Value(BOOL, self.script.negated(found.term))
         return self._compare(operator, left_value, right_value, node)
 
     def _lazily(self, left: str, right: Callable[[], str], *, stops_with: bool) -> Value:

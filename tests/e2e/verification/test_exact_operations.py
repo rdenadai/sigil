@@ -11,6 +11,7 @@ Coverage program: docs/examples/04-expert/32-static-verification.sl
 
 from __future__ import annotations
 
+import re
 import subprocess
 from array import array
 from collections.abc import Callable
@@ -290,6 +291,8 @@ DRIVER = """#include <setjmp.h>
 
 static sigjmp_buf back;
 static void stopped(int signal) { siglongjmp(back, signal); }
+/* An index out of range ends the program with a status. The linker sends that call here. */
+void __wrap_exit(int status) { siglongjmp(back, status); }
 
 static void put(int64_t trapped, int64_t value) {
     int64_t both[2] = {trapped, value};
@@ -343,7 +346,9 @@ def _run_natively(
     driver, binary = tmp_path / "driver.c", tmp_path / "driver"
     driver.write_text("\n".join(code))
     library = str(tmp_path / "liboperations.a")
-    subprocess.run(["cc", "-w", "-o", str(binary), str(driver), library, "-lm", "-lpthread"], check=True)
+    subprocess.run(
+        ["cc", "-w", "-o", str(binary), str(driver), library, "-lm", "-lpthread", "-Wl,--wrap=exit"], check=True
+    )
     with (tmp_path / "stops.txt").open("wb") as stops:
         done = subprocess.run([str(binary)], stdout=subprocess.PIPE, stderr=stops, check=True, timeout=120)
     numbers = array("q", done.stdout)
@@ -377,6 +382,20 @@ def _shown(rows: list[tuple[tuple[int, ...], object, object]]) -> str:
     return "; ".join(f"{row} is {model}, not {native}" for row, model, native in rows[:5])
 
 
+def _definitions(lines: list[str], parameters: list[str]) -> list[str]:
+    """The definitions of a script. A name without a value is of something that no function here reads, so it gets 0."""
+    found = []
+    for line in lines:
+        if line.startswith("(define-fun"):
+            found.append(line)
+        elif (declared := re.match(r"\(declare-fun (\w+) \(\) (Bool|Int|\(_ BitVec (\d+)\))\)", line)) is not None:
+            name, kind, width = declared.groups()
+            zero = "false" if kind == "Bool" else f"(_ bv0 {width})" if width else "0"
+            if name not in parameters:
+                found.append(f"(define-fun {name} () {kind} {zero})")
+    return found
+
+
 class _Model:
     """What verification knows of one function: whether each check holds, and the result."""
 
@@ -385,19 +404,19 @@ class _Model:
         module, subject = next(item for item in program.subjects() if item[1].name == name)
         follower = _Follower(program)
         follower.follow(module, subject)
-        *others, (_, last) = follower.frame.results
+        *others, (_, last, _) = follower.frame.results
         assert last is not None
         value = last.term
-        for path, other in reversed(others):
+        for path, other, _ in reversed(others):
             assert other is not None
             value = f"(ite {path} {other.term} {value})"
         self.value = value
         self.fine = f"(and true {' '.join(f'(=> {item.path} {item.goal})' for item in follower.obligations)})"
         # Without the facts: they say that no check failed, which is what this has to find out.
-        self.lines = [line for line in follower.script.lines if line.startswith("(define-fun")]
-        self.whole_lines = [line for line in follower.script.whole_lines if line.startswith("(define-fun")]
-        self.is_whole = follower.script.first_unknown is None
         self.parameters = [value.term for _, value in follower.parameters]
+        self.lines = _definitions(follower.script.lines, self.parameters)
+        self.whole_lines = _definitions(follower.script.whole_lines, self.parameters)
+        self.is_whole = follower.script.first_unknown is None
 
     def differences(self, native: list[int | None]) -> str:
         """Compare the model with the compiled program for all arguments."""

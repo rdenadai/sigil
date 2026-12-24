@@ -34,6 +34,26 @@ pure fn swapped(p: Pair) -> Pair:
 
 """
 
+SOURCE += """record Bag:
+    items: list[int8]
+    other: Option[list[int8]] = None
+
+fn add(items: list[int8], value: int8) -> list[int8]:
+    if value > 100:
+        return items
+    items.append(value)
+    if value < -100:
+        items.set(0, 1)
+        return [value]
+    return items
+
+fn put(items: array[int8, 2], value: int8) -> None:
+    if value == 0:
+        return None
+    items.set(1, value)
+
+"""
+
 _TWO = ["int8", "int8"]
 
 FUNCTIONS: dict[str, tuple[list[str], str, str]] = {
@@ -94,5 +114,65 @@ FUNCTIONS: dict[str, tuple[list[str], str, str]] = {
         "int8",
         "let t: Option[tuple[int8, int8]] = a == b ? None : (a, b)\n    return match t:\n"
         "        (c, d) => c - d\n        None => 1",
+    ),
+    "list_index": (_TWO, "int8", "return [a, b, a].get(a)"),
+    "list_wide_index": (["int64", "int8"], "int8", "let c = [b, -b]\n    return c.get(a)"),
+    "array_index": (_TWO, "int8", "let c = ![a, b]\n    c.set(b, 9)\n    return c.get(a) + c.get(0)"),
+    "list_changes": (
+        _TWO,
+        "int8",
+        "let c: list[int8] = []\n    c.append(a)\n    c.append(b)\n    c.set(a, 7)\n    let d = c\n"
+        "    d.append(5)\n    return c.get(b) - c.get(2)",
+    ),
+    "list_length": (_TWO, "int64", "let c = [a]\n    if b > 3:\n        c.append(b)\n    return c.len() + len(c)"),
+    "list_branches": (
+        _TWO,
+        "int8",
+        "let c = [a, b]\n    if a > b:\n        c.append(1)\n        c.set(0, b)\n    else if a == b:\n        c := [4]\n"
+        "    return c.get(c.len() - 1) - c.get(0)",
+    ),
+    "list_choice": (_TWO, "int8", "let c = [a]\n    let d = b > 0 ? c : [a, b, b]\n    return d.get(a) + c.get(0)"),
+    "list_called": (
+        _TWO,
+        "int8",
+        "let c = [a]\n    let d = add(c, b)\n    return c.get(0) + d.get(d.len() - 1) + int8(c.len())",
+    ),
+    "array_called": (_TWO, "int8", "let c = ![a, a]\n    put(c, b)\n    return c.get(1) // c.get(0)"),
+    "list_in_a_record": (
+        _TWO,
+        "int8",
+        "let c = [a]\n    let d = Bag { items: c, other: c }\n    let (e, _) = (c, 1)\n    c.append(b)\n    c.set(0, 3)\n"
+        "    return d.items.get(0) - e.get(0) + int8(d.items.len()) + (d.other ?? c).get(b)",
+    ),
+    "list_in_an_option": (
+        _TWO,
+        "int8",
+        "let c = [a]\n    let d: Option[list[int8]] = b > 0 ? c : None\n    c.append(b)\n"
+        "    return match d:\n        None => 0\n        e: list[int8] => e.get(1)",
+    ),
+    "list_taken_apart": (
+        _TWO,
+        "int8",
+        "let c = [a]\n    let d = [b, b]\n    (c, d) := (d, c)\n    let ((e, _), ...rest) = ((c, 1), d, 2)\n    e.append(4)\n"
+        "    d.append(6)\n    let (f, _) = rest\n    return match (c, d):\n        (g, h) if a > b => g.get(2) - f.get(0)\n"
+        "        (g, h) => h.get(1) + int8(f.len())",
+    ),
+    "list_copies": (
+        _TWO,
+        "int8",
+        "let c = [a, b]\n    let d = c.clone()\n    let e = [b, ...c, ...d, a]\n    c.set(0, 0)\n    d.append(b)\n"
+        "    return e.get(b) - d.get(a)",
+    ),
+    "list_equality": (_TWO, "bool", "let c = [a, b]\n    if a > 9:\n        c.append(0)\n    return c == [b, a]"),
+    "list_membership": (_TWO, "bool", "let c = [a, 7, 100]\n    return b in c or c.contains(b + 1) or a not in [b]"),
+    "list_of_records": (
+        _TWO,
+        "int8",
+        "let c = [Pair { x: a, y: b }, Pair { x: 1 }]\n    c.set(b, swapped(c.get(0)))\n    return c.get(1).x - c.get(0).y",
+    ),
+    "list_order": (
+        _TWO,
+        "int8",
+        "let c = a\n    let d = [c := c // b, c := c + 1]\n    d.set(c := c - 2, c)\n    return d.get(0) + d.get(1)",
     ),
 }

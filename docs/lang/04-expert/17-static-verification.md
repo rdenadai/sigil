@@ -207,13 +207,44 @@ The full rules are in
 
 The solver runs again for each such build, and does not use its saved answers.
 
+## Records and lists
+
+The `invariant` of a record is something to prove where you build one, and a fact everywhere
+else. For a list the solver knows its length, the type of its elements, and the elements that
+your function reads. An index that is not in the list stops the program, so each `get` needs a
+proof:
+
+```sigil
+pure fn find(items: list[int32], wanted: int32) -> int64:
+    ensures result == -1 or items.get(result) == wanted
+    for index, item in items:
+        if item == wanted:
+            return index
+    return -1
+
+pure fn last(items: list[int32]) -> int32:
+    return items.get(items.len() - 1)
+```
+
+```text
+warning[E0425]: cannot prove that this index is inside of the sequence
+   = note: counterexample: items = []
+```
+
+A function can use `append` and `set` on a list that it makes itself, also through a second name.
+It cannot change a list that other code may hold, such as a parameter, or one that it gave to
+another function (`E0427`). After a call of a function that is not `pure`, nothing is known of a
+list that the call could reach, except what its `ensures` says.
+
+Use `clone()` to keep a list for yourself.
+
 ## What it can follow
 
-Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
-`Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
-`loop`, `for` over a range like `0..n`, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
+Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, `Option`,
+`Result`, enums, records, tuples, lists, and arrays. Local variables, assignments, `if`, `match`, `return`, `assert`,
+`loop`, `for` over a range like `0..n`, a list or an array, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
 except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats, strings,
-records, tuples, classes, methods, and generic functions.
+maps, sets, classes, methods, and generic functions.
 
 An enum may still have a field of another type, such as a `string`. A function can test
 which variant it has, and only the use of that field gives `E0427`. A counterexample shows
@@ -223,7 +254,8 @@ it as `...`:
    = note: counterexample: shape = Shape.Named { name: ... }
 ```
 
-Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl) for a complete program.
+Run [`32-static-verification.sl`](../../examples/04-expert/32-static-verification.sl) and
+[`32a-verified-lists.sl`](../../examples/04-expert/32a-verified-lists.sl) for complete programs.
 
 [Previous: Workers](16-workers.md) | [Expert](README.md) | Next: [Compile-time values](18-comptime.md)
 

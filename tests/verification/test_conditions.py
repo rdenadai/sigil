@@ -92,7 +92,7 @@ def test_arithmetic_that_always_fits_makes_no_obligation() -> None:
     [
         (
             "    for i in range(0, x):\n        assert i >= 0\n    return x",
-            "a loop over something other than a range like `0..n`",
+            "a loop over something other than a list or a range like `0..n`",
         ),
         ("    let s = 0\n    loop s < x:\n        s++\n    return s", "the operator `++` here"),
         ("    return x ** 2", "the operator `**`"),

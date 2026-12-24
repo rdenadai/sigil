@@ -15,8 +15,22 @@ from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, EnumType, O
 from src.analyzer.symbols import source_names
 from src.lexer import TokenOperator
 from src.parser.schema import ASTNode, ASTType
-from src.verification.program import NotModelled, is_product
-from src.verification.script import WIDTHS, Fields, Hidden, Script, Sum, Term, Value, boolean, constant, limits
+from src.verification.program import NotModelled, is_list, is_product
+from src.verification.script import (
+    WIDTHS,
+    Fields,
+    Hidden,
+    Ref,
+    Script,
+    Seq,
+    Sum,
+    Term,
+    Value,
+    boolean,
+    constant,
+    limits,
+)
+from src.verification.sequences import FROZEN, SHARED
 
 ABSENT, PRESENT = range(2)
 # What a value of a type that holds itself, or many others, shows of them.
@@ -28,25 +42,20 @@ def is_sum(kind: SemanticType) -> bool:
     return isinstance(kind, (OptionType, ResultType, EnumType)) or is_product(kind)
 
 
-def leaves(value: Term) -> list[Value]:
-    """The parts of a value that the solver knows."""
-    if isinstance(value, Sum):
-        parts = [part for fields in value.fields for part in fields or () if not isinstance(part, Hidden)]
-        return [value.tag, *(leaf for part in parts for leaf in leaves(part))]
-    return [value] if isinstance(value, Value) else []
-
-
 class SumsMixin:
     script: Script
     path: str
 
-    def _declared(self: Any, kind: SemanticType, depth: int = 0) -> Term:
-        """A value of which only the type is known, and the facts that its type gives."""
+    def _declared(self: Any, kind: SemanticType, depth: int = 0, lists: str = SHARED) -> Term:
+        """A value of which only the type is known, and the facts that its type gives.
+
+        `lists` tells what its lists are: objects of their own, copies that never change, or parts of another list.
+        """
         wide = kind.wide or kind
         if wide == NONE:
             return Hidden(NONE, "none")
         if is_product(wide):
-            value: Term = Sum(wide, constant(0, BYTE), (self._fields(wide, constant(0, BYTE), 0, depth),))
+            value: Term = Sum(wide, constant(0, BYTE), (self._fields(wide, constant(0, BYTE), 0, depth, FROZEN),))
             self._assume_invariant(wide, value)
         elif is_sum(wide) and depth < _MOST_DEPTH:
             known = self.program.cases(wide)
@@ -54,20 +63,25 @@ class SumsMixin:
                 raise NotModelled("an enum with that many variants")
             tag = self.script.declare(BYTE)
             self._assume(self.script.compare("<", tag, constant(len(known), BYTE)).term)
-            fields = tuple(self._fields(wide, tag, index, depth + 1) for index in range(len(known)))
+            fields = tuple(self._fields(wide, tag, index, depth + 1, lists) for index in range(len(known)))
             value = Sum(wide, tag, fields)
         elif wide == BOOL or wide in WIDTHS:
             value = self.script.declare(wide)
+        elif is_list(wide):
+            value = self._unknown_list(wide, lists)
         else:
             return self.script.hide(wide)
         self._assume_refinement(kind, value)
         return value
 
-    def _fields(self: Any, kind: SemanticType, tag: Value, index: int, depth: int = 0) -> Fields:
+    def _fields(self: Any, kind: SemanticType, tag: Value, index: int, depth: int = 0, lists: str = SHARED) -> Fields:
         """Unknown fields of one case. What their types say of them holds only in that case."""
         path = self.path
         self.path = self.script.both(path, self._is_case(tag, index))
-        fields = tuple(self._declared(part, depth) for part in self.program.cases(kind)[index][1].values())
+        fields = tuple(
+            self._declared(part, depth, FROZEN if isinstance(kind, EnumType) else lists)
+            for part in self.program.cases(kind)[index][1].values()
+        )
         self.path = path
         return fields
 
@@ -142,7 +156,7 @@ class SumsMixin:
         found = first or second
         if found is None:
             raise NotModelled(self._name(node), node)
-        return self.script.choose(condition, first or found, second or found)
+        return self._choose(condition, first or found, second or found)
 
     def _type_test(self: Any, node: ASTNode) -> Value:
         """`value is int32` on an `Option[int32]`."""
@@ -158,6 +172,8 @@ class SumsMixin:
             raise NotModelled("a comparison of different types", node)
         if isinstance(left, Value) and isinstance(right, Value):
             return self.script.compare("==", left, right).term
+        if isinstance(left, Ref | Seq) and isinstance(right, Ref | Seq):
+            return self._same_lists(self._contents(left), self._contents(right), node)
         if not isinstance(left, Sum) or not isinstance(right, Sum):
             if left.kind == NONE:
                 return "true"
@@ -173,7 +189,7 @@ class SumsMixin:
     # Matching.
 
     def _match(self: Any, node: ASTNode, *, has_value: bool) -> Term | None:
-        subject = self._any(node.value)
+        subject = self._unpacked(node.value)
         kind = self._kind(node) if has_value else None
 
         def with_names(names: dict[str, Term], follow: Callable[[], Any]) -> Any:
@@ -187,6 +203,7 @@ class SumsMixin:
         def arm(index: int) -> Term | None:
             pattern, *guard, body = node.children[index].children
             condition, names = self._pattern(pattern, subject)
+            names = self._named(names)
             if guard:
                 matched = condition
                 condition = self._lazily(
@@ -245,11 +262,11 @@ class SumsMixin:
         raise NotModelled("this pattern", pattern)
 
     def _either_pattern(
-        self, first: tuple[str, dict[str, Term]], second: tuple[str, dict[str, Term]]
+        self: Any, first: tuple[str, dict[str, Term]], second: tuple[str, dict[str, Term]]
     ) -> tuple[str, dict[str, Term]]:
         condition, names = first
         other, others = second
-        merged = {name: self.script.choose(condition, value, others[name]) for name, value in names.items()}
+        merged = {name: self._choose(condition, value, others[name]) for name, value in names.items()}
         return self.script.either(condition, other), merged
 
     def _variant_pattern(self: Any, pattern: ASTNode, value: Term) -> tuple[str, dict[str, Term]]:
@@ -283,4 +300,4 @@ class SumsMixin:
         return condition, names
 
 
-__all__ = ["SumsMixin", "is_sum", "leaves"]
+__all__ = ["SumsMixin", "is_sum"]

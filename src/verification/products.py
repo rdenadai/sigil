@@ -13,12 +13,12 @@ from src.analyzer.types import BOOL, NONE, EnumType, OptionType, SemanticType, T
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.program import RECEIVER, NotModelled, is_product
-from src.verification.script import WIDTHS, Fields, Hidden, Sum, Term, boolean, constant, limits
+from src.verification.script import WIDTHS, Fields, Hidden, Ref, Seq, Sum, Term, boolean, constant, limits
 
 
 class ProductsMixin:
     def _part(self: Any, node: ASTNode, kind: SemanticType) -> Term:
-        """What goes into a field."""
+        """What goes into a field or a list."""
         if kind == NONE and node.type == ASTType.NONE_LITERAL:
             return Hidden(NONE, "none")
         return self._convert(node, self._modelled(kind, node))
@@ -40,7 +40,7 @@ class ProductsMixin:
                     raise NotModelled("a spread of another type", child)
                 given |= zip(kinds, spread.fields[0], strict=True)
             else:
-                given[str(child.value)] = self._part(child.children[0], kinds[str(child.value)])
+                given[str(child.value)] = self._contents(self._part(child.children[0], kinds[str(child.value)]))
         for name in kinds:
             if name not in given:
                 given[name] = self._default(node, kind, name, kinds[name])
@@ -62,12 +62,30 @@ class ProductsMixin:
             raise NotModelled(f"the default of the field '{name}'", node)
         return constant(number, plain)
 
-    def _tuple(self: Any, node: ASTNode) -> Sum:
+    def _unpacked(self: Any, node: ASTNode) -> Term:
+        """What a pattern takes apart. The program never makes a tuple that is written there, which would copy lists."""
+        if node.type != ASTType.TUPLE_LITERAL:
+            return self._any(node)  # type: ignore[no-any-return]
+        return self._tuple(node, shares=True)
+
+    def _named(self: Any, names: dict[str, Term]) -> dict[str, Term]:
+        """The values that a pattern names. A tuple among them is one that the program makes."""
+        return {
+            name: self._contents(value) if isinstance(value.kind, TupleType) else value for name, value in names.items()
+        }
+
+    def _tuple(self: Any, node: ASTNode, *, shares: bool = False) -> Sum:
         kind = self._kind(node)
         if not isinstance(kind, TupleType) or len(kind.elements) != len(node.children):
             raise NotModelled(self._name(node), node)
         parts = zip(node.children, kind.elements, strict=True)
-        return self._built(kind, 0, tuple(self._part(child, part) for child, part in parts))
+        if not shares:
+            return self._built(kind, 0, tuple(self._contents(self._part(child, part)) for child, part in parts))
+        fields = [
+            self._unpacked(child) if child.type == ASTType.TUPLE_LITERAL else self._part(child, part)
+            for child, part in parts
+        ]
+        return self._built(kind, 0, tuple(fields))
 
     # Reading.
 
@@ -103,6 +121,8 @@ class ProductsMixin:
         return found
 
     def _method(self: Any, call: ASTNode, value: Term, node: ASTNode) -> Term | None:
+        if isinstance(value, Ref | Seq):
+            return self._list_method(call, value, node)
         if call.value == "clone" and "provided_method" in call.metadata and not call.children:
             if isinstance(value, Sum) and is_product(value.kind) and self.program.runs_no_method(value.kind):
                 return value
@@ -111,10 +131,10 @@ class ProductsMixin:
     def _destructure(self: Any, node: ASTNode) -> None:
         """`let (a, b) = value` makes names, and `(a, b) := value` gives names of before a value."""
         source, pattern = node.children
-        condition, names = self._pattern(pattern, self._any(source))
+        condition, names = self._pattern(pattern, self._unpacked(source))
         if condition != "true":
             raise NotModelled("destructuring that can fail", node)
-        for name, value in names.items():
+        for name, value in self._named(names).items():
             if node.type == ASTType.DESTRUCTURING_DECLARATION:
                 self._declare(name, value)
                 continue

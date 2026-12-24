@@ -9,11 +9,11 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** partial. `--verify` proves integer code; see [Status](#status) for what is modelled. An optional layer over
+> **Status:** partial. `--verify` proves code with integers, records, and lists; see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
 
-**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl).
+**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl) and [`32a-verified-lists.sl`](../examples/04-expert/32a-verified-lists.sl).
 
 ## Motivation
 
@@ -183,16 +183,29 @@ question to the solver stays one about numbers and truth values.
   type, as a refinement or an `invariant`.
 - **A list is a shared object.** `let other = items` gives the same list a second name, and a change
   through one of them is seen through both. A function may change only a list that it made
-  itself and that nothing else can hold yet. Any other change is `E0427`.
+  itself and that nothing else can hold yet. Any other change is `E0427`: of a parameter, of a
+  list that is in another list or that a call received, and of `on ? xs : ys`. A record and a
+  tuple hold a frozen copy, so a change of the list is not one of theirs. A tuple that is written
+  where a pattern takes it apart, as in `let (a, b) = (xs, 1)`, is never made, and copies nothing.
+- **Loops over lists.** `for x in items` and `for i in 0..items.len()` know the element at each index.
+  A loop that makes its own list longer may not end, so it is proven only partially.
+- **A length is less than 2^48**, because the addresses of a process have at most 48 bits. So
+  `items.len() + 1` cannot overflow.
+- **Something about every element**, as in `==`, `in` and `contains`, holds for the elements that
+  the function reads. For a list with a known small length the solver gets each element.
 - **Calls and lists.** A pure function cannot change a list (`E0391`). After the call of any other
   function that only its contract describes, nothing is known of a list that the call could
   reach. A function without a contract is followed, so its changes are exact.
-- **Strings** have a length, and `==` and `!=`. The text of a template is unknown.
+- **Strings** are not modelled yet. The plan is a length, and `==` and `!=`; the text of a template
+  stays unknown.
+- **`all` and `any` over a list** are left out. The language has no such form: a junction takes only
+  the members that are written in it. A contract would also need a quantifier, which the rule
+  above excludes. A loop with an `invariant`, or a pure function with a contract, says the same for
+  the elements that a proof reads.
 
 What stays out, and is `E0427` where a function uses it: floats, maps, sets, matrices, the
 persistent collections, lists inside lists, the methods of a list that move its
-elements (`insert`, `remove`, `pop`, `sort`, `reverse`), slices and searches of a string, the order
-of strings, derived operators such as `+` of a record, classes and methods.
+elements (`insert`, `remove`, `pop`, `sort`, `reverse`), strings, derived operators such as `+` of a record, classes and methods.
 
 ### Termination
 
@@ -291,6 +304,7 @@ define.
 `--verify=remove` leaves out these checks when they are proven:
 
 - integer overflow, division by zero, the overflow of a quotient, and shift counts;
+- the index of `get` of a list or an array;
 - `requires` and the condition of a refinement type, at each call or conversion where they
   are proven;
 - `ensures`, `assert`, and the `invariant` and `decreases` of loops and functions.
@@ -330,8 +344,9 @@ The rules are stricter than those of a warning:
   whoever can change it could then take a check out of the program.
 - Such a build is not cached, so no other build uses its result.
 
-These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, and the
-checks of records and of methods, which are not verified yet.
+These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, the checks of
+methods, which are not verified yet, and the index of `set`, because the same call of the
+runtime also refuses the change of a list that something else is reading.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
@@ -459,8 +474,9 @@ Settled when the SEP was accepted (2026-12-23):
 Settled by the first version of `--verify` (2026-12-24):
 
 - **Counterexamples** show the parameters as Sigil values, and the result of each
-  call that only its contract describes: `x = 3, half(3) = 1`. How to show
-  sequences is open until they are modelled.
+  call that only its contract describes: `x = 3, half(3) = 1`. A list shows its first
+  elements, `_` for one that nothing reads, and its length when it is long: `[7, _]`,
+  `[0, ...] with 30 elements`.
 - **Never proven by silence.** A function with one part that has no exact
   translation is reported as not verified (`E0427`), as a whole.
 - **Contradictions are reported** (`E0428`): assumptions that can never hold
@@ -507,7 +523,9 @@ the wider types):
 | builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
 | code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
 | values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
-| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, with `break`, `continue`, `return`, `invariant`, and `decreases` |
+| records and tuples | building them, fields, copies with `...`, `clone`, `==`, destructuring, patterns, and `invariant` |
+| lists and arrays | literals, also with `...`; `len`, `get`, `set`, `append`, `contains`, `in`, `clone`, `==`; `set` and `append` only of a list that the function made |
+| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, a list, or an array, with `break`, `continue`, `return`, `invariant`, and `decreases` |
 | calls | by contract when the function has one; otherwise the body is followed |
 | recursion | by contract, and `decreases`, also of functions that call each other |
 
@@ -519,16 +537,15 @@ that one of them does match is an obligation too, so nothing rests on the check 
 analyzer.
 
 Not modelled, and so `E0427`: `for` over anything else, such as `range(0, 9, 2)` or a
-list, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
-collections, records, classes, methods, generic and async functions, effects,
+set, `Union`, `try`, `**`, `/`, floats, strings, maps, sets, matrices,
+the other methods of a list, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
 assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Phases 1 to 3 are complete. Missing: phases 4 and 5, except for the facts of enums, `Option`,
-and `Result`. The default mode, runtime checking, is
+Phases 1 to 3 are complete, and phase 4 except for strings. Phase 5 is missing. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also
