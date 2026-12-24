@@ -189,3 +189,51 @@ def test_a_function_can_end_with_an_endless_loop(tmp_path) -> None:
 
 def test_a_function_with_effects_can_end_with_an_endless_loop(tmp_path) -> None:
     run_asan(tmp_path, EFFECTS, "v3\na|3..|6..|9\nk10\n1\n2\n3\nOk(big4)\n1\n2\nstop3\n")
+
+
+# docs/examples/04-expert/30b-loop-contracts.sl
+CONTRACTS = """effect Files:
+    fn read(name: string) -> int32:
+        ...
+
+fn down(start: int32) -> string:
+    let left = start
+    loop true:
+        invariant left >= 0, 'left'
+        decreases left
+        if left == 0:
+            return `down{start}`
+        left -= 1
+
+fn total() -> string & {Files}:
+    let left = 9
+    let sum = 0
+    loop:
+        invariant left >= 0
+        decreases left
+        sum += perform Files.read('a')
+        left -= 1
+        if sum > 5:
+            return `sum{sum}`
+
+fn answered(limit: int32) -> string:
+    return handle total():
+        effect Files.read(name):
+            let left = limit
+            loop:
+                decreases left
+                if left == 3:
+                    return resume(left)
+                if left == 1:
+                    abort `stop{limit}`
+                left -= 1
+
+fn main() -> None:
+    print(down(4))
+    print(answered(5))
+    print(answered(2))
+"""
+
+
+def test_an_endless_loop_can_have_a_contract(tmp_path) -> None:
+    run_asan(tmp_path, CONTRACTS, "down4\nsum6\nstop2\n")
