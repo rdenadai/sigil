@@ -419,6 +419,9 @@ Settled by the first version of `--verify` (2026-12-24):
   obligation like the others.
 - **A build with `--verify` or strict code always verifies**: it does not use a cached
   build, only the saved answers.
+- **The solver is told what `%` gives.** The bounds of a remainder by an unknown number follow
+  from its definition, but z3 needs a long search to find them. A test proves the
+  statement itself.
 - **A check gets 1 million units of z3, a build 10 million.** On a hard multiplication
   that is about 1 and 10 seconds.
 - **A loop or a recursion without `decreases` is only proven partially**: the summary counts

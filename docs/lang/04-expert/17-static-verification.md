@@ -12,7 +12,8 @@ sigil check --verify main.sl
 ```
 
 It needs the solver [z3](https://github.com/Z3Prover/z3) on your `PATH` (on Debian and
-Ubuntu: `apt install z3`). Nothing else in Sigil needs it.
+Ubuntu: `apt install z3`). Nothing else in Sigil needs it. Sigil is tested with z3 4.8.12,
+which Debian and Ubuntu have, and with 5.5. Another version can prove a little more or less.
 
 ## A proof
 

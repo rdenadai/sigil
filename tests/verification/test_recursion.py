@@ -9,7 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from src.analyzer.types import INT8
 from src.verification import Report, verify
+from src.verification.script import Script
+from src.verification.solver import ask, find_solver, question
 from tests.verification.programs import analyze
 from tests.verification.solver import needs_z3
 
@@ -114,5 +117,37 @@ pure fn g(n: int32) -> int32:
     requires n > 0
     ensures result == 0
     return f(n) - f(n)
+"""
+    assert _verify(tmp_path, source).findings == []
+
+
+def test_what_is_said_of_a_remainder_is_true_of_every_remainder() -> None:
+    script = Script()
+    script.division("%", script.declare(INT8), script.declare(INT8))
+    *lines, bound = [line for line in script.lines if line]
+    assert bound.startswith("(assert (ite ")
+    asked = question([*lines, f"(assert (not {bound.removeprefix('(assert ')})"], [])
+    assert ask(find_solver(), asked, 10_000_000).state == "unsat"
+
+
+@pytest.mark.parametrize("kind", ["int32", "int64"])
+def test_the_bounds_of_a_remainder_are_known(tmp_path: Path, kind: str) -> None:
+    source = f"""pure fn wrap(i: {kind}, n: {kind}) -> {kind}:
+    requires n != 0
+    ensures n > 0 ? 0 <= result < n : n < result <= 0
+    return i % n
+
+pure fn common(a: {kind}, b: {kind}) -> {kind}:
+    requires a > 0 and b > 0
+    ensures result > 0
+    let x = a
+    let y = b
+    loop y != 0:
+        invariant x > 0 and y >= 0
+        decreases y
+        let rest = x % y
+        x := y
+        y := rest
+    return x
 """
     assert _verify(tmp_path, source).findings == []
