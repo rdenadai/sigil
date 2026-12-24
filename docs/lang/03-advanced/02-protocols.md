@@ -97,18 +97,12 @@ A program can declare its own `Stringable` or `Sized`, which then hides this one
 [`16e-text-of-values.sl`](../../examples/03-advanced/16e-text-of-values.sl) uses
 both.
 
-## Migrating older declarations
+## Writing a requirement
 
-A protocol method may still be written as a bare signature, but the preferred
-form adds a colon and an indented `...` or `pass`. Implementation methods do not
-change.
+A required method is a signature. It may also end with a colon and a block of
+only `...` or `pass`, which means the same: `fn display(self) -> string` and
 
 ```sigil
-# Before
-protocol Display:
-    fn display(self) -> string
-
-# After
 protocol Display:
     fn display(self) -> string:
         ...
@@ -125,8 +119,9 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
   `name: string`, is satisfied by a class or record that declares a field with
   that name and type. The protocol does not add the field to the value.
 - A record has no methods of its own, so it conforms to protocols that require
-  fields, `to_string(self) -> string`, or both. Through such a protocol value, a record field can be read; assigning
-  to it stops the program with a trap. A class field can be read and assigned.
+  fields, `to_string(self) -> string`, or both. Through such a protocol value, a
+  record field can be read; assigning to it stops the program with a trap. A
+  class field can be read and assigned.
   [`15b-generic-records-as-protocol-values.sl`](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
   shows a field-only protocol, and [Row types](07-row-types.md) write one
   inline.

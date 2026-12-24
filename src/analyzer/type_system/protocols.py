@@ -217,18 +217,17 @@ class ProtocolConformanceMixin:
         self: Any, symbol: ClassSymbol | RecordSymbol, name: str, value_type: SemanticType, implementation: SemanticType
     ) -> None:
         """Keep the form of a protocol for the whole type, or note that only the checked specialization has it."""
-        if isinstance(value_type, GenericType) and all(
-            isinstance(kind, TypeParameterType) for kind in value_type.arguments
-        ):
+        arguments = value_type.arguments if isinstance(value_type, GenericType) else ()
+        whole = all(isinstance(kind, TypeParameterType) for kind in arguments) and len(set(arguments)) == len(arguments)
+        if isinstance(value_type, GenericType) and whole:
             # A generic function names its own parameters: `Box[U]` as `Source[U]` is `Box[T]` as `Source[T]`.
             own = (TypeParameterType(parameter) for parameter in symbol.type_parameters)
             names = dict(zip((kind.name for kind in value_type.arguments), own, strict=True))
             implementation = self._substitute_type(implementation, names)
-        specialized = isinstance(value_type, GenericType) and not self._contains_type_parameter(value_type)
         known = symbol.protocol_implementations
         if isinstance(value_type, GenericType) and name in known and name not in symbol.partial_protocols:
             return  # The whole type has it already.
-        if specialized:
+        if not whole:
             symbol.partial_protocols.add(name)
         else:
             symbol.partial_protocols.discard(name)

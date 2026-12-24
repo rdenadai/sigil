@@ -71,4 +71,5 @@ def test_std_env_links_only_its_own_natives(tmp_path: Path, body: str) -> None:
         "shared_memory": False,
         "properties": False,
         "generators": False,
+        "optimize": False,
     }

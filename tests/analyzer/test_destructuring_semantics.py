@@ -151,10 +151,18 @@ def test_list_spread_requires_a_list(parse, source):
     assert any("List spread requires a list source" in str(item) for item in error.value.exceptions)
 
 
+def test_list_spread_joins_the_types_like_other_elements(parse):
+    ast = parse("""fn main() -> None:
+    let numbers = [1, 2]
+    let values: list[Union[int32, string]] = [...numbers, 'text']
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
 def test_list_spread_rejects_incompatible_element_types(parse):
     ast = parse("""fn main() -> None:
     let numbers = [1, 2]
-    let values = [...numbers, 'text']
+    let values: list[string] = [...numbers, 'text']
 """)
     with pytest.raises(ExceptionGroup):
         SemanticAnalyzer(ast).analyze()

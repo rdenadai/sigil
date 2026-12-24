@@ -1,8 +1,8 @@
 """Compile Sigil programs for the native tests with prebuilt runtime objects.
 
-Run as ``python -m tests.e2e.prebuilt_compiler <object directory>``. Each input
-line is a JSON list with the compiler arguments and the files for stdin, stdout
-and stderr. The answer is the exit status of the compiler.
+Run as ``python -m tests.e2e.prebuilt_compiler``. Each input line is a JSON list
+with the folder of the runtime objects, the compiler arguments, and the files for
+stdin, stdout and stderr. The answer is the exit status of the compiler.
 
 Starting Python and compiling the C runtime took most of the time of a native
 test. This process does both once, and forks for each program, so a compilation
@@ -43,8 +43,8 @@ def compile_in_child(arguments: list[str], *streams: str) -> None:
     os._exit(status & 0xFF)
 
 
-if __name__ == "__main__":
-    objects = Path(sys.argv[1])
+def use_objects(objects: Path) -> None:
+    """Link the objects of this folder instead of compiling the runtime."""
     main.runtime_inputs = lambda: [str((objects / source).with_suffix(".o")) for source in main.RUNTIME_SOURCES]
     main.file_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.FILE_RUNTIME_SOURCES
@@ -64,9 +64,14 @@ if __name__ == "__main__":
     main.generator_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.GENERATOR_RUNTIME_SOURCES
     ]
+
+
+if __name__ == "__main__":
     gc.freeze()
     for request in sys.stdin:
+        objects, *rest = json.loads(request)
         child = os.fork()
         if child == 0:
-            compile_in_child(*json.loads(request))
+            use_objects(Path(objects))
+            compile_in_child(*rest)
         print(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), flush=True)
