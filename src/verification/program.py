@@ -270,6 +270,10 @@ class Program:
         """Whether a call of this symbol runs the statements of its declaration, and nothing else."""
         return isinstance(symbol, FunctionSymbol) and id(symbol.declaration) in self._owners
 
+    def verifies(self, declaration: ASTNode) -> bool:
+        """Whether a function is one of the program itself, not of a package or of `std`."""
+        return self._owners[id(declaration)] in self._modules
+
     def subjects(self) -> Iterator[tuple[str, Subject]]:
         """The functions that are declared pure, have a contract, or have to keep one of another function."""
         for module in self._modules:
@@ -327,14 +331,14 @@ class Program:
 
     def calls_itself(self, declaration: ASTNode) -> bool:
         if id(declaration) not in self._recursive:
-            self._recursive[id(declaration)] = self._finds_itself(declaration)
+            self._recursive[id(declaration)] = self._reaches(declaration, declaration)
         return self._recursive[id(declaration)]
 
-    def _finds_itself(self, declaration: ASTNode) -> bool:
-        pending, seen = [declaration], set()
+    def _reaches(self, start: ASTNode, wanted: ASTNode) -> bool:
+        pending, seen = [start], {id(start)}
         while pending:
             for callee in self._callees(pending.pop()):
-                if callee is declaration:
+                if callee is wanted:
                     return True
                 if id(callee) not in seen:
                     seen.add(id(callee))
@@ -410,7 +414,12 @@ class Program:
             and not self._ends_as_member(node)
             or self._runs_method(node, types)
             for node in nodes_of(declaration)
-        ) or any(self._reaches_loop(callee, [*open_calls, declaration]) for callee in self._callees(declaration))
+        ) or any(
+            self._reaches_loop(callee, [*open_calls, declaration])
+            for callee in self._callees(declaration)
+            # No call of a lemma runs, but a proof of the lemma that rests on this function would go round in a circle.
+            if not callee.value.is_lemma or declaration.value.is_lemma or self._reaches(callee, declaration)
+        )
         if result or not open_calls:
             self._endless[id(declaration)] = result
         return result

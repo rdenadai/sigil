@@ -30,8 +30,10 @@ class DefinitionsMixin:
     @contextmanager
     def _specification(self) -> Iterator[None]:
         specifying, self._specifying = self._specifying, True
-        yield
-        self._specifying = specifying
+        try:
+            yield
+        finally:
+            self._specifying = specifying
 
     def _in_clause(self: Any) -> bool:
         return self._trusting or any(is_clause(item.value.name) for item in self._open)
@@ -79,15 +81,14 @@ class DefinitionsMixin:
         self._defined.add(key)
 
         def follow() -> None:
-            self._trusting = True  # The function returned, so nothing in it stopped.
-            result = self._inline(symbol.declaration, symbol, arguments)
-            if result is not None:
-                self._assume(self._same(returned, result, call))
+            with self._trust():  # The function returned, so nothing in it stopped.
+                result = self._inline(symbol.declaration, symbol, arguments)
+                if result is not None:
+                    self._assume(self._same(returned, result, call))
 
-        trusting = self._trusting
         self._defining = True
         self._attempt(follow)
-        self._defining, self._trusting = False, trusting
+        self._defining = False
 
 
 __all__ = ["DefinitionsMixin"]
