@@ -120,6 +120,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [057](057-program-arguments-and-environment.md) | Program Arguments and Environment | implemented | 2026-12-22 | 2026-12-22 | 2026-12-22 | |
 | [058](058-core-protocols.md) | Core Protocols | partial | 2026-12-23 | 2026-12-23 |  | |
 | [059](059-numeric-matrices.md) | Numeric Arrays and Matrices | implemented | 2026-12-23 | 2026-12-23 | 2026-12-24 | |
+| [061](061-errors-of-the-standard-library.md) | Errors of the Standard Library | accepted | 2026-12-24 | 2026-12-24 |  | |
 
 ## Platforms
 
