@@ -102,7 +102,7 @@ class Runner:
     def runtime(self, *, matrices: bool = False) -> Path | None:
         """The C runtime as a shared library, with Matrix or not. A check uses one that a build left."""
         from src import main
-        from src.runtime_build import cached_runtime_inputs
+        from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
         compiler = shutil.which(main.c_compiler())
         if compiler is None:
@@ -127,7 +127,8 @@ class Runner:
         with NamedTemporaryFile(dir=self._folder, prefix=".new-", delete=False) as file:
             staged = Path(file.name)
         try:
-            main.run_command([compiler, "-shared", "-fPIC", *objects, "-o", str(staged), "-lm"])
+            command = [compiler, "-shared", "-fPIC", *objects, "-o", str(staged), "-lm"]
+            link_with_runtime(command, objects, main.run_command)
             staged.replace(library)
         finally:
             staged.unlink(missing_ok=True)

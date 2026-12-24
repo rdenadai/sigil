@@ -154,7 +154,7 @@ def link_program(
     tests; `generators` adds the generator runtime; `optimize` compiles the runtime with optimizations.
     Other programs link as before.
     """
-    from src.runtime_build import cached_runtime_inputs
+    from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
     inputs, cflags, libraries = _runtime_sources(
@@ -176,7 +176,8 @@ def link_program(
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return False
-    run_command(link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags))
+    command = link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags)
+    link_with_runtime(command, runtime_objects, run_command)
     return True
 
 
@@ -249,7 +250,7 @@ def archive_library(
     The runtime flags match `link_program`. A library with the event loop holds the libuv wait backend but not
     libuv itself: the C program links libuv.
     """
-    from src.runtime_build import cached_runtime_inputs
+    from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
     inputs, cflags, _ = _runtime_sources(
@@ -276,7 +277,8 @@ def archive_library(
         runtime_objects = [str(build_dir / Path(path).with_suffix(".obj").name) for path in runtime_objects]
     if library_path.exists():
         library_path.unlink()
-    run_command(archive_command(compiler, [str(obj_path), *runtime_objects], str(library_path)))
+    command = archive_command(compiler, [str(obj_path), *runtime_objects], str(library_path))
+    link_with_runtime(command, runtime_objects, run_command)
     return True
 
 
@@ -302,7 +304,7 @@ def shared_library(
 
     Unlike a static library, it links its own dependencies, libuv included, and only the C exports stay visible.
     """
-    from src.runtime_build import cached_runtime_inputs
+    from src.runtime_build import cached_runtime_inputs, link_with_runtime
 
     compiler = c_compiler()
     if is_msvc(compiler):
@@ -329,9 +331,10 @@ def shared_library(
         return False
     exports_file = library_path.parent / f"{library_path.name}.exports"
     exports_file.write_text(export_list(exports))
-    run_command(
-        shared_library_command(compiler, [str(obj_path), *runtime_objects], str(library_path), link, str(exports_file))
+    command = shared_library_command(
+        compiler, [str(obj_path), *runtime_objects], str(library_path), link, str(exports_file)
     )
+    link_with_runtime(command, runtime_objects, run_command)
     return True
 
 
