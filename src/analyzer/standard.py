@@ -8,6 +8,7 @@ from src.analyzer.types import (
     FLOAT64,
     INT32,
     INT64,
+    JSON,
     NONE,
     STRING,
     ChildType,
@@ -463,6 +464,8 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
 def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
     if module_name == "std.io":
         return (HandleSymbol(FILE_HANDLE.kind, FILE_HANDLE, codegen_name=FILE_HANDLE.name, is_private_native=True),)
+    if module_name == "std.json":
+        return (HandleSymbol("Json", JSON, codegen_name=JSON.name),)
     if module_name == "std.net":
         return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
     if module_name == "std.process":

@@ -10,6 +10,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
     UnionType,
+    is_json,
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -36,6 +37,9 @@ _MOST_PARTS = 2_000
 
 
 def direct_parts(semantic_type: object) -> Iterator[SemanticType]:
+    """Yield the types that a type is made of. `Json` has none here: it contains itself, and no type of a program."""
+    if is_json(semantic_type):
+        return
     for attribute in _PARTS:
         nested = getattr(semantic_type, attribute, None)
         for value in nested if isinstance(nested, tuple) else (nested,):

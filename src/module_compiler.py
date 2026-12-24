@@ -38,6 +38,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     UnionType,
+    is_json,
 )
 from src.module_graph import ModuleGraph, ModuleUnit, attach_filename
 from src.parser import ASTType
@@ -234,7 +235,7 @@ def _class_type_names(semantic_type: SemanticType) -> set[str]:
     elif isinstance(semantic_type, JunctionType):
         members = semantic_type.members
     elif isinstance(semantic_type, OptionType):
-        members = (semantic_type.inner,)
+        members = () if is_json(semantic_type) else (semantic_type.inner,)
     elif isinstance(semantic_type, ResultType):
         members = (semantic_type.success, semantic_type.error)
     elif isinstance(semantic_type, (ArrayType, CollectionType)):

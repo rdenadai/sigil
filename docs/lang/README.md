@@ -89,6 +89,7 @@ Control over when and how a program runs.
 - [`std.path`](std/path.md): paths as text
 - [`std.io`](std/io.md): open files, buffers, standard streams, and async waits
 - [`std.env`](std/env.md): program arguments and environment variables
+- [`std.json`](std/json.md): JSON documents as maps and lists
 - [`std.time`](std/time.md): durations, clocks, and waiting
 - [`std.random`](std/random.md): random numbers and secure bytes
 - [`std.process`](std/process.md): other programs

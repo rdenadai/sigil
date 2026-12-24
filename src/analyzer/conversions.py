@@ -198,6 +198,8 @@ def requires_storage_conversion(target: SemanticType, source: SemanticType) -> b
 
 def _merges_values(target: SemanticType, source: SemanticType) -> bool:
     """Report whether two different source values can become equal in the target type."""
+    if target == source:
+        return False
     if isinstance(target, OptionType) and not isinstance(source, OptionType):
         return _merges_values(target.inner, source)
     if source in _INEXACT.get(target, ()):
@@ -207,6 +209,8 @@ def _merges_values(target: SemanticType, source: SemanticType) -> bool:
 
 def merges_keys(target: SemanticType, source: SemanticType) -> bool:
     """Report whether a conversion can merge map keys or set elements."""
+    if target == source:
+        return False
     if isinstance(source, UnionType):
         return any(merges_keys(target, member) for member in source.members)
     if isinstance(target, UnionType):

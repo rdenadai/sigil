@@ -19,6 +19,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
     UnknownType,
+    is_json,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.llvm_types import LlvmTypeMixin
@@ -651,6 +652,8 @@ class CodegenBase(LlvmTypeMixin):
     def _has_unknown(self, semantic_type: object) -> bool:
         if isinstance(semantic_type, UnknownType):
             return True
+        if is_json(semantic_type):
+            return False
         for attribute in (
             "inner",
             "success",
@@ -674,6 +677,8 @@ class CodegenBase(LlvmTypeMixin):
             return True
         if isinstance(semantic_type, (tuple, list)):
             return any(self._has_type_parameter(item) for item in semantic_type)
+        if is_json(semantic_type):
+            return False
         for attribute in (
             "inner",
             "success",

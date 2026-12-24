@@ -44,6 +44,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     is_c_pointer,
+    is_json,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import walk_nodes
@@ -95,6 +96,8 @@ def contains_c_pointer(semantic_type: SemanticType) -> bool:
 
 def _members(semantic_type: SemanticType) -> tuple[SemanticType, ...]:
     """Types stored inside a value; a callable stores none, so its signature may use pointers."""
+    if is_json(semantic_type):
+        return ()
     if isinstance(semantic_type, (ArrayType, CollectionType)):
         return (semantic_type.element,)
     if isinstance(semantic_type, MapType):
