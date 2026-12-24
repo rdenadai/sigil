@@ -1,0 +1,94 @@
+"""Types of arithmetic on matrices.
+
+Coverage program: docs/examples/02-intermediate/24b-matrix-arithmetic.sl.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.analyzer.test_matrix_types import body, errors
+from tests.cli.std_modules import analyze
+
+BEFORE = (
+    "let i: Matrix[int32] = m![[1, 2], [3, 4]]",
+    "let f = m![1.5, 2.5]",
+    "let mask: Matrix[bool] = m![true, false]",
+    "let n: int32 = 3",
+)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "let a: Matrix[int32] = i + i * 2 - 1",
+        "let a: Matrix[int32] = 1 - i",
+        "let a: Matrix[int32] = n * i + n",
+        "let a: Matrix[float64] = i / i",
+        "let a: Matrix[float64] = i / 2",
+        "let a: Matrix[float64] = 2 / i",
+        "let a: Matrix[float64] = f * 2 + 0.5",
+        # A literal takes its element type from the other operand, or else from the expected type.
+        "let a: Matrix[int32] = i + m![1, 2]",
+        "let a: Matrix[int32] = m![1, 2] + i",
+        "let a: Matrix[float64] = m![1, 2] / i",
+        "let a: Matrix[float32] = m![1, 2] * 2",
+        "let a: Matrix[int8] = m![1, 2] + m![3, 4]",
+        "let a: Matrix[int8] = m![1, 2] * 2 + m![3, 4]",
+        "let a: Option[Matrix[int8]] = m![1, 2] + 1",
+        "let a = m![1, 2] + 1\n    let b: Matrix[float64] = a",
+        "i += 1",
+        "i *= m![1, 2]",
+        "f /= f + 1",
+        "let a: Matrix[int32] = i.negate().abs()",
+        "let a: Result[Matrix[int32], MatrixError] = matrix.add(i, i)",
+        "let a: Result[Matrix[int32], MatrixError] = matrix.multiply(m![1, 2], i)",
+        "let a: Result[Matrix[float64], MatrixError] = matrix.divide(i, m![1, 2])",
+        "let a: Result[Matrix[float64], MatrixError] = matrix.divide[int32](i, i)",
+        "let a: Result[Matrix[float64], MatrixError] = matrix.subtract(b=f, a=f)",
+    ],
+)
+def test_valid_operations(tmp_path: Path, line: str) -> None:
+    analyze(tmp_path, body(*BEFORE, line))
+
+
+@pytest.mark.parametrize(
+    ("line", "code", "text"),
+    [
+        ("i + f", "E0300", "between Matrix[int32] and Matrix[float64]"),
+        ("f * n", "E0300", "Both operands need the same element type"),
+        ("i + 0.5", "E0300", "Cannot use float32 as an element of Matrix[int32]"),
+        ("i + 3000000000", "E0380", "out of range for int32"),
+        ("f + 9007199254740993", "E0380", "cannot hold 9007199254740993 exactly"),
+        ("i / 0", "E0380", "Division by zero"),
+        ("mask + mask", "E0300", "Arithmetic needs numbers"),
+        ("mask * true", "E0300", "Arithmetic needs numbers"),
+        ("f + 'x'", "E0300", "Arithmetic needs numbers"),
+        ("f + [1.0, 2.0]", "E0300", "Arithmetic needs numbers"),
+        ("i // 2", "E0300", "The operators of a matrix are"),
+        ("f ** 2", "E0300", "The operators of a matrix are"),
+        ("i < i", "E0300", "The operators of a matrix are"),
+        ("-f", "E0300", "Use `m.negate()`"),
+        ("any(f, f) + f", "E0300", "before the junction holds it"),
+        ("m![1, 2] + m![1, 2, 3]", "E0398", "The shapes [2] and [3] do not fit together"),
+        ("m![[1], [2]] * m![1, 2, 3] - m![[1, 2]]", "E0398", "The shapes [2, 3] and [1, 2]"),
+        ("mask.negate()", "E0300", "matrix.negate needs numbers"),
+        ("matrix.add(mask, mask)", "E0300", "matrix.add needs numbers"),
+        ("matrix.divide[int32, float64](i, i)", "E0372", "expects 1 type argument(s), got 2"),
+    ],
+)
+def test_invalid_operations(tmp_path: Path, line: str, code: str, text: str) -> None:
+    found = errors(tmp_path, body(*BEFORE, f"print({line})"))
+    assert found.startswith(code) and text in found
+
+
+@pytest.mark.parametrize("line", ["i /= 2", "n += i", "i += f", "mask += mask"])
+def test_a_compound_assignment_keeps_the_type_of_the_target(tmp_path: Path, line: str) -> None:
+    assert "E0300" in errors(tmp_path, body(*BEFORE, line))
+
+
+def test_a_generic_element_type_has_no_arithmetic(tmp_path: Path) -> None:
+    source = "fn twice[T](m: Matrix[T]) -> Matrix[T]:\n    return m + m\n\nfn main() -> None:\n    print(1)\n"
+    assert "T can be bool" in errors(tmp_path, source)
