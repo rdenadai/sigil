@@ -203,6 +203,6 @@ as `tool.sl.lock`. A file inside a project declares its dependencies in
 See the runnable project in
 [`21-packages/`](../../examples/02-intermediate/21-packages/).
 
-[Previous: Testing](09-testing.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
+[Previous: Testing](09-testing.md) | [Intermediate](README.md) | Next: [Matrices](11-matrices.md)
 
 Designed in: [SEP-039: Package Manager and Single-File Scripts](../../proposals/039-package-manager.md).

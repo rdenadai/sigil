@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.expressions.comparisons import is_protocol_value
+from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, TARGETED, matrix_methods
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -20,6 +21,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     MapType,
+    MatrixType,
     OptionType,
     PointerType,
     PrimitiveType,
@@ -57,7 +59,11 @@ _STRING_METHODS = _methods(
 
 def has_builtin_methods(receiver: object) -> bool:
     """Report whether the compiler provides the methods of a type."""
-    return receiver == STRING or isinstance(receiver, (ArrayType, CollectionType, MapType)) or is_c_pointer(receiver)
+    return (
+        receiver == STRING
+        or isinstance(receiver, (ArrayType, CollectionType, MapType, MatrixType))
+        or is_c_pointer(receiver)
+    )
 
 
 def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType]] | None:
@@ -88,6 +94,8 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
             len=({}, INT64),
             clear=({}, NONE),
         )
+    if isinstance(receiver, MatrixType):
+        return "matrix", matrix_methods(receiver)
     if isinstance(receiver, ArrayType):
         element = receiver.element
         return "array", _methods(
@@ -138,12 +146,21 @@ class BuiltinMemberAnalyzerMixin:
         member = node.children[0]
         signature = methods.get(str(member.value)) if member.type == ASTType.CALL_EXPRESSION else None
         if signature is None:
-            return self._raise_error(f"Unknown {owner} member '{member.value}'", member, code="E0362")
+            return self._raise_error(
+                f"Unknown {owner} member '{member.value}'",
+                member,
+                code="E0362",
+                help=MATRIX_LENGTH_HELP if owner == "matrix" and member.value == "len" else None,
+            )
         if signature.name == "map.contains":
             signature = self._map_contains_signature(member, receiver_type)
         if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
             self._check_pointer_access(member, receiver_type)
+        if owner == "matrix" and member.value in TARGETED:
+            signature = self._matrix_target_signature(member, receiver_type)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
+        if isinstance(receiver_type, MatrixType) and signature.name == "matrix.set":
+            self._check_matrix_value(member, 1, "value", receiver_type.element)
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
             "array.contains",
             "list.contains",

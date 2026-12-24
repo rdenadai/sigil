@@ -128,6 +128,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             ASTType.LIST_LITERAL,
             ASTType.TUPLE_LITERAL,
             ASTType.ARRAY_LITERAL,
+            ASTType.MATRIX_LITERAL,
             ASTType.SET_LITERAL,
         } and self._cps_supported_operation_result(result_type):
             children = [

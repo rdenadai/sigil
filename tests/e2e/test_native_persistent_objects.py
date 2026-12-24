@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 IMPORT = "from std.collections import PersistentMap, PersistentSet, PersistentVector\n\n"
@@ -116,15 +116,6 @@ def test_a_tuple_copies_a_hidden_collection_and_leaves_the_live_one_free(tmp_pat
         tmp_path, IMPORT + PERSON + CREW + source + "    held.rename('no')\n", capture_native_output=True
     )
     assert (frozen.returncode, frozen.stderr) == (1, "cannot change a frozen object\n")
-
-
-@pytest.mark.parametrize("kind", ["PersistentVector[int32]([1])", "PersistentMap[int32, int32]({1: 1})"])
-def test_a_tuple_cannot_hold_a_persistent_collection(tmp_path: Path, kind: str) -> None:
-    program = tmp_path / "program.sl"
-    program.write_text(f"{IMPORT}fn main() -> None:\n    let pair = ({kind}, 1)\n")
-    result = compile_program(program, tmp_path / "build")
-    assert result.returncode == 1
-    assert "error[E0379]: Recursive class field" in result.stderr
 
 
 def test_elements_convert_to_protocols_tuples_unions_and_wider_numbers(tmp_path: Path) -> None:

@@ -134,6 +134,9 @@ class LiteralContextAnalyzerMixin:
         Wider types already accept a literal. A value that fits as it is keeps its type, so
         its other diagnostics are not reported twice.
         """
+        if value.type == ASTType.MATRIX_LITERAL:
+            self._close_literal(value, expected)
+            return
         if not _holds_int8(expected) or can_assign(expected, self._node_type(value)):
             return
         if value.type not in {

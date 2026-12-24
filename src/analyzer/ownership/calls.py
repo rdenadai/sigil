@@ -20,6 +20,7 @@ _EXIT = "sigil_process_exit"
 LITERALS = frozenset(
     {
         ASTType.ARRAY_LITERAL,
+        ASTType.MATRIX_LITERAL,
         ASTType.LIST_LITERAL,
         ASTType.TUPLE_LITERAL,
         ASTType.SET_LITERAL,
