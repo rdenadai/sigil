@@ -90,6 +90,32 @@ def test_a_lemma_is_nothing_but_a_statement(tmp_path: Path, source: str, code: s
     assert [item[0] for item in found(tmp_path, LEMMA + source)] == [code]
 
 
+@pytest.mark.parametrize(
+    ("argument", "word"),
+    [
+        ("try parsed(n)", "try"),
+        ("abs(1 + (try parsed(n)))", "try"),
+        ("m=try parsed(n), n=1", "try"),
+        ("...(1, try parsed(n))", "try"),
+        ("n > 0 ? try parsed(n) : 1", "try"),
+        ("[1, try parsed(n)].get(0)", "try"),
+        ("await later(n)", "await"),
+    ],
+)
+def test_an_argument_does_not_leave_the_function(tmp_path: Path, argument: str, word: str) -> None:
+    source = f"""\
+pure fn parsed(n: int32) -> Result[int32, string]:
+    return n > 0 ? Ok(n) : Err('small')
+async fn later(n: int32) -> int32:
+    return n
+async fn f(n: int32) -> Result[int32, string]:
+    small({argument})
+    return Ok(1)
+"""
+    message = f"The call of the lemma 'small' never runs, so `{word}` cannot be in it"
+    assert found(tmp_path, LEMMA + source) == [("E0436", 13, message)]
+
+
 def test_a_lemma_of_another_module(tmp_path: Path) -> None:
     source = "from proofs import small\nimport proofs\nfn f() -> None:\n    small(1)\n    proofs.small(2)\n"
     assert found(tmp_path, source, proofs=f"export {LEMMA}") == []

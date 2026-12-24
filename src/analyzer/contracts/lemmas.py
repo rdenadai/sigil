@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
+from src.analyzer.contracts.loops import LEAVES, parts_of
 from src.analyzer.contracts.names import checked_name, is_again, is_made
 from src.lexer import TokenAnnotationTypes
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
@@ -91,6 +92,15 @@ class LemmaAnalyzerMixin:
                 code="E0436",
                 help="Write it on a line of a function, before the code that needs what it proves",
             )
+        for argument in node.children:
+            for part in parts_of(argument):
+                if part.type in LEAVES:
+                    self._raise_error(
+                        f"The call of the lemma '{name}' never runs, so {LEAVES[part.type]} cannot be in it",
+                        part if part.token is not None else node,
+                        code="E0436",
+                        help="Do this work before the call, and give the lemma the value",
+                    )
         function = ASTFunctionDeclaration(f"{_CALL}{name}", [], TokenAnnotationTypes.NONE, is_pure=True)
         node.metadata["lemma_call"] = function
         self._require_pure(function, node)

@@ -314,7 +314,8 @@ solver does not use the lemma: it would not know for which of all the arguments.
   same with and without them, and the arguments of a call are not computed.
 - **Calls.** A call is a statement of its own, in a function or in another lemma. Everything else
   is `E0436`: a call in an expression, in a clause, in an arm of a `match`, or
-  outside of functions, and a lemma as a value.
+  outside of functions, and a lemma as a value. So is an argument with `try`, `await`, `resume` or
+  `abort`: it could leave the function or wait, and without the call the program would not.
 - **An unproven lemma is a warning**, as every other proof that fails, or an error in strict
   code.
 
