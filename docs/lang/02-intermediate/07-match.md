@@ -148,6 +148,10 @@ tuple members, is error `E0324`. Annotate it: `(a, b): tuple[int32, string]`.
 `n: Union[int32, int64]` binds a narrower union of those members. A binding is
 a copy for values and the same handle for lists, sets, maps, and objects.
 
+These patterns also work on a value of a protocol, such as an `Error`, for the records and
+classes that conform to it. Such a `match` always ends with `_`. See
+[Errors and resources](../03-advanced/02-protocols.md#errors-and-resources).
+
 In a literal of a declared union type, each element keeps its own type:
 `let items: list[Union[int32, float64]] = [int32(1), 2.5]` holds an `int32` and a
 `float64`. Without the declaration, both numbers would be `float64`.
@@ -205,7 +209,7 @@ code after `assert`. It ends at an assignment to the name, and a loop that
 assigns the name drops it for the whole loop. Fields, calls, and index
 expressions are tested but never narrowed; bind them to a local first.
 
-`is` on a value that is not a union or an `Option` is error `E0323`. `is None`
+`is` on a value that is not a union, an `Option`, or a protocol value is error `E0323`. `is None`
 keeps its meaning on an `Option`; on a union it is error `E0322`, since a union
 never holds `None`. A union whose class members are related by inheritance,
 such as `Union[Base, Derived]`, is error `E0325`.

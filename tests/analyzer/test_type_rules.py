@@ -564,8 +564,8 @@ fn main() -> None:
 @pytest.mark.parametrize(
     ("comparison", "text"),
     (
-        ("c is Counter", "requires a union or Option subject"),
-        ("p is Point", "requires a union or Option subject"),
+        ("c is Counter", "requires a union, Option or protocol subject"),
+        ("p is Point", "requires a union, Option or protocol subject"),
         ("Counter is not c", "'Counter' names a type, not a value"),
     ),
 )

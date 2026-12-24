@@ -1,21 +1,18 @@
 ---
 sep: 058
-status: partial
+status: implemented
 proposed: 2026-12-23
 approved: 2026-12-23
-implemented:
+implemented: 2026-12-24
 superseded-by:
 ---
 
 # Core Protocols
 
-> **Status:** partial. Phases 1 to 7 of the [phasing](#phasing) are implemented:
-> protocols that extend others, several bounds, static requirements, the text of
-> every value, `Stringable`, `Sized`, `Equatable`, `Hashable`, `Comparable`, `Cloneable`,
-> `@derive`, the protocols of collections, those of arithmetic, and `Default`, `Parsable`,
-> and `Bounded`. `Closeable` and `Error` are not.
+> **Status:** implemented. All phases of the [phasing](#phasing) are done. What stays open
+> is in [Known limits](#known-limits).
 
-**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl), [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl).
+**Guide:** [Protocols](../lang/03-advanced/02-protocols.md#extending-protocols). **Example:** [`16d-protocol-parents.sl`](../examples/03-advanced/16d-protocol-parents.sl), [`16e-text-of-values.sl`](../examples/03-advanced/16e-text-of-values.sl), [`16f-equality-and-hashing.sl`](../examples/03-advanced/16f-equality-and-hashing.sl), [`16g-comparable.sl`](../examples/03-advanced/16g-comparable.sl), [`16h-iterable.sl`](../examples/03-advanced/16h-iterable.sl), [`16i-clone-and-derive.sl`](../examples/03-advanced/16i-clone-and-derive.sl), [`16j-arithmetic-protocols.sl`](../examples/03-advanced/16j-arithmetic-protocols.sl), [`16k-default-parse-bounds.sl`](../examples/03-advanced/16k-default-parse-bounds.sl), [`16l-errors-of-several-types.sl`](../examples/03-advanced/16l-errors-of-several-types.sl).
 
 ## Overview
 
@@ -217,12 +214,82 @@ that says so (E0304).
 
 | Protocol | Members | Used by |
 |---|---|---|
-| `Closeable[E]` | `close(self) -> Result[None, E]` | generic code; `File` and sockets have it |
-| `Error` | the field `message: string` | generic code; the errors of `std` have it |
+| `Closeable[E]` | `close(self) -> Result[None, E] & {Blocking}` | generic code; `File` has it |
+| `Error` | the field `message: string` | `Result[T, Error]`, generic code; the errors of `std` have it |
 
-`Error` asks for a field, so records conform. A function that can fail in several
-ways can return `Result[T, Error]`. `std.io` keeps its own `Reader` and `Writer`
-([SEP-056](056-files-and-io-buffers.md)).
+**`Closeable`** allows a `close` that blocks, as `File.close` does. A `close` that does not
+block conforms too, and a call through the protocol counts as one that can block. A `close`
+with another result does not conform. `std.io` keeps its own `Reader` and `Writer`
+([SEP-056](056-files-and-io-buffers.md)), and nothing closes a value by itself: a statement
+for that belongs to [SEP-024](024-regions.md).
+
+**`Error`** asks for a field, so records conform, and classes with a public `message`. An
+enum does not: only a `match` reads the fields of its variants. A record holds the enum
+instead:
+
+```sigil
+enum Reason:
+    NotFound
+    Denied { user: string }
+
+record LoadError:
+    message: string
+    reason: Reason
+```
+
+A function that can fail in several ways returns `Result[T, Error]`:
+
+```sigil
+fn load(path: string) -> Result[int32, Error]:
+    let text = try fs.read_text(path)                # an IoError becomes an Error
+    if text == '':
+        return Err(LoadError { message: 'empty', reason: Reason.NotFound })
+    return Ok(try parse_size(text))                  # and so does the error of parse_size
+```
+
+`try` converts the error of the called function to the error type of the function around it
+when that is a protocol, by the rules of `return Err(...)`. The other direction needs a test,
+because an `Error` can hold any type:
+
+```sigil
+fn describe(error: Error) -> string:
+    if error is IoError:
+        return `io: {error.code}`
+    return match error:
+        LoadError { reason: Reason.Denied { user } } => `{user} may not`
+        found: LoadError => found.message
+        _ => error.message
+```
+
+- `is` and the type and record patterns of `match` work on every protocol value, not only on
+  an `Error` ([SEP-017](017-protocols.md#type-tests)).
+- `main` can return `Result[None, Error]`. An `Err` prints `error: ` and the message on
+  stderr, and the status is 1.
+- An `Error` holds a frozen copy of a record, or the object itself of a class, as every
+  protocol value does. `==` compares records by content and never finds two types equal.
+
+### The types of `std`
+
+A record of `std` has text, `==`, `hash`, and `clone` from its fields, as every record. The
+rest is decided here for each exported type:
+
+| Type | Stringable | Equatable | Hashable | Comparable | Cloneable | Default | Other |
+|---|---|---|---|---|---|---|---|
+| `IoError`, `NetError`, `ProcessError`, `SharedError`, `WorkerError`, `MatrixError`, `RefinementError` | fields | fields | fields | no: errors have no order | yes | no: no error is the natural one | `Error` |
+| `fs.FileInfo` | fields | fields | fields | no: by name, size, or time? | yes | no: it describes a file that exists | |
+| `process.ExitStatus` | fields | fields | fields | no: a code and a signal have no common order | yes | no: one of its fields is always set | |
+| `process.ProcessResult` | fields | fields | no: it holds lists | no | yes | no: it describes a process that ended | |
+| `io.File` | name | identity | identity | no | no: two objects would close one file | no: no file is the natural one | `Closeable[IoError]` |
+| `io.Buffer` | name: its bytes can be invalid UTF-8 | identity: it changes | identity | no | no: write `io.buffer(try b.text())` | an empty one | `Sized` |
+| `PersistentVector` | name: a text is that of `to_list()` | elements | elements | no, as for `list` | yes | an empty one | `Sequence` |
+| `PersistentMap`, `PersistentSet` | name, as above | elements | elements | no | yes | an empty one | `Sized`, `Iterable`, `Container` |
+| `TcpStream`, `Child`, `Pipe`, `SharedBuffer`, `Sender`, `Receiver`, `Worker`, `Task` | no: they are handles, without fields or methods | | | | | | |
+
+`net.close`, `process.close`, and `worker.close` are functions and not methods, because the
+handles have none. The first two are also `async`, and the third has no `Result`. So these
+types are not `Closeable`, and their functions keep their signatures.
+
+`std` has no enum, and its protocols `Reader` and `Writer` have no types of their own.
 
 ### Values that a type creates
 
@@ -627,7 +694,7 @@ generate the same code as today.
 
 ## Current state
 
-Phases 1 to 7 are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
+All phases are implemented. [SEP-017](017-protocols.md#protocols-that-extend-others)
 and [SEP-021](021-generics.md#bounds) have the rules of phase 1. Of phase 2:
 
 - `Stringable` and `Sized` are in `src/std/core.sl`. Only the module that names
@@ -707,8 +774,37 @@ Of phase 7, the values that a type creates:
   `src/runtime/cast.c` shares the readers of the conversions.
 - Purity follows the defaults of the parts, and the declared defaults of the fields.
 
+Of phase 8:
+
+- `Closeable` and `Error` are in `src/std/core.sl`.
+- A type test on a protocol value (`src/analyzer/unions/protocol_tests.py`) uses the
+  narrowing and the patterns of unions. For a record it compares the tag of the witness, and
+  for a class the vtable of the object (`src/codegen/union_patterns/members.py`), so it finds
+  the real class of an object that was converted as its base class.
+- `try` converts the error as `return Err(...)` does, also inside `try:` with a `catch`.
+- A module has the witness of a record that it converts and does not name, such as the
+  error of a function of `std`. Before, code generation failed.
+- `Self.make()` is a call of a static method of the class around it
+  ([SEP-012](012-classes.md)).
+
 Implemented before them: content equality and hashing of records, iterators as
 the value of `iter`.
+
+## Known limits
+
+- An `Error` has no type test for a type parameter: `x is NotFound` needs a value of type
+  `Error`, not of a type `E: Error`. Give the value to a parameter of type `Error` first.
+- Two records in the arms of one ternary do not join to a protocol:
+  `return late ? A { ... } : B { ... }` is an error for a result of type `Error`. Write two
+  `return` statements. `late ? Err(A { ... }) : Ok(1)` works.
+- An `Option[Error]` has the members `None` and `Error`. Test for `Error` first, or use a
+  `match`, and then for the type.
+- A record has no field of type `Error`, by the rule for every protocol value
+  ([SEP-016](016-records.md)). An error that keeps its cause is a class.
+- `--verify` does not follow a function with a value of a protocol, and says so.
+- An `Error` cannot go to another worker, because it can hold an object. Send the record.
+- `Closeable` has no use in the language itself until there is a statement that closes
+  ([SEP-024](024-regions.md)), and the handles of `std` do not conform.
 
 ## Dependencies
 
@@ -733,7 +829,7 @@ compare values.
    **Implemented.**
 6. `Cloneable`, `clone(x)`, and `@derive`. **Implemented.**
 7. Arithmetic, then `Default`, `Parsable`, and `Bounded`. **Implemented.**
-8. `Closeable`, `Error`, the types of `std`, and enums.
+8. `Closeable`, `Error`, the types of `std`, and enums. **Implemented.**
 
 ## Alternatives considered
 
@@ -756,6 +852,24 @@ compare values.
 
 ## Decisions
 
+- **`Closeable.close` allows `Blocking`.** Without it `File` could not conform, because its
+  `close` writes what is left. Two protocols, one of them blocking, were the alternative.
+- **A handle is not `Closeable`.** `net.close(stream)` is `async`: a method that waits inside
+  an `async` program would stop the other tasks. Proposed for the time when handles have
+  methods ([SEP-024](024-regions.md)): a protocol of its own, `async fn close(self)`. Making
+  classes of the handles now would change `std.net` and `std.process` for no use yet.
+- **An enum is no `Error`.** "Every variant has a `message`" was the alternative. It would
+  give an enum a field that only generic code can read, and a new variant without it would
+  break callers far away. A record with the enum in a field needs no rule, and keeps the
+  exhaustive `match` on the reason.
+- **A type test on a protocol value is allowed, and is needed for `Error`.** Without it a
+  function that returns `Result[T, Error]` hides the reason forever. A `Union` of the errors
+  stays the choice when the callers have to handle each one: its `match` is exhaustive.
+- **An object also has the type of its base classes in a test**, so `e is Base` is true for
+  an object of a subclass. The order of the arms decides, as everywhere in `match`.
+- **`main` accepts `Result[None, Error]`, and not each record that conforms.** One rule is
+  enough, because every error converts to it. The line on stderr has no code, because the
+  protocol has none.
 - **A class without `to_string` prints its name.** `print` never fails to compile
   for a value, which helps most while debugging.
 - **`Container` is a protocol of its own**, so that generic code can ask for it.
@@ -959,7 +1073,7 @@ compare values.
 
 ## Status
 
-Partial. See [Current state](#current-state).
+Implemented. See [Current state](#current-state).
 
 ## See also
 
