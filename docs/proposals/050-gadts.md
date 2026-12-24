@@ -25,13 +25,14 @@ enum Expr[T]:
     IntLit { value: int64 } -> Expr[int64]
     BoolLit { value: bool } -> Expr[bool]
     Add { left: Expr[int64], right: Expr[int64] } -> Expr[int64]
-    If { cond: Expr[bool], then: Expr[T], other: Expr[T] } -> Expr[T]
+    Cond { cond: Expr[bool], then: Expr[T], other: Expr[T] } -> Expr[T]
     Equal { left: Expr[int64], right: Expr[int64] } -> Expr[bool]
 ```
 
 With these declarations `Expr.Add { left: Expr.IntLit { value: 1 }, right:
 Expr.BoolLit { value: true } }` is a compile error, and an evaluator needs no
-runtime type tags or casts:
+runtime type tags or casts. (`If` cannot name a variant: it differs from the reserved
+word `if` only by its case.)
 
 ```sigil
 pure fn eval[T](expr: Expr[T]) -> T:
@@ -39,7 +40,7 @@ pure fn eval[T](expr: Expr[T]) -> T:
         IntLit { value } => value                  # T is int64 here
         BoolLit { value } => value                 # T is bool here
         Add { left, right } => eval(left) + eval(right)
-        If { cond, then, other } => eval(cond) ? eval(then) : eval(other)
+        Cond { cond, then, other } => eval(cond) ? eval(then) : eval(other)
         Equal { left, right } => eval(left) == eval(right)
 ```
 
@@ -65,7 +66,10 @@ Rules:
   its own parameters (`Expr[T]`), so SEP-049 enums are unchanged.
 - Every type variable used in a variant's fields must appear in its result
   type. A variable that appears only in fields would be existential; that is
-  rejected in v1.
+  rejected in v1 (`E0435`).
+- In phase 1 each argument is a concrete type, or the enum's own parameter at
+  its own place: `-> Pair[int64, B]` is accepted in `enum Pair[A, B]`, and
+  `-> Pair[B, A]` or `-> Expr[list[T]]` is `E0435`, which names this limit.
 
 No other syntax changes. Construction and patterns are those of SEP-049.
 
@@ -78,7 +82,7 @@ fields. `Expr.IntLit { value: 1 }` has type `Expr[int64]`. An expected type
 that conflicts with the result type is an error:
 
 ```text
-error: Expr.IntLit builds Expr[int64], expected Expr[bool]
+error[E0300]: Expr.IntLit builds Expr[int64], expected Expr[bool]
 ```
 
 ### Matching and local type equalities
@@ -95,6 +99,42 @@ type `U[R]`, the arm is checked under the equality `S = R`:
   `IntLit` arm.
 - Equalities hold only inside the arm, including its guard and bindings. They
   do not leak to code after the `match`.
+- Inside the arm, the equality replaces `T` everywhere that the arm can see: in
+  the types of its bindings, of the variables around the `match`, of the
+  expected result, and in a written `T`. With `T = int64`, an outer
+  `items: list[T]` is a `list[int64]` there.
+- Equalities compose. A `match` inside the arm sees the types with the outer
+  equality applied, so a variant that contradicts it is impossible there. In one
+  pattern, an equality holds to the right of the variant that gives it. Two
+  variants that contradict each other make the second one impossible.
+- An arm with alternatives, `IntLit or Add`, has the equalities that all of its
+  alternatives give.
+- Two types are equal only when they are the same type. A refinement type is not
+  its base: with `type Age = int32 where ...`, a variant `-> Expr[Age]` is
+  impossible for an `Expr[int32]`, and an `Expr[Age]` does not convert to an
+  `Expr[int32]` ([SEP-048](048-refinement-types.md)).
+- Only the type parameters of a function get equalities in v1. In a method of a
+  generic class, the parameters of the class stay unknown types in every arm. An
+  arm that needs the equality is a type error there; write a function that the
+  method calls.
+
+### The type of the match
+
+Two arms can have different types that are both `T`: `int64` in one, `bool` in the
+other. Their common type says nothing, so a `match` with an equality in an arm does not
+join its arms. Each arm is checked against the expected type of the `match`, under its
+own equality. Without an expected type the arms must have the same type; otherwise it is
+error `E0373`, which asks for one, as in `let value: T = match expr:`.
+
+### Impossible variants
+
+`E0320` does not list a variant that the subject cannot hold: it is not missing. An arm
+for it is `E0321`, as for a `_` that nothing can reach, and the message says which type
+the variant builds and which type the subject has:
+
+```text
+error[E0321]: BoolLit builds Expr[bool], so it never matches an Expr[int64]
+```
 
 The analyzer solves these equalities with first-order unification over the
 existing type representation. No constraint solver and no type-level
@@ -105,9 +145,12 @@ computation are involved.
 Generics are specialized at compile time ([SEP-021](021-generics.md)). For
 GADTs this means:
 
-- Type checking happens once, on the generic body, under the local
-  equalities above. A specialization never adds type errors, as for SEP-043
-  coverage checks.
+- The generic body is checked under the local equalities above, once. Some
+  questions wait for the type arguments of each specialization, as in every
+  generic function: whether a type can be a set element, a map key, or a matrix
+  element, whether it has a text for `print`, and the bounds of nested calls.
+  Those checks skip the arms that are dead in the specialization. So an arm adds
+  no error to a specialization that never runs it.
 - In the specialization `eval[int64]`, the `BoolLit` arm is dead: its
   equality `int64 = bool` is false. Codegen drops arms whose equality fails
   for the concrete arguments; the tag test for them is never emitted.
@@ -115,8 +158,9 @@ GADTs this means:
   `eval[T]`) creates further specializations. The set must be finite. A
   declaration whose recursion grows the type without bound (polymorphic
   recursion such as `Nest[T]` calling itself at `Nest[list[T]]`) is rejected
-  when specialization depth exceeds a fixed limit, with a diagnostic that
-  names the growing type.
+  with `E0379`, the rule that SEP-021 has for every generic: a type argument may
+  be at most 32 types deep. The limit is on the type, so it is neither per
+  declaration nor per program. Dead arms request no specializations.
 
 ### Layout
 
@@ -136,8 +180,8 @@ class of bug is ruled out before verification starts.
 
 - [SEP-049](049-sum-types.md): enums, construction, patterns,
   exhaustiveness. Required.
-- [SEP-021](021-generics.md): specialization; this SEP adds dead-arm
-  elimination and a depth limit.
+- [SEP-021](021-generics.md): specialization, with its depth limit; this SEP
+  adds dead-arm elimination.
 - [SEP-043](043-union-type-patterns.md): coverage checker, extended with
   impossible variants.
 
@@ -160,7 +204,8 @@ specializer, so it should land after SEP-049 is stable and widely used.
 ## Phasing
 
 1. **MVP:** per-variant result types with concrete arguments
-   (`-> Expr[int64]`), local equalities for function type parameters,
+   (`-> Expr[int64]`), or the enum's own parameter unchanged, local equalities
+   for function type parameters,
    impossible-variant coverage, dead-arm elimination.
 2. Result types with variables (`-> Pair[A, B]`).
 3. Better diagnostics: show the equality in force in an arm.
@@ -173,7 +218,7 @@ Existential variants are out of scope; see open questions.
   trap). Works today with classes. Rejected as the target: the invalid tree
   type-checks and fails at run time.
 - **One enum per result type** (`IntExpr`, `BoolExpr`). Works with SEP-049
-  alone, but `If` needs a copy per type and `eval` splits into one function
+  alone, but `Cond` needs a copy per type and `eval` splits into one function
   per type.
 - **Full type-level computation** (type families, dependent types as in
   Lean). Rejected: far beyond what monomorphization and first-order
@@ -182,17 +227,21 @@ Existential variants are out of scope; see open questions.
   specialization, so it needs a boxed or dictionary-passing representation
   that Sigil's specializer does not have.
 
+## Decisions
+
+- A variant is named `Cond`, not `If`.
+- The depth limit of specialization is the existing one (`E0379`).
+- Equalities apply to the type parameters of functions only, not to those of a
+  generic class.
+- `E0320` leaves impossible variants out, and an arm for one is `E0321`.
+- The arms are checked, not joined.
+- Existential variants stay out.
+
 ## Open questions
 
 - Should existentials come later through protocol values
   ([SEP-017](017-protocols.md)), which already erase a concrete type behind
   a witness?
-- What is the specialization depth limit, and is it per declaration or per
-  program?
-- Can local equalities apply to type parameters of a generic class's method,
-  or only of functions, in v1?
-- How should `E0320` explain that a variant is not missing because it is
-  impossible?
 
 ## Status
 
