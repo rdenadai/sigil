@@ -446,8 +446,15 @@ placeholder_expression = placeholder, { expression_operator, expression };
 (* Collections, types, literals, and custom numeric syntax                    *)
 (* ------------------------------------------------------------------------- *)
 
-collection_literal = array_literal | list_literal | set_or_map_literal;
+collection_literal = array_literal | matrix_literal | list_literal | set_or_map_literal;
 array_literal = bang, lbracket, [ expression, { comma, expression }, [ comma ] ], rbracket;
+(* `m![` is a matrix literal only when its three characters touch; `m ![` is the
+   name `m` followed by an array literal. `m` is not a reserved word. A row that
+   starts with `[` is always a nested row. All rows of one level have the same
+   depth and length, and the depth is at most 32. *)
+matrix_literal = ? the identifier m, with no space before the bracket ?, bang, matrix_row;
+matrix_row = lbracket, [ matrix_row, { comma, matrix_row }, [ comma ]
+                       | expression, { comma, expression }, [ comma ] ], rbracket;
 list_literal = lbracket, [ list_element, { comma, list_element }, [ comma ] ], rbracket;
 list_element = [ ellipsis ], expression;
 tuple_literal = lparen, [ expression, comma, [ expression, { comma, expression }, [ comma ] ] ], rparen;

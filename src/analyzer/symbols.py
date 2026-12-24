@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any
 
 from src.analyzer.types import (
+    ClassType,
     EnumType,
     FunctionType,
     GenericType,
@@ -53,6 +54,21 @@ def source_names(text: str) -> str:
 
 def qualified_codegen_name(module_name: str | None, name: str) -> str:
     return f"{module_codegen_prefix(module_name)}__{name}" if module_name else name
+
+
+def is_persistent_class(codegen_name: str) -> bool:
+    """Tell whether a class is one whose objects never change once they are built, as all of std.collections are.
+
+    A frozen copy can then share an object when the type arguments of its class cannot change either.
+    """
+    return codegen_name.startswith(qualified_codegen_name("std.collections", ""))
+
+
+def persistent_arguments(semantic_type: SemanticType) -> tuple[SemanticType, ...] | None:
+    """Return the types that a persistent collection holds, or None for any other type."""
+    if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
+        return semantic_type.arguments if is_persistent_class(semantic_type.base.name) else None
+    return None
 
 
 def linkable_codegen_name(module_name: str | None, name: str) -> str:
