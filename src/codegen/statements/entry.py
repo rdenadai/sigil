@@ -89,17 +89,7 @@ class EntryPointCodegenMixin:
                 elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
                     self._emit_destructuring(statement)  # type: ignore[attr-defined]
                 elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                    value = self._emit_assignment(statement, discard=True)
-                    if statement.metadata.get("owned_typeops_result"):
-                        self._release_expression_temporary(value, self._analysis["node_types"].get(id(statement)))  # type: ignore[attr-defined]
-                    elif statement.metadata.get("junction_member_write_result_owned"):
-                        self._release_managed(value, self._analysis["node_types"].get(id(statement)))
-                    elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
-                        ASTType.IDENTIFIER,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                    }:
-                        self._release_managed(value, self._analysis["node_types"].get(id(statement.children[1])))
+                    self._emit_assignment_statement(statement)  # type: ignore[attr-defined]
                 elif statement.type in {
                     ASTType.CALL_EXPRESSION,
                     ASTType.CLASS_MEMBER_ACCESS,

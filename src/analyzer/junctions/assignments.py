@@ -6,7 +6,7 @@ from typing import Any
 
 from src.analyzer.expressions.literal_operands import literal_chain
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     BYTE,
     ClassType,
@@ -38,6 +38,8 @@ class JunctionAssignmentAnalyzerMixin:
                 self.current_scope.lookup(str(target.value)) if target.type == ASTType.CLASS_MEMBER_ACCESS else None
             )
             receiver_type = getattr(receiver, "type", None)
+            if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, JunctionType):
+                target.metadata["junction_receiver_symbol"] = receiver
         if target.type != ASTType.CLASS_MEMBER_ACCESS or not isinstance(receiver_type, JunctionType):
             return super()._visit_AssignmentExpression(node)  # type: ignore[misc]
         if len(target.children) != 1 or target.children[0].type != ASTType.CLASS_MEMBER_ACCESS:

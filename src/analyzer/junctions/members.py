@@ -41,6 +41,8 @@ class JunctionMemberAnalyzerMixin:
                 receiver_type = receiver.type
         if not isinstance(receiver_type, JunctionType):
             return self._visit_scalar_receiver_member(node, receiver, receiver_type, receiver_expression)
+        if isinstance(receiver, VariableSymbol):
+            node.metadata["junction_receiver_symbol"] = receiver
 
         member = node.children[0] if node.children else None
         nested_member = self._innermost_member(member)

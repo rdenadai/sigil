@@ -7,6 +7,7 @@ from typing import Any
 from llvmlite import ir
 
 from src.analyzer.types import BOOL, BYTE, NONE, JunctionType, OptionType, ResultType, SemanticType, UnionType
+from src.analyzer.walk import RECEIVERS
 from src.codegen.junctions.expressions.narrowing import JunctionNarrowingCodegenMixin
 from src.codegen.junctions.expressions.operators import JunctionOperatorCodegenMixin
 from src.codegen.junctions.expressions.retyping import JunctionRetypeCodegenMixin
@@ -64,10 +65,7 @@ class JunctionCodegenMixin(
             return self._emit_junction_member_call(node)  # type: ignore[attr-defined]
         if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.metadata.get("junction_member_write_plan"):
             return self._emit_assignment(node)
-        if (
-            node.type == ASTType.CALL_EXPRESSION
-            and node.metadata.get("junction_callable_receiver_expression") is not None
-        ):
+        if node.type == ASTType.CALL_EXPRESSION and any(node.metadata.get(key) is not None for key in RECEIVERS):
             return self._emit_indexed_junction_callable_call(node)
         if node.type == ASTType.CALL_EXPRESSION and node.metadata.get("junction_callable_receiver"):
             return self._emit_junction_callable_call(node)
@@ -88,7 +86,7 @@ class JunctionCodegenMixin(
         return self._upcast_class(self._widen_scalar(node, value, expected_type), expected_type)  # type: ignore[attr-defined]
 
     def _emit_indexed_junction_callable_call(self, node: ASTNode) -> ir.Value:
-        source_node = node.metadata["junction_callable_receiver_expression"]
+        source_node = next(node.metadata[key] for key in RECEIVERS if key in node.metadata)
         source_type = self._node_semantic_type(source_node)
         source = self._emit_expression(source_node, source_type)
         index = getattr(self, "_junction_indexed_receiver_index", 0)
@@ -211,6 +209,8 @@ class JunctionCodegenMixin(
                 self._local_semantic_types[receiver_name] = old_type
 
     def _emit_junction_index(self, node: ASTNode) -> ir.Value:
+        if "junction_part" in node.metadata:
+            return self._emit_junction_part(node)
         source_node, index_node = node.children
         source_type = self._node_semantic_type(source_node)
         if not isinstance(source_type, JunctionType):
@@ -234,6 +234,16 @@ class JunctionCodegenMixin(
         result = self._builder.call(runtime, (source, index), name="junction_index_view")
         self._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
         return result
+
+    def _emit_junction_part(self: Any, node: ASTNode) -> ir.Value:
+        """Emit what the lowering of effects reads of a local junction: its size, or the members that a mask selects."""
+        source, *masks = (self._emit_expression(child) for child in node.children)
+        if masks:
+            return self._emit_junction_view(source, masks[0], keep_true=node.metadata["junction_part"] == "passed")
+        runtime = self.module.globals.get("sigil_junction_length") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(64), (source.type,)), name="sigil_junction_length"
+        )
+        return self._builder.call(runtime, (source,), name="junction_size")
 
     def _emit_junction_literal(self, node: ASTNode) -> ir.Value:
         junction_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)

@@ -1,7 +1,7 @@
 """Select operands to stage before a suspension."""
 
 from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS
-from src.analyzer.types import BOOL, COMPLEX, NONE, STRING, FunctionType, MatrixType, ResultType
+from src.analyzer.types import BOOL, COMPLEX, NONE, STRING, FunctionType, JunctionType, MatrixType, ResultType
 from src.lexer.token import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -135,6 +135,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             ASTType.LIST_LITERAL,
             ASTType.TUPLE_LITERAL,
             ASTType.ARRAY_LITERAL,
+            ASTType.INDEX_EXPRESSION,
+            ASTType.JUNCTION_LITERAL,
             ASTType.MATRIX_LITERAL,
             ASTType.SET_LITERAL,
         } and self._cps_supported_operation_result(result_type):
@@ -181,8 +183,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
                 ]
                 return operands[:index], children[index], operands[index + 1 :]
         if expression.type == ASTType.CALL_EXPRESSION and self._cps_supported_operation_result(result_type):
-            symbol = expression.metadata.get("resolved_symbol")
-            signature = expression.metadata.get("specialized_signature") or getattr(symbol, "type", None)
+            signature = self._called_signature(expression)
             if not isinstance(signature, FunctionType) or any(
                 omitted and effects - {"Blocking"}
                 for omitted, effects in zip(
@@ -214,7 +215,9 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             return self._cps_unary_operands(expression)
         if expression.type == ASTType.CAST_EXPRESSION and result_type == STRING:
             return self._cps_unary_operands(expression)
-        if not isinstance(result_type, MatrixType) and (not self._cps_scalar_type(result_type) or result_type == NONE):
+        if not isinstance(result_type, (JunctionType, MatrixType)) and (
+            not self._cps_scalar_type(result_type) or result_type == NONE
+        ):
             return None
         if expression.type == ASTType.CHAINED_COMPARISON_EXPRESSION:
             return self._cps_chained_operands(expression)
@@ -246,13 +249,14 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
                     or self._cps_embedded_conditional(left)
                 ):
                     return [], left, expression.children[1:]
+        distributed = isinstance(result_type, JunctionType)
         comparisons = {"==", "!=", "<", ">", "<=", ">="} | SPECIAL_COMPARISONS
         if (
             expression.type == ASTType.LOGICAL_EXPRESSION
             and len(expression.children) == 2
-            and result_type == BOOL
+            and (result_type == BOOL or distributed)
             and isinstance(expression.value, str)
-            and expression.value.lower() in comparisons
+            and (distributed or expression.value.lower() in comparisons)
         ):
             if (
                 expression.children[1].type == ASTType.PERFORM_EXPRESSION
@@ -284,6 +288,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             expression.type == ASTType.LOGICAL_EXPRESSION
             and expression.value in {TokenKeyword.AND, TokenKeyword.OR}
             and len(expression.children) == 2
+            and not self._cps_distributes(expression)
         ):
             return any(not self._handle_computation_is_pure(child) for child in expression.children)
         return expression.type == ASTType.COALESCE_EXPRESSION and (

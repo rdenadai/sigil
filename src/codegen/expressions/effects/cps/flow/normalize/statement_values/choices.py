@@ -110,6 +110,7 @@ class ChoiceCPSCodegenMixin:
             and expression.type == ASTType.LOGICAL_EXPRESSION
             and expression.value in {TokenKeyword.AND, TokenKeyword.OR}
             and len(expression.children) == 2
+            and not self._cps_distributes(expression)
             and not self._handle_computation_is_pure(expression.children[1])
             and (
                 not self._handle_computation_is_pure(expression.children[0])

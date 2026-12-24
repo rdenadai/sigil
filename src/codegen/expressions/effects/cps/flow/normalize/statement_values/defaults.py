@@ -1,5 +1,6 @@
 """Bind the arguments and the omitted defaults of a call before it."""
 
+from src.analyzer.types import JunctionType, takes_junction
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
@@ -93,6 +94,17 @@ class DefaultCPSCodegenMixin:
             )
         ):
             return None
+        distributed = {
+            index
+            for index, (argument, kind) in enumerate(zip(arguments, kinds, strict=True))
+            if isinstance(self._node_semantic_type(argument), JunctionType) and not takes_junction(kind)
+        }
+        if distributed:
+            # The call runs once for each member of the argument, which has to stay a junction.
+            kinds = [
+                self._node_semantic_type(argument) if index in distributed else kind
+                for index, (argument, kind) in enumerate(zip(arguments, kinds, strict=True))
+            ]
         renamed = {"self": expression.value} if member is not expression else {}
         identifiers = [None] * len(arguments)
         bindings = []
@@ -156,7 +168,14 @@ class DefaultCPSCodegenMixin:
             "bound_argument_defaults": [False] * len(identifiers),
             "bound_argument_source_indices": list(range(len(identifiers))),
         }
-        rebound = ASTNode(member.type, member.value, identifiers, member.token, metadata)
+        operands = identifiers
+        if distributed or "junction_member_plan" in expression.metadata:
+            # The order of the arguments in the source gives the order of the results.
+            order = [item for index, _ in ordered for item in (index if isinstance(index, (list, tuple)) else (index,))]
+            operands = [identifiers[index] for index in order]
+            metadata["bound_argument_source_indices"] = metadata["junction_source_indices"] = order
+            metadata["junction_bound_arguments"] = identifiers
+        rebound = ASTNode(member.type, member.value, operands, member.token, metadata)
         returned = rebound
         if member is not expression:
             returned = self._cps_rebuild(expression, children=[rebound])

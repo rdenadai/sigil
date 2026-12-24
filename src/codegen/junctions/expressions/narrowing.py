@@ -9,6 +9,15 @@ from src.parser.schema import ASTType
 
 
 class JunctionNarrowingCodegenMixin:
+    def _narrows_junction(self: Any, conditional) -> bool:
+        """Report `if values > 0` with at most an `else`, where `values` is a name for a junction."""
+        arms = conditional.children
+        return (
+            (len(arms) == 1 or len(arms) == 2 and arms[1].type == ASTType.ELSE_STATEMENT)
+            and arms[0].type != ASTType.ELSE_STATEMENT
+            and self._junction_narrowing_source(arms[0].value) is not None
+        )
+
     def _junction_narrowing_source(self: Any, condition):
         if (
             condition is None
@@ -33,17 +42,21 @@ class JunctionNarrowingCodegenMixin:
             return None
         return str(left.value), source_type
 
-    def _bind_junction_branch_view(self: Any, narrowing, source, mask, *, keep_true: bool) -> None:
-        name, semantic_type = narrowing
+    def _emit_junction_view(self: Any, source, mask, *, keep_true: bool):
         pointer = ir.IntType(8).as_pointer()
         filter_function = self.module.globals.get("sigil_junction_filter") or ir.Function(
             self.module, ir.FunctionType(pointer, (pointer, pointer, ir.IntType(8))), name="sigil_junction_filter"
         )
-        filtered = self._builder.call(
+        return self._builder.call(
             filter_function,
             (source, mask, ir.Constant(ir.IntType(8), int(keep_true))),
             name="junction_branch_view",
         )
+
+    def _bind_junction_branch_view(self: Any, narrowing, branch, source, mask, *, keep_true: bool) -> None:
+        name, semantic_type = narrowing
+        name = branch.metadata.get("junction_view", name)
+        filtered = self._emit_junction_view(source, mask, keep_true=keep_true)
         slot = self._entry_alloca(self._llvm_type(semantic_type), f"{name}_junction_view")
         self._builder.store(filtered, slot)
         self._locals[name] = slot

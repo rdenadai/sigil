@@ -84,7 +84,7 @@ class StatementValueCPSCodegenMixin(
                     self._cps_surface_type(item, kind)
                 operands = list(statement.children)
                 operands[index] = identifier
-                stored = ASTNode(statement.type, statement.value, operands, statement.token, dict(statement.metadata))
+                stored = self._cps_rebuild(statement, children=operands)
                 # The arguments of the operation may perform too.
                 staged = self._cps_normalize_statement(binding, position)
                 return [*(staged or [binding]), stored]

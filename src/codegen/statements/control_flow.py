@@ -673,8 +673,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         branch_terminations = []
         has_else = False
         narrowing = None
-        has_direct_else = len(node.children) == 2 and node.children[1].type == ASTType.ELSE_STATEMENT
-        if (len(node.children) == 1 or has_direct_else) and node.children[0].type != ASTType.ELSE_STATEMENT:
+        if self._narrows_junction(node):  # type: ignore[attr-defined]
             narrowing = self._junction_narrowing_source(node.children[0].value)  # type: ignore[attr-defined]
         mask = mask_type = None
         narrowing_source = None
@@ -702,7 +701,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
                 saved_temporaries = list(getattr(self, "_expression_temporaries", []))
                 saved_scope = self._save_local_scope()
                 if narrowing is not None:
-                    self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=False)  # type: ignore[attr-defined]
+                    self._bind_junction_branch_view(narrowing, branch, narrowing_source, mask, keep_true=False)  # type: ignore[attr-defined]
                     self._release_managed(mask, mask_type)
                     self._release_managed(narrowing_source, source_type)
                 with self._handler_scope(snapshot):
@@ -729,7 +728,7 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
             saved_temporaries = list(getattr(self, "_expression_temporaries", []))
             saved_scope = self._save_local_scope()
             if narrowing is not None:
-                self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=True)  # type: ignore[attr-defined]
+                self._bind_junction_branch_view(narrowing, branch, narrowing_source, mask, keep_true=True)  # type: ignore[attr-defined]
                 self._release_managed(mask, mask_type)
                 self._release_managed(narrowing_source, source_type)
             with self._handler_scope(snapshot):

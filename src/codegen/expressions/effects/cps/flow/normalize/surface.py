@@ -54,6 +54,8 @@ _EAGER = {
     ASTType.LIST_LITERAL,
     ASTType.SET_LITERAL,
     ASTType.MATRIX_LITERAL,
+    ASTType.JUNCTION_LITERAL,
+    ASTType.INDEX_EXPRESSION,
     ASTType.RECORD_LITERAL,
     ASTType.CALL_EXPRESSION,
 }
@@ -119,7 +121,11 @@ class SurfaceCPSCodegenMixin:
         for index, child in enumerate(node.children):
             if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
                 self._cps_surface_children(child)
-                node.children[index] = self._cps_surface_expression(child, condition_first=_runs_first(node, index))
+                node.children[index] = self._cps_surface_expression(
+                    child, condition_first=self._cps_runs_first(node, index)
+                )
+        if node.type == ASTType.MATCH_ARM and len(node.children) == 3:
+            node.children[1] = self._cps_collapsed(node.children[1])
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
             # A call emits its arguments from this list, so it must hold the rewritten arguments too.
@@ -131,6 +137,22 @@ class SurfaceCPSCodegenMixin:
         receiver = node.metadata.get("junction_receiver_expression")
         if isinstance(receiver, ASTNode) and not self._cps_surface_inert(receiver):
             node.metadata["junction_receiver_expression"] = self._cps_surface_tree(receiver)
+
+    def _cps_runs_first(self, node, index):
+        """Report whether child `index` of `node` may be bound before `node` runs: not a branch that may be skipped,
+        and not a handle computation, which the handle lowering evaluates itself."""
+        if node.type == ASTType.MATCH_ARM:
+            return False
+        if node.type == ASTType.HANDLE_EXPRESSION:
+            return index != 0
+        if node.type == ASTType.TERNARY_EXPRESSION:
+            return index == 0
+        return not (
+            node.type == ASTType.LOGICAL_EXPRESSION
+            and node.value in {TokenKeyword.AND, TokenKeyword.OR}
+            and index
+            and not self._cps_distributes(node)
+        )
 
     def _cps_surface_inert(self, node):
         """Report a subtree with nothing to rewrite, without walking it recursively when it is deep."""
@@ -158,6 +180,7 @@ class SurfaceCPSCodegenMixin:
             node.type == ASTType.LOGICAL_EXPRESSION
             and node.value in {TokenKeyword.AND, TokenKeyword.OR}
             and len(node.children) == 2
+            and not self._cps_distributes(node)
             and not all(self._handle_computation_is_pure(child) for child in node.children)
         ):
             left, right = node.children
@@ -188,7 +211,7 @@ class SurfaceCPSCodegenMixin:
                 token=node.token,
             ),
         ]
-        match = ASTNode(ASTType.MATCH_EXPRESSION, condition, arms, node.token, dict(node.metadata))
+        match = ASTNode(ASTType.MATCH_EXPRESSION, self._cps_collapsed(condition), arms, node.token, dict(node.metadata))
         self._analysis["node_types"][self._keep_synthetic_node(match)] = kind
         return match
 
@@ -201,11 +224,13 @@ class SurfaceCPSCodegenMixin:
         """Bind what a statement evaluates first when the lowering needs it in a local."""
         optional = statement.type == ASTType.SAFE_MEMBER_EXPRESSION and not self._handle_computation_is_pure(statement)
         if optional or statement.type in _DISCARDED:
-            if optional:
-                statement.metadata["cps_discarded"] = True
             prefix = []
             self._cps_surface_bind(statement, prefix)
             return prefix
+        if statement.type == ASTType.CONDITIONAL_STATEMENT:
+            narrowed = self._cps_surface_narrowing(statement)
+            if narrowed is not None:
+                return narrowed
         branches = self._cps_surface_ternary_statement(statement)
         if branches is not None:
             return branches
@@ -379,7 +404,7 @@ class SurfaceCPSCodegenMixin:
         """Run an effectful `loop` condition as the first statements of an unconditional loop."""
         prefix = []
         identifier = self._cps_surface_bind(self._cps_surface_tree(loop.value), prefix)
-        negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [identifier], loop.token)
+        negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [self._cps_collapsed(identifier)], loop.token)
         self._analysis["node_types"][self._keep_synthetic_node(negated)] = BOOL
         exit = ASTNode(
             ASTType.CONDITIONAL_STATEMENT,
@@ -533,18 +558,6 @@ def _arguments(node):
         child.children[0] if child.type == ASTType.NAMED_ARGUMENT and child.children else child
         for child in node.children
     ]
-
-
-def _runs_first(node, index):
-    """Report whether child `index` of `node` may be bound before `node` runs: not a branch that may be skipped,
-    and not a handle computation, which the handle lowering evaluates itself."""
-    if node.type == ASTType.MATCH_ARM:
-        return False
-    if node.type == ASTType.HANDLE_EXPRESSION:
-        return index != 0
-    if node.type == ASTType.TERNARY_EXPRESSION:
-        return index == 0
-    return not (node.type == ASTType.LOGICAL_EXPRESSION and node.value in {TokenKeyword.AND, TokenKeyword.OR} and index)
 
 
 def _contains_handle(node):

@@ -162,6 +162,6 @@ class LastOperandCPSCodegenMixin:
                 dict(statement.metadata),
             )
         )
-        if statement.type not in {ASTType.RETURN_STATEMENT, ASTType.ASSIGNMENT_EXPRESSION, ASTType.PERFORM_EXPRESSION}:
+        if statement.type not in {ASTType.RETURN_STATEMENT, ASTType.PERFORM_EXPRESSION}:
             self._cps_surface_type(rewritten, self._node_semantic_type(statement))
         return [*bindings, rewritten]
