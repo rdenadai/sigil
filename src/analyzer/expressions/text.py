@@ -231,6 +231,9 @@ class TextAnalyzerMixin:
         if body_node.type == ASTType.CAST_EXPRESSION:
             if not self._depends_on_type_parameter(kind):
                 self._require_text(kind, call_node, f"Cannot cast {kind} to string", "E0300")
+        elif body_node.value == "to_string":
+            if not self._depends_on_type_parameter(kind):
+                self._require_text(kind, call_node, f"Type '{kind}' has no text")
         else:
             self._validate_print_argument_type(kind, call_node)
 
@@ -252,7 +255,10 @@ class TextAnalyzerMixin:
                 return None
             if self._text_method(kind) is not None or self._declares_member(kind, "to_string"):
                 return None
-            self._require_text(kind, member, f"Type '{kind}' has no text")
+            if self._depends_on_type_parameter(kind):
+                self._defer_text(member, kind)
+            else:
+                self._require_text(kind, member, f"Type '{kind}' has no text")
             returns = STRING
         if member.children:
             self._raise_error(f"{member.value} expects no arguments", member, code="E0306")
