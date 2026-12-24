@@ -133,6 +133,24 @@ EXPECTED_OUTPUTS = {
         "0 Aurora\n1 Brisa\n2 Chuva\n[Aurora, Chuva]\n[Intro, Aurora, Brisa, Chuva, Fim]\n[Chuva, Brisa, Aurora]\n"
         "true\ntrue\n3 songs, with Chuva\n1 songs, without Chuva\nAurora\n7\n['c', 'b', 'a']\n[9, 6, 3, 0]\n"
     ),
+    "03-advanced/16i-clone-and-derive.sl": (
+        "Version { major: 1, minor: 2 }\n"
+        "true\n"
+        "true\n"
+        "2\n"
+        "Project { name: sigil, version: Version { major: 1, minor: 2 }, tags: [] }\n"
+        "Project { name: sigil, version: Version { major: 9, minor: 2 }, tags: [beta] }\n"
+        "[Project { name: sigil!, version: Version { major: 1, minor: 2 }, tags: [] }"
+        ", Library { name: core!, version: Version { major: 0, minor: 1 }, tags: [], users: 0 }]\n"
+        "[Project { name: sigil, version: Version { major: 1, minor: 2 }, tags: [] }"
+        ", Library { name: core, version: Version { major: 0, minor: 1 }, tags: [], users: 0 }]\n"
+        "true\n"
+        "true\n"
+        "true\n"
+        "Box { value: [1, 2] }\n"
+        "[Release { year: 2026, name: c }, Release { year: 2027, name: b }]\n"
+        "[Low, Normal { weight: 1 }, Normal { weight: 2 }, High]\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
