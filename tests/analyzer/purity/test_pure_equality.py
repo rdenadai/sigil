@@ -199,3 +199,33 @@ def test_assert_eq_compares(tmp_path: Path) -> None:
 
     assert code == "E0390"
     assert "calls 'Loud.equals', which changes the module variable 'seen'" in message
+
+
+PERSISTENT = "from std.collections import PersistentMap, PersistentSet, PersistentVector\n"
+
+
+@pytest.mark.parametrize(
+    ("parameters", "returns", "value", "pure"),
+    [
+        ("x: PersistentMap[LoudHash, int32], y: LoudHash", "bool", "x.contains(y)", False),
+        ("x: PersistentMap[Loud, int32], y: Loud", "int32", "x.get(y, 1)", False),
+        ("x: PersistentMap[int32, Loud], y: PersistentMap[int32, Loud]", "bool", "x == y", False),
+        ("x: PersistentSet[LoudHash], y: LoudHash", "bool", "x.contains(y)", False),
+        ("x: PersistentSet[Loud], y: PersistentSet[Loud]", "bool", "x == y", False),
+        ("x: PersistentSet[LoudHash], y: LoudHash", "int64", "hash(x)", False),
+        ("x: PersistentVector[Loud], y: PersistentVector[Loud]", "bool", "x == y", False),
+        ("x: PersistentVector[LoudHash], y: int32", "int64", "hash(x)", False),
+        ("x: PersistentMap[Quiet, int32], y: Quiet", "bool", "x.contains(y) and x == x", True),
+        ("x: PersistentMap[Quiet, int32], y: Quiet", "int32", "x.set(y, 2).get(y, 1)", True),
+        ("x: PersistentMap[int32, Loud], y: int32", "bool", "x.contains(y)", True),
+        ("x: PersistentSet[string], y: string", "bool", "x.add(y).contains(y) and x == x", True),
+        ("x: PersistentVector[Quiet], y: int32", "int64", "hash(x) + {x, x}.len()", True),
+        ("x: PersistentVector[Loud], y: Loud", "int64", "x.append(y).len()", True),
+    ],
+)
+def test_a_persistent_collection_uses_the_methods_of_its_elements(
+    tmp_path: Path, parameters: str, returns: str, value: str, pure: bool
+) -> None:
+    found = errors(tmp_path, PERSISTENT + function(parameters, returns, value))
+
+    assert {code for code, *_ in found} == (set() if pure else {"E0390"})

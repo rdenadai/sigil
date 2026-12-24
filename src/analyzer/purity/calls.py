@@ -28,7 +28,7 @@ from src.analyzer.purity.facts import (
     signature_of,
 )
 from src.analyzer.purity.frames import Frame, LocalCall, Specialized, ValueCall
-from src.analyzer.purity.texts import OPEN_TYPES, OPERATIONS
+from src.analyzer.purity.texts import HASH, OPEN_TYPES, OPERATIONS
 from src.analyzer.standard import PURE_NATIVES, changes_its_argument
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -424,7 +424,7 @@ class CallScannerMixin:
         text = self.calls(name)
         self.performs(signature.effects, node, name)
         if symbol.native_intrinsic is not None:
-            return self.call_native(symbol, arguments, node, text)
+            return self.call_native(symbol, arguments, node, text, bindings)
         reason = ""
         unit = self.program.unit(symbol)
         if symbol.c_function is not None and not symbol.c_function.export:
@@ -651,7 +651,14 @@ class CallScannerMixin:
     def shown(self: Any, node: ASTNode) -> str:
         return str(node.value) if node.type == ASTType.IDENTIFIER else "the callback"
 
-    def call_native(self: Any, symbol: FunctionSymbol, arguments: Arguments, node: ASTNode, text: str) -> Cell:
+    def call_native(
+        self: Any,
+        symbol: FunctionSymbol,
+        arguments: Arguments,
+        node: ASTNode,
+        text: str,
+        bindings: dict[str, SemanticType],
+    ) -> Cell:
         if BLOCKING in signature_of(symbol).effects:
             self.add((BLOCKING,), node, f"{text}, which can block")
         elif symbol.codegen_name not in PURE_NATIVES:
@@ -659,6 +666,10 @@ class CallScannerMixin:
             self.leak(arguments.values(), node, f"gives it to '{symbol.name}', which can change it")
         elif changes_its_argument(symbol.codegen_name):
             self.write(next(iter(arguments.values()), None), node, text)
+        elif symbol.native_intrinsic == "sigil_value_hash":
+            self.operate(HASH, (arguments.get("value"),), bindings.get("T"), node)
+        elif symbol.native_intrinsic == "sigil_values_equal":
+            self.compare(arguments.get("left"), arguments.get("right"), bindings.get("T"), node)
         return Cell()
 
 
