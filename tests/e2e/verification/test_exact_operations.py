@@ -101,9 +101,103 @@ FUNCTIONS: dict[str, tuple[list[str], str, str]] = {
         "let c: int8 = 1\n    if a > 0:\n        let c: int8 = b\n        c += 1\n    return c + a",
     ),
     "called": (["int8", "int8"], "int8", "return difference(a, b) + difference(b, a) // 2"),
+    "literals": (
+        ["int8", "int8"],
+        "int8",
+        "return match a:\n        3 or 4 => b\n        -7 => 1\n        10..20 => a + b\n        20..=30 => a - b\n"
+        "        n if n > b => n // b\n        _ as other => other",
+    ),
+    "matched_bool": (["bool", "bool"], "bool", "return match a:\n        true => not b\n        _ => b"),
+    "matched_byte": (
+        ["byte", "byte"],
+        "bool",
+        "return match a:\n        b if b > byte(9) => true\n        _ => a == b",
+    ),
+    "option": (
+        ["int8", "int8"],
+        "int8",
+        "let found = quotient(a, b)\n    return match found:\n        None => b\n"
+        "        n: int8 if n > 100 => n - a\n        n: int8 => n",
+    ),
+    "option_literals": (
+        ["int8", "int8"],
+        "int8",
+        "return match wide(a, b):\n        5 or -1 => a\n        2..9 => 77\n        n: int32 if n > 100 => b\n"
+        "        None => 3\n        _: int32 => 4",
+    ),
+    "option_fallback": (["int8", "int8"], "int8", "return quotient(a, b) ?? a * 2"),
+    "option_presence": (
+        ["int8", "int8"],
+        "bool",
+        "let found = quotient(a, b)\n    if found is None:\n        return a > 9\n    return found is int8 and found is not None",
+    ),
+    "option_narrowed": (
+        ["int8", "int8"],
+        "int8",
+        "let found = quotient(a, b)\n    if found is int8:\n        return found + b\n    return 1",
+    ),
+    "option_equality": (["int8", "int8"], "bool", "return quotient(a, b) == quotient(b, a)"),
+    "option_ternary": (
+        ["int8", "int8"],
+        "int8",
+        "let c: Option[int8] = a > b ? a : None\n    if b == 3:\n        c := b\n    return c ?? 0",
+    ),
+    "result": (
+        ["int8", "int8"],
+        "int8",
+        "return match checked(a, b):\n        Ok(0) => 9\n        Ok(n) if n > 5 => n + 100\n        Err(false) => b\n"
+        "        Ok(n) => n\n        Err(_) => a",
+    ),
+    "result_equality": (["int8", "int8"], "bool", "return checked(a, b) != checked(b, a)"),
+    "shape": (
+        ["int8", "int8"],
+        "int8",
+        "return match shape_of(a, b):\n        Rect { width: 4, height } => height\n"
+        "        Rect { width, ..._ } if width > 50 => width + a\n        Rect { width, height } => width - height\n"
+        "        Held { inner: Point or Rect { width: 7 } } => 1\n        Held { inner: Rect { width: w } } => w\n"
+        "        Point => a + b\n        Held => 3",
+    ),
+    "shape_equality": (["int8", "int8"], "bool", "return shape_of(a, b) == shape_of(b, a)"),
+    "shape_either": (
+        ["int8", "int8"],
+        "bool",
+        "return match shape_of(a, b):\n        Point or Held => true\n        _ => false",
+    ),
+    "statement": (
+        ["int8", "int8"],
+        "int8",
+        "let c = a\n    match shape_of(a, b):\n        Rect { width } => c := c + width\n        Point => c := b\n"
+        "        _ => c := 5\n    return c",
+    ),
 }
 
-SOURCE = "pure fn difference(a: int8, b: int8) -> int8:\n    if a < b:\n        return b - a\n    return a - b\n\n"
+SOURCE = """enum Shape:
+    Point
+    Rect { width: int8, height: int8 }
+    Held { inner: Shape }
+
+pure fn quotient(a: int8, b: int8) -> Option[int8]:
+    return b == 0 or a % b != 0 ? None : a // b
+
+pure fn wide(a: int8, b: int8) -> Option[int32]:
+    return a == b ? None : int32(a) * int32(b)
+
+pure fn checked(a: int8, b: int8) -> Result[int8, bool]:
+    if b == 0:
+        return Err(a > 0)
+    if a == -128 and b == -1:
+        return Err(false)
+    return Ok(a // b)
+
+pure fn shape_of(a: int8, b: int8) -> Shape:
+    if a == b:
+        return Shape.Point
+    if a > 60:
+        return Shape.Held { inner: b > 0 ? Shape.Rect { width: b, height: 1 } : Shape.Point }
+    return Shape.Rect { width: a, height: b }
+
+"""
+SOURCE += "pure fn difference(a: int8, b: int8) -> int8:\n    if a < b:\n        return b - a\n    return a - b\n\n"
 
 DRIVER = """#include <setjmp.h>
 #include <signal.h>

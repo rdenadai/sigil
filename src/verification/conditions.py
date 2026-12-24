@@ -14,20 +14,30 @@ from typing import Any
 
 from src.analyzer.contracts.names import body_name, shown
 from src.analyzer.symbols import VariableSymbol, source_names
-from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, SemanticType
+from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, NONE, OptionType, SemanticType
 from src.lexer import TokenKeyword, TokenOperator
 from src.lexer.scanners import decode_integer_literal
 from src.parser.schema import ASTNode, ASTType
 from src.verification.program import NotModelled, Program, Subject
-from src.verification.script import COMPARISONS, OPERATORS, WIDTHS, Check, Script, Value, boolean, constant, limits
+from src.verification.script import (
+    COMPARISONS,
+    OPERATORS,
+    WIDTHS,
+    Check,
+    Script,
+    Term,
+    Value,
+    boolean,
+    constant,
+    limits,
+)
+from src.verification.sums import SumsMixin, is_sum
 
 # Enough for a long function, and a bound for calls that repeat their work in each other.
 MOST_STEPS = 20_000
 _NAMES: dict[object, str] = {
     ASTType.LOOP_STATEMENT: "a loop",
     ASTType.FOR_STATEMENT: "a loop",
-    ASTType.MATCH_EXPRESSION: "`match`",
-    ASTType.MATCH_STATEMENT: "`match`",
     ASTType.FUNCTION_DECLARATION: "a function inside another one",
     ASTType.LAMBDA_EXPRESSION: "a lambda",
     ASTType.DESTRUCTURING_DECLARATION: "destructuring",
@@ -54,8 +64,8 @@ class CallShown:
     """A call that is known by its contract only, for the counterexample."""
 
     name: str
-    arguments: tuple[Value, ...]
-    result: Value
+    arguments: tuple[Term, ...]
+    result: Term
     path: str
 
 
@@ -80,7 +90,7 @@ class Obligation:
 class Conditions:
     script: Script
     obligations: list[Obligation]
-    parameters: list[tuple[str, Value]]
+    parameters: list[tuple[str, Term]]
     calls: list[CallShown]
 
 
@@ -91,7 +101,7 @@ class _Frame:
     types: dict[int, SemanticType]
     returns: SemanticType
     scopes: list[dict[str, int]] = field(default_factory=lambda: [{}])
-    results: list[tuple[str, Value | None]] = field(default_factory=list)
+    results: list[tuple[str, Term | None]] = field(default_factory=list)
 
 
 def _is_contract(node: ASTNode, *kinds: str) -> bool:
@@ -102,15 +112,15 @@ def _is_contract(node: ASTNode, *kinds: str) -> bool:
 _BEFORE = ("requires", "where", "invariant")
 
 
-class _Follower:
+class _Follower(SumsMixin):
     def __init__(self, program: Program) -> None:
         self.program = program
         self.script = Script()
         self.obligations: list[Obligation] = []
-        self.parameters: list[tuple[str, Value]] = []
+        self.parameters: list[tuple[str, Term]] = []
         self.calls: list[CallShown] = []
         self.path = "true"
-        self.cells: dict[int, Value] = {}
+        self.cells: dict[int, Term] = {}
         self.frame: _Frame
         self._cell = 0
         self._steps = 0
@@ -119,7 +129,7 @@ class _Follower:
         # The call of the verified function in which the followed code runs.
         self._site: ASTNode | None = None
         self._open: list[ASTNode] = []
-        self._results: dict[tuple[int, tuple[Value, ...]], Value | None] = {}
+        self._results: dict[tuple[int, tuple[Term, ...]], Term | None] = {}
 
     # Facts and obligations.
 
@@ -184,10 +194,10 @@ class _Follower:
         values = []
         start = len(self.script.lines)
         for parameter, kind in zip(node.value.params, kinds, strict=True):
-            value = self.script.declare(self._modelled(kind, node))
+            self._modelled(kind, node)
+            value = self._declared(kind)
             values.append(value)
             self.parameters.append((parameter.name, value))
-            self._assume_refinement(kind, value)
         self._open.append(node)
         self._enter(node, subject.symbol, values)
         clause = next((child for child in node.children if _is_contract(child, *_BEFORE)), node)
@@ -205,7 +215,7 @@ class _Follower:
             else:
                 self._statement(child)
 
-    def _enter(self, declaration: ASTNode, symbol: Any, arguments: list[Value]) -> None:
+    def _enter(self, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> None:
         returns = symbol.type.returns
         self.frame = _Frame(self.program.types(declaration), returns.wide or returns)
         for parameter, value in zip(declaration.value.params, arguments, strict=True):
@@ -217,7 +227,7 @@ class _Follower:
         text = f"`{clause.metadata['source_text']}`"
         self._oblige(goal, text, site, clause.metadata.get("message"))
 
-    def _assume_refinement(self, kind: SemanticType, value: Value) -> None:
+    def _assume_refinement(self, kind: SemanticType, value: Term) -> None:
         if kind.wide is None:
             return
         trusting, self._trusting = self._trusting, True
@@ -225,13 +235,13 @@ class _Follower:
             if not self.program.follows(check):
                 raise NotModelled(f"the condition of {source_names(str(kind))}")
             result = self._inline(check.declaration, check, [value])
-            assert result is not None
+            assert isinstance(result, Value)
             self._assume(result.term)
         self._trusting = trusting
 
     # Names.
 
-    def _declare(self, name: str, value: Value) -> None:
+    def _declare(self, name: str, value: Term) -> None:
         self._cell += 1
         self.cells[self._cell] = value
         self.frame.scopes[-1][name] = self._cell
@@ -248,7 +258,7 @@ class _Follower:
     @staticmethod
     def _modelled(kind: SemanticType, node: ASTNode) -> SemanticType:
         kind = kind.wide or kind
-        if kind != BOOL and kind not in WIDTHS:
+        if kind != BOOL and kind not in WIDTHS and not is_sum(kind):
             raise NotModelled(f"a value of type {source_names(str(kind))}", node)
         return kind
 
@@ -330,19 +340,33 @@ class _Follower:
             raise NotModelled(f"a condition of type {value.kind}", node)
         return value.term
 
-    def _value(self, node: ASTNode) -> Value:
+    def _any(self, node: ASTNode) -> Term:
         value = self._expression(node)
         if value is None:
             raise NotModelled(self._name(node), node)
         return value
 
-    def _convert(self, node: ASTNode, kind: SemanticType) -> Value:
-        return self._widened(self._value(node), kind, node)
+    def _value(self, node: ASTNode) -> Value:
+        return self._plain(self._any(node), node)
 
-    def _widened(self, value: Value, kind: SemanticType, node: ASTNode) -> Value:
+    @staticmethod
+    def _plain(value: Term, node: ASTNode) -> Value:
+        """A value that the solver knows as one number or truth value."""
+        if not isinstance(value, Value):
+            raise NotModelled(f"a value of type {source_names(str(value.kind))} here", node)
+        return value
+
+    def _convert(self, node: ASTNode, kind: SemanticType) -> Term:
+        if node.type == ASTType.NONE_LITERAL and isinstance(kind, OptionType):
+            return self._built(kind, 0, ())
+        return self._widened(self._any(node), kind, node)
+
+    def _widened(self, value: Term, kind: SemanticType, node: ASTNode) -> Term:
         if value.kind == kind:
             return value
-        if kind not in _WIDER.get(value.kind, ()):
+        if isinstance(kind, OptionType):
+            return self._optional(value, kind, node)
+        if not isinstance(value, Value) or kind not in _WIDER.get(value.kind, ()):
             raise NotModelled(f"a conversion from {value.kind} to {kind}", node)
         return self.script.widen(value, kind)
 
@@ -352,7 +376,7 @@ class _Follower:
             raise NotModelled("a number out of the range of its type", node)
         return constant(number, kind)
 
-    def _expression(self, node: ASTNode) -> Value | None:
+    def _expression(self, node: ASTNode) -> Term | None:
         """Return the value of an expression, or None when it has none that is modelled, as in a call of `print`."""
         self._steps += 1
         if self._steps > MOST_STEPS:
@@ -384,20 +408,28 @@ class _Follower:
                 return self._assignment(node)
             case ASTType.CALL_EXPRESSION:
                 return self._call(node)
+            case ASTType.MATCH_EXPRESSION:
+                return self._match(node, has_value=True)
+            case ASTType.MATCH_STATEMENT:
+                return self._match(node, has_value=False)
+            case ASTType.RECORD_LITERAL if "." in str(node.value):
+                return self._variant(node)
+            case ASTType.COALESCE_EXPRESSION:
+                return self._coalesce(node)
+            case ASTType.TYPE_TEST:
+                return self._type_test(node)
             case ASTType.CLASS_MEMBER_ACCESS if node.metadata.get("module_member_call"):
                 return self._call(node.children[0])
             case ASTType.CLASS_MEMBER_ACCESS if node.metadata.get("module_member"):
                 return self._global(node)
         raise NotModelled(self._name(node), node)
 
-    def _identifier(self, node: ASTNode) -> Value:
+    def _identifier(self, node: ASTNode) -> Term:
         cell = self._find(str(node.value))
         if cell is None:
             return self._global(node)
         value = self.cells[cell]
-        if self._kind(node) != value.kind:
-            raise NotModelled(self._name(node), node)
-        return value
+        return value if self._kind(node) == value.kind else self._narrowed(value, node)
 
     def _global(self, node: ASTNode) -> Value:
         symbol = node.metadata.get("resolved_symbol")
@@ -436,7 +468,10 @@ class _Follower:
         if kind not in {INT8, INT32, INT64}:
             raise NotModelled(f"the operator `{operator}` with a result of type {kind}", node)
         most_shift = 32 if BYTE in {left.kind, right.kind} else None
-        sides = [self._widened(side, kind, child) for side, child in zip((left, right), node.children, strict=True)]
+        sides = [
+            self._plain(self._widened(side, kind, child), child)
+            for side, child in zip((left, right), node.children, strict=True)
+        ]
         result, checks = self.script.binary(operator, *sides, most_shift=most_shift)
         self._require(checks, node)
         return result
@@ -447,7 +482,12 @@ class _Follower:
         if operator in {"and", "or"}:
             left = self._boolean(left_node)
             return self._lazily(left, lambda: self._boolean(right_node), stops_with=operator == "or")
-        left_value, right_value = self._value(left_node), self._value(right_node)
+        if operator in {"is", "is not"} and right_node.type == ASTType.NONE_LITERAL:
+            value = self._any(left_node)
+            # Any other value is there, as the one of an `Option` that an earlier test found.
+            has_value = self._present(value, node)[0] if isinstance(value.kind, OptionType) else "true"
+            return Value(BOOL, has_value if operator == "is not" else self.script.negated(has_value))
+        left_value, right_value = self._any(left_node), self._any(right_node)
         return self._compare(operator, left_value, right_value, node)
 
     def _lazily(self, left: str, right: Callable[[], str], *, stops_with: bool) -> Value:
@@ -460,8 +500,13 @@ class _Follower:
         found = Value(BOOL, term) if term is not None else decided
         return self.script.choose(left, *((decided, found) if stops_with else (found, decided)))
 
-    def _compare(self, operator: str, left: Value, right: Value, node: ASTNode) -> Value:
+    def _compare(self, operator: str, left: Term, right: Term, node: ASTNode) -> Value:
         ordered = operator not in {"==", "!="}
+        if not isinstance(left, Value) or not isinstance(right, Value):
+            if ordered:
+                raise NotModelled(f"the operator `{operator}` here", node)
+            same = self._same(left, right, node)
+            return Value(BOOL, same if operator == "==" else self.script.negated(same))
         if operator not in COMPARISONS or left.kind != right.kind or ordered and left.kind == BOOL:
             raise NotModelled(f"the operator `{operator}` here", node)
         return self.script.compare(operator, left, right)
@@ -478,7 +523,7 @@ class _Follower:
 
         return link(0, self._value(node.children[0]))
 
-    def _ternary(self, node: ASTNode) -> Value:
+    def _ternary(self, node: ASTNode) -> Term:
         condition = self._boolean(node.children[0])
         kind = self._kind(node)
         first, second = self._branch(
@@ -486,9 +531,7 @@ class _Follower:
             lambda: self._convert(node.children[1], kind),
             lambda: self._convert(node.children[2], kind),
         )
-        if first is None or second is None:
-            return first or second
-        return self.script.choose(condition, first, second)
+        return self._merged(condition, first, second, node)
 
     def _cast(self, node: ASTNode) -> Value:
         value, kind = self._value(node.children[0]), self._kind(node)
@@ -498,7 +541,7 @@ class _Follower:
         self._require(checks, node)
         return result
 
-    def _assignment(self, node: ASTNode) -> Value:
+    def _assignment(self, node: ASTNode) -> Term:
         target, source = node.children
         cell = self._find(str(target.value)) if target.type == ASTType.IDENTIFIER else None
         if cell is None or node.token is None or "compound_operand" in node.metadata:
@@ -509,6 +552,8 @@ class _Follower:
         else:
             old = self.cells[cell]
             right = self._value(source)
+            if not isinstance(old, Value):
+                raise NotModelled(f"the operator `{operator}` here", node)
             if operator not in {"+=", "-=", "*=", "//=", "%="} or right.kind != old.kind or old.kind == BYTE:
                 raise NotModelled(f"the operator `{operator}` here", node)
             value, checks = self.script.binary(operator[:-1], old, right)
@@ -518,7 +563,11 @@ class _Follower:
 
     # Calls.
 
-    def _call(self, node: ASTNode) -> Value | None:
+    def _call(self, node: ASTNode) -> Term | None:
+        if "assert_comparison" in node.metadata:
+            holds = self._boolean(node.metadata["assert_comparison"])
+            self._oblige(holds, f"`{node.metadata['source_text']}`", node)
+            return None
         symbol: Any = node.metadata.get("resolved_symbol")
         if any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children):
             raise NotModelled("a call with a named or a spread argument", node)
@@ -557,11 +606,13 @@ class _Follower:
             and self.program.types(declaration) is self.program.types(own)
         )
 
-    def _builtin(self, node: ASTNode) -> Value | None:
+    def _builtin(self, node: ASTNode) -> Term | None:
         name = str(node.value)
         if name == "print" and len(node.children) == 1:
             self._printed(node.children[0])
             return None
+        if name in {"Ok", "Err"}:
+            return self._outcome(node)
         if name not in {"abs", "min", "max"}:
             raise NotModelled(f"the call of '{name}'", node)
         kind = self._kind(node)
@@ -583,9 +634,9 @@ class _Follower:
             for part in node.children:
                 self._printed(part)
         elif node.type != ASTType.STRING_LITERAL:
-            self._value(node)
+            self._any(node)
 
-    def _inline(self, declaration: ASTNode, symbol: Any, arguments: list[Value]) -> Value | None:
+    def _inline(self, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
         """Follow the body of a function in place of its call."""
         if any(declaration is item for item in self._open):
             raise NotModelled(f"'{shown(declaration.value.name)}', which calls itself", self._site or declaration)
@@ -610,7 +661,7 @@ class _Follower:
             value = self.script.choose(taken, other, value)
         return value
 
-    def _by_contract(self, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Value]) -> Value | None:
+    def _by_contract(self, node: ASTNode, declaration: ASTNode, symbol: Any, arguments: list[Term]) -> Term | None:
         """Use the contract of a function in place of its body: the caller keeps `requires`, and gets `ensures`."""
         name = shown(declaration.value.name)
         in_clause = any(shown(item.value.name) != item.value.name for item in self._open) or self._trusting
@@ -621,7 +672,7 @@ class _Follower:
         self._enter(declaration, symbol, arguments)
         self._open.append(declaration)
         body = body_name(declaration.value.name)
-        returned: Value | None = None
+        returned: Term | None = None
         asked = len(self.script.lines)
         for child in declaration.children:
             if _is_contract(child, *_BEFORE):
@@ -636,7 +687,7 @@ class _Follower:
                 if source.type == ASTType.CALL_EXPRESSION and source.value == body:
                     returned = self._result(symbol, declaration, arguments)
                 else:
-                    returned = self._value(source)
+                    returned = self._any(source)
                 if child.type == ASTType.VARIABLE_DECLARATION and returned is not None:
                     self._declare(child.value.name, returned)
             elif not (child.type == ASTType.CALL_EXPRESSION and child.value == body):
@@ -646,7 +697,7 @@ class _Follower:
         self._check_consistency(f"the contract of '{name}'", site, asked)
         return returned
 
-    def _result(self, symbol: Any, declaration: ASTNode, arguments: list[Value]) -> Value | None:
+    def _result(self, symbol: Any, declaration: ASTNode, arguments: list[Term]) -> Term | None:
         """A value of which only the contract is known. A pure function gives the same one for the same arguments."""
         returns = symbol.type.returns
         if (returns.wide or returns) == NONE:
@@ -654,11 +705,13 @@ class _Follower:
         key = (id(declaration), tuple(arguments))
         result = self._results.get(key) if declaration.value.is_pure else None
         if result is None:
-            result = self.script.declare(self._modelled(returns, declaration))
+            self._modelled(returns, declaration)
+            result = self._declared(returns)
             self._results[key] = result
             name = shown(source_names(declaration.value.name))
             self.calls.append(CallShown(name, tuple(arguments), result, self.path))
-        self._assume_refinement(returns, result)
+        else:
+            self._assume_refinement(returns, result)
         return result
 
 

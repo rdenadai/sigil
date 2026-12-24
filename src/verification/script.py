@@ -8,6 +8,7 @@ compares each one with a compiled program for every pair of `int8`.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from src.analyzer.types import BOOL, BYTE, INT8, INT32, INT64, SemanticType
 
@@ -26,6 +27,27 @@ class Value:
 
     kind: SemanticType
     term: str
+
+
+@dataclass(frozen=True, slots=True)
+class Hidden:
+    """A value that the solver does not know. Another name is another value, as far as anyone can tell."""
+
+    kind: SemanticType
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Sum:
+    """A value with cases: the number of its case, and the fields of each case that it can be."""
+
+    kind: SemanticType
+    tag: Value
+    fields: tuple[tuple[Term, ...] | None, ...]
+
+
+Term = Value | Sum | Hidden
+Fields = tuple[Term, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,9 +140,33 @@ class Script:
             return "false" if term == "true" else "true"
         return self.define(BOOL, f"(not {term})").term
 
-    def choose(self, condition: str, first: Value, second: Value) -> Value:
+    def either(self, left: str, right: str) -> str:
+        if "true" in (left, right):
+            return "true"
+        if left == "false":
+            return right
+        return left if right == "false" else self.define(BOOL, f"(or {left} {right})").term
+
+    def hide(self, kind: SemanticType) -> Hidden:
+        return Hidden(kind, self._name("h"))
+
+    def choose(self, condition: str, first: Any, second: Any) -> Any:
+        """The first value under the condition, else the second one of the same type."""
         if first == second or condition == "true":
             return first
+        if condition == "false":
+            return second
+        if isinstance(first, Hidden) or isinstance(second, Hidden):
+            return self.hide(first.kind)
+        if isinstance(first, Sum):
+            fields = []
+            for one, other in zip(first.fields, second.fields, strict=True):
+                if one is None or other is None:
+                    # Only one of the two can be this case, so only its fields can be read.
+                    fields.append(one or other)
+                else:
+                    fields.append(tuple(self.choose(condition, *pair) for pair in zip(one, other, strict=True)))
+            return Sum(first.kind, self.choose(condition, first.tag, second.tag), tuple(fields))
         return self.define(first.kind, f"(ite {condition} {first.term} {second.term})")
 
     # Integers.

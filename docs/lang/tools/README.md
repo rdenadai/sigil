@@ -92,6 +92,7 @@ sigil test .                 # every file with tests in this folder
 | `--cases N` | run each [property test](../02-intermediate/09-testing.md#property-tests) with N cases (default 100) |
 | `--seed S` | make the same cases as an earlier run with this seed (default: random, and printed) |
 | `--max-shrinks N` | try at most N simpler cases for each failure (default 1000) |
+| `--verify` | also let the solver z3 look for arguments that make a property test fail |
 
 It exits 1 when a test fails. It also takes the [build options](#build-options),
 without `--verbose`. See [Testing](../02-intermediate/09-testing.md).

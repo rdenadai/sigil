@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.verification import Report, verify
+from src.verification import CHECK_RESOURCES, Report, Request, verify
 from tests.verification.programs import analyze
 from tests.verification.solver import needs_z3
 
@@ -19,6 +19,13 @@ HALF = """pure fn half(x: int32) -> int32:
     requires x >= 0
     ensures 0 <= result <= x
     return x // 2
+
+"""
+SHAPE = """enum Shape:
+    Point
+    Rect { width: int32, height: int32 }
+    Named { name: string }
+    Held { inner: Shape }
 
 """
 PORT = "type Port = int32 where 1 <= value <= 65535\n\n"
@@ -53,6 +60,18 @@ def _found(report: Report) -> list[tuple[str, str, int, str | None]]:
         "pure fn square(x: int32) -> int64:\n    return int64(x) * int64(x)\n",
         "pure fn low(x: int64) -> byte:\n    requires 0 <= x < 256\n    ensures int64(result) == x\n    return byte(x)\n",
         "pure fn negate(x: int8) -> int8:\n    requires x != -128\n    ensures -result == x\n    return -x\n",
+        # Values with cases.
+        "pure fn half(x: int32) -> Option[int32]:\n    ensures result is None or (result ?? 0) * 2 == x\n"
+        "    return x % 2 == 0 ? x // 2 : None\n\n"
+        "pure fn user(x: int32) -> int32:\n    return match half(x):\n        None => 0\n        n: int32 => n * 2\n",
+        "pure fn divide(a: int32, b: int32) -> Result[int32, bool]:\n    ensures match result:\n"
+        "        Ok(_) => b > 0\n        Err(e) => e and b <= 0\n"
+        "    if b <= 0:\n        return Err(true)\n    return Ok(a // b)\n",
+        SHAPE + "pure fn width(s: Shape) -> int32:\n    ensures result == 0 or s != Shape.Point\n"
+        "    return match s:\n        Rect { width } => width\n        Named or Held => 1\n        _ => 0\n",
+        # The refinement of a part is known only in its case.
+        PORT + "pure fn low(p: Option[Port]) -> int32:\n    ensures result >= 0\n    return match p:\n"
+        "        None => 0\n        n: Port => n - 1\n",
     ],
 )
 def test_proven(tmp_path: Path, source: str) -> None:
@@ -65,7 +84,7 @@ def test_the_example_is_proven(tmp_path: Path) -> None:
     source = (Path(__file__).parents[2] / "docs/examples/04-expert/32-static-verification.sl").read_text()
     report = _verify(tmp_path, source)
     assert _found(report) == []
-    assert report.summary == "verified 5 function(s), 0 not proven, 0 not verified"
+    assert report.summary == "verified 6 function(s), 0 not proven, 0 not verified"
 
 
 @pytest.mark.parametrize(
@@ -212,5 +231,56 @@ def test_a_hard_fact_reaches_the_limit_of_the_solver(tmp_path: Path) -> None:
     ensures not result
     return a * b == 2305843009213693951
 """
-    report = _verify(tmp_path, source)
+    report = verify(*analyze(tmp_path, source), Request(resources=CHECK_RESOURCES))
     assert [(item.code, item.note) for item in report.findings] == [("E0426", "it reached its resource limit")]
+
+
+@pytest.mark.parametrize(
+    ("source", "example"),
+    [
+        ("pure fn f(x: Option[int8]) -> int8:\n    return (x ?? 0) + 1\n", "x = 127"),
+        ("pure fn f(x: Option[string]) -> int32:\n    ensures result == 1\n    return x is None ? 0 : 1\n", "x = None"),
+        ("pure fn f(x: Option[string]) -> int32:\n    ensures result == 1\n    return x is None ? 1 : 0\n", "x = ..."),
+        (
+            "pure fn f(x: Result[None, bool]) -> bool:\n    ensures result\n    return match x:\n"
+            "        Ok(_) => true\n        Err(e) => e\n",
+            "x = Err(false)",
+        ),
+        (
+            SHAPE + "pure fn f(s: Shape) -> int32:\n    ensures result == 1\n    return match s:\n"
+            "        Rect { width: 5, height: 6 } => 0\n        _ => 1\n",
+            "s = Shape.Rect { width: 5, height: 6 }",
+        ),
+        (
+            SHAPE + "pure fn f(s: Shape) -> int32:\n    ensures result == 1\n    return match s:\n"
+            "        Held { inner: Point } => 0\n        _ => 1\n",
+            "s = Shape.Held { inner: Shape.Point }",
+        ),
+        # Two values that nobody knows are not the same one.
+        (
+            "pure fn size(x: Option[string]) -> int32:\n    requires x is not None\n    return 1\n\n"
+            "pure fn f(x: Option[string], y: Option[string]) -> int32:\n    ensures result == 0\n"
+            "    if x is None or y is None:\n        return 0\n    return size(x) ^ size(y)\n",
+            "x = ..., y = ..., size(...) = ",
+        ),
+    ],
+)
+def test_the_counterexample_of_a_value_with_cases(tmp_path: Path, source: str, example: str) -> None:
+    (found,) = _verify(tmp_path, source).findings
+    assert found.code == "E0425"
+    assert found.note.startswith(f"counterexample: {example}")
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("    return s == Shape.Point ? 0 : s == s ? 1 : 2\n", "a comparison of values that hold a string"),
+        ("    return match s:\n        Named { name } => int32(name.len())\n        _ => 0\n", "a member"),
+        ("    return match s:\n        Named { name: 'a' } => 1\n        _ => 0\n", "this pattern"),
+        ("    let t = Shape.Rect { height: 1, width: 2 }\n    return 0\n", "a variant with a default or"),
+    ],
+)
+def test_what_a_hidden_field_does(tmp_path: Path, body: str, reason: str) -> None:
+    (found,) = _verify(tmp_path, f"{SHAPE}pure fn f(s: Shape) -> int32:\n{body}").findings
+    assert found.code == "E0427"
+    assert reason in found.message
