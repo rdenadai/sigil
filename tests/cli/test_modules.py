@@ -757,6 +757,23 @@ def test_check_rejects_reading_private_attribute_on_imported_class(
     assert any("private attribute 'value'" in diagnostic["message"] for diagnostic in payload["diagnostics"])
 
 
+@pytest.mark.parametrize("constructor", ["fn new", "pub fn new"])
+def test_a_constructor_is_public_and_a_class_without_export_keeps_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, constructor: str
+) -> None:
+    box = f"class Box:\n    pub size: int32\n\n    {constructor}(size: int32):\n        self.size = size\n\n"
+    (tmp_path / "opened.sl").write_text(f"export {box}")
+    (tmp_path / "kept.sl").write_text(f"{box}export fn make(size: int32) -> Box:\n    return Box(size)\n")
+    source = tmp_path / "main.sl"
+    program = "import opened\nimport kept\n\nfn main() -> None:\n    print(opened.Box(3).size + kept.make(4).size)\n"
+    source.write_text(program)
+    assert check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"] == []
+
+    source.write_text(f"{program}    print(kept.Box(3).size)\n")
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert [item["code"] for item in payload["diagnostics"]] == ["E0362"]
+
+
 def test_check_rejects_conflicting_import_aliases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
