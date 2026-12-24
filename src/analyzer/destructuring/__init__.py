@@ -25,6 +25,7 @@ from src.analyzer.types import (
     TupleType,
 )
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.comptime.values import VALUE_TYPE
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -441,6 +442,10 @@ class DestructuringAnalyzerMixin:
             )
             return {str(pattern.value): number} if number is not None else {}
         constants: dict[str, int] = {}
+        if value.type == ASTType.COMPTIME_EXPRESSION:
+            if VALUE_TYPE not in value.metadata:
+                return self._unknown_integers(pattern, value)  # type: ignore[attr-defined]
+            value = value.children[0]
         if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:
             for child, item in zip(pattern.children, value.children):
                 constants.update(self._destructuring_constant_values(child, item))

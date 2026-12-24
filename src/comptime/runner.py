@@ -10,13 +10,14 @@ import struct
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
 from src.build_cache import compiler_changed, compiler_states, file_state
-from src.comptime.values import FORMATS
+from src.comptime.values import FORMATS, Value
 
 FOLDER = ".sigil-comptime"
 MEMORY = 256 * 1024 * 1024
@@ -134,23 +135,23 @@ class Runner:
         key = sha256(repr((digest, sys.version, compiler_states())).encode()).hexdigest()
         return self._folder / f"{key}.json"
 
-    def known_value(self, digest: str) -> dict[str, Any] | None:
+    def known_value(self, digest: str) -> Value | None:
         if self._folder.is_symlink():
             return None
         try:
             known = json.loads(self._value_path(digest).read_text())
-            return known if isinstance(known, dict) and known.keys() == {"shape", "value"} else None
-        except (OSError, ValueError):
+            return Value(**known)
+        except (OSError, ValueError, TypeError):
             return None
 
-    def keep_value(self, digest: str, shape: Any, value: Any) -> None:
+    def keep_value(self, digest: str, value: Value) -> None:
         """Save a value. A failure only costs the next build another evaluation."""
         if self._check or compiler_changed():
             return
         try:
             self._make_folder()
             with NamedTemporaryFile("w", dir=self._folder, prefix=".new-", delete=False) as file:
-                json.dump({"shape": shape, "value": value}, file)
+                json.dump(asdict(value), file)
             Path(file.name).replace(self._value_path(digest))
             values = sorted(self._folder.glob("*.json"), key=lambda path: path.lstat().st_mtime_ns)
             for path in values[:-_MAX_VALUES]:

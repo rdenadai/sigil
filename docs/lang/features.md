@@ -81,7 +81,7 @@ Designs without a guide page are in the
 | [`requires`, `ensures`, `invariant`](04-expert/14-contracts.md) | [047](../proposals/047-design-by-contract.md) | [`30-contracts.sl`](../examples/04-expert/30-contracts.sl) | implemented |
 | [`type Name = Base where ...`](04-expert/15-refinement-types.md) | [048](../proposals/048-refinement-types.md) | [`31-refinement-types.sl`](../examples/04-expert/31-refinement-types.sl) | implemented |
 | [Proofs of contracts, `--verify`](04-expert/17-static-verification.md) | [055](../proposals/055-static-verification.md) | [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl) | partial |
-| [`comptime`](04-expert/18-comptime.md) | [051](../proposals/051-compile-time-execution.md) | [`33-comptime.sl`](../examples/04-expert/33-comptime.sl) | partial |
+| [`comptime`](04-expert/18-comptime.md) | [051](../proposals/051-compile-time-execution.md) | [`33-comptime.sl`](../examples/04-expert/33-comptime.sl) | implemented |
 
 ## Sequences and concurrency
 
