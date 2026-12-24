@@ -581,6 +581,7 @@ class SemanticAnalyzer(
         if self.diagnostics:
             return self._finish()
         self._validate_record_cycles()
+        self._validate_default_cycles()
         pending = list(self._ast.get("body", []))
         checked_types: set[SemanticType] = set()
         while pending:

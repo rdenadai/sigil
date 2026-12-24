@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from graphlib import CycleError, TopologicalSorter
+from typing import Any
+
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol
 from src.analyzer.open_types import is_open
@@ -59,6 +62,19 @@ def _named_records(node: ASTNode, records: dict[str, ASTNode]) -> list[str]:
             pending.extend(item)
         elif hasattr(item, "__dataclass_fields__"):
             pending.extend(getattr(item, name) for name in item.__dataclass_fields__)
+    return found
+
+
+def _record_literals(node: ASTNode) -> list[ASTNode]:
+    """The record literals anywhere in an expression, blocks and match arms included."""
+    found = []
+    pending: list[object] = [node]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, ASTNode):
+            if item.type == ASTType.RECORD_LITERAL:
+                found.append(item)
+            pending.extend((item.value, *item.children, item.metadata.get("junction_receiver_expression")))
     return found
 
 
@@ -142,6 +158,48 @@ class RecordAnalyzerMixin:
             nested = semantic_type.elements
         for child in nested:
             self._validate_record_application_type(child, node, checked)
+
+    def _validate_default_cycles(self: Any) -> None:
+        """Reject a field default that needs its own value, as `N { next: T = T.N {} }` does."""
+        owners = [
+            (symbol, field)
+            for node in self._ast.get("body", [])
+            if node.type == ASTType.RECORD_DECLARATION
+            and isinstance(symbol := self.current_scope.lookup(node.value), RecordSymbol)
+            for field in node.children
+            if field.type == ASTType.RECORD_FIELD and field.children
+        ]
+        fields = {f"{symbol.codegen_name}.{field.value.name}": (symbol, field) for symbol, field in owners}
+        needs = {
+            key: [name for literal in _record_literals(field.children[0]) for name in self._defaults_of(literal)]
+            for key, (_, field) in fields.items()
+        }
+        try:
+            TopologicalSorter(needs).prepare()
+        except CycleError as error:
+            symbol, field = fields[error.args[1][0]]
+            name = field.value.name
+            self._raise_error(
+                f"The default of field '{name}' of '{symbol.name}' needs itself",
+                field,
+                code="E0379",
+                note="A record or variant built without the field evaluates its default again, without an end",
+                help=f"Use a default that does not build '{symbol.name}', or remove it",
+            )
+
+    def _defaults_of(self: Any, literal: ASTNode) -> list[str]:
+        """The fields whose defaults a record literal evaluates."""
+        kind = self._node_type(literal)
+        if isinstance(kind, EnumType):
+            record = kind.symbol.variants[str(literal.value).rpartition(".")[2]]
+        else:
+            record = self.current_scope.lookup(str(literal.value))
+        if not isinstance(record, RecordSymbol) or any(
+            field.type == ASTType.SPREAD_EXPRESSION for field in literal.children
+        ):
+            return []
+        supplied = {str(field.value) for field in literal.children}
+        return [f"{record.codegen_name}.{name}" for name in record.fields if name not in supplied]
 
     def _visit_RecordDeclaration(self, node: ASTNode) -> None:
         record = self.current_scope.lookup(node.value)

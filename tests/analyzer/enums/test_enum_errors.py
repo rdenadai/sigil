@@ -165,6 +165,19 @@ def test_matches(source: str, code: str, texts: list[str]) -> None:
         ("enum A:\n    X\nenum B:\n    Y { a: A.X }\n", "E0300", ["'A.X' is a variant, not a type"]),
         ("enum A[T]:\n    X { k: A[list[T]] }\n    Y\n", "E0379", ["The type of field 'k' of 'A.X' has no end"]),
         ("fn main() -> None:\n    enum A:\n        X\n", "E0371", ["Enum declarations require module scope"]),
+        ("enum T:\n    Leaf\n    N { k: T = T.N {} }\n", "E0379", ["The default of field 'k' of 'T.N' needs itself"]),
+        ("enum T:\n    Leaf\n    N { k: list[T] = [T.N {}] }\n", "E0379", ["needs itself"]),
+        (
+            "enum T:\n    Leaf\n    N { k: U = U.M {} }\nenum U:\n    M { j: Option[R] = R {} }\n"
+            "record R:\n    t: Option[T] = T.N {}\n",
+            "E0379",
+            ["The default of field 'k' of 'T.N' needs itself"],
+        ),
+        (
+            "fn count(r: R) -> int32:\n    return 1\nrecord R:\n    k: int32 = count(R {})\n",
+            "E0379",
+            ["The default of field 'k' of 'R' needs itself"],
+        ),
         (
             "record R:\n    a: S\nrecord S:\n    b: R\nenum A:\n    X { r: R }\n    Y\n",
             "E0379",
