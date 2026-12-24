@@ -151,8 +151,8 @@ Recommended order:
    hand, and `--verify=remove` leaves out the proven checks).
 3. [049](049-sum-types.md) sum types: implemented.
 4. [048](048-refinement-types.md) refinement types (implemented).
-5. [054](054-property-based-testing.md) property-based testing; it needs no
-   type-system change. Only the seeding from SEP-055 is left.
+5. [054](054-property-based-testing.md) property-based testing (implemented). With `--verify` the
+   counterexamples of the solver are its first cases.
 6. [051](051-compile-time-execution.md) compile-time execution (implemented).
 7. [050](050-gadts.md) GADTs: implemented.
 8. [053](053-persistent-collections.md) persistent collections (implemented) and
