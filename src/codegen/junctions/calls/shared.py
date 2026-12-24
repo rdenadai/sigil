@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from llvmlite import ir
 
@@ -215,6 +215,88 @@ class JunctionCallSupportCodegenMixin:
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
         finally:
             self._builder = previous_builder
+
+    def _emit_source_call_callback(
+        self: Any,
+        name: str,
+        access: ASTNode,
+        arguments: list[ASTNode],
+        runtime_types: list[SemanticType],
+        parameter_types: list[SemanticType],
+        result_type: SemanticType,
+        runtime_order: list[int],
+        receiver: tuple[str, SemanticType] | None = None,
+    ) -> ir.Function:
+        """Emit the runtime callback for a call that the source could have, with one member for each argument.
+
+        The receiver, if any, is the first value that the runtime gives.
+        """
+        call = access
+        while call.type == ASTType.CLASS_MEMBER_ACCESS:
+            call = call.children[0]
+        pointer = ir.IntType(8).as_pointer()
+        callback = ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
+            name=self._module_symbol_name(name),
+        )
+        previous_builder = self._builder
+        previous_locals = self._locals
+        previous_types = self._local_semantic_types
+        previous_temporaries = getattr(self, "_expression_temporaries", [])
+        previous_defaults = self._default_values
+        self._default_values = {}  # One of them can have the name `self`.
+        try:
+            self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
+            self._expression_temporaries = []
+            self._locals, self._local_semantic_types = {}, {}
+            if receiver is not None:
+                name, receiver_type = receiver
+                address = self._builder.load(callback.args[0])
+                self._locals[name] = self._builder.bitcast(address, self._llvm_type(receiver_type).as_pointer())
+                self._local_semantic_types[name] = receiver_type
+            self._analysis["node_types"][self._keep_synthetic_node(access)] = result_type
+            self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type
+            for position, argument in enumerate(arguments):
+                runtime_index = runtime_order.index(position + (receiver is not None))
+                semantic_type = runtime_types[runtime_index]
+                address = self._builder.load(
+                    self._builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
+                )
+                slot = self._builder.bitcast(address, self._junction_member_slot_type(semantic_type))
+                if semantic_type != parameter_types[position]:
+                    value = self._enter_junction_parameter(
+                        self._builder,
+                        self._builder.load(slot),
+                        semantic_type,
+                        parameter_types[position],
+                        self._expression_temporaries,
+                    )
+                    semantic_type = parameter_types[position]
+                    slot = self._builder.alloca(value.type, name="junction_method_argument_value")
+                    self._builder.store(value, slot)
+                self._locals[str(argument.value)] = slot
+                self._local_semantic_types[str(argument.value)] = semantic_type
+                self._analysis["node_types"][self._keep_synthetic_node(argument)] = semantic_type
+            value = self._emit_member_access(access)
+            output_type = ir.IntType(8) if result_type == NONE else self._llvm_type(result_type)
+            if result_type == NONE:
+                value = ir.Constant(output_type, 0)
+            self._builder.store(value, self._builder.bitcast(callback.args[1], output_type.as_pointer()))
+            self._forget_expression_temporary(value)
+            self._drain_expression_temporaries()
+            self._builder.ret_void()
+        finally:
+            for argument in arguments:
+                self._analysis["node_types"].pop(id(argument), None)
+            self._analysis["node_types"].pop(id(call), None)
+            self._analysis["node_types"].pop(id(access), None)
+            self._builder = previous_builder
+            self._locals = previous_locals
+            self._local_semantic_types = previous_types
+            self._expression_temporaries = previous_temporaries
+            self._default_values = previous_defaults
+        return callback
 
     def _coerce_junction_argument(self, builder, value, source_type: SemanticType, target_type: SemanticType):
         if source_type == target_type:
