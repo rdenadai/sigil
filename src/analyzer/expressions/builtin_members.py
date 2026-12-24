@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.expressions.comparisons import is_protocol_value
-from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, TARGETED, matrix_methods
+from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP, matrix_methods
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -156,8 +156,8 @@ class BuiltinMemberAnalyzerMixin:
             signature = self._map_contains_signature(member, receiver_type)
         if signature.name in {"pointer.read", "pointer.write", "pointer.offset"}:
             self._check_pointer_access(member, receiver_type)
-        if owner == "matrix" and member.value in TARGETED:
-            signature = self._matrix_target_signature(member, receiver_type)
+        if isinstance(receiver_type, MatrixType):
+            signature = self._matrix_signature(member, receiver_type, signature)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
         if isinstance(receiver_type, MatrixType) and signature.name == "matrix.set":
             self._check_matrix_value(member, 1, "value", receiver_type.element)
@@ -170,6 +170,8 @@ class BuiltinMemberAnalyzerMixin:
                 member.metadata["deferred_element_check"] = signature.name, receiver_type.element
             else:
                 self._check_member_element(signature.name, receiver_type.element, member)
+            if signature.name != "list.sort":
+                self._check_handle_comparison("in", receiver_type.element, receiver_type.element, member)
         source = node.metadata.get("receiver_symbol", receiver)
         if member.value in MUTATING_METHODS and isinstance(source, VariableSymbol) and source.is_const:
             kind = str(receiver_type).partition("[")[0]
@@ -179,6 +181,7 @@ class BuiltinMemberAnalyzerMixin:
         elif member.children:
             self._raise_error(f"{signature.name} expects no arguments", member, code="E0306")
         member.metadata["builtin_member"] = signature.name
+        member.metadata["builtin_receiver"] = receiver_type
         self._record_type(member, signature.returns)
         self._record_type(node, signature.returns)
         return node
@@ -219,5 +222,7 @@ class BuiltinMemberAnalyzerMixin:
             self._raise_error("map.contains argument 'by' must be the literal 'key' or 'value'", by, code="E0344")
         member.metadata["map_contains_by"] = mode
         needle = receiver_type.key if mode == "key" else receiver_type.value
+        if mode == "value":
+            self._check_handle_comparison("in", needle, needle, member)
         names = (str(mode), "by") if by is not None else (str(mode),)
         return FunctionType("map.contains", (needle, STRING)[: len(names)], BOOL, parameter_names=names)

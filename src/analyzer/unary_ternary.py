@@ -14,6 +14,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     GenericType,
+    MatrixType,
     ProtocolType,
     RecordType,
     UnknownType,
@@ -172,7 +173,11 @@ class UnaryTernaryAnalyzerMixin:
             self._raise_error("Unary '-' requires signed numeric operand", node, TypeMismatchError, code="E0300")
         elif operand_type not in NUMERIC_TYPES:
             self._raise_error(
-                f"Unary operator requires numeric operand, got {operand_type}", node, TypeMismatchError, code="E0300"
+                f"Unary operator requires numeric operand, got {operand_type}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                help="Use `m.negate()`" if isinstance(operand_type, MatrixType) else None,
             )
         else:
             result_type = operand_type

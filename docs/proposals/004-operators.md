@@ -143,6 +143,8 @@ and a call that returns None beside a value is error `E0300`.
   if it is finite and the nonzero remainder has the opposite sign. An exact
   zero remainder keeps the dividend's sign. Floating-point rounding applies
   to each step. `//=` and `%=` follow the same rules as the binary operators.
+- `+`, `-`, `*`, and `/` between matrices, or a matrix and a number, apply to every
+  element ([SEP-059](059-numeric-matrices.md)).
 - Floating-point `**` uses real power (`powf` or `pow`), including fractional
   and negative exponents and the usual NaN or infinity results outside the
   finite real domain. At runtime, floating-point division by zero produces

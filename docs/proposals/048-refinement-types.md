@@ -226,6 +226,7 @@ member ([SEP-043](043-union-type-patterns.md)). They do not test the predicate o
 C functions, callbacks, `@repr(C)` records ([SEP-038](038-ffi.md)), and `Matrix` elements
 ([SEP-059](059-numeric-matrices.md)) take the base type only: C can write any value, and a matrix operation
 writes new elements. Shared memory holds plain numbers, which need a conversion like any other.
+A refined value goes to a worker ([SEP-045](045-workers-and-isolates.md)) as a value of its base type does.
 
 ### Generics and protocols
 

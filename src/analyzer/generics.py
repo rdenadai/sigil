@@ -26,12 +26,15 @@ from src.analyzer.types import (
     MatrixType,
     OptionType,
     ProtocolType,
+    ReceiverType,
     RangeType,
     ResultType,
     SemanticType,
+    SenderType,
     TupleType,
     TypeParameterType,
     UnknownType,
+    WorkerType,
     substitute_type,
 )
 from src.analyzer.base import INSTANCE_MARK
@@ -230,6 +233,8 @@ class GenericAnalyzerMixin:
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
         argument_nodes = self._call_argument_nodes(node, parameters, signature.parameter_names)
         if not explicit_nodes:
+            types = self._call_argument_types(node, parameters, signature.parameter_names)
+            parameters = self._sent_parameters(parameters, types)  # type: ignore[attr-defined]
             for parameter, argument in zip(parameters, argument_nodes, strict=True):
                 if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
                     if own:
@@ -432,6 +437,11 @@ class GenericAnalyzerMixin:
             self._validate_complex_collection_types(specialized_method.returns, node)
             if isinstance(method.declaration, ASTNode):
                 self._deferred_generic_collection_checks.append((method.declaration, method_bindings, node))
+        # A base whose types are all known is checked where the class names it.
+        for name, arguments in zip(symbol.bases, symbol.base_substitutions, strict=False):
+            if any(map(self._contains_type_parameter, arguments.values())):  # type: ignore[attr-defined]
+                base_bindings = {key: self._substitute_type(kind, class_bindings) for key, kind in arguments.items()}
+                self._validate_specialized_generic_class(symbol.base_symbols[name], base_bindings, node)
 
     def _call_argument_types(
         self, node: ASTNode, parameters: tuple[SemanticType, ...], names: tuple[str, ...]
@@ -505,6 +515,8 @@ class GenericAnalyzerMixin:
                 lambdas.append((len(result), value, generic))
                 result.append(value)
                 continue
+            if generic is not None and seen and isinstance(parameters[0], SenderType):
+                kind = self._sent_parameters((parameters[0], kind), [seen[0][1]])[1]  # type: ignore[attr-defined]
             result.append(self._visit_expecting(value, kind))
             if generic is not None:
                 seen.append((generic, self._node_type(value)))  # type: ignore[attr-defined]
@@ -574,6 +586,9 @@ class GenericAnalyzerMixin:
             (RangeType, ("element",)),
             (IteratorType, ("element",)),
             (TaskType, ("result",)),
+            (WorkerType, ("element",)),
+            (SenderType, ("element",)),
+            (ReceiverType, ("element",)),
             (MatrixType, ("element",)),
         )
         if isinstance(expected, ClassValueType) and isinstance(actual, ClassValueType):

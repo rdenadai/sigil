@@ -65,12 +65,14 @@ shows all three.
 
 ## Protocols that every program has
 
-Two protocols need no declaration and no import:
+Four protocols need no declaration and no import:
 
 | Protocol | Requires | Used by |
 |---|---|---|
 | `Stringable` | `to_string(self) -> string` | `print(x)`, `string(x)`, `` `{x}` `` |
 | `Sized` | `len(self) -> int64` | `len(x)` |
+| `Equatable` | `equals(self, other: Self) -> bool` | `==`, `!=`, `in`, `contains`, `assert_eq` |
+| `Hashable` | `hash(self) -> int64`, and `equals` | `hash(x)`, set elements, map keys |
 
 The built-in types conform to them, so one generic function takes numbers,
 collections, records, and classes:
@@ -85,17 +87,66 @@ fn main() -> None:
 ```
 
 Every type with a text is `Stringable`. Strings, arrays, lists, sets, maps, and
-tuples are `Sized`. In a bound, the built-in types also satisfy a protocol of
-your own that asks only for these two methods.
+tuples are `Sized`. Every type with `==` is `Equatable`, except functions, and every
+type that can be a map key is `Hashable`. In a bound, the built-in types also satisfy
+a protocol of your own that asks only for these methods.
 
 A parameter of the protocol itself, `value: Stringable`, takes an object or a
 record. A number or a collection is only accepted through a bound:
 `[T: Stringable]`.
 
-A program can declare its own `Stringable` or `Sized`, which then hides this one.
+A program can declare its own `Stringable`, `Sized`, `Equatable`, or `Hashable`, which
+then hides this one.
 
 [`16e-text-of-values.sl`](../../examples/03-advanced/16e-text-of-values.sl) uses
 both.
+
+## Equality and hashing
+
+Two objects are equal when they are the same object. A class changes that with
+`equals`, and `hash` lets its objects be set elements and map keys:
+
+```sigil
+class Money:
+    pub cents: int64
+
+    pub fn new(cents: int64):
+        self.cents = cents
+
+    pub fn equals(self, other: Self) -> bool:
+        return self.cents == other.cents
+
+    pub fn hash(self) -> int64:
+        return hash(self.cents)
+
+fn main() -> None:
+    print(Money(5) == Money(5))          # true
+    print(Money(5) in [Money(5)])        # true
+    print({Money(5), Money(5)}.len())    # 1
+```
+
+- `equals` works everywhere values are compared: in `==`, `!=`, `in`, `contains`,
+  `remove`, `assert_eq`, and inside lists, tuples, records, enums, and `Option`.
+- `is` still asks whether two names hold the same object.
+- Equal objects must have equal hashes. A class with `equals` and no `hash` cannot be
+  a key, and a `hash` without `equals` is an error. Declare `hash` in the class that
+  first declares `equals`, not in a subclass of it.
+- Do not change an object that is a key in a way that changes its hash. The
+  compiler does not check it, and the entry would no longer be found.
+- A subclass keeps the methods of its base class, so both kinds can be equal. When a
+  subclass is the first to declare `equals`, its objects never equal those of the
+  base class. When both have it, the left object decides.
+- To replace an inherited `equals`, name the base class:
+  `pub override fn equals(self, other: Money) -> bool`.
+- Neither method can perform an effect or block. A method with another signature, such
+  as `equals(self, other: Self, exact: bool)`, is an ordinary method that `==` does
+  not use.
+- `equals` and `hash` cannot change the collection that is calling them. The program
+  stops with `cannot change a list while a method of its elements runs`. Copying a set
+  or a map into a tuple or a record runs them too.
+
+[`16f-equality-and-hashing.sl`](../../examples/03-advanced/16f-equality-and-hashing.sl)
+shows them with sets, maps, and generic code.
 
 ## Writing a requirement
 
@@ -140,8 +191,8 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
   return values.
 - A record or class converts to `Option[P]` for a protocol `P` the same way it
   converts to `P`: `let found: Option[Display] = Box(1)`.
-- `==` on two protocol values compares records by content and classes by
-  identity. A record and a class are never equal. Sets, map keys and `in` use
+- `==` on two protocol values compares records by content, and classes by
+  identity or with their `equals`. A record and a class are never equal. Sets, map keys and `in` use
   the same rule, so equal records count once.
 - Membership works the same way in every form. `x in items` and
   `items.contains(x)` accept a protocol value, or a record or class that

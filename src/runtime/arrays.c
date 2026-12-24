@@ -1,13 +1,16 @@
-#include "runtime_internal.h"
+#include "containers_internal.h"
 
-struct sigil_array {
-    uint64_t refcount;
-    uint64_t length;
-    uint64_t mutation_version;
-    uint8_t frozen;
-    sigil_type_ops ops;
-    uint8_t *data;
-};
+static void sigil_array_hold(const sigil_array *array) {
+    sigil_array *held = (sigil_array *)array;
+    ++held->refcount;
+    ++held->held;
+}
+
+static void sigil_array_drop(const sigil_array *array) {
+    sigil_array *held = (sigil_array *)array;
+    --held->held;
+    sigil_array_release(held);
+}
 
 static uint8_t *array_at(const sigil_array *array, uint64_t index) {
     return array->data + index * array->ops.size;
@@ -36,9 +39,12 @@ sigil_array *sigil_array_copy_frozen(const sigil_array *source) {
     /* Elements get frozen copies, as in sigil_list_new_frozen. */
     sigil_type_ops ops = source->ops;
     ops.shared = 0;
+    uint8_t shared = source->ops.shared;
+    sigil_array_hold(source);
     sigil_array *copy = sigil_array_new(&ops, source->data, source->length);
+    sigil_array_drop(source);
     if (copy == NULL) return NULL;
-    copy->ops.shared = source->ops.shared;
+    copy->ops.shared = shared;
     if (sigil_array_freeze(copy)) return copy;
     sigil_array_release(copy);
     return NULL;
@@ -49,6 +55,7 @@ static sigil_array *sigil_array_retype_impl(const sigil_array *source, const sig
     if (source == NULL || target_ops == NULL || convert == NULL) abort();
     sigil_array *result = sigil_array_new(target_ops, NULL, 0);
     if (result == NULL) sigil_abort_oom();
+    sigil_array_hold(source);
     if (source->length != 0) {
         result->data = sigil_alloc_payload(source->length, (size_t)target_ops->size, target_ops->alignment);
         if (result->data == NULL) {
@@ -60,7 +67,9 @@ static sigil_array *sigil_array_retype_impl(const sigil_array *source, const sig
             result->length = index + 1;
         }
     }
-    if ((!preserve_frozen || source->frozen) && !sigil_array_freeze(result)) {
+    uint8_t freezes = !preserve_frozen || source->frozen;
+    sigil_array_drop(source);
+    if (freezes && !sigil_array_freeze(result)) {
         sigil_array_release(result);
         abort();
     }
@@ -99,7 +108,7 @@ uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destinat
 }
 
 uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
-    if (array == NULL || value == NULL || index >= array->length || sigil_refuse_frozen(array->frozen, "array")) return 0;
+    if (array == NULL || value == NULL || index >= array->length || sigil_refuse_change(array->frozen, array->held, "array")) return 0;
     uint8_t *destination = array_at(array, index);
     uint8_t changed = array->ops.content_equals != NULL
         ? !array->ops.content_equals(destination, value)
@@ -114,27 +123,31 @@ uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
 
 uint8_t sigil_array_contains(const sigil_array *array, const void *value) {
     if (array == NULL || value == NULL) return 0;
-    for (uint64_t index = 0; index < array->length; ++index) {
-        const void *stored = array_at(array, index);
-        if (array->ops.equals != NULL ? array->ops.equals(stored, value)
-                                      : memcmp(stored, value, (size_t)array->ops.size) == 0) return 1;
+    uint8_t found = 0;
+    sigil_array_hold(array);
+    for (uint64_t index = 0; !found && index < array->length; ++index) {
+        found = sigil_value_equals(&array->ops, array_at(array, index), value);
     }
-    return 0;
+    sigil_array_drop(array);
+    return found;
 }
 
 static uint8_t sigil_array_compare(const sigil_array *left, const sigil_array *right, uint8_t content) {
     if (left == NULL || right == NULL) return left == right;
     if (left->length != right->length) return 0;
-    for (uint64_t index = 0; index < left->length; ++index) {
-        const void *left_value = array_at(left, index);
-        const void *right_value = array_at(right, index);
-        sigil_type_ops_equals equals = content && left->ops.content_equals != NULL
-            ? left->ops.content_equals
-            : left->ops.equals;
-        if (equals != NULL ? !equals(left_value, right_value)
-                           : memcmp(left_value, right_value, (size_t)left->ops.size) != 0) return 0;
+    sigil_type_ops_equals equals = content && left->ops.content_equals != NULL
+        ? left->ops.content_equals
+        : left->ops.equals;
+    uint8_t same = 1;
+    sigil_array_hold(left);
+    sigil_array_hold(right);
+    for (uint64_t index = 0; same && index < left->length; ++index) {
+        const void *first = array_at(left, index), *second = array_at(right, index);
+        same = equals != NULL ? equals(first, second) : memcmp(first, second, (size_t)left->ops.size) == 0;
     }
-    return 1;
+    sigil_array_drop(right);
+    sigil_array_drop(left);
+    return same;
 }
 
 uint8_t sigil_array_equals(const sigil_array *left, const sigil_array *right) {
@@ -148,11 +161,14 @@ uint8_t sigil_array_content_equals(const sigil_array *left, const sigil_array *r
 uint64_t sigil_array_hash(const sigil_array *array) {
     if (array == NULL) return 0;
     uint64_t hash = 1469598103934665603ULL;
+    sigil_array_hold(array);
     for (uint64_t index = 0; index < array->length; ++index) {
         uint64_t value = array->ops.hash == NULL ? 0 : array->ops.hash(array_at(array, index));
         hash = (hash ^ value) * 1099511628211ULL;
     }
-    return hash ^ array->length;
+    hash ^= array->length;
+    sigil_array_drop(array);
+    return hash;
 }
 
 uint8_t sigil_array_freeze(sigil_array *array) {
@@ -165,6 +181,11 @@ uint8_t sigil_array_freeze(sigil_array *array) {
 }
 
 void sigil_print_array(const sigil_array *array, sigil_value_printer print) {
-    sigil_print_items('[', ']', array == NULL ? NULL : array->data, array == NULL ? 0 : array->length,
-                      array == NULL ? 0 : array->ops.size, print);
+    if (array == NULL) {
+        sigil_put("[]");
+        return;
+    }
+    sigil_array_hold(array);
+    sigil_print_items('[', ']', array->data, array->length, array->ops.size, print);
+    sigil_array_drop(array);
 }

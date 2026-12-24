@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Set
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.classes.unset_fields import unset_field_errors
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
+from src.analyzer.core_methods import core_methods
 from src.analyzer.purity.check import purity_errors
 from src.analyzer.purity.program import ModulePurity, PurityAnalysis
 from src.analyzer.refinements.erasure import erase_refinements
@@ -110,8 +112,10 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         if isinstance(symbol, ClassSymbol)
     }
     displaced = displaced_fields(class_symbols.values())
-    for analysis in analyses.values():
-        local_class_names = {
+    methods = core_methods(class_symbols.values())
+    local_classes = {}
+    for module_name, analysis in analyses.items():
+        local_class_names = local_classes[module_name] = {
             getattr(analysis["symbols"].get(node.value), "codegen_name", None) or str(node.value)
             for node in analysis["body"]
             if node.type == ASTType.CLASS_DECLARATION
@@ -121,25 +125,9 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for semantic_type in analysis["node_types"].values()
             for class_name in _class_type_names(semantic_type)
         }
-        while True:
-            descendants = {
-                name
-                for name, symbol in class_symbols.items()
-                if any(
-                    (base.codegen_name or base.name) in referenced_class_names for base in symbol.base_symbols.values()
-                )
-            }
-            # Copying or comparing an object reads its fields, so their classes are needed even when they are private.
-            field_classes = {
-                name
-                for referenced in referenced_class_names & class_symbols.keys()
-                for field in class_symbols[referenced].attributes.values()
-                for name in _class_type_names(field.type)
-            }
-            if descendants | field_classes <= referenced_class_names:
-                break
-            referenced_class_names |= descendants | field_classes
+        referenced_class_names = _with_related_classes(referenced_class_names, class_symbols)
         analysis["displaced_fields"] = displaced
+        analysis["core_methods"] = methods
         analysis["module_record_symbols"] = record_symbols
         analysis["module_protocol_symbols"] = protocol_symbols
         analysis["shown_protocols"] = shown_protocols
@@ -148,7 +136,15 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             for name, symbol in class_symbols.items()
             if name in referenced_class_names and name not in local_class_names
         }
+    shown = {name: set(analysis["module_class_symbols"]) for name, analysis in analyses.items()}
     propagate_module_specializations(graph, analyses)
+    for name, analysis in analyses.items():
+        visible = analysis["module_class_symbols"]
+        if added := visible.keys() - shown[name]:
+            # A type argument brings the subclasses that its objects can have, whose methods the operations call.
+            for related in _with_related_classes(added, class_symbols) - local_classes[name]:
+                if related in class_symbols:
+                    visible.setdefault(related, class_symbols[related])
     class_specializations = {
         symbol.codegen_name: analysis.get("module_class_specializations", {}).get(symbol.name, set())
         for analysis in analyses.values()
@@ -162,6 +158,27 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         for codegen_name, specializations in class_specializations.items():
             known.setdefault(codegen_name, set()).update(specializations)
     return analyses
+
+
+def _with_related_classes(names: Set[str], class_symbols: dict[str, ClassSymbol]) -> set[str]:
+    """Add the subclasses of some classes, and the classes of the fields that a copy or a comparison reads."""
+    found = set(names)
+    while True:
+        descendants = {
+            name
+            for name, symbol in class_symbols.items()
+            if any((base.codegen_name or base.name) in found for base in symbol.base_symbols.values())
+        }
+        # Copying or comparing an object reads its fields, so their classes are needed even when they are private.
+        field_classes = {
+            name
+            for referenced in found & class_symbols.keys()
+            for field in class_symbols[referenced].attributes.values()
+            for name in _class_type_names(field.type)
+        }
+        if descendants | field_classes <= found:
+            return found
+        found |= descendants | field_classes
 
 
 def _class_type_names(semantic_type: SemanticType) -> set[str]:
@@ -288,6 +305,8 @@ def compile_module_graph(
     from llvmlite import binding  # type: ignore[import-untyped]
 
     from src.codegen import CodeGenerator
+    from src.codegen.ffi import FFI_INIT
+    from src.codegen.workers import isolate_workers
 
     llvm_modules = []
     exports = bool(c_exports(graph, analyses))
@@ -300,6 +319,8 @@ def compile_module_graph(
         and symbol.c_function is not None
         and not symbol.c_function.export
     }
+    worker_program = "std.worker" in graph.modules
+    variables: list[str] = []
     # A function of any module can replace a field, so each module must know every name.
     # Releasing the last reference to a started generator runs its `finally`.
     releases_run_code = any(analysis.get("uses_generators") for analysis in analyses.values())
@@ -315,8 +336,10 @@ def compile_module_graph(
             test_mode=test_mode and name == graph.root_name,
             ffi_init=exports and name == graph.root_name,
             c_imports=c_imports,
+            worker_program=worker_program,
         )
         llvm_modules.append(binding.parse_assembly(generator.generate()))
+        variables += generator.variable_names
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
@@ -338,6 +361,10 @@ def compile_module_graph(
         for value in [*linked_module.functions, *linked_module.global_variables]:
             if not value.is_declaration and value.name not in public and not value.name.startswith("llvm."):
                 value.linkage = binding.Linkage.internal
+    if worker_program:
+        # Each thread of a C program that calls the library has its own variables, and initializes them.
+        variables.append(f"{FFI_INIT}.done")
+        return isolate_workers(str(linked_module), frozenset(variables), library=library)
     return str(linked_module)
 
 

@@ -311,7 +311,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             if name in seen:
                 self._raise_error(f"{record.noun} field '{name}' appears more than once", field, code="E0360")
             seen.add(name)
-            attribute = record.fields.get(name)
+            attribute = self._record_field(record, name)  # type: ignore[attr-defined]
             if attribute is None:
                 self._raise_error(
                     f"Unknown {record.noun.lower()} field '{name}'",

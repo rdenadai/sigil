@@ -1,8 +1,12 @@
 #define _DEFAULT_SOURCE
 #include "tasks.h"
 
+#include "../runtime_internal.h"
+
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <uv.h>
 
@@ -10,14 +14,14 @@
  * Callbacks run on the loop thread and only queue Tasks; Sigil code never runs
  * inside them, and no Sigil retain or release happens on a libuv worker. */
 
-static uv_loop_t loop;
-static uint8_t loop_open;
-/* One for the streams, one for the child processes. */
-enum { CLOSERS = 2 };
-static void (*close_open_handles[CLOSERS])(void);
+/* The loop of this thread, or NULL. A worker that traps leaves it as it is, so it cannot be a part of the thread. */
+static _Thread_local uv_loop_t *loop;
+/* One for the streams, one for the child processes, one for the workers. */
+enum { CLOSERS = 3 };
+static _Thread_local void (*close_open_handles[CLOSERS])(void);
 
 static void poll_loop(uint8_t block) {
-    uv_run(&loop, block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
+    uv_run(loop, block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
 }
 
 static void close_loop(void) {
@@ -25,29 +29,51 @@ static void close_loop(void) {
         close_open_handles[index]();
     }
     /* Every Task has finished; this runs pending close callbacks and waits for DNS workers that cannot stop. */
-    uv_run(&loop, UV_RUN_DEFAULT);
-    if (uv_loop_close(&loop) != 0) abort();
-    loop_open = 0;
+    uv_run(loop, UV_RUN_DEFAULT);
+    if (uv_loop_close(loop) != 0) abort();
+    free(loop);
+    loop = NULL;
 }
 
 /* A process can start with a closed stdin, stdout or stderr. The loop's own descriptors would take
- * those numbers, and libuv aborts when it closes one of them. */
-static void fill_standard_descriptors(void) {
+ * those numbers, and libuv aborts when it closes one of them. It also aborts when the first loop of a
+ * process gets no descriptors for its signal pipe, so this returns 0 if the system has too few. */
+static uint8_t prepare_descriptors(void) {
+    enum { NEEDED = 4 }; /* epoll, an eventfd, and the two ends of the pipe */
     int descriptor;
     do {
         descriptor = open("/dev/null", O_RDWR);
     } while (descriptor >= 0 && descriptor <= STDERR_FILENO);
-    if (descriptor >= 0) close(descriptor);
+    int spare[NEEDED] = {descriptor};
+    int count = descriptor >= 0;
+    while (count > 0 && count < NEEDED && (spare[count] = dup(descriptor)) >= 0) ++count;
+    uint8_t enough = count == NEEDED || (errno != EMFILE && errno != ENFILE);
+    while (count > 0) close(spare[--count]);
+    return enough;
+}
+
+const char *sigil_uv_open(void) {
+    if (loop != NULL) return NULL;
+    if (!prepare_descriptors()) return uv_strerror(UV_EMFILE);
+    uv_loop_t *opened = malloc(sizeof(*opened));
+    if (opened == NULL) sigil_abort_oom();
+    int error = uv_loop_init(opened);
+    if (error != 0) {
+        free(opened);
+        return uv_strerror(error);
+    }
+    loop = opened;
+    sigil_task_set_wait_backend(poll_loop, close_loop);
+    return NULL;
 }
 
 uv_loop_t *sigil_uv_loop(void) {
-    if (!loop_open) {
-        fill_standard_descriptors();
-        if (uv_loop_init(&loop) != 0) abort();
-        loop_open = 1;
-        sigil_task_set_wait_backend(poll_loop, close_loop);
+    const char *problem = sigil_uv_open();
+    if (problem != NULL) {
+        sigil_report("cannot open an event loop: %s", problem);
+        sigil_stop(SIGIL_ABORT);
     }
-    return &loop;
+    return loop;
 }
 
 void sigil_uv_before_close(void (*close_handles)(void)) {
@@ -55,6 +81,21 @@ void sigil_uv_before_close(void (*close_handles)(void)) {
     while (index < CLOSERS && close_open_handles[index] != NULL && close_open_handles[index] != close_handles) ++index;
     if (index == CLOSERS) abort();
     close_open_handles[index] = close_handles;
+}
+
+static void reap_child(uv_handle_t *handle, void *argument) {
+    (void)argument;
+    if (handle->type == UV_PROCESS) waitpid(uv_process_get_pid((uv_process_t *)handle), NULL, 0);
+}
+
+/* The loop itself stays: its signal pipe is on a list of libuv, and only callbacks could take it off. */
+void sigil_uv_abandon(void) {
+    if (loop == NULL) return;
+    for (size_t index = 0; index < CLOSERS && close_open_handles[index] != NULL; ++index) {
+        close_open_handles[index]();
+    }
+    uv_walk(loop, reap_child, NULL);
+    loop = NULL;
 }
 
 typedef struct {

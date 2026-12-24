@@ -11,6 +11,7 @@ position: `min(a=1, b=2)` is an error.
 | `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. See [What `print` accepts](#what-print-accepts). |
 | `input()` | `() -> string` | Reads one line without its line ending; the end of input returns an empty string. See [Reading standard input](../02-intermediate/08-files.md#reading-standard-input). |
 | `len(value)` | `(sized value) -> int64` | Counts the Unicode scalar values of a string, the elements of an array, list, set, map, or tuple, and the bytes of a `std.io` `Buffer`. A class takes part through a method `len(self) -> int64`. |
+| `hash(value)` | `(T) -> int64` | The number that sets and maps use to find a value. Equal values have equal hashes. The number can change between versions, so do not store it. See [Equality and hashing](../03-advanced/02-protocols.md#equality-and-hashing). |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(T, T) -> T` | The smaller or larger of two numbers, strings, or characters of one type. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. Arguments are `int32` or `int64`; one `int64` argument makes an `int64` range. |
@@ -70,6 +71,9 @@ An object has one text, whatever type the program sees it through. A `Dog` in a
 variable of its base class `Animal` prints as a `Dog`. If its `to_string`
 performs an effect, only code that knows it is a `Dog` can run that method, and
 the others show the name `Dog`.
+
+A `to_string` that changes the list, set, map or array that is being shown stops the
+program: `cannot change a list while a method of its elements runs`.
 
 Functions, iterators, ranges, tasks, and handles such as an
 open file have no text: using one, also inside another value, is error E0307 or

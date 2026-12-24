@@ -167,7 +167,8 @@ class_attribute = identifier, [ colon, type ], [ equal, expression ], statement_
 (* `set` is a type name, and also the name of a method, as in `values.set(0, 1)`. *)
 method_name = identifier | "set";
 (* `from` follows a dot in `Port.from(x)`, a conversion of a refinement type. *)
-member_name = method_name | "from";
+(* After a dot no junction can start, so `mask.all()` and `mask.any()` are calls of methods. *)
+member_name = method_name | "from" | "all" | "any";
 method_declaration = [ "pure" ], [ "async" ], [ "reloadable" ], function_keyword,
                       method_name, [ type_parameters ], lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
@@ -371,7 +372,7 @@ indexed_junction_call = lparen, [ call_argument, { comma, call_argument } ], rpa
 junction_member_access = dot, member_name,
                          [ lbracket, type_argument, { comma, type_argument }, rbracket ],
                           [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
-safe_member_access = "?.", method_name, [ lbracket, type_argument, { comma, type_argument }, rbracket ],
+safe_member_access = "?.", member_name, [ lbracket, type_argument, { comma, type_argument }, rbracket ],
                      [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
 
 factor = junction_literal

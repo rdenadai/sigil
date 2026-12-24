@@ -86,6 +86,22 @@ def _comma_locale() -> str:
     pytest.skip("no locale with a decimal comma is installed")
 
 
+def test_nan_has_no_sign(tmp_path: Path) -> None:
+    # The hardware gives a negative NaN for 0 / 0, and the compiler a positive one.
+    source = """
+fn divide(a: float64, b: float64) -> float64:
+    return a / b
+
+fn main() -> None:
+    let value = divide(0.0, 0.0)
+    print(value)
+    print(-value)
+    print([value])
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.stdout == "nan\nnan\n[nan]\n", result.stderr
+
+
 def test_float_text_ignores_the_locale_of_c_code(tmp_path: Path) -> None:
     # int64 stands for the returned pointer, which a call that takes a string cannot return.
     start = f"""extern 'C' fn setlocale(category: int32, name: string) -> int64

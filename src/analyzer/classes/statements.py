@@ -48,6 +48,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             for member in methods:
                 if id(member) not in self._declared_methods:
                     self._declare_method(member, class_symbol)
+            self._check_hash_method(class_symbol)  # type: ignore[attr-defined]
             for member in methods:
                 self._visit_ClassMethod(member, class_symbol)
         self._record_type(node, class_symbol.type)
@@ -594,7 +595,13 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
                 != symbol.type.parameter_names[1 if not symbol.is_static else 0 :]
             ):
-                self._raise_error(f"Override '{function.name}' has incompatible signature", node, code="E0377")
+                self._raise_error(
+                    f"Override '{function.name}' has incompatible signature",
+                    node,
+                    code="E0377",
+                    note=f"The method of '{base_name}' takes ({', '.join(map(str, inherited_parameters))}) "
+                    f"and returns {inherited_signature.returns}",
+                )
         if function.name != "new" and node.value.is_override != bool(inherited_methods):
             message = (
                 f"Method '{function.name}' overrides an inherited method and requires 'override'"

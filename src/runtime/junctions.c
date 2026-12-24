@@ -587,6 +587,15 @@ sigil_junction *sigil_junction_map_call(uint64_t argument_count, const sigil_jun
 }
 
 void sigil_junction_print_value(const sigil_junction *junction, uint8_t newline) {
+    if (newline && sigil_workers != NULL) {
+        /* One write for the whole text: the output of another worker must not come between its parts. */
+        sigil_text_begin();
+        sigil_junction_print_value(junction, 0);
+        sigil_string *text = sigil_text_end();
+        sigil_print_string(text);
+        sigil_string_release(text);
+        return;
+    }
     sigil_put(junction != NULL && junction->mode == 1 ? "all(" : "any(");
     if (junction != NULL) {
         for (uint64_t index = 0; index < junction->length; ++index) {

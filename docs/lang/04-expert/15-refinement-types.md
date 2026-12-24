@@ -137,6 +137,6 @@ parameter: `test 'opens'(port: Port from ports())`.
 
 Run [`31-refinement-types.sl`](../../examples/04-expert/31-refinement-types.sl) for a complete program.
 
-[Previous: Contracts](14-contracts.md) | [Expert](README.md) | Next: [Planned features](planned.md)
+[Previous: Contracts](14-contracts.md) | [Expert](README.md) | Next: [Workers](16-workers.md)
 
 Designed in: [SEP-048: Refinement Types](../../proposals/048-refinement-types.md).

@@ -122,6 +122,9 @@ EXPECTED_OUTPUTS = {
         "(Point { x: 0, y: 0 }, 3.0) 27\n<5>\n<[1.5, 2.5]>\n<4.2>\nabc has 3\n{1, 2} has 2\n"
         "Point { x: 0, y: 0 } Session\n"
     ),
+    "03-advanced/16f-equality-and-hashing.sl": (
+        "true\nfalse\ntrue\ntrue\n{1250 cents, 100 cents}\nhome\ntrue\ntrue\nfalse\ntrue\n1\n2\n1\ntrue\ntrue\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -158,6 +161,36 @@ EXPECTED_OUTPUTS = {
         "tea: 5, then 4\nmilk: true, then false\ntea x 4\n{tea, milk}\n{tea}\n"
         "tea: 3, then 2\n[tea, milk]\nfalse\nnoon\n"
     ),
+    "02-intermediate/24b-matrix-arithmetic.sl": (
+        "[[10, 25, 40],\n [55, 70, 85]]\n[[11, 22, 33],\n [41, 52, 63]]\n[[10, 20, 30],\n [400, 500, 600]]\n"
+        "[-3, -2, -1]\n[3.5, 4, 4.5]\n[3, 2, 1]\n[7, 8, 9]\n[8, 9, 10]\n[15, 17, 19]\n"
+        "matrix.multiply: the shapes [3] and [2] do not fit together: "
+        "axis 0 of the result would need length 3 and 2\n"
+    ),
+    "02-intermediate/24c-matrix-products.sl": (
+        "[2.5, 5.5, 8.5]\n"
+        "16.5\n"
+        "2\n"
+        "[[3, 4]]\n"
+        "[[-2, -2],\n"
+        " [0, 0],\n"
+        " [2, 2]]\n"
+        "[[2],\n"
+        " [4],\n"
+        " [6]]\n"
+        "[[1, 3, 5],\n"
+        " [2, 4, 6]]\n"
+        "[[35, 44],\n"
+        " [44, 56]]\n"
+        "1.25\n"
+        "false\n"
+        "[[true, false]]\n"
+        "[[3],\n"
+        " [7],\n"
+        " [11]]\n"
+        "matrix.matmul: the shapes [3, 2] and [3, 2] do not fit together: "
+        "a row of the first has length 2 and a column of the second 3\n"
+    ),
     "02-intermediate/24-matrices.sl": (
         "[[1, 2, 3],\n [4, 5, 6]]\n[2, 3]\n6\n6\n[[1, 2, 3],\n [5, 6, 7]]\ntrue\nfalse\n"
         "[[-1.5, 2, 3],\n [5, 6, 7]]\n[true, false]\n[[0, 0],\n [0, 0]]\n[0.5, 0.5, 0.5]\n"
@@ -184,6 +217,9 @@ EXPECTED_OUTPUTS = {
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",
     "04-expert/21d-child-processes.sl": "one\ntwo\ntrue\nexit 3: oops\n3\nhi\nping\ntrue\nsignal 15\nnot_found\n",
     "04-expert/21e-shared-memory.sl": "true\ntrue\n500500\nnot_found\n",
+    "04-expert/21f-workers.sl": "168 primes from 0 to 999\n135 primes from 1000 to 1999\n"
+    "127 primes from 2000 to 2999\n120 primes from 3000 to 3999\nred\ngreen\nblue\ntogether: 3000\n"
+    "trapped: Runtime error: list.get: index 2 out of range for length 2\n",
     "04-expert/21b-generators.sl": "10\n11\n12\n4\n5\n100\n101\n102\n0: Ana\n1: Bia\nlines released\n[1, 4, 9]\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",

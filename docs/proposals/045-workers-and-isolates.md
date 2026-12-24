@@ -1,16 +1,18 @@
 ---
 sep: 045
-status: accepted
+status: implemented
 proposed: 2026-12-18
 approved: 2026-12-18
-implemented:
+implemented: 2026-12-23
 superseded-by:
 ---
 # Workers and Isolates
 
-> **Status:** accepted. Design only; nothing is implemented. Depends on
-> SEP-023 Tasks and the SEP-040 executor; anonymous shared memory comes from
-> SEP-044.
+> **Status:** implemented on Linux. Depends on SEP-023 Tasks and the SEP-040
+> executor; anonymous shared memory comes from SEP-044. Other systems are
+> future work, as in SEP-040.
+
+**Guide:** [Workers](../lang/04-expert/16-workers.md), [`std.worker`](../lang/std/worker.md). **Example:** [`21f-workers.sl`](../examples/04-expert/21f-workers.sl).
 
 ## Motivation
 
@@ -66,7 +68,8 @@ from std.shared import SharedBuffer
 
 `Worker[R]`, `Sender[T]`, and `Receiver[T]` are compiler-owned opaque handle
 types, like `TcpStream`: no fields, no public constructor, no `==`, print
-form, or hash; allowed in collections and captures, rejected in records.
+form, or hash. They are allowed in collections, captures, and records, like the
+other handles of the standard library.
 
 ```sigil
 module std.worker
@@ -93,10 +96,15 @@ Native table entries:
 | `cpu_count` | `() -> int32` |
 
 This SEP amends SEP-042 in one point: native entries of `std.worker` may have
-type parameters. Their lowering receives the type-ops descriptor of each type
-argument, which the runtime already uses for collections, to copy, move, and
-release values of that type. Calls are specialized per type, like any generic
+type parameters. Their lowering receives a constant description of each type
+argument, with which the runtime copies, moves, and releases values of that
+type (see "Transfer"). Calls are specialized per type, like any generic
 function (SEP-021).
+
+Two natives take a type from one argument alone, so literals adapt to it: the
+parameter of the entry decides the type of the argument of `spawn`, and the
+`Sender` decides the type of the value of `send`. `worker.send(out, 5)` works
+for a `Sender[int64]`.
 
 The compile-time rules below cannot be written in a `.sl` file. The analyzer
 applies them at calls of these natives, keyed on their `std.worker` identity,
@@ -108,31 +116,31 @@ as SEP-040 does for its compiler-owned types.
 import std.worker as worker
 from std.worker import Worker, Sender, WorkerError
 
-fn sum_squares(bounds: tuple[int64, int64]) -> int64:
+fn sum_squares(bounds: tuple[int32, int32]) -> int64:
     let (low, high) = bounds
     let total: int64 = 0
-    for i in range(low, high):
-        total += i * i
+    for i in low..high:
+        total += int64(i) * int64(i)
     return total
 
 async fn produce(out: Sender[int64]) -> None:
-    for i in range(1000):
+    for i in 0..1000:
         let _ = await worker.send(out, int64(i))
     worker.close(out)
 
 async fn main() -> Result[None, WorkerError]:
     let parts: list[Worker[int64]] = []
-    for k in range(4):
-        parts.append(try worker.spawn(sum_squares, (int64(k) * 1000000, int64(k + 1) * 1000000)))
+    for k in 0..4:
+        parts.append(try worker.spawn(sum_squares, (k * 1000, (k + 1) * 1000)))
     let total: int64 = 0
     for part in parts:
         total += try await worker.join(part)
 
     let (tx, rx) = try worker.channel[int64](64)
     let producer = try worker.spawn(produce, tx)
-    while true:
+    loop:
         let next = try await worker.recv(rx)
-        if next == None:
+        if next is None:
             break
         total += next ?? 0
     try await worker.join(producer)
@@ -157,6 +165,10 @@ runtime is not seen by another, and initializers with visible side effects
 (such as `print`) run once per runtime. JavaScript workers and Dart isolates
 behave the same way.
 
+An initializer in a worker cannot start another worker: that worker would run
+the same initializer, and start one more, without end. There, `spawn` returns
+`Err` with code `invalid_argument`. An initializer in the main thread can.
+
 ### Entry function
 
 `worker.spawn(entry, argument)` starts a thread that calls `entry(argument)`
@@ -175,6 +187,10 @@ E0330:
 The rule means a Sigil wrapper cannot forward its own `Callable` parameter to
 `worker.spawn`; that is intended, since a parameter can hold a closure.
 
+`spawn` and `channel` themselves can only be called. As a value, such as
+`let start = worker.spawn`, they are error E0371, since no call would check the
+entry and the types.
+
 The entry's effect set must contain no user effect (E0331). Handlers of the
 spawning code do not exist in the worker. Inferred `Blocking` is allowed: it
 blocks only the worker's thread, which makes workers the place for blocking
@@ -190,14 +206,15 @@ runs directly on the thread's stack.
 A value crosses between runtimes in four places: the spawn argument, the
 entry's result, `send`, and `recv`. Its type must be sendable; otherwise the
 call is rejected with E0329 at the instantiation of `spawn`, `channel`, or the
-entry, after generic specialization. Sendable:
+entry, after generic specialization. In a generic class, that is where a
+program names its type arguments, also as the base of another class. Sendable:
 
 - `None`, `bool`, `byte`, `char`, every integer and float type, `complex`,
   `string`;
 - arrays, lists, sets, maps, tuples, `Option`, `Result`, and unions whose
   component types are all sendable;
-- every record type: SEP-016 already excludes classes, closures, and handles
-  from record fields;
+- `Matrix[T]` (SEP-059), which is one block of numbers;
+- records and enums (SEP-049) whose fields are all sendable;
 - `SharedBuffer` (shared, see below), `Sender[T]` (aliased), and
   `Receiver[T]` (transferred).
 
@@ -205,7 +222,12 @@ Every other type is not sendable, notably classes (their identity and
 mutable fields would silently split into two objects), protocol values (they
 may hold a class), functions and `Callable` values, iterators, Tasks,
 `Worker` handles (join only from the spawning runtime), `TcpStream`, `Child`,
-and `Pipe`. A class can be sent by converting it to a record first.
+`Pipe`, an open file, and junctions. The persistent collections of
+`std.collections` are classes, so they are not sendable either: send
+the result of `to_list()`, `to_map()`, or `to_set()`. A class can be sent by converting it to a
+record first. The error names the part that cannot be sent, such as the field of
+a record. A kind of type that the compiler gets later is not sendable until
+somebody describes how it crosses.
 
 ### Copy and move
 
@@ -215,6 +237,10 @@ one message is preserved (a list that appears twice in the message arrives as
 one list referenced twice), and frozen values stay frozen. Two messages never
 share anything.
 
+A message with a `SharedBuffer`, a `Sender`, or a `Receiver` is always copied:
+the count of a handle belongs to one runtime, so the other one needs a handle of
+its own. Handles are small.
+
 The runtime skips the copy when it can prove nobody would notice. A crossing
 consumes one reference to the value: a temporary (a call result, a literal, a
 constructor) gives its own reference, and a named binding gives a retained
@@ -222,7 +248,7 @@ extra one. The runtime walks the value's managed objects; if each is reached
 once and has refcount 1, the graph is handed over as is (a move, Pony's `iso`
 checked at run time). Otherwise it copies and drops the consumed reference.
 Scalars inside a collection are not visited, so moving a `list[int64]` of any
-length is O(1); moving a `list[string]` is one refcount check per string with
+length or a matrix is O(1); moving a `list[string]` is one refcount check per string with
 no allocation.
 
 So `worker.send(out, build_rows())` moves, while sending a named list that
@@ -231,8 +257,11 @@ bindings move too without changing any program's meaning. The entry's result
 is usually a temporary, so a worker hands a large result to `join` without a
 copy.
 
-`send` takes its copy or move when its Task is scheduled, like a SEP-040
-write snapshot: later changes by the sender are never seen by the receiver.
+`send` takes its copy or move at the call, before its Task starts: later changes
+by the sender are never seen by the receiver. The send itself happens at the
+`spawn` or the first `await` of its Task, inside the call, so two sends arrive in
+the order in which the program writes them. A Task that never starts drops the
+value.
 
 Deferred: sharing frozen values without a copy. It needs an atomic count on
 those objects only (BEAM's refc binaries); the representation change belongs
@@ -265,9 +294,14 @@ single-consumer channel; `capacity` from 1 to 2^20, otherwise
 - Messages from one sender runtime arrive in send order. Messages from
   different runtimes interleave in an unspecified order.
 - Sending a `Sender` creates an alias in the receiving runtime. Sending a
-  `Receiver` transfers it: when the message is delivered, every alias in the
-  old runtime becomes closed (`recv` returns `Err(closed)`), and the new
-  runtime owns the receiving end. At most one runtime can receive.
+  `Receiver` transfers it: at the call, every alias in the old runtime becomes
+  closed (`recv` returns `Err(closed)`, also one that waits), and the new
+  runtime owns the receiving end. At most one runtime can receive. If the
+  message is never delivered, the receiving end is gone with it. A `Receiver`
+  that is sent into its own channel, which an enum type permits, can never be
+  received: that channel is leaked.
+- A cancelled `send` that still waits does not happen. A cancelled `recv` puts
+  back a message that it has not yet returned, as the next one.
 
 ### Join, cancel, and failure
 
@@ -280,11 +314,14 @@ worker (SEP-023).
 | entry returned `value` | `Ok(value)` (a `Result` returned by the entry stays nested) |
 | trapped | `Err` with code `trapped`, message the trap text |
 | async entry cancelled by `worker.cancel` | `Err` with code `cancelled` |
-| thread could not start | `spawn` itself returns `Err` with code `worker_failure` |
+| thread could not start, no memory for its stack, or no event loop for the caller | `spawn` itself returns `Err` with code `worker_failure` |
+| no file descriptors for the event loop of the worker | `Err` with code `trapped` |
 
 `worker.cancel(w)` asks the worker to stop. An async entry receives a SEP-023
-cancellation of its main Task, delivered at its next suspension point; its
-cleanup and child Tasks unwind normally. A synchronous entry has no
+cancellation of its main Task, delivered at its next suspension point, also
+when no await of the worker ever has to wait; its
+cleanup and child Tasks unwind normally. An entry that is cancelled before it
+starts still runs to its first suspension point. A synchronous entry has no
 suspension point and runs to completion; `cancel` cannot stop a CPU loop.
 `cancel` after completion is a no-op.
 
@@ -292,11 +329,17 @@ A trap in a worker does not end the process. The worker prints
 `worker trapped: <message>` to stderr, stops, and its `join` returns
 `Err(trapped)`. The objects it owned are leaked, not freed: they may be in an
 inconsistent state, and leaking a bounded amount once per trap is safer than
-running releases through half-updated objects. Native resources that other
-runtimes share (channel endpoints, `SharedBuffer` mappings, nested worker
-handles) are tracked in a per-runtime registry and released, so other
-runtimes see channels close and mappings unmap normally. Its libuv handles
-are closed and its child processes are killed and reaped (SEP-044).
+running releases through half-updated objects. Each runtime keeps a list of
+its channel ends, and a trap closes them, so other runtimes see the channels
+close. Its sockets and pipes are closed, and its child processes are killed and
+reaped (SEP-044). Leaked with the objects are: the memory of its event loop, its
+open files, its mappings of a `SharedBuffer`, and a channel end inside a message
+that it built and never sent, or inside the result of a worker that it never
+joined. The workers that it started are cancelled, and `join` returns after they
+have ended.
+
+The list also closes the ends that a cycle of objects holds when a runtime ends
+normally.
 
 These still end the whole process, as on the main thread, because the
 runtime cannot isolate them: allocation failure, a fatal signal (stack
@@ -326,9 +369,9 @@ A worker's own exit follows the same rule for the workers it spawned.
   thread is not reported as `deadlock: all tasks are waiting`. A cycle of
   workers waiting on each other hangs instead; this SEP does not detect it.
 - **stdout and stderr.** Each `print` call is atomic with respect to other
-  `print` calls in any runtime: the runtime holds the stream lock
-  (`flockfile`) for the whole call, so a printed line never interleaves with
-  another. The order of lines from different workers is unspecified.
+  `print` calls in any runtime: in a program with `std.worker` it builds the
+  whole line and writes it once. A lock would be held while the `to_string` of a
+  user type runs, which could wait for another worker. The order of lines from different workers is unspecified.
 - **stdin.** `input()` reads one whole line under the stdin lock and may be
   used in any worker. `io.read_line()` works only in the main runtime in this
   SEP; in a worker it returns `Err(invalid_argument)`, because SEP-040's stdin
@@ -368,67 +411,92 @@ error[E0329]: type `Account` is not sendable between workers
 
 ### Per-runtime state
 
-Audit of mutable global state in `src/runtime/` and in generated code:
+Every static and thread-local variable of `src/runtime/` and of generated code:
 
-| Place | State | Today | Required |
-|---|---|---|---|
-| `tasks/executor.c` | `executor` (ready queue, current Task, root scope, backend hooks) | process global | `_Thread_local` |
-| `tasks/uv_backend.c` | `loop`, `loop_open` | process global | `_Thread_local`; one loop per runtime |
-| `strings.c` | `allocations`, `cleanup_registered`, `atexit(cleanup_strings)` | process global, unsynchronized | no caller today; remove in a separate refactor commit before stage 2, or make thread-local |
-| `print.c` | writes to `stdout` in several `fputs` calls; `sigil_assert_abort` redirects stdout | relies on stdio locks per call | hold `flockfile(stdout)` for each `print` call; assert path goes through `sigil_trap` |
-| `input.c` | `fgetc(stdin)` loop | lock per character | hold `flockfile(stdin)` for the whole line |
-| `effects.c` | `active_clone`, `clone_work`, `release_work` | `_Thread_local` | none |
-| `ownership.c` | `active_snapshots` | `_Thread_local` | none |
-| `ownership.c` | `next_class_id` | `_Atomic` | none (ids stay process-unique) |
-| `fiber/fiber.c` | `thread_context`, `running`, `stack_cache`, `cached_stacks` | `_Thread_local` | none |
-| codegen | module `let` / `const` globals (`_declare_module_globals`) and decorated function slots (`*.decorated`) | LLVM globals | `thread_local(localexec)` in programs that import `std.worker`; initialized per runtime |
-| codegen | string literal bytes, vtables, type-ops tables, class tokens | constants | none: read-only, shared |
-| process | `SIGPIPE` disposition, environment, working directory | process global | stays process-wide; documented |
+| Place | State | Decision |
+|---|---|---|
+| `tasks/executor.c` | `executor` (ready queue, current Task, root scope, backend hooks) | per runtime |
+| `tasks/uv_backend.c` | `loop`, `close_open_handles` | per runtime; one loop each |
+| `fiber/fiber.c` | contexts, `running`, stack cache, signal stack | per runtime |
+| `fiber/generator.c` | `running_generator` | per runtime |
+| `effects.c`, `ownership.c` | clone and snapshot state | per runtime |
+| `ownership.c` | `next_class_id` | shared, atomic: ids stay unique in the process |
+| codegen, `enums.c` | cells of enum variants without fields | constant: the count 0 is never changed |
+| `text.c`, `streams.c`, `print.c` | the text under construction, the read buffer, the borrowed stdout | per runtime |
+| `workers/port.c`, `workers/channel.c`, `workers/worker.c` | the port, the channel ends, the runtime, the trap message | per runtime |
+| `workers/worker.c` | the workers of the main runtime; `leaving`; `sigil_workers` | shared: under a lock; atomic; set once, before the first thread |
+| `std/process.c` | the list of running children | shared, under a lock: `process.exit` ends the children of every runtime |
+| `std/shared.c` | the mappings that the `SIGBUS` handler knows | shared, atomic |
+| `cast.c` | the C locale for number parsing | shared, set once with an atomic exchange |
+| `std/env.c` | program arguments | shared, set before `main` and only read |
+| `std/io.c` | the stdin reader of `io.read_line` | main runtime only |
+| `testing/choices.c` | choices of a property test | main thread of a test binary |
+| codegen | module variables, static fields, slots of decorated functions | per runtime: `thread_local`, set by each runtime when it starts and released when it ends. In a library, each C thread that calls an export sets its own at its first call; they are not released when that thread ends |
+| codegen | text of literals, vtables, type descriptions, class tokens | constant, or never written; a literal becomes a new object at each use |
+| process | signal dispositions, environment, working directory | shared by nature |
 
-llvmlite's `ir.GlobalVariable` has no thread-local flag, so codegen emits the
-attribute with a small subclass. Programs that do not import `std.worker`
-keep plain globals and unchanged IR.
+llvmlite cannot mark a variable as thread-local, so the compiler adds the
+attribute to the finished text of a program that uses `std.worker`: with the
+`localexec` model in a program, and the general one in a library. Programs
+without `std.worker` keep the same IR and the same link line.
+
+`strings.c` had a list of allocations that nothing used. It was removed.
 
 ### Threads
 
 - Location: `src/runtime/workers/` (`worker.c`, `channel.c`), compiled and
   linked only into programs that import `std.worker`, with `-pthread` and
   libuv. Other programs link neither.
-- Each worker is a `pthread` with an 8 MiB stack and the default guard page,
-  the size of a Linux main thread; not configurable. Async Tasks inside it
-  use SEP-040 fiber stacks as usual.
-- A runtime has a mailbox: a mutex-protected list of wake records plus one
+- Each worker is a detached `pthread` with a 1 MiB stack. Its body runs on a
+  fiber with an 8 MiB stack and a guard page, the size of a Linux main thread;
+  not configurable. Async Tasks inside it use SEP-040 fiber stacks as usual.
+- A runtime has a port: a list of wake records under a mutex plus one
   `uv_async_t`. Another thread never touches a Task or a Sigil value of that
   runtime: it marks a wait record and posts it, then calls `uv_async_send`.
-  The async callback, on the owner's loop thread, makes the Tasks ready.
-- A channel is a native block: a bounded ring of message pointers under a
-  mutex, atomic sender and handle counts, the closed flag, the owning
-  receiver runtime, and the lists of waiting receive and send records. A
-  lock-free MPSC queue is a later optimization if the throughput target
-  needs it.
+  The async callback, on the owner's loop thread, completes the Tasks. A port
+  refuses records once its runtime has ended.
+- A channel is a native block: a list of messages with its count and capacity,
+  the number of senders, the closed flag, and the lists of waiting sends and
+  receives, all under one mutex. A send gives its message straight to a receive
+  that waits. A lock-free queue is a later optimization if the throughput needs
+  it.
 - A message is a graph of fresh or moved objects that no runtime references.
   It is built on the sending thread and adopted by the receiving one; the
   mutex hand-off orders the memory accesses. A message nobody receives is
-  released by whichever thread drops the last channel reference: releasing a
-  graph that nothing else references is safe on any thread.
-- Type ops gain two entries, generated per type: `transfer` (deep copy with
-  an address memo, preserving aliasing and frozen flags) and `unique` (the
-  move check). The memo reuses the hash map of the SEP-022 frame cloner in
-  `effects.c`.
+  released by whichever thread drops it: releasing a graph that nothing else
+  references is safe on any thread.
+- The result of a worker belongs to the runtime that started it once the worker
+  has ended. Every `join` gives a reference to the same value.
+
+### Transfer
+
+For each type that crosses, the compiler emits a constant that describes its
+shape: the kind of the value, the shapes of its parts, and their offsets. One
+C function reads the shapes and checks whether the value can move; another makes
+the deep copy, with a table of the objects seen so far. A part without references
+has no shape, so its bytes are not visited. An enum can contain itself, so the
+fields of its cells wait in a list and a chain of any length crosses without
+recursion. The cell of a variant without fields is a constant, and crosses as it
+is.
+
+The alternative was two generated functions for each type, `transfer` and
+`unique`. The constants are smaller, cost no compile time per function, and can be
+tested from C.
 
 ### Traps
 
-Every user-visible trap is routed through one runtime function,
-`sigil_trap(message)`, which never returns. Today some traps call `abort()`
-from codegen and others lower to `llvm.trap`; both become calls to
-`sigil_trap`. On the main thread it prints the message and aborts as today
-(the exit signal of former `llvm.trap` sites changes from `SIGILL` to
-`SIGABRT`). On a worker thread it switches from the current fiber to the
-thread's root context, `longjmp`s to the worker trampoline on that same
-stack, and the trampoline puts the runtime in abandon mode: native callbacks
-free only native memory and never call Sigil release functions, the registry
-releases shared native resources, the loop closes its handles, and the
-thread reports `trapped` and exits.
+A trap of the runtime goes through `sigil_report(message)` and
+`sigil_stop(status)`. In a program with `std.worker`, a trap instruction of
+generated code becomes a call to `sigil_worker_trap`. Both ask whether the
+thread is a worker. The main thread ends the process as before, with the same
+message and the same signal or status. An earlier version of this design changed
+the signal of arithmetic traps from `SIGILL` to `SIGABRT`; nothing needs that.
+
+A worker switches from the current fiber to the stack of the thread, and never
+goes back: no `longjmp` runs through frames that hold half-changed objects. The
+thread prints the message, closes what other runtimes can see, and gives the
+outcome to those who wait. An arithmetic trap has no message of its own and is
+reported as `invalid operation`.
 
 ## Ownership and safety
 
@@ -448,8 +516,7 @@ Targets hold on the Linux CI runner and are deliberately loose. Program-level
 tests live in `tests/performance/test_worker_performance.py`, marked `e2e`
 and `performance` with `E2E_SKIP`. They compile with `compile_program` from
 `tests/e2e/native_harness.py`, measure wall time with `time.perf_counter()`
-around `subprocess.run` of the compiled program, subtract a baseline program
-(empty `async main`), and use a 30 s timeout. The move/copy test is a C
+around `subprocess.run` of the compiled program, and use a 30 s timeout. The move/copy test is a C
 harness in `tests/performance/test_worker_transfer.py`, built with
 `tests/e2e/tasks/c_harness.py`, and times each operation in C with
 `clock_gettime(CLOCK_MONOTONIC)`.
@@ -458,43 +525,24 @@ harness in `tests/performance/test_worker_transfer.py`, built with
 |---|---|---|
 | spawn and join | 200 sequential `spawn` + `join` of an entry returning its argument | all results correct; under 1.0 s |
 | round trip | 10,000 `int64` ping-pongs between main and a worker over two channels | under 1.0 s (100 us per round trip) |
-| throughput | a worker sends 1,000,000 `int64` messages through a channel of capacity 1024 | sum correct; under 2.0 s |
+| throughput | a worker sends 1,000,000 `int64` messages through a channel of capacity 1024 | sum correct; under 4.0 s |
 | move versus copy (C) | transfer a `list[int64]` of 8,388,608 elements (64 MiB) with refcount 1, then with refcount 2 | move under 1 ms; copy at least 50 times slower than move |
-| large result | a worker builds and returns a 64 MiB `list[int64]` | program time at most the 1-worker build time plus 0.3 s |
+| large result | a worker builds and returns a 64 MiB `list[int64]` | program time at most 1.5 times that of a program that builds the list without a worker, plus 0.3 s |
 | atomics | 4 workers each do 1,000,000 `atomic_add_i64` on one anonymous `SharedBuffer` | final value exactly 4,000,000; under 2.0 s |
 | parallel speedup | the same CPU-bound integer loop split over 1 and over 4 workers | 1-worker time divided by 4-worker time above 2.5; skipped when `len(os.sched_getaffinity(0)) < 4` |
 
 The speedup test calibrates its loop size so the 1-worker run takes at least
 1 s, and runs each variant twice, keeping the faster run.
 
-## Implementation stages
+## Tests
 
-Each stage is one pull request with its tests.
-
-1. **Module, native table, and checks.** Ship `src/std/worker.sl`, its
-   native table entries with type parameters, the opaque types, and
-   E0329-E0331 in the analyzer. Tests: analyzer tests for each code and each
-   sendable rule, `--check` and JSON diagnostics.
-2. **Per-runtime state.** Make the executor and loop thread-local, add the
-   `print` / `input` locks, emit thread-local module globals and run module
-   initializers per runtime, resolve `strings.c`. Tests: a C harness that
-   runs two runtimes on two threads under TSan; IR size unchanged for
-   programs without `std.worker`.
-3. **Transfer.** `transfer` and `unique` type ops for every sendable type.
-   Tests: C harness for aliasing, frozen flags, cycles, moves; the move
-   versus copy performance test.
-4. **Workers.** `spawn`, `join`, synchronous entries, `sigil_trap` routing
-   and abandon mode, exit joins, `cpu_count`. Tests: results, traps of each
-   kind becoming `Err(trapped)`, nested workers; spawn-and-join, large-result,
-   and speedup performance tests.
-5. **Async entries and channels.** Mailboxes, `cancel`, `channel`, `send`,
-   `recv`, `close`, `Receiver` transfer, deadlock accounting. Tests: ordering,
-   backpressure, close and drain, cancellation; round-trip and throughput
-   performance tests.
-6. **Shared memory.** Sending `SharedBuffer` (needs SEP-044 stage 2). Tests:
-   the atomics performance test, unmap after the last handle.
-7. **Documentation.** `docs/lang/` page and runnable `docs/examples/`
-   programs; set this SEP to `partial` (Windows deferred, as in SEP-040).
+- `tests/cli/test_std_worker.py`: the module, E0329 to E0331, and every sendable
+  type.
+- `tests/e2e/workers/test_runtimes.py` and `test_transfer.py`: two runtimes on two
+  threads, and the transfer of values, from C.
+- `tests/e2e/workers/test_values.py`, `test_endings.py`, and `test_channels.py`:
+  programs. Most run three times: as built, under AddressSanitizer with leaks,
+  and under ThreadSanitizer.
 
 ## Alternatives considered
 

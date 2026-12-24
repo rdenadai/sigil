@@ -24,11 +24,8 @@ import subprocess
 import sys
 import traceback
 from argparse import ArgumentParser, Namespace
-from dataclasses import fields, is_dataclass
 from hashlib import sha256
 from pathlib import Path
-from pprint import pformat, pprint
-from reprlib import Repr
 
 from src import diagnostics
 from src.build_cache import BuildCache, cache_key
@@ -50,6 +47,7 @@ from src.cli.toolchain import (
     shared_library_command,
     shared_library_suffix,
 )
+from src.dump import dump
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
@@ -110,8 +108,20 @@ ENV_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_env_", re.MULTILINE)
 SHARED_MEMORY_SOURCES = ("std/shared.c",)
 SHARED_MEMORY_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_shared_", re.MULTILINE)
 
+# The threads of std.worker, linked only into programs that import it.
+WORKER_RUNTIME_SOURCES = ("workers/transfer.c", "workers/port.c", "workers/channel.c", "workers/worker.c")
+WORKER_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:worker|sender|receiver)_", re.MULTILINE)
+
 # The storage, kernels and text of Matrix, linked only into programs that use one.
-MATRIX_RUNTIME_SOURCES = ("matrix/matrix.c", "matrix/from_values.c", "matrix/to_values.c", "matrix/render.c")
+MATRIX_RUNTIME_SOURCES = (
+    "matrix/matrix.c",
+    "matrix/elementwise.c",
+    "matrix/reduce.c",
+    "matrix/product.c",
+    "matrix/from_values.c",
+    "matrix/to_values.c",
+    "matrix/render.c",
+)
 MATRIX_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_matrix_", re.MULTILINE)
 
 # The cases, generators and choices of property tests, linked only into test binaries that have one.
@@ -158,6 +168,12 @@ def shared_memory_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in SHARED_MEMORY_SOURCES]
 
 
+def worker_runtime_inputs() -> list[str]:
+    """Return the C sources of std.worker; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in WORKER_RUNTIME_SOURCES]
+
+
 def matrix_runtime_inputs() -> list[str]:
     """Return the C sources of Matrix; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
@@ -185,7 +201,8 @@ def runtime_link_options(
 ) -> dict[str, bool]:
     """The runtime arguments of `link_program` for an analyzed graph and its linked LLVM IR."""
     # A native that waits creates Tasks even when no Sigil code uses async syntax.
-    waits = EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
+    workers = WORKER_SYMBOLS.search(llvm_ir) is not None
+    waits = workers or EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
     uses_async = waits or any(module.get("uses_async") for module in analyses.values())
     return {
         "async_runtime": uses_async,
@@ -193,6 +210,7 @@ def runtime_link_options(
         "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "environment": ENV_SYMBOLS.search(llvm_ir) is not None,
         "shared_memory": SHARED_MEMORY_SYMBOLS.search(llvm_ir) is not None,
+        "workers": workers,
         "matrices": MATRIX_SYMBOLS.search(llvm_ir) is not None,
         "properties": PROPERTY_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
@@ -260,6 +278,7 @@ def link_program(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    workers: bool = False,
     matrices: bool = False,
     properties: bool = False,
     generators: bool = False,
@@ -283,6 +302,7 @@ def link_program(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        workers=workers,
         matrices=matrices,
         properties=properties,
         generators=generators,
@@ -306,6 +326,7 @@ def _runtime_sources(
     files: bool,
     environment: bool,
     shared_memory: bool,
+    workers: bool,
     matrices: bool,
     properties: bool,
     generators: bool,
@@ -330,6 +351,9 @@ def _runtime_sources(
         if sys.platform.startswith("linux"):
             # glibc before 2.34 has shm_open in a library of its own.
             libraries = libraries.extended(LinkOptions(("rt",)))
+    if workers:
+        cflags = [*cflags, "-pthread"]
+        inputs += worker_runtime_inputs()
     if matrices:
         inputs += matrix_runtime_inputs()
     if properties:
@@ -352,6 +376,7 @@ def archive_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    workers: bool = False,
     matrices: bool = False,
     properties: bool = False,
     generators: bool = False,
@@ -372,6 +397,7 @@ def archive_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        workers=workers,
         matrices=matrices,
         properties=properties,
         generators=generators,
@@ -404,6 +430,7 @@ def shared_library(
     files: bool = False,
     environment: bool = False,
     shared_memory: bool = False,
+    workers: bool = False,
     matrices: bool = False,
     properties: bool = False,
     generators: bool = False,
@@ -426,6 +453,7 @@ def shared_library(
         files=files,
         environment=environment,
         shared_memory=shared_memory,
+        workers=workers,
         matrices=matrices,
         properties=properties,
         generators=generators,
@@ -443,30 +471,6 @@ def shared_library(
         shared_library_command(compiler, [str(obj_path), *runtime_objects], str(library_path), link, str(exports_file))
     )
     return True
-
-
-class _BoundedDump(Repr):
-    def repr1(self, value: object, level: int) -> str:
-        if isinstance(value, dict):
-            # AnalysisResult is a dict subclass.
-            return self.repr_dict(value, level)
-        if is_dataclass(value) and not isinstance(value, type):
-            if level <= 0:
-                return self.fillvalue
-            contents = ", ".join(
-                f"{field.name}={self.repr1(getattr(value, field.name), level - 1)}"
-                for field in fields(value)
-                if field.repr
-            )
-            return f"{type(value).__name__}({contents})"
-        return super().repr1(value, level)
-
-
-def _dump(value: object, *, pretty: bool = False) -> str:
-    try:
-        return pformat(value) if pretty else repr(value)
-    except RecursionError:
-        return _BoundedDump(maxlevel=16).repr(value)
 
 
 def build_parser() -> ArgumentParser:
@@ -719,7 +723,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         if args.verbose:
             print("Tokens:")
             print("-" * 20)
-            pprint(tokens)
+            print(dump(tokens, pretty=True))
         token_path.write_text("\n".join(map(str, tokens)))
 
     ast = None
@@ -736,8 +740,8 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         if args.verbose:
             print("\nAST:")
             print("-" * 20)
-            print(_dump(ast, pretty=True))
-        ast_path.write_text(_dump(ast))
+            print(dump(ast, pretty=True))
+        ast_path.write_text(dump(ast))
 
     module_graph = None
     if not errors and ast is not None:
@@ -788,7 +792,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
         if args.verbose:
             print("\nSemantic Analysis:")
             print("-" * 20)
-            print(_dump(analysis, pretty=True))
+            print(dump(analysis, pretty=True))
 
     if args.check:
         if args.format == "json":
@@ -834,7 +838,7 @@ def _compile(args: Namespace, source_path: Path, source_bytes: bytes, build_dir:
     if args.verbose:
         print("\nLLVM IR:")
         print("-" * 20)
-        pprint(llvm_ir)
+        print(llvm_ir)
 
     if not llvm_ir:
         print("Error: LLVM IR generation failed.", file=sys.stderr)

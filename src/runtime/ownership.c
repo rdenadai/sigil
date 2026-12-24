@@ -1,5 +1,6 @@
 #include "runtime_internal.h"
 
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 
@@ -7,6 +8,33 @@
 
 static _Atomic uint64_t next_class_id = 1;
 const uint8_t sigil_vtable_marker = 0;
+const sigil_worker_hooks *sigil_workers;
+
+void sigil_report(const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    if (sigil_in_worker()) {
+        char message[512];
+        vsnprintf(message, sizeof(message), format, arguments);
+        sigil_workers->report(message);
+    } else {
+        /* Keep the output printed before the failure: abort does not flush stdio. */
+        fflush(stdout);
+        vfprintf(stderr, format, arguments);
+        fputc('\n', stderr);
+        fflush(stderr);
+    }
+    va_end(arguments);
+}
+
+void sigil_stop(int status) {
+    if (sigil_workers != NULL) {
+        if (sigil_workers->in_worker()) sigil_workers->trap();
+        sigil_workers->leave();
+    }
+    if (status == SIGIL_ABORT) abort();
+    exit(status);
+}
 
 void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index) {
     if (vtable[1] != &sigil_vtable_marker) return vtable[legacy_index];
@@ -32,8 +60,8 @@ static _Thread_local sigil_snapshot_frame *active_snapshots;
 void *sigil_snapshot_enter(const void *source) {
     for (sigil_snapshot_frame *frame = active_snapshots; frame != NULL; frame = frame->previous) {
         if (frame->source == source) {
-            fputs("Cyclic class snapshot\n", stderr);
-            abort();
+            sigil_report("Cyclic class snapshot");
+            sigil_stop(SIGIL_ABORT);
         }
     }
     sigil_snapshot_frame *frame = malloc(sizeof(*frame));
@@ -122,7 +150,7 @@ void sigil_class_release_restore(sigil_release_state state) {
 
 void sigil_class_refuse_frozen(void) {
     sigil_refuse_frozen(1, "object");
-    exit(1);
+    sigil_stop(1);
 }
 
 void sigil_protocol_retain(void *object, void *witness) {
@@ -178,9 +206,13 @@ void sigil_closure_release(void *environment) {
 }
 
 void sigil_runtime_error(const char *operation, int64_t index, uint64_t length, int indexed) {
-    if (indexed) fprintf(stderr, "Runtime error: %s: index %lld out of range for length %llu\n", operation, (long long)index, (unsigned long long)length);
-    else fprintf(stderr, "Runtime error: %s: separator must not be empty\n", operation);
-    exit(1);
+    if (indexed) {
+        sigil_report("Runtime error: %s: index %lld out of range for length %llu", operation, (long long)index,
+                     (unsigned long long)length);
+    } else {
+        sigil_report("Runtime error: %s: separator must not be empty", operation);
+    }
+    sigil_stop(1);
 }
 
 /* The same stop for the collections written in Sigil, in std.collections. */

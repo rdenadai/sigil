@@ -186,7 +186,7 @@ The rules are:
 - Its result is not a compile-time constant, so it cannot be an array length.
 - A native function cannot have default values or type parameters. The one
   exception: `std.worker` natives take type parameters, and their lowering
-  receives the type-ops descriptor of each type argument
+  receives a description of each type argument
   ([SEP-045](045-workers-and-isolates.md)).
 - A C function that returns a list gets the type-ops descriptor of the elements
   as an extra last argument.

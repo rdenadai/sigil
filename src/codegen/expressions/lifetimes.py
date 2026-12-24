@@ -73,6 +73,8 @@ _RUN_METHODS = {
     ASTType.CAST_EXPRESSION,
     ASTType.CHAINED_COMPARISON_EXPRESSION,
     ASTType.LOGICAL_EXPRESSION,
+    ASTType.MAP_LITERAL,
+    ASTType.SET_LITERAL,
     ASTType.STRING_TEMPLATE,
 }
 # The body of a declaration or a lambda runs later, not in the expression that contains it.

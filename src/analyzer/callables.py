@@ -122,6 +122,8 @@ class CallableAnalyzerMixin:
         builtin_integer_snapshots = {}
         len_receiver = None
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+            if node.value == "hash":
+                return self._visit_hash_call(node)  # type: ignore[attr-defined]
             spreads = [argument for argument in node.children if argument.type == ASTType.SPREAD_EXPRESSION]
             multi_spread = bool(
                 spreads
@@ -403,7 +405,7 @@ class CallableAnalyzerMixin:
             self._validate_builtin_arguments(node, arguments)
             if node.value == "len" and self._len_method(self._node_type(arguments[0]), node):  # type: ignore[attr-defined]
                 if len_receiver is not None:
-                    return self._visit_len_method(node, len_receiver)
+                    return self._visit_method_of_call(node, len_receiver, "len")
                 self._raise_error("len cannot spread a value with a len method", node, code="E0307")  # type: ignore[attr-defined]
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol, own)
@@ -498,16 +500,18 @@ class CallableAnalyzerMixin:
             )
         return True
 
-    def _visit_len_method(self: Any, node: ASTNode, receiver: ASTNode) -> ASTNode:
+    def _visit_method_of_call(
+        self: Any, node: ASTNode, receiver: ASTNode, method: str, metadata: dict[str, Any] | None = None
+    ) -> ASTNode:
         """Analyze `len(value)` as the call `value.len()`, rewriting the node in place."""
-        call = ASTNode(type=ASTType.CALL_EXPRESSION, value="len", token=node.token)
+        call = ASTNode(type=ASTType.CALL_EXPRESSION, value=method, token=node.token, metadata=metadata or {})
         node.type = ASTType.CLASS_MEMBER_ACCESS
         node.children = [call]
         node.metadata = {}
         if receiver.type == ASTType.IDENTIFIER:
             node.value = receiver.value
         else:
-            node.value = f"__len_receiver_{node.token.line}_{node.token.column}"
+            node.value = f"__{method}_receiver_{node.token.line}_{node.token.column}"
             node.metadata["junction_receiver_expression"] = receiver
         return self.visit(node)
 

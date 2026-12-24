@@ -101,6 +101,7 @@ def test_values_that_fit(tmp_path: Path, body: str) -> None:
         ("let a: Result[Port, string] = Ok(0)", "E0401", BAD_PORT),
         ("let a: Box[Port] = Box { v: 0 }", "E0401", BAD_PORT),
         ("let a = lambda q: Port -> Port => 0", "E0401", BAD_PORT),
+        ("let a: Port", "E0300", "'a' needs a value: Port has no default"),
         ("let a: Port = n", "E0300", NO_CHECK),
         ("let a: Port = p + 1", "E0300", NO_CHECK),
         ("let a: Port = -p", "E0300", NO_CHECK),

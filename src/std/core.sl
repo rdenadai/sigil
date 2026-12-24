@@ -12,3 +12,11 @@ export protocol Stringable:
 # len(x) gives the number of elements.
 export protocol Sized:
     fn len(self) -> int64
+
+# a == b, a != b, x in list and list.contains(x) compare with it.
+export protocol Equatable:
+    fn equals(self, other: Self) -> bool
+
+# hash(x), the elements of a set and the keys of a map. Equal values have equal hashes.
+export protocol Hashable(Equatable):
+    fn hash(self) -> int64

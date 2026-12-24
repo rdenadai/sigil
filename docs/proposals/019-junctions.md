@@ -24,6 +24,7 @@ when a boolean result is collapsed: `any` uses OR and `all` uses AND.
 
 ## Aliases
 
+After a dot, `any` and `all` are names of methods, as in `mask.all()`.
 The mathematical symbols `∃` and `∀` are lexer aliases for `any` and `all`
 respectively. They produce the same `TokenKeyword` as the ASCII form. The
 full alias table lives in [Operators](004-operators.md).

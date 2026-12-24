@@ -105,7 +105,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [042](042-standard-library-modules.md) | Standard Library Modules | implemented | 2026-12-16 | 2026-12-17 | 2026-12-18 | |
 | [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
 | [044](044-process.md) | Child Processes and Shared Buffers | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
-| [045](045-workers-and-isolates.md) | Workers and Isolates | accepted | 2026-12-18 | 2026-12-18 |  | |
+| [045](045-workers-and-isolates.md) | Workers and Isolates | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
 | [046](046-pure-functions.md) | Pure Functions | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [047](047-design-by-contract.md) | Design by Contract | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |
 | [048](048-refinement-types.md) | Refinement Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-24 | |

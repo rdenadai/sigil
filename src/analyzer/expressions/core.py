@@ -23,6 +23,7 @@ from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.field_targets import FieldTargetAnalyzerMixin
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.expressions.templates import StringTemplateAnalyzerMixin
+from src.analyzer.expressions.equality import EqualityAnalyzerMixin
 from src.analyzer.expressions.text import TextAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.matrix.methods import MATRIX_LENGTH_HELP
@@ -93,6 +94,7 @@ class ExpressionAnalyzerMixin(
     MemberExpressionAnalyzerMixin,
     FieldTargetAnalyzerMixin,
     StringTemplateAnalyzerMixin,
+    EqualityAnalyzerMixin,
     TextAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
     CallableAnalyzerMixin,
@@ -219,7 +221,7 @@ class ExpressionAnalyzerMixin(
             self._raise_error(f"Undefined variable '{node.value}'", node, code="E0361")
         node.metadata["resolved_symbol"] = symbol
         if isinstance(symbol, FunctionSymbol):
-            self._reject_variadic_c_value(symbol, node)  # type: ignore[attr-defined]
+            self._reject_call_only_value(symbol, node)  # type: ignore[attr-defined]
             if symbol.codegen_name is not None:
                 node.metadata["codegen_name"] = symbol.codegen_name
             if isinstance(symbol.declaration, ASTNode):
@@ -429,6 +431,8 @@ class ExpressionAnalyzerMixin(
                     f"Cannot compare identity of {left} with {right}", node, TypeMismatchError, code="E0300"
                 )
             return BOOL
+        if isinstance(left, MatrixType) or isinstance(right, MatrixType):
+            return self._matrix_operation(operator, left, right, node)  # type: ignore[attr-defined]
         if operator in {"<", "<=", ">", ">="}:
             if left != right or left not in ORDERED_TYPES:
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
@@ -753,8 +757,8 @@ class ExpressionAnalyzerMixin(
         refined = payload_type.wide
         payload_type = refined or payload_type
         result = self._binary_result(operator[:-1], payload_type, value_type, node)
-        if result == COMPLEX and payload_type != COMPLEX:
-            self._raise_error(f"Cannot assign complex to {target_type}", node, TypeMismatchError, code="E0300")
+        if result != payload_type and (result == COMPLEX or isinstance(result, MatrixType)):
+            self._raise_error(f"Cannot assign {result} to {target_type}", node, TypeMismatchError, code="E0300")
         return refined or target_type  # The result of an operation has no refinement.
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:

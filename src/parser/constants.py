@@ -50,10 +50,11 @@ COLLECTION_ANNOTATIONS = {
     TokenAnnotationTypes.CALLABLE,
 }
 TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
-# What can follow a dot. `from` is there for `Port.from(x)` of a refinement type.
-MEMBER_NAMES: set[str] = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenKeyword.FROM} | TYPE_ANNOTATIONS
 # `set` is a type, and also the method that changes one element of a list, an array, or a map.
 METHOD_NAMES: set[str] = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.SET}
+# After a dot no type and no junction can start, so these words are names there: `mask.all()`, or `Port.from(x)`
+# of a refinement type.
+MEMBER_NAMES: set[str] = METHOD_NAMES | TYPE_ANNOTATIONS | {TokenKeyword.ALL, TokenKeyword.ANY, TokenKeyword.FROM}
 TYPE_DEFAULT_FACTORIES = {
     TokenAnnotationTypes.BOOL: lambda: ASTNode(type=ASTType.BOOLEAN_LITERAL, value="false", token=None),
     TokenAnnotationTypes.BYTE: lambda: ASTNode(type=ASTType.BYTE_LITERAL, value="0b0", token=None),

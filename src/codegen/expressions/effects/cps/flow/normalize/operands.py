@@ -1,7 +1,7 @@
 """Select operands to stage before a suspension."""
 
 from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS
-from src.analyzer.types import BOOL, COMPLEX, NONE, STRING, FunctionType, ResultType
+from src.analyzer.types import BOOL, COMPLEX, NONE, STRING, FunctionType, MatrixType, ResultType
 from src.lexer.token import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
@@ -323,7 +323,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             return self._cps_unary_operands(expression)
         if expression.type == ASTType.CAST_EXPRESSION and result_type == STRING:
             return self._cps_unary_operands(expression)
-        if not self._cps_scalar_type(result_type) or result_type == NONE:
+        if not isinstance(result_type, MatrixType) and (not self._cps_scalar_type(result_type) or result_type == NONE):
             return None
         if expression.type == ASTType.CHAINED_COMPARISON_EXPRESSION:
             return self._cps_chained_operands(expression)

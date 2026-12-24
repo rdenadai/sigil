@@ -267,6 +267,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         if isinstance(symbol, VariableSymbol) and member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             node.metadata["module_value_access"] = member
             node.metadata["module_value_symbol"] = symbol
+        self._reject_call_only_value(symbol, member)  # type: ignore[attr-defined]
         type_arguments = member.metadata.get("type_arguments", ())
         if type_arguments and not isinstance(symbol, FunctionSymbol):
             self._raise_error("Type arguments require a function", member, code="E0372")  # type: ignore[attr-defined]
@@ -302,7 +303,6 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         else:
             if isinstance(symbol, (ClassSymbol, EnumSymbol, RecordSymbol, RefinementSymbol)):
                 self._reject_type_value(symbol, f"{node.value}.{member_name}", member)  # type: ignore[attr-defined]
-            self._reject_variadic_c_value(symbol, member)  # type: ignore[attr-defined]
             result_type = symbol.type
         self._record_type(node, result_type)
         if not isinstance(symbol, ModuleSymbol):
@@ -457,7 +457,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             if not isinstance(record, RecordSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node, code="E0362")
             member = node.children[0]
-            attribute = record.fields.get(str(member.value))
+            attribute = self._record_field(record, str(member.value))  # type: ignore[attr-defined]
             if attribute is None:
                 self._raise_error(
                     f"Unknown member '{member.value}' on '{record.name}'",

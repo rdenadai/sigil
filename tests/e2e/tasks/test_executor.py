@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP
-from tests.e2e.tasks.c_harness import EXECUTOR, FIBER, MODES, build_c, run_binary
+from tests.e2e.tasks.c_harness import EXECUTOR, FIBER, MODES, RUNTIME, build_c, run_binary
 from tests.e2e.tasks.tasks_c import PRELUDE
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -444,7 +444,7 @@ int main(int argc, char **argv) {
 @pytest.fixture(scope="module", params=MODES)
 def executor_binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("executor")
-    return build_c(directory, PRELUDE + SCENARIOS, [FIBER, EXECUTOR], asan=request.param)
+    return build_c(directory, PRELUDE + SCENARIOS, [FIBER, EXECUTOR, *sorted(RUNTIME.glob("*.c"))], asan=request.param)
 
 
 @pytest.mark.parametrize(

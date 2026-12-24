@@ -170,6 +170,13 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             ASTType.MATRIX_LITERAL,
         }:
             self._contextualize_literal(value, declared)  # type: ignore[attr-defined]
+        if declared.wide is not None and value.type == ASTType.OBJECT_LITERAL and value.token is None:
+            self._raise_error(
+                f"'{node.value.name}' needs a value: {declared} has no default",
+                node,
+                code="E0300",
+                help="Write a value that satisfies its condition",
+            )
         value_type = self._placed_type(value, declared)  # type: ignore[attr-defined]
         if isinstance(declared, OptionType) and value.type == ASTType.NONE_LITERAL:
             self._record_type(value, declared)
