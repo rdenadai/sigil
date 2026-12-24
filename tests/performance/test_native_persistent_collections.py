@@ -39,14 +39,36 @@ MAP = """
     ids=["vector-set", "vector-append", "vector-pop", "map-replace", "map-add", "map-remove"],
 )
 def test_updates_of_a_large_collection_share_its_tree(tmp_path: Path, start: str, update: str) -> None:
-    program = tmp_path / "program.sl"
-    program.write_text(f"""from std.collections import PersistentMap, PersistentVector
-
-fn main() -> None:{start}
+    check_updates(
+        tmp_path,
+        f"""fn main() -> None:{start}
     for i in range(int64(20000)):
         value := {update}
     print(value.len() >= 80000)
-""")
+""",
+    )
+
+
+def test_a_new_state_in_a_record_shares_the_tree(tmp_path: Path) -> None:
+    check_updates(
+        tmp_path,
+        f"""record State:
+    values: PersistentVector[int64]
+    count: int64 = 0
+
+fn main() -> None:{VECTOR}
+    let state = State {{ values: value }}
+    for i in range(int64(20000)):
+        state := State {{ values: state.values.set(i, -i), count: state.count + 1 }}
+    let (last, _) = (state, 1)
+    print(last.values.len() == 100000 and state.count == 20000)
+""",
+    )
+
+
+def check_updates(tmp_path: Path, source: str) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text(f"from std.collections import PersistentMap, PersistentVector\n\n{source}")
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
 

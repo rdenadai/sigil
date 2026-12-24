@@ -6,7 +6,7 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import CHAR, STRING, ArrayType, CollectionType, MapType, SemanticType, TupleType
+from src.analyzer.types import CHAR, STRING, ArrayType, CollectionType, MapType, MatrixType, SemanticType, TupleType
 from src.parser.schema import ASTNode
 from src.codegen.ffi import compiler_c_function
 
@@ -32,6 +32,8 @@ class CollectionPrintingCodegenMixin:
         """Return the function that prints the value at an address, or None for a type without a printed form."""
         if semantic_type in {CHAR, STRING}:
             return self._printing_runtime(f"sigil_print_{semantic_type}_item", 1)
+        if isinstance(semantic_type, MatrixType):
+            return self._printing_runtime("sigil_matrix_print_item", 1)
         if isinstance(semantic_type, TupleType) and not semantic_type.variadic:
             elements = semantic_type.elements
         elif isinstance(semantic_type, MapType):

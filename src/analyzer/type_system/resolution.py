@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.matrix.elements import matrix_element_problem
 from src.analyzer.symbols import ClassSymbol, EnumSymbol, FunctionSymbol, HandleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
@@ -27,6 +28,7 @@ from src.analyzer.types import (
     INT8,
     IteratorType,
     MapType,
+    MatrixType,
     NONE,
     OBJECT,
     OptionType,
@@ -96,6 +98,8 @@ class TypeResolutionMixin:
                 return CSTRING
             if isinstance(symbol, HandleSymbol) and symbol.type_parameters:
                 self._raise_error(f"Generic type '{type_name}' expects 1 argument(s), got 0", node=None, code="E0372")
+            if symbol is None and type_name == "Matrix":
+                return MatrixType(FLOAT64)
             if isinstance(symbol, ProtocolSymbol):
                 if symbol.type_parameters:
                     self._raise_error(
@@ -219,6 +223,8 @@ class TypeResolutionMixin:
         symbol = self.current_scope.lookup(type_name)
         if symbol is None and type_name == "cstring":
             return CSTRING
+        if symbol is None and type_name == "Matrix":
+            return MatrixType(FLOAT64)
         if symbol is None and type_name == "ptr":
             self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
         if symbol is None and type_name == "Task":
@@ -259,6 +265,8 @@ class TypeResolutionMixin:
                 if str(value) == "ptr":
                     self._raise_error("ptr requires a target type: ptr[T]", node, code="E0333")
                 return CSTRING
+            if str(value) == "Matrix" and self.current_scope.lookup("Matrix") is None:
+                return MatrixType(FLOAT64)
             if str(value) == "PipelineError":
                 return ClassType("PipelineError")
             parameter = self._lookup_type_parameter(str(value))
@@ -337,6 +345,12 @@ class TypeResolutionMixin:
         if str(value) == "Task" and self.current_scope.lookup("Task") is None:
             # A user type named Task wins; the compiler-owned Task applies only when nothing else is declared.
             return self._task_type_from_ast(args, node)
+        if str(value) == "Matrix" and self.current_scope.lookup("Matrix") is None:
+            if len(args) != 1:
+                self._raise_error("Matrix expects one element type: Matrix[T]", node, code="E0372")
+            if problem := matrix_element_problem(args[0]):
+                self._raise_error(problem, node, code="E0372")
+            return MatrixType(args[0])
         if str(value) == "ptr" and self.current_scope.lookup("ptr") is None:
             # A user type named ptr wins, as for Task.
             if len(args) != 1:

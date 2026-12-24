@@ -1,0 +1,105 @@
+# `std.matrix`: Create and Convert Matrices
+
+**Status: partial.** Constructors and conversions work. Arithmetic, comparisons,
+`matmul`, and reductions are not implemented yet; see
+[SEP-059](../../proposals/059-numeric-matrices.md).
+
+[Matrices](../02-intermediate/11-matrices.md) explains the type `Matrix[T]` and its
+literal `m![...]`, which need no import.
+
+```sigil
+import std.matrix as matrix
+from std.matrix import MatrixError
+
+fn main() -> Result[None, MatrixError]:
+    let table = try matrix.from_flat[int32]([1, 2, 3, 4, 5, 6], [2, 3])
+    print(table)
+    print(try table.to_rows())
+    return Ok(None)
+```
+
+This prints the matrix, and then `[[1, 2, 3], [4, 5, 6]]`.
+
+In the signatures below, `T` is the element type. A call can write it, as in
+`matrix.zeros[int32]([2, 2])`. Otherwise it is the expected type, as in
+`let m: Matrix[int32] = matrix.zeros([2, 2])`, and without one it is `float64`. It
+never comes from the values. `V` is the type of the values, which a call never writes.
+
+## Constructors
+
+```text
+fn scalar[T](value: T) -> Matrix[T]
+fn zeros[T](shape: list[int64]) -> Matrix[T]
+fn ones[T](shape: list[int64]) -> Matrix[T]
+fn full[T](shape: list[int64], value: T) -> Matrix[T]
+fn zeros_like[T](m: Matrix[T]) -> Matrix[T]
+fn ones_like[T](m: Matrix[T]) -> Matrix[T]
+fn full_like[T](m: Matrix[T], value: T) -> Matrix[T]
+```
+
+- `scalar` gives a matrix without dimensions. Read its element with `get([])`.
+- A shape can have a zero, as in `[0, 3]`, and at most 32 dimensions.
+- The `*_like` functions take the shape and the element type of `m`.
+- A negative dimension, or a shape that does not fit in memory, stops the program.
+
+## Conversions
+
+```text
+fn from_list[T, V](values: V) -> Result[Matrix[T], MatrixError]
+fn from_array[T, V](values: V) -> Result[Matrix[T], MatrixError]
+fn from_rows[T, V](rows: V) -> Result[Matrix[T], MatrixError]
+fn from_nested[T, V](values: V) -> Result[Matrix[T], MatrixError]
+fn from_flat[T, V](values: V, shape: list[int64]) -> Result[Matrix[T], MatrixError]
+```
+
+- `from_list` reads one list, and `from_array` one array.
+- `from_rows` reads two levels of lists or arrays, and `from_nested` any number.
+- `from_flat` reads a list or an array row by row into a shape.
+
+Integers go into any numeric element type when they fit exactly, and `float32` goes
+into `float64`. Other types are an error of the compiler: convert them first.
+
+A matrix has the methods for the other direction:
+
+| Method | Result | Needs |
+|---|---|---|
+| `to_list()` | `Result[list[T], MatrixError]` | one dimension |
+| `to_rows()` | `Result[list[list[T]], MatrixError]` | two dimensions |
+| `to_flat_list()` | `Result[list[T], MatrixError]` | |
+| `to_array()` | the declared array | one dimension for each `array` in the type |
+| `to_nested()` | the declared lists or arrays | one dimension for each level |
+
+`to_array` and `to_nested` read their type from the place of the result: a declared
+variable, a return type, an argument, or a field.
+
+```sigil
+from std.matrix import MatrixError
+
+fn main() -> Result[None, MatrixError]:
+    let m = m![[1, 2], [3, 4]]
+    let fixed: array[array[float64, 2], 2] = try m.to_array()
+    let lists: list[list[float64]] = try m.to_nested()
+    print(fixed)
+    print(lists)
+    return Ok(None)
+```
+
+Nested lists cannot hold every shape: `[0, 3]` and `[0, 5]` are both `[]`. Use
+`to_flat_list` and `shape`, and then `from_flat`, to get the same matrix back.
+
+## Errors
+
+`MatrixError` has a `code` and a `message`. When `main` returns one, the program
+prints `matrix error [code]: message` and exits with status 1.
+
+| Code | Meaning |
+|---|---|
+| `ragged` | two rows of one level have different lengths |
+| `conversion` | an integer has no exact value in the element type |
+| `rank` | the matrix has another number of dimensions |
+| `length` | an array has another length, or a shape another number of elements |
+| `shape` | a dimension is negative, or there are more than 32 |
+| `size` | the number of elements is too large for any memory |
+| `memory` | there is not enough memory |
+
+Designed in: [SEP-059: Numeric Arrays and Matrices](../../proposals/059-numeric-matrices.md), [SEP-042: Standard Library Modules](../../proposals/042-standard-library-modules.md).

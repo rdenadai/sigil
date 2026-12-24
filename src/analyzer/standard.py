@@ -16,6 +16,7 @@ from src.analyzer.types import (
     FunctionType,
     IteratorType,
     MapType,
+    MatrixType,
     OptionType,
     PipeType,
     ReceiverType,
@@ -38,6 +39,7 @@ FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
 SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
 WORKER_ERROR = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
+MATRIX_ERROR = RecordType(qualified_codegen_name("std.matrix", "MatrixError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
 STD_ERRORS: dict[SemanticType, str] = {
@@ -46,6 +48,7 @@ STD_ERRORS: dict[SemanticType, str] = {
     PROCESS_ERROR: "process",
     SHARED_ERROR: "shared",
     WORKER_ERROR: "worker",
+    MATRIX_ERROR: "matrix",
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
@@ -94,6 +97,10 @@ _STREAM_FUNCTIONS: dict[str, tuple[dict[str, SemanticType], SemanticType, str]] 
 # The type parameter of a native that works on every type. Its C function takes the type-ops descriptor of the type
 # first, and pointers to the values.
 _T = TypeParameterType("T")
+_V = TypeParameterType("V")
+
+_INDICES = CollectionType("list", INT64)
+_MATRIX_RESULT = ResultType(MatrixType(_T), MATRIX_ERROR)
 
 _AT: dict[str, SemanticType] = {"buffer": SHARED_BUFFER, "offset": INT64}
 
@@ -205,6 +212,13 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
     },
     "std.shared": _shared_functions(),
     "std.worker": _worker_functions(),
+    # The matrix kernels take the numbers of their types; see src/codegen/matrix/natives.py.
+    "std.matrix": {
+        "create": ({"operation": STRING, "shape": _INDICES, "fill": INT32}, MatrixType(_T), "sigil_matrix_create"),
+        "fill": ({"operation": STRING, "shape": _INDICES, "value": _T}, MatrixType(_T), "sigil_matrix_fill"),
+        "nest": ({"operation": STRING, "values": _V}, _MATRIX_RESULT, "sigil_matrix_nest"),
+        "flat": ({"operation": STRING, "values": _V, "shape": _INDICES}, _MATRIX_RESULT, "sigil_matrix_flat"),
+    },
     "std.collections": {
         # Stops the program like an invalid list index does.
         "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error"),
@@ -304,6 +318,7 @@ _PRIVATE_NATIVES = frozenset(
     | {("std.io", name) for name in _NATIVE_FUNCTIONS["std.io"] if name.startswith(("file_", "buffer_", "standard_"))}
     | {("std.path", "working_dir")}
     | {("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]}
+    | {("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]}
     | {("std.testing", name) for name in _NATIVE_FUNCTIONS["std.testing"]}
     | {("std.process", name) for name in ("start_child", "child_pipe", "read_all")}
 )
@@ -321,6 +336,7 @@ PURE_NATIVES = frozenset(
         ("std.io", "decode_utf8"),
         ("std.io", "encode_utf8"),
         *(("std.collections", name) for name in _NATIVE_FUNCTIONS["std.collections"]),
+        *(("std.matrix", name) for name in _NATIVE_FUNCTIONS["std.matrix"]),
     )
 )
 _READS_BUFFER = frozenset(

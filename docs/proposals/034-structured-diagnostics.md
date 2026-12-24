@@ -136,7 +136,7 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0364` | Value is not callable |
 | `E0365` | Invalid assignment target |
 | `E0366` | Write to a constant, immutable, or captured binding ([SEP-002](002-variables.md)) |
-| `E0367` | Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, or a field not initialized ([SEP-002](002-variables.md)) |
+| `E0367` | Initialization error: `=` on an initialized binding, `:=` on an uninitialized one, a field not initialized, or a field that a constructor uses before it has a value ([SEP-002](002-variables.md)) |
 | `E0368` | Member not accessible here: private, static through an instance, or an instance member through its class ([SEP-012](012-classes.md)) |
 | `E0369` | Return rule broken: a path without a return, or a wrong `main` or iterator-loop return type |
 | `E0370` | `break`, `continue`, or `return` outside its construct or inside `finally` ([SEP-006](006-control-flow.md)) |
@@ -166,13 +166,14 @@ are reserved for SEP-044 and E0355-E0359 for SEP-038. The codes are:
 | `E0394` | A `linear` variable is not finished on a path ([SEP-025](025-linear-types.md)) |
 | `E0395` | Wrong use of a `linear` or `affine` variable: after its end, by a second name, or where no path can be followed ([SEP-025](025-linear-types.md)) |
 | `E0396` | Test parameter without a builtin generator ([SEP-054](054-property-based-testing.md#generators)) |
+| `E0397` | Matrix literal with rows of different shapes, a spread, or too many dimensions ([SEP-059](059-numeric-matrices.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
 and help text must be actionable without requiring users to infer the
 compiler's intent. Analyzer errors receive codes at their source: the analyzer's
 error helper requires one, and a test checks every call. Among lexer and parser
-errors only `E0388` and `E0389` have a code; the others keep the one-line
+errors only `E0388`, `E0389` and `E0397` have a code; the others keep the one-line
 `Error: ...` text form.
 
 Row types use `E0301` for a value that is not a record, `E0302` and `E0303`
@@ -246,6 +247,7 @@ Coded errors include:
 - E0390-E0393 for `pure` functions and `& {}` types (SEP 046).
 - E0394 and E0395 for `linear` and `affine` variables (SEP 025).
 - E0396 for a test parameter without a builtin generator (SEP 054).
+- E0397 for a matrix literal without one shape (SEP 059).
 
 Every analyzer error now has a code, so text output always uses the
 `error[E....]` form with the source line. The JSON `code` falls back to the

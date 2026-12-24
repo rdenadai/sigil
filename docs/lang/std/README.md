@@ -7,6 +7,7 @@ with their signatures, their errors, and a small program.
 |---|---|---|
 | [`std.math`](math.md) | compute roots, powers, logarithms, and angles | |
 | [`std.collections`](collections.md) | change a vector, map, or set and keep every old version | |
+| [`std.matrix`](matrix.md) | create matrices, and convert them from and to lists | [Matrices](../02-intermediate/11-matrices.md) |
 | [`std.fs`](fs.md) | read, write, list, copy, and remove files | [Files](../02-intermediate/08-files.md) |
 | [`std.path`](path.md) | join and split paths as text | [Files](../02-intermediate/08-files.md#paths) |
 | [`std.io`](io.md) | use open files, buffers, and standard streams, and wait in async code | [Files](../02-intermediate/08-files.md#open-files), [Async](../04-expert/02-async.md#waiting-with-stdio) |
@@ -48,11 +49,13 @@ is a record with a `code` for the program and a `message` for people. Compare th
 | `ProcessError` | `std.process` |
 | `SharedError` | `std.shared` |
 | `WorkerError` | `std.worker` |
+| `MatrixError` | `std.matrix` |
 
 When `main` returns an `IoError`, the program prints `io error [code]: message`
-to stderr and exits with status 1. It can also return a `SharedError` or a
-`WorkerError`, and an `async main` a `NetError` or a `ProcessError`; the message
-then starts with `shared`, `worker`, `net`, or `process`.
+to stderr and exits with status 1. It can also return a `SharedError`, a
+`WorkerError`, or a `MatrixError`, and an `async main` a `NetError` or a
+`ProcessError`; the message then starts with `shared`, `worker`, `matrix`, `net`,
+or `process`.
 
 ## Reading a signature
 

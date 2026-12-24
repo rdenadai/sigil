@@ -34,6 +34,7 @@ from src.analyzer.types import (
     IteratorType,
     JunctionType,
     MapType,
+    MatrixType,
     OptionType,
     PointerType,
     ResultType,
@@ -46,6 +47,8 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import walk_nodes
+
+MATRIX_C_HELP = "A matrix has no C layout yet: pass its elements one by one, or copy them into memory that C owns"
 
 C_SCALARS = (BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64)
 _C_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -186,7 +189,9 @@ class ForeignFunctionAnalyzerMixin:
                     node,
                     TypeMismatchError,
                     code="E0333",
-                    help="Use a C scalar, ptr[T] or cstring"
+                    help=MATRIX_C_HELP
+                    if isinstance(parameter, MatrixType)
+                    else "Use a C scalar, ptr[T] or cstring"
                     + ("" if export else ", or string for a C string argument"),
                 )
         if not (is_c_value(signature.returns) or signature.returns == NONE):
@@ -195,7 +200,9 @@ class ForeignFunctionAnalyzerMixin:
                 node,
                 TypeMismatchError,
                 code="E0333",
-                help="Return a C scalar, ptr[T], cstring or None; convert a cstring with string(...)",
+                help=MATRIX_C_HELP
+                if isinstance(signature.returns, MatrixType)
+                else "Return a C scalar, ptr[T], cstring or None; convert a cstring with string(...)",
             )
         if not export and STRING in signature.parameters and is_c_pointer(signature.returns):
             # The temporary C string is freed when the call returns, so a pointer into it would dangle.

@@ -1,7 +1,7 @@
 # Intermediate
 
 This chapter has what a larger program needs: collections, classes, modules,
-pattern matching, files, tests, and packages.
+pattern matching, files, tests, packages, and matrices.
 
 ## Chapters
 
@@ -15,6 +15,7 @@ pattern matching, files, tests, and packages.
 8. [Files](08-files.md) - implemented
 9. [Testing](09-testing.md) - implemented
 10. [Packages](10-packages.md) - implemented
+11. [Matrices](11-matrices.md) - partial
 
 Some pages use `try` and `Result`, which [Result and `try`](../03-advanced/03-result.md)
 explains. The modules that come with the compiler are in

@@ -20,6 +20,15 @@ class Editor:
     fn show(self, title: string) -> None:
         print(`{title}: {', '.join(self.lines.to_list())}`)
 
+# The state of a shop. A sale makes a new state, which shares with the old one everything that did not change.
+record Shop:
+    stock: PersistentMap[string, int32]
+    sales: PersistentVector[string] = PersistentVector[string]([])
+
+fn sell(shop: Shop, name: string) -> Shop:
+    let left = shop.stock.get(name, 0) - 1
+    return Shop { stock: shop.stock.set(name, left), sales: shop.sales.append(name) }
+
 fn main() -> Result[None, PipelineError]:
     let start = PersistentVector[string](['milk', 'bread'])
     let editor = Editor(start, PersistentVector[PersistentVector[string]]([]))
@@ -42,4 +51,13 @@ fn main() -> Result[None, PipelineError]:
     let sold = PersistentSet[string]({'tea'})
     print(sold.add('milk').to_set())
     print(sold.to_set())
+
+    let morning = Shop { stock: PersistentMap({'tea': 3, 'milk': 1}) }
+    let noon = sell(sell(morning, 'tea'), 'milk')
+    print(`tea: {morning.stock.get('tea', 0)}, then {noon.stock.get('tea', 0)}`)
+    print(noon.sales.to_list())
+    print(noon == morning)
+    # Equal content is equal, so a state can be a map key.
+    let seen = {morning: 'morning', noon: 'noon'}
+    print(seen.get(sell(sell(morning, 'tea'), 'milk'), 'never'))
     return Ok(None)

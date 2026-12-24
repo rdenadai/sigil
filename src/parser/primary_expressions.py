@@ -14,11 +14,14 @@ from src.lexer.scanners import match_string_interpolation_internals
 from src.parser.base import ParserBase
 from src.parser.callables import CallableParserMixin
 from src.parser.constants import TYPE_ANNOTATIONS
+from src.parser.matrices import MatrixLiteralParserMixin
 from src.parser.numeric_literals import NumericLiteralParserMixin
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
-class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin, ParserBase):
+class PrimaryExpressionParserMixin(
+    CallableParserMixin, NumericLiteralParserMixin, MatrixLiteralParserMixin, ParserBase
+):
     """Parse factors and their literal forms."""
 
     def _factor(self) -> ASTNode:
@@ -95,6 +98,9 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
             operand = self._expression()
             self._match({TokenDelimiter.RPAREN})
             return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=[operand], token=token)
+
+        if self._starts_matrix_literal(token):
+            return self._matrix_literal()
 
         # Function call, optionally preceded by explicit type arguments.
         if token.type == TokenIdentifier.IDENTIFIER and self._looks_like_record_literal():
