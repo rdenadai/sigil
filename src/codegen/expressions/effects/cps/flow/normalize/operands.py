@@ -39,34 +39,22 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         )
 
     def _cps_normalize_call_statement(self, statement, position):
-        """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`.
-
-        The call may end a member chain such as `entry.value.append(...)`; the receiver chain is kept as is.
-        The staged arguments run before the chain is read, so a handler that reassigns a field of the chain
-        makes the call reach the new value.
-        """
-        chain, call = [], statement
-        while call.type == ASTType.CLASS_MEMBER_ACCESS and len(call.children) == 1:
-            chain.append(call)
+        """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`."""
+        call = statement
+        if call.type == ASTType.CLASS_MEMBER_ACCESS and len(call.children) == 1:
             call = call.children[0]
-        # A chain that starts with a call, such as `m.get('k', []).append(...)`, keeps that call as its receiver.
-        receiver = chain[0].metadata.get("junction_receiver_expression") if chain else None
-        if (
-            call.type != ASTType.CALL_EXPRESSION
-            or any(isinstance(access.metadata.get("junction_receiver_expression"), ASTNode) for access in chain[1:])
-            or any(argument.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for argument in call.children)
+        if call.type != ASTType.CALL_EXPRESSION or any(
+            argument.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for argument in call.children
         ):
             return None
         impure = [
             index for index, argument in enumerate(call.children) if not self._handle_computation_is_pure(argument)
         ]
         if not impure:
-            return self._cps_stage_field_receiver(chain, call, position)
-        # A staged receiver call runs after every argument, so the arguments after the last impure one are bound too.
-        last = len(call.children) - 1 if isinstance(receiver, ASTNode) else impure[-1]
+            return None
         stages, arguments = [], []
         for index, argument in enumerate(call.children):
-            if index > last or argument.type in {ASTType.INTEGER_LITERAL, ASTType.BOOLEAN_LITERAL}:
+            if index > impure[-1] or argument.type in {ASTType.INTEGER_LITERAL, ASTType.BOOLEAN_LITERAL}:
                 arguments.append(argument)
                 continue
             kind = self._node_semantic_type(argument)
@@ -76,119 +64,15 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
             for item in (identifier, binding):
-                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
-                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
+                self._cps_surface_type(item, kind)
             stages.extend(self._cps_stage_binding(binding, f"{position}.argument.{index}"))
             arguments.append(identifier)
-        if isinstance(receiver, ASTNode):
-            # The receiver call runs once, after the arguments, like the rest of the chain.
-            stages.extend(self._cps_stage_receiver(receiver, position))
-        rebuilt = ASTNode(call.type, call.value, arguments, call.token, dict(call.metadata))
+        rebuilt = self._cps_rebuild(call, children=arguments)
         bound = call.metadata.get("bound_arguments")
         if bound is not None:
             replacements = dict(zip(map(id, call.children), arguments, strict=True))
             rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
-        typed = [(rebuilt, call)]
-        copies = {id(call): rebuilt}
-        for access in reversed(chain):
-            metadata = dict(access.metadata)
-            value = access.value
-            if isinstance(receiver, ASTNode) and access is chain[0]:
-                value = f".sigil.effect.receiver.{position}"
-                for key in ("junction_receiver_expression", "resolved_receiver_symbol", "scalar_temporary_receiver"):
-                    metadata.pop(key, None)
-            # A module variable chain emits the member it names here, which must be the staged copy.
-            target = metadata.get("module_value_access")
-            if target is not None and id(target) in copies:
-                metadata["module_value_access"] = copies[id(target)]
-            rebuilt = ASTNode(access.type, value, [rebuilt], access.token, metadata)
-            copies[id(access)] = rebuilt
-            typed.append((rebuilt, access))
-        for node, source in typed:
-            self._synthetic_node_types[self._keep_synthetic_node(node)] = self._node_semantic_type(source)
-            self._analysis["node_types"][self._keep_synthetic_node(node)] = self._node_semantic_type(source)
-        chain, call = [], rebuilt
-        while call.type == ASTType.CLASS_MEMBER_ACCESS:
-            chain.append(call)
-            call = call.children[0]
-        # Read after the arguments, which may change a field of the chain.
-        return [*stages, *(self._cps_stage_field_receiver(chain, call, position) or [rebuilt])]
-
-    def _cps_stage_field_receiver(self, chain, call, position):
-        """Bind the field chain an effectful method call ends, such as `shelf.bag.add('x')`, to a local first.
-
-        The lowering resolves an effectful method on a local receiver; the field reads run before the call, as
-        they do without effects.
-        """
-        receiver_type = call.metadata.get("receiver_type")
-        if (
-            len(chain) < 2
-            or receiver_type is None
-            or any(
-                key in access.metadata
-                for access in chain
-                for key in (
-                    "junction_receiver_expression",
-                    "module_value_access",
-                    "module_member_call",
-                    "module_class_static_call",
-                )
-            )
-            or not self._analyzed_member_effects(chain[-1])
-        ):
-            return None
-        if self._type_substitutions:
-            receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
-        last = chain[-1]
-        metadata = {
-            key: value for key, value in last.metadata.items() if key not in {"receiver_type", "receiver_symbol"}
-        }
-        prefix = ASTNode(last.type, last.value, [], last.token, metadata)
-        typed = [prefix]
-        for access in reversed(chain[:-1]):
-            prefix = ASTNode(access.type, access.value, [prefix], access.token, dict(access.metadata))
-            typed.append(prefix)
-        name = f".sigil.effect.receiver.{position}"
-        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [prefix], prefix.token)
-        typed.append(binding)
-        for node in typed:
-            self._synthetic_node_types[self._keep_synthetic_node(node)] = receiver_type
-            self._analysis["node_types"][self._keep_synthetic_node(node)] = receiver_type
-        member = ASTNode(ASTType.CLASS_MEMBER_ACCESS, name, [call], chain[0].token)
-        self._synthetic_node_types[self._keep_synthetic_node(member)] = self._node_semantic_type(chain[0])
-        self._analysis["node_types"][self._keep_synthetic_node(member)] = self._node_semantic_type(chain[0])
-        return [binding, member]
-
-    def _cps_stage_receiver(self, receiver, position):
-        """Bind the receiver expression of a member chain to the local the rebuilt chain reads."""
-        name = f".sigil.effect.receiver.{position}"
-        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [receiver], receiver.token)
-        kind = self._node_semantic_type(receiver)
-        self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
-        self._analysis["node_types"][self._keep_synthetic_node(binding)] = kind
-        return self._cps_stage_binding(binding, f"{position}.receiver")
-
-    def _cps_normalize_chain_value(self, statement, expression, position):
-        """Stage the arguments of a call that ends a member chain, such as `entry.value.contains(perform E.op())`."""
-        if (
-            expression.type != ASTType.CLASS_MEMBER_ACCESS
-            or len(expression.children) != 1
-            or expression.children[0].type != ASTType.CLASS_MEMBER_ACCESS
-        ):
-            return None
-        staged = self._cps_normalize_call_statement(expression, f"{position}.chain")
-        if staged is None:
-            return None
-        *stages, member = staged
-        children = (
-            [statement.children[0], member]
-            if statement.type == ASTType.ASSIGNMENT_EXPRESSION
-            else [member, *statement.children[1:]]
-        )
-        rewritten = ASTNode(statement.type, statement.value, children, statement.token, dict(statement.metadata))
-        self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
-        self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(statement)
-        return [*stages, *(self._cps_normalize_statement(rewritten, f"{position}.chained") or [rewritten])]
+        return [*stages, rebuilt if call is statement else self._cps_rebuild(statement, children=[rebuilt])]
 
     def _cps_normalized_operands(self, expression):
         result_type = self._node_semantic_type(expression)

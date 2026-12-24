@@ -1,6 +1,5 @@
 """Give a method call that suspends inside a larger expression a statement of its own."""
 
-from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import NONE
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
@@ -34,7 +33,7 @@ _CONSTANTS = {
     ASTType.STRING_LITERAL,
 }
 # Where each statement holds the value that it evaluates.
-_VALUES = {
+VALUE_INDEX = {
     ASTType.ASSIGNMENT_EXPRESSION: 1,
     ASTType.CONSTANT_DECLARATION: 0,
     ASTType.DESTRUCTURING_ASSIGNMENT: 0,
@@ -64,10 +63,6 @@ class MemberCPSCodegenMixin:
         if isinstance(node.metadata.get("junction_receiver_expression"), ASTNode):
             return True
         return node.children[0].type != ASTType.CALL_EXPRESSION or self._cps_staged_arguments(node)
-
-    def _cps_constructs_receiver(self, node, receiver):
-        """Report a new object that reads its arguments before an argument or a default of the method suspends."""
-        return isinstance(receiver.metadata.get("resolved_symbol"), ClassSymbol) and self._cps_staged_arguments(node)
 
     def _cps_staged_arguments(self, node):
         call = node.children[0]
@@ -105,7 +100,7 @@ class MemberCPSCodegenMixin:
             ):
                 stages[-1] = last.children[0]  # There is no value left to hold.
             return stages
-        index = _VALUES.get(statement.type)
+        index = VALUE_INDEX.get(statement.type)
         if index is None:
             value = statement if statement.type in _EAGER else None
         else:

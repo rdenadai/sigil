@@ -9,7 +9,7 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
-# docs/examples/04-expert/20-effects.sl: a value converts in a function with effects as it does in any function.
+# docs/examples/04-expert/20e-effect-values.sl: a value converts in a function with effects as it does in any function.
 
 PRELUDE = """protocol Speaks:
     fn speak(self) -> string:

@@ -143,13 +143,12 @@ with `PipelineError`. Loops over collections, ranges, and strings remain valid.
 Any `try` expression in `finally` must be covered by an exhaustive catch inside
 cleanup.
 
-When a call at the end of a member chain, such as `box.items.append(perform
-Name.get())`, has an argument that performs, the argument runs before the chain
-is read, so a clause that reassigns `box.items` makes the call reach the new
-list. A chain that starts with a call, such as `box.me().items.append(perform
-Name.get())`, runs that call once, after every argument. When that call performs,
-or constructs an object, as in `Box(name).add(perform Name.get())`, it runs
-first, as in code without effects.
+A call reads its receiver or its callee before the arguments, also when one of
+these performs. In `cart.prices.append(perform Prices.of(product))`, a clause
+that replaces `cart.prices` does not move the call to the new list. A value also
+converts to the type of its place as in any function: a function that returns
+`Union[int32, string]` may return the `int32` that an operation gives. See
+[`20e-effect-values.sl`](../../examples/04-expert/20e-effect-values.sl).
 
 ## Surface ergonomics
 

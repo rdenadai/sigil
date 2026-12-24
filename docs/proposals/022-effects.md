@@ -79,6 +79,7 @@ The result converts as a call result does: a `handle` that ends in an `int32`
 may be returned as `Option[int32]`, stored in a wider number, or passed as a
 union, protocol or base class. A function with effects converts a value where it
 returns, stores, or passes it, or resumes with it, exactly as any other function.
+[`20e-effect-values.sl`](../examples/04-expert/20e-effect-values.sl) shows it.
 
 ## Semantics
 
@@ -343,8 +344,9 @@ A method call may suspend in its receiver, in an argument, in an omitted
 default, and in the method itself, each with effects of its own. It may stand
 wherever an expression may: `(perform E.read()).len()`,
 `self.store.save(perform E.read())`, and `resume t.get()` in a clause, or the
-guard of a `match` arm. A receiver that suspends, or that constructs an object,
-runs before the arguments, as in code without effects.
+guard of a `match` arm. The receiver, or the variable with the closure to call,
+is read before the arguments, as in code without effects: a handler that
+replaces it while an argument waits does not change the call.
 A `handle` may also be a statement of its own, which drops its value.
 
 Some forms are not lowered yet:

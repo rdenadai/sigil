@@ -25,7 +25,6 @@ from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
-_NAMES = count()
 # Statements that only drop a value; the lowering handles the other ones, which run a call, itself.
 _DISCARDED = DISCARDED_EXPRESSIONS - {
     ASTType.AWAIT_EXPRESSION,
@@ -482,7 +481,10 @@ class SurfaceCPSCodegenMixin:
 
     def _cps_surface_bind(self, expression, prefix):
         kind = self._node_semantic_type(expression)
-        name = f".sigil.effect.surface.{next(_NAMES)}"
+        # Numbered for each module, so a program always gives the same LLVM IR.
+        if (names := getattr(self, "_cps_surface_names", None)) is None:
+            names = self._cps_surface_names = count()
+        name = f".sigil.effect.surface.{next(names)}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
         self._cps_surface_type(binding, kind)

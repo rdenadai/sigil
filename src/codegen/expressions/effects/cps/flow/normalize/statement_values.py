@@ -4,12 +4,15 @@ from src.analyzer.types import BOOL, NONE
 from src.lexer.token import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
+from .callees import CalleeCPSCodegenMixin
 from .conversions import ConversionCPSCodegenMixin
 from .members import MemberCPSCodegenMixin
 from .operands import OperandCPSCodegenMixin
 
 
-class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixin, ConversionCPSCodegenMixin):
+class StatementValueCPSCodegenMixin(
+    OperandCPSCodegenMixin, MemberCPSCodegenMixin, ConversionCPSCodegenMixin, CalleeCPSCodegenMixin
+):
     def _cps_specialize_method_default(self, node, substitutions):
         copies = {}
 
@@ -179,7 +182,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
 
     def _cps_normalize_statement(self, statement, position):
         """Split a statement where it suspends, or return None when nothing in it needs a stage of its own."""
-        for stage in (self._cps_stage_conversion, self._cps_stage_members):
+        for stage in (self._cps_stage_conversion, self._cps_stage_callee, self._cps_stage_members):
             stages = stage(statement, position)
             if stages is not None:
                 return stages
@@ -345,7 +348,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
         if (
             expression.type == ASTType.CLASS_MEMBER_ACCESS
             and isinstance(receiver, ASTNode)
-            and (not self._handle_computation_is_pure(receiver) or self._cps_constructs_receiver(expression, receiver))
+            and not self._handle_computation_is_pure(receiver)
         ):
             kind = self._node_semantic_type(receiver)
             name = f".sigil.effect.receiver.{position}"
@@ -353,12 +356,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
             self._cps_surface_type(binding, kind)
             staged = self._cps_stage_binding(binding, f"{position}.receiver")
             # A call whose effects are not known, such as one of a generic local function, may have none.
-            if (
-                len(staged) > 1
-                or receiver.type == ASTType.PERFORM_EXPRESSION
-                or self._cps_effectful_call(receiver)
-                or self._handle_computation_is_pure(receiver)
-            ):
+            if len(staged) > 1 or receiver.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(receiver):
                 metadata = dict(expression.metadata)
                 metadata.pop("junction_receiver_expression", None)
                 metadata.pop("resolved_receiver_symbol", None)
@@ -376,9 +374,6 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin, MemberCPSCodegenMixi
                 self._cps_surface_type(rewritten, self._node_semantic_type(statement))
                 normalized = self._cps_normalize_statement(rewritten, f"{position}.member")
                 return [*staged, *(normalized or [rewritten])]
-        chained = self._cps_normalize_chain_value(statement, expression, position)
-        if chained is not None:
-            return chained
         if (
             statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}
             and expression.type == ASTType.MATCH_EXPRESSION
