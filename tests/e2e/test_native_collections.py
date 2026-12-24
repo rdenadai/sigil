@@ -531,7 +531,7 @@ def test_native_compiler_executes_indexed_static_array_iteration(tmp_path: Path)
     let values: array[int32, 2] = ![7, 35]
     let total: int32 = 0
     for index, value in values:
-        total += index + value
+        total += int32(index) + value
     return total
 """,
     )

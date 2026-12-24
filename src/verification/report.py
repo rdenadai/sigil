@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.analyzer.symbols import source_names
-from src.analyzer.types import BOOL, BYTE, NONE, EnumType, SemanticType
+from src.analyzer.types import BOOL
 from src.module_graph import ModuleGraph
 from src.parser.decorators import VERIFY_STRICT
 from src.parser.schema import ASTNode
@@ -16,8 +14,8 @@ from src.verification.cache import AnswerCache
 from src.verification.conditions import Conditions, Obligation, conditions
 from src.verification.program import NotModelled, Program, Subject
 from src.verification.removal import Removal
-from src.verification.script import WIDTHS, Hidden, Sum, Term, Value
-from src.verification.sums import cases, leaves
+from src.verification.script import Value
+from src.verification.shown import Shown, leaves, number_of
 from src.verification.solver import BUILD_RESOURCES, Answer, SolverError, ask, find_solver, question
 
 
@@ -98,18 +96,6 @@ class Report:
         )
 
 
-def _number(value: int, kind: SemanticType) -> int:
-    """The number that these bits mean."""
-    width = WIDTHS.get(kind, 0)
-    return value - 2**width if kind not in {BOOL, BYTE} and value >= 2 ** (width - 1) else value
-
-
-def _shown(value: int, kind: SemanticType) -> str:
-    if kind == BOOL:
-        return "true" if value else "false"
-    return str(_number(value, kind))
-
-
 class Questions:
     """Asks the solver, unless an earlier run saved the answer."""
 
@@ -144,12 +130,17 @@ class Verifier:
         def is_known(line: int | None) -> bool:
             return line is None or line >= facts
 
-        if not is_known(script.first_product):
-            # A product is hard for the solver on bits, and easy with integers of mathematics.
-            answer = ask(whole=True)
-            if answer.state == "unsat" or answer.state == "sat" and is_known(script.first_unknown):
-                return answer
-        return ask(whole=False)
+        # A product is hard for the solver on bits, and easy with integers of mathematics. One with a constant is not
+        # always, so there the integers have their turn when the bits were too hard.
+        bits = None
+        if is_known(script.first_hard_product):
+            bits = ask(whole=False)
+            if bits.state != "unknown" or bits.timed_out or is_known(script.first_product):
+                return bits
+        answer = ask(whole=True)
+        if answer.state == "unsat" or answer.state == "sat" and is_known(script.first_unknown):
+            return answer
+        return bits or ask(whole=False)
 
     def check(self, obligation: Obligation) -> Finding | None:
         if obligation.is_consistency:
@@ -174,7 +165,9 @@ class Verifier:
         parts += [value for _, value in obligation.states]
         parts += [value for call in calls for value in (*call.arguments, call.result, Value(BOOL, call.path))]
         shown = [leaf for value in parts for leaf in leaves(value)]
-        names = list(dict.fromkeys(value.term for value in shown if value.term[0] in "vt" and value.term != "true"))
+        # An element that was read later has a name that this question does not know.
+        terms = [value.term for value in shown if value.term[0] in "vt" and value.term != "true"]
+        names = list(dict.fromkeys(term for term in terms if int(term[1:]) <= obligation.names))
         answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=names)
         if answer.state == "unsat":
             return None
@@ -212,7 +205,7 @@ class Verifier:
             kinds = {value.term: value.kind for value in arguments}
             answer = self._ask(obligation.facts, obligation.path, f"(not {obligation.goal})", names=list(kinds))
             if answer.state == "sat" and answer.values.keys() >= kinds.keys():
-                numbers = [_number(answer.values[name], kind) for name, kind in kinds.items()]
+                numbers = [number_of(answer.values[name], kind) for name, kind in kinds.items()]
                 if numbers not in found:
                     found.append(numbers)
         return found
@@ -226,32 +219,8 @@ class Verifier:
         reason = "it reached its time limit" if answer.timed_out else "it reached its resource limit"
         return Finding("E0426", f"the solver could not {what}", obligation.node, note=reason)
 
-    @staticmethod
-    def _shown_case(value: Sum, text: Callable[[Term], str]) -> str:
-        """The value as Sigil writes it. The solver knows its tag as a number."""
-        tag = text(value.tag)
-        if not tag.isdecimal():
-            return "?"
-        name, fields = cases(value.kind)[int(tag)]
-        parts = list(map(text, value.fields[int(tag)] or ()))
-        if isinstance(value.kind, EnumType):
-            name = f"{source_names(str(value.kind))}.{name}"
-            named = ", ".join(f"{field}: {part}" for field, part in zip(fields, parts, strict=True))
-            return f"{name} {{ {named} }}" if named else name
-        return f"{name}({parts[0]})" if name and parts else name or parts[0]
-
     def _counterexample(self, calls: list[Any], obligation: Obligation, answer: Answer) -> tuple[str, bool]:
-        def text(value: Term) -> str:
-            if isinstance(value, Hidden):
-                return "None" if value.kind == NONE else "..."
-            if isinstance(value, Sum):
-                return self._shown_case(value, text)
-            if value.term.startswith("(_ bv"):
-                return _shown(int(value.term[5:].split()[0]), value.kind)
-            if value.term in {"true", "false"}:
-                return value.term
-            return _shown(answer.values[value.term], value.kind) if value.term in answer.values else "?"
-
+        text = Shown(answer.values, self._found.cases, self._found.script.texts).text
         parts = [f"{name} = {text(value)}" for name, value in self._found.parameters]
         made = [
             f"{call.name}({', '.join(map(text, call.arguments))}) = {text(call.result)}"

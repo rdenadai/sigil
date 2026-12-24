@@ -9,11 +9,11 @@ superseded-by:
 
 # Static Verification
 
-> **Status:** partial. `--verify` proves integer code; see [Status](#status) for what is modelled. An optional layer over
+> **Status:** partial. `--verify` proves code with integers, records, lists, and strings; see [Status](#status) for what is modelled. An optional layer over
 > [SEP-046](046-pure-functions.md), [SEP-047](047-design-by-contract.md), and
 > [SEP-048](048-refinement-types.md).
 
-**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl).
+**Guide:** [Static verification](../lang/04-expert/17-static-verification.md). **Example:** [`32-static-verification.sl`](../examples/04-expert/32-static-verification.sl), [`32a-verified-lists.sl`](../examples/04-expert/32a-verified-lists.sl), and [`32b-verified-strings.sl`](../examples/04-expert/32b-verified-strings.sl).
 
 ## Motivation
 
@@ -159,7 +159,8 @@ The solver must reason about the same values the program computes:
   theory or bounded integers) is per obligation and an implementation
   detail, as long as the result is exact. Today an obligation with a product of two
   variables before it goes to the solver with the integers of mathematics first, and with
-  bits when that cannot decide. The others go with bits only.
+  bits when that cannot decide. The others go with bits. When those reach the resource limit
+  and there is a product with a constant, the integers have a turn too.
 - **Floats** are outside the v1 fragment. A specification that mentions a
   float is checked at run time only. IEEE floating-point theory exists in
   SMT-LIB, but its solvers are slow and its results surprise users.
@@ -167,6 +168,53 @@ The solver must reason about the same values the program computes:
   supports `len`, indexing, and equality.
 - **Classes** and the heap are outside v1, except reading fields of values
   whose type is a record or a sum type.
+
+### Records, sequences and strings
+
+This is what phase 4 covers. Nothing here needs a quantifier or the theory of arrays: every
+question to the solver stays one about numbers and truth values.
+
+- **Records and tuples** are one value for each field. They never change, so a copy is the
+  value itself, and `==` compares the fields. The `invariant` of a record is an obligation where
+  the program builds one, and a fact about every other record of that type.
+- **Lists and arrays** are a length and the elements that the function reads. Two reads
+  at the same index of the same list give the same element. An index out of range is an
+  obligation, because it stops the program. An element of an unknown list has the facts of its
+  type, as a refinement or an `invariant`.
+- **A list is a shared object.** `let other = items` gives the same list a second name, and a change
+  through one of them is seen through both. A function may change only a list that it made
+  itself and that nothing else can hold yet. Any other change is `E0427`: of a parameter, of a
+  list that is in another list or that a call received, and of `on ? xs : ys`. A record and a
+  tuple hold a frozen copy, so a change of the list is not one of theirs. A tuple that is written
+  where a pattern takes it apart, as in `let (a, b) = (xs, 1)`, is never made, and copies nothing.
+- **Loops over lists.** `for x in items` and `for i in 0..items.len()` know the element at each index.
+  A loop that makes its own list longer may not end, so it is proven only partially.
+- **A length is less than 2^48**, because the addresses of a process have at most 48 bits. So
+  `items.len() + 1` cannot overflow.
+- **Something about every element**, as in `==`, `in` and `contains`, holds for the elements that
+  the function reads. For a list with a known small length the solver gets each element.
+- **Calls and lists.** A pure function cannot change a list (`E0391`). After the call of any other
+  function that only its contract describes, nothing is known of a list that the call could
+  reach. A function without a contract is followed, so its changes are exact. Two calls of a pure
+  function with the same arguments give equal lists, but two objects: a change of one is not one
+  of the other. When an argument leads to something that the solver cannot see, as a list in a
+  list or an object in an `Option`, two calls have two unknown results.
+- **Strings** are a length and a number. Two strings are equal when both are the same. No program
+  makes 2^64 strings, so each run can give its strings such numbers. The empty string is the only
+  one with the length 0. A literal has a number of its own, so everything about it is known. The
+  text of a template is unknown, but its values are followed, because they can stop the program.
+  A part of a condition of a string type that has no translation, such as `value.trim() == value`,
+  gives no fact about a value of that type, and `E0427` where the program checks it.
+- **`all` and `any` over a list** are left out. The language has no such form: a junction takes only
+  the members that are written in it. A contract would also need a quantifier, which the rule
+  above excludes. A loop with an `invariant`, or a pure function with a contract, says the same for
+  the elements that a proof reads.
+
+What stays out, and is `E0427` where a function uses it: floats, maps, sets, matrices, the
+persistent collections, lists inside lists, the methods of a list that move its
+elements (`insert`, `remove`, `pop`, `sort`, `reverse`), derived operators
+such as `+` of a record, classes, methods, and of a string the order, the characters (`for`, `get`,
+`in`), the other methods, `string(...)`, and slices. There is no `+` of strings to follow.
 
 ### Termination
 
@@ -265,6 +313,7 @@ define.
 `--verify=remove` leaves out these checks when they are proven:
 
 - integer overflow, division by zero, the overflow of a quotient, and shift counts;
+- the index of `get` of a list or an array;
 - `requires` and the condition of a refinement type, at each call or conversion where they
   are proven;
 - `ensures`, `assert`, and the `invariant` and `decreases` of loops and functions.
@@ -304,8 +353,9 @@ The rules are stricter than those of a warning:
   whoever can change it could then take a check out of the program.
 - Such a build is not cached, so no other build uses its result.
 
-These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, and the
-checks of records and of methods, which are not verified yet.
+These stay, proven or not: the conversion to `byte`, `assert_eq` and `assert_ne`, the checks of
+methods, which are not verified yet, and the index of `set`, because the same call of the
+runtime also refuses the change of a list that something else is reading.
 
 `--check` (and so the editor) runs verification only with `--verify`, and
 then from the cache, plus a small resource limit for what the cache does not
@@ -433,8 +483,10 @@ Settled when the SEP was accepted (2026-12-23):
 Settled by the first version of `--verify` (2026-12-24):
 
 - **Counterexamples** show the parameters as Sigil values, and the result of each
-  call that only its contract describes: `x = 3, half(3) = 1`. How to show
-  sequences is open until they are modelled.
+  call that only its contract describes: `x = 3, half(3) = 1`. A list shows its first
+  elements, `_` for one that nothing reads, and its length when it is long: `[7, _]`,
+  `[0, ...] with 30 elements`. A string that is not in the source shows its length:
+  `'...' with 3 characters`.
 - **Never proven by silence.** A function with one part that has no exact
   translation is reported as not verified (`E0427`), as a whole.
 - **Contradictions are reported** (`E0428`): assumptions that can never hold
@@ -481,7 +533,10 @@ the wider types):
 | builtins | `abs`, `min`, `max`, and `print` of modelled values and templates |
 | code | local variables, assignments, `if`, `? :`, `return`, `assert`, integer constants of modules, and calls by position |
 | values with cases | building them, `==`, `??`, `is None`, `x is T` on an `Option`, and `match` as a value or a statement, with guards and with patterns for cases, fields, literals, ranges, `or`, and `as` |
-| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, with `break`, `continue`, `return`, `invariant`, and `decreases` |
+| records and tuples | building them, fields, copies with `...`, `clone`, `==`, destructuring, patterns, and `invariant` |
+| lists and arrays | literals, also with `...`; `len`, `get`, `set`, `append`, `contains`, `in`, `clone`, `==`; `set` and `append` only of a list that the function made |
+| strings | literals, templates, constants of modules, `len`, `==`, `!=`, and literals as patterns |
+| loops | `loop`, and `for` over a range like `a..b` or `a..=b`, a list, or an array, with `break`, `continue`, `return`, `invariant`, and `decreases` |
 | calls | by contract when the function has one; otherwise the body is followed |
 | recursion | by contract, and `decreases`, also of functions that call each other |
 
@@ -493,16 +548,15 @@ that one of them does match is an obligation too, so nothing rests on the check 
 analyzer.
 
 Not modelled, and so `E0427`: `for` over anything else, such as `range(0, 9, 2)` or a
-list, tuples, `Union`, `try`, a variant with omitted or reordered fields, `**`, `/`, floats, strings,
-collections, records, classes, methods, generic and async functions, effects,
+set, `Union`, `try`, `**`, `/`, floats, maps, sets, matrices,
+the other methods of a list or a string, the order of strings, classes, methods, generic and async functions, effects,
 functions inside functions, decorated functions, named, default and spread arguments,
 module variables, `++`, a compound assignment to a `byte`, bits and shifts in a compound
 assignment, and code outside functions.
 
 The cache of results, `[verify]` in `sigil.toml` and strict mode work as described above.
 
-Phases 1 to 3 are complete. Missing: phases 4 and 5, except for the facts of enums, `Option`,
-and `Result`. The default mode, runtime checking, is
+Phases 1 to 4 are complete. Phase 5 is missing. The default mode, runtime checking, is
 defined by SEP-047 and SEP-048.
 
 ## See also

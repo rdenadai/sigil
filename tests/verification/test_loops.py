@@ -343,3 +343,16 @@ pure fn plain(n: int32) -> int32:
         tmp_path, SPIN + "pure fn g(n: int32) -> int32:\n    requires spin(n) == 7\n    return n\n"
     ).findings
     assert found.message == "'g' is not verified: it uses 'spin' in a condition, which may not end"
+
+
+def test_a_product_with_a_constant_is_not_too_hard(tmp_path: Path) -> None:
+    source = """pure fn least(n: int64) -> int64:
+    requires 0 <= n < 1000000000
+    ensures result >= -100 * n
+    let sum: int64 = 0
+    for i in 0..n:
+        invariant sum >= -100 * i
+        sum -= 100
+    return sum
+"""
+    assert _verify(tmp_path, source).summary == "verified 1 function(s), 0 not proven, 0 not verified"

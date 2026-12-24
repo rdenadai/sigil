@@ -1218,10 +1218,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             element = iterable_type.elements[0]
             self._wrap_conversion(iterable, iterable_type)  # type: ignore[attr-defined]
             self._record_copied_type(iterable, CollectionType("list", element))
-            bindings = (INT32, element) if len(iterators) == 2 else (element,)
+            bindings = (INT64, element) if len(iterators) == 2 else (element,)
         elif isinstance(iterable_type, (CollectionType, ArrayType)):
             if len(iterators) == 2:
-                bindings = (INT32, iterable_type.element)
+                bindings = (INT64, iterable_type.element)
             else:
                 bindings = (iterable_type.element,)
         elif iterable_type == STRING:

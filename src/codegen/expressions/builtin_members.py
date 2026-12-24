@@ -74,7 +74,13 @@ class BuiltinMemberCodegenMixin:
         if member.value in {"get", "remove"}:
             name = "list_pop" if member.value == "remove" else f"{owner}_get"
             slot = self._entry_alloca(self._collection_element_llvm_type(element), f"{name}_value")
-            self._emit_checked_member(name, receiver, self._emit_member_index(arguments[0]), self._void_pointer(slot))
+            operands = (receiver, self._emit_member_index(arguments[0]), self._void_pointer(slot))
+            if "index" in member.metadata.get("proven_traps", ()):
+                self._builder.call(
+                    self._builtin_member_runtime(f"sigil_{name}", _FLAG, _POINTER, _LENGTH, _POINTER), operands
+                )
+            else:
+                self._emit_checked_member(name, *operands)
             return self._load_member_element(slot, element)
         if member.value == "append":
             value, slot = self._emit_member_operand(arguments[0], element, "list_append_value")
