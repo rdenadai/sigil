@@ -411,3 +411,43 @@ fn main() -> None:
 """,
         "none\nnone\nnone\n2\n2.5\n7\nk\ns\n1\nw2\ns2\nw2\n1\n2.5\n7\nk\n2.5\n7\n2\n",
     )
+
+
+def test_a_spread_of_a_variable_joins_a_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """
+class K:
+    pub n: int32 = 1
+
+fn main() -> None:
+    let ints: list[int32] = [1, 2]
+    let f: float32 = 0.5
+    let of: Option[float32] = f
+    let words = [`a{1}`, `b{2}`]
+    let ks = [K()]
+    let mixed = [...words, 4]
+    for each in mixed:
+        match each:
+            n: int32 => print(n)
+            s: string => print(s)
+    let o: list[Option[float32]] = [...ints, of]
+    print(o.get(0) ?? 9.0)
+    let both = [...ks, ...words, true]
+    ks.get(0).n := 7
+    for each in both:
+        match each:
+            k: K => print(k.n)
+            s: string => print(s)
+            b: bool => print(b)
+    let u: list[Union[float32, string]] = [...ints, f, 'x']
+    print(u.len())
+    let li: list[list[int32]] = [[1]]
+    let lf: Option[list[float32]] = [f]
+    let v: list[Option[list[float32]]] = [...li, lf]
+    print(v)
+    let w = [...li, lf]
+    print(w.len())
+""",
+        "a1\nb2\n4\n1\n7\na1\nb2\ntrue\n4\n[[1], [0.5]]\n2\n",
+    )

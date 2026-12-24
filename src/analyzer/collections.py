@@ -100,7 +100,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                     isinstance(spread_type, CollectionType)
                     and spread_type.element != element_type
                     and not written_list(child.children[0])
-                    and (isinstance(element_type, UnionType) or not can_assign(element_type, spread_type.element))
+                    and not can_assign(element_type, spread_type.element)
                 ):
                     self._raise_error(
                         "List spread element type must match the result", child, TypeMismatchError, code="E0300"

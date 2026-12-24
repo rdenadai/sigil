@@ -566,7 +566,7 @@ _SUPER_CALL = (
         ("record P:\n    x: int32\nfn main() -> None:\n    let p = P { x: 1 }\n    let out = p?.x\n", "E0300"),
         ("fn main() -> None:\n    let value = 1\n    let out: list[int32] = [...value]\n", "E0300"),
         ("fn main() -> None:\n    for item in 5:\n        print(item)\n", "E0300"),
-        ("fn main() -> None:\n    let words = ['a']\n    let out = [1, ...words]\n", "E0300"),
+        ("fn main() -> None:\n    let words = ['a']\n    let out: list[int32] = [1, ...words]\n", "E0300"),
         (
             "fn f(v: Union[int32, string]) -> int32:\n    return match v:\n        n: int32 => n\n",
             "E0320",

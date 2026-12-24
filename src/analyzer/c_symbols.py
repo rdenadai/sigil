@@ -25,7 +25,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "fprintf", "fputc", "fputs", "fread", "free", "fseeko", "fstat", "fsync", "ftello", "ftruncate", "fwrite",
         "getcwd", "getdelim", "getenv", "getpid", "htons", "lstat", "malloc", "memchr", "memcmp", "memcpy", "memmove",
         "memset", "mkdir", "mkdtemp", "mmap", "mprotect", "munmap", "nanosleep", "open", "openat", "opendir", "poll",
-        "printf", "putchar", "puts", "qsort", "raise", "read", "readdir", "readlink", "realloc", "realpath", "rename",
+        "printf", "puts", "qsort", "raise", "read", "readdir", "readlink", "realloc", "realpath", "rename",
         "rewinddir", "rmdir", "sigaction", "sigaltstack", "sigemptyset", "signal", "snprintf", "stat", "stderr",
         "stdin", "stdout", "stpcpy", "strcasecmp", "strchr", "strcmp", "strcspn", "strdup", "strerror", "strlen", "strncmp",
         "strndup", "strrchr", "strspn", "strtoll", "symlink", "unlink", "unlinkat", "uv_async_init",
@@ -36,7 +36,7 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_timer_init", "uv_timer_start", "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write", "write",
         "access", "isatty", "kill", "sprintf", "uv_pipe_init", "uv_process_get_pid", "uv_process_kill", "uv_spawn",
         "newlocale", "strtod_l", "strtof_l", "geteuid", "posix_fallocate", "shm_open", "shm_unlink", "fopen",
-        "pwrite", "strtoull", "getppid", "prctl",
+        "pwrite", "strtoull", "getppid", "prctl", "vsnprintf",
     }
 )  # fmt: skip
 # What libuv calls for its loop, sockets, DNS lookups and child processes. An export in the program replaces it there too.
