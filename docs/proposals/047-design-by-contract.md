@@ -101,6 +101,11 @@ effect set is empty. It may call pure functions, read parameters, read
 operator. It cannot print, write module state, perform a user effect, or
 call `input()`.
 
+A clause only reads values. An assignment in it (`:=`, `+=`, `++`) is an error
+(`E0392`), also when the variable is local or a parameter: a program must do the
+same with and without its clauses. This holds for functions, methods, records and
+loops. An `assert` is a statement of the body, and may assign.
+
 A clause that traps while it is evaluated (for example, division by zero in
 the predicate) traps as the program would. The message then ends with the
 clause that was being checked:
@@ -239,7 +244,7 @@ record literal.
 | `E0400` | a clause in a place, or with a meaning, that is not allowed |
 | `E0401` | constant values in a call or a record literal that break a contract |
 | `E0300` | a clause that is not a `bool` |
-| `E0390` to `E0392` | a clause that is not pure, with the codes of SEP-046 |
+| `E0390` to `E0392` | a clause that is not pure, with the codes of SEP-046; an assignment in a clause is `E0392` |
 
 With SEP-055, each clause becomes a proof obligation:
 

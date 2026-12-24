@@ -32,14 +32,18 @@ def program(tmp_path: Path) -> Path:
     return path
 
 
-def _use_solver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, version: str = "4.13.0") -> Path:
-    """Put a `z3` on PATH that keeps its input and then runs a shell script."""
+def _use_solver(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, version: str = "4.13.0", name: str = "z3"
+) -> Path:
+    """Put a solver on PATH that keeps its options and its input, and then runs a shell script."""
     folder = tmp_path / "bin"
     folder.mkdir(exist_ok=True)
-    solver = folder / "z3"
+    solver = folder / name
+    said = f"Z3 version {version} - 64 bit" if name == "z3" else f"This is cvc5 version {version} [git tag {version}]"
     solver.write_text(
         f"""#!/bin/sh
-if [ "$1" = --version ]; then echo 'Z3 version {version} - 64 bit'; exit; fi
+if [ "$1" = --version ]; then echo '{said}'; exit; fi
+echo "$@" > "{folder}/options"
 echo asked >> "{folder}/count"
 /bin/cat > "{folder}/input.smt2"
 {script}
@@ -344,6 +348,39 @@ def _project(tmp_path: Path, table: str) -> None:
     (tmp_path / "sigil.toml").write_text(f'[package]\nname = "app"\n\n[verify]\n{table}\n')
 
 
+@pytest.mark.parametrize(("pinned", "status"), [("cvc5", 0), ("cvc5 1.2", 0), ("cvc5 1.3", 1)])
+def test_a_project_chooses_the_solver(tmp_path, program, monkeypatch, capsys, toolchain, pinned, status) -> None:
+    script = "echo unsat"
+    z3_input = _use_solver(tmp_path, monkeypatch, script)
+    program.write_text(STRICT)
+    assert main([str(program)]) == 0
+    text, asked = z3_input.read_text(), _count(tmp_path)
+    # Another solver of the same version does not use the answers of the first one, and gets the same text.
+    _use_solver(tmp_path, monkeypatch, script, version="1.2.0", name="cvc5")
+    z3_input.unlink()
+    _project(tmp_path, f'solver = "{pinned}"')
+    assert main([str(program)]) == status
+    if status:
+        message = "error[E0429]: sigil.toml asks for the solver cvc5 1.3, and this is cvc5 1.2.0\n"
+        assert capsys.readouterr().err.startswith(message)
+        return
+    assert (z3_input.read_text(), _count(tmp_path)) == (text, 2 * asked)
+    assert (tmp_path / "bin" / "options").read_text() == "--lang=smt2 -\n"
+    (tmp_path / "bin" / "cvc5").unlink()
+    assert main([str(program)]) == 1
+    assert capsys.readouterr().err.endswith(
+        "error[E0429]: verification needs the solver `cvc5`, which is not on PATH\n"
+        "   = help: Install cvc5; without `--verify` and strict code, Sigil does not need it\n"
+    )
+
+
+def test_cvc5_writes_bits_in_a_counterexample(tmp_path, program, monkeypatch, capsys) -> None:
+    _use_solver(tmp_path, monkeypatch, f"echo sat\necho '((v1 #b0{'1' * 31}))'", name="cvc5")
+    _project(tmp_path, 'solver = "cvc5"')
+    assert main([str(program), "--check", "--verify"]) == 0
+    assert "counterexample: x = 2147483647" in capsys.readouterr().err
+
+
 def test_a_strict_project_needs_every_proof(tmp_path, program, monkeypatch, capsys, toolchain) -> None:
     _use_solver(tmp_path, monkeypatch, "echo sat\necho '((v1 #x7fffffff))'")
     program.write_text(STRICT)
@@ -373,8 +410,8 @@ def test_strict_code_accepts_only_the_pinned_solver(
     ("table", "message"),
     [
         ('mode = "lax"', '[verify] mode can only be "strict"'),
-        ("solver = 4", '[verify] solver must be "z3", with a version if you like, as in "z3 4.13"'),
-        ('solver = "cvc5"', '[verify] solver must be "z3", with a version if you like, as in "z3 4.13"'),
+        ("solver = 4", '[verify] solver must be "z3" or "cvc5", with a version if you like, as in "z3 4.13"'),
+        ('solver = "cvc4"', '[verify] solver must be "z3" or "cvc5", with a version if you like, as in "z3 4.13"'),
         ("level = 1", "unknown [verify] key 'level'; use mode or solver"),
     ],
 )

@@ -26,6 +26,7 @@ from src.build_files import BuildFiles
 from src.build_cache import BuildCache, CachedBuild, cache_key
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project, source_files
+from src.cli.proofs import chosen_solver
 from src.cli.toolchain import LinkOptions
 from src.comptime.runner import Runner
 from src.lexer import Lexer
@@ -160,7 +161,7 @@ def _build(
         from src.verification import SolverError, refuted_tests, solver_finding
 
         try:
-            suggested = refuted_tests(graph, analyses)
+            suggested = refuted_tests(graph, analyses, chosen_solver(project))
         except SolverError as error:
             errors.append(solver_finding(error))
     if errors:

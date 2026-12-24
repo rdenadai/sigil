@@ -6,6 +6,7 @@ from collections.abc import Iterator, Sequence
 from typing import Any
 
 from src.analyzer.contracts.names import in_clause, shown
+from src.analyzer.contracts.writes import written
 from src.analyzer.purity.facts import (
     BOUND_CALL,
     CAPTURE_WRITE,
@@ -71,6 +72,12 @@ class PurityCheck:
         impurity = self.program.first_of(facts, allowed)
         if impurity is not None:
             return self.impurity_error(home, impurity, f"{name} is declared pure but")
+        if in_clause(name):
+            for child in item.node.children:
+                if (change := written(child)) is not None:
+                    node, variable = change
+                    what = f"the variable '{variable}'" if variable else "a variable"
+                    return self.error(READS_VARIABLE, node, f"{name} is declared pure but changes {what}")
         symbol = home.current_scope.lookup(function.name)
         if (
             id(function) in self.program.decorated

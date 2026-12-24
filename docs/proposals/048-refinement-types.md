@@ -170,7 +170,8 @@ Both conversions take one value of type `B`. They work in a pipe (`number |> Por
 through a module (`net.Port(number)`). A value of `B` anywhere else is error `E0300`, whose
 help names the two conversions.
 
-The predicate must be pure (SEP-046) and its type `bool`.
+The predicate must be pure (SEP-046) and its type `bool`. It only reads values: an
+assignment in it is an error (`E0392`), as in a contract (SEP-047).
 
 ### Operations
 

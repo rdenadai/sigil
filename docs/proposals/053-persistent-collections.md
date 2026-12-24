@@ -117,8 +117,9 @@ reclaims everything.
 
 In `x := x.append(v)` the assignment drops the old version. When `x` is its only
 holder, that version would be freed as soon as `append` returns, so the update
-changes it instead of copying a path. There is no syntax for it, and only the time
-of a program tells the difference:
+changes it instead of copying a path. There is no syntax for it, and the results are
+the same. Only the time of the program and the number of calls of the `hash` and `equals`
+of a key can differ, so no program should depend on that number:
 
 ```sigil
 from std.collections import PersistentVector

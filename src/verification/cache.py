@@ -1,7 +1,7 @@
 """The answers of the solver that a build saved, so that unchanged code is not proven again.
 
 There is one file per program in the build folder. It has the answers that the last run used, so it does not grow. The
-key of an answer is the digest of the whole question and the version of the solver. An answer that hit the clock is
+key of an answer is the digest of the whole question and the solver with its version. An answer that hit the clock is
 not saved, because it says nothing about the next run.
 """
 

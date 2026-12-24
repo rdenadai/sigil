@@ -1,7 +1,7 @@
 # Static Verification
 
 **Status: partial.** Works for functions over `bool`, `byte`, the integers, `Option`,
-`Result`, and enums, without recursion.
+`Result`, and enums.
 
 [Contracts](14-contracts.md) and [refinement types](15-refinement-types.md) are checked when
 the program runs. With `--verify` the compiler also tries to prove them before that, for
@@ -12,7 +12,8 @@ sigil check --verify main.sl
 ```
 
 It needs the solver [z3](https://github.com/Z3Prover/z3) on your `PATH` (on Debian and
-Ubuntu: `apt install z3`). Nothing else in Sigil needs it.
+Ubuntu: `apt install z3`). Nothing else in Sigil needs it. Sigil is tested with z3 4.8.12,
+which Debian and Ubuntu have, and with 5.5. Another version can prove a little more or less.
 
 ## A proof
 
@@ -105,9 +106,25 @@ Such a counterexample can start in the middle of the loop, with values that the 
 never has. The loop is right then, but the invariant says too little.
 
 `decreases` proves that the loop ends. Without it the rest still counts, but only if the
-loop ends, and the summary says so: `verified 1 function(s) (1 only if the loops end)`. So
+loop ends, and the summary says so: `verified 1 function(s) (1 only if they end)`. So
 does that of a function that calls it, or that compares or prints objects, whose methods
 can loop. A `for` over a range always ends.
+
+## Recursion
+
+A function that calls itself is known in that call by its contract only, as any other
+function. A [`decreases`](14-contracts.md#recursion) proves that the recursion ends:
+
+```sigil
+pure fn sum(n: int32) -> int64:
+    requires n >= 0
+    ensures result == int64(n) * (int64(n) + 1) // 2
+    decreases n
+    return n == 0 ? 0 : int64(n) + sum(n - 1)
+```
+
+Without it, or with a value that does not get smaller, the proof counts only if the
+function ends. The summary says so, and no clause can call the function.
 
 ## Code that needs a proof
 
@@ -136,7 +153,9 @@ solver = "z3 4.13"
 
 Both lines are optional. `mode` makes every function of your project strict, but not
 those of its dependencies. `solver` makes strict code refuse other versions of z3, because
-another version may fail to prove the same thing.
+another version may fail to prove the same thing. `solver = "cvc5"` uses the solver
+[cvc5](https://cvc5.github.io) instead, also with `sigil test --verify`. The compiler is
+tested with z3 only.
 
 A build saves the answers of z3 in its `build` folder, so code that did not change is not
 proven again. `sigil check --verify` uses them, and gives up sooner than a build on
@@ -144,26 +163,47 @@ what is new.
 
 ## Remove proven checks
 
-Each `+`, `//`, or `<<` on integers comes with a check that stops the program when the result
-would be wrong. A build can leave out those that the solver proves:
+A program checks its contracts, and stops when a `+`, `//`, or `<<` on integers would give a
+wrong result. A build can leave out the checks that the solver proves:
 
 ```sh
 sigil build --verify=remove --optimize main.sl
 ```
 
 ```text
-verified 7 function(s), 0 not proven, 0 not verified; removed 21 check(s)
+verified 7 function(s), 0 not proven, 0 not verified; removed 37 check(s)
 ```
 
-This removes checks of overflow, division by zero, and shift counts. Contracts, `assert`,
-and refinement types are still checked. A check that is not proven stays too, and no
-proof may rest on it:
+A check that is not proven stays, and no proof may rest on it:
 
 ```sigil
 pure fn share(people: int32) -> int32:
     assert people > 0      # not proven, so it stays
     return 100 // people   # stays too; with `requires people > 0` it is removed
 ```
+
+`requires` goes call by call. The function keeps its check for every other caller, such as
+code that is not verified, or C:
+
+```sigil
+pure fn half(n: int32) -> int32:
+    requires n >= 0
+    ensures result >= 0
+    return n // 2
+
+pure fn quarter(n: int32) -> int32:
+    requires n >= 0
+    return half(half(n))   # both calls are proven, and run without the check of `half`
+
+fn main() -> None:
+    let n = int32(input())
+    print(quarter(n))      # stops for -1, as before
+```
+
+A function keeps all its clauses when nothing proves that it ends, or when they contradict
+each other. A clause also stays when it calls a function that has no complete proof.
+The full rules are in
+[SEP-055](../../proposals/055-static-verification.md#removal-of-proven-checks).
 
 The solver runs again for each such build, and does not use its saved answers.
 
@@ -172,7 +212,7 @@ The solver runs again for each such build, and does not use its saved answers.
 Types `bool`, `byte`, `int8`, `int32`, `int64`, refinements of them, and `Option`,
 `Result`, and enums. Local variables, assignments, `if`, `match`, `return`, `assert`,
 `loop`, `for` over a range like `0..n`, calls, `? :`, `??`, `is None`, `min`, `max`, `abs`, conversions, `print`, and all operators
-except `**` and `/`. Everything else gives `E0427`: a `for` over something else, recursion, floats, strings,
+except `**` and `/`. Everything else gives `E0427`: a `for` over something else, floats, strings,
 records, tuples, classes, methods, and generic functions.
 
 An enum may still have a field of another type, such as a `string`. A function can test
