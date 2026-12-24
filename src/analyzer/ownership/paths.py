@@ -170,7 +170,13 @@ class PathMixin:
         self.report(variable, path.node, NOT_FINISHED, f"is not finished {path.when}", end)
 
     def report(
-        self, variable: Variable, node: ASTNode, code: str, problem: str, mark: End | Hold | None = None
+        self,
+        variable: Variable,
+        node: ASTNode,
+        code: str,
+        problem: str,
+        mark: End | Hold | None = None,
+        help: str | None = None,
     ) -> None:
         variable.live = False
         node = self.site or node
@@ -184,7 +190,7 @@ class PathMixin:
             note += f". A handler can run the code after the call {_line(mark.node)} twice, or never"
         elif isinstance(mark, Hold):
             note += ". A handler can run the code after this call twice, or never"
-        self.error(node, code, f"`{variable.name}` {problem}", note, self.advice(variable, code))
+        self.error(node, code, f"`{variable.name}` {problem}", note, help or self.advice(variable, code))
 
     def advice(self, variable: Variable, code: str) -> str | None:
         if code != NOT_FINISHED:
@@ -195,15 +201,29 @@ class PathMixin:
         elif isinstance(kind, TypeParameterType):
             text = "Call a method or a function with @finishes, return it, or store it in another value"
         elif isinstance(kind, (OptionType, UnionType)):
-            text = "Use a plain `let`, and a `match` that passes the value to a function which declares it `linear`"
-            if isinstance(kind, OptionType) and (names := finishing_methods(self.home, kind.inner)):
-                text = f"Call {_listed([f'?.{name}' for name in names])}. Or u{text[1:]}"
+            text = self.member_advice(variable, kind)
         else:
             text = f"Nothing with @finishes ends a value of {kind}, so a plain `let` fits; or return it or store it"
         if variable.given_to is not None:
             made = f"{variable.given_to}({variable.name})"
             text += f". To give it to {variable.given_to}, call a function with @finishes({variable.name}) that returns `{made}`"
         return text
+
+    def member_advice(self, variable: Variable, kind: OptionType | UnionType) -> str:
+        """Say how to reach the value inside, since a pattern of a `match` would give it a second name."""
+        text = (
+            f"Use a plain `let`, and a `match` that passes the value to a function which declares it `{variable.word}`"
+        )
+        if isinstance(kind, OptionType) and (names := finishing_methods(self.home, kind.inner)):
+            text = f"Call {_listed([f'?.{name}' for name in names])}. Or u{text[1:]}"
+        return text
+
+    def second_name(self, variable: Variable, node: ASTNode) -> None:
+        kind = variable.symbol.type
+        help = f"Use `{variable.name}` itself: this value has one name"
+        if isinstance(kind, (OptionType, UnionType)):
+            help = self.member_advice(variable, kind)
+        self.report(variable, node, MISUSED, f"is {variable.word} and cannot have a second name", help=help)
 
     def error(self, node: ASTNode, code: str, message: str, note: str | None = None, help: str | None = None) -> None:
         try:
