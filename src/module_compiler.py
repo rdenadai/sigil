@@ -261,6 +261,7 @@ def compile_module_graph(
     from llvmlite import binding  # type: ignore[import-untyped]
 
     from src.codegen import CodeGenerator
+    from src.codegen.ffi import FFI_INIT
     from src.codegen.workers import isolate_workers
 
     llvm_modules = []
@@ -317,6 +318,8 @@ def compile_module_graph(
             if not value.is_declaration and value.name not in public and not value.name.startswith("llvm."):
                 value.linkage = binding.Linkage.internal
     if worker_program:
+        # Each thread of a C program that calls the library has its own variables, and initializes them.
+        variables.append(f"{FFI_INIT}.done")
         return isolate_workers(str(linked_module), frozenset(variables), library=library)
     return str(linked_module)
 

@@ -421,7 +421,7 @@ Every static and thread-local variable of `src/runtime/` and of generated code:
 | `std/env.c` | program arguments | shared, set before `main` and only read |
 | `std/io.c` | the stdin reader of `io.read_line` | main runtime only |
 | `testing/choices.c` | choices of a property test | main thread of a test binary |
-| codegen | module variables, static fields, slots of decorated functions | per runtime: `thread_local`, set by each runtime when it starts and released when it ends |
+| codegen | module variables, static fields, slots of decorated functions | per runtime: `thread_local`, set by each runtime when it starts and released when it ends. In a library, each C thread that calls an export sets its own at its first call; they are not released when that thread ends |
 | codegen | text of literals, vtables, type descriptions, class tokens | constant, or never written; a literal becomes a new object at each use |
 | process | signal dispositions, environment, working directory | shared by nature |
 
