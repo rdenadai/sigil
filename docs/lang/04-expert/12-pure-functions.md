@@ -67,7 +67,8 @@ pure fn sorted(values: list[int64]) -> list[int64]:
 The rule follows the value. Another name for it, one of its elements, or a
 helper that appends to it all count. The compiler decides this without running
 the code, so a variable that holds a parameter in one branch of an `if` and a new
-list in the other counts as the parameter.
+list in the other counts as the parameter. In an `if` or a loop, give the copy a
+new name with `let`: assigning it to the parameter there does not help.
 
 An early `return values` is no problem: what the function returns elsewhere can still
 be a list that it fills.
@@ -138,6 +139,13 @@ When the protocol does not say `pure`, the type argument decides, and the error 
 at the call that gives a type whose method has an effect. When a protocol extends
 another one, or a bound joins two (`T: Discount & Named`), it is enough that one of
 them says `pure`.
+
+The caller evaluates the default of a parameter that it leaves out, so a default with
+an effect makes that call an effect too, also when the method is pure.
+
+An override of a pure generic method, such as `pure fn show[T](self, item: T)`, has to
+say `pure` when it shows or calls its `item`. Each call then checks the type that it
+gives.
 
 ## Showing an object
 

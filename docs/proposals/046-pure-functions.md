@@ -155,6 +155,16 @@ the order of the class of the object, so `class C(M, A)` can bring a method of `
 to a call through `A`. The same order decides what `super` calls, and whether `C`
 keeps a promise of `A` (`E0393` when it does not).
 
+An override of a pure generic method that shows its argument, or calls a method of
+it, depends on the type that the call gives. It must say `pure` itself; each call
+then checks that type. The parameters of both match by position, so the override can
+give them other names.
+
+A default is part of the call that omits the argument. So the default that a protocol
+gives to a parameter counts for the code that calls the requirement, and not for the
+class that has the method. A base constructor that runs without `super(...)` runs with
+its defaults, and they count for the code that creates the object.
+
 ### Compatibility: weak effects
 
 Making `print` an effect everywhere would break programs. Today a function
@@ -181,6 +191,13 @@ a field, or the result of a call is known by its type alone. A pure function
 type converts to the bare one, but `list[Callable[P, R] & {}]` does not convert
 to `list[Callable[P, R]]`: through the second name, a function that prints
 could be added.
+
+The type of a member is the same type only with the same `& {}`. A class whose
+field is a `Callable[P, R]` does not satisfy a protocol that asks for a
+`Callable[P, R] & {}` there, and the reverse, since the protocol could store
+another function in it. The same holds for the parameters and the result of a
+method, the type arguments, two parents with the same field, and the types that
+a decorator takes and returns.
 
 `Blocking` keeps its current, strong behavior.
 
@@ -232,9 +249,11 @@ a `pure` function, v1 applies a body rule instead:
 - The rule is conservative. A local variable that holds a parameter in one
   branch and a new object in the other counts as the parameter. Assigning a
   new value to the name, as in `values := [...values]`, ends the restriction
-  when it is a statement of its own. Inside an expression, such as
-  `ready and (values := []).len() == 0`, or in a condition, it may not run, so
-  the name can still mean the parameter.
+  when it is a statement of the block that declares the name; for a parameter,
+  that is the body of the function. In an inner block, such as an `if` or a
+  loop, or inside an expression, such as `ready and (values := []).len() == 0`,
+  it may not run. The name then still means the parameter, in that block too. A
+  copy with a name of its own works everywhere: `let copy = [...values]`.
 - The same object can be found in more than one place: two fields of a result, a
   captured value and an argument. Changing it through one of them changes it for
   all.

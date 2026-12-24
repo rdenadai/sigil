@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from src.analyzer.conversions import COLLECTION_LITERALS
@@ -159,7 +160,8 @@ class PurityRequestMixin:
         for name, bound in zip(parameters, getattr(symbol, "type_parameter_bounds", ()), strict=False):
             if bound is not None and name in bindings:
                 protocol = protocol_base(self._bound_protocol(bound, node, symbol))
-                self._request_witness(protocol, bindings[name], node)
+                # A base class with type arguments is read before the protocols have their methods.
+                self._check_when_declared(partial(self._request_witness, protocol, bindings[name], node))
 
     def _request_witness(self: Any, target: ProtocolType, value: SemanticType, node: ASTNode) -> None:
         kind = value.base if isinstance(value, GenericType) else value

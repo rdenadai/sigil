@@ -17,7 +17,7 @@ from src.analyzer.purity.facts import (
     Facts,
     signature_of,
 )
-from src.analyzer.purity.program import Impurity, PurityAnalysis
+from src.analyzer.purity.program import Impurity, PurityAnalysis, is_open
 from src.analyzer.purity.requests import PureFunction, PureTarget, PureValue, PureWitness
 from src.analyzer.purity.texts import TO_STRING
 from src.analyzer.schema import SemanticError
@@ -123,7 +123,10 @@ class PurityCheck:
         help = "Remove the statement, or drop `pure`"
         note = None
         if kind == PARAMETER_WRITE:
-            help = f"{impurity.steps[-1].help or 'Change a copy that the function makes'}, or drop `pure`"
+            change = impurity.steps[-1].help or (
+                "Change a copy that has a name of its own, or finish the changes of a new object before you store it"
+            )
+            help = f"{change}, or drop `pure`"
         elif kind == MODULE_READ:
             help = "Pass the value as an argument, or make the variable a `const`"
             if self.program.module_variables[impurity.fact[1]].is_const:
@@ -171,7 +174,9 @@ class PurityCheck:
                 )
         return self.error(NOT_PURE, item.node, "This value cannot be checked to be a pure function")
 
-    def not_pure(self, home: Any, node: ASTNode, start: str, impurity: Impurity, why: str) -> SemanticError:
+    def not_pure(
+        self, home: Any, node: ASTNode, start: str, impurity: Impurity, why: str, *, help: str | None = None
+    ) -> SemanticError:
         first = impurity.steps[0]
         note = f"A pure function is needed because {why}"
         if first.node is node:
@@ -180,7 +185,9 @@ class PurityCheck:
         places = f"See {self.place(first, home)}"
         if len(impurity.steps) > 1:
             places += f"; {self.steps(home, impurity, None)}"
-        return self.error(NOT_PURE, node, f"{start}: it {self.described(impurity)}", note=f"{places}. {note}")
+        return self.error(
+            NOT_PURE, node, f"{start}: it {self.described(impurity)}", note=f"{places}. {note}", help=help
+        )
 
     def witness_errors(self, item: PureWitness) -> Iterator[SemanticError | None]:
         home = next(home for home in self.homes if item in home._pure_witnesses)
@@ -227,7 +234,7 @@ class PurityCheck:
                     continue
                 if holder is not owner and name in self.program.promised_methods(holder):
                     continue  # The class that has the method already breaks the promise.
-                if (impurity := self.program.function_impurity(method)) is not None:
+                if (impurity := self.program.override_impurity(method)) is not None:
                     start = f"'{owner.name}.{name}' overrides a pure method but is not pure"
                     if holder is not owner:
                         start = f"'{owner.name}' takes '{name}' from '{holder.name}', which is not pure"
@@ -237,6 +244,10 @@ class PurityCheck:
                         start,
                         impurity,
                         f"'{base.name}.{name}' is declared pure",
+                        help=f"Declare '{holder.name}.{name}' with `pure fn`, so that the type of '{impurity.fact[1]}' "
+                        "is checked where the program gives it"
+                        if is_open(impurity.fact)
+                        else None,
                     )
 
     def promise_errors(self, home: Any) -> Iterator[SemanticError | None]:
@@ -247,7 +258,9 @@ class PurityCheck:
             if owner is home:
                 # The call can reach the pure function through others that are not declared pure.
                 steps = self.program.chain(Cause(node, home, "", unit, fact))
-                pure = next(step.callee for step in steps if self.program.is_pure(step.callee))
+                pure = next((step.callee for step in steps if self.program.is_pure(step.callee)), None)
+                if pure is None:
+                    continue  # An override without `pure` made the promise: override_errors reports it.
                 through = f"{self.name(unit)} calls {self.name(pure)}" if pure is not unit else None
                 yield self.error(
                     NOT_PURE,

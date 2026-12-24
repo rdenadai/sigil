@@ -68,7 +68,7 @@ def _never(fact: Fact) -> bool:
     return False
 
 
-def _is_open(fact: Fact) -> bool:
+def is_open(fact: Fact) -> bool:
     """Whether a type argument decides."""
     return fact[0] in {BOUND_CALL, PROMISE}
 
@@ -121,13 +121,19 @@ class PurityAnalysis:
         call = ASTNode(ASTType.CALL_EXPRESSION, symbol.name, [], node.token, {"resolved_symbol": symbol})
         return self.call_impurity(call, self.homes[-1])
 
+    def override_impurity(self, symbol: FunctionSymbol) -> Impurity | None:
+        """Why an override breaks the promise of its base: an effect of its own before one that a type can bring."""
+        unit = self.unit(symbol)
+        own = self.first_impurity(unit, is_open) if unit is not None and id(unit) not in self.decorated else None
+        return own or self.function_impurity(symbol)
+
     def method_impurity(self, method: FunctionSymbol, owner: ClassSymbol, kind: SemanticType, home: Any) -> Any:
         """Why a method can have an effect for a class with these type arguments, or None."""
         unit = self.unit(method)
         if unit is None or signature_of(method).effects:
             return self.function_impurity(method)
-        impurity = None if signature_of(method).pure else self.first_impurity(unit, _is_open)
-        if impurity is None and any(map(_is_open, self.solved(unit).found)):
+        impurity = None if signature_of(method).pure else self.first_impurity(unit, is_open)
+        if impurity is None and any(map(is_open, self.solved(unit).found)):
             holder = self.owner_of(method)
             name = owner.name_of_base(holder) if holder is not None else None
             bindings = home._base_type_bindings(owner, name, kind) if name is not None else {}
@@ -145,7 +151,7 @@ class PurityAnalysis:
 
     def text_impurity(self, kind: SemanticType, node: ASTNode, home: Any) -> Impurity | None:
         """Why making the text of a value of this type can have an effect, or None."""
-        return self.first_impurity(Unit(TO_STRING, home, (node,), shown=kind), _is_open)
+        return self.first_impurity(Unit(TO_STRING, home, (node,), shown=kind), is_open)
 
     def _code_around(self, call: ASTNode) -> Any:
         if not self._around:
@@ -302,6 +308,10 @@ class PurityAnalysis:
                     self._add_class(node, home)
                 elif node.type == ASTType.RECORD_DECLARATION:
                     self._add_record(node, home)
+                elif node.type == ASTType.PROTOCOL_DECLARATION:
+                    for member in node.children:
+                        if member.type == ASTType.PROTOCOL_METHOD:
+                            self._add_defaults(member.value.fn, home)
                 elif isinstance(symbol := node.metadata.get("declared_symbol"), VariableSymbol) and node.children:
                     self._initializers[id(symbol)] = home, node.children[0]
 
@@ -310,6 +320,9 @@ class PurityAnalysis:
         if isinstance(symbol, FunctionSymbol) and getattr(symbol.declaration, "value", None) is function:
             kind = symbol.type
         self._functions[id(function)] = home, children, kind
+        self._add_defaults(function, home)
+
+    def _add_defaults(self, function: Any, home: Any) -> None:
         names = [parameter.name for parameter in function.params]
         for index, parameter in enumerate(function.params):
             if parameter.default is not None:
@@ -363,11 +376,14 @@ class PurityAnalysis:
     def nodes(root: Any) -> Iterator[ASTNode]:
         return executed_nodes([root])
 
+    @staticmethod
+    def declared(symbol: FunctionSymbol) -> Any:
+        function = getattr(symbol.declaration, "value", None)
+        return getattr(function, "fn", function)
+
     def unit(self, symbol: FunctionSymbol) -> Any:
         """The function that a symbol declares, or None when it has no body to read."""
-        declaration = symbol.declaration
-        function = getattr(declaration, "value", None)
-        function = getattr(function, "fn", function)
+        function = self.declared(symbol)
         return function if id(function) in self._functions else None
 
     def finishing(self, function: Any) -> tuple[ASTNode, str] | None:
@@ -386,8 +402,8 @@ class PurityAnalysis:
         return self._functions[id(function)][0]
 
     def defaults(self, symbol: FunctionSymbol) -> dict[str, Unit]:
-        """The code of each default of a function."""
-        return self._defaults.get(id(self.unit(symbol)), {})
+        """The code of each default of a function, or of a method that a protocol requires."""
+        return self._defaults.get(id(self.declared(symbol)), {})
 
     @staticmethod
     def is_unit(code: Any) -> bool:
@@ -453,6 +469,10 @@ class PurityAnalysis:
             if base is not None:
                 found[id(base.methods[name])] = base.methods[name]
         return list(found.values())
+
+    def calls_super(self, constructor: FunctionSymbol) -> bool:
+        body = self._functions[id(unit)][1] if (unit := self.unit(constructor)) is not None else []
+        return any(node.type == ASTType.CALL_EXPRESSION and node.value == "super" for node in executed_nodes(body))
 
     def next_constructors(self, owner: ClassSymbol) -> list[FunctionSymbol]:
         found = {}
@@ -572,6 +592,7 @@ class PurityAnalysis:
         return [
             ((GLOBAL_WRITE, root.owner), self.chain(cause)[-1])
             for function, defaults in self._defaults.items()
+            if function in self._functions
             for fact, cause in self._facts[function].found.items()
             if fact[0] in {PARAMETER_WRITE, LEAK} and fact[1] in defaults
             for _, root in self._facts[id(defaults[fact[1]])].result
@@ -628,10 +649,10 @@ class PurityAnalysis:
         impurity = None
         if local and not target.is_pure:
             facts = target.facts if scanner.is_own(target) else self.solved(self.register(target))
-            impurity = self.first_of(facts, _is_open if given is not None else _never)
+            impurity = self.first_of(facts, is_open if given is not None else _never)
         elif not local and not signature_of(target).pure:
             generic = given is not None and unit is not None and not signature_of(target).effects
-            impurity = self.first_impurity(unit, _is_open) if generic else self.function_impurity(target)
+            impurity = self.first_impurity(unit, is_open) if generic else self.function_impurity(target)
         return impurity or (self.first_of(given) if given is not None else None)
 
     # What the check of a whole program reads.

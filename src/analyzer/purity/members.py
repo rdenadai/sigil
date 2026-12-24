@@ -162,9 +162,11 @@ class MemberScannerMixin:
         result = None
         for target in targets:
             holder = self.program.owner_of(target)
+            # An override can give its type parameters other names.
+            given = zip(target.type_parameters, method.type_parameters, strict=False)
             types = {
                 **self.unknown_types(owner, holder),
-                **(bindings or {}),
+                **{own: bindings[name] for own, name in given if bindings and name in bindings},
                 **self.class_bindings(owner, holder, kind),
             }
             self.verb = "calls" if target is method else "can call the override"
@@ -194,6 +196,8 @@ class MemberScannerMixin:
             protocol = bound or self.program.type_symbol(kind, self.home)
         if method is None and isinstance(protocol, ProtocolSymbol):
             method = protocol.methods.get(name)
+        if method is not None:
+            self.apply_defaults(method, member, given, data.get("default_type_substitutions", {}))
         is_text = method is not None and name == TO_STRING and stringable_signature(method) is not None
         if is_text and isinstance(kind, (ProtocolType, GenericType)):
             self.text(receiver, kind, member)
@@ -260,8 +264,9 @@ class MemberScannerMixin:
             return created
         order = self.program.order(symbol)
         first = next((owner for owner in order if "new" in owner.methods), None)
+        without_super = False
         for owner in order:
-            types = self.class_bindings(symbol, owner, kind) if isinstance(kind, GenericType) else {}
+            types = self.class_bindings(symbol, owner, kind)
             if (fields := self.program.class_unit(owner)) is not None:
                 self.apply_unit(fields, symbol.name, {"self": created}, node, types, created=True)
             if (constructor := owner.methods.get("new")) is not None:
@@ -270,8 +275,13 @@ class MemberScannerMixin:
                 given = dict.fromkeys(constructor.type.parameter_names)
                 if owner is first or first is not symbol:
                     given |= arguments
+                omitted = self.omitted(node)
+                if without_super:
+                    # Nothing passes an argument to it, so it runs with its defaults.
+                    omitted |= given.keys() - arguments.keys()
                 given["self"] = created
-                self.apply_defaults(constructor, node, given, types)
+                self.apply_defaults(constructor, node, given, types, omitted)
+                without_super = not self.program.calls_super(constructor)
                 self.call_function(constructor, given, node, types, owner.name, created=True)
         self.keep_promises(symbol, kind, node)
         return created
@@ -291,7 +301,8 @@ class MemberScannerMixin:
             if unit is not None and signature_of(method).pure:
                 types = self.class_bindings(symbol, self.program.owner_of(method), kind)
                 for fact in self.program.facts(unit).promised(name).found:
-                    if fact[0] == PROMISE:
+                    # A call of the method gives its own type parameters.
+                    if fact[0] == PROMISE and fact[1] not in method.type_parameters:
                         self.bound_call(fact, self.type_argument(fact[1], types), node, self.calls(symbol.name), unit)
 
     def call_super(self: Any, node: ASTNode, children: Sequence[ASTNode]) -> None:
