@@ -534,6 +534,79 @@ fn main() -> None:
 """,
         "bq\n",
     ),
+    "optional_calls_beside_an_operation": (
+        OBJECTS,
+        """fn f(u: U, s: string) -> string & {Out}:
+    print(u.o?.d(perform Out.o('a')) ?? (u.o?.d('b') ?? 'c'))
+    print(u.o?.d('a') ?? u.o?.d(perform Out.o('b')) ?? side('c'))
+    print(u.o?.d(s == 's' ? perform Out.o('a') : 'b') ?? 'c')
+    let v: Option[string] = u.o?.d('a')
+    return v ?? `{(s == 's' ? perform Out.o('q') : 'x')}`
+fn main() -> None:
+    let u: U = U(T('T'))
+    let s: string = handle f(u, 's'):
+        effect Out.o(k) => resume side(k)
+    print(s)
+    u.o := T('O')
+    let t: string = handle f(u, 's'):
+        effect Out.o(k) => resume side(k)
+    print(t)
+""",
+        "c\nc\nc\nc\nq\nq\na\nOaz\nOaz\na\nOaz\nOaz\n",
+    ),
+    "default_that_performs_around_a_method_with_an_operation": (
+        OBJECTS + DEFAULTS.split("fn k(")[0],
+        """fn f(t: T) -> string & {Out}:
+    return j(t.d(perform Out.o('1'), t.n))
+fn main() -> None:
+    let s: string = handle f(T('T')):
+        effect Out.o(k) => resume side(k)
+    print(s)
+""",
+        "1\nD\nT1TD\n",
+    ),
+    "method_result_after_a_call_that_suspends": (
+        OBJECTS,
+        """let G: T = T('G')
+fn f() -> string & {Out}:
+    return join(G.e('1'), G.speak('2'))
+fn main() -> None:
+    let s: string = handle f():
+        effect Out.o(k):
+            G := T('N')
+            return resume k
+    print(s)
+""",
+        "G1D!N2\n",
+    ),
+    "tuple_of_a_template_and_an_operation": (
+        OBJECTS,
+        """fn f(u: U) -> string & {Out}:
+    let (a, b) = (`{(u.o?.d(perform Out.o('1')) ?? (u.o?.d('2') ?? '3'))}-`, perform Out.o('4'))
+    (a, b) := (b, `{perform Out.o(a)}`)
+    return join(a, b)
+fn main() -> None:
+    let s: string = handle f(U(T('T'))):
+        effect Out.o(k) => resume side(k)
+    print(s)
+""",
+        "4\n3-\n43-\n",
+    ),
+    "target_of_an_assignment_is_read_before_a_template": (
+        OBJECTS,
+        """let G: T = T('G')
+fn f(t: T) -> string & {Out}:
+    G.n := `{perform Out.o('1')}-{G.n}`
+    return t.n
+fn main() -> None:
+    let s: string = handle f(G):
+        effect Out.o(k):
+            G := T('N')
+            return resume k
+    print(`{s} {G.n}`)
+""",
+        "1-N N\n",
+    ),
 }
 
 

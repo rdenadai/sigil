@@ -112,7 +112,7 @@ class CallMixin(PathMixin):
                 names[name] = next(iter(self.passed(value)), None)
         if not any(names.values()):
             return []  # A default can then only perform effects, which the call reports.
-        ready = []
+        ready: list[tuple[Variable, object, ASTNode | None]] = []
         site, self.site = self.site, self.site or call
         self.scopes.append(names)
         for name, value, omitted in arguments:

@@ -227,11 +227,20 @@ class SurfaceCPSCodegenMixin:
         elif statement.type in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
             start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
             if len(statement.children) > start:
+                # What this pass binds from the value runs before the statement, so it also binds the target.
+                *staged, statement = self._cps_stage_assignment_target(statement)
+                prefix.extend(staged)
                 value = self._cps_surface_tree(statement.children[start])
                 value = self._cps_surface_leading(value, prefix)
                 if value.type not in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE}:
                     value = self._cps_surface_spill_handles(value, prefix) or value
                 statement.children[start] = value
+        elif (
+            statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}
+            and statement.children[0].type == ASTType.TUPLE_LITERAL
+            and not self._handle_computation_is_pure(statement.children[0])
+        ):
+            statement.children[0] = self._cps_surface_bind(self._cps_surface_tree(statement.children[0]), prefix)
         elif statement.type in _SUSPENDING or (
             statement.type == ASTType.CALL_EXPRESSION
             and any(
@@ -488,12 +497,15 @@ class SurfaceCPSCodegenMixin:
             self._cps_surface_type(item, STRING)
         return self._cps_surface_bind(member, prefix)
 
-    def _cps_surface_bind(self, expression, prefix):
-        kind = self._node_semantic_type(expression)
+    def _cps_surface_number(self):
         # Numbered for each module, so a program always gives the same LLVM IR.
         if (names := getattr(self, "_cps_surface_names", None)) is None:
             names = self._cps_surface_names = count()
-        name = f".sigil.effect.surface.{next(names)}"
+        return next(names)
+
+    def _cps_surface_bind(self, expression, prefix):
+        kind = self._node_semantic_type(expression)
+        name = f".sigil.effect.surface.{self._cps_surface_number()}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
         self._cps_surface_type(binding, kind)

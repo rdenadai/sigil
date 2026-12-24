@@ -545,7 +545,12 @@ class StatementValueCPSCodegenMixin(
         if (
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION, ASTType.RETURN_STATEMENT}
             and expression.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}
-            and not self._handle_computation_is_pure(expression.children[0])
+            and (
+                not self._handle_computation_is_pure(expression.children[0])
+                or expression.type == ASTType.COALESCE_EXPRESSION
+                and expression.children[0].type == ASTType.SAFE_MEMBER_EXPRESSION
+                and not self._handle_computation_is_pure(expression.children[1])
+            )
             and not (
                 expression.type == ASTType.COALESCE_EXPRESSION
                 and self._cps_safe_perform(expression.children[0]) is not None
@@ -559,13 +564,7 @@ class StatementValueCPSCodegenMixin(
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [left], left.token)
             for item in (reference, binding):
                 self._cps_surface_type(item, self._node_semantic_type(left))
-            staged = (
-                [binding]
-                if self._cps_normalized_prefix(left) or self._cps_safe_perform(left) is not None
-                else self._cps_match_arm_statements(binding, f"{position}.left")
-            )
-            if staged is None:
-                return None
+            staged = self._cps_stage_binding(binding, f"{position}.left")
             coalesce = ASTNode(
                 expression.type, expression.value, [reference, fallback], expression.token, dict(expression.metadata)
             )

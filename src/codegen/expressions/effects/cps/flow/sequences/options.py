@@ -48,17 +48,8 @@ def _cps_safe_perform(self, expression):
         and not effectful_default
         and not effectful_method
         or "bound_arguments" not in call.metadata
-        or any(
-            omitted
-            and not effectful_default
-            and (
-                not self._handle_computation_is_pure(default)
-                or not self._cps_scalar_type(self._node_semantic_type(default))
-            )
-            for default, omitted in zip(
-                call.metadata.get("bound_arguments", ()), call.metadata.get("bound_argument_defaults", ())
-            )
-        )
+        or not effectful_default
+        and not all(self._handle_computation_is_pure(default) for default in omitted_values)
     ):
         return None
     values = [
@@ -71,6 +62,7 @@ def _cps_safe_perform(self, expression):
         if arg.type == ASTType.PERFORM_EXPRESSION
         or self._cps_effectful_call(arg) is not None
         or self._cps_normalized_operands(arg) is not None
+        or self._cps_embedded_conditional(arg)
         or _nests_operations(self, arg)
         and self._cps_staged_value_supported(arg)
     ]
@@ -126,34 +118,8 @@ def _nests_operations(self, value):
 
 
 def _cps_coalesce_fallback_supported(self, fallback):
-    """Report whether a coalescing fallback can suspend while it is evaluated."""
-    if _nests_operations(self, fallback):
-        return self._cps_staged_value_supported(fallback)
-    if self._cps_effectful_call(fallback) is not None:
-        return True
-    if fallback.type == ASTType.MATCH_EXPRESSION and self._cps_embedded_conditional(fallback):
-        return True
-    if fallback.type == ASTType.COALESCE_EXPRESSION:
-        option, last = fallback.children
-        return (
-            self._handle_computation_is_pure(option)
-            or self._cps_safe_perform(option) is not None
-            or self._cps_coalesce_fallback_supported(option)
-        ) and (self._handle_computation_is_pure(last) or self._cps_coalesce_fallback_supported(last))
-    performed = self._cps_performed_expression(fallback)
-    if performed is not None:
-        return all(self._handle_computation_is_pure(argument) for argument in performed.children)
-    operands = self._cps_normalized_operands(fallback)
-    if operands is None:
-        return False
-    prefixes, performed, suffix = operands
-    return (
-        self._cps_supported_operation_result(self._node_semantic_type(performed))
-        and all(
-            self._handle_computation_is_pure(item) or self._cps_coalesce_fallback_supported(item) for item in prefixes
-        )
-        and all(self._handle_computation_is_pure(item) for item in suffix)
-    )
+    """Report a coalescing fallback that can suspend, which `_cps_coalesce_fallback_plan` makes a statement of."""
+    return not self._handle_computation_is_pure(fallback)
 
 
 def _cps_coalesce_fallback_plan(self, template, fallback, position):
@@ -163,34 +129,10 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
     (supported, statements). The statements are None when the fallback is
     emitted as a single expression.
     """
-    if self._cps_effectful_call(fallback) is not None and not _nests_operations(self, fallback):
-        if template.type == ASTType.RETURN_STATEMENT:
-            returned = ASTNode(ASTType.RETURN_STATEMENT, children=[fallback], token=template.token)
-            statements = self._cps_normalize_statement(returned, position)
-            return statements is not None, statements
-        return True, self._cps_stage_conversion(self._cps_rebuild(template, children=[fallback]), position)
-    if (
-        _nests_operations(self, fallback)
-        or fallback.type == ASTType.MATCH_EXPRESSION
-        and self._cps_embedded_conditional(fallback)
-        or fallback.type == ASTType.COALESCE_EXPRESSION
-        and self._cps_coalesce_fallback_supported(fallback)
-        and not self._handle_computation_is_pure(fallback)
-    ):
-        candidate = ASTNode(template.type, template.value, [fallback], template.token, dict(template.metadata))
-        self._synthetic_node_types[self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
-        self._analysis["node_types"][self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
-        return True, self._cps_match_arm_statements(candidate, position) or [candidate]
-    performed = self._cps_performed_expression(fallback)
-    if performed is None and self._cps_normalized_operands(fallback) is None:
+    if self._handle_computation_is_pure(fallback):
         return None
-    if performed is not None:
-        return True, None
-    candidate = ASTNode(template.type, template.value, [fallback], template.token, dict(template.metadata))
-    self._synthetic_node_types[self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
-    self._analysis["node_types"][self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
-    statements = self._cps_normalize_statement(candidate, position)
-    return statements is not None, statements
+    candidate = self._cps_rebuild(template, children=[fallback])
+    return True, self._cps_match_arm_statements(candidate, position) or [candidate]
 
 
 def _emit_coalesce_binding(

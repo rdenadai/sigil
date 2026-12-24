@@ -74,15 +74,14 @@ class MemberCPSCodegenMixin:
         )
 
     def _cps_staged_default(self, call):
-        """Report a call of a function whose default performs after an argument that suspends.
+        """Report a call of a function that uses a default that performs.
 
-        With no such argument the call is one of a function that evaluates the default.
+        With pure arguments, an earlier pass already made it a call of a function that evaluates the default.
         """
         omitted = call.metadata.get("bound_argument_defaults")
         return (
             call.type == ASTType.CALL_EXPRESSION
             and bool(omitted)
-            and any(not self._handle_computation_is_pure(argument) for argument in call.children)
             and any(
                 used and not self._cps_cleanup_expression_is_synchronous(argument)
                 for argument, used in zip(call.metadata["bound_arguments"], omitted, strict=True)
@@ -133,15 +132,7 @@ class MemberCPSCodegenMixin:
         if value is None:
             return None
         stages = []
-        if (
-            value.type == ASTType.COALESCE_EXPRESSION
-            and value.children[0].type == ASTType.SAFE_MEMBER_EXPRESSION
-            and self._cps_holds_member(value.children[1])
-        ):
-            # The lowering of `?.` takes only a simple fallback, so the fallback applies to a local.
-            left = self._cps_bind_operand(value.children[0], stages, position)
-            rebuilt = self._cps_rebuild(value, children=[left, value.children[1]])
-        elif any(self._cps_holds_member(operand) for operand in _evaluated(value)):
+        if any(self._cps_holds_member(operand) for operand in _evaluated(value)):
             rebuilt = self._cps_stage_operands(value, stages, position)
         else:
             return None
