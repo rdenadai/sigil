@@ -26,6 +26,10 @@ export protocol Hashable(Equatable):
 export protocol Comparable:
     fn compare(self, other: Self) -> int32
 
+# clone(x) gives a value that shares nothing that can change with x.
+export protocol Cloneable:
+    fn clone(self) -> Self
+
 # for x in value, iter(value), the stages of a pipeline, and [...value] pull from this iterator.
 export protocol Iterable[T]:
     fn iter(self) -> Iterator[T]

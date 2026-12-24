@@ -125,6 +125,48 @@ fn main() -> None:
 """,
         "fX NEWX\n",
     ),
+    "templates": (
+        """let text: string = 'g'
+let show: Callable[string, None] = lambda s: string => print(`g{s}`)
+fn pair(a: string, b: string) -> string:
+    return `{a}{b}`
+fn join(a: string, b: string) -> None:
+    print(`{a}{b}`)
+fn change() -> None:
+    swap()
+    text := 'NEW'
+    show := lambda s: string => print(`NEW{s}`)
+fn reset() -> None:
+    GF := lambda s: string => `f{s}`
+    text := 'g'
+    show := lambda s: string => print(`g{s}`)
+fn f(on: bool) -> None & {Out}:
+    show(`{perform Out.o('1')}`)
+    reset()
+    print(GF(`{perform Out.o('2')}`))
+    reset()
+    print(GF(on ? `{perform Out.o('3')}` : ''))
+    reset()
+    join(text, `{perform Out.o('4')}`)
+    reset()
+    join(b=`{perform Out.o('5')}`, a=text)
+    reset()
+    join(text, on ? `{text}{perform Out.o('6')}{text}` : '')
+    reset()
+    print(pair(text, `{perform Out.o('7')}` == '7' ? 'y' : 'n'))
+    reset()
+    print(text == `{perform Out.o('8')}` or on)
+    reset()
+    assert `{perform Out.o('9')}` == '9' and on
+fn main() -> None:
+    handle f(true):
+        effect Out.o(k):
+            print(k)
+            change()
+            return resume k
+""",
+        "1\ng1\n2\nf2\n3\nf3\n4\ng4\n5\nNEW5\n6\ngg6NEW\n7\ngy\n8\ntrue\n9\n",
+    ),
     "field": (
         """fn f(b: Bx) -> None & {Out}:
     let x = b.r.one(perform Out.o('X'))

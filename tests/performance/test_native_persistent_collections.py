@@ -69,11 +69,38 @@ fn main() -> None:{VECTOR}
     )
 
 
+def test_a_large_map_and_set_are_built_in_place(tmp_path: Path) -> None:
+    elapsed = measured(
+        tmp_path,
+        """fn main() -> None:
+    let items: map[int64, int64] = {}
+    let members: set[int64] = {}
+    for i in range(int64(100000)):
+        items.set(i, i)
+        members.add(i)
+    let started = clock()
+    let built = PersistentMap[int64, int64](items)
+    let unique = PersistentSet[int64](members)
+    print(clock() - started)
+    print(built.len() == 100000 and unique.len() == 100000)
+""",
+    )
+    # A copied path for each entry takes 5 s or more, and nodes that are filled in place 0.3 s.
+    assert elapsed < 2.0, f"building a map and a set took {elapsed:.2f}s"
+
+
 def check_updates(tmp_path: Path, source: str) -> None:
+    elapsed = measured(tmp_path, source)
+    # 20,000 copies of 100,000 elements take 40 s or more; path copies take less than one second.
+    assert elapsed < 15.0, f"20,000 updates took {elapsed:.2f}s"
+    print(f"20,000 updates: {elapsed:.2f}s")
+
+
+def measured(tmp_path: Path, source: str) -> float:
+    """Run a program that prints the processor time of the part to measure, and whether its result is right."""
     program = tmp_path / "program.sl"
-    # Building the first collection can take longer than all updates, so the program measures only the updates.
     program.write_text(
-        f"from std.collections import PersistentMap, PersistentVector\n\nextern 'C' fn clock() -> int64\n\n{source}"
+        f"from std.collections import PersistentMap, PersistentSet, PersistentVector\n\nextern 'C' fn clock() -> int64\n\n{source}"
     )
     compilation = compile_program(program, tmp_path / "build")
     assert compilation.returncode == 0, compilation.stderr
@@ -82,7 +109,4 @@ def check_updates(tmp_path: Path, source: str) -> None:
     assert result.returncode == 0, result.stderr
     microseconds, correct = result.stdout.split()
     assert correct == "true"
-    elapsed = int(microseconds) / 1e6
-    # 20,000 copies of 100,000 elements take 40 s or more; path copies take less than one second.
-    assert elapsed < 15.0, f"20,000 updates took {elapsed:.2f}s"
-    print(f"20,000 updates: {elapsed:.2f}s")
+    return int(microseconds) / 1e6

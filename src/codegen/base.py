@@ -252,7 +252,10 @@ class CodegenBase:
             body.append(declaration)
         self._ast["body"] = body
         name_locals_apart(
-            body, self._analysis["symbols"], has_local_defaults=getattr(self._analysis, "has_local_defaults", False)
+            body,
+            self._analysis["symbols"],
+            self._narrows_junction,  # type: ignore[attr-defined]
+            has_local_defaults=getattr(self._analysis, "has_local_defaults", False),
         )
         self._generic_specialization_index = None
         self._effect_function_sources = {

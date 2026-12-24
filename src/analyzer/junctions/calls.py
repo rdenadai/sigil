@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
@@ -104,6 +105,7 @@ class JunctionCallAnalyzerMixin:
         callables = self._junction_callable_members(symbol.type)
         if callables:
             self._check_callable_junction_members(node, callables)
+            self._check_member_effects(node, frozenset().union(*(member.effects for member in callables)))
             signature = callables[0]
             previous_binding = getattr(self, "_junction_call_binding", False)
             self._junction_call_binding = True
@@ -232,6 +234,18 @@ class JunctionCallAnalyzerMixin:
                     code="E0382",
                 )
 
+    def _check_member_effects(self: Any, node: ASTNode, effects: Iterable[str]) -> None:
+        """Reject a call that the runtime makes for each member of a junction and that can suspend."""
+        performed = sorted(effect for effect in effects if effect != "Blocking")
+        if performed:
+            self._raise_error(
+                f"A junction cannot call a function with effects for each member: it performs {', '.join(performed)}",
+                node,
+                TypeMismatchError,
+                code="E0431",
+                help="Handle the effect inside the function, or keep the values in a list and loop over it",
+            )
+
     def _distribute_call_arguments(self: Any, node: ASTNode, visited: ASTNode) -> ASTNode:
         """Type a call whose junction arguments bind to scalar parameters as a junction of results."""
         distributed = []
@@ -260,6 +274,7 @@ class JunctionCallAnalyzerMixin:
             if isinstance(argument_type, JunctionType) and not takes_junction(parameter_type):
                 distributed.append((parameter_index, argument_type))
         if distributed:
+            self._check_member_effects(node, node.metadata.get("callee_effects", ()))
             defaults = node.metadata.get("bound_argument_defaults", ())
             for index, is_default in enumerate(defaults):
                 if is_default and self._junction_default_references(bound_arguments[index], names):

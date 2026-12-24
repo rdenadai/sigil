@@ -235,7 +235,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     kind = self._node_semantic_type(statement)
                     result_name = f".sigil.effect.match.result.{len(self.module.globals)}.{statement.value.name}"
                     slot = self._entry_alloca(self._llvm_type(kind), result_name)
-                    self._builder.store(ir.Constant(self._llvm_type(kind), None), slot)
+                    self._builder.store(ir.Constant(slot.type.pointee, None), slot)
                     self._locals[result_name] = slot
                     self._local_semantic_types[result_name] = kind
                     self._track_managed_local(slot, kind)
@@ -398,7 +398,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     self._emit_function_block([statement], function.name)
                     continue
                 if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                    self._emit_assignment(statement, discard=True)
+                    self._emit_assignment_statement(statement)
                     # As in a plain block: release what the value expression owned, such as a match result.
                     self._drain_expression_temporaries()
                     continue

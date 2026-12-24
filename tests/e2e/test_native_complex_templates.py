@@ -9,6 +9,17 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+def test_a_method_of_a_complex_expression(tmp_path: Path) -> None:
+    source = """fn main() -> None:
+    let z = 4i
+    print((1i).to_string())
+    print((z + 1i).to_string())
+    print(hash(1i) == hash(1i))
+    print((1i, 2).to_string())
+"""
+    run_with_asan(tmp_path, source, "0+1i\n0+5i\ntrue\n(0+1i, 2)\n")
+
+
 def test_complex_interpolation_matches_print(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,

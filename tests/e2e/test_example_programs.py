@@ -133,6 +133,24 @@ EXPECTED_OUTPUTS = {
         "0 Aurora\n1 Brisa\n2 Chuva\n[Aurora, Chuva]\n[Intro, Aurora, Brisa, Chuva, Fim]\n[Chuva, Brisa, Aurora]\n"
         "true\ntrue\n3 songs, with Chuva\n1 songs, without Chuva\nAurora\n7\n['c', 'b', 'a']\n[9, 6, 3, 0]\n"
     ),
+    "03-advanced/16i-clone-and-derive.sl": (
+        "Version { major: 1, minor: 2 }\n"
+        "true\n"
+        "true\n"
+        "2\n"
+        "Project { name: sigil, version: Version { major: 1, minor: 2 }, tags: [] }\n"
+        "Project { name: sigil, version: Version { major: 9, minor: 2 }, tags: [beta] }\n"
+        "[Project { name: sigil!, version: Version { major: 1, minor: 2 }, tags: [] }"
+        ", Library { name: core!, version: Version { major: 0, minor: 1 }, tags: [], users: 0 }]\n"
+        "[Project { name: sigil, version: Version { major: 1, minor: 2 }, tags: [] }"
+        ", Library { name: core, version: Version { major: 0, minor: 1 }, tags: [], users: 0 }]\n"
+        "true\n"
+        "true\n"
+        "true\n"
+        "Box { value: [1, 2] }\n"
+        "[Release { year: 2026, name: c }, Release { year: 2027, name: b }]\n"
+        "[Low, Normal { weight: 1 }, Normal { weight: 2 }, High]\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -279,6 +297,9 @@ EXPECTED_OUTPUTS = {
         "the place\nname: empty line\nplace: empty line\nAda from London!\nplace: empty line\nno place\n"
     ),
     "04-expert/20e-effect-values.sl": "Ana: [12]\nBia: []\ntea costs 12, gift free\n",
+    "04-expert/20f-effect-places.sl": (
+        "any(5) buys all(3, 4), total 3, no basket\ntoo small: any(1), total 3, no basket\nno budget\n"
+    ),
     "04-expert/21-async-await.sl": "user-1\nuser-2\n",
     "04-expert/21a-async-tasks.sl": "25\n49\n",
     "04-expert/21c-async-files.sl": "4\nolá\nis_directory\n",

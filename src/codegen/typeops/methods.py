@@ -226,13 +226,14 @@ class MethodTypeOpsCodegenMixin:
         return builder.load(builder.bitcast(address, _POINTER.as_pointer()))
 
     def _call_core_method(self: Any, builder: ir.IRBuilder, layout: str, method: str, objects: list[ir.Value]) -> Any:
-        """Call `equals`, `hash` or `compare` of the first object, whose class can override it."""
+        """Call `equals`, `hash`, `compare` or `clone` of the first object, whose class can override it."""
         symbol = self._layout_symbol(layout)
         if method == "hash" and core_method_root(symbol, method) is None:
             # The class has no `hash`, so it is no key. A key of a base class can still hold one of its objects.
             return ir.Constant(_HASH, 0)
         receiver = builder.bitcast(objects[0], self._class_types[layout].as_pointer())
-        signature = ir.FunctionType(self._llvm_type(RETURNS[method]), [_POINTER] * len(objects))
+        returns = _POINTER if method == "clone" else self._llvm_type(RETURNS[method])
+        signature = ir.FunctionType(returns, [_POINTER] * len(objects))
         slot = self._vtable_slots[layout][method]
         return builder.call(self._virtual_method(builder, receiver, method, slot, signature), objects)
 
@@ -268,23 +269,30 @@ class MethodTypeOpsCodegenMixin:
     def _emit_record_equality_adapter(
         self: Any, protocol: ProtocolSymbol, layout: str, kind: SemanticType, method: str
     ) -> ir.Constant:
-        """Return the `equals` or `hash` of a witness for a boxed record."""
+        """Return the `equals`, `compare` or `hash` of a witness for a boxed record."""
         tag, equal, hash_function = self._emit_record_protocol_equality(layout, kind)
         if method == "hash":
             return hash_function
         value_type = self._protocol_llvm_type(protocol.type)
-        name = f"sigil.protocol.{self._protocol_codegen_name(protocol)}.{layout}.equals"
-        adapter = ir.Function(self.module, ir.FunctionType(_BOOL, (_POINTER, value_type)), name=name)
+        name = f"sigil.protocol.{self._protocol_codegen_name(protocol)}.{layout}.{method}"
+        returns = _BOOL if method == "equals" else self._llvm_type(RETURNS[method])
+        adapter = ir.Function(self.module, ir.FunctionType(returns, (_POINTER, value_type)), name=name)
         adapter.linkage = "internal"
         builder = ir.IRBuilder(adapter.append_basic_block("entry"))
         other = adapter.args[1]
-        # Like the `equals` of a class, it takes a value of its own type only.
+        # Like the method of a class, it takes a value of its own type only.
         with builder.if_then(builder.icmp_unsigned("!=", self._protocol_witness_slot(builder, other, 4), tag)):
             trap = self.module.globals.get("llvm.trap") or ir.Function(
                 self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
             )
             builder.call(trap, ())
             builder.unreachable()
+        if method == "compare":
+            box = self._record_box_types[layout].as_pointer()
+            boxes = [builder.bitcast(item, box) for item in (adapter.args[0], builder.extract_value(other, 0))]
+            values = [builder.bitcast(self._part(builder, item, 2), _POINTER) for item in boxes]
+            builder.ret(builder.call(self._order_function(kind), values))
+            return adapter.bitcast(_POINTER)
         compare = builder.bitcast(equal, ir.FunctionType(_BOOL, (_POINTER, _POINTER)).as_pointer())
         builder.ret(builder.call(compare, (adapter.args[0], builder.extract_value(other, 0))))
         return adapter.bitcast(_POINTER)

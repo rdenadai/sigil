@@ -1,7 +1,7 @@
 # `std.collections`: Persistent Collections
 
-**Status: partial.** The types below work. Building a large collection in place,
-without a version for each step, may come later.
+**Status: partial.** The types below work. Many updates in one step,
+without a version for each of them, may come later.
 
 `PersistentVector`, `PersistentMap`, and `PersistentSet` never change. A method such
 as `set` or `append` returns a new version, and the old one stays as it was:
@@ -181,7 +181,8 @@ for a small one, and a new version needs little memory. `equals`, `to_list`, and
 building from a list read every element.
 
 A map or a set is a tree of the same width, ordered by the hash of the keys, with
-the same costs.
+the same costs. Building one from a `map` or a `set` fills its nodes in place, so it is
+much faster than adding the entries one by one.
 
 [Standard library](README.md)
 

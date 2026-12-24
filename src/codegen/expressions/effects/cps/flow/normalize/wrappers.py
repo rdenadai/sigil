@@ -495,6 +495,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         source_indices = call.metadata.get("bound_argument_source_indices", ())
         if (
             call.type != ASTType.CALL_EXPRESSION
+            or "junction_distributed_arguments" in call.metadata
             or not isinstance(signature, FunctionType)
             or not signature.parameters
             or len(omitted) != len(signature.parameters)

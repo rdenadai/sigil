@@ -672,7 +672,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         node: ASTNode,
         member_kind: str,
     ) -> None:
-        if member_symbol.is_pub:
+        if member_symbol.is_pub or self._writing_derived:  # type: ignore[attr-defined]
             return
         owner = class_symbol
         member_table = "methods" if isinstance(member_symbol, FunctionSymbol) else "attributes"

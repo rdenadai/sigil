@@ -409,6 +409,8 @@ class CallsCodegenMixin:
         if member.type == ASTType.CALL_EXPRESSION and member.value in PROVIDED_METHODS:
             provided = self._emit_provided_method(member, receiver, receiver_type)  # type: ignore[attr-defined]
             if provided is not None:
+                if member.value == "clone":
+                    self._mark_owned_typeops_result(node, provided)  # type: ignore[attr-defined]
                 return provided
         if receiver_type is not None and self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)
@@ -834,7 +836,10 @@ class CallsCodegenMixin:
                 field = supplied.get(name, self._record_defaults[layout].get(name))  # type: ignore[attr-defined]
                 field_type = self._record_field_types[layout][name]  # type: ignore[attr-defined]
                 field_value = self._builder.extract_value(value, index)
-                if self._record_field_requires_copy(field_type):  # type: ignore[attr-defined]
+                stored = self._stored_field_type(field_type)  # type: ignore[attr-defined]
+                if stored is not field_type:
+                    self._release_managed(field_value, stored)  # type: ignore[attr-defined]
+                elif self._record_field_requires_copy(field_type):  # type: ignore[attr-defined]
                     if self._type_ops_contains_complex(field_type):  # type: ignore[attr-defined]
                         self._release_typeops_value(field_value, field_type)  # type: ignore[attr-defined]
                     else:

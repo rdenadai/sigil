@@ -256,6 +256,7 @@ The compiler rejects a program when it cannot follow a path. These rules say whe
 | `items.append(tx)`, `insert`, `set`, `add` | stored |
 | `Box(tx)`, `work(tx)` | only used: a constructor is a call like any other |
 | `append` and `set` of the [persistent collections](053-persistent-collections.md) | only used: they are methods of ordinary classes |
+| `clone(tx)`, `tx.clone()` | error: a copy ([SEP-058](058-core-protocols.md#cloning)) |
 | `let b = tx`, `yield tx`, `resume tx`, `any(tx, x)`, a pattern that names the whole value | error: a second name |
 
 A class that keeps the value gets it from a function, which says so in its header:

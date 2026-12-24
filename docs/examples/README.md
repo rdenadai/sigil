@@ -92,6 +92,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16f-equality-and-hashing.sl`](03-advanced/16f-equality-and-hashing.sl) | `equals` and `hash` of a class in `==`, `in`, sets, and map keys; `Equatable` and `Hashable` bounds | passing |
 | [`03-advanced/16g-comparable.sl`](03-advanced/16g-comparable.sl) | `compare` of a class in `<`, `min`, `max`, and `sort`; tuples in order; `Comparable` bounds | passing |
 | [`03-advanced/16h-iterable.sl`](03-advanced/16h-iterable.sl) | `iter`, `reversed`, and `contains` of a class in `for`, pipelines, `[...x]`, and `in`; `Iterable` and `Collection` bounds | passing |
+| [`03-advanced/16i-clone-and-derive.sl`](03-advanced/16i-clone-and-derive.sl) | `clone` of objects and collections, `@derive` for classes, records, and enums; `Cloneable` bounds | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
@@ -102,6 +103,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/20c-effect-input.sl`](04-expert/20c-effect-input.sl) | Answer an input request with a synchronous effect handler | passing |
 | [`04-expert/20d-effect-clauses.sl`](04-expert/20d-effect-clauses.sl) | Loops, `try/catch` and forwarding in a handler clause, and a local function that waits | passing |
 | [`04-expert/20e-effect-values.sl`](04-expert/20e-effect-values.sl) | The receiver of a call that waits for an argument, and values that convert in a function with effects | passing |
+| [`04-expert/20f-effect-places.sl`](04-expert/20f-effect-places.sl) | `perform` in a junction, a guard, a template, and the expression of a `handle` | passing |
 | [`04-expert/21-async-await.sl`](04-expert/21-async-await.sl) | Cold Tasks, async main, spawn, and await over `std.io` timers | passing |
 | [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | passing |
 | [`04-expert/21b-generators.sl`](04-expert/21b-generators.sl) | Generators with `yield` and `yield from`, early release, and pipelines | passing |
