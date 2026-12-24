@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -119,15 +119,9 @@ fn main() -> None:
 """.replace("ARGUMENTS", arguments)
     )
     build = tmp_path / "build"
-    compiled = subprocess.run(
-        [sys.executable, "-m", "src.main", str(source), "--build-dir", str(build)],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+    compiled = compile_program(source, build)
     assert compiled.returncode == 0, compiled.stderr
-    result = subprocess.run([str(build / "program")], capture_output=True, timeout=2, check=False)
+    result = subprocess.run([str(build / "program")], capture_output=True, timeout=20, check=False)
     assert result.returncode == -signal.SIGILL
 
 

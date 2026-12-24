@@ -1,3 +1,6 @@
+import os
+import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,6 +12,15 @@ from src.parser import ASTNode, ASTType, Parser
 
 
 NATIVE_TESTS = Path(__file__).parent / "tests/e2e"
+# The folder where the native tests of one session keep the compiled C runtime. All xdist workers share it.
+SESSION_RUNTIME_ENV = "SIGIL_TEST_RUNTIME"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Create the folder in the process that starts the workers; they inherit its environment."""
+    if not hasattr(config, "workerinput"):
+        folder = os.environ[SESSION_RUNTIME_ENV] = tempfile.mkdtemp(prefix="sigil-runtime-")
+        config.add_cleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
 
 
 @pytest.hookimpl(tryfirst=True)

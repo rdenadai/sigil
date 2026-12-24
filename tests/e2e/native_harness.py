@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import atexit
+import fcntl
 import json
 import os
 import re
@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -15,6 +16,7 @@ from textwrap import dedent
 
 import pytest
 
+from conftest import SESSION_RUNTIME_ENV
 from src.cli.toolchain import libuv_flags
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
@@ -87,14 +89,30 @@ def _record_asan_run() -> None:
         handle.write(f"{node_id}\n")
 
 
+def _compile_once(directory: Path, name: str, command: list[str], sources: list[str]) -> None:
+    """Compile C sources into a folder, unless another worker of this test session already did."""
+    directory.mkdir(parents=True, exist_ok=True)
+    done = directory / f"{name}.done"
+    with open(directory / f"{name}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if done.exists():
+            return
+        # The other workers wait for these objects, so a few compilers can run at the same time.
+        with ThreadPoolExecutor(3) as jobs:
+            compiled = jobs.map(
+                lambda source: subprocess.run([*command, "-c", source], cwd=directory, check=True, timeout=120), sources
+            )
+            list(compiled)
+        done.touch()
+
+
 @lru_cache
 def _runtime_objects(*flags: str) -> Path:
-    """Compile the C runtime once per test process.
+    """Compile the C runtime once per test session.
 
     Nothing is kept between sessions, so an object never outlives its source.
     """
-    directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
-    atexit.register(shutil.rmtree, directory, ignore_errors=True)
+    directory = Path(os.environ[SESSION_RUNTIME_ENV], sha256(repr(flags).encode()).hexdigest()[:16])
     # Generators and async programs also link fiber objects; they keep their base names.
     inputs = [
         *runtime_inputs(),
@@ -106,8 +124,7 @@ def _runtime_objects(*flags: str) -> Path:
         *generator_runtime_inputs(),
         *async_runtime_inputs(),
     ]
-    sources = list(dict.fromkeys(inputs))
-    subprocess.run(["cc", *flags, "-c", *sources], cwd=directory, check=True, timeout=120)
+    _compile_once(directory, "runtime", ["cc", *flags], list(dict.fromkeys(inputs)))
     return directory
 
 
@@ -131,7 +148,7 @@ def _event_loop_objects(*flags: str) -> list[str]:
     require_libuv()
     directory = _runtime_objects(*flags)
     cflags, _ = libuv_flags("cc")
-    subprocess.run(["cc", *flags, *cflags, "-c", *event_loop_inputs()], cwd=directory, check=True, timeout=120)
+    _compile_once(directory, "event-loop", ["cc", *flags, *cflags], list(event_loop_inputs()))
     return [str((directory / Path(source).name).with_suffix(".o")) for source in EVENT_LOOP_SOURCES]
 
 
