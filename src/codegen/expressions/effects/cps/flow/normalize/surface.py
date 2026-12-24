@@ -418,7 +418,11 @@ class SurfaceCPSCodegenMixin:
         """Report a `handle` or an effectful string template evaluated as part of `node`."""
         return _contains_handle(node) or any(
             not self._handle_computation_is_pure(nested)
-            and (nested.type == ASTType.STRING_TEMPLATE or self._cps_chooses_function(nested))
+            and (
+                nested.type == ASTType.STRING_TEMPLATE
+                or self._cps_chooses_function(nested)
+                or self._cps_surface_spills(nested.children[0])
+            )
             for nested in _nested(node, {ASTType.STRING_TEMPLATE, ASTType.TERNARY_EXPRESSION})
         )
 
@@ -442,9 +446,17 @@ class SurfaceCPSCodegenMixin:
             return node
         if node.type in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE} or self._cps_chooses_function(node):
             return self._cps_surface_bind(node, prefix)
+        node = self._cps_surface_expression(node)  # A choice becomes a `match`, which evaluates its subject.
+        if node.type == ASTType.MATCH_EXPRESSION and isinstance(node.value, ASTNode):
+            if not self._cps_surface_spills(node.value):
+                return None
+            return self._cps_rebuild(node, value=self._cps_surface_bind(node.value, prefix))
         if (
             node.type not in _EAGER
-            and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
+            and not (
+                node.type == ASTType.LOGICAL_EXPRESSION
+                and (node.value not in {TokenKeyword.AND, TokenKeyword.OR} or self._cps_distributes(node))
+            )
             or any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children)
         ):
             return None
@@ -457,6 +469,8 @@ class SurfaceCPSCodegenMixin:
             )
         ):
             return None  # The lowering of a default that performs reads the arguments of the call.
+        before = len(prefix)
+        node = self._cps_surface_callee(node, prefix)
         last = max(index for index, child in enumerate(node.children) if self._cps_surface_spills(child))
         children = []
         for index, child in enumerate(node.children):
@@ -468,6 +482,7 @@ class SurfaceCPSCodegenMixin:
             elif index == last:
                 child = self._cps_surface_spill_handles(child, prefix)
                 if child is None:
+                    del prefix[before:]  # The operands stay where they are.
                     return None
             if field is not None:
                 child = ASTNode(field.type, field.value, [child], field.token, dict(field.metadata))
@@ -498,6 +513,10 @@ class SurfaceCPSCodegenMixin:
             ]
             if not impure:
                 continue
+            if statement.type == ASTType.CALL_EXPRESSION:
+                called = self._cps_surface_callee(statement, prefix)
+                statement.value, statement.metadata = called.value, called.metadata
+                self._cps_surface_earlier_arguments(statement, index, prefix)
             parts = [
                 self._cps_surface_bind_stringable(part, rendered[i], prefix)
                 if rendered[i] is not None
@@ -509,6 +528,20 @@ class SurfaceCPSCodegenMixin:
             rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))
             self._cps_surface_type(rebuilt, STRING)
             statement.children[index] = rebuilt
+
+    def _cps_surface_earlier_arguments(self, call, last, prefix):
+        """Bind the arguments before the one at `last`, whose value something in that one can replace."""
+        for index, child in enumerate(call.children[:last]):
+            wrapped = child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}
+            argument = child.children[0] if wrapped else child
+            if argument.type in _LITERALS:
+                continue
+            identifier = self._cps_surface_bind(argument, prefix)
+            call.children[index] = self._cps_rebuild(child, children=[identifier]) if wrapped else identifier
+            if "bound_arguments" in call.metadata:
+                call.metadata["bound_arguments"] = [
+                    identifier if item is argument else item for item in call.metadata["bound_arguments"]
+                ]
 
     def _cps_surface_stringable(self, part):
         """Return the class whose `to_string` renders an interpolated value when that method performs, or None."""

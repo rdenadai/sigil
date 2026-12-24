@@ -54,6 +54,22 @@ class CalleeCPSCodegenMixin:
         stages = [*self._cps_stage_binding(binding, name), call]
         return [*stages[:-1], *(self._cps_normalize_rest(call, f"{position}.called") or [call])]
 
+    def _cps_surface_callee(self, value, prefix):
+        """Return the call `value` after `prefix` binds what it reads before its arguments, which `prefix` runs too."""
+        name = f".sigil.effect.callee.{self._cps_surface_number()}"
+        if value.type == ASTType.CLASS_MEMBER_ACCESS:
+            staged = self._cps_receiver_binding(value, name)
+        else:
+            staged = self._cps_closure_binding(value, name) if value.type == ASTType.CALL_EXPRESSION else None
+        if staged is None:
+            return value
+        read, kind, call = staged
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [read], read.token)
+        self._cps_surface_type(binding, kind)
+        self._cps_surface_type(call, self._node_semantic_type(value))
+        prefix.append(binding)
+        return call
+
     def _cps_suspends_in_arguments(self, call):
         metadata = call.metadata
         return any(not self._handle_computation_is_pure(argument) for argument in call.children) or any(
