@@ -98,7 +98,8 @@ class Transaction:
 
 `@finishes` says: after this call, the value is done. It changes nothing in the
 method and nothing for ordinary variables: `let tx` can call `commit` twice, as
-today. Only a `linear` or `affine` variable pays attention to it. In `std`, the
+today. Only a `linear` or `affine` variable pays attention to it, and a pure
+function, where it counts as a change ([SEP-046](046-pure-functions.md)). In `std`, the
 `close` methods have it, so most programs never write it.
 
 A function names the parameter that it finishes:

@@ -107,9 +107,6 @@ class GenericAnalyzerMixin:
                 assert protocol is not None
                 if isinstance(value, TypeParameterType):
                     source = self._type_parameter_bound_type(value.name)
-                    if source is None:
-                        forwarded = getattr(self, "_forwarded_type_parameter_bounds", {}).get(value.name)
-                        source = self._bound_type(forwarded) if forwarded is not None else None  # type: ignore[attr-defined]
                     if not self._bound_covers(source, required):  # type: ignore[attr-defined]
                         shown = self._protocol_symbol(protocol.name)  # type: ignore[attr-defined]
                         label = shown.name if shown is not None else protocol.name
@@ -364,6 +361,7 @@ class GenericAnalyzerMixin:
             specialized.defaults,
             specialized.effects,
             specialized.default_effects,
+            specialized.pure,
         )
         if any(signature.defaults):
             node.metadata["default_type_substitutions"] = class_bindings

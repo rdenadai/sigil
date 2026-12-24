@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 from textwrap import dedent
 
@@ -62,6 +63,8 @@ E2E_SKIP = pytest.mark.skipif(
 
 
 ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
+# A folder that keeps the instrumented programs between test runs. CI leaves it unset and builds all of them.
+ASAN_CACHE_ENV = "SIGIL_ASAN_CACHE"
 ASAN_FLAGS = ("-fsanitize=address", "-fno-omit-frame-pointer")
 # A sanitizer finding exits 99, so a test that expects status 1 still sees it.
 ASAN_OPTIONS = "detect_leaks=1:halt_on_error=1:exitcode=99"
@@ -265,7 +268,39 @@ def require_asan() -> None:
         pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
 
 
+@lru_cache(maxsize=1)
+def _asan_toolchain_key() -> bytes:
+    """Digest of all that decides an instrumented program, except its IR: this build, the C runtime and the tools."""
+    digest = sha256(Path(__file__).read_bytes())
+    runtime = ROOT / "src/runtime"
+    for path in sorted(path for path in runtime.rglob("*") if path.suffix in {".c", ".h"}):
+        digest.update(f"{path.relative_to(runtime)}\0".encode() + sha256(path.read_bytes()).digest())
+    for tool in ("cc", "opt", "llc"):
+        version = subprocess.run([tool, "--version"], capture_output=True, check=True, timeout=30).stdout
+        digest.update(str(shutil.which(tool)).encode() + version)
+    digest.update(repr((NATIVE_RUNTIME_SOURCES, TASK_RUNTIME_SOURCES, pkg_config_libuv())).encode())
+    return digest.digest()
+
+
 def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
+    """Build a program with AddressSanitizer, or take the same build of an earlier run. The caller always runs it."""
+    folder = os.environ.get(ASAN_CACHE_ENV)
+    if not folder:
+        return _build_asan_binary(tmp_path, program_ll)
+    cached = Path(folder) / sha256(_asan_toolchain_key() + program_ll.read_bytes()).hexdigest()
+    output = tmp_path / "effect-asan"
+    if cached.is_file():
+        shutil.copy2(cached, output)
+        return output
+    _build_asan_binary(tmp_path, program_ll)
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    staged = cached.with_name(f"{cached.name}.{os.getpid()}")
+    shutil.copy2(output, staged)
+    staged.replace(cached)
+    return output
+
+
+def _build_asan_binary(tmp_path: Path, program_ll: Path) -> Path:
     """Instrument compiled IR with AddressSanitizer and link it with the runtime objects."""
     output = tmp_path / "effect-asan"
     instrumented_object = instrument_asan_ir(program_ll, tmp_path)

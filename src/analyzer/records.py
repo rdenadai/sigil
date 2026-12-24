@@ -208,7 +208,7 @@ class RecordAnalyzerMixin:
         record = self.current_scope.lookup(node.value)
         if not isinstance(record, RecordSymbol):
             self._raise_error(f"Record '{node.value}' already declared", node, code="E0360")
-        self._push_type_parameters(record.type_parameters)
+        self._push_type_parameters(record.type_parameters, record.type_parameter_bounds)
         try:
             for member in node.children:
                 declaration = member.value

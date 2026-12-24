@@ -11,6 +11,8 @@ LEVELS = ("allow", "warn", "deny")
 class Rule:
     code: str
     name: str
+    # The level of a rule that the project does not name.
+    default: str = "warn"
 
 
 # Codes by range: L00xx dead or unused code, L01xx style, L02xx effects, L03xx regions and linear values
@@ -20,10 +22,18 @@ UNUSED_IMPORT = Rule("L0002", "unused-import")
 UNREACHABLE_CODE = Rule("L0003", "unreachable-code")
 SHADOWED_VARIABLE = Rule("L0004", "shadowed-variable")
 DUPLICATE_MATCH_ARM = Rule("L0005", "duplicate-match-arm")
+PURE_CANDIDATE = Rule("L0201", "pure-candidate", default="allow")
 
 RULES = {
     rule.name: rule
-    for rule in (UNUSED_VARIABLE, UNUSED_IMPORT, UNREACHABLE_CODE, SHADOWED_VARIABLE, DUPLICATE_MATCH_ARM)
+    for rule in (
+        UNUSED_VARIABLE,
+        UNUSED_IMPORT,
+        UNREACHABLE_CODE,
+        SHADOWED_VARIABLE,
+        DUPLICATE_MATCH_ARM,
+        PURE_CANDIDATE,
+    )
 }
 
 

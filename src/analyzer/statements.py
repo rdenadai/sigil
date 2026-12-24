@@ -227,7 +227,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             and source_binding.is_mutable
         ):
             declared = FunctionType(
-                declared.name, declared.parameters, declared.returns, declared.parameter_names, effects=declared.effects
+                declared.name,
+                declared.parameters,
+                declared.returns,
+                declared.parameter_names,
+                effects=declared.effects,
+                pure=declared.pure,
             )
         elif isinstance(declared, FunctionType) and isinstance(value_type, FunctionType) and value_type.defaults:
             declared = FunctionType(
@@ -238,6 +243,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 value_type.defaults,
                 declared.effects,
                 value_type.default_effects,
+                declared.pure,
             )
         self._validate_literal_range(declared, value, node)
         compile_time_integer = self._constant_integer(value)
@@ -412,7 +418,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             node.value.type_parameters = type_parameters
             node.metadata["enclosing_type_parameters"] = enclosing
             self._local_generic_functions[id(node)] = node
-        self._push_type_parameters(type_parameters)
+        self._push_type_parameters(type_parameters, node.value.type_parameter_bounds)
         try:
             parameters = tuple(
                 self._type_from_ast(param.declared_type)
@@ -437,6 +443,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 tuple(param.name for param in node.value.params),
                 tuple(param.default for param in node.value.params),
                 self._canonical_effects(node.value.effects),
+                pure=node.value.is_pure,
             ),
             declaration=node,
             type_parameters=type_parameters,

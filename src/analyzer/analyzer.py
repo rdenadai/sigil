@@ -24,6 +24,7 @@ from src.analyzer.generators import GeneratorAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
 from src.analyzer.ownership import OwnershipAnalyzerMixin
+from src.analyzer.purity.requests import PurityRequestMixin
 from src.analyzer.schema import SemanticError
 from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import (
@@ -92,6 +93,7 @@ CALLS = {
 
 
 class SemanticAnalyzer(
+    PurityRequestMixin,
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
@@ -243,7 +245,7 @@ class SemanticAnalyzer(
                 if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
                     self._raise_error(f"Function '{name}' already declared", node, code="E0360")
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
-            self._push_type_parameters(type_parameters)
+            self._push_type_parameters(type_parameters, node.value.type_parameter_bounds)
             self._c_callback_parameter = node.type == ASTType.EXTERN_DECLARATION
             try:
                 params = tuple(
@@ -273,6 +275,7 @@ class SemanticAnalyzer(
                     tuple(param.name for param in node.value.params),
                     tuple(param.default for param in node.value.params),
                     self._canonical_effects(node.value.effects),
+                    pure=node.value.is_pure,
                 ),
                 declaration=node,
                 type_parameters=type_parameters,
@@ -451,10 +454,7 @@ class SemanticAnalyzer(
             node = nodes.get(name)
             if node is None:
                 continue
-            self._push_type_parameters(symbol.type_parameters)
-            self._forwarded_type_parameter_bounds = dict(
-                zip(symbol.type_parameters, symbol.type_parameter_bounds, strict=True)
-            )
+            self._push_type_parameters(symbol.type_parameters, symbol.type_parameter_bounds)
             try:
                 base_types: list[SemanticType] = []
                 substitutions: list[dict[str, SemanticType]] = []
@@ -496,7 +496,6 @@ class SemanticAnalyzer(
                     if isinstance(resolved_base_symbol, ClassSymbol):
                         symbol.base_symbols[base_name] = resolved_base_symbol
             finally:
-                self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:

@@ -164,7 +164,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         self._protocol_associated_types = tuple(
             member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
         )
-        self._push_type_parameters(node.value.type_parameters)
+        self._push_type_parameters(node.value.type_parameters, node.value.type_parameter_bounds)
         try:
             yield
         finally:
@@ -247,6 +247,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             tuple(parameter.default for parameter in function.params),
             self._canonical_effects(function.effects),
             self._method_effects.get(id(function), (frozenset(), ()))[1],
+            function.is_pure,
         )
         self._reject_static_protocol_types((*parameters, returns), member)  # type: ignore[attr-defined]
         if member.value.is_static and function.effects:
@@ -258,6 +259,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             )
         if not member.value.is_static:
             self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
+        inherited = protocol.methods.get(function.name)
+        if inherited is not None and getattr(inherited.type, "pure", False):
+            # The parent asks for a pure method, whatever its child writes.
+            signature = replace(signature, pure=True)
         method = FunctionSymbol(function.name, signature, declaration=member, is_static=member.value.is_static)
         self._check_same_requirement(protocol, function.name, method, member, "its own body")  # type: ignore[attr-defined]
         protocol.methods[function.name] = method
@@ -485,7 +490,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._type_parameter_names(function.type_parameters, node), class_symbol.type_parameters
         )
         function.type_parameters = method_parameters
-        self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
+        self._push_type_parameters(
+            tuple(class_symbol.type_parameters) + method_parameters,
+            (*class_symbol.type_parameter_bounds, *function.type_parameter_bounds),
+        )
         class_self_type = (
             GenericType(
                 class_symbol.type,
@@ -548,6 +556,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 tuple(param.default for param in function.params),
                 self._canonical_effects(function.effects) | inferred,
                 default_effects,
+                function.is_pure,
             ),
             declaration=node,
             is_static=node.value.is_static,

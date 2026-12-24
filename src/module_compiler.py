@@ -6,6 +6,8 @@ from typing import Any
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.ffi import c_struct_conflicts, c_symbol_conflicts
+from src.analyzer.purity.check import purity_errors
+from src.analyzer.purity.program import ModulePurity, PurityAnalysis
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions, standard_types
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, HandleSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
@@ -63,6 +65,10 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             numeric_literals=analyzer.exported_numeric_literals,
         )
     _validate_module_callable_defaults(analyzers)
+    purity = PurityAnalysis([analyzer for _, analyzer, _ in analyzers])
+    _validate_purity(purity, analyzers)
+    for name, analyzer, _ in analyzers:
+        analyses[name]["purity"] = ModulePurity(purity, analyzer)
     _validate_c_symbols(analyzers)
     record_symbols = {
         symbol.codegen_name: symbol
@@ -189,6 +195,14 @@ def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyz
             continue
         errors = SemanticExceptionGroup("Semantic analysis errors occurred", list(analyzer.diagnostics))
         attach_filename(errors, unit.filename)
+        raise errors
+
+
+def _validate_purity(purity: PurityAnalysis, analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:
+    """Check what `pure` and `& {}` promise; the answer can depend on code of any module."""
+    for filename, found in purity_errors(purity, [unit.filename for _, _, unit in analyzers]):
+        errors = SemanticExceptionGroup("Semantic analysis errors occurred", found)
+        attach_filename(errors, filename)
         raise errors
 
 

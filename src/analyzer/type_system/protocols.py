@@ -519,7 +519,7 @@ class ProtocolConformanceMixin:
         expected = self._substitute_protocol_type(expected, bindings)
         if isinstance(expected, FunctionType) and isinstance(actual, FunctionType):
             return (
-                (not compare_effects or expected.effects == actual.effects)
+                (not compare_effects or (expected.effects, expected.pure) == (actual.effects, actual.pure))
                 and len(expected.parameters) == len(actual.parameters)
                 and all(
                     self._protocol_types_match(expected_parameter, actual_parameter, bindings)
