@@ -137,9 +137,9 @@ built on it: `list_of(element)`, `one_of(generators)`, and
 `frequency(weights, generators)`, which take generator functions. The compiler
 puts the expression after `from` in a function of its own, with a handler for
 `Draw` that reads from the case's choice sequence. The file need not import
-`Draw` for that. For a parameter of type `Option[T]` or `Union[T, ...]` the generator
-must return that type; one that returns `T` is error `E0300`. No new mocking or generator syntax is needed: this is the same
-mechanism SEP-037 uses for mocks.
+`Draw` for that. A literal takes the type of the parameter. For a parameter of type `Option[T]` or `Union[T, ...]` the generator
+function must return that type; one that returns `T` is error `E0300`. No new mocking
+or generator syntax is needed: this is the same mechanism SEP-037 uses for mocks.
 
 Generators for records, classes, and enums are not derived
 automatically; automatic derivation is out of scope for this SEP.
