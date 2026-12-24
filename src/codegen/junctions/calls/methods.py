@@ -748,7 +748,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
             result = builder.call(function, arguments, name="junction_method_call")
         else:
             receiver = arguments[0]
-            callee = self._virtual_method(builder, receiver, *virtual_slot, function)  # type: ignore[attr-defined]
+            callee = self._virtual_method(builder, receiver, *virtual_slot, function.function_type)  # type: ignore[attr-defined]
             result = builder.call(callee, arguments, name="junction_virtual_method_call")
         if result_type == NONE:
             builder.store(ir.Constant(ir.IntType(8), 0), builder.bitcast(callback.args[1], ir.IntType(8).as_pointer()))

@@ -72,6 +72,10 @@ def test_examples_keep_their_tokens_and_format_idempotently(path: Path) -> None:
             "pure fn f(g: Callable[int32, int32] & {}) -> int32:\n    return g(1)\n",
             id="pure-function",
         ),
+        (
+            "fn f(x: int32) -> int32:\n    requires (x+1)>0,'x'\n    ensures   -x<result\n    return x\n",
+            "fn f(x: int32) -> int32:\n    requires (x + 1) > 0, 'x'\n    ensures -x < result\n    return x\n",
+        ),
     ],
 )
 def test_spacing_and_layout_rules(source: str, expected: str) -> None:

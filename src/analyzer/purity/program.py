@@ -10,6 +10,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from src.analyzer.contracts.names import is_made
 from src.analyzer.ownership.marks import finishes_object
 from src.analyzer.purity.bodies import BodyScanner
 from src.analyzer.purity.cells import MODULE, Cell
@@ -61,7 +62,7 @@ class Unit:
     parameters: tuple[str, ...] = ()
     # A generic function and the types of its parameters: the unit does what their methods do.
     given: tuple[Any, dict[str, SemanticType]] | None = None
-    # The unit makes the text of `self`, which has this type.
+    # The unit runs the core method with the name of the unit on `self`, which has this type.
     shown: SemanticType | None = None
 
 
@@ -150,9 +151,9 @@ class PurityAnalysis:
             self._callees.update(self._scanners[id(around)].called)
         return self.first_impurity(Unit("", home, (call,)))
 
-    def text_impurity(self, kind: SemanticType, node: ASTNode, home: Any) -> Impurity | None:
-        """Why making the text of a value of this type can have an effect, or None."""
-        return self.first_impurity(Unit(TO_STRING, home, (node,), shown=kind), is_open)
+    def provided_impurity(self, name: str, kind: SemanticType, node: ASTNode, home: Any) -> Impurity | None:
+        """Why the text, the comparison or the hash of a value of this type can have an effect, or None."""
+        return self.first_impurity(Unit(name, home, (node,), shown=kind), is_open)
 
     def _code_around(self, call: ASTNode) -> Any:
         if not self._around:
@@ -257,7 +258,7 @@ class PurityAnalysis:
             scanner = BodyScanner(self, unit.home)
             self._scanners[id(unit)] = scanner
             found = (
-                scanner.scan_text(unit.shown, unit.nodes[0])
+                scanner.scan_operation(unit.name, unit.shown, unit.nodes[0])
                 if unit.shown is not None
                 else scanner.scan_statements(unit.nodes, unit.parameters, unit.given)
             )
@@ -442,10 +443,15 @@ class PurityAnalysis:
         return (owner, *self._subclasses.get(owner.type.name, ()))
 
     def conforming_classes(self, protocol: ProtocolSymbol, home: Any) -> list[ClassSymbol]:
-        """The classes that an object with the type of a protocol can have, by the names of their methods."""
+        """The classes that an object with the type of a protocol can have, by the names of their members."""
         names = protocol.methods.keys() - {TO_STRING}  # Every class has a text.
         classes = (symbol for symbol in self._types.values() if isinstance(symbol, ClassSymbol))
-        return [symbol for symbol in classes if all(home._find_method(symbol, name) for name in names)]
+        return [
+            symbol
+            for symbol in classes
+            if all(home._find_method(symbol, name) for name in names)
+            and all(home._find_attribute(symbol, name) for name in protocol.attributes)
+        ]
 
     def implementations(self, owner: ClassSymbol, method: FunctionSymbol) -> list[FunctionSymbol]:
         """The methods that a call through a class can run: what each subclass finds in its own order."""
@@ -716,6 +722,7 @@ class ModulePurity:
             if (
                 own
                 and symbol.name != "main"
+                and not is_made(symbol.name)
                 and id(unit) not in self.program.decorated
                 and not signature_of(symbol).pure
             ):

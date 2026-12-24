@@ -436,6 +436,8 @@ class CoreCodegenMixin:
         right_slot = self._builder.alloca(right.type, name="tagged_right")
         self._builder.store(left, left_slot)
         self._builder.store(right, right_slot)
+        if self._calls_method(semantic_type, "equals"):  # type: ignore[attr-defined]
+            return self._emit_held_operation(semantic_type, 4, left_slot, right_slot)  # type: ignore[attr-defined]
         if self._type_ops_contains_complex(semantic_type):
             callback = self._emit_type_ops_callbacks(semantic_type)[4]
             return self._builder.call(
@@ -745,6 +747,8 @@ class CoreCodegenMixin:
         }
         left_out = {name for name, default in zip(names, omitted, strict=False) if default}
         inherited = {name: value for name, value in self._constructor_values.items() if name not in left_out}
+        if "contract_call" in node.metadata:
+            self._emit_contract_call(node)  # type: ignore[attr-defined]
         self._emit_constructor_chain(self._current_class, next_index, {**inherited, **values})
         return receiver
 

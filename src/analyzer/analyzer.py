@@ -66,6 +66,7 @@ from src.analyzer.type_parts import too_deep_to_specialize
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.comptime import ComptimeAnalyzerMixin
 from src.analyzer.core_protocols import CoreProtocolMixin
+from src.analyzer.contracts import ContractLoweringMixin
 from src.analyzer.enums import EnumAnalyzerMixin, EnumPatternAnalyzerMixin, hoist_variants
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
 from src.analyzer.tasks import TASK_BUILTINS, TaskAnalyzerMixin
@@ -98,6 +99,7 @@ CALLS = {
 
 class SemanticAnalyzer(
     PurityRequestMixin,
+    ContractLoweringMixin,
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
@@ -222,6 +224,10 @@ class SemanticAnalyzer(
         self.current_scope.define(
             "abs",
             FunctionSymbol("abs", FunctionType("abs", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
+        )
+        self.current_scope.define(
+            "hash",
+            FunctionSymbol("hash", FunctionType("hash", parameters=(CALLABLE,), returns=INT64), is_builtin=True),
         )
         self.current_scope.define(
             "min",
@@ -587,14 +593,17 @@ class SemanticAnalyzer(
         self._predeclare_records()
         self._predeclare_enums()
         self._predeclare_classes()
+        self._lower_contracts()
         self._lower_row_tails()
         self._predeclare_effects()
         self._predeclare_compile_time_values()
         self._predeclare_effect_functions()
+        self._bind_record_checks()
         self._predeclare_numeric_literals()
         if self.diagnostics:
             return self._finish()
         self._analyze_bodies()
+        self._report_class_keys()
         self._validate_numeric_literal_templates()
         self._check_static_field_order()
         if self.diagnostics:

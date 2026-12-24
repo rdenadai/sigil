@@ -69,6 +69,7 @@ class CallableAnalyzerMixin:
                 if bindings and any(signature.defaults):
                     node.metadata["default_type_substitutions"] = bindings
                 self._check_call(node, signature, bound=True)
+                self._check_contract_call(node, constructor)  # type: ignore[attr-defined]
                 self._check_effects(signature.effects, node)
             self._record_type(node, NONE)
             return node
@@ -85,6 +86,7 @@ class CallableAnalyzerMixin:
             if constructor is not None:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
                 self._bind_call_arguments(node, signature, bound=True)
+                self._check_contract_call(node, constructor)  # type: ignore[attr-defined]
                 self._check_effects(signature.effects, node)
             elif self._unset_field(symbol) is not None:  # type: ignore[attr-defined]
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node, code="E0378")
@@ -118,6 +120,8 @@ class CallableAnalyzerMixin:
         builtin_integer_snapshots = {}
         len_receiver = None
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+            if node.value == "hash":
+                return self._visit_hash_call(node)  # type: ignore[attr-defined]
             spreads = [argument for argument in node.children if argument.type == ASTType.SPREAD_EXPRESSION]
             multi_spread = bool(
                 spreads
@@ -399,11 +403,12 @@ class CallableAnalyzerMixin:
             self._validate_builtin_arguments(node, arguments)
             if node.value == "len" and self._len_method(self._node_type(arguments[0]), node):  # type: ignore[attr-defined]
                 if len_receiver is not None:
-                    return self._visit_len_method(node, len_receiver)
+                    return self._visit_method_of_call(node, len_receiver, "len")
                 self._raise_error("len cannot spread a value with a len method", node, code="E0307")  # type: ignore[attr-defined]
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol, own)
             self._bind_call_arguments(node, signature)
+            self._check_contract_call(node, symbol)  # type: ignore[attr-defined]
         self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
             result_type = expected_result
@@ -493,16 +498,18 @@ class CallableAnalyzerMixin:
             )
         return True
 
-    def _visit_len_method(self: Any, node: ASTNode, receiver: ASTNode) -> ASTNode:
+    def _visit_method_of_call(
+        self: Any, node: ASTNode, receiver: ASTNode, method: str, metadata: dict[str, Any] | None = None
+    ) -> ASTNode:
         """Analyze `len(value)` as the call `value.len()`, rewriting the node in place."""
-        call = ASTNode(type=ASTType.CALL_EXPRESSION, value="len", token=node.token)
+        call = ASTNode(type=ASTType.CALL_EXPRESSION, value=method, token=node.token, metadata=metadata or {})
         node.type = ASTType.CLASS_MEMBER_ACCESS
         node.children = [call]
         node.metadata = {}
         if receiver.type == ASTType.IDENTIFIER:
             node.value = receiver.value
         else:
-            node.value = f"__len_receiver_{node.token.line}_{node.token.column}"
+            node.value = f"__{method}_receiver_{node.token.line}_{node.token.column}"
             node.metadata["junction_receiver_expression"] = receiver
         return self.visit(node)
 

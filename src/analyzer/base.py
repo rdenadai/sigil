@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
+from src.analyzer.contracts.names import shown
 from src.analyzer.records import record_dependency_order
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
@@ -138,6 +139,8 @@ class AnalyzerBase(
         self.node_types: dict[int, SemanticType] = {}
         # node_types is keyed by id(): keep each typed node alive, so a temporary node's id is never reused.
         self._typed_nodes: dict[int, ASTNode] = {}
+        # The answers of `_contains_unknown` by identity, with the type that keeps each identity in use.
+        self._unknown_types: dict[int, tuple[SemanticType, bool]] = {}
         self.diagnostics: list[SemanticError] = []
         self._function_return_types: list[SemanticType] = []
         self._function_body_stack: list[ASTNode] = []
@@ -222,6 +225,8 @@ class AnalyzerBase(
         self._uses_generators = False
         # Protocols without `to_string` whose values the module shows as text. Their witnesses have to give it.
         self._shown_protocols: set[str] = set()
+        self._comparable_types: set[SemanticType] = set()
+        self._class_keys: dict[str, tuple[ClassSymbol, ASTNode | None, str]] = {}
         # Whether a generic body shows a value whose type its specialization gives, so any protocol can be shown.
         self._shows_type_parameters = False
         # One entry per function, lambda, or test body: True while it is async.
@@ -257,12 +262,12 @@ class AnalyzerBase(
             message = message.replace(unique, name)
             note, help = (text and text.replace(unique, name) for text in (note, help))
         raise error_class(
-            message,
+            shown(message),
             line=token.line if token else None,
             column=token.column if token else None,
             code=code,
-            note=note,
-            help=help,
+            note=note and shown(note),
+            help=help and shown(help),
             end_line=token.line if token and token.end_column is not None else None,
             end_column=token.end_column if token else None,
         )
@@ -327,6 +332,13 @@ class AnalyzerBase(
         return self.node_types.get(id(node), UnknownType("untyped expression"))
 
     def _contains_unknown(self, semantic_type: SemanticType) -> bool:
+        # The type of each outer literal holds the same type object, so its answer is kept.
+        known = self._unknown_types.get(id(semantic_type))
+        if known is None:
+            known = self._unknown_types[id(semantic_type)] = (semantic_type, self._finds_unknown(semantic_type))
+        return known[1]
+
+    def _finds_unknown(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnknownType):
             return True
         for attribute in ("inner", "success", "error", "element", "key", "value", "members", "elements", "arguments"):
@@ -418,33 +430,39 @@ class AnalyzerBase(
             if self._contains_type_parameter(element):  # type: ignore[attr-defined]
                 consumer.metadata["deferred_iteration_element"] = element
 
-    def _validate_complex_collection_types(self, semantic_type: SemanticType, node: ASTNode) -> None:
+    def _validate_complex_collection_types(
+        self, semantic_type: SemanticType, node: ASTNode, *, checked: bool = False
+    ) -> None:
+        """Reject complex elements and keys that have no hash; ``checked`` marks a part of an accepted element."""
         if isinstance(semantic_type, (ArrayType, CollectionType)):
-            self._reject_complex_collection_element(semantic_type.element, node)
+            if not checked:
+                self._reject_complex_collection_element(semantic_type.element, node)
             if semantic_type.name.startswith("set["):
                 self._validate_hashable_key(semantic_type.element, node, use="Set element")  # type: ignore[attr-defined]
-            self._validate_complex_collection_types(semantic_type.element, node)
+            self._validate_complex_collection_types(semantic_type.element, node, checked=True)
         elif isinstance(semantic_type, MatrixType):
             if problem := matrix_element_problem(semantic_type.element):
                 self._raise_error(problem, node, TypeMismatchError, code="E0372")
         elif isinstance(semantic_type, MapType):
-            self._reject_complex_collection_element(semantic_type.key, node)
-            self._reject_complex_collection_element(semantic_type.value, node)
+            if not checked:
+                self._reject_complex_collection_element(semantic_type.key, node)
+                self._reject_complex_collection_element(semantic_type.value, node)
             self._validate_hashable_key(semantic_type.key, node)  # type: ignore[attr-defined]
-            self._validate_complex_collection_types(semantic_type.key, node)
-            self._validate_complex_collection_types(semantic_type.value, node)
+            self._validate_complex_collection_types(semantic_type.key, node, checked=True)
+            self._validate_complex_collection_types(semantic_type.value, node, checked=True)
         elif isinstance(semantic_type, OptionType):
-            self._validate_complex_collection_types(semantic_type.inner, node)
+            self._validate_complex_collection_types(semantic_type.inner, node, checked=checked)
         elif isinstance(semantic_type, ResultType):
-            self._validate_complex_collection_types(semantic_type.success, node)
-            self._validate_complex_collection_types(semantic_type.error, node)
+            self._validate_complex_collection_types(semantic_type.success, node, checked=checked)
+            self._validate_complex_collection_types(semantic_type.error, node, checked=checked)
         elif isinstance(semantic_type, TupleType):
             for element in semantic_type.elements:
-                self._validate_complex_collection_types(element, node)
+                self._validate_complex_collection_types(element, node, checked=checked)
         elif isinstance(semantic_type, UnionType):
             for member in semantic_type.members:
-                self._validate_complex_collection_types(member, node)
+                self._validate_complex_collection_types(member, node, checked=checked)
         elif isinstance(semantic_type, FunctionType):
+            # A function holds no value of these types, so the element that contains it says nothing of them.
             for parameter in semantic_type.parameters:
                 self._validate_complex_collection_types(parameter, node)
             self._validate_complex_collection_types(semantic_type.returns, node)
@@ -543,6 +561,9 @@ class AnalyzerBase(
             pending_nodes.extend(body_node.children)
             if isinstance(body_node.value, ASTNode):
                 pending_nodes.append(body_node.value)
+            for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
+                if isinstance(receiver := body_node.metadata.get(key), ASTNode):
+                    pending_nodes.append(receiver)
         return called
 
     def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:

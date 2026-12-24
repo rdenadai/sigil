@@ -322,6 +322,21 @@ def test_a_function_with_no_effect_is_reported_only_when_the_project_asks(tmp_pa
     ]
 
 
+def test_a_contract_uses_names_and_is_no_pure_candidate(tmp_path: Path) -> None:
+    # docs/examples/04-expert/30-contracts.sl
+    (tmp_path / "limits.sl").write_text("export const LOW: int32 = 1\nexport const HIGH: int32 = 9\n")
+    source = (
+        "from limits import LOW, HIGH\n"
+        "fn keep(x: int32) -> int32:\n    requires x >= LOW\n    ensures result == x\n    return x\n"
+        "fn main() -> None:\n    print(keep(3))\n"
+    )
+    findings = lint_source(source, "main.sl", tmp_path / "main.sl", LintConfig({"pure-candidate": "warn"}))
+    assert [str(finding) for finding in findings] == [  # type: ignore[attr-defined]
+        "unused import `HIGH`",
+        "'keep' has no effects; declare it `pure fn`",
+    ]
+
+
 def test_a_bare_variant_is_not_an_unused_name(tmp_path: Path) -> None:
     # docs/examples/03-advanced/15g-enums.sl
     source = (

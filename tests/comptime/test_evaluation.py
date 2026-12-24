@@ -307,3 +307,50 @@ def test_strings_and_templates_as_arguments(tmp_path: Path, runner: Runner) -> N
         tmp_path, runner, f"const TEXT = comptime `{{1 + 2}}-{{'a'}}`\nconst LETTER = comptime c'\\n'\n{MAIN}"
     )
     assert found["TEXT"] == "3-a"
+
+
+def test_a_broken_contract_is_a_compile_error(tmp_path: Path, runner: Runner) -> None:
+    # docs/examples/04-expert/30-contracts.sl
+    source = """
+fn half(x: int64) -> int64:
+    requires x % 2 == 0, 'x must be even'
+    ensures result != 6
+    return x // 2
+fn wrap(x: int64) -> int64:
+    return half(x + 1)
+record Account:
+    balance: int64
+    invariant balance >= 0
+fn spend(amount: int64) -> int64:
+    return Account { balance: 2 - amount }.balance
+const GOOD = comptime wrap(7) + spend(1)
+const A = comptime wrap(8)
+const B = comptime half(12)
+const C = comptime spend(3)
+"""
+    found = errors(tmp_path, runner, source + MAIN)
+    assert [(error.code, error.line, error.message, error.note) for error in found] == [
+        (
+            "E0408",
+            14,
+            "the evaluation failed: contract violated: requires x % 2 == 0: x must be even",
+            "at main.sl:3:5, caller: main.sl:7:12, blame: caller, in 'half', called by 'wrap'",
+        ),
+        (
+            "E0408",
+            15,
+            "the evaluation failed: contract violated: ensures result != 6",
+            "at main.sl:4:5, blame: function, in 'half'",
+        ),
+        (
+            "E0408",
+            16,
+            "the evaluation failed: contract violated: invariant balance >= 0",
+            "at main.sl:10:5, literal: main.sl:12:12, blame: record literal, in 'spend'",
+        ),
+    ]
+    good = source[: source.index("const A")]
+    assert errors(tmp_path, runner, good + MAIN) == []
+    # A call that breaks a contract without a run is reported as it is without `comptime`.
+    (error,) = errors(tmp_path, runner, f"{good}const D = comptime half(3)\n{MAIN}")
+    assert (error.code, error.message) == ("E0401", "This call breaks the contract of 'half': requires x % 2 == 0")

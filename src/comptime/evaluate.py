@@ -280,7 +280,8 @@ def function_names(analyses: dict[str, Any]) -> dict[str, str]:
                 for method in symbol.methods.values():
                     if method.codegen_name:
                         names[method.codegen_name] = f"{symbol.name}.{method.name}"
-    return names
+    # The functions that the lowering of a contract makes are no part of the source.
+    return {code: name for code, name in names.items() if "$" not in name}
 
 
 def without_unused(code: str, kept: Iterable[str]) -> str:

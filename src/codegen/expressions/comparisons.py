@@ -104,11 +104,7 @@ def _emit_owned_operands(
         if kind.name == NONE.name and isinstance(value.type, ir.VoidType):
             # A call that returns None yields no value; compare its i8 placeholder instead.
             value = ir.Constant(ir.IntType(8), 0)
-        if (
-            codegen._managed_runtime(kind, "release") is not None
-            or codegen._managed_value_needs_traversal(kind)
-            or codegen._type_ops_contains_complex(kind)
-        ):
+        if codegen._is_counted(kind):
             value = codegen._own_expression_result(child, value, kind)
             codegen._track_expression_temporary(value, kind)
             temporaries.append((value, kind))

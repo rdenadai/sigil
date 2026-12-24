@@ -18,6 +18,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode
+from src.codegen.statements.shared_ownership import memoized_by_type
 from src.codegen.ffi import compiler_c_function
 
 if TYPE_CHECKING:
@@ -184,6 +185,7 @@ class ScalarTypeOpsCodegenMixin:
         builder.ret(builder.xor(hash_value, imag_bits))
         return copy, retain, release, freeze, equal, hash_function
 
+    @memoized_by_type
     def _type_ops_contains_complex(self, semantic_type: SemanticType) -> bool:
         if semantic_type == COMPLEX:
             return True

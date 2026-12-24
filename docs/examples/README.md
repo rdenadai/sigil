@@ -85,6 +85,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`03-advanced/16c-row-types.sl`](03-advanced/16c-row-types.sl) | Row types, closed rows and row tails | passing |
 | [`03-advanced/16d-protocol-parents.sl`](03-advanced/16d-protocol-parents.sl) | Protocols that extend others, several bounds, and static requirements | passing |
 | [`03-advanced/16e-text-of-values.sl`](03-advanced/16e-text-of-values.sl) | The text of records, classes, `Option`, `Result`, and collections; `Stringable` and `Sized` bounds | passing |
+| [`03-advanced/16f-equality-and-hashing.sl`](03-advanced/16f-equality-and-hashing.sl) | `equals` and `hash` of a class in `==`, `in`, sets, and map keys; `Equatable` and `Hashable` bounds | passing |
 | [`03-advanced/17-result-and-try.sl`](03-advanced/17-result-and-try.sl) | `Result`, `try`, `try expr` | passing |
 | [`03-advanced/18-junctions.sl`](03-advanced/18-junctions.sl) | Junction values, distribution, collapse, narrowing, and printing | passing |
 | [`03-advanced/19-custom-numeric-literals.sl`](03-advanced/19-custom-numeric-literals.sl) | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
@@ -111,6 +112,7 @@ The numbers in the file names order the programs. They are not SEP numbers.
 | [`04-expert/28b-c-callbacks.sl`](04-expert/28b-c-callbacks.sl) | Pass Sigil functions to `qsort` as C callbacks | passing |
 | [`04-expert/28c-c-structs.sl`](04-expert/28c-c-structs.sl) | `@repr(C)` structs, read and written through pointers in `unsafe:` | passing |
 | [`04-expert/29-pure-functions.sl`](04-expert/29-pure-functions.sl) | `pure fn`, read-only parameters, `& {}` on a callable type, and a pure protocol method | passing |
+| [`04-expert/30-contracts.sl`](04-expert/30-contracts.sl) | `requires`, `ensures`, and `invariant`, a contract that an override keeps, and `ensures` on a `Result` | passing |
 | [`04-expert/32-comptime.sl`](04-expert/32-comptime.sl) | `comptime`: values and tables that the compiler computes, an array length from a function, and a fact that the build proves | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable

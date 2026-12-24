@@ -37,6 +37,10 @@ fn loud(x: int64) -> int64:
     print(x)
     return x
 
+fn even(x: int64) -> int64:
+    requires x % 2 == 0
+    return x
+
 fn add(x: int64, y: int64 = 1) -> int64:
     return x + y
 
@@ -65,6 +69,7 @@ def evaluated(folder: Path, runner: Runner, body: str) -> list[str]:
         ("print(square(KNOWN))", ["square(...) is 625"]),
         ("print([add(1), add(y=2, x=square(1))])", ["add(...) is 2", "add(...) is 3"]),
         ("print(dashes(3))", ["dashes(...) is '---'"]),
+        ("print([even(square(2)), even(square(3))])", ["even(...) is 4"]),
         ("print(half[float64](0.1))", ["half(...) is 0.1"]),
         # A value that is not known, an effect, a result of another kind, a type from the context, or a new argument.
         ("print([square(near), square(changed), square(ASKED)])", []),

@@ -122,6 +122,9 @@ EXPECTED_OUTPUTS = {
         "(Point { x: 0, y: 0 }, 3.0) 27\n<5>\n<[1.5, 2.5]>\n<4.2>\nabc has 3\n{1, 2} has 2\n"
         "Point { x: 0, y: 0 } Session\n"
     ),
+    "03-advanced/16f-equality-and-hashing.sl": (
+        "true\nfalse\ntrue\ntrue\n{1250 cents, 100 cents}\nhome\ntrue\ntrue\nfalse\ntrue\n1\n2\n1\ntrue\ntrue\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -194,6 +197,8 @@ EXPECTED_OUTPUTS = {
     "04-expert/32-comptime.sl": "[1, 2, 4, 8, 16, 32, 64, 128]\n[0, 0.3826834323650898, 0.7071067811865475, 0.9238795325112867, 1]\n"
     "2 3 5 7 11 13 17 19 23 29 31 37\ntrue\n1000001\n81\n",
     "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
+    "04-expert/30-contracts.sl": "Account { owner: ana, balance: 70 }\nOk(Account { owner: ana, balance: 60 })\n"
+    "Err(ana has only 100)\n9\n1\n",
 }
 
 

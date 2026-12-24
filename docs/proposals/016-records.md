@@ -45,9 +45,10 @@ compares corresponding fields in declaration order.
 **Effect typing ([SEP-022](022-effects.md)):** an omitted
 field's default contributes its effects to record construction. An explicitly
 supplied field skips that default, including inferred `Blocking`. Constructing
-a record with a blocking omitted default is invalid in async code. A default
-that builds its own record without the field, directly or through the defaults of
-other records and variants, never ends and is the error `E0379`.
+a record with a blocking omitted default is invalid in async code. A default can use
+a field that is declared later, in its own record or in another one, when that field
+has a written type. A default that builds its own record without the field, directly or
+through the defaults of other records and variants, never ends and is the error `E0379`.
 
 Records accept primitives, strings, records, tuples, options, arrays,
 results, collections, and [persistent
@@ -91,6 +92,12 @@ protocol witnesses with methods, and recursive layouts remain deferred.
   controls the field value.
 - Empty records are not represented by a special grammar production; a record
   block still requires declaration layout.
+- A record holds its record fields inline, also inside an `Option`, a `Result`,
+  or a tuple. Three fields of the next record at each level make 3^n parts at n
+  levels. The code that keeps and releases a large value is one function for
+  each type, but LLVM still copies each part, so six such levels can take more
+  than its 60 second limit. A list field, or classes instead of records, end the
+  growth.
 - `record`, `struct`, and `union` are distinct declaration forms in the grammar.
 
 ## See also

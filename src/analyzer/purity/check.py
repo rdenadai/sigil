@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from src.analyzer.contracts.names import in_clause, shown
 from src.analyzer.purity.facts import (
     BOUND_CALL,
     CAPTURE_WRITE,
@@ -19,7 +20,7 @@ from src.analyzer.purity.facts import (
 )
 from src.analyzer.purity.program import Impurity, PurityAnalysis, is_open
 from src.analyzer.purity.requests import PureFunction, PureTarget, PureValue, PureWitness
-from src.analyzer.purity.texts import TO_STRING
+from src.analyzer.purity.texts import EQUALS, HASH, OPERATIONS, TO_STRING
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import FunctionSymbol
 from src.parser.schema import ASTNode, ASTType
@@ -28,6 +29,8 @@ HAS_EFFECT = "E0390"
 CHANGES_VALUE = "E0391"
 READS_VARIABLE = "E0392"
 NOT_PURE = "E0393"
+# How an error names the result of each operation that the compiler provides.
+_PROVIDED = {TO_STRING: "text", EQUALS: "'=='", HASH: "hash"}
 _CHANGES = {PARAMETER_WRITE, CAPTURE_WRITE, HANDLER_WRITE}
 
 
@@ -197,8 +200,8 @@ class PurityCheck:
             fitting = item.owner
             method = home._find_method(fitting, name) if fitting is not None else None
             if fitting is None or method is None:
-                if name == TO_STRING:
-                    yield self.text_error(home, item)
+                if name in OPERATIONS:
+                    yield self.provided_error(home, item, name)
                 continue
             for target in [method] if method.is_static else self.program.implementations(fitting, method):
                 impurity = self.program.method_impurity(target, fitting, item.kind, home)
@@ -213,13 +216,13 @@ class PurityCheck:
                     )
                     break
 
-    def text_error(self, home: Any, item: PureWitness) -> SemanticError | None:
-        """The compiler writes the text of the type, and calls the `to_string` of the objects in it."""
-        impurity = self.program.text_impurity(item.kind, item.node, home)
+    def provided_error(self, home: Any, item: PureWitness, name: str) -> SemanticError | None:
+        """The compiler shows, compares or hashes the type, and calls the methods of the objects in it."""
+        impurity = self.program.provided_impurity(name, item.kind, item.node, home)
         if impurity is None:
             return None
-        start = f"'{item.kind}' does not fit '{item.protocol.name}': its text is not pure"
-        return self.not_pure(home, item.node, start, impurity, f"the protocol declares '{TO_STRING}' pure")
+        start = f"'{item.kind}' does not fit '{item.protocol.name}': its {_PROVIDED[name]} is not pure"
+        return self.not_pure(home, item.node, start, impurity, f"the protocol declares '{name}' pure")
 
     def override_errors(self, home: Any) -> Iterator[SemanticError | None]:
         for owner in self.program.classes(home):
@@ -279,12 +282,14 @@ class PurityCheck:
         code: str, node: ASTNode, message: str, *, note: str | None = None, help: str | None = None
     ) -> SemanticError:
         token = node.token
+        if in_clause(message):
+            help = "A contract only reads values, so do this work outside of it"
         return SemanticError(
-            message,
+            shown(message),
             line=token.line if token else None,
             column=token.column if token else None,
             code=code,
-            note=note,
+            note=note and shown(note),
             help=help,
             end_line=token.line if token and token.end_column is not None else None,
             end_column=token.end_column if token else None,

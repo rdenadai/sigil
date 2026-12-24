@@ -170,6 +170,7 @@ class ASTType(StrEnum):
     YIELD_FROM_STATEMENT = "YieldFromStatement"
     BREAK_STATEMENT = "BreakStatement"
     ASSERT_STATEMENT = "AssertStatement"
+    CONTRACT_CLAUSE = "ContractClause"
     TEST_DECLARATION = "TestDeclaration"
     CONTINUE_STATEMENT = "ContinueStatement"
     IMPORT_STATEMENT = "ImportStatement"

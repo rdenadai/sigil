@@ -413,6 +413,7 @@ class CollectionCodegenMixin:
         runtime = self.module.globals.get("sigil_set_new") or ir.Function(
             self.module, runtime_type, name="sigil_set_new"
         )
+        held = self._hold_borrowed([(child, value, element) for child, value in zip(node.children, values)], element)  # type: ignore[attr-defined]
         result = self._builder.call(
             runtime,
             (
@@ -422,6 +423,8 @@ class CollectionCodegenMixin:
             ),
             name="set",
         )
+        for value, kind in held:
+            self._release_managed(value, kind)  # type: ignore[attr-defined]
         for child, value in zip(node.children, values, strict=True):
             if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
@@ -470,6 +473,12 @@ class CollectionCodegenMixin:
                 ir.IntType(64),
             ),
         )
+        operands = [
+            operand
+            for key, value, key_value, value_value in owned_values
+            for operand in ((key, key_value, key_type), (value, value_value, value_type))
+        ]
+        held = self._hold_borrowed(operands, key_type)  # type: ignore[attr-defined]
         runtime = self.module.globals.get("sigil_map_new") or ir.Function(
             self.module, runtime_type, name="sigil_map_new"
         )
@@ -484,6 +493,8 @@ class CollectionCodegenMixin:
             ),
             name="map",
         )
+        for value, kind in held:
+            self._release_managed(value, kind)  # type: ignore[attr-defined]
         for key, value, key_value, value_value in owned_values:
             if not self._junction_expression_is_borrowed(key):
                 if key.metadata.get("owned_typeops_result"):
@@ -516,11 +527,7 @@ class CollectionCodegenMixin:
         self._release_maps()
         self._release_classes()
         for slot, semantic_type in self._option_locals:
-            value = self._builder.load(slot, name="option_to_release")
-            if self._type_ops_contains_complex(semantic_type):
-                self._release_typeops_value(value, semantic_type)
-            else:
-                self._release_managed(value, semantic_type)
+            self._release_slot(slot, semantic_type, "option_to_release")  # type: ignore[attr-defined]
         self._release_closures()
 
     def _release_maps(self) -> None:

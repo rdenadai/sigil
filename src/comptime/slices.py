@@ -108,8 +108,9 @@ class Slice:
             standard = name.startswith("std.")
             if name not in self.items and name != graph.root_name:
                 continue
+            copies: dict[int, ASTNode] = {}
             body = [
-                clone(node)
+                clone(node, copies)
                 for statement in unit.ast.get("body", [])
                 if (node := statement if standard else self._kept(name, statement)) is not None
             ]
@@ -118,6 +119,8 @@ class Slice:
                     body += probe(site, index)
             ast = {key: value for key, value in unit.ast.items() if key not in {"body", "uses_comptime"}}
             ast["comptime_values"] = bool(unit.ast.get("uses_comptime"))
+            # The declarations with a contract are listed besides the body, too.
+            ast["contracts"] = [copies[id(node)] for node in unit.ast.get("contracts", ()) if id(node) in copies]
             units[name] = replace(unit, ast={**ast, "body": body}, digest="")
         order = tuple(units)
         return ModuleGraph(graph.root_name, units, order)

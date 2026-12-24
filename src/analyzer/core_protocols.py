@@ -14,6 +14,8 @@ from src.parser.schema import ASTNode, ASTType
 
 CORE_MODULE = "std.core"
 STRINGABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Stringable"))
+EQUATABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Equatable"))
+HASHABLE = ProtocolType(qualified_codegen_name(CORE_MODULE, "Hashable"))
 
 
 @lru_cache(maxsize=1)
@@ -44,6 +46,7 @@ class CoreProtocolMixin:
 
     def _declare_core_protocols(self: Any) -> None:
         self.current_scope.fallback = {}
+        declared: dict[str, ProtocolSymbol] = {}
         hidden = _named_by_module(self._ast.get("body", []))
         for node in _core_declarations():
             name = node.value.name
@@ -51,6 +54,12 @@ class CoreProtocolMixin:
             symbol = ProtocolSymbol(name, ProtocolType(qualified), declaration=node, parents=())
             symbol.codegen_name = qualified
             self._declare_protocol(node, symbol)
+            # A parent is the core protocol, also in a module that hides its name.
+            parents = [declared[parent.value] for parent in node.value.parents]
+            symbol.parents = tuple(parent.type for parent in parents)
+            for parent in reversed(parents):
+                symbol.methods = {**parent.methods, **symbol.methods}
+            declared[name] = symbol
             shown = qualified if name in hidden else name
             if symbol.type == STRINGABLE:
                 # Each class with a `to_string` has a witness for it, which `print` of a list calls.
