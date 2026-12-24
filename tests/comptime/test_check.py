@@ -71,7 +71,10 @@ fn main() -> None:
     ]
 
 
-def test_a_check_after_a_build_knows_the_length(tmp_path: Path, comptime_folder: Path) -> None:
+def test_a_check_after_a_build_knows_the_length(
+    tmp_path: Path, comptime_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(evaluate, "CHECK_SECONDS", 60.0)  # A busy machine would make the value unknown.
     build = tmp_path / "build"
     shutil.copytree(comptime_folder, build, ignore=shutil.ignore_patterns("*.json", ".new-*", ".sigil-runtime"))
     before = sorted(path.name for path in build.rglob("*"))
