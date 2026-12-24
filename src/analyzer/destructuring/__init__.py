@@ -15,6 +15,7 @@ from src.analyzer.types import (
     UNKNOWN,
     ClassType,
     CollectionType,
+    EnumType,
     FunctionType,
     GenericType,
     OptionType,
@@ -525,7 +526,14 @@ class DestructuringAnalyzerMixin:
                     )
                 return
             if not isinstance(record, RecordSymbol) or not isinstance(base, RecordType) or record.type != base:
-                self._raise_error("Record pattern does not match subject", pattern, code="E0376")
+                self._raise_error(
+                    "Record pattern does not match subject",
+                    pattern,
+                    code="E0376",
+                    help="Use `match`: the value may hold another variant"
+                    if isinstance(subject_type, EnumType)
+                    else None,
+                )
                 return
             substitutions = (
                 dict(zip(record.type_parameters, subject_type.arguments, strict=True))

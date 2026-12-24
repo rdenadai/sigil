@@ -1,0 +1,3 @@
+R { n: 4, s: r }
+X { n: 5, s: m2 }
+[X { n: 1, s: m2 }, X { n: 2, s: m2 }, X { n: 2, s: m2 }, X { n: 2, s: m2 }, X { n: 2, s: m2 }, Y, X { n: 2, s: q2 }, X { n: 1, s: d1 }, X { n: 2, s: d1 }]

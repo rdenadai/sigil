@@ -1,0 +1,27 @@
+true
+[Circle { radius: 3 }, Named { name: n1 }, Circle { radius: 1 }]
+Circle { radius: 1 }
+[Named { name: n1 }, Empty, Empty]
+[]
+[100, 0, 0]
+(Named { name: z3 }, Empty)
+4
+both empty
+small circle first
+Named { name: x } last
+none
+only empty
+circle 8 then 1
+Named { name: o1 }
+true
+PersistentVector
+Named { name: k1 }
+[Empty]
+Named { name: iv1 }
+true
+{Named { name: k1 }}
+true
+[Named { name: cap1 }, Empty]
+Named { name: cap1 }
+Named { name: cap1 }
+Empty

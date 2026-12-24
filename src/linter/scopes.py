@@ -12,6 +12,7 @@ from typing import Any
 
 from src.linter.rules import SHADOWED_VARIABLE, UNUSED_IMPORT, UNUSED_VARIABLE, LintDiagnostic, Rule
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.nodes import _walk_ast_nodes
 
 FUNCTION_TYPES = {
     ASTType.FUNCTION_DECLARATION,
@@ -24,6 +25,7 @@ FUNCTION_TYPES = {
 DECLARED_NAME_TYPES = {
     ASTType.CLASS_DECLARATION,
     ASTType.RECORD_DECLARATION,
+    ASTType.ENUM_DECLARATION,
     ASTType.EFFECT_DECLARATION,
     ASTType.TEST_DECLARATION,
     ASTType.MODULE_DECLARATION,
@@ -325,6 +327,18 @@ class NameRules:
         if start < 0:
             return line, column, None
         return line, start + 1, start + 1 + len(name)
+
+
+def mark_variants(program: dict[str, Any], analyzed: dict[str, Any]) -> None:
+    """Mark the patterns that the analyzer found to be variants: as written, `Empty` may also be a new name."""
+    variants = {
+        (node.token.line, node.token.column)
+        for node in _walk_ast_nodes(analyzed)
+        if "enum_variant" in node.metadata and node.token is not None
+    }
+    for node in _walk_ast_nodes(program) if variants else ():
+        if node.type == ASTType.IDENTIFIER_PATTERN and (node.token.line, node.token.column) in variants:
+            node.type = ASTType.STRUCT_PATTERN
 
 
 def name_findings(program: list[ASTNode], source_lines: list[str]) -> list[LintDiagnostic]:

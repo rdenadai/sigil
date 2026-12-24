@@ -1,0 +1,23 @@
+Add { left: Num { value: 3 }, right: Neg { inner: Num { value: 1 } } }
+2
+Many { items: [Add { left: Num { value: 3 }, right: Neg { inner: Num { value: 1 } } }, Num { value: 3 }, Maybe { inner: Num { value: 3 } }, Maybe { inner: None }] }
+8
+Pair { both: (Num { value: 3 }, Blue) }
+Dot { pixel: Pixel { color: Red, at: (4, 5) } }
+red
+other
+Named { name: x2, tags: [a, b] }
+[Named { name: x2, tags: [a, b] }, Rect { width: 1, height: 2 }, Empty]
+true
+true
+true
+{Red: 7, Green: 2}
+7
+2
+true
+Red
+Add { left: Num { value: 3 }, right: Neg { inner: Num { value: 1 } } }
+red!
+green
+[Red, Blue]
+Named { name: q, tags: [] }

@@ -328,7 +328,8 @@ Partial, 2026-12-23. Implemented on Linux:
 library, written in Sigil.
 
 Missing: generators for refinement types, which need SEP-048, and seeding from
-SEP-055 counterexamples. A generator for enums comes with SEP-049.
+SEP-055 counterexamples. A builtin generator for enums
+([SEP-049](049-sum-types.md)) is not written yet; a test names its own.
 
 ## See also
 

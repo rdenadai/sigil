@@ -15,6 +15,7 @@ from src.analyzer.types import (
     ArrayType,
     NONE,
     CollectionType,
+    EnumType,
     GenericType,
     MapType,
     OptionType,
@@ -48,14 +49,20 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
 
     def _type_empty_literal(self, node: ASTNode, expected: SemanticType) -> None:
         """Give an empty literal its declared type, which stays open where a call has yet to infer it."""
-        kind = _without_call_parameters(expected)
+        kind = without_call_parameters(expected)
         if is_open(kind):
             self._empty_literals.append(node)
         self._record_type(node, kind)
 
     def _expected_literal(self, node: ASTNode, kind: SemanticType, unbound: Iterable[str]) -> SemanticType:
         """Return what a literal is expected to be while the type parameters ``unbound`` are not inferred."""
-        literal = node.type in COLLECTION_LITERALS or node.type in JOINED_VALUES or node.type == ASTType.TUPLE_LITERAL
+        literal = (
+            node.type in COLLECTION_LITERALS
+            or node.type in JOINED_VALUES
+            or node.type == ASTType.TUPLE_LITERAL
+            or isinstance(kind, EnumType)
+            and _names_variant(node)
+        )
         return open_parameters(kind, unbound) if literal else kind
 
     def _close_literal(self, node: ASTNode, target: SemanticType) -> None:
@@ -63,7 +70,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         kind = self._node_type(node)
         if not is_open(kind) or target == kind:
             return
-        target = _without_call_parameters(target)
+        target = without_call_parameters(target)
         while isinstance(target, OptionType):
             target = target.inner
         if isinstance(target, UnionType):
@@ -74,7 +81,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
             target = fitting[0]
         closed = close_type(kind, target)
         record = node.metadata.get("open_record")
-        if record is not None and isinstance(closed, GenericType):
+        if record is not None and isinstance(closed, (EnumType, GenericType)):
             bindings = dict(zip(record.type_parameters, closed.arguments, strict=True))
             self._type_record_literal(node, record, bindings)  # type: ignore[attr-defined]
             return
@@ -128,22 +135,38 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         literal = self._open_literal(node)
         if literal is None:
             return
-        text, example = _EMPTY_LITERALS[literal.type]  # type: ignore[index]
-        if name is None:
-            message = f"Cannot infer the type of '{text}'"
+        kind = self._node_type(literal)
+        if isinstance(kind, EnumType):
+            text = str(literal.value)
+            owner, _, variant = text.rpartition(".")
+            arguments = ("int32" if is_open(argument) else str(argument) for argument in kind.arguments)
+            example = f"{owner}[{', '.join(arguments)}]"
         else:
-            message = f"Cannot infer the type of '{name}' from an empty literal"
-        self._raise_error(message, literal, code="E0373", help=f"Give it a type, as in `let empty: {example} = {text}`")
+            text, example = _EMPTY_LITERALS[literal.type]  # type: ignore[index]
+        source = "a variant" if isinstance(kind, EnumType) else "an empty literal"
+        message = (
+            f"Cannot infer the type of '{text if name is None else name}'{'' if name is None else f' from {source}'}"
+        )
+        advice = f"Give it a type, as in `let empty: {example} = {text}`"
+        if isinstance(kind, EnumType) and literal.children:
+            advice = f"Give its type arguments: write `{example}.{variant}` in place of `{text}`"
+        self._raise_error(message, literal, code="E0373", help=advice)
 
     def _open_literal(self, node: ASTNode) -> ASTNode | None:
         """Find the first empty literal inside a value that still has no type."""
         pending = [node]
+        variant = None
         while pending:
             part = pending.pop()
             if part.type in _EMPTY_LITERALS and not part.children and is_open(self._node_type(part)):
                 return part
+            kind = self._node_type(part)
+            if part.type == ASTType.RECORD_LITERAL and isinstance(kind, EnumType) and is_open(kind):
+                if not part.children:
+                    return part
+                variant = variant or part  # A field may hold the literal that leaves the type open.
             pending.extend(reversed(part.children))
-        return None
+        return variant
 
     def unknown_type_error(self) -> SemanticError | None:
         """Return an error for a value that no other check found to have no type; it cannot be compiled."""
@@ -160,7 +183,7 @@ class OpenLiteralAnalyzerMixin(AnalyzerBase):
         return None
 
 
-def _without_call_parameters(kind: SemanticType) -> SemanticType:
+def without_call_parameters(kind: SemanticType) -> SemanticType:
     """Open the parts of ``kind`` that name a type parameter of a call, which the call infers later."""
     names = [
         part.name
@@ -168,6 +191,15 @@ def _without_call_parameters(kind: SemanticType) -> SemanticType:
         if isinstance(part, TypeParameterType) and INSTANCE_MARK in part.name
     ]
     return open_parameters(kind, names) if names else kind
+
+
+def _names_variant(node: ASTNode) -> bool:
+    """Tell whether an expression may be a variant of an enum: `Tree.Node { ... }`, or `Tree.Leaf` before a visit."""
+    if node.type == ASTType.RECORD_LITERAL:
+        return True
+    while node.type == ASTType.CLASS_MEMBER_ACCESS and node.children:
+        node = node.children[0]
+    return node.type == ASTType.CLASS_MEMBER_ACCESS
 
 
 # How each empty literal is written, and a type to show for it.
@@ -178,4 +210,4 @@ _EMPTY_LITERALS = {
 }
 
 
-__all__ = ["OpenLiteralAnalyzerMixin"]
+__all__ = ["OpenLiteralAnalyzerMixin", "without_call_parameters"]
