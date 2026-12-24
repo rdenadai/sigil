@@ -60,6 +60,14 @@ const char *sigil_matrix_no_memory(int64_t rank, const int64_t *shape, sigil_mat
     return "memory";
 }
 
+void sigil_matrix_check_axis(const char *operation, const sigil_matrix *matrix, int64_t axis) {
+    if (axis >= 0 && axis < matrix->rank) return;
+    sigil_matrix_note note = {0};
+    sigil_matrix_write(&note, "axis %" PRId64 " out of range for the shape ", axis);
+    sigil_matrix_write_shape(&note, matrix->rank, matrix->shape);
+    sigil_matrix_stop(operation, &note);
+}
+
 /* integers of any width */
 
 int sigil_matrix_is_exact(int64_t value, int bits) {
@@ -74,6 +82,26 @@ int64_t sigil_matrix_read_integer(const uint8_t *data, int64_t index, int kind) 
         case SIGIL_MATRIX_INT32: return ((const int32_t *)(const void *)data)[index];
         case SIGIL_MATRIX_INT64: return ((const int64_t *)(const void *)data)[index];
         default: return data[index];
+    }
+}
+
+int sigil_matrix_store_integer(uint8_t *place, sigil_matrix_dtype kind, int64_t value) {
+    switch (kind) {
+        case SIGIL_MATRIX_INT8:
+            *(int8_t *)place = (int8_t)value;
+            return value >= INT8_MIN && value <= INT8_MAX;
+        case SIGIL_MATRIX_INT32:
+            *(int32_t *)place = (int32_t)value;
+            return value >= INT32_MIN && value <= INT32_MAX;
+        case SIGIL_MATRIX_FLOAT32:
+            *(float *)place = (float)value;
+            return sigil_matrix_is_exact(value, 24);
+        case SIGIL_MATRIX_FLOAT64:
+            *(double *)place = (double)value;
+            return sigil_matrix_is_exact(value, 53);
+        default:
+            *(int64_t *)place = value;
+            return 1;
     }
 }
 

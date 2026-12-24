@@ -1,8 +1,26 @@
-/* Arithmetic on every element, with broadcasting. */
+/* Arithmetic, comparisons and choices between the elements of matrices, with broadcasting. */
 #include "kernels.h"
 
-/* In the order of MATRIX_OPERATIONS in src/analyzer/matrix/operators.py. */
-typedef enum { ADD, SUBTRACT, MULTIPLY, DIVIDE } operation;
+#include <math.h>
+
+/* The order of MATRIX_OPERATIONS in src/analyzer/matrix/operators.py, which src/std/matrix.sl writes as numbers. */
+typedef enum {
+    ADD,
+    SUBTRACT,
+    MULTIPLY,
+    DIVIDE,
+    MINIMUM,
+    MAXIMUM,
+    ATAN2,
+    EQUAL, /* this and the ones after it give bool */
+    NOT_EQUAL,
+    LESS,
+    LESS_EQUAL,
+    GREATER,
+    GREATER_EQUAL,
+    BOTH,
+    EITHER
+} operation;
 
 static const char *const SYMBOLS[] = {"+", "-", "*", "/"};
 
@@ -108,18 +126,66 @@ KERNEL(divide_int64, double, int64_t, EXACT_QUOTIENT)
 KERNEL(divide_float32, float, float, OVER)
 KERNEL(divide_float64, double, double, OVER)
 
-/* By operation and element type. The compiler rejects arithmetic on bool. */
+/* NaN when one of the values is NaN. */
+#define LEAST(x, y) result[i] = (x) < (y) || (x) != (x) ? (x) : (y);
+#define GREATEST(x, y) result[i] = (x) > (y) || (x) != (x) ? (x) : (y);
+#define ANGLE_FLOAT32(x, y) result[i] = (float)atan2((double)(x), (double)(y));
+#define ANGLE_FLOAT64(x, y) result[i] = atan2(x, y);
+#define IS_EQUAL(x, y) result[i] = (x) == (y);
+#define IS_NOT_EQUAL(x, y) result[i] = (x) != (y);
+#define IS_LESS(x, y) result[i] = (x) < (y);
+#define IS_LESS_EQUAL(x, y) result[i] = (x) <= (y);
+#define IS_GREATER(x, y) result[i] = (x) > (y);
+#define IS_GREATER_EQUAL(x, y) result[i] = (x) >= (y);
+#define AND(x, y) result[i] = (x) & (y);
+#define OR(x, y) result[i] = (x) | (y);
+
+#define NUMBER_KERNELS(SUFFIX, TYPE)                             \
+    KERNEL(minimum_##SUFFIX, TYPE, TYPE, LEAST)                  \
+    KERNEL(maximum_##SUFFIX, TYPE, TYPE, GREATEST)               \
+    KERNEL(equal_##SUFFIX, uint8_t, TYPE, IS_EQUAL)              \
+    KERNEL(not_equal_##SUFFIX, uint8_t, TYPE, IS_NOT_EQUAL)      \
+    KERNEL(less_##SUFFIX, uint8_t, TYPE, IS_LESS)                \
+    KERNEL(less_equal_##SUFFIX, uint8_t, TYPE, IS_LESS_EQUAL)    \
+    KERNEL(greater_##SUFFIX, uint8_t, TYPE, IS_GREATER)          \
+    KERNEL(greater_equal_##SUFFIX, uint8_t, TYPE, IS_GREATER_EQUAL)
+
+NUMBER_KERNELS(int8, int8_t)
+NUMBER_KERNELS(int32, int32_t)
+NUMBER_KERNELS(int64, int64_t)
+NUMBER_KERNELS(float32, float)
+NUMBER_KERNELS(float64, double)
+KERNEL(atan2_float32, float, float, ANGLE_FLOAT32)
+KERNEL(atan2_float64, double, double, ANGLE_FLOAT64)
+KERNEL(both_bool, uint8_t, uint8_t, AND)
+KERNEL(either_bool, uint8_t, uint8_t, OR)
+
+#define FOR_NUMBERS(NAME) NAME##_int8, NAME##_int32, NAME##_int64, NAME##_float32, NAME##_float64
+
+/* By operation and element type. The compiler rejects the others. A bool is one byte with 0 or 1. */
 static const binary_kernel KERNELS[][6] = {
     {NULL, add_int8, add_int32, add_int64, add_float32, add_float64},
     {NULL, subtract_int8, subtract_int32, subtract_int64, subtract_float32, subtract_float64},
     {NULL, multiply_int8, multiply_int32, multiply_int64, multiply_float32, multiply_float64},
     {NULL, divide_int8, divide_int32, divide_int64, divide_float32, divide_float64},
+    {NULL, FOR_NUMBERS(minimum)},
+    {NULL, FOR_NUMBERS(maximum)},
+    {NULL, NULL, NULL, NULL, atan2_float32, atan2_float64},
+    {equal_int8, FOR_NUMBERS(equal)},
+    {not_equal_int8, FOR_NUMBERS(not_equal)},
+    {NULL, FOR_NUMBERS(less)},
+    {NULL, FOR_NUMBERS(less_equal)},
+    {NULL, FOR_NUMBERS(greater)},
+    {NULL, FOR_NUMBERS(greater_equal)},
+    {both_bool},
+    {either_bool},
 };
 
 /* operators */
 
-static int is_float(uint8_t dtype) {
-    return dtype == SIGIL_MATRIX_FLOAT32 || dtype == SIGIL_MATRIX_FLOAT64;
+static uint8_t result_dtype(operation kind, uint8_t dtype) {
+    if (kind >= EQUAL) return SIGIL_MATRIX_BOOL;
+    return kind == DIVIDE && dtype != SIGIL_MATRIX_FLOAT32 ? SIGIL_MATRIX_FLOAT64 : dtype;
 }
 
 static const char *explain(operation kind, const sigil_matrix *result, int64_t position, const sigil_matrix *left,
@@ -152,7 +218,7 @@ static int can_reuse(const sigil_matrix *operand, uint8_t dtype, int64_t rank, c
 static const char *combine(operation kind, sigil_matrix *left, sigil_matrix *right, int reuse, sigil_matrix **result,
                            sigil_matrix_note *note) {
     int64_t rank, size, shape[SIGIL_MATRIX_MAX_RANK];
-    uint8_t dtype = kind == DIVIDE && !is_float(left->dtype) ? SIGIL_MATRIX_FLOAT64 : left->dtype;
+    uint8_t dtype = result_dtype(kind, left->dtype);
     const char *problem = sigil_matrix_broadcast(left, left->rank, right, right->rank, &rank, shape, note);
     if (problem == NULL) problem = sigil_matrix_check_shape(dtype, rank, shape, &size, note);
     if (problem != NULL) return problem;
@@ -236,48 +302,73 @@ void sigil_matrix_combine(const sigil_string *name, int32_t kind, sigil_matrix *
     result->value = value;
 }
 
-/* one operand */
-
-#define FOR_EACH(TYPE, ASSIGN)                                       \
-    {                                                                \
-        const TYPE *a = (const void *)source->data;                  \
-        TYPE *result = (void *)output->data;                         \
-        for (; i < source->size; ++i) ASSIGN                         \
-        break;                                                       \
-    }
-#define NEGATE_INTEGER                                                      \
-    {                                                                       \
-        if ((!absolute || a[i] < 0) && __builtin_sub_overflow(0, a[i], &result[i])) break; \
-        if (absolute && a[i] >= 0) result[i] = a[i];                        \
-    }
-
-static sigil_matrix *negate(const char *operation, const sigil_matrix *source, int absolute) {
-    sigil_matrix *output =
-        sigil_matrix_allocate(operation, (sigil_matrix_dtype)source->dtype, source->rank, source->shape);
-    int64_t i = 0;
-    switch (source->dtype) {
-        case SIGIL_MATRIX_INT8: FOR_EACH(int8_t, NEGATE_INTEGER)
-        case SIGIL_MATRIX_INT32: FOR_EACH(int32_t, NEGATE_INTEGER)
-        case SIGIL_MATRIX_INT64: FOR_EACH(int64_t, NEGATE_INTEGER)
-        case SIGIL_MATRIX_FLOAT32: FOR_EACH(float, result[i] = absolute ? __builtin_fabsf(a[i]) : -a[i];)
-        default: FOR_EACH(double, result[i] = absolute ? __builtin_fabs(a[i]) : -a[i];)
-    }
-    if (i < source->size) {
-        sigil_matrix_note note = {0};
-        sigil_matrix_write(&note, "integer overflow at ");
-        sigil_matrix_write_position(&note, source, i);
-        sigil_matrix_write(&note, ": the opposite of %" PRId64 " does not fit in %s",
-                           sigil_matrix_read_integer(source->data, i, source->dtype),
-                           sigil_matrix_dtype_names[source->dtype]);
-        sigil_matrix_stop(operation, &note);
-    }
-    return output;
+static sigil_matrix *combine_or_stop(const char *name, operation kind, sigil_matrix *left, sigil_matrix *right) {
+    sigil_matrix_note note = {0};
+    sigil_matrix *result;
+    if (combine(kind, left, right, 0, &result, &note)) sigil_matrix_stop(name, &note);
+    return result;
 }
 
-sigil_matrix *sigil_matrix_negate(const sigil_matrix *source) {
-    return negate("matrix.negate", source, 0);
+/* `matrix.less(left, right)` and the other functions that stop the program. */
+sigil_matrix *sigil_matrix_pair(const sigil_string *name, int32_t kind, sigil_matrix *left, sigil_matrix *right) {
+    return combine_or_stop((const char *)sigil_string_bytes(name), (operation)kind, left, right);
 }
 
-sigil_matrix *sigil_matrix_abs(const sigil_matrix *source) {
-    return negate("matrix.abs", source, 1);
+sigil_matrix *sigil_matrix_both(sigil_matrix *left, sigil_matrix *right) {
+    return combine_or_stop("matrix.both", BOTH, left, right);
+}
+
+sigil_matrix *sigil_matrix_either(sigil_matrix *left, sigil_matrix *right) {
+    return combine_or_stop("matrix.either", EITHER, left, right);
+}
+
+/* choice */
+
+#define CHOOSE(TYPE)                                                                                  \
+    {                                                                                                 \
+        TYPE *out = (void *)(result->data + (size_t)position * bytes);                                \
+        const uint8_t *chosen = mask->data + at[0];                                                   \
+        const TYPE *a = (const void *)(first->data + (size_t)at[1] * bytes);                          \
+        const TYPE *b = (const void *)(second->data + (size_t)at[2] * bytes);                         \
+        for (int64_t i = 0; i < length; ++i) out[i] = chosen[i * run[0]] ? a[i * run[1]] : b[i * run[2]]; \
+    }
+
+/* `matrix.where(mask, first, second)`. */
+sigil_matrix *sigil_matrix_where(const sigil_matrix *mask, const sigil_matrix *first, const sigil_matrix *second) {
+    sigil_matrix_note note = {0};
+    int64_t rank, size, shape[SIGIL_MATRIX_MAX_RANK];
+    if (sigil_matrix_broadcast(mask, mask->rank, first, first->rank, &rank, shape, &note)) {
+        sigil_matrix_stop("matrix.where", &note);
+    }
+    /* Only the shape of this one is read. */
+    sigil_matrix *both = sigil_matrix_try_reserve(SIGIL_MATRIX_BOOL, rank, shape, 0);
+    if (both == NULL) sigil_abort_oom();
+    if (sigil_matrix_broadcast(both, rank, second, second->rank, &rank, shape, &note) ||
+        sigil_matrix_check_shape((sigil_matrix_dtype)first->dtype, rank, shape, &size, &note)) {
+        sigil_matrix_stop("matrix.where", &note);
+    }
+    sigil_matrix_release(both);
+    sigil_matrix *result = sigil_matrix_allocate("matrix.where", (sigil_matrix_dtype)first->dtype, rank, shape);
+    if (size == 0) return result;
+
+    const sigil_matrix *operands[] = {mask, first, second};
+    int64_t steps[3][SIGIL_MATRIX_MAX_RANK] = {{0}}, index[SIGIL_MATRIX_MAX_RANK] = {0}, at[3] = {0}, run[3];
+    for (int side = 0; side < 3; ++side) {
+        sigil_matrix_steps(operands[side], operands[side]->rank, 1, rank, steps[side]);
+        run[side] = rank == 0 ? 0 : steps[side][rank - 1];
+    }
+    int64_t length = rank == 0 ? 1 : shape[rank - 1];
+    size_t bytes = sigil_matrix_element_sizes[first->dtype];
+    for (int64_t position = 0; position < size; position += length) {
+        if (bytes == 1) CHOOSE(uint8_t)
+        else if (bytes == 4) CHOOSE(uint32_t)
+        else CHOOSE(uint64_t)
+        for (int64_t axis = rank - 2; axis >= 0; --axis) {
+            for (int side = 0; side < 3; ++side) at[side] += steps[side][axis];
+            if (++index[axis] < shape[axis]) break;
+            for (int side = 0; side < 3; ++side) at[side] -= steps[side][axis] * shape[axis];
+            index[axis] = 0;
+        }
+    }
+    return result;
 }
