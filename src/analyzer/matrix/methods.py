@@ -87,7 +87,7 @@ class MatrixTargetAnalyzerMixin:
         example = f"`let values: {shape.format(element)} = try m.{name}()`"
         target = _target(self._expected_expression_type, name)
         if target is None:
-            self._raise_error(
+            return self._raise_error(
                 f"matrix.{name} needs an expected type",
                 member,
                 code="E0373",

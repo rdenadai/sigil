@@ -159,7 +159,7 @@ class BuiltinMemberAnalyzerMixin:
         if owner == "matrix" and member.value in TARGETED:
             signature = self._matrix_target_signature(member, receiver_type)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
-        if signature.name == "matrix.set":
+        if isinstance(receiver_type, MatrixType) and signature.name == "matrix.set":
             self._check_matrix_value(member, 1, "value", receiver_type.element)
         if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
             "array.contains",

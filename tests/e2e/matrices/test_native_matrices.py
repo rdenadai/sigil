@@ -263,6 +263,66 @@ fn main() -> None:
     run_with_asan(tmp_path, source, "[11, 2]\n[3, 3]\n58\n5\n2\n")
 
 
+def test_effect_operations_pass_matrices_inside_other_values(tmp_path: Path) -> None:
+    source = """
+effect Ask:
+    fn maybe(n: int32) -> Option[Matrix[int32]]:
+        ...
+    fn pair(n: int32) -> tuple[Matrix[int32], int32]:
+        ...
+    fn checked(n: int32) -> Result[Matrix[int32], string]:
+        ...
+    fn many(n: int32) -> list[Matrix[int32]]:
+        ...
+
+fn work() -> int32 & {Ask}:
+    let a = (perform Ask.maybe(1)) ?? m![0]
+    let (m, n) = perform Ask.pair(2)
+    print(m)
+    print(perform Ask.checked(n))
+    let items = perform Ask.many(3)
+    let sum: int32 = 0
+    for item in items:
+        sum += item.get([0])
+        item.set([0], 0)
+    print(items)
+    return a.get([0]) + sum
+
+fn main() -> None:
+    let out = handle work():
+        effect Ask.maybe(n):
+            let one = resume m![n]
+            return one * 100
+        effect Ask.pair(n) => resume (m![n, n], 5)
+        effect Ask.checked(n) => resume Ok(m![n])
+        effect Ask.many(n):
+            let made: list[Matrix[int32]] = [m![n], m![4]]
+            return resume made
+    print(out)
+"""
+    run_with_asan(tmp_path, source, "[2, 2]\nOk([5])\n[[0], [0]]\n800\n")
+
+
+def test_an_argument_that_replaces_the_matrix_does_not_free_it(tmp_path: Path) -> None:
+    source = """
+let shared: Matrix[int32] = m![1, 2]
+
+fn replace() -> int64:
+    shared := m![5, 6]
+    return 0
+
+fn number() -> int32:
+    shared := m![50, 60]
+    return 4
+
+fn main() -> None:
+    print(shared.get([replace()]))
+    shared.set([0], number())
+    print(shared)
+"""
+    run_with_asan(tmp_path, source, "1\n[50, 60]\n")
+
+
 def test_generators_and_tasks_keep_their_matrices(tmp_path: Path) -> None:
     source = """
 import std.matrix as matrix

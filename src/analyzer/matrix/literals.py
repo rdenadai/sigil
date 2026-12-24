@@ -23,7 +23,7 @@ from src.analyzer.unary_ternary import signed_integer_literal
 from src.parser.schema import ASTNode, ASTType
 
 # The largest magnitude below which a float type holds every integer.
-_EXACT_INTEGERS = {FLOAT32: 1 << 24, FLOAT64: 1 << 53}
+_EXACT_INTEGERS: dict[SemanticType, int] = {FLOAT32: 1 << 24, FLOAT64: 1 << 53}
 
 
 def _holds_exactly(number: int, kind: SemanticType) -> bool:

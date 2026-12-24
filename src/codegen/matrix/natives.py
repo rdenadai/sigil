@@ -16,7 +16,7 @@ def emit_matrix_native(
     codegen: Any, symbol: FunctionSymbol, arguments: list[ir.Value], type_arguments: tuple[SemanticType, ...]
 ) -> ir.Value:
     """Call a native of `std.matrix` with the numbers of its element types in place of the type arguments."""
-    name = symbol.native_intrinsic
+    name = str(symbol.native_intrinsic)
     element = type_arguments[0]
     builder = codegen._builder
     if name == "sigil_matrix_fill":

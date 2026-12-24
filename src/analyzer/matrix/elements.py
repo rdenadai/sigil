@@ -55,9 +55,9 @@ def unsafe_matrix_element(element: SemanticType, source: SemanticType) -> str | 
     return f"Convert it explicitly, as in `{element}(value)`, or choose another element type"
 
 
-def split_nested(kind: SemanticType) -> tuple[list[SemanticType], SemanticType]:
+def split_nested(kind: SemanticType) -> tuple[list[ArrayType | CollectionType], SemanticType]:
     """Return the lists and arrays that hold one value, from the outside in, and the type of the value."""
-    levels: list[SemanticType] = []
+    levels: list[ArrayType | CollectionType] = []
     while isinstance(kind, ArrayType) or isinstance(kind, CollectionType) and kind.name.startswith("list["):
         levels.append(kind)
         kind = kind.element
