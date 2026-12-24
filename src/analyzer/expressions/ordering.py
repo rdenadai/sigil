@@ -51,7 +51,7 @@ class OrderAnalyzerMixin:
             protocol = self._type_symbol(base_type(bound)) if bound is not None else None
             if isinstance(protocol, ProtocolSymbol) and core_signature(protocol.methods.get("compare")):
                 return None
-            return f"'{kind}' can be a type without an order", f"Declare it as [{kind}: Comparable]"
+            return f"'{kind}' can be a type without an order", self._bound_advice(kind, "Comparable")
         if is_protocol_value(kind):
             return (
                 f"Two values of '{kind}' can have different types, which have no order together",

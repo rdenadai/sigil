@@ -81,10 +81,12 @@ class IterationAnalyzerMixin:
             note = f"'{kind}.{name}' does not have the signature that the built-in operation calls"
             advice = f"Declare it as `{_DECLARE[name]}`, or give the method another name"
         elif isinstance(kind, TypeParameterType):
-            note, advice = None, f"Give '{kind}' a bound such as [{kind}: {_BOUNDS[name]}[int32]]"
+            named = self._names_core_protocol(_BOUNDS[name])
+            note = None
+            advice = f"Give '{kind}' a bound such as [{kind}: {_BOUNDS[name]}[int32]]" if named else ""
         else:
             note, advice = None, f"Declare `{_DECLARE[name]}` in '{self._type_symbol(base_type(kind)).name}'"
-        return self._raise_error(message, node, TypeMismatchError, code=code, note=note, help=advice)
+        return self._raise_error(message, node, TypeMismatchError, code=code, note=note, help=advice or None)
 
     def _iterated(self: Any, source: ASTNode, message: str, code: str = "E0307") -> ASTNode:
         """Return `source.iter()` for a visited object, and any other source as it is."""
