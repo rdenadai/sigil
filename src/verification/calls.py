@@ -253,7 +253,10 @@ class CallsMixin:
         return holds
 
     def _result(self: Any, symbol: Any, declaration: ASTNode, arguments: list[Term]) -> Term | None:
-        """A value of which only the contract is known. A pure function gives the same one for the same arguments."""
+        """A value of which only the contract is known.
+
+        A pure function gives the same one for the same arguments, unless something that no term shows can have changed.
+        """
         returns = symbol.type.returns
         if not declaration.value.is_pure or self._can_hold_list(returns):
             for argument in arguments:
@@ -275,7 +278,8 @@ class CallsMixin:
         result = self._declared(returns)
         # Later the program can change the lists in it.
         contents = self._contents(result)
-        self._results[key] = result, contents
+        if all(map(self._is_settled, (contents, *arguments))):
+            self._results[key] = result, contents
         self.calls.append(CallShown(written(declaration.value.name), tuple(arguments), contents, self.path))
         return result  # type: ignore[no-any-return]
 

@@ -19,13 +19,41 @@ LISTS = """fn cut(xs: list[int32]) -> None:
     requires xs.len() >= 0
     let _ = xs.remove(0)
 
+fn touch(xs: list[int32]) -> None:
+    requires xs.len() >= 0
+    xs.append(1)
+
 pure fn mk(n: int32) -> list[int32]:
     ensures result.len() == 1
     return [n]
 
+pure fn size(xs: list[int32]) -> int64:
+    ensures 0 <= result < 1000
+    return xs.len()
+
+pure fn sizes(m: list[list[int32]]) -> int64:
+    ensures 0 <= result < 1000
+    return m.get(0).len()
+
 pure fn maybe(n: int32) -> Option[list[int32]]:
     ensures result is not None
     return [n]
+
+"""
+BOX = """class Box:
+    pub size: int32 = 1
+
+fn grow(b: Option[Box], by: int32) -> None:
+    requires by > 0
+    match b:
+        x: Box => x.size += by
+        _ => print(0)
+
+pure fn peek(b: Option[Box]) -> int32:
+    ensures 0 <= result < 100
+    return match b:
+        x: Box => x.size
+        _ => 0
 
 """
 
@@ -66,8 +94,25 @@ def _same(tmp_path: Path, source: str) -> tuple[int, str]:
             "    return s\n\nfn main() -> None:\n    print(f(4))\n    print(f(1))\n",
             None,
         ),
+        (  # A list in a list changes, and the list around it stays.
+            LISTS + "fn f(xs: list[int32], n: int32) -> int32:\n    requires n > 0\n    let m = [xs]\n"
+            "    let a = size(m.get(0))\n    touch(xs)\n    let b = size(m.get(0))\n    let ys = [n, n]\n"
+            "    return ys.get(1 + b - a)\n\nfn main() -> None:\n    print(f([1], 5))\n",
+            None,
+        ),
+        (
+            LISTS + "fn f(xs: list[int32], n: int32) -> int32:\n    requires n > 0\n    let m = [xs]\n"
+            "    let a = sizes(m)\n    touch(xs)\n    let b = sizes(m)\n    let ys = [n, n]\n"
+            "    return ys.get(1 + b - a)\n\nfn main() -> None:\n    print(f([1], 5))\n",
+            None,
+        ),
+        (  # So does an object in an `Option`.
+            BOX + "fn f(b: Option[Box]) -> int32:\n    requires b is not None\n    let x = peek(b)\n    grow(b, 2)\n"
+            "    let y = peek(b)\n    return 10 // (2 + x - y)\n\nfn main() -> None:\n    print(f(Box()))\n",
+            None,
+        ),
     ],
-    ids=["two_calls", "in_an_option", "two_branches"],
+    ids=["two_calls", "in_an_option", "two_branches", "list_in_a_list", "whole_list", "object"],
 )
 def test_the_same_with_and_without_proven_checks(tmp_path: Path, source: str, shown: str | None) -> None:
     status, printed = _same(tmp_path, source)

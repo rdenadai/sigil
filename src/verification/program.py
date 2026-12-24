@@ -11,7 +11,16 @@ from src.analyzer.contracts.names import checked_name, ends_with_caller, is_kept
 from src.analyzer.symbols import FunctionSymbol, RecordSymbol, substitute_type
 from src.analyzer.expressions.text import text_parts
 from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    CHAR,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
     NONE,
+    STRING,
     ArrayType,
     CollectionType,
     EnumType,
@@ -87,6 +96,8 @@ _ENDS = {
 # The methods of a list that verification follows.
 _LIST_METHODS = {f"{kind}.{name}" for kind in ("list", "array") for name in ("get", "set", "contains", "append", "len")}
 _LIST_METHODS.add("collection.len")
+
+_CONSTANTS = {NONE, BOOL, BYTE, CHAR, STRING, INT8, INT32, INT64, FLOAT32, FLOAT64}
 
 Cases = list[tuple[str, dict[str, SemanticType]]]
 
@@ -223,6 +234,16 @@ class Program:
             return all(self.runs_no_method(part, seen) for _, fields in self.cases(kind) for part in fields.values())
         inner = text_parts(kind)
         return inner is not None and all(self.runs_no_method(part, seen) for part in inner)
+
+    def never_changes(self, kind: SemanticType, seen: frozenset[SemanticType] = frozenset()) -> bool:
+        """Whether no code can change a value of a type, nor anything that it leads to."""
+        kind = kind.wide or kind
+        if kind in seen or kind in _CONSTANTS:
+            return True
+        if not isinstance(kind, OptionType | ResultType | EnumType | TupleType) and self.record(kind) is None:
+            return False
+        parts = [part for _, fields in self.cases(kind) for part in fields.values()]
+        return all(self.never_changes(part, seen | {kind}) for part in parts)
 
     def _find_cases(self, kind: SemanticType) -> Cases:
         if isinstance(kind, OptionType):

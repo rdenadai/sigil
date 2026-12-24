@@ -151,6 +151,13 @@ class SequencesMixin:
             return Sum(value.kind, value.tag, fields)
         return value
 
+    def _is_settled(self: Any, value: Term) -> bool:
+        """Whether a term says all of a value: it leads to no list and no object that keeps its name and changes."""
+        if isinstance(value, Sum):
+            return all(self._is_settled(part) for fields in value.fields for part in fields or ())
+        kind = element_of(value.kind) if isinstance(value, Seq) else value.kind
+        return self.program.never_changes(kind)  # type: ignore[no-any-return]
+
     def _made_again(self: Any, value: Term, contents: Term) -> Term:
         """An equal value whose lists are other objects, with these elements."""
         if isinstance(value, Ref):
