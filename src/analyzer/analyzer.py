@@ -70,6 +70,7 @@ from src.analyzer.open_literals import OpenLiteralAnalyzerMixin
 from src.analyzer.present_values import PresentValueAnalyzerMixin
 from src.analyzer.testing import TestingAnalyzerMixin
 from src.analyzer.unions import UnionAnalyzerMixin
+from src.analyzer.workers import WorkerAnalyzerMixin
 
 DEFINITIONS = {
     ASTType.FUNCTION_DECLARATION,
@@ -92,6 +93,7 @@ class SemanticAnalyzer(
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
+    WorkerAnalyzerMixin,
     TaskAnalyzerMixin,
     UnionAnalyzerMixin,
     LiteralContextAnalyzerMixin,

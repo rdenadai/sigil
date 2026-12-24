@@ -24,12 +24,15 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     ProtocolType,
+    ReceiverType,
     RangeType,
     ResultType,
     SemanticType,
+    SenderType,
     TupleType,
     TypeParameterType,
     UnknownType,
+    WorkerType,
     substitute_type,
 )
 from src.analyzer.base import INSTANCE_MARK
@@ -588,6 +591,9 @@ class GenericAnalyzerMixin:
             (RangeType, ("element",)),
             (IteratorType, ("element",)),
             (TaskType, ("result",)),
+            (WorkerType, ("element",)),
+            (SenderType, ("element",)),
+            (ReceiverType, ("element",)),
         )
         if isinstance(expected, ClassValueType) and isinstance(actual, ClassValueType):
             self._infer_type_arguments(expected.instance, actual.instance, bindings, node)

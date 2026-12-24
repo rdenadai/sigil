@@ -1,6 +1,7 @@
 """Native exports of bundled standard modules, independent of LLVM."""
 
 from src.analyzer.symbols import FunctionSymbol, HandleSymbol, qualified_codegen_name
+from src.analyzer.type_parts import component_types
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -17,13 +18,17 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     PipeType,
+    ReceiverType,
     RecordType,
     ResultType,
     SemanticType,
+    SenderType,
     SharedBufferType,
     TaskType,
     TcpStreamType,
+    TupleType,
     TypeParameterType,
+    WorkerType,
 )
 
 # The records that the std modules declare and natives return. Their C layout is in src/runtime/std/.
@@ -32,6 +37,7 @@ NET_ERROR = RecordType(qualified_codegen_name("std.net", "NetError"))
 FILE_INFO = RecordType(qualified_codegen_name("std.fs", "FileInfo"))
 PROCESS_ERROR = RecordType(qualified_codegen_name("std.process", "ProcessError"))
 SHARED_ERROR = RecordType(qualified_codegen_name("std.shared", "SharedError"))
+WORKER_ERROR = RecordType(qualified_codegen_name("std.worker", "WorkerError"))
 EXIT_STATUS = RecordType(qualified_codegen_name("std.process", "ExitStatus"))
 # The error records that main can return, with the word that names them on stderr.
 STD_ERRORS: dict[SemanticType, str] = {
@@ -39,6 +45,7 @@ STD_ERRORS: dict[SemanticType, str] = {
     NET_ERROR: "net",
     PROCESS_ERROR: "process",
     SHARED_ERROR: "shared",
+    WORKER_ERROR: "worker",
 }
 TCP_STREAM = TcpStreamType(qualified_codegen_name("std.net", "TcpStream"))
 FILE_HANDLE = FileHandleType(qualified_codegen_name("std.io", "FileHandle"))
@@ -114,6 +121,25 @@ def _shared_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType
     return {name: (*signature, f"sigil_shared_{name}") for name, signature in functions.items()}
 
 
+def _worker_functions() -> dict[str, tuple[dict[str, SemanticType], SemanticType, str]]:
+    """The natives of std.worker. The analyzer adds the rules of what can cross between workers."""
+    argument, returned = TypeParameterType("A"), TypeParameterType("R")
+    functions: dict[str, tuple[dict[str, SemanticType], SemanticType]] = {
+        "spawn": (
+            {"entry": FunctionType("callable", (argument,), returned), "argument": argument},
+            ResultType(WorkerType(returned), WORKER_ERROR),
+        ),
+        "join": ({"worker": WorkerType(returned)}, TaskType(ResultType(returned, WORKER_ERROR))),
+        "cancel": ({"worker": WorkerType(returned)}, NONE),
+        "channel": ({"capacity": INT32}, ResultType(TupleType((SenderType(_T), ReceiverType(_T))), WORKER_ERROR)),
+        "send": ({"sender": SenderType(_T), "value": _T}, TaskType(ResultType(NONE, WORKER_ERROR))),
+        "recv": ({"receiver": ReceiverType(_T)}, TaskType(ResultType(OptionType(_T), WORKER_ERROR))),
+        "close": ({"sender": SenderType(_T)}, NONE),
+        "cpu_count": ({}, INT32),
+    }
+    return {name: (*signature, f"sigil_worker_{name}") for name, signature in functions.items()}
+
+
 # Each entry maps a name to its parameters, its return type, and its lowering: an LLVM intrinsic, or a C symbol.
 # Every std.math function takes and returns float64, so its entry only names the parameters.
 _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticType, str]]] = {
@@ -178,6 +204,7 @@ _NATIVE_FUNCTIONS: dict[str, dict[str, tuple[dict[str, SemanticType], SemanticTy
         "exit": ({"code": INT32}, NONE, "sigil_process_exit"),
     },
     "std.shared": _shared_functions(),
+    "std.worker": _worker_functions(),
     "std.collections": {
         # Stops the program like an invalid list index does.
         "index_error": ({"operation": STRING, "index": INT64, "length": INT64}, NONE, "sigil_index_error"),
@@ -293,6 +320,11 @@ def _blocks(module_name: str, name: str) -> bool:
     return module_name == "std.io" and name.startswith("file_") and name != "file_is_terminal"
 
 
+def _type_parameters(signature: FunctionType) -> tuple[str, ...]:
+    parts = component_types(signature)
+    return tuple(sorted({part.name for part in parts if isinstance(part, TypeParameterType)}))
+
+
 def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
     symbols = []
     for name, (parameters, returns, lowering) in _NATIVE_FUNCTIONS.get(module_name, {}).items():
@@ -303,7 +335,7 @@ def standard_functions(module_name: str) -> tuple[FunctionSymbol, ...]:
                 name,
                 signature,
                 signature=signature,
-                type_parameters=(_T.name,) if _T in signature.parameters else (),
+                type_parameters=_type_parameters(signature),
                 codegen_name=qualified_codegen_name(module_name, name),
                 native_intrinsic=lowering,
                 is_private_native=(module_name, name) in _PRIVATE_NATIVES,
@@ -319,6 +351,17 @@ def standard_types(module_name: str) -> tuple[HandleSymbol, ...]:
         return (HandleSymbol(TCP_STREAM.kind, TCP_STREAM, codegen_name=TCP_STREAM.name),)
     if module_name == "std.process":
         return tuple(HandleSymbol(handle.kind, handle, codegen_name=handle.name) for handle in (CHILD, PIPE))
+    if module_name == "std.worker":
+        handles = (WorkerType(TypeParameterType("R")), SenderType(_T), ReceiverType(_T))
+        return tuple(
+            HandleSymbol(
+                handle.kind,
+                handle,
+                codegen_name=qualified_codegen_name(module_name, handle.kind),
+                type_parameters=_type_parameters(FunctionType("handle", (handle,))),
+            )
+            for handle in handles
+        )
     if module_name == "std.shared":
         return (HandleSymbol(SHARED_BUFFER.kind, SHARED_BUFFER, codegen_name=SHARED_BUFFER.name),)
     return ()

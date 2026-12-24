@@ -165,6 +165,7 @@ class HandleSymbol(Symbol):
 
     # Only the Sigil file of the module can name it.
     is_private_native: bool = field(default=False, kw_only=True)
+    type_parameters: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(slots=True)
