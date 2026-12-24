@@ -232,10 +232,9 @@ Stage 2 starts after stage 1 is in use, and can change without breaking it.
 
 ## Implementation notes
 
-- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, so a pure
-  function around `json.parse` checks a fixed document when the program is built. The `Json`
-  itself cannot be the result of `comptime`, as no union can
-  ([SEP-051](051-compile-time-execution.md)).
+- `src/std/json.sl` in Sigil, over the bytes of the text. Every function is `pure`, so a
+  `comptime` function can parse a fixed document when the program is built, and return a `bool` or a
+  record of plain values. The `Json` itself cannot be its result.
 - C only if a measurement asks for it. The goal of 20 MB/s with `--optimize` is met: `parse_value`
   reads a document of 5.2 MB, made of the files of nativejson-benchmark, at 27 MB/s, and 17 MB/s
   for the one of them that is almost only numbers with 17 digits.

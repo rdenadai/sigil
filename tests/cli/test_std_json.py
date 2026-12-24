@@ -48,5 +48,4 @@ def test_wrong_calls_are_errors(tmp_path: Path, line: str, message: str) -> None
 def test_std_json_links_no_other_library(tmp_path: Path) -> None:
     graph, analyses = analyze(tmp_path, f"{IMPORTS}fn main() -> None:\n    print(json.dump([1]))\n")
     options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
-    # std.io, for the UTF-8 of a text, brings the C code of files, and no library.
-    assert {name for name, value in options.items() if value} == {"files"}
+    assert not any(options.values()), options
