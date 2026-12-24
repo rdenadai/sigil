@@ -174,7 +174,7 @@ withdraws a published version, and `--unyank VERSION` offers it again. See
 | `--link-lib NAME` | link the C library `NAME` |
 | `--link-search FOLDER` | look for C libraries there |
 | `--link-arg=ARG` | pass `ARG` to the linker; keep the `=` when it starts with `-` |
-| `--optimize` | optimize with LLVM at `-O3` (experimental) |
+| `--optimize` | optimize with LLVM at `-O3`, and the C runtime at `-O2` (experimental); the first build takes longer |
 | `--verbose` | print the tokens, the syntax tree, the analysis, and the LLVM IR; not for `test` |
 
 The three `--link` options can be repeated. The build folder holds the program,
