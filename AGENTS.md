@@ -259,6 +259,12 @@ program, and one prebuilt copy of the C runtime. Both otherwise take most of
 each test. `test_example_programs.py` keeps the shipped `python -m src.main`
 path covered.
 
+Set `SIGIL_ASAN_CACHE=<folder>` to keep the AddressSanitizer builds between
+local runs. A program whose IR, runtime and tools did not change skips the
+build, never the run. CI builds all of them. The folder only grows: delete it
+when it is too large. Do not set `PYTHONDONTWRITEBYTECODE`: every compiler
+process then compiles its Python sources again.
+
 The example parse gate (`tests/test_examples.py`) is the canonical
 "did parser or grammar regress?" smoke test. Run it after any change to
 `src/lexer/`, `src/parser/`, or `sigil.ebnf`.

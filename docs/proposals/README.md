@@ -106,7 +106,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
 | [044](044-process.md) | Child Processes and Shared Buffers | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
 | [045](045-workers-and-isolates.md) | Workers and Isolates | implemented | 2026-12-18 | 2026-12-18 | 2026-12-23 | |
-| [046](046-pure-functions.md) | Pure Functions | accepted | 2026-12-19 | 2026-12-23 |  | |
+| [046](046-pure-functions.md) | Pure Functions | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
 | [047](047-design-by-contract.md) | Design by Contract | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [048](048-refinement-types.md) | Refinement Types | accepted | 2026-12-19 | 2026-12-23 |  | |
 | [049](049-sum-types.md) | Sum Types | implemented | 2026-12-19 | 2026-12-23 | 2026-12-23 | |
@@ -141,7 +141,7 @@ Each SEP is useful on its own; SEP-055 is an optional verification track
 that strengthens contracts and refinements when a solver can prove them.
 Recommended order:
 
-1. [046](046-pure-functions.md) pure functions. Termination (`decreases`)
+1. [046](046-pure-functions.md) pure functions (implemented). Termination (`decreases`)
    arrives with SEP-055 and is not a prerequisite.
 2. [047](047-design-by-contract.md) contracts, with runtime checks; then
    [055](055-static-verification.md), the optional verification track

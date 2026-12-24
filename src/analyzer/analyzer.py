@@ -24,6 +24,7 @@ from src.analyzer.generators import GeneratorAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
 from src.analyzer.ownership import OwnershipAnalyzerMixin
+from src.analyzer.purity.requests import PurityRequestMixin
 from src.analyzer.schema import SemanticError
 from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import (
@@ -92,6 +93,7 @@ CALLS = {
 
 
 class SemanticAnalyzer(
+    PurityRequestMixin,
     CoreProtocolMixin,
     GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
@@ -274,6 +276,7 @@ class SemanticAnalyzer(
                     tuple(param.name for param in node.value.params),
                     tuple(param.default for param in node.value.params),
                     self._canonical_effects(node.value.effects),
+                    pure=node.value.is_pure,
                 ),
                 declaration=node,
                 type_parameters=type_parameters,

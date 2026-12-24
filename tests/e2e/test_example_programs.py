@@ -1,6 +1,7 @@
 """Execute compiler examples that are not marked as strict xfails."""
 
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import sys
@@ -181,6 +182,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/28-c-ffi.sl": "5\n42\nSigil has 5 letters; pi is 3.14\n31\ntrue\ntrue\n70\n65\n",
     "04-expert/28b-c-callbacks.sl": "aabcckll\nllkccbaa\n",
     "04-expert/28c-c-structs.sl": "player 2: 9.25\nplayer 1: 7.5\nplayer 3: 3\ntrue\n",
+    "04-expert/29-pure-functions.sl": "2\n480\n[100, 300]\n[5]\n[360, 120]\n[301, 101]\n150\nCarts: [2 prices]\n[300, 100]\n",
 }
 
 
@@ -250,9 +252,21 @@ def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.C
     )
 
 
+@pytest.fixture(scope="module")
+def build_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One folder for the examples of all workers: the compiler builds the C runtime there once, behind a lock."""
+    folder = tmp_path_factory.getbasetemp()
+    if "PYTEST_XDIST_WORKER" in os.environ:
+        folder = folder.parent
+    folder /= "examples"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 @pytest.mark.parametrize("path", _passing_examples())
-def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
-    build_dir = tmp_path / "build"
+def test_passing_example_executes(path: Path, build_dir: Path, tmp_path: Path) -> None:
+    if path.stem == "main":  # Several projects have one, and the workers would replace each other's files.
+        build_dir = tmp_path
     run_result = _compile_and_run(path, build_dir)
     relative_path = path.relative_to(EXAMPLES_DIR).as_posix()
     expected_exit_code = EXPECTED_EXIT_CODES.get(relative_path, 0)

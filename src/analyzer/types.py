@@ -306,12 +306,15 @@ class FunctionType(SemanticType):
     defaults: tuple[object | None, ...] = ()
     effects: frozenset[str] = frozenset()
     default_effects: tuple[frozenset[str], ...] = ()
+    # Declared with `pure` or `& {}`. Without it, a function with no effects can still print or write module state.
+    pure: bool = False
 
     def _effectful_defaults(self) -> tuple[tuple[int, frozenset[str]], ...]:
         return tuple((index, effects) for index, effects in enumerate(self.default_effects) if effects)
 
     def __str__(self) -> str:
-        name = f"{self.name} & {{{', '.join(sorted(self.effects))}}}" if self.effects else self.name
+        clause = self.effects or self.pure
+        name = f"{self.name} & {{{', '.join(sorted(self.effects))}}}" if clause else self.name
         defaults = "; ".join(
             f"{index}:{','.join(sorted(effects))}" for index, effects in enumerate(self.default_effects) if effects
         )
@@ -322,6 +325,7 @@ class FunctionType(SemanticType):
             isinstance(other, FunctionType)
             and self.name == other.name
             and self.effects == other.effects
+            and self.pure == other.pure
             and self._effectful_defaults() == other._effectful_defaults()
             and self.parameters == other.parameters
             and self.returns == other.returns
@@ -502,6 +506,7 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
             semantic_type.defaults,
             semantic_type.effects,
             semantic_type.default_effects,
+            semantic_type.pure,
         )
     if isinstance(semantic_type, EnumType) and semantic_type.arguments:
         return semantic_type.symbol.applied(
@@ -601,6 +606,7 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     if isinstance(target, FunctionType) and isinstance(value, FunctionType):
         return (
             target.effects == value.effects
+            and (value.pure or not target.pure)
             and len(target.parameters) == len(value.parameters)
             and all(
                 _same_callable_type(expected, actual)
@@ -667,9 +673,17 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     if isinstance(target, CollectionType) and isinstance(value, CollectionType):
         target_kind = target.name.split("[", 1)[0]
         value_kind = value.name.split("[", 1)[0]
-        return target_kind == value_kind and can_assign(target.element, value.element)
+        return (
+            target_kind == value_kind
+            and can_assign(target.element, value.element)
+            and _keeps_purity(target.element, value.element)
+        )
     if isinstance(target, MapType) and isinstance(value, MapType):
-        return can_assign(target.key, value.key) and can_assign(target.value, value.value)
+        return (
+            can_assign(target.key, value.key)
+            and can_assign(target.value, value.value)
+            and _keeps_purity(target.value, value.value)
+        )
     if isinstance(target, TupleType) and isinstance(value, TupleType):
         if target.variadic:
             element = target.elements[0]
@@ -699,10 +713,18 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     return False
 
 
+def _keeps_purity(target: SemanticType, value: SemanticType) -> bool:
+    """Whether a collection keeps promising `& {}`: another name for it could otherwise store a function that prints."""
+    if isinstance(target, OptionType) and isinstance(value, OptionType):
+        return _keeps_purity(target.inner, value.inner)
+    return not isinstance(value, FunctionType) or not isinstance(target, FunctionType) or target.pure == value.pure
+
+
 def _same_callable_type(left: SemanticType, right: SemanticType) -> bool:
     if isinstance(left, FunctionType) and isinstance(right, FunctionType):
         return (
             left.effects == right.effects
+            and left.pure == right.pure
             and len(left.parameters) == len(right.parameters)
             and all(
                 _same_callable_type(expected, actual)

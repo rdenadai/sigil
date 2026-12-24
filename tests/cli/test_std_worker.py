@@ -233,3 +233,21 @@ def test_the_names_can_be_imported_directly(tmp_path: Path) -> None:
 
 def test_the_type_name_matches_the_name_of_the_module(tmp_path: Path) -> None:
     assert WorkerType(INT32).name == f"{qualified_codegen_name('std.worker', 'Worker')}[int32]"
+
+
+def test_an_entry_can_be_pure_or_print_or_change_its_own_variables(tmp_path: Path) -> None:
+    source = (
+        "let count: int32 = 0\n\npure fn half(x: int32) -> int32:\n    return x // 2\n\n"
+        "fn loud(x: int32) -> int32:\n    print(x)\n    count += x\n    return count\n\n"
+        "fn main():\n    let _ = worker.spawn(half, 4)\n    let _ = worker.spawn(loud, 4)\n"
+    )
+    analyze(tmp_path, IMPORTS + source)
+
+
+@pytest.mark.parametrize(
+    "call", ["spawn(double, 1)", "channel[int32](1)", "cancel(started)", "close(out)", "send(out, 1)", "cpu_count()"]
+)
+def test_a_pure_function_uses_no_worker(tmp_path: Path, call: str) -> None:
+    """docs/examples/04-expert/29-pure-functions.sl"""
+    source = f"pure fn quiet(started: Worker[int32], out: Sender[int32]) -> int32:\n    let _ = worker.{call}\n    return 1\n"
+    assert "E0390" in errors(tmp_path, IMPORTS + DECLARATIONS + source)
